@@ -4,7 +4,7 @@ import { z } from "zod";
 import { HISTORY_LENGTH, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
-import { ensurePrivateDir, writeFileAtomic } from "./data-dir";
+import type { DataFolder } from "./data-dir";
 
 export type { SwitchEvent };
 
@@ -76,12 +76,12 @@ export class ClaudeStore {
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly dir: string,
+    private readonly folder: DataFolder,
     private readonly log: (message: string) => void,
   ) {
-    this.path = join(dir, "claude-accounts.json");
-    this.waitingPath = join(dir, "claude-waiting.json");
-    this.modelChecksPath = join(dir, "claude-model-checks.json");
+    this.path = join(folder.dir, "claude-accounts.json");
+    this.waitingPath = join(folder.dir, "claude-waiting.json");
+    this.modelChecksPath = join(folder.dir, "claude-model-checks.json");
   }
 
   async load(): Promise<void> {
@@ -211,10 +211,7 @@ export class ClaudeStore {
 
   /** Writes `content()` as it is when the write's turn comes; writes run one after another. */
   private write(path: string, content: () => unknown): Promise<void> {
-    const next = this.chain.then(async () => {
-      await ensurePrivateDir(this.dir);
-      await writeFileAtomic(path, JSON.stringify(content()) + "\n", 0o600);
-    });
+    const next = this.chain.then(() => this.folder.write(path, JSON.stringify(content()) + "\n", 0o600));
     this.chain = next.catch((error: Error) => this.log(`could not write ${path}: ${error.message}`));
     return this.chain as Promise<void>;
   }

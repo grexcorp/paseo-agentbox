@@ -1,7 +1,7 @@
-import { rm, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Settings } from "../shared/settings";
-import { ensurePrivateDir, prepareFile } from "./data-dir";
+import type { DataFolder } from "./data-dir";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
 const VALUE = /^[\x21-\x7e]+$/;
@@ -21,8 +21,8 @@ export class CredentialStore {
   readonly clientIdFile: string;
   readonly clientSecretFile: string;
 
-  constructor(dataDir: string) {
-    this.dir = join(dataDir, "credentials");
+  constructor(private readonly folder: DataFolder) {
+    this.dir = join(folder.dir, "credentials");
     this.clientIdFile = join(this.dir, "client-id");
     this.clientSecretFile = join(this.dir, "client-secret");
   }
@@ -64,22 +64,12 @@ export class CredentialStore {
 
   async save(clientId: string, clientSecret: string): Promise<StoredCredentials> {
     const { id, secret } = this.check(clientId, clientSecret);
-    await ensurePrivateDir(join(this.dir, ".."));
-    await ensurePrivateDir(this.dir);
     // Both files are written first and then moved into place right after one another, so a login
     // that reads them in between is as unlikely as can be to pair a new ID with an old secret.
-    const idFile = await prepareFile(this.clientIdFile, id + "\n", 0o600);
-    const secretFile = await prepareFile(this.clientSecretFile, secret + "\n", 0o600).catch(async (error) => {
-      await idFile.discard();
-      throw error;
-    });
-    try {
-      await secretFile.commit();
-    } catch (error) {
-      await idFile.discard();
-      throw error;
-    }
-    await idFile.commit();
+    await this.folder.writeTogether([
+      { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
+      { path: this.clientIdFile, content: id + "\n", mode: 0o600 },
+    ]);
     return {
       clientIdFile: this.clientIdFile,
       clientSecretFile: this.clientSecretFile,
@@ -90,8 +80,7 @@ export class CredentialStore {
   /** Deletes both files. Returns whether there was anything to delete. */
   async remove(): Promise<boolean> {
     const had = (await this.storedAt()) !== null;
-    await rm(this.clientSecretFile, { force: true });
-    await rm(this.clientIdFile, { force: true });
+    await this.folder.remove(this.clientSecretFile, this.clientIdFile);
     return had;
   }
 }

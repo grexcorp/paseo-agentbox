@@ -7,12 +7,19 @@ import { dirname, join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
-import { MockInfisical } from "./mock-infisical";
+import { DataFolder } from "../server/data-dir";
+import { PluginStop, type PaseoCalls } from "../server/stop";
+import { statusRpc } from "../shared/rpc";
+import { settingsDefinition } from "../shared/settings";
+import { claudeSettingsDefinition } from "../shared/claude-settings";
+import type { CheckAnswer } from "../shared/claude-model";
+import type { ClaudeSettings } from "../shared/claude-settings";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle } from "./harness";
 
 /*
- * Invariants P1 and P2: once the plugin's stop has begun, no RPC starts work; work an RPC began
- * before it ends before the stop does, or writes nothing after it. See docs/invariants.md.
+ * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
+ * before it ends before the stop does; once the stop is over, nothing lands. See docs/invariants.md.
  */
 
 /** What every RPC answers once the plugin stopped. */
@@ -63,7 +70,7 @@ function boxStarts(dir: string): number {
   }
 }
 
-function start(extra: Parameters<typeof createPlugin>[1] = {}) {
+function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<ClaudeSettings> = {}) {
   const boxDir = mkdtempSync(join(tmpdir(), "av-box-"));
   const h = createHarness(
     { infisicalUrl: mock.url, defaultServices: ["test-b"] },
@@ -76,6 +83,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}) {
         { name: "b", label: "Second", tokenCreated: "", autoSelect: true },
       ],
       activeAccount: "a",
+      ...claude,
     },
   );
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
@@ -144,6 +152,10 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
       `${name} answers that the plugin stopped`,
     );
   }
+  // Paseo's usage cards read through the usage source, as through an RPC.
+  const usageSource = h.usageSource();
+  await assert.rejects(usageSource.discover({ kind: "global" }), (error: Error) => error.message === STOPPED, "usage discovery");
+  await assert.rejects(usageSource.fetch({ account: "a" }), (error: Error) => error.message === STOPPED, "usage read");
   await settle(500);
   assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
   assert.deepEqual(files(h.dir), before.files, "no file written or deleted");
@@ -262,4 +274,318 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
   assert.equal(answer, STOPPED);
   assert.deepEqual(files(h.dir), atStop, "the record of untrusted workspaces is as it was at the stop");
   assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n');
+});
+
+/** One payload with the fields of every hook's payload, as P1's one input for every RPC. */
+const anyHook = {
+  request: openRequest({ agentId: "agent-2" }),
+  workspace: { id: "ws-new", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} },
+  agent: { id: "agent-1", workspaceId: "ws-a", parentAgentId: null, provider: "claude", cwd: "/p", title: null, background: false, metadata: {} },
+  turnId: "turn-1",
+  outcome: { kind: "failed", error: { message: "Claude AI usage limit reached" } },
+};
+
+test("P1: after a stop, every hook Paseo still calls does nothing", async () => {
+  const { h, stop, probes, boxDir } = start();
+  await settle(200);
+  assert.ok(await h.runHook("agent.open.before", { request: openRequest() }));
+  // Hooks Paseo dispatched before the plugin took them away.
+  const hooks = h.hookHandlers();
+  for (const name of ["agent.open.before", "workspace.create.after", "agent.turn.after", "agent.archive.after"]) {
+    assert.ok(hooks.some(([n]) => n === name), `${name} is registered`);
+  }
+  await stop();
+  await settle();
+  const before = {
+    infisical: mock.calls.length,
+    files: files(h.dir),
+    reloaded: [...h.reloaded],
+    sent: h.sent.length,
+    metadata: h.metadataWrites.length,
+    notifications: h.notifications.length,
+    probes: probes.length,
+  };
+  for (const [name, handler] of hooks) {
+    assert.equal(await handler(anyHook), undefined, `${name} leaves its request as it is`);
+  }
+  await settle(300);
+  assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
+  assert.deepEqual(files(h.dir), before.files, "no file written or deleted");
+  assert.deepEqual(h.reloaded, before.reloaded, "no agent reloaded");
+  assert.equal(h.sent.length, before.sent, "no message sent");
+  assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
+  assert.equal(h.notifications.length, before.notifications, "no notification sent");
+  assert.equal(probes.length, before.probes, "no Claude account checked");
+  assert.equal(boxStarts(boxDir), 0, "no box command started");
+});
+
+test("P2: a hook under way when the stop begins ends before the stop does", async () => {
+  const { h, stop } = start();
+  await settle(200);
+  // Paseo takes its time with the metadata, so recording the workspace is still under way at the stop.
+  const ref = h.paseo.workspaces.ref;
+  h.paseo.workspaces.ref = (id: string) => ({
+    ...ref(id),
+    setMetadata: async (patch: Record<string, unknown>) => {
+      await settle(300);
+      await ref(id).setMetadata(patch);
+    },
+  });
+  const recording = h.runHook("workspace.create.after", untrustedFork);
+  await settle(10);
+  await stop();
+  const atStop = { files: files(h.dir), metadata: h.metadataWrites.length };
+  await recording;
+  await settle(300);
+  assert.equal(atStop.metadata, 1, "the workspace was marked before the stop ended");
+  assert.equal(h.metadataWrites.length, 1);
+  assert.deepEqual(files(h.dir), atStop.files, "nothing written after the stop ended");
+});
+
+/** A stop whose time limit the test ends by hand. */
+function handLimit() {
+  const controller = new AbortController();
+  const timeLimit: NonNullable<Parameters<typeof createPlugin>[1]>["timeLimit"] = (ms, purpose) => {
+    if (purpose === "stop") return { signal: controller.signal, clear: () => undefined };
+    const own = new AbortController();
+    const timer = setTimeout(() => own.abort(), ms);
+    return { signal: own.signal, clear: () => clearTimeout(timer) };
+  };
+  return { controller, timeLimit };
+}
+
+const ticks = async (n: number) => {
+  for (let i = 0; i < n; i++) await Promise.resolve();
+};
+
+/** Holds Paseo's metadata writes until the test releases them. */
+function holdMetadata(h: ReturnType<typeof createHarness>): () => void {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const ref = h.paseo.workspaces.ref;
+  h.paseo.workspaces.ref = (id: string) => ({
+    ...ref(id),
+    setMetadata: async (patch: Record<string, unknown>) => {
+      await released;
+      await ref(id).setMetadata(patch);
+    },
+  });
+  return release;
+}
+
+test("P3: a credential save under way when the stop ran out of time stores nothing after it", async () => {
+  const { controller, timeLimit } = handLimit();
+  const { h, stop } = start({ timeLimit });
+  h.setSettings({ clientIdFile: "", clientSecretFile: "" });
+  await settle(200);
+  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+  await settle(200);
+  assert.ok((await h.runHook("agent.open.before", { request: openRequest() }))?.env?.AGENT_VAULT_PROXY, "an agent has a session");
+  // Infisical takes its time with the revocation, so the save is inside its turn at the stop.
+  mock.delays = { "/api/v1/agent-vault/sessions/": 1000 };
+  const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
+    () => "saved",
+    (error: Error) => error.message,
+  );
+  await settle(50);
+  const stopping = stop();
+  await settle(50);
+  controller.abort();
+  await stopping;
+  const atStop = files(h.dir);
+  const answer = await saving;
+  await settle(300);
+  assert.equal(answer, STOPPED);
+  assert.deepEqual(files(h.dir), atStop, "no credential file written after the stop");
+  assert.equal(readFileSync(stored.clientSecretFile, "utf8"), CLIENT_SECRET + "\n");
+});
+
+const HOUR = 3_600_000;
+/** The usage headers of an account's check, as the gateway passes them on. */
+function usage(fiveHour: number, week: number, status = 200): CheckAnswer {
+  const now = Date.now();
+  return {
+    status,
+    headers: {
+      "anthropic-ratelimit-unified-5h-utilization": String(fiveHour),
+      "anthropic-ratelimit-unified-5h-reset": String(Math.round((now + 2 * HOUR) / 1000)),
+      "anthropic-ratelimit-unified-7d-utilization": String(week),
+      "anthropic-ratelimit-unified-7d-reset": String(Math.round((now + 72 * HOUR) / 1000)),
+      "anthropic-ratelimit-unified-status": status === 429 ? "rejected" : "allowed",
+    },
+  };
+}
+
+test("P3: a failed turn handled across the stop moves no agent after it", async () => {
+  const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
+  const { h, stop } = start(
+    {
+      ...stopAtOnce,
+      claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} },
+    },
+    { providers: ["claude"], autoSwitch: true },
+  );
+  await settle(200);
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  // Account a is at its limit by a check made before the turn.
+  answers.a = usage(1, 0.7, 429);
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  // Paseo is slow to describe the agent, so the failed turn is handled across the stop.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    refresh: async () => {
+      await released;
+      return ref(id).refresh();
+    },
+  });
+  const handling = h.runHook("agent.turn.after", anyHook);
+  await settle(20);
+  await stop();
+  const atStop = { files: files(h.dir), reloaded: [...h.reloaded], sent: h.sent.length, notifications: h.notifications.length };
+  release();
+  await handling;
+  await settle(100);
+  assert.deepEqual(files(h.dir), atStop.files, "no Claude account record written after the stop");
+  assert.deepEqual(h.reloaded, atStop.reloaded, "no agent reloaded after the stop");
+  assert.equal(h.sent.length, atStop.sent, "no message sent after the stop");
+  assert.equal(h.notifications.length, atStop.notifications, "no notification sent after the stop");
+});
+
+test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
+  mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
+  const ca = await fetchProxyCa(mock.url);
+  let fetched!: () => void;
+  const answered = new Promise<void>((resolve) => (fetched = resolve));
+  const { controller, timeLimit } = handLimit();
+  const { h, stop } = start({
+    timeLimit,
+    // The fetch in the background answers when the test says.
+    fetchCa: async () => {
+      await answered;
+      return ca;
+    },
+  });
+  h.setSettings({ proxyUrl: mock.url, caFile: "" });
+  await settle(200);
+  // An RPC under way holds the stop, so the CA's write is handed in while the stop waits.
+  const releaseTrust = holdMetadata(h);
+  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
+  await settle(10);
+  const stopping = stop();
+  await settle(50);
+  fetched();
+  await ticks(30);
+  controller.abort();
+  await stopping;
+  const atStop = files(h.dir);
+  await settle(200);
+  releaseTrust();
+  await trusting;
+  await settle(100);
+  assert.deepEqual(files(h.dir), atStop, "no CA written after the stop");
+});
+
+test("P3: allowing a workspace whose write was handed in before the stop ran out of time does not land after it", async () => {
+  // The stop's time ends at different points of the write.
+  for (const n of [2, 6, 12, 24]) {
+    const { controller, timeLimit } = handLimit();
+    const { h, stop } = start({ timeLimit });
+    await settle(200);
+    await h.runHook("workspace.create.after", untrustedFork);
+    await settle();
+    const releaseTrust = holdMetadata(h);
+    const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
+    await settle(10);
+    const stopping = stop();
+    await settle(50);
+    releaseTrust();
+    await ticks(n);
+    controller.abort();
+    await stopping;
+    const atStop = files(h.dir);
+    await trusting;
+    await settle(200);
+    assert.deepEqual(files(h.dir), atStop, `the record changed after the stop (time ended after ${n} ticks)`);
+  }
+});
+
+test("P3: once the stop is over, every write to the data folder and every Paseo call that changes something refuses", async () => {
+  const h = createHarness({});
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  const stop = new PluginStop();
+  const host = stop.host(h.server);
+  // Paseo as the plugin's handlers get it.
+  let paseo!: PaseoCalls;
+  host.handle(statusRpc, (_input, context) => {
+    paseo = context.paseo;
+    return null as never;
+  });
+  await h.rpc(statusRpc.name, {});
+  const dir = join(h.dir, "data");
+  const folder = new DataFolder(dir, stop);
+  const path = join(dir, "kept.json");
+  await folder.write(path, "before\n", 0o600);
+  await stop.end();
+  const before = {
+    files: files(dir),
+    metadata: h.metadataWrites.length,
+    reloaded: h.reloaded.length,
+    sent: h.sent.length,
+    notifications: h.notifications.length,
+  };
+
+  // Every write the folder offers; one added later fails here until it is listed.
+  const writes: Record<string, () => Promise<unknown>> = {
+    write: () => folder.write(path, "after\n", 0o600),
+    writeTogether: () => folder.writeTogether([{ path, content: "after\n", mode: 0o600 }]),
+    remove: () => folder.remove(path),
+  };
+  const methods = Object.getOwnPropertyNames(DataFolder.prototype).filter((name) => name !== "constructor");
+  assert.deepEqual(methods.sort(), Object.keys(writes).sort(), "every method of the data folder is listed");
+  for (const [name, write] of Object.entries(writes)) {
+    await assert.rejects(write(), (error: Error) => error.message === STOPPED, `${name} refuses`);
+  }
+
+  // Every call the plugin can make on Paseo: only reads still answer.
+  const handles = { workspace: paseo.workspaces.ref("ws-a"), agent: paseo.agents.ref("agent-1") };
+  const calls = Object.entries(handles).flatMap(([kind, handle]) =>
+    Object.entries(handle).map(([name, call]) => ({ name: `${kind}.${name}`, call: call as (...args: unknown[]) => Promise<unknown> })),
+  );
+  assert.ok(calls.some((c) => c.name === "workspace.setMetadata") && calls.some((c) => c.name === "agent.reload"));
+  for (const { name, call } of calls) {
+    if (name.endsWith(".refresh")) {
+      await call();
+      continue;
+    }
+    await assert.rejects(call({ key: null }), (error: Error) => error.message === STOPPED, `${name} refuses`);
+  }
+  await assert.rejects(host.notify({ title: "t", body: "b" }), (error: Error) => error.message === STOPPED, "a notification refuses");
+
+  await settle();
+  assert.deepEqual(files(dir), before.files, "no file written or deleted");
+  assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
+  assert.equal(h.reloaded.length, before.reloaded, "no agent reloaded");
+  assert.equal(h.sent.length, before.sent, "no message sent");
+  assert.equal(h.notifications.length, before.notifications, "no notification sent");
+});
+
+test("P1: once the stop has begun, the plugin's settings listeners do nothing", async () => {
+  const h = createHarness({});
+  const stop = new PluginStop();
+  const host = stop.host(h.server);
+  const heard: string[] = [];
+  host.registerSettings(settingsDefinition).subscribe(() => void heard.push("settings"));
+  host.registerSettings(claudeSettingsDefinition).subscribe(() => void heard.push("claude"));
+  h.setSettings({ proxyUrl: "http://vault.internal:1" });
+  h.setClaudeSettings({ activeAccount: "" });
+  assert.deepEqual(heard, ["settings", "claude"]);
+  stop.begin();
+  h.setSettings({ proxyUrl: "http://vault.internal:2" });
+  h.setClaudeSettings({ activeAccount: "a" });
+  assert.deepEqual(heard, ["settings", "claude"], "Paseo's write of a document starts no work of the plugin");
 });

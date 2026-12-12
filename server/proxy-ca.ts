@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProxyCaStatus } from "../shared/rpc";
-import { ensurePrivateDir, writeFileAtomic } from "./data-dir";
+import type { DataFolder } from "./data-dir";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal } from "./signal";
 
@@ -145,19 +145,17 @@ export class ProxyCaStore {
   /** Fetches per proxy URL: one at a time for each. */
   private readonly fetches = new Map<string, SharedRead<void>>();
   private chain: Promise<unknown> = Promise.resolve();
-  /** Set once the plugin stops: no write is taken any more. */
-  private closed = false;
 
   constructor(
-    private readonly dir: string,
+    private readonly folder: DataFolder,
     private readonly fetchCa: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa> = fetchProxyCa,
     private readonly now: () => number = Date.now,
     private readonly log: (message: string) => void = () => {},
     /** The proxy URL launches use now; a fetch that ends after a change is dropped. */
     private readonly currentProxy: () => string | null = () => null,
   ) {
-    this.pemPath = join(dir, "proxy-ca.pem");
-    this.statePath = join(dir, "proxy-ca.json");
+    this.pemPath = join(folder.dir, "proxy-ca.pem");
+    this.statePath = join(folder.dir, "proxy-ca.json");
   }
 
   /** Reads what an earlier run stored. A missing or damaged record means: fetch again. */
@@ -238,8 +236,7 @@ export class ProxyCaStore {
       const previous = this.state;
       const fetchedAt = new Date(this.now()).toISOString();
       // Written every time, so a file deleted in the meantime comes back.
-      await ensurePrivateDir(this.dir);
-      await writeFileAtomic(this.pemPath, ca.pem, 0o644);
+      await this.folder.write(this.pemPath, ca.pem, 0o644);
       let record: StoredCa;
       let message: string | null = null;
       if (previous && previous.proxyUrl === url && previous.fingerprint === ca.fingerprint) {
@@ -277,20 +274,11 @@ export class ProxyCaStore {
     });
   }
 
-  /**
-   * Hands a write in, to run after those before it. Once the store is closed, a write handed in
-   * is dropped: work that outlives the plugin's stop (a fetch, a connection test) writes nothing.
-   */
+  /** Hands a write in, to run after those before it. */
   private write(work: () => Promise<void>): Promise<void> {
-    if (this.closed) return Promise.resolve();
     const next = this.chain.then(work);
     this.chain = next.catch(() => undefined);
     return next;
-  }
-
-  /** Takes no write from now on; writes handed in before still end (see `idle`). */
-  close(): void {
-    this.closed = true;
   }
 
   status(caFile: string, proxyUrl: string): ProxyCaStatus {
@@ -313,8 +301,7 @@ export class ProxyCaStore {
   }
 
   private async save(state: StoredCa): Promise<void> {
-    await ensurePrivateDir(this.dir);
-    await writeFileAtomic(this.statePath, JSON.stringify(state, null, 2) + "\n", 0o600);
+    await this.folder.write(this.statePath, JSON.stringify(state, null, 2) + "\n", 0o600);
   }
 
   /** Resolves once every write handed in so far has ended. */
