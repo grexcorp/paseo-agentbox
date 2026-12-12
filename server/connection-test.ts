@@ -6,7 +6,7 @@ import {
   proxyUrlProblem,
   type Settings,
 } from "../shared/settings";
-import { readCredentialFiles } from "./credentials";
+import { readCredentialFiles, type CredentialPair } from "./credentials";
 import { InfisicalClient, InfisicalError } from "./infisical";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
 import { timeoutSignal } from "./signal";
@@ -36,7 +36,7 @@ export interface ConnectionTestDeps {
   /** Called with the CA the proxy step fetched, so the caller can keep it. */
   onCa?: (proxyUrl: string, ca: FetchedCa) => void | Promise<void>;
   /** Reads the client ID and secret the settings name; by default, the two files. */
-  readCredentials?: (settings: Settings) => Promise<{ id: string; secret: string }>;
+  readCredentials?: (settings: Settings) => Promise<CredentialPair>;
   now?: () => number;
   stepTimeoutMs?: number;
   totalBudgetMs?: number;
@@ -88,7 +88,7 @@ export async function runConnectionTest(
     const creds = await step("credentials", async () => {
       const value = await (deps.readCredentials
         ? deps.readCredentials(settings)
-        : readCredentialFiles(settings.clientIdFile, settings.clientSecretFile));
+        : readCredentialFiles(settings));
       return { value, detail: "Both files are readable and not empty." };
     });
 

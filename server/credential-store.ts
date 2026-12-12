@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Settings } from "../shared/settings";
-import { readCredentialFiles } from "./credentials";
+import { readCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
@@ -56,7 +56,7 @@ export class CredentialStore {
    * The values as they would be stored, trimmed; throws when one looks wrong. Run before anything
    * is changed, so a refused save changes nothing.
    */
-  check(clientId: string, clientSecret: string): { id: string; secret: string } {
+  check(clientId: string, clientSecret: string): CredentialPair {
     const id = clientId.trim();
     const secret = clientSecret.trim();
     // Messages never repeat what was entered.
@@ -100,8 +100,8 @@ export class CredentialStore {
    * that does not match its fingerprint: one whose save or deletion was cut off. A pair without a
    * fingerprint was stored before there was one and is used as it is.
    */
-  async read(settings: Settings): Promise<{ id: string; secret: string }> {
-    const { id, secret } = await readCredentialFiles(settings.clientIdFile, settings.clientSecretFile);
+  async read(settings: Settings): Promise<CredentialPair> {
+    const { id, secret } = await readCredentialFiles(settings);
     if (!this.inUse(settings)) return { id, secret };
     let stored: string;
     try {
