@@ -110,7 +110,7 @@ export class BoxSource {
           stdio: ["ignore", "pipe", "ignore"],
         });
       } catch (error) {
-        resolve({ ok: false, reason: `cannot start (${(error as NodeJS.ErrnoException).code ?? "error"})` });
+        resolve(cannotStart(error as NodeJS.ErrnoException));
         return;
       }
       const chunks: Buffer[] = [];
@@ -139,12 +139,10 @@ export class BoxSource {
       child.unref();
       child.stdout?.on("data", (chunk: Buffer) => {
         size += chunk.length;
-        if (size > MAX_BOX_OUTPUT_BYTES) finish({ ok: false, reason: "output over 1 MiB" }, true);
+        if (size > MAX_BOX_OUTPUT_BYTES) finish({ ok: false, reason: TOO_MUCH_OUTPUT }, true);
         else chunks.push(chunk);
       });
-      child.on("error", (error: NodeJS.ErrnoException) =>
-        finish({ ok: false, reason: `cannot start (${error.code ?? "error"})` }, true),
-      );
+      child.on("error", (error: NodeJS.ErrnoException) => finish(cannotStart(error), true));
       child.on("close", (code, signal) => {
         if (signal) finish({ ok: false, reason: `ended by ${signal}` }, false);
         else if (code !== 0) finish({ ok: false, reason: `exit ${code}` }, false);
@@ -152,6 +150,14 @@ export class BoxSource {
       });
     });
   }
+}
+
+/** The reason of a run that printed more than the limit. */
+const TOO_MUCH_OUTPUT = `output over ${MAX_BOX_OUTPUT_BYTES / (1 << 20)} MiB`;
+
+/** The reason of a program that could not be started: the error code only. */
+function cannotStart(error: NodeJS.ErrnoException): Outcome {
+  return { ok: false, reason: `cannot start (${error.code ?? "error"})` };
 }
 
 /** The reason of a run ended by a stop, and of every read after it. */
