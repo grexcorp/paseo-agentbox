@@ -56,6 +56,21 @@ change (save or delete).
 | S6 | The client secret, client ID, session tokens and access tokens never appear in logs, RPC answers, errors or the settings. | model; `test/plugin.test.ts`: "no token in logs, status or settings", "source never logs request or response objects whole", "hardening: a login error that repeats the request does not carry the secret", "review 2: a long echoed secret does not leak in part"; `test/connection-test.test.ts`: "connection test: nothing secret in the result or the log" |
 | S7 | Once an assignment change or a catalog read has been applied and the project's turn ran, no active session of the connection in use holds a service the assignment as last saved does not reach with the catalog as the plugin last read it, unless its revocation failed and the log says so. Checked after every settle. The model also writes a project's entries another way with the same reach (single entries folded into a whole bundle, a whole bundle written as its services), which keeps the session. Added in the final review: nothing checked that these revocations happen. | model; "example: a session kept for entries written another way is revoked when a service leaves the bundle"; `test/plugin.test.ts`: "final review: a session kept for entries written another way is revoked when a service leaves the bundle", "final review: an older session agents still use is checked against the assignment as it is now" |
 
+## Stop (`server/stop-gate.ts`, `server/plugin.ts`)
+
+In `test/stop.test.ts`. The plugin does not rely on Paseo to stop calling its RPCs: every handler, the Claude
+accounts' too, is registered through `StopGate`. P1 calls every RPC the plugin registered, so one added later is
+covered without a change to the test.
+
+| ID | Invariant | Test |
+|---|---|---|
+| P1 | Once the stop has begun, every RPC answers "The plugin stopped" before its handler runs, pure reads too, so no answer shows state from before the stop: no request to Infisical, no file written or deleted, no workspace metadata written, no agent reloaded, no Claude account checked, no box command started. | "P1: after a stop, every RPC answers that the plugin stopped and starts no work" |
+| P2 | Work an RPC began before the stop ends before the stop does, or writes nothing after it: the stop waits for the RPCs under way within its time; a credential change whose turn comes after the stop's revocations changes nothing; once the stop has waited (or ran out of time), no CA is kept and no workspace is allowed. | "P2: an RPC under way when the stop begins ends before the stop does", "P2: a credential change whose turn comes after the stop's revocations changes nothing", "P2: a connection test under way at the stop keeps no CA it fetches after the stop", "P2: allowing a workspace still under way when the stop ran out of time leaves it blocked" |
+
+Not covered: an agent reload or a workspace metadata write through Paseo that an RPC under way makes after the
+stop ran out of time. Both handlers make these calls as they begin, so they are under way before the stop ends;
+the stop waits for them only within its time.
+
 ## Settings drafts and saves (`client/draft.ts`)
 
 In `test/draft.test.ts`, over random sequences of edits, section saves, discards, saves made elsewhere and

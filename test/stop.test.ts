@@ -11,8 +11,8 @@ import { MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle } from "./harness";
 
 /*
- * Invariant P1: once the plugin's stop has begun, no RPC starts work, and work begun before it
- * writes nothing after the stop has ended. See docs/invariants.md.
+ * Invariants P1 and P2: once the plugin's stop has begun, no RPC starts work; work an RPC began
+ * before it ends before the stop does, or writes nothing after it. See docs/invariants.md.
  */
 
 /** What every RPC answers once the plugin stopped. */
@@ -153,7 +153,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.equal(boxStarts(boxDir), 0, "no box command started");
 });
 
-test("P1: an RPC under way when the stop begins ends before the stop does", async () => {
+test("P2: an RPC under way when the stop begins ends before the stop does", async () => {
   const { h, stop } = start();
   await settle(200);
   await h.runHook("workspace.create.after", untrustedFork);
@@ -188,7 +188,7 @@ const stopAtOnce: Parameters<typeof createPlugin>[1] = {
   },
 };
 
-test("P1: a credential change whose turn comes after the stop's revocations changes nothing", async () => {
+test("P2: a credential change whose turn comes after the stop's revocations changes nothing", async () => {
   const { h, stop } = start(stopAtOnce);
   // The form stores the credentials only while no files are set by hand.
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
@@ -204,7 +204,7 @@ test("P1: a credential change whose turn comes after the stop's revocations chan
   assert.ok(!Object.keys(files(h.dir)).some((path) => path.includes("credentials")), "no credential file written");
 });
 
-test("P1: a connection test under way at the stop keeps no CA it fetches after the stop", async () => {
+test("P2: a connection test under way at the stop keeps no CA it fetches after the stop", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
   let asked!: () => void;
   const fetching = new Promise<void>((resolve) => (asked = resolve));
@@ -234,7 +234,7 @@ test("P1: a connection test under way at the stop keeps no CA it fetches after t
   assert.deepEqual(files(h.dir), atStop, "no CA written after the stop ended");
 });
 
-test("P1: allowing a workspace still under way when the stop ran out of time leaves it blocked", async () => {
+test("P2: allowing a workspace still under way when the stop ran out of time leaves it blocked", async () => {
   const { h, stop } = start(stopAtOnce);
   await settle(200);
   await h.runHook("workspace.create.after", untrustedFork);
