@@ -59,8 +59,7 @@ test("client: pagination, relogin on 401, errors carry Infisical's code but no s
   const client = new InfisicalClient({
     baseUrl: mock.url,
     projectId: PROJECT_ID,
-    readClientId: async () => CLIENT_ID,
-    readClientSecret: async () => CLIENT_SECRET,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
   });
   const all = await client.listServices();
   assert.equal(all.length, 230);
@@ -77,8 +76,7 @@ test("client: pagination, relogin on 401, errors carry Infisical's code but no s
   const bad = new InfisicalClient({
     baseUrl: mock.url,
     projectId: PROJECT_ID,
-    readClientId: async () => CLIENT_ID,
-    readClientSecret: async () => "wrong-" + CLIENT_SECRET,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: "wrong-" + CLIENT_SECRET }),
   });
   const loginErr = await bad.listServices().catch((e) => e);
   assert.match(loginErr.message, /Invalid credentials/);
@@ -89,8 +87,7 @@ test("client: unreachable Infisical gives a readable error", async () => {
   const client = new InfisicalClient({
     baseUrl: "http://127.0.0.1:1",
     projectId: PROJECT_ID,
-    readClientId: async () => CLIENT_ID,
-    readClientSecret: async () => CLIENT_SECRET,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
   });
   const err = await client.listServices().catch((e) => e);
   assert.match(err.message, /not reachable/);
@@ -276,7 +273,7 @@ test("default services apply to projects without an entry; changing defaults rev
 
 test("revoke button, stop and leftover cleanup", async () => {
   // A session left by an earlier, hard-killed run of this host, and one from another host.
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET });
+  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
   await client.createSession({ services: ["test-b"], ttl: "24h", label: "old", metadata: { app: "paseo", "paseo-host": "testhost-1234" } });
   await client.createSession({ services: ["test-b"], ttl: "24h", label: "other", metadata: { app: "paseo", "paseo-host": "otherhost" } });
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
@@ -619,7 +616,7 @@ test("hardening: a session holding a service taken out of the bundle is not hand
 });
 
 test("hardening: leftovers are looked for again after Infisical was down at start", async () => {
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET });
+  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
   await client.createSession({ services: ["test-b"], ttl: "24h", label: "old", metadata: { app: "paseo", "paseo-host": "testhost-1234" } });
   mock.failAll = 503;
   let clock = Date.now();
@@ -636,7 +633,7 @@ test("hardening: leftovers are looked for again after Infisical was down at star
 
 test("hardening: a login error that repeats the request does not carry the secret", async () => {
   mock.loginEcho = true;
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET });
+  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
   await assert.rejects(client.checkLogin(), (error: Error) => {
     assert.ok(!error.message.includes(CLIENT_SECRET));
     assert.match(error.message, /\*\*\*/);
@@ -665,7 +662,7 @@ test("review 2: a start during a connection change waits and gets a session of t
 });
 
 test("review 2: a replaced client does not log in again", async () => {
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET });
+  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
   client.retire();
   await assert.rejects(client.revokeSession("x"), /replaced/);
   assert.equal(mock.calls.filter((c) => c.path.includes("login")).length, 0);
@@ -751,7 +748,7 @@ test("review 2: a session request without an answer is looked for later", async 
   const { h, stop } = start({ defaultServices: ["test-b"] }, { now: () => clock, pruneIntervalMs: 20 });
   await settle(200);
   // The session Infisical created although the answer was lost.
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET });
+  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
   await client.createSession({ services: ["test-b"], ttl: "24h", label: "lost", metadata: { app: "paseo", "paseo-host": "testhost-1234" } });
   await h.rpc("agent-vault.catalog", {});
   mock.failAll = 503;
@@ -768,7 +765,7 @@ test("review 2: a session request without an answer is looked for later", async 
 test("review 2: a long echoed secret does not leak in part", async () => {
   mock.loginEcho = true;
   const secret = Array.from({ length: 60 }, (_, i) => `s${i}x`.padEnd(10, "q")).join("");
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readClientId: async () => CLIENT_ID, readClientSecret: async () => secret });
+  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret }) });
   await assert.rejects(client.checkLogin(), (error: Error) => {
     assert.ok(!error.message.includes(secret.slice(0, 20)), error.message);
     return true;
@@ -851,7 +848,7 @@ test("review 3: a session Infisical gives fewer services is reported, not fetche
     { assignments: { "prj-a": ["test-a", "test-b"] } },
     {
       createApi: (s: any) =>
-        new Short({ baseUrl: s.infisicalUrl, projectId: s.projectId, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET }),
+        new Short({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) }),
     },
   );
   await settle();
@@ -905,8 +902,10 @@ test("review 3: a connection change does not log in at the old Infisical with th
           new InfisicalClient({
             baseUrl: s.infisicalUrl,
             projectId: s.projectId,
-            readClientId: async () => readFileSync(s.clientIdFile, "utf8").trim(),
-            readClientSecret: async () => readFileSync(s.clientSecretFile, "utf8").trim(),
+            readCredentials: async () => ({
+              id: readFileSync(s.clientIdFile, "utf8").trim(),
+              secret: readFileSync(s.clientSecretFile, "utf8").trim(),
+            }),
             fetch: (async (input: string, init: RequestInit) => {
               if (input.startsWith(mock.url) && input.endsWith("/universal-auth/login")) {
                 loginsAtOld.push(JSON.parse(String(init.body)).clientId);
@@ -961,7 +960,7 @@ test("review 3: a stop that runs out of time says so", async () => {
 
 /** A client whose session requests reach Infisical but whose answers are lost when `lossy` says so. */
 function lossyApi(s: any, options: { lossy: () => boolean; listDelayMs?: number }) {
-  const real = new InfisicalClient({ baseUrl: s.infisicalUrl, projectId: s.projectId, readClientId: async () => CLIENT_ID, readClientSecret: async () => CLIENT_SECRET });
+  const real = new InfisicalClient({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
   return {
     listServices: (signal?: AbortSignal) => real.listServices(signal),
     revokeSession: (id: string, signal?: AbortSignal) => real.revokeSession(id, signal),
@@ -1272,8 +1271,7 @@ test("final review: a login that hangs does not hold up callers past their own t
   const client = new InfisicalClient({
     baseUrl: mock.url,
     projectId: PROJECT_ID,
-    readClientId: () => new Promise<string>(() => {}), // a credential file that never answers
-    readClientSecret: async () => CLIENT_SECRET,
+    readCredentials: () => new Promise<never>(() => {}), // a credential file that never answers
   });
   const first = client.listServices(timeoutSignal(50));
   const second = client.revokeSession("s-1", timeoutSignal(80));

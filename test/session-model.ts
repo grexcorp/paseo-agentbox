@@ -552,8 +552,10 @@ export class World {
       projectId: s.projectId,
       // Read at once rather than in the background, so the order of events does not depend on
       // how fast the disk answers.
-      readClientId: async () => readSecretFileNow("client ID", s.clientIdFile),
-      readClientSecret: async () => readSecretFileNow("client secret", s.clientSecretFile),
+      readCredentials: async () => ({
+        id: readSecretFileNow("client ID", s.clientIdFile),
+        secret: readSecretFileNow("client secret", s.clientSecretFile),
+      }),
       fetch: ((input: string | URL | Request, init?: RequestInit) => this.fetchFor(rec, input, init)) as typeof fetch,
     });
     const retire = client.retire.bind(client);

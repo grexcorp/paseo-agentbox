@@ -227,8 +227,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       new InfisicalClient({
         baseUrl: s.infisicalUrl,
         projectId: s.projectId,
-        readClientId: async () => (await credentials.read(s)).id,
-        readClientSecret: async () => (await credentials.read(s)).secret,
+        readCredentials: () => credentials.read(s),
       }));
 
   /** Fetches the proxy's CA when launches need it and none is stored or the stored one is old. */

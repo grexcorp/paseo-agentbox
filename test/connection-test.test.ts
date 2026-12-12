@@ -208,8 +208,7 @@ test("connection test: a test session whose answer got lost is found by its mark
           const real = new InfisicalClient({
             baseUrl: s.infisicalUrl,
             projectId: s.projectId,
-            readClientId: async () => id,
-            readClientSecret: async () => secret,
+            readCredentials: async () => ({ id, secret }),
             relogin: false,
           });
           return Object.assign(Object.create(real), {

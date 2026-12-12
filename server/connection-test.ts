@@ -182,8 +182,7 @@ function defaultApi(settings: Settings, clientId: string, clientSecret: string):
   return new InfisicalClient({
     baseUrl: settings.infisicalUrl,
     projectId: settings.projectId,
-    readClientId: async () => clientId,
-    readClientSecret: async () => clientSecret,
+    readCredentials: async () => ({ id: clientId, secret: clientSecret }),
     relogin: false,
   });
 }
