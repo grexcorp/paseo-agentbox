@@ -6,7 +6,7 @@ import {
   proxyUrlProblem,
   type Settings,
 } from "../shared/settings";
-import { readSecretFile } from "./credentials";
+import type { CredentialPair } from "./credentials";
 import { InfisicalClient, InfisicalError } from "./infisical";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
 import { timeoutSignal } from "./signal";
@@ -35,6 +35,8 @@ export interface ConnectionTestDeps {
   fetchCa?: (proxyUrl: string, signal: AbortSignal) => Promise<FetchedCa>;
   /** Called with the CA the proxy step fetched, so the caller can keep it. */
   onCa?: (proxyUrl: string, ca: FetchedCa) => void | Promise<void>;
+  /** Reads the client ID and secret the settings name, as the plugin's logins do. */
+  readCredentials: (settings: Settings) => Promise<CredentialPair>;
   now?: () => number;
   stepTimeoutMs?: number;
   totalBudgetMs?: number;
@@ -84,11 +86,8 @@ export async function runConnectionTest(
     });
 
     const creds = await step("credentials", async () => {
-      const [id, secret] = await Promise.all([
-        readSecretFile("client ID", settings.clientIdFile),
-        readSecretFile("client secret", settings.clientSecretFile),
-      ]);
-      return { value: { id, secret }, detail: "Both files are readable and not empty." };
+      const value = await deps.readCredentials(settings);
+      return { value, detail: "Both files are readable and not empty." };
     });
 
     const api = (deps.createApi ?? defaultApi)(settings, creds.id, creds.secret);
@@ -181,8 +180,7 @@ function defaultApi(settings: Settings, clientId: string, clientSecret: string):
   return new InfisicalClient({
     baseUrl: settings.infisicalUrl,
     projectId: settings.projectId,
-    readClientId: async () => clientId,
-    readClientSecret: async () => clientSecret,
+    readCredentials: async () => ({ id: clientId, secret: clientSecret }),
     relogin: false,
   });
 }

@@ -1,9 +1,15 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CredentialStore } from "../server/credential-store";
+import { DataFolder } from "../server/data-dir";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
+import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle } from "./harness";
 
@@ -65,7 +71,7 @@ test("stored credentials land in private files and only their paths come back", 
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(stored.clientIdFile).mode & 0o777, 0o600);
   assert.equal(statSync(stored.clientSecretFile).mode & 0o777, 0o600);
-  assert.deepEqual(readdirSync(dir).sort(), ["client-id", "client-secret"], "no temporary files left");
+  assert.deepEqual(readdirSync(dir).sort(), ["client-id", "client-secret", "fingerprint"], "no temporary files left");
 
   const status = await h.rpc("agent-vault.credentials", {});
   assert.ok(status.storedAt);
@@ -152,8 +158,7 @@ test("review: a rate-limited login is not remembered as refused credentials", as
     new InfisicalClient({
       baseUrl: mock.url,
       projectId: "p",
-      readClientId: async () => CLIENT_ID,
-      readClientSecret: async () => CLIENT_SECRET,
+      readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
     });
   mock.loginStatus = 429;
   await assert.rejects(client().checkLogin(), /Rate limit/);
@@ -212,4 +217,126 @@ test("final review: a refused save changes nothing, and revokes nothing", async 
   assert.ok((await open())?.AGENT_VAULT_PROXY, "and launches go on with it");
   assert.equal(mock.activeSessions().length, 1);
   await stop();
+});
+
+test("a pair whose save was cut off between its two files is not used, and says so", async () => {
+  // A stop that kills the plugin while it moves the new files into place leaves one file of the
+  // new pair next to one of the old pair. Either file may be the one that was replaced.
+  for (const replaced of ["client-secret", "client-id"]) {
+    const { h, stop, dataDir, open } = start();
+    const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+    h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+    await settle(200);
+    assert.ok((await open())?.AGENT_VAULT_PROXY, "the pair as stored works");
+    await stop();
+
+    const newValue = `new-${replaced}-0123456789abcdef`;
+    writeFileSync(join(dataDir, "credentials", replaced), newValue + "\n", { mode: 0o600 });
+    mock.loginAttempts = 0;
+    const logs: string[] = [];
+    const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: (m) => logs.push(m), pruneIntervalMs: 60_000, dataDir });
+    await settle(200);
+
+    assert.equal((await open())?.AGENT_VAULT_PROXY, undefined, `${replaced}: no session from a mixed pair`);
+    const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
+    assert.match(catalog.error ?? "", /The stored client ID and secret do not belong together; store them again/, replaced);
+    const test = await h.rpc("agent-vault.test-connection", {});
+    const step = test.steps.find((s: { id: string }) => s.id === "credentials");
+    assert.equal(step.status, "failed", replaced);
+    assert.match(step.detail, /do not belong together; store them again/, replaced);
+    assert.equal(mock.loginAttempts, 0, `${replaced}: no login with a mixed pair`);
+
+    const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+    assert.match(status.lastError?.message ?? "", /do not belong together; store them again/, `${replaced}: the panel says so`);
+    const text = JSON.stringify([catalog, test, status, await h.rpc("agent-vault.credentials", {})]) + logs.join("\n");
+    for (const secret of [CLIENT_SECRET, CLIENT_ID, newValue]) assert.ok(!text.includes(secret), `${replaced}: nothing secret shown`);
+    await again();
+  }
+});
+
+test("a deletion cut off between the two files leaves nothing that logs in", async () => {
+  const { h, stop, dataDir, open } = start();
+  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+  await settle(200);
+  assert.ok((await open())?.AGENT_VAULT_PROXY);
+  await stop();
+
+  // The deletion removes the secret first; the plugin ended right after it.
+  rmSync(stored.clientSecretFile);
+  mock.loginAttempts = 0;
+  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir });
+  await settle(200);
+  assert.equal((await open())?.AGENT_VAULT_PROXY, undefined);
+  const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
+  assert.match(catalog.error ?? "", /Cannot read the client secret file .* \(ENOENT\)/);
+  assert.equal((await h.rpc("agent-vault.credentials", {})).storedAt, null, "the form shows nothing stored");
+  assert.equal(mock.loginAttempts, 0);
+  await again();
+});
+
+test("a pair stored before there was a fingerprint is still used", async () => {
+  const { h, stop, dataDir, open } = start();
+  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+  await stop();
+  rmSync(join(dataDir, "credentials", "fingerprint"));
+  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir });
+  await settle(200);
+  assert.ok((await open())?.AGENT_VAULT_PROXY);
+  await again();
+});
+
+test("a login never sends a client ID and secret that were not stored together, wherever a save lands", async () => {
+  // The catalog, the leftover checks and the revocation queue log in without the host lock, so a
+  // save may land while a login reads the stored pair. Each run holds back another set of the
+  // login's file reads until a save is done, as a busy thread pool may; the login then sends the
+  // old pair, the new one, or nothing, never one of each.
+  const original = fsp.readFile;
+  const dir = mkdtempSync(join(tmpdir(), "agent-vault-login-"));
+  let reads = 0;
+  let held = new Set<number>();
+  let saved: Promise<void> = Promise.resolve();
+  (fsp as { readFile: unknown }).readFile = async (...args: Parameters<typeof original>) => {
+    if (String(args[0]).startsWith(dir) && held.has(++reads)) await saved;
+    return original(...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    const store = new CredentialStore(new DataFolder(dir, { land: (write) => write() }));
+    const s = { clientIdFile: store.clientIdFile, clientSecretFile: store.clientSecretFile } as Settings;
+    const pairs = [JSON.stringify(["old-id-0123", "old-secret-0123"]), JSON.stringify(["new-id-4567", "new-secret-4567"])];
+    // Every set of the login's first six reads of these files (a read of the pair takes three: the
+    // two files and the fingerprint), so a login that read the pair twice would be caught too.
+    for (let mask = 1; mask < 1 << 6; mask++) {
+      await store.save("old-id-0123", "old-secret-0123");
+      let sent: string | null = null;
+      const client = new InfisicalClient({
+        baseUrl: "http://192.0.2.10",
+        projectId: "p",
+        fetch: (async (_url: string, init: { body: string }) => {
+          const body = JSON.parse(init.body);
+          sent = JSON.stringify([body.clientId, body.clientSecret]);
+          return new Response(JSON.stringify({ accessToken: "t", expiresIn: 600 }), { status: 200 });
+        }) as unknown as typeof fetch,
+        // As the plugin passes the stored pair.
+        readCredentials: () => store.read(s),
+      });
+      reads = 0;
+      held = new Set([1, 2, 3, 4, 5, 6].filter((n) => mask & (1 << (n - 1))));
+      let done!: () => void;
+      saved = new Promise((resolve) => (done = resolve));
+      const login = client.checkLogin().catch((error: Error) => {
+        assert.match(error.message, /do not belong together/, `holding reads ${[...held]}`);
+      });
+      await store.save("new-id-4567", "new-secret-4567");
+      done();
+      await login;
+      if (sent !== null) assert.ok(pairs.includes(sent), `holding reads ${[...held]}: sent ${sent}`);
+    }
+  } finally {
+    (fsp as { readFile: unknown }).readFile = original;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

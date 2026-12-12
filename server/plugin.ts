@@ -32,7 +32,6 @@ import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
 import { CredentialStore } from "./credential-store";
-import { readSecretFile } from "./credentials";
 import { DataFolder, defaultDataDir } from "./data-dir";
 import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
@@ -228,8 +227,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       new InfisicalClient({
         baseUrl: s.infisicalUrl,
         projectId: s.projectId,
-        readClientId: () => readSecretFile("client ID", s.clientIdFile),
-        readClientSecret: () => readSecretFile("client secret", s.clientSecretFile),
+        readCredentials: () => credentials.read(s),
       }));
 
   /** Fetches the proxy's CA when launches need it and none is stored or the stored one is old. */
@@ -663,6 +661,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           now,
           // The CA the test fetched is as good as one fetched in the background.
           onCa: values.caFile ? undefined : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
+          readCredentials: (settings) => credentials.read(settings),
           ...deps.connectionTest,
         });
         const failed = result.steps.find((s) => s.status === "failed");

@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { X509Certificate } from "node:crypto";
 import { ProxyCaStore, type FetchedCa } from "../server/proxy-ca";
@@ -284,6 +284,21 @@ test("ci: launches get the CA path only once its record is written, so a restart
   });
   await again.load();
   assert.equal(again.pathFor("http://a:1"), join(dir, "proxy-ca.pem"));
+});
+
+test("a CA file its record does not describe is not used after a restart", async () => {
+  // A stop that ends the process after the new proxy-ca.pem landed and before its record leaves a
+  // CA next to a record of another one.
+  const dir = join(mkdtempSync(join(tmpdir(), "av-ca-")), "store");
+  const store = new ProxyCaStore(folder(dir), () => fetchProxyCa(mock.url));
+  await store.refresh("http://a:1");
+  assert.equal(store.pathFor("http://a:1"), join(dir, "proxy-ca.pem"));
+  writeFileSync(join(dir, "proxy-ca.pem"), CA_B);
+  const again = new ProxyCaStore(folder(dir), async () => {
+    throw new Error("down");
+  });
+  await again.load();
+  assert.equal(again.pathFor("http://a:1"), "", "a CA and a record that do not match are not used");
 });
 
 test("ci: a stop waits for a CA write under way", async () => {

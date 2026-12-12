@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { CatalogService } from "../shared/rpc";
+import type { CredentialPair } from "./credentials";
 
 /**
  * A small client for the Infisical endpoints this plugin uses. Every call works with the
@@ -25,8 +26,8 @@ export class InfisicalError extends Error {
 export interface InfisicalOptions {
   baseUrl: string;
   projectId: string;
-  readClientId(): Promise<string>;
-  readClientSecret(): Promise<string>;
+  /** The client ID and secret, from one read, so a login never pairs values stored apart. */
+  readCredentials(): Promise<CredentialPair>;
   fetch?: typeof fetch;
   now?: () => number;
   /** Log in again once when Infisical rejects the access token. Off for the connection test. */
@@ -206,10 +207,7 @@ export class InfisicalClient {
     }
     if (!this.loginInFlight) {
       this.loginInFlight = (async () => {
-        const [clientId, clientSecret] = await Promise.all([
-          this.options.readClientId(),
-          this.options.readClientSecret(),
-        ]);
+        const { id: clientId, secret: clientSecret } = await this.options.readCredentials();
         const key = createHash("sha256").update(`${this.base}\0${clientId}\0${clientSecret}`).digest("hex");
         const refused = refusedLogins.get(key);
         if (refused && this.now() - refused.at < LOGIN_RETRY_MS) throw refused.error;

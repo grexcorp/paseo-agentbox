@@ -29,7 +29,7 @@ import { bundleEntry, bundleGroups, expandEntries } from "../shared/assignment";
 import { findConflicts, hostKeys } from "../shared/hosts";
 import { infisicalUrlProblem } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
-import { expandPath, readSecretFile } from "../server/credentials";
+import { expandPath, readCredentialFiles, readSecretFile } from "../server/credentials";
 import { proxyWithToken } from "../server/env";
 import { InfisicalClient, InfisicalError, type CreatedSession } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
@@ -148,11 +148,10 @@ async function main(): Promise<void> {
   const client = new InfisicalClient({
     baseUrl: infisicalUrl,
     projectId,
-    readClientId: () => readSecretFile("client ID", clientIdFile),
-    readClientSecret: async () => {
-      const secret = await readSecretFile("client secret", clientSecretFile);
-      secrets.push(secret);
-      return secret;
+    readCredentials: async () => {
+      const pair = await readCredentialFiles({ clientIdFile, clientSecretFile });
+      secrets.push(pair.secret);
+      return pair;
     },
   });
 

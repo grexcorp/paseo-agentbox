@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import type { Settings } from "../shared/settings";
 
 /**
  * Expands `~`, `$CREDENTIALS_DIRECTORY` and `${CREDENTIALS_DIRECTORY}` (systemd `LoadCredential`)
@@ -35,4 +36,22 @@ export async function readSecretFile(label: string, path: string): Promise<strin
   const value = text.trim();
   if (!value) throw new Error(`The ${label} file ${file} is empty`);
   return value;
+}
+
+/** A client ID and its secret, as one value so they are always passed and read together. */
+export interface CredentialPair {
+  id: string;
+  secret: string;
+}
+
+/** Where the client ID and the client secret are kept, as the settings name them. */
+export type CredentialFiles = Pick<Settings, "clientIdFile" | "clientSecretFile">;
+
+/** Reads the client ID and the client secret from their files. */
+export async function readCredentialFiles(files: CredentialFiles): Promise<CredentialPair> {
+  const [id, secret] = await Promise.all([
+    readSecretFile("client ID", files.clientIdFile),
+    readSecretFile("client secret", files.clientSecretFile),
+  ]);
+  return { id, secret };
 }
