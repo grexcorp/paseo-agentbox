@@ -11,7 +11,8 @@ to agents). Do not change any file; report only.
 
 Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts), CONTRIBUTING.md (the "Known classes" table), docs/invariants.md.
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
-server/connection.ts, server/stop-gate.ts) is built so that these classes cannot occur by structure.
+server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
+structure.
 The box overview (server/box-source.ts, shared/boxes.ts, client/boxes-view.ts) runs a program named
 in the daemon's environment and shows what it prints. The Claude accounts part
 (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts, server/claude-usage.ts,
@@ -33,8 +34,8 @@ Severity:
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
   request ID or a token reaches the plugin's logs, files, notifications or RPC answers;
-  CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set for another provider, a
-  history view or an untrusted workspace; automatic switching moves an agent while it is off, or to an
+  CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set where invariant C3 in
+  docs/invariants.md says it is not; automatic switching moves an agent while it is off, or to an
   account that may not be chosen automatically or is at its limit for the agent's model.
 - minor: everything else.
 
