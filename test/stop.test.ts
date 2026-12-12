@@ -175,3 +175,27 @@ test("P1: an RPC under way when the stop begins ends before the stop does", asyn
   assert.equal(untrustedAtStop, "[]\n", "the workspace was allowed before the stop ended");
   assert.deepEqual(files(h.dir), atStop, "nothing written after the stop ended");
 });
+
+test("P1: a credential change whose turn comes after the stop's revocations changes nothing", async () => {
+  // A stop that runs out of time at once: it waits for nothing, so only the change itself can refuse.
+  const { h, stop } = start({
+    timeLimit: (ms, purpose) => {
+      const controller = new AbortController();
+      if (purpose === "stop") controller.abort();
+      const timer = setTimeout(() => controller.abort(), ms);
+      return { signal: controller.signal, clear: () => clearTimeout(timer) };
+    },
+  });
+  // The form stores the credentials only while no files are set by hand.
+  h.setSettings({ clientIdFile: "", clientSecretFile: "" });
+  await settle(200);
+  const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" });
+  await stop();
+  const answer = await saving.then(
+    () => "saved",
+    (error: Error) => error.message,
+  );
+  await settle(300);
+  assert.equal(answer, STOPPED);
+  assert.ok(!Object.keys(files(h.dir)).some((path) => path.includes("credentials")), "no credential file written");
+});

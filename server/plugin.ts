@@ -44,7 +44,7 @@ import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
 import { BoxSource } from "./box-source";
-import { StopGate } from "./stop-gate";
+import { PluginStoppedError, StopGate } from "./stop-gate";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
@@ -730,9 +730,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /**
    * A credential change: in the turn of settings changes and with the host lock held exclusively,
    * so it runs alone, after every launch under way, and connects anew before any launch goes on.
+   * One whose turn comes after the stop's (the stop revoked with the files as they were) changes
+   * nothing, as the stop may run out of time while it writes; one ahead of it, the stop waits for.
    */
   function credentialChange<T>(work: () => Promise<T>): Promise<T> {
-    return changes.run(() => lock.exclusive(work));
+    return changes.run(() =>
+      lock.exclusive(() => {
+        if (stopped) throw new PluginStoppedError();
+        return work();
+      }),
+    );
   }
 
   handle(credentialsRpc, async () => {
