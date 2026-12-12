@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import fc from "fast-check";
 import { BOX_ACTIONS, boxActionArgv, NO_BOX } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
@@ -94,4 +96,36 @@ test("B11: examples", () => {
   ]) {
     assert.equal(argv(refused), null, JSON.stringify(refused));
   }
+});
+
+/** Every source file the plugin ships, with its text. */
+function sources(): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(entry.name)) out.push([relative(ROOT, path), readFileSync(path, "utf8")]);
+    }
+  };
+  for (const dir of ["server", "shared", "client"]) walk(join(ROOT, dir));
+  for (const file of readdirSync(ROOT).filter((f) => /^index\..*\.tsx?$/.test(f))) {
+    out.push([file, readFileSync(join(ROOT, file), "utf8")]);
+  }
+  return out;
+}
+const ROOT = join(import.meta.dirname, "..");
+
+test("B13: one module starts the box command, with the program from the daemon's environment and the builder's argv", () => {
+  const files = sources();
+  const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
+  // Only this module can start a program at all.
+  assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts"]);
+  // The program is named only by the variable, read there from the daemon's environment.
+  assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
+  // An action's argv is made only by the builder.
+  assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
+  // The command is run by the list (with ls --json), nothing else.
+  assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|plan\.argv)/), ["server/box-source.ts"]);
+  assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);
 });
