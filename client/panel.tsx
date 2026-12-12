@@ -15,7 +15,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
-import { entryLabel } from "../shared/assignment";
+import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { CATALOG_KEY, statusKey } from "./keys";
 import { ProjectServicesEditor } from "./project-services";
@@ -169,7 +169,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
           ) : null}
           {s && s.dropped.length > 0 ? (
             <SettingsRow
-              label="Not granted any more"
+              label={NOT_GRANTED}
               error={s.dropped.map(entryLabel).join(", ")}
               hint="These assigned services are left out of new sessions."
             />

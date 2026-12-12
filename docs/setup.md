@@ -73,3 +73,57 @@ The proxy's CA certificate is fetched from the proxy, so there is nothing to ent
 Problems that only show up at a launch are listed in the workspace panel: services that are no longer granted,
 two services that cover the same host, and *Agent Vault did not answer within 10 s* when Infisical is slow (the
 launch then starts without services, unless the settings say to refuse it).
+
+## Box overview (optional)
+
+The *Boxes* tab shows each project of the host with its box: the box named like the last folder of the
+project's path (`/srv/projects/shop` has the box `shop`), its state, whether its image is current, its preview
+address and its role, next to the project's Agent Vault services and Claude account. The tab only shows; it
+starts, stops and creates nothing.
+
+The plugin does not know how your boxes are made. It reads them from a program you name in the daemon's
+environment, never in the plugin's settings (see [Security](security.md#box-overview)). With systemd, add the
+variable to the daemon's unit and restart the daemon:
+
+```ini
+[Service]
+Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box-list
+```
+
+Without the variable, or when the program fails, the tab says *No box overview on this host* and still shows
+the projects; the daemon log says why it failed.
+
+**How the program is called.** Each time the tab asks (when it opens, every minute while it is open, and on
+*Refresh*), the daemon runs:
+
+- `<program> ls --json`, with exactly these two arguments and no shell, in the folder `/`, as the daemon user;
+- with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
+  (those that are set), so rootless Podman works and nothing else is passed on;
+- for at most 5 seconds: then the program and everything it started (its process group) are killed;
+- reading at most 1 MiB from its standard output; its error output is not read. It has to exit with 0.
+
+The path in the variable has to be absolute.
+
+**What it prints.** A JSON array with one object per box:
+
+| Field | Value |
+|---|---|
+| `name` | The box name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 63 characters |
+| `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
+| `imageCurrent` | `true` or `false`: whether the box runs the newest image |
+| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null` |
+| `role` | At most 64 characters without control characters, or `null`; an empty role counts as `null` |
+
+```json
+[
+  { "name": "shop", "state": "running", "imageCurrent": true, "preview": "https://shop.example.com/", "role": "web" },
+  { "name": "worker", "state": "exited", "imageCurrent": false, "preview": null, "role": null }
+]
+```
+
+Further fields are ignored. An entry with a missing or invalid value is skipped as a whole, so are all entries of
+a name that appears more than once and every entry after the first 1000; the tab says how many were skipped.
+Output that is not a JSON array counts as a failure.
+
+Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told; that
+box is listed under *Boxes without a project*, as are the boxes that no project's folder names.

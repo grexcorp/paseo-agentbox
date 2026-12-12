@@ -40,6 +40,10 @@ Kept here; a run does not derive them anew.
   `paseo.workspaces.ref(…).refresh/setMetadata`; `paseo.agents.ref(…).reload/send`; the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)`. No `paseo` CLI.
+- **Paseo, box overview** (`server/box-source.ts`, `client/boxes-screen.tsx`): the daemon's environment as the
+  plugin server's `process.env` (`AGENT_VAULT_BOX_COMMAND` is read there only); `useProjects` with `groupBy` and
+  the project snapshot's `rootPath` (a project's box is the last folder of its path); `openExternalUrl` (opens a
+  box's preview, after the plugin's own `https:` check).
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
@@ -57,7 +61,8 @@ Kept here; a run does not derive them anew.
   revoked session is refused, the CA.
 - **Security premises** (`docs/security.md`, `docs/limits.md`): who can see or use a session (`scope=mine`,
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
-  gets no secret beyond its session token.
+  gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the
+  daemon's environment, so only whoever starts the daemon names the box command.
 
 ## A run
 

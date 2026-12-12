@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { boxSchema } from "./boxes";
 
 export const catalogServiceSchema = z.object({
   name: z.string(),
@@ -158,3 +159,21 @@ export const deleteCredentialsRpc = defineRpc({
   input: z.object({}),
   output: z.object({ removed: z.boolean(), unrevoked: z.number().int().nonnegative().default(0) }),
 });
+
+/**
+ * The boxes the box command lists, read anew for each call (calls at the same time share a read
+ * that began after they asked). `available` is false when there is no list: no box command set, or
+ * it failed; the daemon log says why.
+ */
+export const boxesRpc = defineRpc({
+  name: "agent-vault.boxes",
+  input: z.object({}),
+  output: z.object({
+    available: z.boolean(),
+    boxes: z.array(boxSchema),
+    /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
+    skipped: z.number().int().nonnegative(),
+    checkedAt: z.string(),
+  }),
+});
+export type BoxesResult = z.output<typeof boxesRpc.output>;

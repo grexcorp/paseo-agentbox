@@ -1,5 +1,6 @@
 import type { PluginClientContext, PluginSurfaceProps, PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { VaultBadge } from "./client/badge";
+import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
 import { NavProvider, SETTINGS_TABS, type Nav, type TabId } from "./client/nav";
 import { Overview } from "./client/overview";
@@ -10,6 +11,7 @@ const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Elemen
   settings: Overview,
   vault: SettingsScreen,
   claude: ClaudeScreen,
+  boxes: BoxesScreen,
 };
 
 export default function contribute(client: PluginClientContext) {
