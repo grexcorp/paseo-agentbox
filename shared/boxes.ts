@@ -52,12 +52,13 @@ export const boxSchema = z.object({
       if (safe === null) ctx.addIssue({ code: "custom", message: "not a safe https address" });
       return safe;
     }),
+  // An empty role is no role.
   role: z
     .string()
-    .min(1)
     .max(64)
     .refine((value) => !CONTROL.test(value), "control character")
-    .nullable(),
+    .nullable()
+    .transform((value) => (value === "" ? null : value)),
 });
 export type Box = z.output<typeof boxSchema>;
 

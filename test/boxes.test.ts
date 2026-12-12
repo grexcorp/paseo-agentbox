@@ -88,7 +88,7 @@ const validEntryArb = fc.record({
   state: fc.stringMatching(/^[a-z]{1,16}$/),
   imageCurrent: fc.boolean(),
   preview: fc.oneof(fc.constant(null), fc.constantFrom("https://example.com/", "https://box.example.com:8443/a?b=c")),
-  role: fc.oneof(fc.constant(null), fc.constantFrom("web", "db", "Primary database", "\u00e9t\u00e9", "x".repeat(64))),
+  role: fc.oneof(fc.constant(null), fc.constantFrom("", "web", "db", "Primary database", "\u00e9t\u00e9", "x".repeat(64))),
 });
 type Entry = Record<string, unknown>;
 const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
@@ -100,7 +100,7 @@ const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
     .constantFrom("http://example.com/", "javascript:alert(1)", "https://u:p@example.com/", "garbage", "", 5, false)
     .map((preview) => (e: Entry) => ({ ...e, preview })),
   fc
-    .constantFrom("", "x".repeat(65), "a\u0000b", "line\nbreak", "tab\there", "a\u007fb", "a\u0085b", "a\u009fb", 3, false)
+    .constantFrom("x".repeat(65), "a\u0000b", "line\nbreak", "tab\there", "a\u007fb", "a\u0085b", "a\u009fb", 3, false)
     .map((role) => (e: Entry) => ({ ...e, role })),
   fc.constantFrom("name", "state", "imageCurrent", "preview", "role").map((key) => (e: Entry) => {
     const { [key]: _gone, ...rest } = e;
@@ -139,7 +139,8 @@ test("B1: parsing never throws, keeps exactly the valid entries and counts the r
       const expected = valid.filter((e) => claims.get(e.name) === 1);
       assert.deepEqual(
         result.boxes,
-        expected.map((e) => ({ name: e.name, state: e.state, imageCurrent: e.imageCurrent, preview: e.preview, role: e.role })),
+        // An empty role is kept as no role.
+        expected.map((e) => ({ name: e.name, state: e.state, imageCurrent: e.imageCurrent, preview: e.preview, role: e.role || null })),
       );
       assert.equal(result.boxes.length + result.skipped, entries.length);
       assertKeptAreBoxes(result.boxes);
@@ -194,6 +195,11 @@ test("B1: a name two entries claim is not guessed at; extra keys are dropped", (
   const box = (name: string, state: string) => ({ name, state, imageCurrent: false, preview: null, role: null });
   const result = parseBoxList(JSON.stringify([box("a", "running"), { ...box("b", "exited"), extra: 1 }, box("a", "exited")]));
   assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2 });
+});
+
+test("B1: an empty role means no role; the entry is kept", () => {
+  const entry = { name: "web", state: "running", imageCurrent: true, preview: null, role: "" };
+  assert.deepEqual(parseBoxList(JSON.stringify([entry])), { ok: true, boxes: [{ ...entry, role: null }], skipped: 0 });
 });
 
 const NAME_POOL = ["alpha", "beta", "gamma", "d-1", "0x", "e".repeat(63)];

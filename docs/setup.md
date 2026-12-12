@@ -112,7 +112,7 @@ The path in the variable has to be absolute.
 | `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
 | `preview` | An `https://` address without user name or password, at most 2048 characters, or `null` |
-| `role` | 1 to 64 characters without control characters, or `null` |
+| `role` | At most 64 characters without control characters, or `null`; an empty role counts as `null` |
 
 ```json
 [
