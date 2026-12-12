@@ -125,5 +125,5 @@ Further fields are ignored. An entry with a missing or invalid value is skipped 
 a name that appears more than once and every entry after the first 1000; the tab says how many were skipped.
 Output that is not a JSON array counts as a failure.
 
-Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told. Boxes
-that no project's folder names are listed under *Boxes without a project*.
+Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told; that
+box is listed under *Boxes without a project*, as are the boxes that no project's folder names.
