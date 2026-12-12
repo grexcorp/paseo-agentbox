@@ -1,0 +1,152 @@
+import { after, before, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createPlugin } from "../server/plugin";
+import { forgetRefusedLogins } from "../server/infisical";
+import { MockInfisical } from "./mock-infisical";
+import { createHarness, openRequest, settle } from "./harness";
+
+/*
+ * Invariant P1: once the plugin's stop has begun, no RPC starts work, and work begun before it
+ * writes nothing after the stop has ended. See docs/invariants.md.
+ */
+
+/** What every RPC answers once the plugin stopped. */
+const STOPPED = "The plugin stopped";
+
+const FIXTURES = join(import.meta.dirname, "fixtures");
+/** Node's folder, so the box command's `#!/usr/bin/env node` finds it with the allowed PATH alone. */
+const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+
+let mock: MockInfisical;
+
+before(async () => {
+  mock = await new MockInfisical().start();
+});
+after(async () => {
+  await mock.stop();
+});
+beforeEach(() => {
+  forgetRefusedLogins();
+  mock.services = [{ name: "test-b", hostPattern: "postman-echo.com", bundles: ["bundle-b"] }];
+  mock.sessions = [];
+  mock.calls = [];
+  mock.delays = {};
+  mock.failAll = null;
+});
+
+/** Every file below `dir`, with a hash of its content and its mode, so any write or deletion shows. */
+function files(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (at: string) => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const path = join(at, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else out[path] = `${statSync(path).mode} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** How many times the box command started: box-hang-noted.mjs notes each start in `dir`. */
+function boxStarts(dir: string): number {
+  try {
+    return readFileSync(join(dir, "runs"), "utf8").split("\n").filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+}
+
+function start(extra: Parameters<typeof createPlugin>[1] = {}) {
+  const boxDir = mkdtempSync(join(tmpdir(), "av-box-"));
+  const h = createHarness(
+    { infisicalUrl: mock.url, defaultServices: ["test-b"] },
+    {
+      gatewayUrl: "http://127.0.0.1:9/account/{account}",
+      probe: false,
+      providers: ["codex"],
+      accounts: [
+        { name: "a", label: "Personal", tokenCreated: "", autoSelect: true },
+        { name: "b", label: "Second", tokenCreated: "", autoSelect: true },
+      ],
+      activeAccount: "a",
+    },
+  );
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
+  const logs: string[] = [];
+  const probes: string[] = [];
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
+    log: (m) => logs.push(m),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+    every: () => () => undefined,
+    later: () => () => undefined,
+    claudeProbe: async (url) => {
+      probes.push(url);
+      return { status: 200, headers: {} };
+    },
+    ...extra,
+  });
+  return { h, stop, logs, probes, boxDir };
+}
+
+const untrustedFork = {
+  workspace: { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} },
+};
+
+test("P1: after a stop, every RPC answers that the plugin stopped and starts no work", async () => {
+  const { h, stop, probes, boxDir } = start();
+  await settle(200);
+  // Work each RPC would find: an agent with a session and a Claude account, then on the wrong
+  // account; an untrusted workspace; the box list.
+  assert.ok(await h.runHook("agent.open.before", { request: openRequest() }));
+  await h.runHook("workspace.create.after", untrustedFork);
+  h.setClaudeSettings({ activeAccount: "b" });
+  await settle();
+  await stop();
+  await settle();
+
+  const before = {
+    infisical: mock.calls.length,
+    files: files(h.dir),
+    reloaded: [...h.reloaded],
+    metadata: h.metadataWrites.length,
+    probes: probes.length,
+  };
+  const names = h.rpcNames();
+  // Every RPC the plugin registers, including the Claude accounts' and the box list.
+  for (const name of ["agent-vault.status", "agent-vault.credentials.save", "agent-vault.claude.reopen", "agent-vault.boxes"]) {
+    assert.ok(names.includes(name), `${name} is registered`);
+  }
+  // One input with the fields of every RPC's input; the stop answers before an input is read.
+  const input = {
+    projectId: "prj-a",
+    workspaceId: "ws-fork",
+    refresh: true,
+    dismissChange: true,
+    clientId: "id-after-stop",
+    clientSecret: "secret-after-stop",
+    account: "a",
+  };
+  for (const name of names) {
+    await assert.rejects(
+      Promise.resolve().then(() => h.rpc(name, input)),
+      (error: Error) => error.message === STOPPED,
+      `${name} answers that the plugin stopped`,
+    );
+  }
+  await settle(500);
+  assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
+  assert.deepEqual(files(h.dir), before.files, "no file written or deleted");
+  assert.deepEqual(h.reloaded, before.reloaded, "no agent reloaded");
+  assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
+  assert.equal(probes.length, before.probes, "no Claude account checked");
+  assert.equal(boxStarts(boxDir), 0, "no box command started");
+});

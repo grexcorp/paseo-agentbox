@@ -34,6 +34,7 @@ import { CONTINUE_PROMPT, NO_GATEWAY, notifications } from "../shared/claude-tex
 import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
+import type { RpcHandle } from "./stop-gate";
 
 type PaseoApi = PluginHookContext["paseo"];
 
@@ -45,6 +46,8 @@ export interface WorkspaceFacts {
 }
 
 export interface ClaudeDeps {
+  /** Registers this part's RPCs: the plugin's one way, which answers none once the plugin stopped. */
+  handle: RpcHandle;
   now: () => number;
   log: (message: string) => void;
   dataDir: string;
@@ -554,13 +557,13 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     );
   });
 
-  server.handle(claudeStatusRpc, async (_input, { paseo }) => {
+  deps.handle(claudeStatusRpc, async (_input, { paseo }) => {
     seen(paseo);
     await ready;
     return status();
   });
 
-  server.handle(claudeCheckRpc, async ({ account }, { paseo }) => {
+  deps.handle(claudeCheckRpc, async ({ account }, { paseo }) => {
     seen(paseo);
     await ready;
     const names = account ? [account] : settings.accounts.map((a) => a.name);
@@ -570,7 +573,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     return status();
   });
 
-  server.handle(claudeReopenRpc, async ({ account }, { paseo }) => {
+  deps.handle(claudeReopenRpc, async ({ account }, { paseo }) => {
     seen(paseo);
     await ready;
     const ids = [...agents]

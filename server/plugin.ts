@@ -44,6 +44,7 @@ import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
 import { BoxSource } from "./box-source";
+import { StopGate } from "./stop-gate";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
@@ -181,6 +182,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   let stopped = false;
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stopped ? null : connection);
+  /** Every RPC handler is registered through `handle`: once the stop has begun, none starts. */
+  const gate = new StopGate();
+  const handle = gate.handle(server);
   const lock = new HostLock();
   const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, now, log);
   const settingsHandle = server.registerSettings(settingsDefinition);
@@ -199,6 +203,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const boxes = new BoxSource({ daemonEnv, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(server, {
+    handle,
     now,
     log,
     dataDir,
@@ -570,7 +575,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   ];
 
-  server.handle(catalogRpc, async ({ refresh }) => {
+  handle(catalogRpc, async ({ refresh }) => {
     const vault = connection?.vault;
     if (vault) {
       try {
@@ -596,14 +601,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     };
   });
 
-  server.handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
+  handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
     const vault = connection?.vault;
     if (vault) await withTimeout(vault.catalog.get(60_000), 5_000, "timeout").catch(() => undefined);
     manager.prune();
     return { ...manager.status(projectId, connection), untrusted: workspaceId ? await isUntrusted(paseo, workspaceId) : false };
   });
 
-  server.handle(revokeRpc, async ({ projectId }) => {
+  handle(revokeRpc, async ({ projectId }) => {
     // In the project's turn: sessions of the project being fetched now are revoked too, and
     // launches of other projects go on.
     const r = await manager.revokeProject(projectId, "revoked from the panel");
@@ -611,7 +616,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return r;
   });
 
-  server.handle(restartRpc, async ({ projectId }, { paseo }) => {
+  handle(restartRpc, async ({ projectId }, { paseo }) => {
     const agents = manager.staleAgents(projectId);
     const failures = await Promise.all(
       agents.map(async (id) => {
@@ -634,7 +639,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { reloaded: agents.length - failed, failed };
   });
 
-  server.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
+  handle(trustRpc, async ({ workspaceId }, { paseo }) => {
     await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
     await untrusted.delete(workspaceId);
     workspaces.delete(workspaceId);
@@ -645,7 +650,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // A second click while a test runs gets the same result, not a second login, unless the settings
   // or the stored credentials changed since that run began.
   let testRun: { key: string; promise: Promise<ConnectionTestResult> } | null = null;
-  server.handle(testConnectionRpc, async () => {
+  handle(testConnectionRpc, async () => {
     // Read the saved document rather than the applied copy, so a test right after a save checks
     // what was saved.
     const state = await settingsHandle.read();
@@ -673,9 +678,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
-  server.handle(boxesRpc, () => boxes.read());
+  handle(boxesRpc, () => boxes.read());
 
-  server.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
+  handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;
     if (!asked) throw new Error("The settings are not loaded yet");
     if (dismissChange) await proxyCa.dismissChange();
@@ -730,12 +735,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return changes.run(() => lock.exclusive(work));
   }
 
-  server.handle(credentialsRpc, async () => {
+  handle(credentialsRpc, async () => {
     const state = await settingsHandle.read();
     return credentialsStatus(state.status === "ready" ? (state.values as Settings) : null);
   });
 
-  server.handle(saveCredentialsRpc, ({ clientId, clientSecret }) =>
+  handle(saveCredentialsRpc, ({ clientId, clientSecret }) =>
     credentialChange(async () => {
       const state = await settingsHandle.read();
       if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
@@ -759,7 +764,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
-  server.handle(deleteCredentialsRpc, () =>
+  handle(deleteCredentialsRpc, () =>
     credentialChange(async () => {
       const { unrevoked, setAside } = await setAsideOldCredentials();
       let removed = false;
@@ -784,6 +789,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // From now on no launch decides on a session (see `forLaunches`); fetches under way end in
     // their project's turn, and changes waiting for the lock still see the connection they change.
     stopped = true;
+    gate.close();
     stopUpkeep();
     unsubscribe();
     for (const remove of removers) remove();
