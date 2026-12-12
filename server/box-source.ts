@@ -49,6 +49,8 @@ export class BoxSource {
   private readonly shared = new SharedRead(() => this.run());
   private readonly now: () => number;
   private readonly running = new Set<() => void>();
+  /** Set by `stop()`; from then on no program is started, also not by a read already queued. */
+  private stopped = false;
 
   constructor(private readonly options: BoxSourceOptions) {
     this.now = options.now ?? Date.now;
@@ -59,8 +61,9 @@ export class BoxSource {
     return this.shared.latest();
   }
 
-  /** Ends a run under way at once, the programs it started with it. */
+  /** Ends a run under way at once, the programs it started with it; no run starts after it. */
   stop(): void {
+    this.stopped = true;
     for (const end of this.running) end();
   }
 
@@ -87,10 +90,15 @@ export class BoxSource {
     return { available: true, boxes: list.boxes, skipped: list.skipped, checkedAt };
   }
 
-  /** Runs the program; the reason of a failure names no part of its output. */
+  /** Runs the program, never after a stop; the reason of a failure names no part of its output. */
   private runCommand(command: string, env: Record<string, string>): Promise<Outcome> {
     const timeoutMs = this.options.timeoutMs ?? BOX_TIMEOUT_MS;
     return new Promise((resolve) => {
+      // The one place that spawns: a run detached from the daemon must not begin once it stops.
+      if (this.stopped) {
+        resolve({ ok: false, reason: STOPPED });
+        return;
+      }
       let child: ChildProcess;
       try {
         child = spawn(command, BOX_COMMAND_ARGS, {
@@ -123,7 +131,7 @@ export class BoxSource {
         child.stdout?.destroy();
         resolve(outcome);
       };
-      const end = () => finish({ ok: false, reason: "stopped with the plugin" }, true);
+      const end = () => finish({ ok: false, reason: STOPPED }, true);
       this.running.add(end);
       // The deadline holds even when the program has ended but something it started keeps its
       // output open. The timer keeps the daemon up for at most that long; the child never does.
@@ -145,5 +153,8 @@ export class BoxSource {
     });
   }
 }
+
+/** The reason of a run ended by a stop, and of every read after it. */
+const STOPPED = "stopped with the plugin";
 
 type Outcome = { ok: true; stdout: string } | { ok: false; reason: string };

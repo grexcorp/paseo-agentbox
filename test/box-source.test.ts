@@ -207,6 +207,43 @@ test("B8: a stop ends a box command under way at once", async () => {
   assert.deepEqual(logs, ["box command: stopped with the plugin"]);
 });
 
+/** How many times box-hang-noted.mjs started with `dir` as XDG_RUNTIME_DIR. */
+function starts(dir: string): number {
+  try {
+    return readFileSync(join(dir, "runs"), "utf8").split("\n").filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+}
+
+test("B8: after a stop, a read queued behind the run under way starts no program", async () => {
+  const dir = runDir();
+  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
+  const first = boxes.read();
+  for (let i = 0; i < 100 && starts(dir) === 0; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(starts(dir), 1);
+  const queued = boxes.read();
+  boxes.stop();
+  const [a, b] = await Promise.all([first, queued]);
+  assert.equal(a.available, false);
+  assert.equal(b.available, false);
+  // Long enough for a program started by the queued read to note its start.
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(starts(dir), 1, "the queued read started the program after the stop");
+  assert.deepEqual(logs, ["box command: stopped with the plugin", "box command: stopped with the plugin"]);
+});
+
+test("B8: a read after a stop starts no program", async () => {
+  const dir = runDir();
+  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
+  boxes.stop();
+  const answer = await boxes.read();
+  assert.equal(answer.available, false);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(starts(dir), 0, "a read after the stop started the program");
+  assert.deepEqual(logs, ["box command: stopped with the plugin"]);
+});
+
 /** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
 function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
