@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { boxSchema, MAX_BOXES, parseBoxList, safePreview, type Box } from "../shared/boxes";
+import { boxesForProjects, boxSchema, MAX_BOXES, parseBoxList, safePreview, type Box } from "../shared/boxes";
 
 /*
  * Invariants B1, B2 and B6 of the box overview: the box list the box command prints, and how
@@ -194,4 +194,104 @@ test("B1: a name two entries claim is not guessed at; extra keys are dropped", (
   const box = (name: string, state: string) => ({ name, state, imageCurrent: false, preview: null, role: null });
   const result = parseBoxList(JSON.stringify([box("a", "running"), { ...box("b", "exited"), extra: 1 }, box("a", "exited")]));
   assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2 });
+});
+
+const NAME_POOL = ["alpha", "beta", "gamma", "d-1", "0x", "e".repeat(63)];
+// An empty last segment is not generated: "/srv/" + "" is the folder "srv". The examples cover "/" and "".
+const BAD_SEGMENTS = ["Alpha", "a_b", "-x", "a.b", "e".repeat(64), "with space"];
+
+test("B6: each project gets its box by folder name; shared names are ambiguous, never guessed", () => {
+  const scenario = fc.record({
+    boxNames: fc.uniqueArray(fc.constantFrom(...NAME_POOL), { maxLength: NAME_POOL.length }),
+    projects: fc.array(
+      fc.record({
+        segment: fc.oneof(fc.constantFrom(...NAME_POOL), fc.constantFrom(...BAD_SEGMENTS)),
+        parent: fc.constantFrom("", "/srv", "/srv/projects", "/work/code", "/Data/X_Y"),
+        slashes: fc.constantFrom("", "/", "//"),
+      }),
+      { maxLength: 8 },
+    ),
+  });
+  fc.assert(
+    fc.property(scenario, ({ boxNames, projects }) => {
+      const boxes: Box[] = boxNames.map((name, i) => ({
+        name,
+        state: i % 2 ? "running" : "exited",
+        imageCurrent: i % 3 === 0,
+        preview: null,
+        role: null,
+      }));
+      const input = projects.map((p, i) => ({ id: `p${i}`, rootPath: `${p.parent}/${p.segment}${p.slashes}` }));
+      const result = boxesForProjects(input, boxes);
+      const named = projects.filter((p) => NAME_POOL.includes(p.segment));
+
+      assert.deepEqual(
+        result.projects.map((p) => p.id),
+        input.map((p) => p.id),
+      );
+      for (const [i, p] of projects.entries()) {
+        const match = result.projects[i]?.match;
+        const box = boxes.find((b) => b.name === p.segment);
+        if (!NAME_POOL.includes(p.segment)) assert.deepEqual(match, { kind: "noName" });
+        else if (named.filter((q) => q.segment === p.segment).length > 1) assert.deepEqual(match, { kind: "ambiguous" });
+        else if (box) assert.deepEqual(match, { kind: "box", box });
+        else assert.deepEqual(match, { kind: "none" });
+      }
+      // Every box is shown once: at its one project, or among the unmatched.
+      const shown = result.projects.flatMap((p) => (p.match.kind === "box" ? [p.match.box] : []));
+      assert.deepEqual([...shown, ...result.unmatched].map((b) => b.name).sort(), boxNames.slice().sort());
+      assert.deepEqual(
+        result.unmatched,
+        boxes.filter((b) => !shown.includes(b)),
+      );
+      // Trailing slashes do not matter.
+      const trimmed = input.map((p) => ({ ...p, rootPath: p.rootPath.replace(/\/+$/, "") }));
+      assert.deepEqual(boxesForProjects(trimmed, boxes), result);
+    }),
+    params,
+  );
+});
+
+test("B6: examples of folder names", () => {
+  const box: Box = { name: "web", state: "running", imageCurrent: true, preview: null, role: null };
+  const result = boxesForProjects(
+    [
+      { id: "a", rootPath: "/srv/web/" },
+      { id: "b", rootPath: "/" },
+      { id: "c", rootPath: "" },
+      { id: "d", rootPath: "/srv/Web" },
+      { id: "e", rootPath: "/srv/api" },
+    ],
+    [box],
+  );
+  assert.deepEqual(result, {
+    projects: [
+      { id: "a", match: { kind: "box", box } },
+      { id: "b", match: { kind: "noName" } },
+      { id: "c", match: { kind: "noName" } },
+      { id: "d", match: { kind: "noName" } },
+      { id: "e", match: { kind: "none" } },
+    ],
+    unmatched: [],
+  });
+  const twice = boxesForProjects(
+    [
+      { id: "a", rootPath: "/srv/web" },
+      { id: "b", rootPath: "/other/web/" },
+    ],
+    [box],
+  );
+  assert.deepEqual(twice, {
+    projects: [
+      { id: "a", match: { kind: "ambiguous" } },
+      { id: "b", match: { kind: "ambiguous" } },
+    ],
+    unmatched: [box],
+  });
+  // A list with a name twice (not from parseBoxList, which skips such names) is not guessed at either.
+  const other: Box = { ...box, state: "exited" };
+  assert.deepEqual(boxesForProjects([{ id: "a", rootPath: "/srv/web" }], [box, other]), {
+    projects: [{ id: "a", match: { kind: "ambiguous" } }],
+    unmatched: [box, other],
+  });
 });

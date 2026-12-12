@@ -88,3 +88,59 @@ export function parseBoxList(stdout: string): BoxList {
   const boxes = valid.filter((box) => claims.get(box.name) === 1).slice(0, MAX_BOXES);
   return { ok: true, boxes, skipped: parsed.length - boxes.length };
 }
+
+/** What the overview shows at a project. */
+export type BoxMatch =
+  /** The box named like the project's folder. */
+  | { kind: "box"; box: Box }
+  /** The folder name is a box name, but there is no such box. */
+  | { kind: "none" }
+  /** Another project's folder has the same name (or the list has the name twice): no box is shown. */
+  | { kind: "ambiguous" }
+  /** The folder name is not a box name. */
+  | { kind: "noName" };
+
+export interface BoxOverview {
+  /** One per project, in the order given. */
+  projects: Array<{ id: string; match: BoxMatch }>;
+  /** Boxes shown at no project, in the order of the list. */
+  unmatched: Box[];
+}
+
+/** The box name a project's folder stands for: its last path segment, or null when that is no box name. */
+export function boxNameOf(rootPath: string): string | null {
+  const segment = rootPath.replace(/\/+$/, "").split("/").at(-1) ?? "";
+  return BOX_NAME_PATTERN.test(segment) ? segment : null;
+}
+
+/**
+ * Finds each project's box by the last segment of its folder. A name two projects share shows no
+ * box at either, since which one the box belongs to cannot be told. Every box is shown once: at its
+ * one project, or among the unmatched.
+ */
+export function boxesForProjects(
+  projects: ReadonlyArray<{ id: string; rootPath: string }>,
+  boxes: readonly Box[],
+): BoxOverview {
+  const count = <T>(items: readonly T[], key: (item: T) => string | null) => {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      const k = key(item);
+      if (k !== null) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const folders = count(projects, (p) => boxNameOf(p.rootPath));
+  const names = count(boxes, (b) => b.name);
+  const shown = new Set<Box>();
+  const matched = projects.map(({ id, rootPath }): { id: string; match: BoxMatch } => {
+    const name = boxNameOf(rootPath);
+    if (name === null) return { id, match: { kind: "noName" } };
+    if ((folders.get(name) ?? 0) > 1 || (names.get(name) ?? 0) > 1) return { id, match: { kind: "ambiguous" } };
+    const box = boxes.find((b) => b.name === name);
+    if (!box) return { id, match: { kind: "none" } };
+    shown.add(box);
+    return { id, match: { kind: "box", box } };
+  });
+  return { projects: matched, unmatched: boxes.filter((b) => !shown.has(b)) };
+}
