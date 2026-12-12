@@ -11,7 +11,9 @@ to agents). Do not change any file; report only.
 
 Read first: README.md and docs/ (setup, security, reference, limits), CONTRIBUTING.md (the "Known classes" table), docs/invariants.md.
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
-server/connection.ts) is built so that these classes cannot occur by structure.
+server/connection.ts) is built so that these classes cannot occur by structure. The box overview
+(server/box-source.ts, shared/boxes.ts, client/boxes-view.ts) runs a program named in the daemon's
+environment and shows what it prints.
 
 Report a finding only if you can show it: a script or a test (node --import tsx, using
 test/mock-infisical.ts and test/harness.ts like the existing tests) that fails on the current code.
@@ -20,7 +22,10 @@ Without a reproduction, list it separately under "unproven", at most 5.
 Severity:
 - blocker: an agent gets access it should not have, a session stays active after revoke/stop/
   connection change/credential change without the log saying so, a token or secret leaves the
-  process (logs, errors, RPC answers, settings), or the plugin hangs or crashes.
+  process (logs, errors, RPC answers, settings), or the plugin hangs or crashes. For the box
+  overview: the daemon runs a program other than the one its environment names, the program gets
+  environment variables beyond the allowlist in docs/setup.md, its output reaches a log or an error
+  or is shown as anything but plain text, or a preview link that is not https can be opened.
 - minor: everything else.
 
 For each finding say which known class it belongs to, or that it is a new class, and why the
