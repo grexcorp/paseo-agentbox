@@ -7,6 +7,7 @@ export const SETTINGS_TABS = [
   { id: "settings", title: "Overview", icon: "LayoutDashboard" },
   { id: "vault", title: "Agent Vault", icon: "KeyRound" },
   { id: "claude", title: "Claude accounts", icon: "Users" },
+  { id: "boxes", title: "Boxes", icon: "Boxes" },
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
 
