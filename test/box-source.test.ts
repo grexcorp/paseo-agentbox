@@ -169,7 +169,7 @@ test("B5: a program that never ends is killed at the deadline", async () => {
   assert.ok(Date.now() - started < 1000);
 });
 
-test("box reads asked during a run share the next run, never one that began before they asked", async () => {
+test("B7: box reads asked during a run share the next run, never one that began before they asked", async () => {
   const dir = runDir();
   let clock = 1_000_000;
   const logs: string[] = [];
@@ -195,7 +195,7 @@ test("box reads asked during a run share the next run, never one that began befo
   assert.deepEqual(logs, []);
 });
 
-test("a stop ends a box command under way at once", async () => {
+test("B8: a stop ends a box command under way at once", async () => {
   const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, 60_000);
   const started = Date.now();
   const reading = boxes.read();
@@ -240,7 +240,7 @@ test("boxes rpc: no box list without the variable; with a box command, its check
   await on.stop();
 });
 
-test("boxes rpc: a stop of the plugin ends a box command under way", async () => {
+test("B8: a stop of the plugin ends a box command under way", async () => {
   const { h, stop, logs } = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH });
   const started = Date.now();
   const reading = h.rpc("agent-vault.boxes", {});
