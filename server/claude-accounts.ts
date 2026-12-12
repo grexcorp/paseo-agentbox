@@ -1,4 +1,3 @@
-import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import type { UsageAccount, UsageScope } from "@getpaseo/plugin/server/usage";
 import { z } from "zod";
 import {
@@ -34,8 +33,8 @@ import { CONTINUE_PROMPT, NO_GATEWAY, notifications } from "../shared/claude-tex
 import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
-
-type PaseoApi = PluginHookContext["paseo"];
+import type { DataFolder } from "./data-dir";
+import type { PaseoCalls, PluginHost, StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -45,11 +44,13 @@ export interface WorkspaceFacts {
 }
 
 export interface ClaudeDeps {
+  /** The plugin's stop: once it has begun, no check, switch or resume starts. */
+  stop: StopState;
   now: () => number;
   log: (message: string) => void;
-  dataDir: string;
+  data: DataFolder;
   /** The workspace's project and trust, or null when it cannot be told. */
-  workspace: (paseo: PaseoApi, workspaceId: string) => Promise<WorkspaceFacts | null>;
+  workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<WorkspaceFacts | null>;
   /** Replaces the usage check's request, for tests; `model` is the general check's when not given. */
   probe?: (url: string, signal?: AbortSignal, model?: string) => Promise<CheckAnswer>;
   /** Runs `round` every `ms`; returns what cancels it. */
@@ -92,14 +93,12 @@ const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict(
  * on. Registers its settings, the turn hook, the usage source and its RPCs; the plugin's open hook
  * asks `accountForOpen`.
  */
-export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDeps) {
+export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const { now, log } = deps;
   const probe = deps.probe ?? ((url: string, signal?: AbortSignal, model?: string) => realProbe(url, signal, fetch, model));
-  const store = new ClaudeStore(deps.dataDir, log);
-  const handle = server.registerSettings(claudeSettingsDefinition);
+  const store = new ClaudeStore(deps.data, log);
+  const handle = host.registerSettings(claudeSettingsDefinition);
   let settings: ClaudeSettings = DEFAULT_CLAUDE_SETTINGS;
-  let stopped = false;
-  const stopping = new AbortController();
   const inFlight = new Map<string, Promise<Reading | null>>();
   const agents = new Map<string, AgentRecord>();
   /**
@@ -113,13 +112,13 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
   /** The check planned just after each full account's reset: when, and what cancels it. */
   const resetChecks = new Map<string, { at: number; cancel: () => void }>();
   /** Paseo as the latest hook or call handed it in; timers have none of their own. */
-  let paseoApi: PaseoApi | null = null;
+  let paseoApi: PaseoCalls | null = null;
   let resuming: Promise<void> = Promise.resolve();
   /** Turns started per agent, so a message that comes while a failed turn is handled is noticed. */
   const turns = new Map<string, number>();
 
   /** Keeps Paseo's handle for work that no hook starts, and goes on with agents that waited for it. */
-  function seen(paseo: PaseoApi): void {
+  function seen(paseo: PaseoCalls): void {
     const first = paseoApi === null;
     paseoApi = paseo;
     if (first) resumeWaiting();
@@ -163,15 +162,15 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
    */
   function check(account: string, maxAgeMs = CHECK_EVERY_MS, model: string | null = null): Promise<Reading | null> {
     const url = probeUrl(settings.gatewayUrl, account);
-    if (!url || !known(account) || stopped) return Promise.resolve(null);
+    if (!url || !known(account) || deps.stop.begun) return Promise.resolve(null);
     const latest = historyOf(account, model).at(-1);
     if (latest && now() - latest.at < maxAgeMs) return Promise.resolve(latest);
     const key = model ? `${account} ${model}` : account;
     const running = inFlight.get(key);
     if (running) return running;
     const work = (async () => {
-      const answer = await probe(url, stopping.signal, model ?? undefined);
-      if (stopped) return null;
+      const answer = await probe(url, deps.stop.signal, model ?? undefined);
+      if (deps.stop.begun) return null;
       const reading = classify(answer, now());
       if (model) await store.addModelReading(account, model, reading);
       else await store.addReading(account, reading);
@@ -196,7 +195,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
         // Every account, also one at its limit: it may have been reset early, and a refusal costs nothing.
         for (const account of settings.accounts) {
           for (const model of [null, ...modelsInUse()]) {
-            if (stopped) break;
+            if (deps.stop.begun) break;
             // A limit that ended since the last check: its numbers are from before the reset.
             await check(account.name, roundAge(account.name, model, maxAgeMs), model).catch((error: Error) =>
               log(`could not check Claude account ${account.name}${model ? ` with ${model}` : ""}: ${error.message}`),
@@ -231,7 +230,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     if (planned && planned.at === until) return;
     planned?.cancel();
     resetChecks.delete(key);
-    if (until === null || stopped) return;
+    if (until === null || deps.stop.begun) return;
     const cancel = deps.later(until - now() + AFTER_RESET_MS, () => {
       resetChecks.delete(key);
       if (!settings.probe && Object.keys(store.waiting()).length === 0) return;
@@ -245,7 +244,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
    * The model to check an agent's account with, as Paseo's snapshot of the agent says (see
    * `modelOfAgent`); the one noted before when Paseo does not answer in time.
    */
-  async function learnModel(paseo: PaseoApi, agentId: string): Promise<string | null> {
+  async function learnModel(paseo: PaseoCalls, agentId: string): Promise<string | null> {
     let cancel = () => {};
     const snapshot = await Promise.race([
       // Started inside the promise, so a Paseo without `refresh` only leaves the model unknown.
@@ -264,7 +263,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
   }
 
   /** Opens an agent again, so it starts with its account now, and tells it to go on; the error, if any. */
-  async function goOn(paseo: PaseoApi, agentId: string): Promise<Error | null> {
+  async function goOn(paseo: PaseoCalls, agentId: string): Promise<Error | null> {
     try {
       await paseo.agents.ref(agentId).reload();
       await paseo.agents.ref(agentId).send(CONTINUE_PROMPT);
@@ -283,13 +282,13 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
   function resumeWaiting(): void {
     resuming = resuming.then(async () => {
       await ready;
-      if (!paseoApi || stopped || !settings.autoSwitch) return;
+      if (!paseoApi || deps.stop.begun || !settings.autoSwitch) return;
       const paseo = paseoApi;
       for (const agentId of Object.keys(store.waiting())) {
         // Read again for each one: opening an earlier one takes a while, and this one may have
         // been written to or archived meanwhile.
         const waiting = store.waiting()[agentId];
-        if (!waiting || stopped) continue;
+        if (!waiting || deps.stop.begun) continue;
         const at = now();
         const account = resumeAccount({
           waiting,
@@ -323,9 +322,9 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     const at = told.get(key);
     if (at !== undefined) return;
     told.set(key, now());
-    void Promise.resolve(
-      server.notifications?.send({ ...text, key, ...(agentId ? { open: { type: "agent" as const, agentId } } : {}) }),
-    ).catch((error: Error) => log(`could not send a notification: ${error.message}`));
+    void host
+      .notify({ ...text, key, ...(agentId ? { open: { type: "agent" as const, agentId } } : {}) })
+      .catch((error: Error) => log(`could not send a notification: ${error.message}`));
   }
 
   /** The account an agent would get if it opened now, without any switch: for "reopen to change". */
@@ -348,11 +347,11 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
    * cannot be told). Opening while the chosen account is at its limit, with automatic switching
    * on, gives it the account that lasts longest instead.
    */
-  async function accountForOpen(paseo: PaseoApi, request: OpenFacts): Promise<string | null> {
+  async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
     await ready;
-    if (stopped || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
+    if (deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
       agents.delete(request.agentId);
       return null;
     }
@@ -444,9 +443,9 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
    * Otherwise a notification says when an account is free. Reads nothing of the turn but whether
    * it failed.
    */
-  async function onTurnFailed(agentId: string, background: boolean, paseo: PaseoApi): Promise<void> {
+  async function onTurnFailed(agentId: string, background: boolean, paseo: PaseoCalls): Promise<void> {
     const record = agents.get(agentId);
-    if (!record || background || stopped) return;
+    if (!record || background || deps.stop.begun) return;
     const from = record.account;
     const turn = turns.get(agentId) ?? 0;
     const model = await learnModel(paseo, agentId);
@@ -538,7 +537,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
   }
 
   // Someone wrote to a waiting agent (or another plugin did): it is no longer left to wait.
-  const removeTurnStartHook = server.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
+  host.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
     seen(paseo);
     turns.set(agent.id, (turns.get(agent.id) ?? 0) + 1);
     if (!store.waiting()[agent.id]) return;
@@ -546,7 +545,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     log(`agent ${agent.id} got a message; it no longer waits for a Claude account`);
   });
 
-  const removeTurnHook = server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
+  host.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     seen(paseo);
     if (outcome.kind !== "failed") return;
     await onTurnFailed(agent.id, agent.background, paseo).catch((error: Error) =>
@@ -554,13 +553,13 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     );
   });
 
-  server.handle(claudeStatusRpc, async (_input, { paseo }) => {
+  host.handle(claudeStatusRpc, async (_input, { paseo }) => {
     seen(paseo);
     await ready;
     return status();
   });
 
-  server.handle(claudeCheckRpc, async ({ account }, { paseo }) => {
+  host.handle(claudeCheckRpc, async ({ account }, { paseo }) => {
     seen(paseo);
     await ready;
     const names = account ? [account] : settings.accounts.map((a) => a.name);
@@ -570,7 +569,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     return status();
   });
 
-  server.handle(claudeReopenRpc, async ({ account }, { paseo }) => {
+  host.handle(claudeReopenRpc, async ({ account }, { paseo }) => {
     seen(paseo);
     await ready;
     const ids = [...agents]
@@ -588,7 +587,7 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     return { reopened: ids.length - failed, failed };
   });
 
-  server.registerUsageSource?.({
+  host.registerUsageSource({
     id: "claude-accounts",
     label: "Claude account",
     providers: ["claude"],
@@ -617,15 +616,12 @@ export function createClaudeAccounts(server: PluginServerContext, deps: ClaudeDe
     },
   });
 
+  /** Cancels the timers and waits for the work handed in; the plugin's stop has begun by then. */
   async function stop(): Promise<void> {
-    stopped = true;
-    stopping.abort();
     stopTimer();
     for (const planned of resetChecks.values()) planned.cancel();
     resetChecks.clear();
     unsubscribe();
-    removeTurnHook();
-    removeTurnStartHook();
     await resuming;
     await store.idle();
   }

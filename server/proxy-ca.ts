@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProxyCaStatus } from "../shared/rpc";
-import { ensurePrivateDir, writeFileAtomic } from "./data-dir";
+import type { DataFolder } from "./data-dir";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal } from "./signal";
 
@@ -147,15 +147,15 @@ export class ProxyCaStore {
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly dir: string,
+    private readonly folder: DataFolder,
     private readonly fetchCa: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa> = fetchProxyCa,
     private readonly now: () => number = Date.now,
     private readonly log: (message: string) => void = () => {},
     /** The proxy URL launches use now; a fetch that ends after a change is dropped. */
     private readonly currentProxy: () => string | null = () => null,
   ) {
-    this.pemPath = join(dir, "proxy-ca.pem");
-    this.statePath = join(dir, "proxy-ca.json");
+    this.pemPath = join(folder.dir, "proxy-ca.pem");
+    this.statePath = join(folder.dir, "proxy-ca.json");
   }
 
   /** Reads what an earlier run stored. A missing or damaged record means: fetch again. */
@@ -230,14 +230,13 @@ export class ProxyCaStore {
   store(proxyUrl: string, ca: FetchedCa, options: { onlyCurrent?: boolean } = {}): Promise<void> {
     const url = normalize(proxyUrl);
     // Writes run one after another, so the file and the record always match.
-    const next = this.chain.then(async () => {
+    return this.write(async () => {
       const current = options.onlyCurrent ? this.currentProxy() : null;
       if (current !== null && normalize(current) !== url) return;
       const previous = this.state;
       const fetchedAt = new Date(this.now()).toISOString();
       // Written every time, so a file deleted in the meantime comes back.
-      await ensurePrivateDir(this.dir);
-      await writeFileAtomic(this.pemPath, ca.pem, 0o644);
+      await this.folder.write(this.pemPath, ca.pem, 0o644);
       let record: StoredCa;
       let message: string | null = null;
       if (previous && previous.proxyUrl === url && previous.fingerprint === ca.fingerprint) {
@@ -263,18 +262,21 @@ export class ProxyCaStore {
       if (this.error?.proxyUrl === url) this.error = null;
       this.failedAt.delete(url);
     });
-    this.chain = next.catch(() => undefined);
-    return next;
   }
 
   /** Hides the notice about a changed CA. */
   dismissChange(): Promise<void> {
-    const next = this.chain.then(async () => {
+    return this.write(async () => {
       if (!this.state?.changedAt) return;
       const record = { ...this.state, changedAt: null, previousFingerprint: null };
       await this.save(record);
       this.state = record;
     });
+  }
+
+  /** Hands a write in, to run after those before it. */
+  private write(work: () => Promise<void>): Promise<void> {
+    const next = this.chain.then(work);
     this.chain = next.catch(() => undefined);
     return next;
   }
@@ -299,8 +301,7 @@ export class ProxyCaStore {
   }
 
   private async save(state: StoredCa): Promise<void> {
-    await ensurePrivateDir(this.dir);
-    await writeFileAtomic(this.statePath, JSON.stringify(state, null, 2) + "\n", 0o600);
+    await this.folder.write(this.statePath, JSON.stringify(state, null, 2) + "\n", 0o600);
   }
 
   /** Resolves once every write handed in so far has ended. */

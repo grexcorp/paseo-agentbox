@@ -56,6 +56,29 @@ change (save or delete).
 | S6 | The client secret, client ID, session tokens and access tokens never appear in logs, RPC answers, errors or the settings. | model; `test/plugin.test.ts`: "no token in logs, status or settings", "source never logs request or response objects whole", "hardening: a login error that repeats the request does not carry the secret", "review 2: a long echoed secret does not leak in part"; `test/connection-test.test.ts`: "connection test: nothing secret in the result or the log" |
 | S7 | Once an assignment change or a catalog read has been applied and the project's turn ran, no active session of the connection in use holds a service the assignment as last saved does not reach with the catalog as the plugin last read it, unless its revocation failed and the log says so. Checked after every settle. The model also writes a project's entries another way with the same reach (single entries folded into a whole bundle, a whole bundle written as its services), which keeps the session. Added in the final review: nothing checked that these revocations happen. | model; "example: a session kept for entries written another way is revoked when a service leaves the bundle"; `test/plugin.test.ts`: "final review: a session kept for entries written another way is revoked when a service leaves the bundle", "final review: an older session agents still use is checked against the assignment as it is now" |
 
+## Stop (`server/stop.ts`, `server/data-dir.ts`, `server/plugin.ts`)
+
+In `test/stop.test.ts`. The plugin does not rely on Paseo to stop calling it, nor to drop what the plugin
+calls after its stop. One stop object (`PluginStop`) has two moments: the stop *begins* when Paseo asks the
+plugin to stop, and it is *over* when the plugin's stop function returns, also when it ran out of time.
+Everything the plugin registers with Paseo and calls on it goes through `PluginStop.host`: RPCs, hooks, the
+usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
+`PASEO_CALLS`. Every file the plugin writes or deletes goes through `DataFolder`. P1 calls every RPC and every
+hook the plugin registered, and P3 every write `DataFolder` offers and every Paseo call the plugin can make, so
+one added later is covered without a change to the tests.
+
+| ID | Invariant | Test |
+|---|---|---|
+| P1 | Once the stop has begun, nothing new starts. Every RPC the plugin registered and every usage read answers "The plugin stopped" before its handler runs, pure reads too, so no answer shows state from before the stop; every hook Paseo still calls does nothing and leaves its request as it is; a write of a settings document starts no work of the plugin. No request to Infisical, no file written or deleted, no workspace metadata written, no agent reloaded or sent a message, no notification sent, no Claude account checked, no box command started. The RPCs of the settings documents are Paseo's own (`registerSettings`): no plugin code runs for them and the write is Paseo's, so they are outside this gate. | "P1: after a stop, every RPC answers that the plugin stopped and starts no work", "P1: after a stop, every hook Paseo still calls does nothing", "P1: once the stop has begun, the plugin's settings listeners do nothing" |
+| P2 | Work an RPC or a hook began before the stop ends before the stop does, within the stop's time: the stop waits for the RPCs and hooks under way, then for the writes they handed in. A credential change whose turn under the host lock has not come when the stop begins changes nothing and answers "The plugin stopped": the stop revokes with the files as they are, and nothing would revoke the sessions of an identity replaced after that. | "P2: an RPC under way when the stop begins ends before the stop does", "P2: a hook under way when the stop begins ends before the stop does", "P2: a credential change whose turn comes after the stop's revocations changes nothing", "P2: a connection test under way at the stop keeps no CA it fetches after the stop", "P2: allowing a workspace still under way when the stop ran out of time leaves it blocked" |
+| P3 | Once the stop is over, nothing lands: every write and deletion in the data folder and the credential files, and every Paseo call that changes something (workspace metadata, an agent's reload or message, a notification), refuses with "The plugin stopped" at the moment it would happen, whatever began it (an RPC, a hook, a timer). A write under way when the stop ends is waited for before the stop returns, so none lands after it. | "P3: once the stop is over, every write to the data folder and every Paseo call that changes something refuses", "P3: a credential save under way when the stop ran out of time stores nothing after it", "P3: a failed turn handled across the stop moves no agent after it", "P3: a CA write handed in before the stop ran out of time does not land after it", "P3: allowing a workspace whose write was handed in before the stop ran out of time does not land after it" |
+
+Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
+agent reload that Paseo is still carrying out when the stop returns may take effect afterwards; the plugin
+makes no such call once the stop is over. Requests to Infisical are not refused either: the stop's own
+revocations go on after it ran out of time, while the process lives, so that fewer sessions stay active, and a
+connection test under way may still fetch its one-minute test session, which it revokes itself.
+
 ## Settings drafts and saves (`client/draft.ts`)
 
 In `test/draft.test.ts`, over random sequences of edits, section saves, discards, saves made elsewhere and

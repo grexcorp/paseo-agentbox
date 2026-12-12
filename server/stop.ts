@@ -1,0 +1,222 @@
+import type {
+  PluginHookContext,
+  PluginHookPayload,
+  PluginHookResult,
+  PluginHooks,
+  PluginNotificationSendInput,
+  PluginNotificationSendResult,
+  PluginServerContext,
+  UsageSourceRegistration,
+} from "@getpaseo/plugin/server";
+import type { PluginRpcContract } from "@getpaseo/plugin";
+import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
+import type { Landing } from "./data-dir";
+
+/** A value as it crosses the wire; the SDK's `PluginWireInput`, which its root does not export. */
+type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
+
+/** What the plugin answers once its stop has begun, and what a write or a change refused after it throws. */
+export class PluginStoppedError extends Error {
+  constructor() {
+    super("The plugin stopped");
+    this.name = "PluginStoppedError";
+  }
+}
+
+type PaseoApi = PluginHookContext["paseo"];
+
+/**
+ * The calls of Paseo's API the plugin makes, each named a read (changes nothing) or a change
+ * (refused once the stop is over). A call not listed here cannot be made from plugin code.
+ */
+export const PASEO_CALLS = {
+  workspace: { refresh: "read", setMetadata: "change" },
+  agent: { refresh: "read", reload: "change", send: "change" },
+} as const;
+
+type WorkspaceCalls = Pick<ReturnType<PaseoApi["workspaces"]["ref"]>, keyof typeof PASEO_CALLS.workspace>;
+type AgentCalls = Pick<ReturnType<PaseoApi["agents"]["ref"]>, keyof typeof PASEO_CALLS.agent>;
+
+/** Paseo as the plugin's hooks and RPCs get it: only the calls in `PASEO_CALLS`. */
+export interface PaseoCalls {
+  workspaces: { ref(id: string): WorkspaceCalls };
+  agents: { ref(id: string): AgentCalls };
+}
+
+/** What an RPC handler gets beside its input. */
+export interface RpcContext {
+  paseo: PaseoCalls;
+}
+
+/** What a hook handler gets beside its payload. */
+export interface HookContext {
+  paseo: PaseoCalls;
+  signal: AbortSignal;
+}
+
+/** Registers an RPC handler, as `PluginServerContext.handle` does for RPCs. */
+export type RpcHandle = <I extends ZodType, O extends ZodType>(
+  contract: PluginRpcContract<I, O>,
+  handler: (input: ZodOutput<I>, context: RpcContext) => Wire<ZodInput<O>> | Promise<Wire<ZodInput<O>>>,
+) => void;
+
+/** Registers a hook handler, as `PluginServerContext.addHook` does. */
+export type AddHook = <Name extends keyof PluginHooks>(
+  name: Name,
+  handler: (payload: PluginHookPayload<Name>, context: HookContext) => Promise<PluginHookResult<Name>>,
+) => () => void;
+
+/** The plugin's way to Paseo: what its parts register and call, all of it behind the stop. */
+export interface PluginHost {
+  handle: RpcHandle;
+  addHook: AddHook;
+  registerSettings: PluginServerContext["registerSettings"];
+  registerUsageSource(source: UsageSourceRegistration): void;
+  notify(input: PluginNotificationSendInput): Promise<PluginNotificationSendResult | undefined>;
+}
+
+/** What background work asks of the stop: whether it has begun, and a signal that aborts then. */
+export interface StopState {
+  readonly begun: boolean;
+  readonly signal: AbortSignal;
+}
+
+/** Counts `promise` in `set` until it settles. */
+function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
+  const settled = promise.then(
+    () => undefined,
+    () => undefined,
+  );
+  set.add(settled);
+  void settled.then(() => set.delete(settled));
+}
+
+/**
+ * The plugin's stop, with its two moments. Once it has begun (`begin`), nothing new starts: every
+ * RPC and usage read answers `PluginStoppedError` before its handler runs, every hook does nothing,
+ * the hooks are taken away, and background work sees `begun`. Once it is over (`end`, when the
+ * plugin's stop function returns, also after it ran out of time), nothing lands: every write to
+ * the data folder (`land`, see `DataFolder`) and every Paseo call that changes something refuses
+ * with `PluginStoppedError` at the moment it would happen. Neither relies on Paseo to stop calling.
+ */
+export class PluginStop implements Landing, StopState {
+  private moment: "running" | "begun" | "over" = "running";
+  private readonly began = new AbortController();
+  /** RPCs, hooks and usage reads under way. */
+  private readonly calls = new Set<Promise<unknown>>();
+  /** Writes under way. */
+  private readonly landings = new Set<Promise<unknown>>();
+  private readonly removers: Array<() => void> = [];
+
+  get begun(): boolean {
+    return this.moment !== "running";
+  }
+
+  get signal(): AbortSignal {
+    return this.began.signal;
+  }
+
+  /** The one way the plugin registers with and calls Paseo; `server` itself is used nowhere else. */
+  host(server: PluginServerContext): PluginHost {
+    const stopped = () => Promise.reject(new PluginStoppedError());
+    return {
+      handle: (contract, handler) =>
+        server.handle(contract, (input, context) =>
+          this.run(() => handler(input, { paseo: this.paseo(context.paseo) }), stopped),
+        ),
+      addHook: (name, handler) => {
+        const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
+          this.run(
+            () => handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal }),
+            () => Promise.resolve(undefined),
+          )) as Parameters<typeof server.addHook<typeof name>>[1]);
+        this.removers.push(remove);
+        return remove;
+      },
+      // Paseo serves the settings documents itself; once the stop has begun, a write of one starts
+      // no work of the plugin.
+      registerSettings: (definition) => {
+        const settings = server.registerSettings(definition);
+        return {
+          read: () => settings.read(),
+          subscribe: (listener) => settings.subscribe((state) => (this.begun ? undefined : listener(state))),
+        };
+      },
+      registerUsageSource: (source) =>
+        server.registerUsageSource?.({
+          ...source,
+          discover: (scope) => this.run(() => source.discover(scope), stopped),
+          fetch: (input) => this.run(() => source.fetch(input), stopped),
+        }),
+      notify: async (input) => {
+        this.refuseOnceOver();
+        return server.notifications?.send(input);
+      },
+    };
+  }
+
+  /** The stop has begun: nothing new starts. */
+  begin(): void {
+    if (this.begun) return;
+    this.moment = "begun";
+    this.began.abort();
+    for (const remove of this.removers.splice(0)) remove();
+  }
+
+  /** Resolves once every RPC, hook and usage read under way has ended. */
+  async idle(): Promise<void> {
+    await Promise.all([...this.calls]);
+  }
+
+  /**
+   * The stop is over: nothing lands from now on. Resolves once the writes under way have ended,
+   * so none lands after the stop returned; each is a few file operations.
+   */
+  async end(): Promise<void> {
+    this.begin();
+    this.moment = "over";
+    await Promise.all([...this.landings]);
+  }
+
+  land<T>(write: () => Promise<T>): Promise<T> {
+    if (this.moment === "over") return Promise.reject(new PluginStoppedError());
+    const landing = write();
+    track(this.landings, landing);
+    return landing;
+  }
+
+  private refuseOnceOver(): void {
+    if (this.moment === "over") throw new PluginStoppedError();
+  }
+
+  /** Runs `work` unless the stop has begun (then `stopped`), and counts it as under way until it settles. */
+  private run<T>(work: () => T | Promise<T>, stopped: () => Promise<T>): Promise<T> {
+    if (this.begun) return stopped();
+    let result: Promise<T>;
+    try {
+      result = Promise.resolve(work());
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    track(this.calls, result);
+    return result;
+  }
+
+  /** `api` with only the calls in `PASEO_CALLS`; a change refuses once the stop is over. */
+  private paseo(api: PaseoApi): PaseoCalls {
+    const wrap = <H extends object>(handle: H, calls: Record<string, "read" | "change">) =>
+      Object.fromEntries(
+        Object.entries(calls).map(([name, kind]) => [
+          name,
+          async (...args: unknown[]) => {
+            if (kind === "change") this.refuseOnceOver();
+            return (handle as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+          },
+        ]),
+      );
+    return {
+      workspaces: { ref: (id) => wrap(api.workspaces.ref(id), PASEO_CALLS.workspace) as unknown as WorkspaceCalls },
+      agents: { ref: (id) => wrap(api.agents.ref(id), PASEO_CALLS.agent) as unknown as AgentCalls },
+    };
+  }
+}

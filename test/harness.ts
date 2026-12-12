@@ -166,6 +166,17 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       for (const l of listeners) l(state);
     },
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
+    /**
+     * Every hook handler registered now, by hook name: kept to call later as Paseo would call one it
+     * dispatched before the plugin took it away.
+     */
+    hookHandlers: (): Array<[string, (payload: any) => Promise<any>]> =>
+      [...hooks].flatMap(([name, list]) =>
+        list.map((handler): [string, (payload: any) => Promise<any>] => [
+          name,
+          (payload) => handler(payload, { paseo, signal: new AbortController().signal }),
+        ]),
+      ),
     async runHook(name: string, payload: any): Promise<any> {
       let result: any = undefined;
       for (const handler of hooks.get(name) ?? []) {
@@ -177,6 +188,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       }
       return result;
     },
+    /** The names of every RPC the plugin registered, in the order it registered them. */
+    rpcNames: () => [...rpcs.keys()],
     async rpc(name: string, input: any): Promise<any> {
       const handler = rpcs.get(name);
       if (!handler) throw new Error(`no rpc ${name}`);

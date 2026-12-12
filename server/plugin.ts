@@ -3,8 +3,7 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
-import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
-type PaseoApi = PluginHookContext["paseo"];
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   boxesRpc,
   catalogRpc,
@@ -34,7 +33,7 @@ import { connectionKey, makeConnection, type Connection, type Vault } from "./co
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
 import { CredentialStore } from "./credential-store";
 import { readSecretFile } from "./credentials";
-import { defaultDataDir } from "./data-dir";
+import { DataFolder, defaultDataDir } from "./data-dir";
 import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
@@ -44,6 +43,7 @@ import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
 import { BoxSource } from "./box-source";
+import { PluginStop, PluginStoppedError, type PaseoCalls } from "./stop";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
@@ -178,30 +178,36 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const timeLimit = deps.timeLimit ?? budget;
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
-  let stopped = false;
+  /**
+   * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
+   * source, notifications) and every file is written through `data`, so the stop is enforced there.
+   */
+  const stop = new PluginStop();
+  const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
-  const forLaunches = (): Connection | null => (stopped ? null : connection);
+  const forLaunches = (): Connection | null => (stop.begun ? null : connection);
   const lock = new HostLock();
   const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, now, log);
-  const settingsHandle = server.registerSettings(settingsDefinition);
-  const dataDir = deps.dataDir ?? defaultDataDir(daemonEnv);
+  const settingsHandle = host.registerSettings(settingsDefinition);
+  const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(
-    dataDir,
+    data,
     deps.fetchCa ?? fetchProxyCa,
     now,
     log,
     () => (connection && !connection.settings.caFile ? connection.settings.proxyUrl : null),
   );
-  const credentials = new CredentialStore(dataDir);
+  const credentials = new CredentialStore(data);
   let credentialGeneration = 0;
-  const untrusted = new UntrustedStore(dataDir);
+  const untrusted = new UntrustedStore(data);
   // The box command comes from the daemon's environment only, never from the settings.
   const boxes = new BoxSource({ daemonEnv, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
-  const claude = createClaudeAccounts(server, {
+  const claude = createClaudeAccounts(host, {
+    stop,
     now,
     log,
-    dataDir,
+    data,
     every: deps.every ?? every,
     later: deps.later ?? later,
     probe: deps.claudeProbe,
@@ -284,7 +290,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   async function replaceConnection(fallback: Settings): Promise<void> {
     // After a stop there is no connection; the stop revokes what is left.
-    if (stopped) return;
+    if (stop.begun) return;
     const old = connection?.vault;
     if (old) {
       // Retired first: the old client revokes with the access token it has and never logs in
@@ -299,7 +305,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
     const next = await savedOr(fallback);
     // Nothing new after a stop began; the stop revokes what is left.
-    if (stopped) return;
+    if (stop.begun) return;
     refreshCaIfDue(next);
     const key = connectionKey(next, credentialGeneration);
     const complete =
@@ -360,7 +366,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const queued: Promise<void> = changes
         .run(async () => {
           if (applyQueued === queued) applyQueued = null;
-          if (stopped) return;
+          if (stop.begun) return;
           const state = await settingsHandle.read();
           if (state.status !== "ready") {
             log("the settings document is invalid; fix it in the plugin settings");
@@ -386,7 +392,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * plugin's own record). When the workspace cannot be read within 5 s: only the plugin's own
    * record, or untrusted while that record is unreadable too.
    */
-  async function isUntrusted(paseo: PaseoApi, workspaceId: string): Promise<boolean> {
+  async function isUntrusted(paseo: PaseoCalls, workspaceId: string): Promise<boolean> {
     try {
       return (await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, "timeout")).untrusted;
     } catch {
@@ -394,7 +400,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   }
 
-  async function resolveWorkspace(paseo: PaseoApi, workspaceId: string): Promise<WorkspaceInfo> {
+  async function resolveWorkspace(paseo: PaseoCalls, workspaceId: string): Promise<WorkspaceInfo> {
     await untrusted.ready();
     const cached = workspaces.get(workspaceId);
     if (cached && now() - cached.at < 60_000) {
@@ -441,7 +447,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * budget: waiting for the first settings load and for the host lock included.
    */
   async function grant(
-    paseo: PaseoApi,
+    paseo: PaseoCalls,
     workspaceId: string | null,
     incoming: Record<string, string>,
   ): Promise<Granted | null> {
@@ -511,66 +517,64 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   }
 
-  const removers = [
-    server.addHook("agent.open.before", async ({ request }, { paseo }) => {
-      if (request.purpose === "history") return undefined;
-      // The Claude account and the session are decided side by side; neither waits for the other.
-      const [account, granted] = await Promise.all([
-        claude.accountForOpen(paseo, request).catch((error: Error) => {
-          log(`no Claude account for agent ${request.agentId}: ${error.message}`);
-          return null;
-        }),
-        grant(paseo, request.workspaceId, request.env),
-      ]);
-      if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
-      else manager.untrackAgent(request.agentId);
-      if (!granted && !account) return undefined;
-      const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
-      return { ...request, env };
-    }),
-    // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
-    // on before the next agent hook.
-    server.addHook("terminal.create.before", async ({ request }, { paseo }) => {
-      claude.seen(paseo);
-      const granted = await grant(paseo, request.workspaceId, request.env);
-      if (!granted) return undefined;
-      manager.trackTerminal(granted.projectId, granted.session.id);
-      return { ...request, env: granted.env };
-    }),
-    server.addHook("command.run.before", async ({ request }, { paseo }) => {
-      claude.seen(paseo);
-      const granted = await grant(paseo, request.workspaceId, request.env);
-      if (!granted) return undefined;
-      return { ...request, env: granted.env };
-    }),
-    server.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
-      claude.seen(paseo);
-      if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-      // Remember it across restarts in two places; Paseo tells plugins only at creation.
-      const [file, metadata] = await Promise.allSettled([
-        untrusted.add(workspace.id),
-        paseo.workspaces.ref(workspace.id).setMetadata({ [UNTRUSTED_KEY]: true }),
-      ]);
-      if (file.status === "rejected" && metadata.status === "rejected") {
-        log(
-          `could not record workspace ${workspace.id} as untrusted; it gets no session until the plugin restarts: ` +
-            `${(file.reason as Error).message}`,
-        );
-      }
-    }),
-    server.addHook("agent.close.after", async ({ agent }, { paseo }) => {
-      claude.seen(paseo);
-      manager.untrackAgent(agent.id);
-      claude.untrack(agent.id);
-    }),
-    server.addHook("agent.archive.after", async ({ agent }, { paseo }) => {
-      claude.seen(paseo);
-      manager.untrackAgent(agent.id);
-      claude.forget(agent.id);
-    }),
-  ];
+  host.addHook("agent.open.before", async ({ request }, { paseo }) => {
+    if (request.purpose === "history") return undefined;
+    // The Claude account and the session are decided side by side; neither waits for the other.
+    const [account, granted] = await Promise.all([
+      claude.accountForOpen(paseo, request).catch((error: Error) => {
+        log(`no Claude account for agent ${request.agentId}: ${error.message}`);
+        return null;
+      }),
+      grant(paseo, request.workspaceId, request.env),
+    ]);
+    if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
+    else manager.untrackAgent(request.agentId);
+    if (!granted && !account) return undefined;
+    const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
+    return { ...request, env };
+  });
+  // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
+  // on before the next agent hook.
+  host.addHook("terminal.create.before", async ({ request }, { paseo }) => {
+    claude.seen(paseo);
+    const granted = await grant(paseo, request.workspaceId, request.env);
+    if (!granted) return undefined;
+    manager.trackTerminal(granted.projectId, granted.session.id);
+    return { ...request, env: granted.env };
+  });
+  host.addHook("command.run.before", async ({ request }, { paseo }) => {
+    claude.seen(paseo);
+    const granted = await grant(paseo, request.workspaceId, request.env);
+    if (!granted) return undefined;
+    return { ...request, env: granted.env };
+  });
+  host.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
+    claude.seen(paseo);
+    if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
+    // Remember it across restarts in two places; Paseo tells plugins only at creation.
+    const [file, metadata] = await Promise.allSettled([
+      untrusted.add(workspace.id),
+      paseo.workspaces.ref(workspace.id).setMetadata({ [UNTRUSTED_KEY]: true }),
+    ]);
+    if (file.status === "rejected" && metadata.status === "rejected") {
+      log(
+        `could not record workspace ${workspace.id} as untrusted; it gets no session until the plugin restarts: ` +
+          `${(file.reason as Error).message}`,
+      );
+    }
+  });
+  host.addHook("agent.close.after", async ({ agent }, { paseo }) => {
+    claude.seen(paseo);
+    manager.untrackAgent(agent.id);
+    claude.untrack(agent.id);
+  });
+  host.addHook("agent.archive.after", async ({ agent }, { paseo }) => {
+    claude.seen(paseo);
+    manager.untrackAgent(agent.id);
+    claude.forget(agent.id);
+  });
 
-  server.handle(catalogRpc, async ({ refresh }) => {
+  host.handle(catalogRpc, async ({ refresh }) => {
     const vault = connection?.vault;
     if (vault) {
       try {
@@ -596,14 +600,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     };
   });
 
-  server.handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
+  host.handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
     const vault = connection?.vault;
     if (vault) await withTimeout(vault.catalog.get(60_000), 5_000, "timeout").catch(() => undefined);
     manager.prune();
     return { ...manager.status(projectId, connection), untrusted: workspaceId ? await isUntrusted(paseo, workspaceId) : false };
   });
 
-  server.handle(revokeRpc, async ({ projectId }) => {
+  host.handle(revokeRpc, async ({ projectId }) => {
     // In the project's turn: sessions of the project being fetched now are revoked too, and
     // launches of other projects go on.
     const r = await manager.revokeProject(projectId, "revoked from the panel");
@@ -611,7 +615,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return r;
   });
 
-  server.handle(restartRpc, async ({ projectId }, { paseo }) => {
+  host.handle(restartRpc, async ({ projectId }, { paseo }) => {
     const agents = manager.staleAgents(projectId);
     const failures = await Promise.all(
       agents.map(async (id) => {
@@ -634,7 +638,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { reloaded: agents.length - failed, failed };
   });
 
-  server.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
+  host.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
     await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
     await untrusted.delete(workspaceId);
     workspaces.delete(workspaceId);
@@ -645,7 +649,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // A second click while a test runs gets the same result, not a second login, unless the settings
   // or the stored credentials changed since that run began.
   let testRun: { key: string; promise: Promise<ConnectionTestResult> } | null = null;
-  server.handle(testConnectionRpc, async () => {
+  host.handle(testConnectionRpc, async () => {
     // Read the saved document rather than the applied copy, so a test right after a save checks
     // what was saved.
     const state = await settingsHandle.read();
@@ -673,9 +677,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
-  server.handle(boxesRpc, () => boxes.read());
+  host.handle(boxesRpc, () => boxes.read());
 
-  server.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
+  host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;
     if (!asked) throw new Error("The settings are not loaded yet");
     if (dismissChange) await proxyCa.dismissChange();
@@ -725,17 +729,26 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /**
    * A credential change: in the turn of settings changes and with the host lock held exclusively,
    * so it runs alone, after every launch under way, and connects anew before any launch goes on.
+   * One whose turn has not come when the stop begins changes nothing: the stop revokes with the
+   * files as they are, and nothing would revoke the sessions of an identity replaced after that.
+   * One under way, the stop waits for; what it would write after the stop is over is refused where
+   * every write is (`data`).
    */
   function credentialChange<T>(work: () => Promise<T>): Promise<T> {
-    return changes.run(() => lock.exclusive(work));
+    return changes.run(() =>
+      lock.exclusive(() => {
+        if (stop.begun) throw new PluginStoppedError();
+        return work();
+      }),
+    );
   }
 
-  server.handle(credentialsRpc, async () => {
+  host.handle(credentialsRpc, async () => {
     const state = await settingsHandle.read();
     return credentialsStatus(state.status === "ready" ? (state.values as Settings) : null);
   });
 
-  server.handle(saveCredentialsRpc, ({ clientId, clientSecret }) =>
+  host.handle(saveCredentialsRpc, ({ clientId, clientSecret }) =>
     credentialChange(async () => {
       const state = await settingsHandle.read();
       if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
@@ -759,7 +772,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
-  server.handle(deleteCredentialsRpc, () =>
+  host.handle(deleteCredentialsRpc, () =>
     credentialChange(async () => {
       const { unrevoked, setAside } = await setAsideOldCredentials();
       let removed = false;
@@ -780,20 +793,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     leftovers.tick();
   });
 
-  return async () => {
-    // From now on no launch decides on a session (see `forLaunches`); fetches under way end in
-    // their project's turn, and changes waiting for the lock still see the connection they change.
-    stopped = true;
+  async function stopping(): Promise<void> {
+    // From now on no RPC or hook starts and no launch decides on a session (see `forLaunches`);
+    // fetches under way end in their project's turn, and changes waiting for the lock still see the
+    // connection they change.
+    stop.begin();
     stopUpkeep();
     unsubscribe();
-    for (const remove of removers) remove();
     boxes.stop();
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
     let last: Vault | null = null;
-    const stopping = lock.exclusive(async () => {
+    const revoking = lock.exclusive(async () => {
       last = connection?.vault ?? null;
       connection = null;
       // Its own time from when it can run: when launches held it up past the stop's time and the
@@ -803,12 +816,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const [r] = await Promise.all([manager.revokeAll("the plugin stopped", signal), leftovers.finish(signal, last)]);
       return r;
     });
-    const r = await untilAborted(stopping, limit.signal, "timeout").catch(() => null);
-    // Writes under way (the proxy CA, untrusted workspaces, Claude account checks) end before the
-    // stop does, so the next start reads them.
-    await untilAborted(Promise.all([proxyCa.idle(), untrusted.idle(), claude.stop()]), limit.signal, "timeout").catch(
-      () => undefined,
-    );
+    const r = await untilAborted(revoking, limit.signal, "timeout").catch(() => null);
+    // RPCs and hooks under way end first, then the writes they handed in (the proxy CA, untrusted
+    // workspaces, Claude account checks), so the next start reads them. What is still under way
+    // when the time is up writes nothing and changes nothing in Paseo once the stop is over.
+    const written = stop.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
+    await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
       log(
@@ -818,6 +831,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       leftovers.report(connection?.vault ?? last);
     } else if (r.revoked > 0) {
       log(`revoked ${r.revoked} session(s) on stop`);
+    }
+  }
+
+  return async () => {
+    try {
+      await stopping();
+    } finally {
+      // Also when the stop ran out of time or failed: nothing lands after it returned.
+      await stop.end();
     }
   };
 }

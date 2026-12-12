@@ -9,11 +9,15 @@ with the findings, so that review rounds end.
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
 to agents). Do not change any file; report only.
 
-Read first: README.md and docs/ (setup, security, reference, limits), CONTRIBUTING.md (the "Known classes" table), docs/invariants.md.
+Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts), CONTRIBUTING.md (the "Known classes" table), docs/invariants.md.
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
-server/connection.ts) is built so that these classes cannot occur by structure. The box overview
-(server/box-source.ts, shared/boxes.ts, client/boxes-view.ts) runs a program named in the daemon's
-environment and shows what it prints.
+server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
+structure.
+The box overview (server/box-source.ts, shared/boxes.ts, client/boxes-view.ts) runs a program named
+in the daemon's environment and shows what it prints. The Claude accounts part
+(server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts, server/claude-usage.ts,
+shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage through a gateway and
+chooses the account each agent gets; it holds no token.
 
 Report a finding only if you can show it: a script or a test (node --import tsx, using
 test/mock-infisical.ts and test/harness.ts like the existing tests) that fails on the current code.
@@ -26,6 +30,13 @@ Severity:
   overview: the daemon runs a program other than the one its environment names, the program gets
   environment variables beyond the allowlist in docs/setup.md, its output reaches a log or an error
   or is shown as anything but plain text, or a preview link that is not https can be opened.
+  For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
+  redirect or carries anything but the placeholder token; anything of a Claude answer other than its
+  status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
+  request ID or a token reaches the plugin's logs, files, notifications or RPC answers;
+  CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set where invariant C3 in
+  docs/invariants.md says it is not; automatic switching moves an agent while it is off, or to an
+  account that may not be chosen automatically or is at its limit for the agent's model.
 - minor: everything else.
 
 For each finding say which known class it belongs to, or that it is a new class, and why the

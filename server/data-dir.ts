@@ -11,11 +11,85 @@ export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(env.PASEO_HOME || join(homedir(), ".paseo"), "plugin-data", "agent-vault");
 }
 
+/** Where writes land: the plugin's stop, which refuses them once it is over. */
+export interface Landing {
+  /**
+   * Runs `write`, or rejects with `PluginStoppedError` without running it once the plugin's stop
+   * is over. The stop waits for the writes under way before it returns.
+   */
+  land<T>(write: () => Promise<T>): Promise<T>;
+}
+
+/** A file to write: its content and its mode. */
+export interface FileWrite {
+  path: string;
+  content: string;
+  mode: number;
+}
+
+/**
+ * The plugin's own folder, and the one way the plugin changes files: every write and deletion is
+ * one landing (see `Landing`), checked as it begins, so none begins once the plugin's stop is over
+ * and none still under way outlasts the stop.
+ */
+export class DataFolder {
+  constructor(
+    readonly dir: string,
+    private readonly landing: Landing,
+  ) {}
+
+  /**
+   * Writes a file through a temporary file in the same folder and a rename, so readers see the old
+   * or the new content, never a half-written file. The mode is set before any content is written.
+   */
+  write(path: string, content: string, mode: number): Promise<void> {
+    return this.writeTogether([{ path, content, mode }]);
+  }
+
+  /**
+   * Writes every file to a temporary file first, then moves them into place right after one
+   * another, in the order given. When one cannot be moved, the ones after it are not.
+   */
+  writeTogether(files: readonly FileWrite[]): Promise<void> {
+    return this.landing.land(async () => {
+      for (const dir of new Set(files.map((f) => dirname(f.path)))) await ensureFolders(this.dir, dir);
+      const prepared: Array<{ commit(): Promise<void>; discard(): Promise<void> }> = [];
+      try {
+        for (const f of files) prepared.push(await prepareFile(f.path, f.content, f.mode));
+      } catch (error) {
+        await Promise.all(prepared.map((p) => p.discard()));
+        throw error;
+      }
+      for (const [i, p] of prepared.entries()) {
+        try {
+          await p.commit();
+        } catch (error) {
+          await Promise.all(prepared.slice(i + 1).map((rest) => rest.discard()));
+          throw error;
+        }
+      }
+    });
+  }
+
+  /** Deletes the files, in the order given; a missing one is no error. */
+  remove(...paths: string[]): Promise<void> {
+    return this.landing.land(async () => {
+      for (const path of paths) await rm(path, { force: true });
+    });
+  }
+}
+
+/** The plugin's folder `root` and `dir` in it, both private. */
+async function ensureFolders(root: string, dir: string): Promise<void> {
+  await ensurePrivateDir(root);
+  if (dir !== root) await ensurePrivateDir(dir);
+}
+
 /**
  * Creates `dir` (and its parents) and makes sure it is a real folder of this user that only this
  * user can open. Refuses a symlink or a folder of another user rather than writing into it.
  */
-export async function ensurePrivateDir(dir: string): Promise<void> {
+async function ensurePrivateDir(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const st = await lstat(dir);
   if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${dir} is not a folder`);
@@ -26,11 +100,8 @@ export async function ensurePrivateDir(dir: string): Promise<void> {
   if ((st.mode & 0o777) !== 0o700) await chmod(dir, 0o700);
 }
 
-/**
- * Writes `content` to a temporary file next to `path` and returns a function that moves it into
- * place. Lets callers prepare several files and swap them in right after one another.
- */
-export async function prepareFile(path: string, content: string, mode: number): Promise<{
+/** Writes `content` to a temporary file next to `path` and returns a function that moves it into place. */
+async function prepareFile(path: string, content: string, mode: number): Promise<{
   commit(): Promise<void>;
   discard(): Promise<void>;
 }> {
@@ -57,12 +128,4 @@ export async function prepareFile(path: string, content: string, mode: number): 
     },
     discard: () => rm(temp, { force: true }),
   };
-}
-
-/**
- * Writes a file through a temporary file in the same folder and a rename, so readers see the old
- * or the new content, never a half-written file. The mode is set before any content is written.
- */
-export async function writeFileAtomic(path: string, content: string, mode: number): Promise<void> {
-  await (await prepareFile(path, content, mode)).commit();
 }

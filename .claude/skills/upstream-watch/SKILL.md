@@ -37,7 +37,13 @@ Kept here; a run does not derive them anew.
   request with a changed `env`), `workspace.create.after` (and its `untrusted` flag), `agent.close.after`,
   `agent.archive.after`; `registerSettings` (also a second, host-scope document `claude-accounts`, and a
   device-scope one on the client); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`;
-  `paseo.workspaces.ref(…).refresh/setMetadata`; `paseo.agents.ref(…).reload/send`; the stop and its time
+  `handle`, `addHook`, `registerSettings`, `registerUsageSource` and `notifications.send` are called only in
+  `server/stop.ts` (its RPC handler type mirrors the SDK's `PluginWireInput`, not exported from its root); the
+  plugin assumes nothing about what Paseo calls during or after its stop, nor about what Paseo does with a call
+  the plugin makes then: it refuses its own RPCs, hooks and usage reads once the stop has begun, and its writes
+  and changing Paseo calls once the stop is over (docs/invariants.md, P1-P3). The settings documents' RPCs are
+  Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata`;
+  `paseo.agents.ref(…).refresh/reload/send` (the calls in `PASEO_CALLS`, `server/stop.ts`); the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)`. No `paseo` CLI.
 - **Paseo, box overview** (`server/box-source.ts`, `client/boxes-screen.tsx`): the daemon's environment as the
