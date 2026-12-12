@@ -1,4 +1,4 @@
-import { entryLabel } from "../shared/assignment";
+import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import { boxesForProjects, safePreview, type Box, type BoxMatch } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
@@ -157,7 +157,7 @@ export function vaultView(status: ProjectStatus | undefined, error: Error | null
   const gets = n === 0 ? "no service" : plural(n, "service", "services");
   return {
     line: `${status.assigned.map(entryLabel).join(", ")}. A new session gets ${gets}.`,
-    dropped: status.dropped.length > 0 ? `Not granted any more: ${status.dropped.map(entryLabel).join(", ")}` : null,
+    dropped: status.dropped.length > 0 ? `${NOT_GRANTED}: ${status.dropped.map(entryLabel).join(", ")}` : null,
   };
 }
 

@@ -11,6 +11,7 @@ import {
   entryLabel,
   expandEntries,
   isBundleEntry,
+  NOT_GRANTED,
   preferService,
   setSingleService,
   setWholeBundle,
@@ -232,7 +233,7 @@ export function BundlePicker({
               key={`dropped-${entry}`}
               label={entryLabel(entry)}
               hint="No longer granted to this host's identity, or renamed in Infisical. New sessions leave it out."
-              error="Not granted any more"
+              error={NOT_GRANTED}
               value
               disabled={disabled}
               onValueChange={(value) => {

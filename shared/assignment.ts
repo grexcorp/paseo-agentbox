@@ -108,6 +108,9 @@ export function bundleState(
   return { whole, on, total: group.services.length };
 }
 
+/** Said of assigned entries the plugin's identity is no longer granted; one text for every view. */
+export const NOT_GRANTED = "Not granted any more";
+
 /**
  * A one-line summary that also shows single services, so a collapsed view never reads as
  * "nothing assigned" when some services are.
@@ -124,7 +127,7 @@ export function describeAssignment(entries: readonly string[], catalog: readonly
       parts.push(`${group.bundle ?? "other"}: ${on.length} of ${total} (${on.join(", ")})`);
     }
   }
-  if (dropped.length > 0) parts.push(`not granted any more: ${dropped.map(entryLabel).join(", ")}`);
+  if (dropped.length > 0) parts.push(`${NOT_GRANTED.toLowerCase()}: ${dropped.map(entryLabel).join(", ")}`);
   const out = new Set(leftOut.map((l) => l.service)).size;
   if (out > 0) parts.push(`${out} ${out === 1 ? "service" : "services"} left out`);
   return parts.length > 0 ? parts.join(" · ") : "No services";
