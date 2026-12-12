@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- A Boxes tab shows each project's box (its state, whether its image is current, its preview link and role) next
+  to the project's services and Claude account, read from a program the daemon's environment names in
+  `AGENT_VAULT_BOX_COMMAND` (see the setup guide); without one, the tab says there is no box overview on this host
+
 ## 1.3.1
 
 - A model with a limit of its own (such as a weekly window for one model) is seen: every window of a check's
