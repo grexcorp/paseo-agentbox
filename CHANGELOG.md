@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1
+
+- Once the plugin's stop has begun, no call, hook or background work starts anything new, and once it is over
+  nothing lands: no file in the data folder is written and no agent is reloaded, messaged or changed, also when
+  the stop ran out of time
+- A credential pair whose save was cut off (the client ID of one pair next to the secret of another) is refused
+  before any login, with a message to store the credentials again; a login reads both values in one go, so a save
+  under way can no longer mix them
+
 ## 1.4.0
 
 - A Boxes tab shows each project's box (its state, whether its image is current, its preview link and role) next
