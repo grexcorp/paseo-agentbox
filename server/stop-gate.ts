@@ -22,10 +22,11 @@ export type RpcHandle = <I extends ZodType, O extends ZodType>(
 /**
  * The one way the plugin's RPC handlers are registered. Once `close` has been called (the stop has
  * begun), no handler starts: every call answers `PluginStoppedError` before its handler runs,
- * whatever Paseo still dispatches.
+ * whatever Paseo still dispatches. Handlers under way are counted, so the stop can wait for them.
  */
 export class StopGate {
   private closed = false;
+  private readonly running = new Set<Promise<unknown>>();
 
   /** `handle` for the plugin's RPCs, each handler behind this gate. */
   handle(server: PluginServerContext): RpcHandle {
@@ -33,18 +34,31 @@ export class StopGate {
       server.handle(contract, (input, context) => this.run(() => handler(input, context)));
   }
 
-  /** Runs `work` unless the gate is closed. */
+  /** Runs `work` unless the gate is closed, and counts it as under way until it settles. */
   run<T>(work: () => T | Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new PluginStoppedError());
+    let result: Promise<T>;
     try {
-      return Promise.resolve(work());
+      result = Promise.resolve(work());
     } catch (error) {
       return Promise.reject(error);
     }
+    const tracked = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.running.add(tracked);
+    void tracked.then(() => this.running.delete(tracked));
+    return result;
   }
 
   /** From now on, no handler starts. */
   close(): void {
     this.closed = true;
+  }
+
+  /** Resolves once every handler under way has ended. */
+  async idle(): Promise<void> {
+    await Promise.all([...this.running]);
   }
 }

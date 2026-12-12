@@ -150,3 +150,28 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
 });
+
+test("P1: an RPC under way when the stop begins ends before the stop does", async () => {
+  const { h, stop } = start();
+  await settle(200);
+  await h.runHook("workspace.create.after", untrustedFork);
+  await settle();
+  // Paseo takes its time with the metadata, so allowing the workspace is still under way at the stop.
+  const ref = h.paseo.workspaces.ref;
+  h.paseo.workspaces.ref = (id: string) => ({
+    ...ref(id),
+    setMetadata: async (patch: Record<string, unknown>) => {
+      await settle(300);
+      await ref(id).setMetadata(patch);
+    },
+  });
+  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
+  await settle(10);
+  await stop();
+  const atStop = files(h.dir);
+  const untrustedAtStop = readFileSync(join(h.dir, "data", "untrusted.json"), "utf8");
+  assert.deepEqual(await trusting, { ok: true });
+  await settle(300);
+  assert.equal(untrustedAtStop, "[]\n", "the workspace was allowed before the stop ended");
+  assert.deepEqual(files(h.dir), atStop, "nothing written after the stop ended");
+});
