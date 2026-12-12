@@ -105,7 +105,8 @@ request against a stand-in gateway (a local HTTP server). See [Claude accounts](
 
 The box overview runs the program named by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment. Property
 tests of the list and the join in `test/boxes.test.ts`; the runner and the `agent-vault.boxes` RPC in
-`test/box-source.test.ts`, against the programs in `test/fixtures/box-*.mjs`, one behavior each.
+`test/box-source.test.ts`, against the programs in `test/fixtures/box-*.mjs`, one behavior each; what the
+*Boxes* tab shows (`client/boxes-view.ts`) in `test/boxes.view.test.ts`.
 
 | ID | Invariant | Test |
 |---|---|---|
@@ -117,6 +118,11 @@ tests of the list and the join in `test/boxes.test.ts`; the runner and the `agen
 | B6 | A project gets the box named like the last segment of its folder (trailing slashes do not matter); a segment that is no box name gives `noName`; a name two projects share gives `ambiguous` for each, never a guess; a valid name without a box gives `none`; every box is shown once, at its one project or among the unmatched. | "B6: each project gets its box by folder name; shared names are ambiguous, never guessed", "B6: examples of folder names" |
 | B7 | Reads never report a run that began before they were asked for: reads asked during a run share the next one. | "B7: box reads asked during a run share the next run, never one that began before they asked" |
 | B8 | A stop of the plugin ends a run under way at once, with the programs it started. | "B8: a stop ends a box command under way at once", "B8: a stop of the plugin ends a box command under way" |
+| B9 | The tab offers a preview only as the address `safePreview` gives, also for an answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening. No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called directly). | "B9: a preview shows only as an https address safePreview keeps, also when the answer bypassed the schema", "B9: a preview opens only as the https address safePreview gives, checked again right before opening", "B9: box fields are shown as plain text only, and links open only through openPreview" |
+| B10 | Without a box overview (`available` false, or the call failed) the tab shows one note and no box data at any project; with one, each project shows its box or why it has none, and every box no project maps to is listed apart. | "B10: without a box overview on the host: one calm note, no box data at any project", "B10: no box, a folder name two projects share, a folder name that is no box name: each says so", "B10: boxes no project maps to are listed apart, in the list's order, each once" |
+
+The tab's screen (`client/boxes-screen.tsx`) has no automated test: that it draws these views, and that *Open*
+hands the preview to `openPreview`, are checked only by reading its source (the last test of B9).
 
 ## Other seeds and replaying a failure
 

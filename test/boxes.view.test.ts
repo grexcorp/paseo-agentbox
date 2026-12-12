@@ -35,7 +35,7 @@ const PROJECTS = [
   { id: "p-api", rootPath: "/srv/projects/api" },
 ];
 
-test("without a box overview on the host: one calm note, no box data at any project", () => {
+test("B10: without a box overview on the host: one calm note, no box data at any project", () => {
   for (const result of [answer([], { available: false }), "failed" as const]) {
     const view = boxesView(PROJECTS, result, NOW);
     assert.equal(view.note, "No box overview on this host");
@@ -80,7 +80,7 @@ test("a project with its box: the state as a pill, whether the image is current,
   });
 });
 
-test("a preview shows only as an https address safePreview keeps, also when the answer bypassed the schema", () => {
+test("B9: a preview shows only as an https address safePreview keeps, also when the answer bypassed the schema", () => {
   const unsafe = ["http://shop.example.com/", "javascript:alert(1)", "https://user:pw@example.com/", "data:text/html,x", "shop.example.com"];
   for (const preview of unsafe) {
     const view = boxesView(PROJECTS, answer([box("shop", { preview })]), NOW);
@@ -92,7 +92,7 @@ test("a preview shows only as an https address safePreview keeps, also when the 
   assert.equal(shop?.kind === "box" ? shop.preview : null, "https://shop.example.com/a");
 });
 
-test("no box, a folder name two projects share, a folder name that is no box name: each says so", () => {
+test("B10: no box, a folder name two projects share, a folder name that is no box name: each says so", () => {
   const projects = [
     { id: "p-none", rootPath: "/srv/projects/blog" },
     { id: "p-one", rootPath: "/srv/a/shop" },
@@ -111,7 +111,7 @@ test("no box, a folder name two projects share, a folder name that is no box nam
   );
 });
 
-test("boxes no project maps to are listed apart, in the list's order, each once", () => {
+test("B10: boxes no project maps to are listed apart, in the list's order, each once", () => {
   const view = boxesView(
     PROJECTS,
     answer([box("worker", { state: "paused" }), box("shop"), box("docs", { preview: "https://docs.example.com/" })]),
@@ -255,7 +255,7 @@ test("an account not checked yet says so instead of numbers", () => {
   assert.equal(view?.kind === "account" && view.notice?.text, NOT_CHECKED);
 });
 
-test("a preview opens only as the https address safePreview gives, checked again right before opening", () => {
+test("B9: a preview opens only as the https address safePreview gives, checked again right before opening", () => {
   const opened: string[] = [];
   const open = (url: string) => opened.push(url);
   for (const value of ["http://shop.example.com/", "javascript:alert(1)", "https://u:p@example.com/", "", null]) {
@@ -266,7 +266,7 @@ test("a preview opens only as the https address safePreview gives, checked again
   assert.deepEqual(opened, ["https://shop.example.com/a"]);
 });
 
-test("box fields are shown as plain text only, and links open only through openPreview", () => {
+test("B9: box fields are shown as plain text only, and links open only through openPreview", () => {
   const dir = join(import.meta.dirname, "..", "client");
   const files = [...readdirSync(dir).map((f) => join(dir, f)), join(import.meta.dirname, "..", "index.client.tsx")];
   for (const file of files) {
