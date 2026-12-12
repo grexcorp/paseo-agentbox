@@ -30,6 +30,9 @@
   reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
+- **Boxes:** an optional, read-only *Boxes* tab with each project's box (state, whether its image is current,
+  preview and role) next to its services and Claude account, read from a program the daemon's environment names.
+  See [Setup](setup.md#box-overview-optional).
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.

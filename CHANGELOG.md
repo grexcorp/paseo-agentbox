@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A read-only *Boxes* tab shows each project's box (state, image, preview, role) with its services and Claude
+  account, read from a program named by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment
+
 ## 1.3.1
 
 - A model with a limit of its own (such as a weekly window for one model) is seen: every window of a check's
