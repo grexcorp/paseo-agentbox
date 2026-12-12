@@ -36,3 +36,12 @@ export async function readSecretFile(label: string, path: string): Promise<strin
   if (!value) throw new Error(`The ${label} file ${file} is empty`);
   return value;
 }
+
+/** Reads the client ID and the client secret from their files. */
+export async function readCredentialFiles(clientIdFile: string, clientSecretFile: string): Promise<{ id: string; secret: string }> {
+  const [id, secret] = await Promise.all([
+    readSecretFile("client ID", clientIdFile),
+    readSecretFile("client secret", clientSecretFile),
+  ]);
+  return { id, secret };
+}

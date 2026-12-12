@@ -57,6 +57,7 @@ The proxy's CA certificate is fetched from the proxy, so there is nothing to ent
 | *Set the Agent Vault project ID.* (or another field) | A required setting is empty | Fill it in under *Infisical* or *Proxy* and save |
 | *Cannot read the client secret file … (ENOENT)* or *(EACCES)* | The file does not exist, or the daemon user may not read it | Store the credentials under *Machine identity*, or fix the path or the file's owner and mode |
 | *The client secret file … is empty* | The file holds no value | Store the credentials again |
+| *The stored client ID and secret do not belong together; store them again* | A save of the credentials was cut off (the daemon or plugin ended during it), so one file is new and the other old | Store the credentials again |
 | *Infisical is not reachable at … (ENOTFOUND)* | Wrong Infisical URL, or no network from the daemon host | Check the URL; cloud projects are on `app.infisical.com` (US) or `eu.infisical.com` (EU) |
 | *Login to Infisical failed: Invalid credentials* | Wrong client ID or secret, a revoked or expired secret, or the identity lives on another Infisical instance | Create a new client secret (step 2) and store it |
 | *… temporarily locked …* | Infisical locked the login after repeated failures (by default 3 within 30 seconds, for 5 minutes) | Wait for the lockout to end, then test once with corrected credentials |

@@ -98,6 +98,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `credentials/client-id` and `credentials/client-secret` (mode 600): written when you store the credentials
   under *Machine identity*. They reach the daemon in a plugin call of their own, never in the settings document, and are
   never sent back; the app shows only when they were stored. Paseo does not log the content of plugin calls.
+- `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
+  between the two files is refused rather than used.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`: the last usage checks of each Claude account (shares, reset times, error kinds), the
