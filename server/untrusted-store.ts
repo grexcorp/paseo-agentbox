@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ensurePrivateDir, writeFileAtomic } from "./data-dir";
+import { PluginStoppedError } from "./stop-gate";
 
 /**
  * Workspaces that get no session until someone allows them, such as ones created from a fork.
@@ -11,6 +12,8 @@ export class UntrustedStore {
   private readonly path: string;
   private readonly ids = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
+  /** Set once the plugin stops: no workspace is allowed any more. */
+  private closed = false;
   /** Why the record could not be read; null once it was read or found missing. */
   private loadError: string | null = "not read yet";
 
@@ -53,11 +56,21 @@ export class UntrustedStore {
     return this.save();
   }
 
+  /** Allows a workspace again; refused once the store is closed. */
   async delete(id: string): Promise<void> {
     // Read first, so a later read does not bring the workspace back.
     await this.ready();
+    if (this.closed) throw new PluginStoppedError();
     if (!this.ids.delete(id)) return;
     await this.save();
+  }
+
+  /**
+   * Allows no workspace from now on (the plugin stops), so work that outlives the stop does not
+   * unblock one; a workspace is still recorded as untrusted, which only keeps it blocked.
+   */
+  close(): void {
+    this.closed = true;
   }
 
   /** Resolves once every write handed in so far has ended. */

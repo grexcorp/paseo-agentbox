@@ -796,8 +796,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // From now on no launch decides on a session (see `forLaunches`); fetches under way end in
     // their project's turn, and changes waiting for the lock still see the connection they change.
     stopped = true;
+    // No RPC starts from now on (see `gate`).
     gate.close();
-    proxyCa.close();
     stopUpkeep();
     unsubscribe();
     for (const remove of removers) remove();
@@ -818,11 +818,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       return r;
     });
     const r = await untilAborted(stopping, limit.signal, "timeout").catch(() => null);
-    // RPCs under way end first (none starts any more), then the writes under way (the proxy CA,
-    // untrusted workspaces, Claude account checks), theirs too, end before the stop does, so the
-    // next start reads them and nothing is written after the stop.
-    const written = gate.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
+    // RPCs under way end first. Then the stores take no write that would outlive the stop, and the
+    // writes handed in (the proxy CA, untrusted workspaces, Claude account checks) end before the
+    // stop does, so the next start reads them.
+    const closeStores = () => {
+      proxyCa.close();
+      untrusted.close();
+    };
+    const written = gate.idle().then(() => {
+      closeStores();
+      return Promise.all([proxyCa.idle(), untrusted.idle()]);
+    });
     await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
+    // Also when the stop ran out of time first: work still under way (a connection test, a CA
+    // fetch, allowing a workspace) writes no CA and allows no workspace after the stop.
+    closeStores();
     limit.clear();
     if (!r) {
       log(

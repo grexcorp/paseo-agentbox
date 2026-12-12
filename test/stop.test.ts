@@ -233,3 +233,33 @@ test("P1: a connection test under way at the stop keeps no CA it fetches after t
   await settle(300);
   assert.deepEqual(files(h.dir), atStop, "no CA written after the stop ended");
 });
+
+test("P1: allowing a workspace still under way when the stop ran out of time leaves it blocked", async () => {
+  const { h, stop } = start(stopAtOnce);
+  await settle(200);
+  await h.runHook("workspace.create.after", untrustedFork);
+  await settle();
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const ref = h.paseo.workspaces.ref;
+  h.paseo.workspaces.ref = (id: string) => ({
+    ...ref(id),
+    setMetadata: async (patch: Record<string, unknown>) => {
+      await released;
+      await ref(id).setMetadata(patch);
+    },
+  });
+  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
+  await settle(10);
+  await stop();
+  const atStop = files(h.dir);
+  release();
+  const answer = await trusting.then(
+    () => "allowed",
+    (error: Error) => error.message,
+  );
+  await settle(300);
+  assert.equal(answer, STOPPED);
+  assert.deepEqual(files(h.dir), atStop, "the record of untrusted workspaces is as it was at the stop");
+  assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n');
+});
