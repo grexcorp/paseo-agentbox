@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 type PaseoApi = PluginHookContext["paseo"];
 import {
+  boxesRpc,
   catalogRpc,
   credentialsRpc,
   deleteCredentialsRpc,
@@ -42,6 +43,7 @@ import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
+import { BoxSource } from "./box-source";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
@@ -193,6 +195,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const credentials = new CredentialStore(dataDir);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(dataDir);
+  // The box command comes from the daemon's environment only, never from the settings.
+  const boxes = new BoxSource({ daemonEnv, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(server, {
     now,
@@ -668,6 +672,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return testRun.promise;
   });
 
+  // Never an error: without a box list the answer says it is not available, and the log says why.
+  server.handle(boxesRpc, () => boxes.read());
+
   server.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;
     if (!asked) throw new Error("The settings are not loaded yet");
@@ -780,6 +787,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stopUpkeep();
     unsubscribe();
     for (const remove of removers) remove();
+    boxes.stop();
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.

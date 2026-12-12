@@ -4,6 +4,9 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BoxSource, boxCommandEnv } from "../server/box-source";
+import { createPlugin } from "../server/plugin";
+import { boxesRpc } from "../shared/rpc";
+import { createHarness } from "./harness";
 
 /*
  * Invariants B3, B4 and B5: how the daemon runs the box command. The programs in test/fixtures/box-*
@@ -202,4 +205,49 @@ test("a stop ends a box command under way at once", async () => {
   assert.equal(answer.available, false);
   assert.ok(Date.now() - started < 1000);
   assert.deepEqual(logs, ["box command: stopped with the plugin"]);
+});
+
+/** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
+function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
+  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+  const logs: string[] = [];
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv,
+    log: (m) => logs.push(m),
+    dataDir: join(h.dir, "data"),
+    every: () => () => undefined,
+  });
+  return { h, stop, logs };
+}
+
+test("boxes rpc: no box list without the variable; with a box command, its checked list", async () => {
+  const off = startPlugin({});
+  const none = await off.h.rpc("agent-vault.boxes", {});
+  assert.deepEqual({ ...boxesRpc.output.parse(none), checkedAt: "" }, { available: false, boxes: [], skipped: 0, checkedAt: "" });
+  assert.ok(!off.logs.some((m) => m.startsWith("box command")));
+  await off.stop();
+
+  const on = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
+  const answer = boxesRpc.output.parse(await on.h.rpc("agent-vault.boxes", {}));
+  assert.equal(answer.available, true);
+  assert.deepEqual(
+    answer.boxes.map((b) => b.name),
+    ["web", "db"],
+  );
+  assert.equal(answer.skipped, 1);
+  assert.ok(Date.parse(answer.checkedAt) > 0);
+  await on.stop();
+});
+
+test("boxes rpc: a stop of the plugin ends a box command under way", async () => {
+  const { h, stop, logs } = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH });
+  const started = Date.now();
+  const reading = h.rpc("agent-vault.boxes", {});
+  await new Promise((r) => setTimeout(r, 200));
+  await stop();
+  const answer = await reading;
+  assert.equal(answer.available, false);
+  assert.ok(Date.now() - started < 2000);
+  assert.ok(logs.includes("box command: stopped with the plugin"));
 });
