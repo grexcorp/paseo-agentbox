@@ -36,7 +36,9 @@ Kept here; a run does not derive them anew.
   `server/plugin.ts` the hooks `agent.open.before`, `terminal.create.before`, `command.run.before` (return the
   request with a changed `env`), `workspace.create.after` (and its `untrusted` flag), `agent.close.after`,
   `agent.archive.after`; `registerSettings` (also a second, host-scope document `claude-accounts`, and a
-  device-scope one on the client); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`;
+  device-scope one on the client); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`, called
+  only in `server/stop-gate.ts` (whose handler type mirrors the SDK's `PluginWireInput`, not exported from its
+  root); the plugin assumes nothing about RPCs Paseo dispatches during or after its stop and refuses them itself;
   `paseo.workspaces.ref(…).refresh/setMetadata`; `paseo.agents.ref(…).reload/send`; the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)`. No `paseo` CLI.
