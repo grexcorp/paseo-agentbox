@@ -145,6 +145,8 @@ export class ProxyCaStore {
   /** Fetches per proxy URL: one at a time for each. */
   private readonly fetches = new Map<string, SharedRead<void>>();
   private chain: Promise<unknown> = Promise.resolve();
+  /** Set once the plugin stops: no write is taken any more. */
+  private closed = false;
 
   constructor(
     private readonly dir: string,
@@ -230,7 +232,7 @@ export class ProxyCaStore {
   store(proxyUrl: string, ca: FetchedCa, options: { onlyCurrent?: boolean } = {}): Promise<void> {
     const url = normalize(proxyUrl);
     // Writes run one after another, so the file and the record always match.
-    const next = this.chain.then(async () => {
+    return this.write(async () => {
       const current = options.onlyCurrent ? this.currentProxy() : null;
       if (current !== null && normalize(current) !== url) return;
       const previous = this.state;
@@ -263,20 +265,32 @@ export class ProxyCaStore {
       if (this.error?.proxyUrl === url) this.error = null;
       this.failedAt.delete(url);
     });
-    this.chain = next.catch(() => undefined);
-    return next;
   }
 
   /** Hides the notice about a changed CA. */
   dismissChange(): Promise<void> {
-    const next = this.chain.then(async () => {
+    return this.write(async () => {
       if (!this.state?.changedAt) return;
       const record = { ...this.state, changedAt: null, previousFingerprint: null };
       await this.save(record);
       this.state = record;
     });
+  }
+
+  /**
+   * Hands a write in, to run after those before it. Once the store is closed, a write handed in
+   * is dropped: work that outlives the plugin's stop (a fetch, a connection test) writes nothing.
+   */
+  private write(work: () => Promise<void>): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    const next = this.chain.then(work);
     this.chain = next.catch(() => undefined);
     return next;
+  }
+
+  /** Takes no write from now on; writes handed in before still end (see `idle`). */
+  close(): void {
+    this.closed = true;
   }
 
   status(caFile: string, proxyUrl: string): ProxyCaStatus {

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
+import { fetchProxyCa } from "../server/proxy-ca";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle } from "./harness";
 
@@ -36,6 +37,7 @@ beforeEach(() => {
   mock.calls = [];
   mock.delays = {};
   mock.failAll = null;
+  mock.caPem = null;
 });
 
 /** Every file below `dir`, with a hash of its content and its mode, so any write or deletion shows. */
@@ -176,16 +178,18 @@ test("P1: an RPC under way when the stop begins ends before the stop does", asyn
   assert.deepEqual(files(h.dir), atStop, "nothing written after the stop ended");
 });
 
+/** A stop that runs out of time at once: it waits for nothing, so only the work itself can refuse. */
+const stopAtOnce: Parameters<typeof createPlugin>[1] = {
+  timeLimit: (ms, purpose) => {
+    const controller = new AbortController();
+    if (purpose === "stop") controller.abort();
+    const timer = setTimeout(() => controller.abort(), ms);
+    return { signal: controller.signal, clear: () => clearTimeout(timer) };
+  },
+};
+
 test("P1: a credential change whose turn comes after the stop's revocations changes nothing", async () => {
-  // A stop that runs out of time at once: it waits for nothing, so only the change itself can refuse.
-  const { h, stop } = start({
-    timeLimit: (ms, purpose) => {
-      const controller = new AbortController();
-      if (purpose === "stop") controller.abort();
-      const timer = setTimeout(() => controller.abort(), ms);
-      return { signal: controller.signal, clear: () => clearTimeout(timer) };
-    },
-  });
+  const { h, stop } = start(stopAtOnce);
   // The form stores the credentials only while no files are set by hand.
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
@@ -198,4 +202,34 @@ test("P1: a credential change whose turn comes after the stop's revocations chan
   await settle(300);
   assert.equal(answer, STOPPED);
   assert.ok(!Object.keys(files(h.dir)).some((path) => path.includes("credentials")), "no credential file written");
+});
+
+test("P1: a connection test under way at the stop keeps no CA it fetches after the stop", async () => {
+  mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
+  let asked!: () => void;
+  const fetching = new Promise<void>((resolve) => (asked = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const { h, stop } = start({
+    ...stopAtOnce,
+    connectionTest: {
+      // The test's CA arrives once the stop has ended.
+      fetchCa: async (url, signal) => {
+        asked();
+        await released;
+        return fetchProxyCa(url, signal);
+      },
+    },
+  });
+  h.setSettings({ proxyUrl: mock.url, caFile: "" });
+  await settle(300);
+  const testing = h.rpc("agent-vault.test-connection", {});
+  await fetching;
+  await stop();
+  const atStop = files(h.dir);
+  mock.caPem = readFileSync(join(FIXTURES, "ca-b.pem"), "utf8");
+  release();
+  await testing;
+  await settle(300);
+  assert.deepEqual(files(h.dir), atStop, "no CA written after the stop ended");
 });

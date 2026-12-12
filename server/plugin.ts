@@ -797,6 +797,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // their project's turn, and changes waiting for the lock still see the connection they change.
     stopped = true;
     gate.close();
+    proxyCa.close();
     stopUpkeep();
     unsubscribe();
     for (const remove of removers) remove();
