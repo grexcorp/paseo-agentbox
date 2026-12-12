@@ -43,8 +43,8 @@ variable itself. Separate accounts at the gateway, not in the plugin.
 The program behind the *Boxes* tab is named only by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never
 by a plugin setting: settings can be changed from every connected app, and a setting would let whoever changes
 them make the daemon run a program of their choice. The program runs as the daemon user, without a shell and with
-a fixed set of arguments, and gets only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the
-daemon's environment, so no token, credential path or proxy variable reaches it. It can still read whatever the
+a fixed set of arguments, and gets only the few variables of the daemon's environment that
+[Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can still read whatever the
 daemon user can, the plugin's credential files too, so name only a program you trust. Its output is checked strictly
 ([Setup](setup.md#box-overview-optional)): an entry with one invalid value is dropped whole, and its text never
 reaches the log. The app shows the values as plain text, never as markup, and opens a preview only as an
