@@ -443,11 +443,14 @@ test("reopen: agents still on another account than they would get now are opened
 });
 
 test("a round of checks runs at start when checks are on, one request per account", async () => {
+  const started = Date.now();
   const { h, stop } = start({ probe: true });
   await until(
     async () => gateway.seen.length >= 2 && !(await h.rpc("agent-vault.claude.status", {})).checking,
     "the round at start has checked both accounts and ended",
   );
+  // As long again as the round took, at least 200 ms, so a late extra request would show up as well.
+  await waitAsLongAgain(Date.now() - started, { atLeastMs: 200 });
   assert.deepEqual(gateway.seen.map((s) => s.path).sort(), ["/account/a/v1/messages", "/account/b/v1/messages"]);
   assert.ok(h);
   await stop();
@@ -598,8 +601,8 @@ test("C8: a full account is checked again just after its reset, and a waiting ag
   const started = Date.now();
   for (const timer of atReset) timer.run();
   await until(() => h.reloaded.length > 0, "the waiting agent is opened again after the check at the reset");
-  // As long again as the reload took, so a second reload would show up as well.
-  await waitAsLongAgain(Date.now() - started);
+  // As long again as the reload took, at least 150 ms, so a second reload would show up as well.
+  await waitAsLongAgain(Date.now() - started, { atLeastMs: 150 });
   assert.ok(gateway.seen.length > seen, "checked at the reset");
   assert.deepEqual(h.reloaded, ["agent-1"], "once");
   await stop();
