@@ -294,7 +294,9 @@ this device, and a phone always shows the list. The map takes the place of the b
 three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
 projects), *Projects* (by title, each with its box dot, left out without a box overview) and *Services* (by name,
 each with the number of its projects). A line joins each project to its Claude account, in the account's colour, and
-to each of its services. Lines are faint until something is picked.
+to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
+which its lines branch to its projects, and each service one in the gap before it, where its projects' lines meet.
+Lines are faint until something is picked.
 
 Pressing an account, a project or a service picks it: what belongs to it stays lit and its lines are drawn strong,
 the rest fades. For a project that is its account and services; for an account its projects and their services; for
