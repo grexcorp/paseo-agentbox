@@ -223,6 +223,11 @@ export function createHost() {
    */
   const paced: { by: ((call: PacedCall) => Promise<void>) | null } = { by: null };
   const pace = (call: PacedCall): Promise<void> | undefined => paced.by?.(call);
+  /**
+   * How much later Paseo answers each page of the agent list, in ms (0: at once). A slow Paseo, as
+   * fake-paseo.ts's `delayMs`, for a test of a time limit, which then awaits the answer it checks.
+   */
+  const slowMs = { listAgents: 0 };
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -515,6 +520,7 @@ export function createHost() {
         calls.push({ op: "agents.list", arg: structuredClone(options) });
         if (fail.listAgents) throw new Error("agent list failed");
         if (hang.listAgents) return new Promise<never>(() => {});
+        if (slowMs.listAgents > 0) await new Promise((resolve) => setTimeout(resolve, slowMs.listAgents));
         const filter = options.filter ?? {};
         const includeBackground = options.includeBackground === true || filter.includeBackground === true;
         // As Paseo 0.18.2's agent list (`fetch_agents`): archived agents only with `includeArchived`;
@@ -708,6 +714,7 @@ export function createHost() {
     placement: placement_,
     fail,
     hang,
+    slowMs,
     late,
     paced,
     calls,

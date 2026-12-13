@@ -71,15 +71,21 @@ test("createPlugin starts the part once, after the vault's hooks, with the plugi
 
 test("a stop runs the part's close() and returns only once it has ended", async () => {
   const events: string[] = [];
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
   const { stop } = plugin(() => () => ({
     close: async () => {
       events.push("close begins");
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await released;
       events.push("close ends");
     },
   }));
-  await stop();
-  events.push("stop returned");
+  const stopped = stop().then(() => events.push("stop returned"));
+  await until(() => events.includes("close begins"), "the part's close begins");
+  // close() has begun and not ended, so the stop has not returned.
+  assert.deepEqual(events, ["close begins"]);
+  release();
+  await stopped;
   assert.deepEqual(events, ["close begins", "close ends", "stop returned"]);
 });
 

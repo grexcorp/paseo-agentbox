@@ -217,11 +217,7 @@ test("the schedule list over many pages, each just inside the limit for one call
   const host = await start(t, undefined, { limits: { paseoCallMs: 150, rpcMs: RPC_MS } });
   // The fake lists two agents per page: ten runs make five pages of 120 ms each, 600 ms in all.
   for (let i = 0; i < 10; i++) addRun(host, { id: `run-${i}`, scheduleId: `sched-${i}` });
-  const list = host.paseo.agents.list.bind(host.paseo.agents);
-  host.paseo.agents.list = async (options?: any) => {
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    return list(options);
-  };
+  host.slowMs.listAgents = 120;
   const started = Date.now();
   const answer = (await host.rpc("agent-vault.sb.schedules", {})) as { runsRead: boolean };
   const took = Date.now() - started;

@@ -17,6 +17,7 @@ import type { TurnAfter } from "../server/switchboard/run-decision";
 import { doneText } from "../server/switchboard/texts";
 import type { PaseoCalls } from "../server/stop";
 import { RATE_LIMIT_MAX, settingsSchema, type Settings } from "../shared/switchboard/settings";
+import { until } from "./harness";
 import { propertyOptions } from "./switchboard/property";
 
 // ---------------------------------------------------------------------------------------------
@@ -30,7 +31,15 @@ class FakeRequest extends PassThrough {
 }
 
 const asRequest = (req: FakeRequest) => req as unknown as IncomingMessage;
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * How many bytes the request has handed to its `data` listeners. Added after the reader's own listener,
+ * it runs after it, so once it counts a chunk the reader has handled that chunk too.
+ */
+function delivered(req: FakeRequest): () => number {
+  let bytes = 0;
+  req.on("data", (chunk: Buffer) => (bytes += chunk.length));
+  return () => bytes;
+}
 
 test("a body up to the 16 KB cap is read whole, with or without a declared length", async () => {
   assert.equal(BODY_CAP, 16 * 1024);
@@ -70,11 +79,14 @@ test("an undeclared or understated body stops being read once it passes the cap"
 test("a body that arrives slowly is read whole once it ends, and refused at the chunk that passes the cap", async () => {
   const slow = new FakeRequest();
   const read = readBody(asRequest(slow));
+  const slowRead = delivered(slow);
   let settled = false;
   void read.then(() => (settled = true));
+  let sent = 0;
   for (const part of ['{"text": ', '"hello', ' there"}']) {
     slow.write(part);
-    await delay(20);
+    sent += Buffer.byteLength(part);
+    await until(() => slowRead() === sent, "the part read");
     assert.equal(settled, false, "no answer before the body ends");
   }
   slow.end();
@@ -84,11 +96,12 @@ test("a body that arrives slowly is read whole once it ends, and refused at the 
 
   const large = new FakeRequest();
   const refused = readBody(asRequest(large));
+  const largeRead = delivered(large);
   let refusedEarly = false;
   void refused.then(() => (refusedEarly = true));
-  for (let i = 0; i < 4; i++) {
+  for (let i = 1; i <= 4; i++) {
     large.write(Buffer.alloc(BODY_CAP / 4, 0x61));
-    await delay(10);
+    await until(() => largeRead() === (i * BODY_CAP) / 4, "the part read");
     assert.equal(refusedEarly, false, "up to the cap, the body is still read");
   }
   large.write(Buffer.alloc(1, 0x61));
