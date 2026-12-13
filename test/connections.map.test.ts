@@ -1,0 +1,782 @@
+// The Connections tab as a map (client/connections-map.ts), made from the model (client/connections-model.ts):
+// invariants N10 and N11, N2 for the map's strings, and examples.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import fc from "fast-check";
+import { connectionsView, START } from "../client/connections-list";
+import { MAP, mapGaps, mapWidth, PROJECT_CARD } from "../client/connections-layout";
+import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
+import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
+import { claudeSettingsSchema } from "../shared/claude-settings";
+import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
+
+const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) => mapView(connectionsModel(inputs(patch)), selection);
+const column = (v: MapView, key: "accounts" | "projects" | "services") => v.columns.find((c) => c.key === key)!;
+const edge = (e: MapEdge) => `${e.from} > ${e.to}`;
+const strong = (v: MapView) => v.edges.filter((e) => e.strong).map(edge);
+const undimmed = (v: MapView) => v.columns.flatMap((c) => c.nodes.filter((n) => !n.dimmed).map((n) => n.id));
+
+// ---- Examples ------------------------------------------------------------------------------------
+
+test("the map: three columns, accounts in the settings' order, projects by title, services by label, each node with its count or dot", () => {
+  const v = map();
+  assert.deepEqual(
+    v.columns.map((c) => [c.key, c.title, c.note]),
+    [
+      ["accounts", "Claude accounts", null],
+      ["projects", "Projects", null],
+      ["services", "Services", null],
+    ],
+  );
+  assert.deepEqual(
+    column(v, "accounts").nodes.map((n) => [n.id, n.label, n.mark, n.count, n.accessibilityLabel]),
+    [
+      ["account:work", "Work", { initial: "W", slot: 0 }, "2", "Claude account Work: 2 projects"],
+      ["account:personal", "personal", { initial: "P", slot: 1 }, "1", "Claude account personal: 1 project"],
+      ["account:studio", "Studio", { initial: "S", slot: 2 }, "0", "Claude account Studio: 0 projects"],
+    ],
+  );
+  assert.deepEqual(
+    column(v, "projects").nodes.map((n) => [n.id, n.label, n.dot, n.count, n.accessibilityLabel]),
+    [
+      ["project:p-billing", "billing-api", "off", null, "billing-api: No account, 1 service, Stopped"],
+      ["project:p-blog", "blog", null, null, "blog: Work, 1 service, No box yet"],
+      ["project:p-notes", "research-notes", "bad", null, "research-notes: personal, No services, Not working"],
+      ["project:p-shop", "web-shop", "on", null, "web-shop: Work, 3 services, Running"],
+    ],
+  );
+  assert.deepEqual(
+    column(v, "services").nodes.map((n) => [n.id, n.label, n.count, n.accessibilityLabel]),
+    [
+      ["service:bundle:observability", "bundle observability", "1", "Service bundle observability: 1 project"],
+      ["service:github", "github", "2", "Service github: 2 projects"],
+      ["service:stripe", "stripe", "2", "Service stripe: 2 projects"],
+    ],
+  );
+  assert.equal(v.dots, true);
+  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses" });
+  assert.deepEqual([v.hint, v.clear, v.card, v.selection, v.empty, v.notices], ["Pick anything to see what belongs to it.", null, null, null, null, []]);
+});
+
+test("the lines: each project to its account, in the account's colour slot, and to each of its services; all faint without a selection", () => {
+  const v = map();
+  assert.deepEqual(
+    v.edges.map((e) => [edge(e), e.kind, e.slot, e.strong]),
+    [
+      ["project:p-billing > service:stripe", "service", null, false],
+      ["account:work > project:p-blog", "account", 0, false],
+      ["project:p-blog > service:github", "service", null, false],
+      ["account:personal > project:p-notes", "account", 1, false],
+      ["account:work > project:p-shop", "account", 0, false],
+      ["project:p-shop > service:bundle:observability", "service", null, false],
+      ["project:p-shop > service:github", "service", null, false],
+      ["project:p-shop > service:stripe", "service", null, false],
+    ],
+  );
+  for (const node of v.columns.flatMap((c) => c.nodes)) assert.deepEqual([node.selected, node.dimmed], [false, false], node.id);
+});
+
+test("a project selected: its account and services lit, its own lines strong, the rest dimmed, and below the list's More of it", () => {
+  const v = map({}, { kind: "project", key: "p-shop" });
+  assert.deepEqual(v.selection, { kind: "project", key: "p-shop" });
+  assert.deepEqual(undimmed(v), ["account:work", "project:p-shop", "service:bundle:observability", "service:github", "service:stripe"]);
+  assert.deepEqual(strong(v), [
+    "account:work > project:p-shop",
+    "project:p-shop > service:bundle:observability",
+    "project:p-shop > service:github",
+    "project:p-shop > service:stripe",
+  ]);
+  assert.deepEqual(v.columns.flatMap((c) => c.nodes.filter((n) => n.selected).map((n) => n.id)), ["project:p-shop"]);
+  assert.deepEqual([v.hint, v.clear], [null, "Show all"]);
+  // The same details as the list's More, made by the same function.
+  const listed = connectionsView(connectionsModel(inputs()), { ...START, opened: new Set(["p-shop"]) });
+  const more = listed.sections[0]!.rows.find((r) => r.id === "p-shop")!;
+  assert.ok(more.kind === "project" && more.more !== null);
+  assert.deepEqual(v.card, { kind: "project", id: "p-shop", title: "web-shop", more: more.more });
+});
+
+test("an account selected: its projects and their services lit, with their lines; below its name, count, projects and the jump", () => {
+  const v = map({}, { kind: "account", key: "work" });
+  assert.deepEqual(undimmed(v), [
+    "account:work",
+    "project:p-blog",
+    "project:p-shop",
+    "service:bundle:observability",
+    "service:github",
+    "service:stripe",
+  ]);
+  assert.deepEqual(strong(v), [
+    "account:work > project:p-blog",
+    "project:p-blog > service:github",
+    "account:work > project:p-shop",
+    "project:p-shop > service:bundle:observability",
+    "project:p-shop > service:github",
+    "project:p-shop > service:stripe",
+  ]);
+  assert.deepEqual(v.card, {
+    kind: "account",
+    title: "Work",
+    mark: { initial: "W", slot: 0 },
+    count: "2 projects",
+    extra: "The active account",
+    chips: [
+      { id: "p-blog", title: "blog" },
+      { id: "p-shop", title: "web-shop" },
+    ],
+    empty: null,
+    jump: { label: "Open in Claude accounts", tab: "claude" },
+  });
+  // An account no project uses says so, and lights only itself.
+  const unused = map({}, { kind: "account", key: "studio" });
+  assert.deepEqual(undimmed(unused), ["account:studio"]);
+  assert.deepEqual(strong(unused), []);
+  assert.ok(unused.card !== null && unused.card.kind !== "project");
+  assert.deepEqual([unused.card.count, unused.card.chips, unused.card.empty], ["0 projects", [], "No project uses this account."]);
+});
+
+test("a service selected: its projects and their accounts lit, with their lines; below its name, count, projects and the jump", () => {
+  const v = map({}, { kind: "service", key: "stripe" });
+  assert.deepEqual(undimmed(v), ["account:work", "project:p-billing", "project:p-shop", "service:stripe"]);
+  assert.deepEqual(strong(v), ["project:p-billing > service:stripe", "account:work > project:p-shop", "project:p-shop > service:stripe"]);
+  assert.deepEqual(v.card, {
+    kind: "service",
+    title: "stripe",
+    mark: null,
+    count: "2 projects",
+    extra: null,
+    chips: [
+      { id: "p-billing", title: "billing-api" },
+      { id: "p-shop", title: "web-shop" },
+    ],
+    empty: null,
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  });
+});
+
+test("pressing a node selects it, pressing it again clears; pressing another moves the selection", () => {
+  const shop: Selection = { kind: "project", key: "p-shop" };
+  const work: Selection = { kind: "account", key: "work" };
+  assert.deepEqual(select(null, shop), shop);
+  assert.equal(select(shop, { kind: "project", key: "p-shop" }), null);
+  assert.deepEqual(select(shop, work), work);
+  // The same key in another column is another node.
+  assert.deepEqual(select({ kind: "service", key: "x" }, { kind: "account", key: "x" }), { kind: "account", key: "x" });
+});
+
+test("a selection whose item has gone clears: nothing dimmed, nothing strong, no card", () => {
+  for (const [patch, gone] of [
+    [{}, { kind: "project", key: "p-gone" }],
+    [{}, { kind: "service", key: "sentry" }],
+    [{ claude: "unreadable" }, { kind: "account", key: "work" }],
+    [{ vault: "loading" }, { kind: "service", key: "github" }],
+  ] as [Partial<Inputs>, Selection][]) {
+    const v = map(patch, gone);
+    assert.equal(v.selection, null);
+    assert.equal(v.card, null);
+    assert.deepEqual(strong(v), []);
+    assert.equal(undimmed(v).length, v.columns.reduce((n, c) => n + c.nodes.length, 0));
+    assert.equal(v.clear, null);
+  }
+});
+
+test("Claude account settings still loading or not readable: the column says so, with the list's sentence and jump; never no account", () => {
+  const loading = map({ claude: "loading" });
+  assert.deepEqual(column(loading, "accounts").nodes, []);
+  assert.deepEqual(column(loading, "accounts").note, { text: "Checking…", hint: null, jump: null });
+  assert.deepEqual(loading.edges.filter((e) => e.kind === "account"), []);
+  assert.equal(column(loading, "projects").nodes.find((n) => n.key === "p-billing")!.accessibilityLabel, "billing-api: 1 service, Stopped");
+  const unreadable = map({ claude: "unreadable" });
+  assert.deepEqual(column(unreadable, "accounts").note, {
+    text: "The Claude account settings can't be read.",
+    hint: "The Claude accounts tab says what is wrong.",
+    jump: { label: "Open in Claude accounts", tab: "claude" },
+  });
+  // The sentence stands in the column, not again above the map.
+  assert.deepEqual(unreadable.notices, []);
+  // No account listed is a fact: the list's sentence, with the jump to add one.
+  const none = map({ claude: claudeSettingsSchema.parse({}) });
+  assert.deepEqual(column(none, "accounts").note, { text: "No Claude accounts are listed yet.", hint: null, jump: { label: "Add an account", tab: "claude" } });
+  assert.equal(column(none, "projects").nodes.find((n) => n.key === "p-shop")!.accessibilityLabel, "web-shop: 3 services, Running");
+});
+
+test("Agent Vault settings still loading or not readable: the column says so, with the list's sentence and jump; never no services", () => {
+  const loading = map({ vault: "loading" });
+  assert.deepEqual(column(loading, "services").note, { text: "Checking…", hint: null, jump: null });
+  assert.deepEqual(loading.edges.filter((e) => e.kind === "service"), []);
+  assert.equal(column(loading, "projects").nodes.find((n) => n.key === "p-notes")!.accessibilityLabel, "research-notes: personal, Not working");
+  assert.deepEqual(column(map({ vault: "unreadable" }), "services").note, {
+    text: "The Agent Vault settings can't be read.",
+    hint: "The Agent Vault tab says what is wrong.",
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  });
+  const unused = map({ vault: { ...(inputs().vault as Exclude<Inputs["vault"], string>), defaultServices: [], assignments: {} } });
+  assert.deepEqual(column(unused, "services").note, { text: "No services", hint: null, jump: null });
+});
+
+test("the box dots: none without a box overview or when the list could not be read, said once above the map; kept free while loading", () => {
+  for (const boxes of ["failed", answer([], { available: false })] as Inputs["boxes"][]) {
+    const v = map({ boxes });
+    assert.equal(v.dots, false);
+    assert.equal(v.legend.box, null);
+    assert.deepEqual(v.notices.map((n) => n.key), ["boxes"]);
+    for (const n of column(v, "projects").nodes) assert.equal(n.dot, null);
+    assert.equal(column(v, "projects").nodes.find((n) => n.key === "p-shop")!.accessibilityLabel, "web-shop: Work, 3 services");
+  }
+  const loading = map({ boxes: "loading" });
+  assert.deepEqual([loading.dots, loading.legend.box, loading.notices], [true, "Box running", []]);
+  for (const n of column(loading, "projects").nodes) assert.equal(n.dot, null);
+});
+
+test("no projects: the list's empty sentence", () => {
+  assert.deepEqual(map({ projects: [] }).empty, { label: "No projects on this host yet", hint: connectionsView(connectionsModel(inputs({ projects: [] })), START).empty!.hint });
+});
+
+// ---- Properties ----------------------------------------------------------------------------------
+
+/** What the model relates: each project to its account and to each of its entries. */
+function relations(m: ConnectionsModel): string[] {
+  return m.projects.flatMap((p) => [
+    ...(p.account === null ? [] : [`account:${p.account.name} > project:${p.id}`]),
+    ...(p.entries ?? []).map((e) => `project:${p.id} > service:${e.entry}`),
+  ]);
+}
+
+/** Every node of the map, as a selection, and one that has gone. */
+function selections(m: ConnectionsModel): (Selection | null)[] {
+  return [
+    null,
+    ...m.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
+    ...m.projects.map((p) => ({ kind: "project" as const, key: p.id })),
+    ...(m.entries ?? []).map((e) => ({ kind: "service" as const, key: e.entry })),
+    { kind: "project", key: "gone" },
+  ];
+}
+
+/** The spec's words: for a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
+function related(m: ConnectionsModel, sel: Selection): { nodes: Set<string>; lines: Set<string> } {
+  const nodes = new Set<string>();
+  const lines = new Set<string>();
+  const withAccount = (p: ConnectionsModel["projects"][number]) => {
+    if (p.account === null) return;
+    nodes.add(`account:${p.account.name}`);
+    lines.add(`account:${p.account.name} > project:${p.id}`);
+  };
+  const withServices = (p: ConnectionsModel["projects"][number]) => {
+    for (const e of p.entries ?? []) {
+      nodes.add(`service:${e.entry}`);
+      lines.add(`project:${p.id} > service:${e.entry}`);
+    }
+  };
+  if (sel.kind === "project") {
+    const p = m.projects.find((q) => q.id === sel.key)!;
+    nodes.add(`project:${p.id}`);
+    withAccount(p);
+    withServices(p);
+  } else if (sel.kind === "account") {
+    nodes.add(`account:${sel.key}`);
+    for (const p of m.projects.filter((q) => q.account?.name === sel.key)) {
+      nodes.add(`project:${p.id}`);
+      lines.add(`account:${sel.key} > project:${p.id}`);
+      withServices(p);
+    }
+  } else {
+    nodes.add(`service:${sel.key}`);
+    for (const p of m.projects.filter((q) => q.entries?.some((e) => e.entry === sel.key))) {
+      nodes.add(`project:${p.id}`);
+      lines.add(`project:${p.id} > service:${sel.key}`);
+      withAccount(p);
+    }
+  }
+  return { nodes, lines };
+}
+
+const sorted = (list: Iterable<string>) => [...list].sort();
+
+test("N10: every line is a relation of the model and every relation a line, exactly once; strong lines and undimmed nodes are exactly the related ones", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) {
+        const v = mapView(m, sel);
+        assert.deepEqual(sorted(v.edges.map(edge)), sorted(relations(m)));
+        assert.equal(new Set(v.edges.map(edge)).size, v.edges.length);
+        const nodes = v.columns.flatMap((c) => c.nodes);
+        // Every line joins two nodes of the map, left to right.
+        const ids = new Set(nodes.map((n) => n.id));
+        for (const e of v.edges) assert.ok(ids.has(e.from) && ids.has(e.to), edge(e));
+        if (v.selection === null) {
+          assert.deepEqual(strong(v), []);
+          assert.ok(nodes.every((n) => !n.dimmed && !n.selected));
+          assert.equal(v.card, null);
+          continue;
+        }
+        const want = related(m, v.selection);
+        assert.deepEqual(sorted(strong(v)), sorted(want.lines));
+        assert.deepEqual(sorted(undimmed(v)), sorted(want.nodes));
+        assert.deepEqual(nodes.filter((n) => n.selected).map((n) => [n.kind, n.key]), [[v.selection.kind, v.selection.key]]);
+        // An account edge carries its account's colour slot; a service edge none.
+        for (const e of v.edges) assert.equal(e.slot, e.kind === "account" ? m.accounts.find((a) => `account:${a.name}` === e.from)!.slot : null);
+      }
+    }),
+    params,
+  );
+});
+
+test("N10: the counts on the nodes and the cards are the lines they have", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      const v = mapView(m, null);
+      for (const n of v.columns.flatMap((c) => c.nodes)) {
+        if (n.kind === "project") continue;
+        assert.equal(n.count, String(v.edges.filter((e) => (n.kind === "account" ? e.from : e.to) === n.id).length), n.id);
+      }
+      for (const sel of selections(m)) {
+        const card = mapView(m, sel).card;
+        if (card === null || card.kind === "project") continue;
+        assert.equal(card.count, `${card.chips.length} ${card.chips.length === 1 ? "project" : "projects"}`);
+      }
+    }),
+    params,
+  );
+});
+
+test("N2: names only: no string of the map, with any node selected, holds an address, a token-like value or a path of the settings or the box list", () => {
+  fc.assert(
+    fc.property(anyHost, ({ s, inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) {
+        const all = stringsIn(mapView(m, sel));
+        for (const secret of [...Object.values(s), s.path.slice(0, s.path.lastIndexOf("/")), "{account}", "https://", "http://"]) {
+          assert.equal(all.find((text) => text.includes(secret)), undefined, `the map shows ${secret}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("N9 on the map: while a document loads or cannot be read, nothing says there are no accounts or no services", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) {
+        const all = new Set(stringsIn(mapView(m, sel)));
+        const words = [...all].join("\n");
+        if (typeof given.claude === "string") for (const none of ["No Claude accounts are listed yet.", "No account"]) assert.ok(!words.includes(none), none);
+        if (typeof given.vault === "string") for (const none of ["No services", "None"]) assert.ok(!all.has(none) && !words.includes("No services"), none);
+      }
+    }),
+    params,
+  );
+});
+
+// ---- Where the lines run -------------------------------------------------------------------------
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+const middleRight = (r: Rect) => ({ x: r.x + r.width, y: r.y + r.height / 2 });
+const middleLeft = (r: Rect) => ({ x: r.x, y: r.y + r.height / 2 });
+const ACCOUNTS = ["account:a", "account:b", "account:c"];
+const PROJECTS = ["project:p", "project:q", "project:r", "project:s"];
+const SERVICES = ["service:x", "service:y", "service:z", "service:bundle:w"];
+const GAPS = mapGaps(ACCOUNTS.length, SERVICES.length);
+const columnOf = (id: string): ColumnKey => (id.startsWith("account:") ? "accounts" : id.startsWith("project:") ? "projects" : "services");
+const ID = fc.double({ min: -500, max: 1500, noNaN: true });
+/** A map as the screen lays it out: three columns, the given gaps apart, each node as wide as its column, anywhere down it. */
+const anyLayout = fc
+  .record({
+    x: ID,
+    widths: fc.tuple(fc.double({ min: 40, max: 400, noNaN: true }), fc.double({ min: 40, max: 400, noNaN: true }), fc.double({ min: 40, max: 400, noNaN: true })),
+    ys: fc.array(fc.tuple(ID, fc.double({ min: 0, max: 80, noNaN: true })), { minLength: 11, maxLength: 11 }),
+    measured: fc.subarray([...ACCOUNTS, ...PROJECTS, ...SERVICES], { minLength: 8 }),
+  })
+  .map(({ x, widths: [wa, wp, ws], ys, measured }) => {
+    const xp = x + wa + GAPS.projects;
+    const xs = xp + wp + GAPS.services;
+    const columns: [string[], number, number][] = [[ACCOUNTS, x, wa], [PROJECTS, xp, wp], [SERVICES, xs, ws]];
+    const all = columns.flatMap(([ids, left, width]) => ids.map((id) => [id, left, width] as const));
+    const rects = new Map<string, Placed>();
+    all.forEach(([id, left, width], i) => {
+      const [y, height] = ys[i]!;
+      if (measured.includes(id)) rects.set(id, { column: columnOf(id), rect: { x: left, y, width, height } });
+    });
+    return { rects, gaps: { accounts: [x + wa, xp] as const, services: [xp + wp, xs] as const } };
+  });
+const anyLines = fc.uniqueArray(
+  fc.oneof(
+    fc.record({ from: fc.constantFrom(...ACCOUNTS), to: fc.constantFrom(...PROJECTS), kind: fc.constant<"account">("account"), slot: fc.constantFrom(0, 1, 2), strong: fc.boolean() }),
+    fc.record({ from: fc.constantFrom(...PROJECTS), to: fc.constantFrom(...SERVICES), kind: fc.constant<"service">("service"), slot: fc.constant(null), strong: fc.boolean() }),
+  ),
+  { maxLength: 14, selector: (e) => `${e.from} ${e.to}` },
+);
+
+test("N11: every line runs only across and down: from its source's right edge, on an even row near its middle, to its owner's lane, along it, into its target's left edge on an odd row near its middle, for any rectangles", () => {
+  fc.assert(
+    fc.property(anyLines, anyLayout, (edges, { rects, gaps }) => {
+      const drawn = routes(edges, rects);
+      // A line whose nodes are not both measured yet is left out; the others keep their order.
+      assert.deepEqual(drawn.map((d) => `${d.from} ${d.to} ${d.strong}`), edges.filter((e) => rects.has(e.from) && rects.has(e.to)).map((e) => `${e.from} ${e.to} ${e.strong}`));
+      const lanes = new Map<string, number>();
+      for (const d of drawn) {
+        const [start, , , end] = d.points as [Point, Point, Point, Point];
+        const source = middleRight(rects.get(d.from)!.rect);
+        const target = middleLeft(rects.get(d.to)!.rect);
+        // A line leaves on an even row and arrives on an odd one, each the nearest to the node's middle.
+        const step = MAP.ports.step;
+        assert.equal(start.x, source.x);
+        assert.equal(end.x, target.x);
+        assert.ok(Math.abs(start.y - source.y) <= step && Math.abs(end.y - target.y) <= step, "near the middle");
+        assert.equal(((start.y / step) % 2 + 2) % 2, 0, `leaves on ${start.y}`);
+        assert.equal(((end.y / step) % 2 + 2) % 2, 1, `arrives on ${end.y}`);
+        assert.deepEqual(d.points, [start, { x: d.lane, y: start.y }, { x: d.lane, y: end.y }, end]);
+        for (let i = 1; i < d.points.length; i++) {
+          const [a, b] = [d.points[i - 1]!, d.points[i]!];
+          assert.ok(a.x === b.x || a.y === b.y, "only across or down");
+        }
+        // The lane belongs to its owner, the account of an account line and the service of a service line ...
+        const owner = d.kind === "account" ? d.from : d.to;
+        if (lanes.has(owner)) assert.equal(lanes.get(owner), d.lane, owner);
+        lanes.set(owner, d.lane);
+        // ... and lies inside its gap, a margin from each side; a service's lane near the services.
+        const [left, right] = gaps[d.kind === "account" ? "accounts" : "services"];
+        const from = left + MAP.lanes.margin + (d.kind === "account" ? 0 : MAP.lanes.lead);
+        assert.ok(d.lane > from - 1e-9 && d.lane < right - MAP.lanes.margin + 1e-9, `${d.lane} in ${from} to ${right - MAP.lanes.margin}`);
+        assert.equal(d.thickness, d.strong ? MAP.line.strong : MAP.line.faint);
+        // Drawn as straight bars along the line and rounded corner pieces where it turns, at one stroke width, each
+        // within a pixel of where the line runs (the pieces lie on whole pixels).
+        const t = Math.max(1, Math.round(d.thickness));
+        const pixel = (a: number, b: number) => Math.abs(a - b) <= 1 + 1e-9;
+        for (const piece of d.pieces) {
+          if (piece.kind === "bar") {
+            assert.ok(piece.width >= 0 && piece.height >= 0);
+            const across = near(piece.height, t) && [start.y, end.y].some((y) => pixel(piece.top + t / 2, y));
+            const down = near(piece.width, t) && pixel(piece.left + t / 2, d.lane);
+            assert.ok(across || down, JSON.stringify(piece));
+          } else {
+            assert.ok(piece.size >= t && piece.size <= MAP.lanes.radius + t / 2 + 1e-9, JSON.stringify(piece));
+            assert.ok(pixel(piece.left, d.lane - t / 2) || pixel(piece.left + piece.size, d.lane + t / 2), "a corner sits on the lane");
+          }
+        }
+        // Together they reach from the source to the target, and no further.
+        const lefts = d.pieces.map((p) => p.left);
+        const rights = d.pieces.map((p) => p.left + (p.kind === "bar" ? p.width : p.size));
+        const tops = d.pieces.map((p) => p.top);
+        const bottoms = d.pieces.map((p) => p.top + (p.kind === "bar" ? p.height : p.size));
+        assert.ok(pixel(Math.min(...lefts), start.x) && pixel(Math.max(...rights), end.x), "across");
+        assert.ok(pixel(Math.min(...tops), Math.min(start.y, end.y) - t / 2) && pixel(Math.max(...bottoms), Math.max(start.y, end.y) + t / 2), "down");
+      }
+      // Each owner its own lane.
+      const xs = [...lanes.values()];
+      assert.equal(new Set(xs).size, xs.length);
+    }),
+    params,
+  );
+});
+
+/** A map as the screen stacks it: each column its nodes one under another, 8 px apart; in one of two, rows of one height that line up across the columns. */
+const anyStack = fc
+  .record({
+    aligned: fc.boolean(),
+    tops: fc.tuple(fc.integer({ min: 0, max: 60 }), fc.integer({ min: 0, max: 60 }), fc.integer({ min: 0, max: 60 })),
+    heights: fc.array(fc.double({ min: MAP.node.minHeight, max: 90, noNaN: true }), { minLength: 11, maxLength: 11 }),
+    widths: fc.tuple(fc.integer({ min: 60, max: 300 }), fc.integer({ min: 60, max: 300 }), fc.integer({ min: 60, max: 300 })),
+  })
+  .map(({ aligned, tops, heights, widths: [wa, wp, ws] }) => {
+    const xp = wa + GAPS.projects;
+    const xs = xp + wp + GAPS.services;
+    const nodes = new Map<string, Placed>();
+    let i = 0;
+    for (const [ids, left, width, c] of [[ACCOUNTS, 0, wa, 0], [PROJECTS, xp, wp, 1], [SERVICES, xs, ws, 2]] as const) {
+      let y = aligned ? 0 : tops[c];
+      for (const id of ids) {
+        const height = aligned ? MAP.node.minHeight : heights[i]!;
+        nodes.set(id, { column: columnOf(id), rect: { x: left, y, width, height } });
+        y += height + MAP.nodeGap;
+        i++;
+      }
+    }
+    return nodes;
+  });
+/** Lines as the model makes them: each project with one account or none, and any of the services. */
+const anyRelations = fc
+  .tuple(
+    fc.tuple(...PROJECTS.map(() => fc.option(fc.constantFrom(...ACCOUNTS), { nil: null }))),
+    fc.tuple(...PROJECTS.map(() => fc.subarray(SERVICES))),
+    fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
+  )
+  .map(([accounts, services, strong]) => {
+    const lines: MapEdge[] = PROJECTS.flatMap((p, i) => [
+      ...(accounts[i] === null ? [] : [{ from: accounts[i]!, to: p, kind: "account" as const, slot: 0, strong: false }]),
+      ...services[i]!.map((s) => ({ from: p, to: s, kind: "service" as const, slot: null, strong: false })),
+    ]);
+    return lines.map((e, i) => ({ ...e, strong: strong[i]! }));
+  });
+
+/** The three straight parts of a line, each with whose it is: the source's stub, the owner's lane, the target's stub. */
+function parts(d: Route) {
+  const [start, turn, back, end] = d.points as [Point, Point, Point, Point];
+  const owner = d.kind === "account" ? d.from : d.to;
+  return [
+    { a: start, b: turn, whose: d.from },
+    { a: turn, b: back, whose: owner },
+    { a: back, b: end, whose: d.to },
+  ].map((part) => ({ ...part, t: d.thickness }));
+}
+type Part = ReturnType<typeof parts>[number];
+/** Whether two straight parts lie on each other for more than a point: parallel, their strokes overlapping, along a length. */
+function overlaps(x: Part, y: Part): boolean {
+  const across = (p: Part) => p.a.y === p.b.y && p.a.x !== p.b.x;
+  const down = (p: Part) => p.a.x === p.b.x && p.a.y !== p.b.y;
+  const span = (u: number, v: number, w: number, z: number) => Math.min(Math.max(u, v), Math.max(w, z)) - Math.max(Math.min(u, v), Math.min(w, z));
+  const close = (u: number, v: number) => Math.abs(u - v) < (x.t + y.t) / 2;
+  if (across(x) && across(y)) return close(x.a.y, y.a.y) && span(x.a.x, x.b.x, y.a.x, y.b.x) > 0;
+  if (down(x) && down(y)) return close(x.a.x, y.a.x) && span(x.a.y, x.b.y, y.a.y, y.b.y) > 0;
+  return false;
+}
+
+test("N11: lines that share no node never lie on each other; lines of one node meet only on its own stub or lane; also where rows line up", () => {
+  fc.assert(
+    fc.property(anyRelations, anyStack, (edges, nodes) => {
+      const drawn = routes(edges, nodes);
+      for (const [i, d] of drawn.entries()) {
+        for (const e of drawn.slice(i + 1)) {
+          const common = new Set([d.from, d.to].filter((n) => n === e.from || n === e.to));
+          for (const x of parts(d)) {
+            for (const y of parts(e)) {
+              if (!overlaps(x, y)) continue;
+              assert.ok(x.whose === y.whose && common.has(x.whose), `${d.from} > ${d.to} lies on ${e.from} > ${e.to}: ${JSON.stringify([x, y])}`);
+            }
+          }
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("the lanes are ordered so that fewer lines cross: here the top account's lane lies left of the other's", () => {
+  // Account a (top) uses the lowest project, account b the two above it. With a's lane left of b's, only b's line
+  // from its node crosses a's lane; with a's lane right of b's, both of b's lines into its projects would.
+  const rect = (x: number, y: number): Rect => ({ x, y, width: 100, height: 36 });
+  const px = 100 + GAPS.projects;
+  const rects = new Map<string, Placed>(
+    [
+      ["account:a", rect(0, 0)],
+      ["account:b", rect(0, 44)],
+      ["project:q", rect(px, 44)],
+      ["project:r", rect(px, 88)],
+      ["project:s", rect(px, 132)],
+    ].map(([id, r]) => [id as string, { column: columnOf(id as string), rect: r as Rect }]),
+  );
+  const line = (from: string, to: string): MapEdge => ({ from, to, kind: "account", slot: 0, strong: false });
+  const drawn = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], rects);
+  const lane = (owner: string) => drawn.find((d) => d.from === owner)!.lane;
+  assert.ok(lane("account:a") < lane("account:b"));
+  // Turned upside down, the better order turns too.
+  const flipped = new Map([...rects].map(([id, n]) => [id, { ...n, rect: { ...n.rect, y: 200 - n.rect.y } }]));
+  const again = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], flipped);
+  assert.ok(again.find((d) => d.from === "account:a")!.lane < again.find((d) => d.from === "account:b")!.lane);
+});
+
+test("N11: on any screen density every piece lies on whole device pixels, at one stroke width, and joins the next flush, so corners show no step", () => {
+  const edge = (p: Route["pieces"][number]): [number, number, number, number] => [
+    p.left,
+    p.top,
+    p.left + (p.kind === "bar" ? p.width : p.size),
+    p.top + (p.kind === "bar" ? p.height : p.size),
+  ];
+  fc.assert(
+    fc.property(anyRelations, anyStack, fc.constantFrom(1, 1.5, 2, 2.625, 3), fc.double({ min: 0, max: 1, noNaN: true }), (edges, nodes, ratio, shift) => {
+      // The whole map moved by a fraction of a pixel, as a layout may place it.
+      const moved = new Map([...nodes].map(([id, n]) => [id, { ...n, rect: { ...n.rect, x: n.rect.x + shift, y: n.rect.y + shift } }]));
+      for (const d of routes(edges, moved, ratio)) {
+        const stroke = Math.max(1, Math.round(d.thickness * ratio)) / ratio;
+        assert.equal(d.stroke, stroke);
+        for (const v of d.pieces.flatMap(edge)) assert.ok(Math.abs(v * ratio - Math.round(v * ratio)) < 1e-6, `${v} at ${ratio}x`);
+        for (const p of d.pieces) {
+          if (p.kind === "bar") assert.ok(near(p.width, stroke) || near(p.height, stroke), JSON.stringify(p));
+          else assert.ok(p.size >= stroke - 1e-9, JSON.stringify(p));
+        }
+        // Each piece meets the next along a full stroke width.
+        for (let i = 1; i < d.pieces.length; i++) {
+          const [l1, t1, r1, b1] = edge(d.pieces[i - 1]!);
+          const [l2, t2, r2, b2] = edge(d.pieces[i]!);
+          const x = Math.min(r1, r2) - Math.max(l1, l2);
+          const y = Math.min(b1, b2) - Math.max(t1, t2);
+          assert.ok((near(x, 0) && near(y, stroke)) || (near(y, 0) && near(x, stroke)), `${i}: ${JSON.stringify([d.pieces[i - 1], d.pieces[i]])}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("N11: lanes never come closer than MAP.lanes.spacing, however many accounts and services: the gaps grow with them", () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 1, max: 25 }), fc.integer({ min: 1, max: 45 }), fc.integer({ min: 60, max: 300 }), (accounts, services, width) => {
+      const gaps = mapGaps(accounts, services);
+      const projects = Math.max(accounts, services);
+      const nodes = new Map<string, Placed>();
+      const put = (kind: string, column: ColumnKey, n: number, x: number) => {
+        for (let i = 0; i < n; i++) nodes.set(`${kind}:${i}`, { column, rect: { x, y: i * (MAP.node.minHeight + MAP.nodeGap), width, height: MAP.node.minHeight } });
+      };
+      put("account", "accounts", accounts, 0);
+      put("project", "projects", projects, width + gaps.projects);
+      put("service", "services", services, 2 * width + gaps.projects + gaps.services);
+      const lines: MapEdge[] = Array.from({ length: projects }, (_, i) => [
+        { from: `account:${i % accounts}`, to: `project:${i}`, kind: "account" as const, slot: 0, strong: true },
+        { from: `project:${i}`, to: `service:${i % services}`, kind: "service" as const, slot: null, strong: true },
+      ]).flat();
+      const drawn = routes(lines, nodes);
+      for (const kind of ["account", "service"] as const) {
+        const lanes = [...new Set(drawn.filter((d) => d.kind === kind).map((d) => d.lane))].sort((a, b) => a - b);
+        assert.equal(lanes.length, kind === "account" ? accounts : services);
+        for (let i = 1; i < lanes.length; i++) assert.ok(lanes[i]! - lanes[i - 1]! >= MAP.lanes.spacing - 1e-9, `${kind}: ${lanes[i]! - lanes[i - 1]!}`);
+      }
+    }),
+    params,
+  );
+});
+
+test("the gaps: at least their least width, wider by a lane's spacing for each account or service beyond what fits", () => {
+  assert.deepEqual(mapGaps(0, 0), { accounts: 0, projects: 96, services: 152 });
+  assert.deepEqual(mapGaps(3, 7), { accounts: 0, projects: 96, services: 152 });
+  assert.equal(mapGaps(20, 0).projects, 2 * MAP.lanes.margin + 20 * MAP.lanes.spacing);
+  assert.equal(mapGaps(0, 40).services, 2 * MAP.lanes.margin + MAP.lanes.lead + 40 * MAP.lanes.spacing);
+  // The map's width: the card's padding and edge, three columns of their least width and the gaps.
+  const card = 2 * (PROJECT_CARD.wide.paddingX + 1);
+  assert.equal(mapWidth(3, 7), card + 3 * MAP.columnMin + 96 + 152);
+  assert.equal(mapWidth(20, 40), card + 3 * MAP.columnMin + mapGaps(20, 40).projects + mapGaps(20, 40).services);
+  assert.deepEqual(map().gaps, mapGaps(3, 3));
+});
+
+test("lines leave and reach a node on rows at least a strong line apart", () => {
+  assert.ok(MAP.ports.step >= MAP.line.strong, String(MAP.ports.step));
+  // Near the middle: a row is never further from it than a quarter of the lowest node.
+  assert.ok(MAP.ports.step <= MAP.node.minHeight / 4);
+});
+
+test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes, dimmed nodes still readable", () => {
+  assert.deepEqual(MAP.line, { faint: 1.5, strong: 2.5 });
+  // A pill: the radius is half the height, as round as a project card.
+  assert.equal(MAP.node.radius * 2, MAP.node.minHeight);
+  assert.ok(MAP.node.radius <= PROJECT_CARD.wide.radius);
+  assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
+  // A corner is rounded, but never wider than the margin a lane keeps from the nodes; lanes stand at least a
+  // corner and a stroke apart, with room to spare.
+  assert.ok(MAP.lanes.radius > 0 && MAP.lanes.radius + MAP.line.strong <= MAP.lanes.margin);
+  assert.ok(MAP.lanes.spacing >= MAP.lanes.radius + MAP.line.strong + 2, String(MAP.lanes.spacing));
+});
+
+test("a node's place in the map is its column's place plus its place in the column; one not measured yet, or no longer in the map, has none", () => {
+  const at = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 4 } };
+  const columns = [
+    { key: "accounts" as const, nodes: [{ id: "account:a" }] },
+    { key: "projects" as const, nodes: [{ id: "project:p" }, { id: "project:q" }] },
+    { key: "services" as const, nodes: [{ id: "service:s" }] },
+  ];
+  const measured = {
+    "account:a": { x: 2, y: 10, width: 200, height: 36 },
+    "project:p": { x: 0, y: 44, width: 260, height: 36 },
+    // Measured once, gone from the map since: left out.
+    "project:gone": { x: 0, y: 88, width: 900, height: 36 },
+    // Its column is not measured yet.
+    "service:s": { x: 0, y: 0, width: 200, height: 36 },
+  };
+  assert.deepEqual(
+    [...placed(columns, at, measured)],
+    [
+      ["account:a", { column: "accounts", rect: { x: 2, y: 10, width: 200, height: 36 } }],
+      ["project:p", { column: "projects", rect: { x: 300, y: 48, width: 260, height: 36 } }],
+    ],
+  );
+});
+
+test("a node gone from the map does not move the lanes: they stay inside the gap of the nodes shown", () => {
+  const columns = [
+    { key: "accounts" as const, nodes: [{ id: "account:a" }] },
+    { key: "projects" as const, nodes: [{ id: "project:p" }] },
+    { key: "services" as const, nodes: [{ id: "service:s" }] },
+  ];
+  const at = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 0 }, services: { x: 700, y: 0 } };
+  const rect = (width: number, y = 0) => ({ x: 0, y, width, height: 36 });
+  // A project and an account measured when the map was wider, gone since.
+  const measured = { "account:a": rect(200), "project:p": rect(250), "service:s": rect(200), "project:gone": rect(600, 44), "account:gone": rect(290, 44) };
+  const lines: MapEdge[] = [
+    { from: "account:a", to: "project:p", kind: "account", slot: 0, strong: true },
+    { from: "project:p", to: "service:s", kind: "service", slot: null, strong: true },
+  ];
+  const [toProject, toService] = routes(lines, placed(columns, at, measured));
+  assert.ok(toProject!.lane > 200 && toProject!.lane < 300, String(toProject!.lane));
+  assert.ok(toService!.lane > 550 && toService!.lane < 700, String(toService!.lane));
+});
+
+// ---- The screen, by its source -------------------------------------------------------------------
+
+test("the switch: List or Map, wide only, at the right of the title line; a phone shows the list", () => {
+  const tab = component("Connections");
+  assert.match(tab, /const views = useViewChoice\(\);/);
+  assert.match(tab, /const shown = shownView\(views\.chosen, compact, fits\);/);
+  assert.match(tab, /\{compact \? null : <ViewSwitch chosen=\{views\.chosen\}/);
+  // The tiles and the search belong to the list.
+  assert.match(tab, /\{shown === "list" \? \(\s*<>\s*<View accessibilityRole="tablist"/);
+  const toggle = component("ViewSwitch");
+  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
+  assert.match(toggle, /onPress=\{\(\) => onChoose\(view\)\}/);
+});
+
+test("the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden from screen readers", () => {
+  const lines = component("MapLines");
+  assert.match(lines, /pointerEvents: "none"/);
+  assert.match(lines, /accessibilityElementsHidden/);
+  assert.match(lines, /importantForAccessibility="no-hide-descendants"/);
+  // On whole device pixels of this screen.
+  assert.match(lines, /routes\(edges, nodes, PixelRatio\.get\(\)\)/);
+  // Nothing is turned: every bar lies across or down, and a corner is two borders with one round end.
+  assert.doesNotMatch(lines, /rotate/);
+  assert.match(lines, /left: piece\.left, top: piece\.top, width: piece\.width, height: piece\.height/);
+  assert.match(lines, /\[`border\$\{side\}Width`, line\.stroke\]/);
+  assert.match(lines, /\[`border\$\{piece\.corner\}Radius`\]: piece\.size/);
+  // An account's strong line in its mark's colour, a strong service line in the strong line colour, faint ones fainter.
+  assert.match(lines, /markColors\(line\.slot, theme\.colors\)\.fill/);
+  assert.match(lines, /const colors = mapLineColors\(theme\.colors\);/);
+  assert.match(lines, /colors\.strong/);
+  assert.match(lines, /colors\.faint/);
+  // Drawn before the columns, so the nodes lie on top; strong lines last, over the faint ones.
+  assert.match(lines, /\.sort\(\(a, b\) => Number\(a\.strong\) - Number\(b\.strong\)\)/);
+  const panel = component("MapPanel");
+  assert.ok(panel.indexOf("<MapLines") < panel.indexOf("<MapNodeButton"));
+  // The columns stand the gaps apart that the lanes are made for, in the header line too.
+  assert.match(panel, /const gaps = map\.gaps;/);
+  assert.equal(panel.match(/marginLeft: gaps\[column\.key\]/g)?.length, 2);
+  const dir = join(import.meta.dirname, "..", "client");
+  for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
+});
+
+test("every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's, a radio in a radio group", () => {
+  const node = component("MapNodeButton");
+  // A radio can be checked or not, on the web (aria-checked) and natively (accessibilityState), without any cast.
+  assert.match(node, /role="radio"/);
+  assert.match(node, /aria-checked=\{node\.selected\}/);
+  assert.match(node, /accessibilityState=\{\{ checked: node\.selected \}\}/);
+  assert.doesNotMatch(node, /aria-selected|accessibilityRole="button"/);
+  assert.match(node, /accessibilityLabel=\{node\.accessibilityLabel\}/);
+  assert.match(component("MapPanel"), /role="radiogroup"/);
+  assert.match(node, /borderRadius: MAP\.node\.radius/);
+  assert.match(node, /opacity: node\.dimmed \? MAP\.dimmed : 1/);
+  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
+  // The title on one line, cut with an ellipsis.
+  assert.match(node, /<Text numberOfLines=\{1\}/);
+});
+
+test("the web announces what is selected: the List or Map switch sets aria-selected, as native gets accessibilityState", () => {
+  // React Native Web makes no aria-selected of accessibilityState; it does of the aria prop.
+  const toggle = component("ViewSwitch");
+  // A tab is where aria-selected belongs: the switch is a tab list of two.
+  assert.match(toggle, /accessibilityRole="tablist"/);
+  assert.match(toggle, /accessibilityRole="tab"/);
+  assert.match(toggle, /aria-selected=\{chosen === view\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
+});

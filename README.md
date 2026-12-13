@@ -71,8 +71,10 @@ has the contract.
 The *Connections* tab shows on one page what each project uses: its box, its Claude account and its Agent Vault
 services. Three big numbers (projects, Claude accounts, services) also choose how the list is sorted: by project,
 by account or by service; a search finds a project by its title. *More* opens a project in place, and each of its
-lines jumps to the tab where that is changed. The tab only reads what the other tabs read and changes nothing; it
-shows names only, never an address, a token or a path.
+lines jumps to the tab where that is changed. On a wide screen, *List | Map* switches to a map: Claude accounts,
+projects and services in three columns with lines between them; pressing one shows what belongs to it. The tab only
+reads what the other tabs read and changes nothing but which view this device shows; it shows names only, never an
+address, a token or a path.
 
 ## Documentation
 

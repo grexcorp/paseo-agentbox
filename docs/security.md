@@ -73,7 +73,8 @@ markup, and opens a preview only as an `https://` address, checked again right b
 ## Connections tab
 
 The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab
-reads, and the plugin's own settings documents, which every connected app gets anyway, and it changes nothing. It
-shows names only: no address (Infisical, proxy, gateway, Git, preview), token, folder path or credential file, not
+reads, and the plugin's own settings documents, which every connected app gets anyway, and it changes nothing but
+whether this device shows the list or the map, kept in the plugin's device settings, never on the host. It shows
+names only: no address (Infisical, proxy, gateway, Git, preview), token, folder path or credential file, not
 even behind *More*. It reads no data of another plugin.
 

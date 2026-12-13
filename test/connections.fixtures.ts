@@ -1,6 +1,9 @@
-// Shared by the tests of the Connections tab (test/connections.model.test.ts, test/connections.list.test.ts):
-// a host with four projects, and generators for any host, with an address, a token-like value or a path in every
-// field of the settings and the box list that is not a name.
+// Shared by the tests of the Connections tab (test/connections.*.test.ts): a host with four projects, generators
+// for any host, with an address, a token-like value or a path in every field of the settings and the box list that
+// is not a name, and the source of one component of the screen.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
 import type { BoxesAnswer, TabProject } from "../client/boxes-view";
 import type { Inputs } from "../client/connections-model";
@@ -153,4 +156,13 @@ export function stringsIn(value: unknown, out: string[] = []): string[] {
   else if (value instanceof Set || value instanceof Map) for (const item of value) stringsIn(item, out);
   else if (value !== null && typeof value === "object") for (const item of Object.values(value)) stringsIn(item, out);
   return out;
+}
+
+/** The source of one component of the screen, from its `function` line to the next top-level one. */
+export function component(name: string): string {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  const start = screen.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, name);
+  const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
+  return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
 }

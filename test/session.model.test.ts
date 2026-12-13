@@ -557,3 +557,33 @@ test("example: a session request without an answer before a stop is looked for a
   });
   assert.deepEqual(found, []);
 });
+
+test("example: a session request without an answer at a stop that overtakes a connection change is not left to the next start", async () => {
+  // A launch's session request waits; the connection changes to another identity (the change waits
+  // for the launch) and the plugin stops, with too little time. The session request goes through,
+  // its answer is lost, and so is the answer to the stop's check for leftovers. Before the fix, the
+  // log said the next start's check revokes the session, but the next start uses the new
+  // connection, which cannot see it: it stayed active and the log did not say so.
+  const found = await example(["S1-lost", "S1-stop", "S1"], async (w, pacer) => {
+    pacer.hold(CREATE_REQUEST);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    w.run({ t: "connection", to: "A-other", pick: 0 }, 1);
+    await w.quiet();
+    pacer.hold(STOP_BUDGET);
+    pacer.hold(LIST_SESSIONS_ANSWER);
+    w.run({ t: "stop", short: true }, 2);
+    const op = lastOp(w);
+    w.run({ t: "glitch", mock: "A", n: 2, lost: true }, 3);
+    pacer.release(CREATE_REQUEST);
+    await waitUntil(w, () => pacer.waiting(LIST_SESSIONS_ANSWER) > 0 && pacer.waiting(STOP_BUDGET) > 0);
+    assert.equal(w.sessions.filter((s) => s.lost).length, 1, "Infisical created the session");
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(LIST_SESSIONS_ANSWER);
+    await settleManual(w);
+    const claims = w.logs.filter((l) => /next start's check for leftovers revokes/.test(l));
+    assert.deepEqual(claims, [], "the log leaves nothing to the next start, which uses the new connection");
+  });
+  assert.deepEqual(found, []);
+});

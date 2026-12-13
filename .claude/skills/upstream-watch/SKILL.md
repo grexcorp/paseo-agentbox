@@ -70,6 +70,17 @@ Kept here; a run does not derive them anew.
   kept in its group as `project:ID`, which only takes IDs of `PROJECT_ID_PATTERN` (`shared/box-groups.ts`),
   and the folded sections are kept per host ID (at most 256 characters, `client/collapsed.ts`). A new ID or
   another shape drops such a row from its group or unfolds the sections; nothing else depends on it.
+- **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
+  documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
+  `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;
+  the Overview's intro and the Boxes tab's folded sections write theirs the same way). The map relies on
+  `onLayout` giving each view's `x` and `y` relative to its parent (`placed`, `client/connections-map.ts`, adds a
+  node's place to its column's); on `PixelRatio.get()` for the lines' device pixels; on React Native Web turning
+  the `role` and `aria-*` props (`aria-checked`, `aria-selected`, `aria-label`) into the same DOM attributes, which
+  the radios of the map and the List or Map tabs rely on (the React Native and React Native Web versions in
+  `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler
+  (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
+  `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);

@@ -298,8 +298,9 @@ test("G4: collapsed sections are kept per host on this device, at most 200, the 
   assert.deepEqual([...collapsedIn(c, "host-b")], ["g1"]);
   c = setCollapsed(c, "host-a", "g1", false);
   assert.deepEqual([...collapsedIn(c, "host-a")], ["other"]);
-  // An entry that is not valid resets the list; it never breaks the page.
+  // An entry that is not valid is left out, the others kept; it never breaks the page.
   assert.deepEqual(collapsedSchema.parse([{ host: "h", section: "Bad" }]), []);
+  assert.deepEqual(collapsedSchema.parse([{ host: "h", section: "g1" }, { host: "h", section: "Bad" }, "x"]), [{ host: "h", section: "g1" }]);
   fc.assert(
     fc.property(
       fc.array(fc.tuple(fc.constantFrom("host-a", "host-b", "h".repeat(300)), fc.constantFrom("g1", "g2", "other", "Bad"), fc.boolean()), { maxLength: 300 }),

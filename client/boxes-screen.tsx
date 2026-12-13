@@ -44,8 +44,7 @@ import {
 } from "./boxes-view";
 import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
-import { deviceSettings, type DeviceSettings } from "./nav";
-import { useSettingsUpdater } from "./settings-store";
+import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useTabProjects } from "./tab-projects";
 import {
   AttentionCard,
@@ -109,8 +108,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
-  const device = useSettings(deviceSettings);
-  const updateDevice = useSettingsUpdater<DeviceSettings>(device);
+  const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
   const claudeStatus = useClaudeStatus();
   const projects = useTabProjects(host.id);
@@ -119,7 +117,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
   const groups: GroupsState = {
     saved: groupSettings.status === "invalid" || groupSettings.status === "error" ? "unreadable" : saved,
-    collapsed: device.status === "ready" && device.values ? collapsedIn(device.values.collapsedGroups, host.id) : new Set(),
+    collapsed: collapsedIn(folded.value, host.id),
   };
   const view = boxesView(projects, answer, now, tab, groups);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
@@ -152,7 +150,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const toggle = (section: Section) => {
     if (section.id === null) return;
     const id = section.id;
-    void updateDevice((values) => ({ ...values, collapsedGroups: setCollapsed(values.collapsedGroups, host.id, id, !section.collapsed) }));
+    folded.change((list) => setCollapsed(list, host.id, id, !section.collapsed));
   };
 
   return (

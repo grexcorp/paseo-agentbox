@@ -121,14 +121,16 @@ export function Button({
 export function StateLine({ word, dot, theme }: { word: string; dot: "on" | "off" | "bad" | "busy"; theme: PluginTheme }) {
   return (
     <View accessible accessibilityLabel={word} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      {dot === "busy" ? (
-        <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />
-      ) : (
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor(dot, theme.colors) }} />
-      )}
+      <StateDot dot={dot} theme={theme} />
       <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: SMALL + 1 }}>{word}</Text>
     </View>
   );
+}
+
+/** The dot of a box's state, or a spinner while something is under way; `StateLine` writes the word beside it. */
+export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; theme: PluginTheme }) {
+  if (dot === "busy") return <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />;
+  return <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor(dot, theme.colors) }} />;
 }
 
 /**
