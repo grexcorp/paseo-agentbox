@@ -91,14 +91,17 @@ export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
 
 /** The word of a box's state: running and not working in their status colour, the rest quiet. */
 export function stateWordColor(dot: "on" | "off" | "bad" | "busy", colors: Colors): string {
-  if (dot === "on") return colors.statusSuccess;
-  if (dot === "bad") return colors.statusDanger;
+  // A fifth of the way to the text colour: still green or red, and never weaker than quiet text
+  // in any Paseo theme, light or dark.
+  if (dot === "on") return mix(colors.statusSuccess, colors.foreground, 0.2);
+  if (dot === "bad") return mix(colors.statusDanger, colors.foreground, 0.2);
   return strongerColors(colors).quietText;
 }
 
-/** `from` moved toward `to` by `share` (0 to 1), channel by channel; `from` as is when either is no six-digit hex colour. */
+/** `from` moved toward `to` by `share` (held to 0 to 1), channel by channel; `from` as is when either is no six-digit hex colour. */
 export function mix(from: string, to: string, share: number): string {
   if (!HEX.test(from) || !HEX.test(to)) return from;
+  share = Math.min(1, Math.max(0, share));
   const [a, b] = [rgb(from), rgb(to)];
   return `#${a.map((c, i) => Math.round(c + (b[i]! - c) * share).toString(16).padStart(2, "0")).join("")}`;
 }
