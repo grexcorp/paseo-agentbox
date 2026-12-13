@@ -15,7 +15,7 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle } from "./harness";
+import { createHarness, openRequest, settle, until } from "./harness";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
@@ -615,5 +615,64 @@ for (const failure of ["fails", "says invalid"] as const) {
     broken = true;
     await stop();
     assert.equal(mock.activeSessions().length, 0, "the stop revoked the session");
+  });
+}
+
+for (const read of ["answers only after the stop's time", "never answers"] as const) {
+  test(`P5: a stop whose read of the settings ${read} returns in its time and revokes with the connection in use`, async () => {
+    const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+    h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+    let holding = false;
+    let readBegan!: () => void;
+    const began = new Promise<void>((resolve) => (readBegan = resolve));
+    let answer!: (state: unknown) => void;
+    const answered = new Promise((resolve) => (answer = resolve));
+    let realRead!: () => Promise<any>;
+    const register = h.server.registerSettings.bind(h.server);
+    (h.server as any).registerSettings = (definition: any) => {
+      const handle = register(definition);
+      if (definition.id !== settingsDefinition.id) return handle;
+      realRead = () => handle.read();
+      const read = () => {
+        if (!holding) return handle.read();
+        readBegan();
+        return answered;
+      };
+      return { ...handle, read };
+    };
+    const { controller, timeLimit } = handLimit();
+    const logs: string[] = [];
+    const stop = createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv: {},
+      log: (m) => logs.push(m),
+      pruneIntervalMs: 60_000,
+      dataDir: join(h.dir, "data"),
+      timeLimit,
+    });
+    await h.runHook("agent.open.before", { request: openRequest() });
+    assert.equal(mock.activeSessions().length, 1);
+    // The client's access token no longer counts, so revoking needs a new login: a retired client cannot.
+    mock.expireAccessTokens();
+    holding = true;
+    let returned = false;
+    const stopped = stop().then(() => {
+      returned = true;
+    });
+    await began;
+    controller.abort();
+    await until(() => returned, "the stop returned once its time was up, its read of the settings still under way");
+    if (read === "answers only after the stop's time") {
+      // Settings that make another connection: a stop that still took them would retire the client.
+      const state = await realRead();
+      answer({ ...state, values: { ...state.values, projectId: "prj-other" } });
+    }
+    await until(() => mock.activeSessions().length === 0, "the session revoked by the client in use, logging in again");
+    await stopped;
+    assert.ok(
+      logs.some((m) => m.includes("ran out of time") && m.includes("which may stay active until it expires")),
+      `the log says the sessions may stay active: ${logs.join(" | ")}`,
+    );
+    assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
   });
 }

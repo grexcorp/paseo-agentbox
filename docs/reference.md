@@ -171,10 +171,11 @@ request without an answer may have left. When the stop runs out of that time (a 
 or cannot look, the log says so, and the next start's check revokes what is left. That is why the plugin also
 cleans up at start. A change of the connection or the credentials the stop came before is applied only by the
 next start, whose check cannot see the sessions of the identity before; the log then says that they may stay
-active until they expire. Once the plugin stops, every call from the app answers *The plugin stopped*; a call made
-before ends before the stop does, or changes nothing after it: once the stop is over, the plugin writes or
-deletes no file (credentials, CA, untrusted workspaces, Claude account checks), and makes no call that changes
-anything in Paseo (workspace metadata, agent reloads and messages, notifications).
+active until they expire. The log says the same when the stop cannot read the settings within its time: it does
+not wait for them, and revokes with the connection in use. Once the plugin stops, every call from the app answers
+*The plugin stopped*; a call made before ends before the stop does, or changes nothing after it: once the stop is
+over, the plugin writes or deletes no file (credentials, CA, untrusted workspaces, Claude account checks), and makes
+no call that changes anything in Paseo (workspace metadata, agent reloads and messages, notifications).
 
 Sessions and the Infisical access token live only in the plugin's memory; tokens and the client secret are never
 logged or shown, and the panel shows only "valid until". The connection test's session carries the label
