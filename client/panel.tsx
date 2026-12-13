@@ -138,7 +138,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
             <SettingsAction
               label="Not set up on this host"
               hint={problems.join(" · ")}
-              actionLabel="Open settings"
+              actionLabel="Open Settings"
               onPress={openSettings}
             />
           </SettingsCard>
@@ -148,7 +148,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
             <SettingsAction
               label="Untrusted workspace"
               hint="Paseo created this workspace from a fork's change request, so its agents and terminals get no session. Allow it only after you checked the code."
-              actionLabel="Allow sessions"
+              actionLabel="Allow Sessions"
               disabled={busy}
               onPress={doTrust}
             />
@@ -183,7 +183,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
             <SettingsAction
               label="Restart needed"
               hint={`Since ${s.restartNeeded.reason}, ${s.restartNeeded.agents} agent(s) of this project have no access. ${s.restartNeeded.terminals > 0 ? `${s.restartNeeded.terminals} terminal(s) were started with an ended session; reopen any that are still open. ` : ""}Reopening an agent interrupts a running step.`}
-              actionLabel={s.restartNeeded.agents > 0 ? "Reopen agents" : "Dismiss"}
+              actionLabel={s.restartNeeded.agents > 0 ? "Reopen Agents" : "Dismiss"}
               disabled={busy}
               onPress={doRestart}
             />
@@ -198,7 +198,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
               label="The settings cannot be read"
               hint={"error" in settings ? String(settings.error) : "Fix or reset them in the plugin settings"}
               error={settings.status === "invalid" ? "Invalid settings" : "Not available"}
-              actionLabel="Open settings"
+              actionLabel="Open Settings"
               onPress={openSettings}
             />
           </SettingsCard>

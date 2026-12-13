@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The tabs share one look. *More* opens the same panel in Boxes and Connections: one fact per line, the label in a
+  quiet column, a thin line between facts, a jump or pill at the line's end; in Connections the values stand under
+  the row's columns. Cards, tiles and the map are drawn with one corner radius. A Claude account shows its coloured
+  mark wherever its name stands (its card on the Claude accounts tab, *Claude account* under a box's *More*). On a
+  phone, a pill moves under its line's text. Buttons are in Title Case (*Check Again*, *Got It*, *Show All*),
+  Boxes' *More* says *Less* while open and its *Refresh* is a quiet button, and every jump in Connections names its
+  tab (*Open in Claude Accounts* instead of *Change*).
 - Each box can get a profile and a memory size from the Boxes tab. Under a row's *More*, *Profile* offers
   *Standard* and the profiles the box command lists (`profiles --json`), each with one line about it; *Advanced*
   holds *Memory* (4, 6 (Standard), 8 or 10 GB). A change asks first, then sets the box up again (files and chats
@@ -34,8 +41,9 @@
   a profile's title and text (docs/reference.md, "Plain text").
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
   titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
-  colours are mixed from Paseo's theme, so they follow any theme. The cards the plugin draws take that clearer edge
-  in every tab; Paseo's own settings cards keep their border.
+  colours are mixed from Paseo's theme, so they follow any theme. The cards of the Boxes and Connections tabs take
+  that clearer edge; in the Overview, Agent Vault and Claude accounts tabs the plugin's cards take Paseo's border, as
+  Paseo's own settings cards beside them do.
 - At most 1000 projects can have their own services and at most 1000 their own Claude account; a change past
   that says so and changes nothing, and a settings document past it is refused as invalid without being read.
 - A stop that comes before a connection change was applied no longer tells the log that the next start revokes a

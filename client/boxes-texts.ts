@@ -53,7 +53,7 @@ export const BOX_TEXTS = {
   /** The word a row shows while a job of this action is under way. */
   underWay: {
     new: "Creating…",
-    renew: "Setting up…",
+    renew: "Setting Up…",
     stop: "Stopping…",
     start: "Starting…",
     rm: "Deleting…",
@@ -79,6 +79,8 @@ export const BOX_TEXTS = {
   previewLabel: (name: string) => `Open the preview of ${quoted(name)}`,
   previewFailed: "The preview didn't open. Try again.",
   more: "More",
+  /** The disclosure toggle while it is open. */
+  less: "Less",
   moreLabel: (title: string) => `More about ${title}`,
 
   facts: {
@@ -132,7 +134,7 @@ export const BOX_TEXTS = {
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   details: "Details",
-  hideDetails: "Hide details",
+  hideDetails: "Hide Details",
   dismiss: "Dismiss",
 
   cancel: "Cancel",

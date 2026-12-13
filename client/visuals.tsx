@@ -1,10 +1,12 @@
-import { Children, isValidElement, useState, type ReactNode } from "react";
+import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { buttonColors, cardLineColor, dotColor, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type Tone } from "./colors";
+import type { Mark } from "./claude-view";
+import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
+import { CARD_RADIUS, MORE_LABEL, MORE_LINE, PHONE_MAX } from "./shapes";
 
-export type { ButtonKind, Tone };
+export type { ButtonKind, CardLines, Tone };
 
 /**
  * The plugin's own pieces of a settings page, drawn like the Switchboard plugin's (spacing, type
@@ -23,6 +25,28 @@ export const TITLE = 24;
 export const TITLE_LINE = 30;
 export const NUMBER = 28;
 export const NUMBER_LINE = 32;
+
+const PhoneContext = createContext(false);
+
+/**
+ * A tab's page: measures its width and tells the pieces drawn in it whether it is a phone's (narrower than
+ * `PHONE_MAX`), so every row and More line with a pill follows one phone rule. Until measured, Paseo's compact
+ * layout says it.
+ */
+export function Page({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const [width, setWidth] = useState<number | null>(null);
+  const phone = width === null ? compact : width < PHONE_MAX;
+  return (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <PhoneContext.Provider value={phone}>{children}</PhoneContext.Provider>
+    </View>
+  );
+}
+
+/** Whether the page this is drawn in is a phone's (`Page`). */
+export function usePhone(): boolean {
+  return useContext(PhoneContext);
+}
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
@@ -178,28 +202,86 @@ export function RowNotice({
   );
 }
 
-/** Facts as label and value, two columns where there is room and one under the other where not. */
+/** One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill and an action. */
+export interface Fact {
+  label: string;
+  value: string | ReactNode;
+  /** A pill after the value, in a slot of its own. */
+  pill?: ReactNode;
+  /** An action at the line's right end, such as a jump to another tab. */
+  action?: ReactNode;
+}
+
+/**
+ * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
+ * fill. Each fact is a line at least `MORE_LINE` high, a hairline in the theme's border between lines: the label in
+ * quiet text in a column of `MORE_LABEL`, then the value, its pill and its action, which ends at the line's right
+ * end. A card whose row has columns gives `values`, the width from the row's first column to its end, so the values
+ * stand under the row's columns and the label takes the rest. On a phone (or `narrow`) the label, then the value
+ * across the width, then one line with the pill at the left and the action at the right.
+ */
 export function Facts({
   facts,
+  lines,
+  inset = ROW_PADDING,
+  values = null,
+  narrow,
   theme,
 }: {
-  /** `after` follows the value on its line, such as a pill. */
-  facts: ReadonlyArray<{ label: string; value: string; after?: ReactNode }>;
+  facts: readonly Fact[];
+  /** The tab's card line, for the hairline above the panel. */
+  lines: CardLines;
+  /** The card's padding, by which the panel is inset. */
+  inset?: number;
+  values?: number | null;
+  /** The lines one under the other, as on a phone; the page decides when not given. */
+  narrow?: boolean;
   theme: PluginTheme;
 }) {
+  const phone = usePhone();
+  const stacked = narrow ?? phone;
+  const quiet = strongerColors(theme.colors).quietText;
+  const label = { color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE };
   return (
-    <View style={{ paddingHorizontal: ROW_PADDING, paddingVertical: 14, gap: 8 }}>
-      {facts.map((fact) => (
-        <View key={fact.label} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 2 }}>
-          <Text style={{ width: 170, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{fact.label}</Text>
-          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <Text selectable style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
-              {fact.value}
-            </Text>
-            {fact.after}
+    <View style={{ marginHorizontal: inset, borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, lines), paddingVertical: 2 }}>
+      {facts.map((fact, index) => {
+        const divider = index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {};
+        const value = (
+          <View style={{ flex: stacked ? undefined : 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+            {typeof fact.value === "string" ? (
+              <Text selectable style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+                {fact.value}
+              </Text>
+            ) : (
+              fact.value
+            )}
           </View>
-        </View>
-      ))}
+        );
+        if (stacked) {
+          return (
+            <View key={fact.label} style={{ ...divider, minHeight: MORE_LINE, justifyContent: "center", gap: 4, paddingVertical: 8 }}>
+              <Text style={label}>{fact.label}</Text>
+              {value}
+              {fact.pill !== undefined || fact.action !== undefined ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  {fact.pill}
+                  <View style={{ marginLeft: "auto" }}>{fact.action}</View>
+                </View>
+              ) : null}
+            </View>
+          );
+        }
+        return (
+          <View key={fact.label} style={{ ...divider, flexDirection: "row", alignItems: "center", columnGap: 12, minHeight: MORE_LINE, paddingVertical: 6 }}>
+            <Text style={{ ...label, ...(values === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
+            <View style={{ ...(values === null ? { flex: 1 } : { width: values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 }}>
+              {value}
+              {fact.pill}
+              {fact.action}
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -242,8 +324,8 @@ export function Prose({ title, lines, theme, children }: { title?: string; lines
 /** More explanation behind a button, folded by default. */
 export function LearnMore({
   theme,
-  more = "Learn more",
-  less = "Show less",
+  more = "Learn More",
+  less = "Show Less",
   children,
 }: {
   theme: PluginTheme;
@@ -290,6 +372,7 @@ export function LearnMore({
  */
 export function Tile({
   theme,
+  lines,
   icon,
   title,
   line,
@@ -299,6 +382,7 @@ export function Tile({
   onPress,
 }: {
   theme: PluginTheme;
+  lines: CardLines;
   icon: string;
   title: string;
   line: string;
@@ -307,6 +391,9 @@ export function Tile({
   hint: string;
   onPress(): void;
 }) {
+  // On a phone the pill goes under the line, so the line keeps the width whatever the pill says.
+  const phone = usePhone();
+  const pillShown = <StatusPill tone={tone} label={pill} theme={theme} />;
   return (
     <Pressable
       accessibilityRole="button"
@@ -319,8 +406,8 @@ export function Tile({
         gap: 12,
         padding: ROW_PADDING,
         borderWidth: 1,
-        borderColor: cardLineColor(theme.colors),
-        borderRadius: 8,
+        borderColor: cardLineColor(theme.colors, lines),
+        borderRadius: CARD_RADIUS,
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
       })}
     >
@@ -328,8 +415,9 @@ export function Tile({
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{title}</Text>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{line}</Text>
+        {phone ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
       </View>
-      <StatusPill tone={tone} label={pill} theme={theme} />
+      {phone ? null : pillShown}
       <Icon name="ChevronRight" size={BASE} color={theme.colors.foregroundMuted} />
     </Pressable>
   );
@@ -438,11 +526,22 @@ export function FoldingSection({
       >
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={SMALL + 2} color={quiet} />
         <Text style={{ color: quiet, fontSize: SMALL, fontWeight: "600" }}>{title}</Text>
-        <View style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}>
-          <Text style={{ color: quiet, fontSize: SMALL - 1, lineHeight: SMALL + 4 }}>{count}</Text>
-        </View>
+        <CountPill count={count} theme={theme} />
       </Pressable>
       {collapsed ? null : <View style={{ gap: 12 }}>{children}</View>}
+    </View>
+  );
+}
+
+/** A group's count as a small pill after its title: a folding section's, the map card's. */
+export function CountPill({ count, accessibilityLabel, theme }: { count: number; accessibilityLabel?: string; theme: PluginTheme }) {
+  return (
+    <View
+      accessible={accessibilityLabel !== undefined}
+      accessibilityLabel={accessibilityLabel}
+      style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}
+    >
+      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL - 1, lineHeight: SMALL + 4 }}>{count}</Text>
     </View>
   );
 }
@@ -495,25 +594,27 @@ export function Choice({
 /**
  * A settings card outlined in the danger color, for state that is lost unless the user acts, such
  * as unsaved changes, or in the warning color for something that needs a look. Rows inside get
- * dividers in the card line (`cardLineColor`), as in every card of the plugin.
+ * dividers in the tab's card line (`cardLineColor`).
  */
 export function AttentionCard({
   theme,
+  lines,
   tone = "danger",
   children,
 }: {
   theme: PluginTheme;
+  lines: CardLines;
   /** "neutral" draws its edge in the card line, so a card that switches tone keeps its size. */
   tone?: "danger" | "warning" | "neutral";
   children: ReactNode;
 }) {
-  const line = cardLineColor(theme.colors);
+  const line = cardLineColor(theme.colors, lines);
   return (
     <View
       style={{
         borderWidth: 1,
         borderColor: tone === "danger" ? theme.colors.statusDanger : tone === "warning" ? theme.colors.statusWarning : line,
-        borderRadius: 8,
+        borderRadius: CARD_RADIUS,
         overflow: "hidden",
         backgroundColor: theme.colors.surface1,
       }}
@@ -526,6 +627,58 @@ export function AttentionCard({
           {child}
         </View>
       ))}
+    </View>
+  );
+}
+
+/** An account's mark: its initial on its colour, 18 px round; the name is always written beside it, so colour is never the only signal. */
+export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme }) {
+  const { fill, text } = markColors(mark.slot, theme.colors);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}
+    >
+      <Text style={{ color: text, fontSize: SMALL - 2, lineHeight: SMALL, fontWeight: "700" }}>{mark.initial}</Text>
+    </View>
+  );
+}
+
+/**
+ * The account piece, wherever an account's name stands: its mark, its name (quiet without a mark, such as "No
+ * account"), then how it is used in quiet text after it ("The active account"). `strong` for a name that heads a
+ * card or a section.
+ */
+export function AccountPiece({
+  mark,
+  name,
+  how = null,
+  strong = false,
+  theme,
+}: {
+  mark: Mark | null;
+  name: string;
+  how?: string | null;
+  strong?: boolean;
+  theme: PluginTheme;
+}) {
+  const quiet = strongerColors(theme.colors).quietText;
+  return (
+    <View style={{ flexDirection: "row", flexWrap: how === null ? "nowrap" : "wrap", alignItems: "center", columnGap: 6, rowGap: 2, flexShrink: 1, minWidth: 0 }}>
+      {mark !== null ? <AccountMark mark={mark} theme={theme} /> : null}
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          color: mark === null ? quiet : theme.colors.foreground,
+          fontSize: strong ? BASE : SMALL + 1,
+          fontWeight: strong ? "600" : "400",
+        }}
+      >
+        {name}
+      </Text>
+      {how !== null ? <Text style={{ flexShrink: 1, color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{how}</Text> : null}
     </View>
   );
 }

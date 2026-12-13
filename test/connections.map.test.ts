@@ -89,7 +89,7 @@ test("a project selected: its account and services lit, its own lines strong, th
     "project:p-shop > service:stripe",
   ]);
   assert.deepEqual(v.columns.flatMap((c) => c.nodes.filter((n) => n.selected).map((n) => n.id)), ["project:p-shop"]);
-  assert.deepEqual([v.hint, v.clear], [null, "Show all"]);
+  assert.deepEqual([v.hint, v.clear], [null, "Show All"]);
   // The same details as the list's More, made by the same function.
   const listed = connectionsView(connectionsModel(inputs()), { ...START, opened: new Set(["p-shop"]) });
   const more = listed.sections[0]!.rows.find((r) => r.id === "p-shop")!;
@@ -126,7 +126,7 @@ test("an account selected: its projects and their services lit, with their lines
       { id: "p-shop", title: "web-shop" },
     ],
     empty: null,
-    jump: { label: "Open in Claude accounts", tab: "claude" },
+    jump: { label: "Open in Claude Accounts", tab: "claude" },
   });
   // An account no project uses says so, and lights only itself.
   const unused = map({}, { kind: "account", key: "studio" });
@@ -191,13 +191,13 @@ test("Claude account settings still loading or not readable: the column says so,
   assert.deepEqual(column(unreadable, "accounts").note, {
     text: "The Claude account settings can't be read.",
     hint: "The Claude accounts tab says what is wrong.",
-    jump: { label: "Open in Claude accounts", tab: "claude" },
+    jump: { label: "Open in Claude Accounts", tab: "claude" },
   });
   // The sentence stands in the column, not again above the map.
   assert.deepEqual(unreadable.notices, []);
   // No account listed is a fact: the list's sentence, with the jump to add one.
   const none = map({ claude: claudeSettingsSchema.parse({}) });
-  assert.deepEqual(column(none, "accounts").note, { text: "No Claude accounts are listed yet.", hint: null, jump: { label: "Add an account", tab: "claude" } });
+  assert.deepEqual(column(none, "accounts").note, { text: "No Claude accounts are listed yet.", hint: null, jump: { label: "Add an Account", tab: "claude" } });
   assert.equal(column(none, "projects").nodes.find((n) => n.key === "p-shop")!.accessibilityLabel, "web-shop: 3 services, Running");
 });
 
@@ -766,7 +766,9 @@ test("every node is a pill that says what it is and what it relates to, and whet
   assert.match(component("MapPanel"), /role="radiogroup"/);
   assert.match(node, /borderRadius: MAP\.node\.radius/);
   assert.match(node, /opacity: node\.dimmed \? MAP\.dimmed : 1/);
-  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors\)/);
+  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors, "strong"\)/);
+  // A project's name is 14/600 here as in the rows; a service's stays regular.
+  assert.match(node, /fontSize: BASE, fontWeight: node\.kind === "service" \? "400" : "600"/);
   // The title on one line, cut with an ellipsis.
   assert.match(node, /<Text numberOfLines=\{1\}/);
 });

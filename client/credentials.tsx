@@ -159,7 +159,7 @@ export function CredentialsCard({
           <SettingsAction
             label="Not in use"
             hint="The settings do not point at the stored credentials."
-            actionLabel="Use the stored credentials"
+            actionLabel="Use the Stored Credentials"
             disabled={busy}
             onPress={() =>
               void setPaths({ clientIdFile: s.clientIdFile, clientSecretFile: s.clientSecretFile }).then((ok) => {
@@ -183,7 +183,7 @@ export function CredentialsCard({
               ? "Revokes this host's sessions. Agents get no services until new credentials are stored."
               : "Deletes both files and revokes this host's sessions"
           }
-          actionLabel={confirmDelete ? "Delete now" : "Delete"}
+          actionLabel={confirmDelete ? "Delete Now" : "Delete"}
           disabled={busy}
           onPress={() => (confirmDelete ? void remove() : setConfirmDelete(true))}
         />

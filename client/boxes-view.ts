@@ -651,6 +651,8 @@ export type ClaudeProjectView =
   | {
       kind: "account";
       title: string;
+      /** Its mark, as every tab draws the account. */
+      mark: AccountView["mark"];
       /** Whether the project has an account of its own or follows the active one. */
       how: string;
       pill: AccountView["pill"];
@@ -676,6 +678,7 @@ export function claudeProjectView(
   return {
     kind: "account",
     title: view.title,
+    mark: view.mark,
     how: settings.projectAccounts[projectId] === name ? BOX_TEXTS.ownAccount : BOX_TEXTS.activeAccount,
     pill: view.pill,
     meters: view.meters,

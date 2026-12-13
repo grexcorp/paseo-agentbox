@@ -93,8 +93,25 @@ export const COLUMNS: { readonly wide: ColumnSet; readonly compact: ColumnSet } 
 export const WIDE_MIN =
   2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
 
-/** The width of a label under More in the wide layout. */
-export const MORE_LABEL = 150;
+/** Which of the columns a row of the list by projects has; each is left out without its data. */
+export interface ColumnsShown {
+  readonly box: boolean;
+  readonly account: boolean;
+  readonly services: boolean;
+}
+
+/**
+ * The width a wide row's More lines give their values: from the row's first column (the box, or the next column
+ * without one) to the end of the row's content, so a value stands where the row's column starts and an account's mark
+ * and name in More under the row's; the label takes the rest, as the title does in the row. Null for a row without
+ * columns, whose More keeps the label column of `MORE_LABEL`.
+ */
+export function moreValues(shown: ColumnsShown): number | null {
+  const wide = COLUMNS.wide;
+  const columns = [shown.box ? wide.box : null, shown.account ? wide.account : null, shown.services ? wide.services : null].filter((w) => w !== null);
+  if (columns.length === 0) return null;
+  return columns.reduce((sum, width) => sum + width + wide.gap, 0) + wide.toggle;
+}
 
 /**
  * The map's shapes: pill nodes (the radius half the height, as round as a project card), the lanes

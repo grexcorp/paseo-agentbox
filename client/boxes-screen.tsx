@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   openExternalUrl,
@@ -48,12 +48,14 @@ import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument } from "./settings-update";
 import { useTabProjects } from "./tab-projects";
 import {
+  AccountPiece,
   AttentionCard,
   BASE,
   BASE_LINE,
   Button,
   Choice,
   Facts,
+  type Fact,
   FoldingSection,
   Meter,
   Notice,
@@ -234,9 +236,7 @@ function TopLine({
           <>
             <Text style={{ ...quiet, color: theme.colors.foreground }}>{loading ? BOX_TEXTS.loading : view.counts}</Text>
             {view.updated !== null ? <Text style={quiet}>{view.updated}</Text> : null}
-            <Pressable accessibilityRole="button" disabled={refreshing} onPress={onRefresh}>
-              <Text style={{ ...quiet, textDecorationLine: "underline" }}>{refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh}</Text>
-            </Pressable>
+            <Button kind="plain" label={refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh} disabled={refreshing} onPress={onRefresh} theme={theme} />
           </>
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
@@ -246,7 +246,7 @@ function TopLine({
       </View>
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
-          <AttentionCard theme={theme} tone="neutral">
+          <AttentionCard theme={theme} lines="strong" tone="neutral">
             <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
           </AttentionCard>
         </SettingsSection>
@@ -273,11 +273,11 @@ function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesVie
 function ListSection({ section, theme, onToggle, children }: { section: Section; theme: PluginTheme; onToggle(): void; children: ReactNode }) {
   const body =
     section.rows.length > 0 ? (
-      <AttentionCard theme={theme} tone="neutral">
+      <AttentionCard theme={theme} lines="strong" tone="neutral">
         {children}
       </AttentionCard>
     ) : section.empty !== null ? (
-      <AttentionCard theme={theme} tone="neutral">
+      <AttentionCard theme={theme} lines="strong" tone="neutral">
         <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
       </AttentionCard>
     ) : null;
@@ -316,7 +316,7 @@ function Row({
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const { quietText } = strongerColors(theme.colors);
-  const line = { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors) };
+  const line = { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, "strong") };
   const name = row.name;
   const group = row.group;
   const choices = row.more.choices;
@@ -358,7 +358,7 @@ function Row({
           ) : null}
           <Button
             kind="plain"
-            label={BOX_TEXTS.more}
+            label={open ? BOX_TEXTS.less : BOX_TEXTS.more}
             icon={open ? "ChevronUp" : "ChevronDown"}
             expanded={open}
             accessibilityLabel={BOX_TEXTS.moreLabel(row.title)}
@@ -380,11 +380,11 @@ function Row({
         </View>
       ))}
       {open ? (
-        <View style={{ ...line, backgroundColor: theme.colors.surface0 }}>
+        <View style={{ paddingBottom: 2 }}>
           {row.projectId !== null ? (
             <ProjectFacts projectId={row.projectId} facts={row.more.facts} {...shared} />
           ) : (
-            <Facts facts={row.more.facts} theme={theme} />
+            <Facts facts={row.more.facts} lines="strong" theme={theme} />
           )}
           {choices !== null ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}>
@@ -440,7 +440,7 @@ function Row({
 /** One of More's selects, in a card of its own, as the view model shows it. */
 function ChoiceCard({ choice, onChoose, theme }: { choice: ChoiceView; onChoose(value: string): void; theme: PluginTheme }) {
   return (
-    <AttentionCard theme={theme} tone="neutral">
+    <AttentionCard theme={theme} lines="strong" tone="neutral">
       <SettingsSelect
         label={choice.label}
         hint={choice.hint ?? undefined}
@@ -463,18 +463,18 @@ function ProjectFacts({ projectId, facts, theme, settings, usage, now }: Shared 
   });
   const vault = vaultView(status.data, status.isError ? (status.error as Error) : null);
   const claude = claudeProjectView(settings, usage, projectId, now);
-  const all: Array<{ label: string; value: string; after?: ReactNode }> = [...facts, { label: BOX_TEXTS.facts.services, value: vault.line }];
+  const all: Fact[] = [...facts, { label: BOX_TEXTS.facts.services, value: vault.line }];
   if (claude?.kind === "none") all.push({ label: BOX_TEXTS.facts.claude, value: claude.text });
   if (claude?.kind === "account") {
     all.push({
       label: BOX_TEXTS.facts.claude,
-      value: `${claude.title} · ${claude.how}`,
-      after: <StatusPill tone={claude.pill.tone} label={claude.pill.word} theme={theme} />,
+      value: <AccountPiece mark={claude.mark} name={claude.title} how={claude.how} theme={theme} />,
+      pill: <StatusPill tone={claude.pill.tone} label={claude.pill.word} theme={theme} />,
     });
   }
   return (
     <>
-      <Facts facts={all} theme={theme} />
+      <Facts facts={all} lines="strong" theme={theme} />
       {vault.dropped !== null ? <Notice text={vault.dropped} theme={theme} /> : null}
       {claude?.kind === "account"
         ? claude.meters.map((m) => <Meter key={m.label} label={m.label} percent={m.percent} line={m.line} tone={m.tone} theme={theme} />)

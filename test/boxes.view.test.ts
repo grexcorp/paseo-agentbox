@@ -269,7 +269,7 @@ test("B19: while a job runs its row shows the job's word with a spinner, and not
   const words: Array<[BoxJob["action"], string]> = [
     ["start", "Starting…"],
     ["stop", "Stopping…"],
-    ["renew", "Setting up…"],
+    ["renew", "Setting Up…"],
     ["rm", "Deleting…"],
     ["new", "Creating…"],
     ["profile", "Changing…"],
@@ -839,6 +839,8 @@ test("a project's Claude account: its own or the active one, with the latest 5-h
   if (active?.kind !== "account") return;
   assert.equal(active.title, "Work");
   assert.equal(active.how, "The active account");
+  // U4: the account piece's mark, as the Claude accounts tab and the Connections tab draw it.
+  assert.deepEqual(active.mark, { initial: "W", slot: 0 });
   assert.deepEqual(active.pill, { tone: "success", word: "Has room" });
   assert.deepEqual(
     active.meters.map((m) => [m.label, m.percent, m.tone]),

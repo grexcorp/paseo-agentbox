@@ -328,7 +328,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     const fields = changed.filter((k) => SECTION_FIELDS[section].includes(k));
     if (fields.length === 0) return null;
     return (
-      <AttentionCard theme={theme}>
+      <AttentionCard theme={theme} lines="paseo">
         <SettingsAction
           key="save"
           label="Not saved yet"
@@ -379,7 +379,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           />
         </SettingsCard>
         {/* Always in place, so typing further down does not push the page around. */}
-        <AttentionCard theme={theme} tone={unsaved ? "danger" : "neutral"}>
+        <AttentionCard theme={theme} lines="paseo" tone={unsaved ? "danger" : "neutral"}>
           <SettingsAction
             label={unsaved ? `You have ${count(changed.length, "unsaved change")}` : "All changes saved"}
             hint={

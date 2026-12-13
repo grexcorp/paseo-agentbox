@@ -89,9 +89,9 @@ test("More opens a row in place: the box, the Claude account and the services, e
       label: "Claude account",
       value: { mark: { initial: "W", slot: 0 }, name: "Work" },
       how: BOX_TEXTS.activeAccount,
-      jump: { label: "Change", tab: "claude" },
+      jump: { label: "Open in Claude Accounts", tab: "claude" },
     },
-    services: { label: "Services", chips: ["bundle observability", "github", "stripe"], none: null, jump: { label: "Change", tab: "vault" } },
+    services: { label: "Services", chips: ["bundle observability", "github", "stripe"], none: null, jump: { label: "Open in Agent Vault", tab: "vault" } },
   });
   const notes = row(v, "research-notes").more!;
   assert.equal(notes.account.how, BOX_TEXTS.ownAccount);
@@ -148,7 +148,7 @@ test("Claude account settings that cannot be read: one sentence with where to lo
     key: "claude",
     text: "The Claude account settings can't be read.",
     hint: "The Claude accounts tab says what is wrong.",
-    jump: { label: "Open in Claude accounts", tab: "claude" },
+    jump: { label: "Open in Claude Accounts", tab: "claude" },
   };
   for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
     const v = view({ claude: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
@@ -229,7 +229,7 @@ test("by Claude accounts: a section per account in the settings' order, the acti
 test("by Claude accounts without any account: one section with every project that says so, with the jump to add one", () => {
   const v = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "accounts" });
   assert.deepEqual(sectionsOf(v), [["No account", "4 projects", null, ["billing-api", "blog", "research-notes", "web-shop"]]]);
-  assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an account", tab: "claude" } });
+  assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an Account", tab: "claude" } });
   assert.equal(view({}, { pivot: "accounts" }).sections.every((s) => s.notice === null), true);
 });
 
@@ -738,20 +738,22 @@ test("a tile whose settings cannot be read says so in small muted words where th
   assert.match(tile, /color: tile\.chosen \? surface0 : unreadable \? quiet : foreground/);
 });
 
-test("under More every jump sits at the right end of its line, beside the value, the same in both layouts", () => {
-  const line = component("MoreLine");
-  // The value wraps inside its own box; the jump follows it in a row that does not wrap.
-  assert.match(line, /<View style=\{\{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"[^}]*\}\}>\{children\}<\/View>\s*<JumpButton/);
-  assert.equal(line.match(/flexWrap/g)?.length, 1);
-  // Every line of More is a MoreLine, the box's too.
+test("under More every jump sits at the right end of its line, beside the value: More is the plugin's one More panel", () => {
   const details = component("MoreDetails");
-  assert.equal(details.match(/<MoreLine\b/g)?.length, 3);
-  assert.equal(details.match(/<JumpButton\b/g), null);
+  // The one panel (Facts), on the card's own fill under a line inset by the card's padding, its values at the row's
+  // first column (O1), the lines one under the other where the rows take two lines.
+  assert.equal(details.match(/<Facts\b/g)?.length, 1);
+  assert.match(details, /lines="strong"/);
+  assert.match(details, /inset=\{card\.paddingX\}/);
+  assert.match(details, /values=\{values\}/);
+  assert.match(details, /const values = moreValues\(/);
+  assert.match(details, /narrow=\{compact\}/);
+  // Every line of More, the box's too, has its jump as the line's action.
+  assert.equal(details.match(/action: jump\(/g)?.length, 3);
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.doesNotMatch(screen, /function MoreLine\b|MORE_LABEL/);
   // The list's More and the map's card of a project draw the same component.
-  for (const name of ["ProjectLine", "MapCardView"]) {
-    assert.equal(component(name).match(/<MoreDetails\b/g)?.length, 1, name);
-    assert.equal(component(name).match(/<MoreLine\b/g), null, name);
-  }
+  for (const name of ["ProjectLine", "MapCardView"]) assert.equal(component(name).match(/<MoreDetails\b/g)?.length, 1, name);
 });
 
 test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {
@@ -797,9 +799,9 @@ test("by projects each project is its own pill card: the opened one with a stron
   const line = component("ProjectLine");
   assert.match(line, /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
   assert.match(line, /borderRadius: card\.radius/);
-  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors\)/);
+  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors, "strong"\)/);
   assert.match(line, /minHeight: card\.minHeight/);
-  assert.match(component("MoreDetails"), /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
+  assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
   assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
   assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);

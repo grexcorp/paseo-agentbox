@@ -60,7 +60,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
         label="Proxy CA"
         hint={`Fetched from the proxy, valid until ${date(s.validTo)}, checked ${date(s.fetchedAt)}.${plain}\n${s.fingerprint}\n${s.path}`}
         error={s.error ? `The last check failed: ${s.error}` : null}
-        actionLabel={busy ? "Fetching..." : "Fetch again"}
+        actionLabel={busy ? "Fetching..." : "Fetch Again"}
         disabled={busy || locked}
         onPress={() => void call({ refresh: true })}
       />

@@ -1,5 +1,6 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import type { BoxPart, ConnectionsModel, Known, ModelAccount, ModelProject } from "./connections-model";
+import type { Mark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TabId } from "./nav";
 
@@ -41,11 +42,7 @@ export interface Jump {
   tab: TabId;
 }
 
-/** An account's mark: its initial on a colour picked by its position in the settings (`slot`). */
-export interface Mark {
-  initial: string;
-  slot: number;
-}
+export type { Mark };
 
 /** An account as the rows show it: the mark and the display name, or no mark and "No account". */
 export interface AccountPart {
@@ -143,14 +140,12 @@ export interface ListView {
   empty: { label: string; hint: string | null } | null;
 }
 
-/** Every jump of the tab, list and map: to see the box, to change the account or the services, to add an account, to see why a document cannot be read. */
+/** Every jump of the tab, list and map, each naming its tab: to see the box, to change the account or the services or see why their document cannot be read, to add an account. */
 export const JUMPS = {
   boxes: { label: CONNECTION_TEXTS.openIn("boxes"), tab: "boxes" },
-  claude: { label: CONNECTION_TEXTS.change, tab: "claude" },
-  vault: { label: CONNECTION_TEXTS.change, tab: "vault" },
+  claude: { label: CONNECTION_TEXTS.openIn("claude"), tab: "claude" },
+  vault: { label: CONNECTION_TEXTS.openIn("vault"), tab: "vault" },
   addAccount: { label: CONNECTION_TEXTS.addAccount, tab: "claude" },
-  claudeTab: { label: CONNECTION_TEXTS.openIn("claude"), tab: "claude" },
-  vaultTab: { label: CONNECTION_TEXTS.openIn("vault"), tab: "vault" },
 } as const satisfies Record<string, Jump>;
 
 /** What follows an account's count (that it is the active one), and what it says without projects: in the list's section and the map's card. */
@@ -169,10 +164,10 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
   const notices: Notice[] = [];
   if (model.boxes === "failed" || model.boxes === "none") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
   if (model.claude === "unreadable") {
-    notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claudeTab });
+    notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claude });
   }
   if (model.vault === "unreadable") {
-    notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vaultTab });
+    notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vault });
   }
   return notices;
 }
@@ -279,7 +274,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
 }
 
 function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, open: boolean, vault: Known): ProjectRow {
-  const toggle = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
+  const toggle: ProjectRow["toggle"] = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
   const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, open, toggle };
   return { ...base, more: open ? moreView(p, vault) : null };
 }

@@ -15,7 +15,6 @@ import {
   type BoxPart,
   type Columns,
   type Jump,
-  type Mark,
   type MoreView,
   type PickRow,
   type ProjectRow,
@@ -24,14 +23,15 @@ import {
   type Tile,
 } from "./connections-list";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
-import { COLUMNS, MAP, mapWidth, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
+import { COLUMNS, MAP, mapWidth, moreValues, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
 import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects } from "./tab-projects";
-import { AttentionCard, BASE, BASE_LINE, Button, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
+import { CARD_RADIUS } from "./shapes";
+import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
@@ -121,7 +121,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         <NoticeCard key={notice.key} text={notice.text} hint={notice.hint} jump={notice.jump} theme={theme} look={look} onJump={jump} />
       ))}
       {empty !== null ? (
-        <AttentionCard theme={theme} tone="neutral">
+        <AttentionCard theme={theme} lines="strong" tone="neutral">
           <SettingsRow label={empty.label} hint={empty.hint ?? undefined} />
         </AttentionCard>
       ) : null}
@@ -135,7 +135,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
             onJump={jump}
           />
           {map.card !== null ? (
-            <MapCardView card={map.card} look={look} onPick={(id) => setSelection({ kind: "project", key: id })} onJump={jump} />
+            <MapCardView card={map.card} columns={view.columns} look={look} onPick={(id) => setSelection({ kind: "project", key: id })} onJump={jump} />
           ) : null}
         </>
       ) : null}
@@ -153,6 +153,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 key={row.id}
                 row={row}
                 compact={compact}
+                columns={view.columns}
                 look={look}
                 onToggle={() => setState((s) => toggleProject(s, row.id))}
                 onJump={jump}
@@ -183,9 +184,9 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
         minWidth: 0,
         paddingHorizontal: 14,
         paddingVertical: 12,
-        borderRadius: 12,
+        borderRadius: CARD_RADIUS,
         borderWidth: 1,
-        borderColor: tile.chosen ? foreground : cardLineColor(theme.colors),
+        borderColor: tile.chosen ? foreground : cardLineColor(theme.colors, "strong"),
         backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
       })}
     >
@@ -250,38 +251,9 @@ function Search({ value, compact, look, onChange }: { value: string; compact: bo
   );
 }
 
-/** An account: its mark (initial on its colour) and its name, which is always written, so colour is never the only signal. */
+/** An account as a row's column, a section's head or a pick line shows it: the shared account piece. */
 function AccountTag({ part, look, strong = false }: { part: AccountPart; look: Look; strong?: boolean }) {
-  const { theme, quiet } = look;
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
-      {part.mark !== null ? <AccountMark mark={part.mark} theme={theme} /> : null}
-      <Text
-        numberOfLines={1}
-        style={{
-          flexShrink: 1,
-          color: part.mark === null ? quiet : theme.colors.foreground,
-          fontSize: strong ? BASE : SMALL + 1,
-          fontWeight: strong ? "600" : "400",
-        }}
-      >
-        {part.name}
-      </Text>
-    </View>
-  );
-}
-
-function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme }) {
-  const { fill, text } = markColors(mark.slot, theme.colors);
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}
-    >
-      <Text style={{ color: text, fontSize: SMALL - 2, lineHeight: SMALL, fontWeight: "700" }}>{mark.initial}</Text>
-    </View>
-  );
+  return <AccountPiece mark={part.mark} name={part.name} strong={strong} theme={look.theme} />;
 }
 
 /** A box's state word with its dot, as the Boxes tab draws it; without a dot, quiet words (cut to one line in a column). */
@@ -360,13 +332,13 @@ function ListSection({
           {section.key === "projects" ? (
             <View style={{ gap: PROJECT_CARD.gap }}>{children}</View>
           ) : (
-            <AttentionCard theme={theme} tone="neutral">
+            <AttentionCard theme={theme} lines="strong" tone="neutral">
               {children}
             </AttentionCard>
           )}
         </>
       ) : section.empty !== null ? (
-        <AttentionCard theme={theme} tone="neutral">
+        <AttentionCard theme={theme} lines="strong" tone="neutral">
           <SettingsRow label={section.empty} />
         </AttentionCard>
       ) : null}
@@ -386,12 +358,14 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
 function ProjectLine({
   row,
   compact,
+  columns,
   look,
   onToggle,
   onJump,
 }: {
   row: ProjectRow;
   compact: boolean;
+  columns: Columns;
   look: Look;
   onToggle(): void;
   onJump(jump: Jump): void;
@@ -444,7 +418,7 @@ function ProjectLine({
       style={{
         borderWidth: 1,
         borderRadius: card.radius,
-        borderColor: row.open ? openCardEdge(theme.colors) : cardLineColor(theme.colors),
+        borderColor: row.open ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong"),
         backgroundColor: theme.colors.surface1,
         overflow: "hidden",
       }}
@@ -464,75 +438,68 @@ function ProjectLine({
           {toggle}
         </View>
       )}
-      {more !== null ? <MoreDetails more={more} card={card} compact={compact} look={look} onJump={onJump} /> : null}
+      {more !== null ? <MoreDetails more={more} card={card} compact={compact} columns={columns} look={look} onJump={onJump} /> : null}
     </View>
   );
 }
 
-/** What More shows of a project, inside its card under a line inset by the card's padding: in the list's row and in the map's card. */
+/**
+ * What More shows of a project, the one More panel (`Facts`) inside its card: in the list's row and in the map's card.
+ * Wide, the values start at the row's first column, so the account's mark and name stand under the row's; each line
+ * ends with the jump to the tab where it is changed.
+ */
 function MoreDetails({
   more,
   card,
   compact,
+  columns,
   look,
   onJump,
 }: {
   more: MoreView;
   card: CardShape;
   compact: boolean;
+  /** The columns of the list's rows, which the values line up with. */
+  columns: Columns;
   look: Look;
   onJump(jump: Jump): void;
 }) {
   const { theme, quiet } = look;
+  const jump = (target: Jump) => <JumpButton jump={target} theme={theme} onJump={onJump} />;
+  const values = moreValues({ box: columns.box !== null, account: columns.account !== null, services: columns.services !== null });
   return (
-    <View style={{ marginHorizontal: card.paddingX, borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors), paddingVertical: 4 }}>
-      {more.box !== null ? (
-        <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} look={look} onJump={onJump}>
-          <BoxTag box={more.box.value} look={look} />
-        </MoreLine>
-      ) : null}
-      <MoreLine label={more.account.label} jump={more.account.jump} compact={compact} look={look} onJump={onJump}>
-        {more.account.value !== null ? <AccountTag part={more.account.value} look={look} /> : null}
-        <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{more.account.how}</Text>
-      </MoreLine>
-      <MoreLine label={more.services.label} jump={more.services.jump} compact={compact} look={look} onJump={onJump}>
-        {more.services.chips.map((chip) => (
-          <Chip key={chip} text={chip} theme={theme} />
-        ))}
-        {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
-      </MoreLine>
-    </View>
-  );
-}
-
-/**
- * One line of More: the label, then the value and the jump to the tab where it is changed, at the
- * right end in both layouts. Wide, the label has a column of its own; on a phone it takes a line.
- */
-function MoreLine({
-  label,
-  jump,
-  compact,
-  look,
-  onJump,
-  children,
-}: {
-  label: string;
-  jump: Jump;
-  compact: boolean;
-  look: Look;
-  onJump(jump: Jump): void;
-  children: ReactNode;
-}) {
-  const { theme, quiet } = look;
-  return (
-    <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 2 : 16, paddingVertical: 8 }}>
-      <Text style={{ width: compact ? undefined : MORE_LABEL, color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
-      <View style={{ flex: compact ? undefined : 1, flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
-        <JumpButton jump={jump} theme={theme} onJump={onJump} />
-      </View>
-    </View>
+    <Facts
+      lines="strong"
+      inset={card.paddingX}
+      values={values}
+      narrow={compact}
+      theme={theme}
+      facts={[
+        ...(more.box !== null ? [{ label: more.box.label, value: <BoxTag box={more.box.value} look={look} />, action: jump(more.box.jump) }] : []),
+        {
+          label: more.account.label,
+          value:
+            more.account.value !== null ? (
+              <AccountPiece mark={more.account.value.mark} name={more.account.value.name} how={more.account.how} theme={theme} />
+            ) : (
+              more.account.how
+            ),
+          action: jump(more.account.jump),
+        },
+        {
+          label: more.services.label,
+          value: (
+            <>
+              {more.services.chips.map((chip) => (
+                <Chip key={chip} text={chip} theme={theme} />
+              ))}
+              {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
+            </>
+          ),
+          action: jump(more.services.jump),
+        },
+      ]}
+    />
   );
 }
 
@@ -630,7 +597,7 @@ function MapPanel({
     setMeasured((m) => (same(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
   const nodeAt = (id: string, rect: Rect) => setMeasured((m) => (same(m.nodes[id], rect) ? m : { ...m, nodes: { ...m.nodes, [id]: rect } }));
   return (
-    <View style={{ gap: 14, padding: card.paddingX, borderRadius: card.radius, borderWidth: 1, borderColor: cardLineColor(theme.colors), backgroundColor: theme.colors.surface1 }}>
+    <View style={{ gap: 14, padding: card.paddingX, borderRadius: CARD_RADIUS, borderWidth: 1, borderColor: cardLineColor(theme.colors, "strong"), backgroundColor: theme.colors.surface1 }}>
       <View style={{ flexDirection: "row" }}>
         {map.columns.map((column) => (
           <Text
@@ -772,14 +739,14 @@ function MapNodeButton({
         paddingHorizontal: MAP.node.paddingX,
         borderRadius: MAP.node.radius,
         borderWidth: 1,
-        borderColor: node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors),
+        borderColor: node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong"),
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
         opacity: node.dimmed ? MAP.dimmed : 1,
       })}
     >
       {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
       {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
-      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: node.kind === "account" ? "600" : "400" }}>
+      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: node.kind === "service" ? "400" : "600" }}>
         {node.label}
       </Text>
       {node.count !== null ? <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{node.count}</Text> : null}
@@ -808,7 +775,7 @@ function ColumnNote({ column, look, onJump }: { column: MapColumn; look: Look; o
 /** One sentence the tab says above what it shows, with where to look and a jump when it has them. */
 function NoticeCard({ text, hint, jump, theme, look, onJump }: { text: string; hint?: string; jump?: Jump; theme: PluginTheme; look: Look; onJump?(jump: Jump): void }) {
   return (
-    <AttentionCard theme={theme} tone="warning">
+    <AttentionCard theme={theme} lines="strong" tone="warning">
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 2 }}>
           <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{text}</Text>
@@ -824,7 +791,7 @@ function NoticeCard({ text, hint, jump, theme, look, onJump }: { text: string; h
   );
 }
 
-function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look; onPick(id: string): void; onJump(jump: Jump): void }) {
+function MapCardView({ card, columns, look, onPick, onJump }: { card: MapCard; columns: Columns; look: Look; onPick(id: string): void; onJump(jump: Jump): void }) {
   const { theme, quiet } = look;
   const shape = PROJECT_CARD.wide;
   const head = (children: ReactNode) => (
@@ -833,16 +800,15 @@ function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look
     </View>
   );
   const title = <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>;
-  const frame = { borderWidth: 1, borderRadius: shape.radius, borderColor: openCardEdge(theme.colors), backgroundColor: theme.colors.surface1, overflow: "hidden" as const };
+  const frame = { borderWidth: 1, borderRadius: CARD_RADIUS, borderColor: openCardEdge(theme.colors), backgroundColor: theme.colors.surface1, overflow: "hidden" as const };
   if (card.kind === "project") {
     return (
       <View style={frame}>
         {head(title)}
-        <MoreDetails more={card.more} card={shape} compact={false} look={look} onJump={onJump} />
+        <MoreDetails more={card.more} card={shape} compact={false} columns={columns} look={look} onJump={onJump} />
       </View>
     );
   }
-  const count = CONNECTION_TEXTS.countLine(card.count, card.extra);
   return (
     <View style={frame}>
       {head(
@@ -852,7 +818,8 @@ function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look
           ) : (
             title
           )}
-          <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{count}</Text>
+          <CountPill count={card.chips.length} accessibilityLabel={card.count} theme={theme} />
+          {card.extra !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{card.extra}</Text> : null}
           <View style={{ marginLeft: "auto" }}>
             <JumpButton jump={card.jump} theme={theme} onJump={onJump} />
           </View>

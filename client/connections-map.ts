@@ -252,11 +252,11 @@ function cardOf(model: ConnectionsModel, sel: Selection): MapCard {
       extra,
       chips,
       empty: chips.length === 0 ? empty : null,
-      jump: JUMPS.claudeTab,
+      jump: JUMPS.claude,
     };
   }
   const e = model.entries!.find((f) => f.entry === sel.key)!;
-  return { kind: "service", title: e.label, mark: null, count, extra: null, chips, empty: null, jump: JUMPS.vaultTab };
+  return { kind: "service", title: e.label, mark: null, count, extra: null, chips, empty: null, jump: JUMPS.vault };
 }
 
 /** A node's place in the map, as measured on screen. */

@@ -9,6 +9,7 @@ import {
   type ColumnSet,
   COMPACT_BUDGET,
   GLYPH,
+  moreValues,
   PAGE_PADDING,
   PHONE,
   PROJECT_CARD,
@@ -17,6 +18,7 @@ import {
   WIDE_MIN,
 } from "../client/connections-layout";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { MORE_LABEL } from "../client/shapes";
 import { MAX_ENTRIES } from "../shared/settings";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
@@ -59,4 +61,21 @@ test("each project is its own card shaped like a tall pill: the owner's radii, p
   assert.equal(PROJECT_CARD.gap, 8);
   // Taller than the search field, and round: the radius is at least a third of the height.
   for (const card of [PROJECT_CARD.wide, PROJECT_CARD.compact]) assert.ok(card.radius * 3 >= card.minHeight);
+});
+
+test("O1: a wide row's More lines start their values at the row's first column (the box, or the account without a box column), from one width", () => {
+  const wide = COLUMNS.wide;
+  const all = { box: true, account: true, services: true };
+  // From the row's first column to the end of its content: the columns, the gaps after them and More / Less. The title
+  // takes the rest, as the label of a More line does, so the value stands where the row's column starts.
+  assert.equal(moreValues(all), wide.box + wide.account + wide.services + 3 * wide.gap + wide.toggle);
+  assert.equal(moreValues({ box: false, account: true, services: true }), wide.account + wide.services + 2 * wide.gap + wide.toggle);
+  assert.equal(moreValues({ box: true, account: false, services: false }), wide.box + wide.gap + wide.toggle);
+  // At the narrowest wide row the label gets what the title gets, which holds every label of More, at least MORE_LABEL.
+  const content = WIDE_MIN - 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE);
+  assert.equal(content - moreValues(all)! - wide.gap, wide.title);
+  assert.ok(wide.title >= MORE_LABEL);
+  for (const label of [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services]) assert.ok(label.length * GLYPH <= wide.title, label);
+  // A row without any column has no column to start at: its More keeps the label column of MORE_LABEL.
+  assert.equal(moreValues({ box: false, account: false, services: false }), null);
 });

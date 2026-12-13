@@ -40,14 +40,14 @@ function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
       />
       <SettingsAction
         label="Shown once on this device"
-        actionLabel="Got it"
+        actionLabel="Got It"
         onPress={() => intro.change(() => true)}
       />
     </SettingsCard>
   );
 }
 
-/** The overview tab: the welcome, then one tile per part, each a pill and one short line; and Check again. */
+/** The overview tab: the welcome, then one tile per part, each a pill and one short line; and Check Again. */
 export function Overview({ theme }: PluginSurfaceProps) {
   const nav = useNav();
   const queryClient = useQueryClient();
@@ -75,6 +75,7 @@ export function Overview({ theme }: PluginSurfaceProps) {
             <Tile
               key={tile.id}
               theme={theme}
+              lines="paseo"
               icon={ICONS[tile.id]}
               title={tile.title}
               line={tile.line}
@@ -88,7 +89,7 @@ export function Overview({ theme }: PluginSurfaceProps) {
         <SettingsCard>
           <SettingsAction
             label="Read the state again"
-            actionLabel="Check again"
+            actionLabel="Check Again"
             onPress={() => {
               void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
               void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });

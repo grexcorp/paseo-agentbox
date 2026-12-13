@@ -266,10 +266,11 @@ test("a mix keeps its share between 0 and 1, so it always gives a colour", () =>
   assert.equal(mix("#000000", "#ffffff", -1), "#000000");
 });
 
-test("a card's lines: the stronger line, not the theme's border, in every theme", () => {
+test("a card's lines: in a tab of strong lines the stronger line, not the theme's border; in a tab beside Paseo's cards the theme's border, in every theme", () => {
   for (const colors of [LIGHT, ...PASEO_THEMES]) {
-    assert.equal(cardLineColor(colors), strongerColors(colors).line);
-    assert.notEqual(cardLineColor(colors), colors.border);
+    assert.equal(cardLineColor(colors, "strong"), strongerColors(colors).line);
+    assert.notEqual(cardLineColor(colors, "strong"), colors.border);
+    assert.equal(cardLineColor(colors, "paseo"), colors.border);
   }
 });
 
@@ -376,18 +377,102 @@ test("the card line check finds the theme's border however it is written, and on
     ),
     1,
   );
-  assert.equal(found("const a = { borderColor: cardLineColor(theme.colors), borderTopColor: openCardEdge(theme.colors) };"), 0);
+  assert.equal(found("const a = { borderColor: cardLineColor(theme.colors, \"strong\"), borderTopColor: openCardEdge(theme.colors) };"), 0);
 });
 
-test("every tab's cards take the card line: the theme's border is left to controls and to rows inside Paseo's own cards", async () => {
+/** The tabs made of plugin cards alone, whose cards take the strong line (U7); every other file's cards take Paseo's border. */
+const STRONG_TABS = new Set(["boxes-screen.tsx", "connections-screen.tsx"]);
+/** The shared pieces: they never choose a line themselves, they take the tab's as their `lines` prop. */
+const SHARED_PIECES = "visuals.tsx";
+/** The pieces that draw a card, a tile or a card's More panel, and so take the tab's `lines`. */
+const CARD_PIECES = new Set(["AttentionCard", "Tile", "Facts"]);
+
+/**
+ * Where a file of `client/` breaks U7, one finding per place: a card piece or a `cardLineColor` call in a tab file that
+ * does not name its tab's line as a literal ("strong" in Boxes and Connections, "paseo" elsewhere); one in the shared
+ * pieces that names a line at all instead of passing its `lines` prop on; the stronger colours' `line` or the opened
+ * card's edge read anywhere but in a strong tab.
+ */
+function cardLineFindings(file: string, source: string): string[] {
+  if (file === "colors.ts") return [];
+  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const shared = file === SHARED_PIECES;
+  const want = STRONG_TABS.has(file) ? "strong" : "paseo";
+  const findings: string[] = [];
+  const at = (node: ts.Node, what: string) => findings.push(`${file}:${code.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${what}`);
+  const check = (node: ts.Node, value: ts.Expression | undefined, what: string) => {
+    if (shared) {
+      if (value === undefined || !ts.isIdentifier(value) || value.text !== "lines") at(node, `${what} chooses a line in a shared piece`);
+    } else if (value === undefined || !ts.isStringLiteral(value) || value.text !== want) {
+      at(node, `${what} without lines "${want}"`);
+    }
+  };
+  const visit = (node: ts.Node): void => {
+    if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && CARD_PIECES.has(node.tagName.getText())) {
+      const attr = node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === "lines");
+      const init = attr?.initializer;
+      const value = init === undefined ? undefined : ts.isJsxExpression(init) ? init.expression : init;
+      check(node, value, node.tagName.getText());
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const name = node.expression.text;
+      if (name === "cardLineColor") check(node, node.arguments[1], "cardLineColor");
+      if (name === "openCardEdge" && want !== "strong") at(node, "an opened card's edge outside a strong tab");
+      if (name === "strongerColors" && want !== "strong") {
+        const parent = node.parent;
+        const readsLine =
+          (ts.isPropertyAccessExpression(parent) && parent.name.text === "line") ||
+          (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name) &&
+            parent.name.elements.some((e) => (e.propertyName ?? e.name).getText() === "line"));
+        if (readsLine) at(node, "the stronger line outside a strong tab");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(code);
+  return findings;
+}
+
+test("U7: the card line check finds a card in Boxes or Connections without the strong line, and a card elsewhere with it", () => {
+  const found = (file: string, body: string) => cardLineFindings(file, body).length;
+  // A strong tab: its cards name "strong"; "paseo", a name or nothing is found.
+  assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="neutral" />'), 0);
+  assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="paseo" tone="neutral" />'), 1);
+  assert.equal(found("connections-screen.tsx", "<Facts theme={theme} lines={kind} facts={[]} />"), 1);
+  assert.equal(found("connections-screen.tsx", "<AttentionCard theme={theme}>x</AttentionCard>"), 1);
+  assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 0);
+  assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "paseo") };'), 1);
+  assert.equal(found("connections-screen.tsx", "const a = { borderColor: openCardEdge(theme.colors), b: strongerColors(theme.colors).line };"), 0);
+  // A tab beside Paseo's cards: its cards name "paseo"; the strong line in any form is found.
+  assert.equal(found("claude-screen.tsx", '<AttentionCard theme={theme} lines="paseo" tone="warning" />'), 0);
+  assert.equal(found("claude-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="warning" />'), 1);
+  assert.equal(found("overview.tsx", '<Tile theme={theme} lines="strong" />'), 1);
+  assert.equal(found("settings-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 1);
+  assert.equal(found("settings-screen.tsx", "const a = { borderColor: strongerColors(theme.colors).line };"), 1);
+  assert.equal(found("settings-screen.tsx", "const { line } = strongerColors(theme.colors);"), 1);
+  assert.equal(found("settings-screen.tsx", "const { quietText } = strongerColors(theme.colors);"), 0);
+  assert.equal(found("panel.tsx", "const a = { borderColor: openCardEdge(theme.colors) };"), 1);
+  // The shared pieces pass the tab's line on and never choose one.
+  assert.equal(found("visuals.tsx", "const line = cardLineColor(theme.colors, lines);"), 0);
+  assert.equal(found("visuals.tsx", 'const line = cardLineColor(theme.colors, "strong");'), 1);
+});
+
+test("U7: the strong card line only in Boxes and Connections, Paseo's border on the plugin's cards in every other tab", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
-  // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a
-  // service chip, and the rows Learn more opens inside a settings card of Paseo's.
-  const kept: Record<string, number> = { "boxes-screen.tsx": 1, "connections-screen.tsx": 3, "visuals.tsx": 1 };
-  const found: Record<string, number> = {};
   const files = (await readdir("client", { recursive: true })).filter((file) => /\.tsx?$/.test(file));
-  assert.ok(files.includes("colors.ts") && files.includes("visuals.tsx"));
-  for (const file of files) {
+  for (const file of [...STRONG_TABS, SHARED_PIECES, "claude-screen.tsx", "settings-screen.tsx", "overview.tsx"]) assert.ok(files.includes(file), file);
+  const findings: string[] = [];
+  for (const file of files) findings.push(...cardLineFindings(file, await readFile(`client/${file}`, "utf8")));
+  assert.deepEqual(findings, []);
+});
+
+test("the strong tabs draw no card edge in the theme's border by hand: it is left to controls and to rows inside Paseo's own cards", async () => {
+  const { readFile } = await import("node:fs/promises");
+  // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a service chip, the
+  // rows Learn More opens inside a settings card of Paseo's, and the hairline between the lines of a More panel (U1).
+  const kept: Record<string, number> = { "boxes-screen.tsx": 1, "connections-screen.tsx": 3, "visuals.tsx": 2 };
+  const found: Record<string, number> = {};
+  for (const file of [...STRONG_TABS, SHARED_PIECES]) {
     const lines = themeBorders(file, await readFile(`client/${file}`, "utf8"));
     if (lines.length > 0) found[file] = lines.length;
   }
@@ -455,7 +540,7 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
     const card = colors.surface1;
     // Faint: still seen on the card, but weaker than the card's own lines.
     assert.ok(ratio(faint, card) >= 1.15, `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
-    assert.ok(ratio(faint, card) < ratio(cardLineColor(colors), card), `faint ${faint} weaker than a line`);
+    assert.ok(ratio(faint, card) < ratio(cardLineColor(colors, "strong"), card), `faint ${faint} weaker than a line`);
     // Strong: reads like text on the card, and far from the faint ones beside it.
     assert.ok(ratio(strong, card) >= 4.5, `strong ${strong} on ${card}`);
     assert.ok(ratio(strong, faint) >= 4.5, `strong ${strong} against faint ${faint}: ${ratio(strong, faint).toFixed(2)}:1`);
@@ -762,7 +847,7 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
     assert.ok(ratio(line, card) >= 1.4 && ratio(line, card) > border, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
     assert.ok(ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card), `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`);
     assert.ok(ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
-    assert.equal(cardLineColor(colors), line);
+    assert.equal(cardLineColor(colors, "strong"), line);
     assert.equal(buttonColors("default", colors).border, outline);
   }
 });
