@@ -4,16 +4,23 @@ import { join, relative } from "node:path";
 
 export const ROOT = join(import.meta.dirname, "..");
 
-/** Every TypeScript file in `dirs` (relative to the repo root) and their subfolders: path from the root, and text. */
-export function sourcesIn(dirs: readonly string[]): Array<[string, string]> {
+/** A script file Node or a bundler may load: TypeScript or JavaScript, ES module or CommonJS, with or without JSX. */
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+
+/**
+ * Every script file (`SCRIPT`) in `dirs` (relative to `root`, the repo's) and their subfolders: path from the root,
+ * and text. Not only `.ts` and `.tsx`: a checked file can import any of them, so a check that skipped one would not
+ * read all the code.
+ */
+export function sourcesIn(dirs: readonly string[], root = ROOT): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (/\.tsx?$/.test(entry.name)) out.push([relative(ROOT, path), readFileSync(path, "utf8")]);
+      else if (SCRIPT.test(entry.name)) out.push([relative(root, path), readFileSync(path, "utf8")]);
     }
   };
-  for (const dir of dirs) walk(join(ROOT, dir));
+  for (const dir of dirs) walk(join(root, dir));
   return out;
 }
