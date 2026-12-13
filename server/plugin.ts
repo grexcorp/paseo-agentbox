@@ -843,7 +843,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!c?.vault) return NOTHING_FOR_NEXT_START;
     const readLimit = timeLimit(STOP_READ_MS, "stop read");
     const deadline = anySignal([signal, readLimit.signal]);
-    const state = await untilAborted(settingsHandle.read(), deadline.signal, "settings not read in time")
+    // A read that throws at once counts as one that fails.
+    const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) => resolve(settingsHandle.read()));
+    const state = await untilAborted(reading, deadline.signal, "settings not read in time")
       .catch(() => null)
       .finally(() => {
         deadline.release();

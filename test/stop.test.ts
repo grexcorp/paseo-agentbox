@@ -621,13 +621,14 @@ function client(s: Settings, change: (real: Api) => Partial<Api> = () => ({})): 
   return { ...api, ...change(api) };
 }
 
-for (const failure of ["fails", "says invalid"] as const) {
+for (const failure of ["fails", "says invalid", "throws at once"] as const) {
   test(`a stop whose read of the settings ${failure} still revokes with the connection in use, logging in again`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
     let broken = false;
     replaceSettingsRead(h, (real) => {
       if (!broken) return real();
+      if (failure === "throws at once") throw new Error("settings store closed");
       if (failure === "fails") return Promise.reject(new Error("EACCES"));
       return Promise.resolve({ status: "invalid", revision: "x", error: "bad" });
     });
