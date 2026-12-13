@@ -14,7 +14,8 @@ export interface Updatable<Values> {
  *
  * It never rejects: it answers true once a save took, false otherwise, also for a document not
  * ready or ready without values (the change is not called then), a change that throws, and a save
- * or reload that rejects. So a caller that says false in one sentence says every failed write.
+ * or reload that rejects, each of these errors logged once. So a caller that says false in one
+ * sentence says every failed write.
  */
 export async function updateDocument<Values>(latest: () => Updatable<Values>, change: (values: Values) => Values): Promise<boolean> {
   try {
@@ -33,8 +34,9 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
       }
     }
     return false;
-  } catch {
-    // The caller says false; there is nothing else to tell.
+  } catch (error) {
+    // The caller says false; the log keeps what went wrong.
+    logFailure("write", error);
     return false;
   }
 }
@@ -42,13 +44,23 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
 /**
  * Resets a whole settings document to its defaults (the one way the screens reset one). It never
  * rejects: it answers true once the reset took, false otherwise, also for a reset that throws or
- * rejects (Paseo's types promise a save never throws, not a reset). So a caller that says false in
- * one sentence says every failed reset.
+ * rejects (Paseo's types promise a save never throws, not a reset), the error logged once. So a
+ * caller that says false in one sentence says every failed reset.
  */
 export async function resetDocument(document: { reset(): Promise<boolean> }): Promise<boolean> {
   try {
     return (await document.reset()) === true;
-  } catch {
+  } catch (error) {
+    logFailure("reset", error);
     return false;
   }
+}
+
+/**
+ * One log line for a write or reset that failed by an error rather than by an answer: the error's
+ * message only, never the error itself, its cause or anything else thrown, which may hold values of
+ * the document. Paseo's plugin client has no log of its own, so the app's console holds it.
+ */
+function logFailure(what: "write" | "reset", error: unknown): void {
+  console.error(`Agent Vault: a settings ${what} failed: ${error instanceof Error ? error.message : "something that is no Error was thrown"}`);
 }

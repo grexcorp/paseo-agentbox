@@ -39,7 +39,9 @@ const anyState = (status: fc.Arbitrary<string>) =>
     reload: fc.constantFrom("reloads", "rejects"),
   });
 
-test("D4: a write never rejects and never hands its change a document without values: any state, change, save or reload that fails answers false", async () => {
+test("D4: a write never rejects and never hands its change a document without values: any state, change, save or reload that fails answers false", async (t) => {
+  // The errors' log lines (checked below) stay out of the test output.
+  t.mock.method(console, "error", () => {});
   await fc.assert(
     fc.asyncProperty(
       anyState(fc.constantFrom("ready", "loading", "error", "invalid")),
@@ -88,7 +90,8 @@ test("D4: a write never rejects and never hands its change a document without va
   );
 });
 
-test("D4: a reset never rejects: it answers true exactly when the reset took, false when it answers false or rejects", async () => {
+test("D4: a reset never rejects: it answers true exactly when the reset took, false when it answers false or rejects", async (t) => {
+  t.mock.method(console, "error", () => {});
   assert.equal(await resetDocument({ reset: async () => true }), true);
   assert.equal(await resetDocument({ reset: async () => false }), false);
   assert.equal(await resetDocument({ reset: async () => Promise.reject(new Error("reset failed")) }), false);
@@ -114,4 +117,29 @@ test("D4: every reset of a settings document in client/ goes through resetDocume
       .map((node) => `${file}:${code.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
   });
   assert.deepEqual(resets, []);
+});
+
+test("D4: a write or reset that fails by an error answers false and leaves one log line with the error's message, never a value of the document", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const doc: Updatable<Values> = { status: "ready", values: { n: 987654 }, revision: "r1", save: async () => true, reload: async () => {} };
+  const ok = await updateDocument(() => doc, (v) => {
+    throw new TypeError(`change failed`, { cause: v });
+  });
+  assert.equal(ok, false);
+  assert.equal(logged.mock.callCount(), 1);
+  const line = logged.mock.calls[0]!.arguments.map(String).join(" ");
+  assert.match(line, /change failed/);
+  assert.doesNotMatch(line, /987654/);
+  assert.equal(await resetDocument({ reset: async () => Promise.reject(new Error("reset failed")) }), false);
+  assert.equal(logged.mock.callCount(), 2);
+  assert.match(logged.mock.calls[1]!.arguments.map(String).join(" "), /reset failed/);
+  // A thrown value that is no Error is not written out: it could be anything.
+  await updateDocument(() => doc, () => {
+    throw doc.values;
+  });
+  assert.equal(logged.mock.callCount(), 3);
+  assert.doesNotMatch(logged.mock.calls[2]!.arguments.map(String).join(" "), /987654/);
+  // A save that answers false is no error: nothing is logged.
+  assert.equal(await updateDocument(() => ({ ...doc, save: async () => false, reload: async () => Promise.reject(new Error("x")) }), (v) => v), false);
+  assert.equal(logged.mock.callCount(), 4, "the reload's rejection is logged, the false save is not");
 });
