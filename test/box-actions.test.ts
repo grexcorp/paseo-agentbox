@@ -11,7 +11,7 @@ import { BAD_ARGUMENTS, BOX_ACTIONS, BOX_JOB_FAILURES, boxActionArgv, NO_BOX, ST
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
-import { createHarness, until } from "./harness";
+import { createHarness, until, waitAsLongAgain } from "./harness";
 
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
@@ -517,7 +517,7 @@ test("B15: a second action for a box with a job under way is busy and starts not
     // A refused program would note itself about as soon as the four did, so after they have, the
     // test waits as long again as they took from the first call, for a fifth.
     await until(() => runs(dir).length >= 4, "the four accepted programs have started");
-    await wait(Date.now() - started);
+    await waitAsLongAgain(Date.now() - started);
     assert.equal(runs(dir).length, 4);
     assert.deepEqual(
       actions.list().map((j) => [j.name, j.state]).sort(),

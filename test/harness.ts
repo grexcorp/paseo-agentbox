@@ -204,10 +204,8 @@ export const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 export const UNTIL_TIMEOUT_MS = 15_000;
 
 /**
- * Waits until `holds()` is true, asking every few milliseconds; fails the test with `what` once
- * `timeoutMs` has passed. Background work is awaited this way, not with a fixed sleep before an
- * assert: a busy machine makes the test slower, not wrong. A claim that something does not happen
- * is anchored to a step it can be observed after, or waits a time measured in the same run.
+ * Waits until `holds()` is true, asking every `everyMs`; fails the test with `what` once `timeoutMs`
+ * has passed. When to use it: CONTRIBUTING.md, "Known classes", the row on tests that sleep a fixed time.
  */
 export async function until(
   holds: () => boolean | Promise<boolean>,
@@ -219,6 +217,14 @@ export async function until(
     if (Date.now() - started >= timeoutMs) assert.fail(`waited ${timeoutMs} ms, still not true: ${what}`);
     await settle(everyMs);
   }
+}
+
+/**
+ * Waits `times` as long as `tookMs`, the time the expected effect took in this run, and at least
+ * `atLeastMs`: for asserting afterwards that nothing more happened (see `until`).
+ */
+export function waitAsLongAgain(tookMs: number, { times = 1, atLeastMs = 0 }: { times?: number; atLeastMs?: number } = {}): Promise<unknown> {
+  return settle(Math.max(times * tookMs, atLeastMs));
 }
 
 export function openRequest(over: Record<string, unknown> = {}) {

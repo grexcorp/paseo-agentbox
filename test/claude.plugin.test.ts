@@ -11,7 +11,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until } from "./harness";
+import { createHarness, openRequest, settle, until, waitAsLongAgain } from "./harness";
 
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
@@ -502,7 +502,7 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
   // Without a handle on Paseo the start round cannot reopen the agent; the hook below is what reopens it.
   // A wrong early reopen would come after the record is written, so the test waits as long again as the
   // round took (100 ms at least): a busy machine slows the round and this wait alike.
-  await settle(Math.max(Date.now() - started, 100));
+  await waitAsLongAgain(Date.now() - started, { atLeastMs: 100 });
   assert.deepEqual(second.h.reloaded, []);
   await second.h.runHook("command.run.before", { request: { workspaceId: null, cwd: "/", purpose: "setup", command: "true", env: {} } });
   await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again");
@@ -599,7 +599,7 @@ test("C8: a full account is checked again just after its reset, and a waiting ag
   for (const timer of atReset) timer.run();
   await until(() => h.reloaded.length > 0, "the waiting agent is opened again after the check at the reset");
   // As long again as the reload took, so a second reload would show up as well.
-  await settle(Date.now() - started);
+  await waitAsLongAgain(Date.now() - started);
   assert.ok(gateway.seen.length > seen, "checked at the reset");
   assert.deepEqual(h.reloaded, ["agent-1"], "once");
   await stop();

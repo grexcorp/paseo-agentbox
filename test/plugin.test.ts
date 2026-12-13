@@ -6,7 +6,7 @@ import { createPlugin } from "../server/plugin";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, nth, openRequest, settle, until } from "./harness";
+import { createHarness, nth, openRequest, settle, until, waitAsLongAgain } from "./harness";
 
 let mock: MockInfisical;
 
@@ -1028,9 +1028,10 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
   try {
     other.services = mock.services;
     let clock = Date.now();
+    const pruneIntervalMs = 20;
     const { h, stop, logs } = start(
       { defaultServices: ["test-b"] },
-      { now: () => clock, pruneIntervalMs: 20, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
+      { now: () => clock, pruneIntervalMs, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
     );
     const listed = (server: MockInfisical) => server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
     await until(() => listed(mock), "the check for leftovers at start has read its list");
@@ -1049,7 +1050,7 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
     clock += 6 * 60_000;
     // Twice as long as the first attempt took to show, and at least five rounds of upkeep: a busy
     // machine slows both alike.
-    await settle(Math.max(2 * tookMs, 100));
+    await waitAsLongAgain(tookMs, { times: 2, atLeastMs: 5 * pruneIntervalMs });
     assert.equal(mock.calls.filter((c) => c.path.endsWith("/sessions") && c.path.includes("agent-vault")).length, attempts, "not tried again");
     // A retired client fails a try without a request once its token is gone, so the log tells.
     assert.equal(saying().length, 1, "not tried again");
