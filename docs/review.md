@@ -6,13 +6,18 @@ Both have rules that make review rounds end.
 
 ## Review of every change
 
-Every pull request gets two reviews, which may run while its CI runs: the code-review skill
-`mattpocock-skills:code-review`, and a counter-check by a fresh agent that does not see that review's findings.
+Every pull request gets two reviews, which may run while its CI runs: a code review of the diff against the
+rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change set out to do, and a
+counter-check, a second, independent review of the same diff by a reviewer (a person or a review agent) who has
+not seen the first review's findings. The maintainer runs both; a contributor may run them too and say so in the
+pull request.
 
-Their findings are fixed in rounds:
+Each finding gets one of three levels: a blocker is wrong behavior, a broken invariant or anything the outside
+review's prompt below counts as a blocker; a should-fix finding is a broken rule this repository documents or a
+missing test; everything else is minor. The findings of both reviews are fixed in rounds:
 
-- Only blockers and should-fix findings are fixed in the rounds. The rest goes on a list in the pull request,
-  and so does every finding the rounds leave open.
+- Only blockers and should-fix findings are fixed in the rounds. Minor findings go on a list in the pull
+  request, and so does every finding the rounds leave open.
 - At most two fix rounds; three for the security-critical parts: the key handling (the Switchboard part's
   secret, token hash and signatures, `server/switchboard/keys.ts`), the listener (the Switchboard part's
   listener and its check of every request) and the takeover from Switchboard (importing its settings and keys,
@@ -20,8 +25,8 @@ Their findings are fixed in rounds:
 - Each fix starts with a test that fails ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
 - The review of a fix round checks only the fix's diff and its direct surroundings, not the whole change again.
   A new finding outside it goes on the list.
-- When the same area brings new findings in two rounds, stop: name the class or design fault behind them and
-  solve it once at its root, as CONTRIBUTING.md describes for a class, instead of patching places.
+- When the same area brings new findings in two rounds, stop the rounds and handle it as a class
+  ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
 - A fix that brings a new failure is reverted, not patched on top; then start that fix again.
 
 ## Outside review before a release

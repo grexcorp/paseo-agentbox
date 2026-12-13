@@ -60,6 +60,12 @@ security assumption added or dropped, or a fact in `docs/` about either) checks 
 whether the watch has to change with it, and changes it: the surface and questions in `SKILL.md`, and the diff
 paths and patterns in `collect.sh`.
 
+## Never a required plugin
+
+Paseo lets a plugin be marked `required`. This plugin never is: no code, setup step or default sets it,
+nothing in the plugin or its docs assumes it, and the setup docs say it is not required
+([docs/setup.md](docs/setup.md), "Before you start and install", which also gives the reason).
+
 ## Releasing
 
 1. Raise `version` in `package.json` (and `package-lock.json`, `npm version <x.y.z> --no-git-tag-version`) and
@@ -110,18 +116,22 @@ the next change. Signs:
 - The fix is a guard such as "did X change in the meantime?" or "check again after waiting".
 - The fix repeats a check that already exists somewhere else.
 - A reviewer could find a sibling of it by looking for the same pattern.
-- The same area brings new findings in two review rounds (a class or a design fault).
+- The same area brings new findings in two review rounds ([docs/review.md](docs/review.md)): a class or a
+  design fault.
 
 For a class, do not only patch the instance:
 
 1. Look for the other instances and list them.
 2. Prefer a change of approach that makes the whole class impossible: one place that does the thing instead of
    many, an immutable snapshot instead of state read twice, operations run one after another instead of
-   interleaved, failing closed instead of open.
+   interleaved, failing closed instead of open, a type that cannot hold the wrong value, a source check that
+   fails on the pattern.
 3. At least add a test that covers the class, not the instance: an invariant over many generated inputs or
    event sequences rather than one example. Add it to [docs/invariants.md](docs/invariants.md).
 4. If the change of approach is too big for now, fix the instance, and add the class to the table below with
-   the planned change.
+   the planned change. This does not hold for a class that showed itself by new findings in the same area in two
+   review rounds: patching its instances is what keeps those rounds going, so it is solved at its root before
+   the pull request is merged.
 
 ## Known classes
 

@@ -12,6 +12,9 @@ paseo plugin install mygrexit/infisical-agent-vault
 
 Or install *Agent Vault for Infisical* from the plugin store in Paseo.
 
+Do not mark the plugin `required` in Paseo; it is not required. Since Paseo 0.21, a required plugin that stops
+unexpectedly stops the whole daemon, and with it every agent on the host.
+
 ## In Infisical and Paseo
 
 The labels below follow Infisical's web app as of December 2026. Agent Vault is in preview, so some of them may
