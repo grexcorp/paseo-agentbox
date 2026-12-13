@@ -36,7 +36,8 @@ Kept here; a run does not derive them anew.
   `server/plugin.ts` the hooks `agent.open.before`, `terminal.create.before`, `command.run.before` (return the
   request with a changed `env`), `workspace.create.after` (and its `untrusted` flag), `agent.close.after`,
   `agent.archive.after`; `registerSettings` (also the host-scope documents `claude-accounts` and `box-groups`,
-  and a device-scope one on the client); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`;
+  and a device-scope one on the client; a saved document is checked with the plugin's schema, and one that does
+  not match reads as `invalid` with no values, which the caps of `shared/capped.ts` rely on); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`;
   `handle`, `addHook`, `registerSettings`, `registerUsageSource` and `notifications.send` are called only in
   `server/stop.ts` (its RPC handler type mirrors the SDK's `PluginWireInput`, not exported from its root); the
   plugin assumes nothing about what Paseo calls during or after its stop, nor about what Paseo does with a call
