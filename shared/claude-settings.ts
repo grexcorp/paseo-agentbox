@@ -127,6 +127,38 @@ export function setProjectAccount(settings: ClaudeSettings, projectId: string, a
   return { values: { ...settings, projectAccounts }, problem: null };
 }
 
+/** Why no account can be added: the list holds `MAX_ACCOUNTS`. Null when it has room. The one home of that limit, for the screen too. */
+export function canAddAccount(settings: ClaudeSettings): string | null {
+  return settings.accounts.length < MAX_ACCOUNTS ? null : `At most ${MAX_ACCOUNTS} accounts`;
+}
+
+/** Why the account `name` cannot be added, in one sentence: the list is full, the name is not valid or in the list already. */
+export function addAccountProblem(settings: ClaudeSettings, name: string): string | null {
+  const full = canAddAccount(settings);
+  if (full !== null) return full;
+  const parsed = accountNameSchema.safeParse(name);
+  if (!parsed.success) return parsed.error.issues[0]?.message ?? "Not a valid name";
+  return settings.accounts.some((a) => a.name === name) ? "This account is already in the list" : null;
+}
+
+/**
+ * Adds the account `name` at the end of the list; the first one becomes the active one. One the
+ * list cannot take changes nothing and says why in one sentence (`addAccountProblem`). Applied to
+ * the settings as saved by then, so it is safe on any of them.
+ */
+export function addAccount(settings: ClaudeSettings, name: string): Changed<ClaudeSettings> {
+  const problem = addAccountProblem(settings, name);
+  if (problem !== null) return { values: settings, problem };
+  return {
+    values: {
+      ...settings,
+      accounts: [...settings.accounts, claudeAccountSchema.parse({ name })],
+      activeAccount: settings.activeAccount || name,
+    },
+    problem: null,
+  };
+}
+
 /** The account's display name: its label, else its name. */
 export function accountLabel(settings: ClaudeSettings, name: string): string {
   return settings.accounts.find((a) => a.name === name)?.label || name;

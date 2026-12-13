@@ -17,11 +17,12 @@ import {
 import { ADD_ACCOUNT, CHECK_EVERY } from "../shared/claude-texts";
 import { claudeCheckRpc, claudeReopenRpc, claudeStatusRpc, type ClaudeStatus } from "../shared/claude-rpc";
 import {
-  accountNameSchema,
+  addAccount,
+  addAccountProblem,
+  canAddAccount,
   claudeAccountSchema,
   claudeSettingsDefinition,
   gatewayUrlProblem,
-  MAX_ACCOUNTS,
   ACCOUNT_ENV,
   setProjectAccount,
   type ClaudeAccount,
@@ -332,16 +333,9 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
 function AddAccount({ values, save }: Shared) {
   const [name, setName] = useState("");
   const [formKey, setFormKey] = useState(0);
+  const toast = useToast();
   const trimmed = name.trim();
-  const problem =
-    trimmed === ""
-      ? null
-      : !accountNameSchema.safeParse(trimmed).success
-        ? (accountNameSchema.safeParse(trimmed).error?.issues[0]?.message ?? null)
-        : values.accounts.some((a) => a.name === trimmed)
-          ? "This account is already in the list"
-          : null;
-  const full = values.accounts.length >= MAX_ACCOUNTS;
+  const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
   return (
     <SettingsCard key={formKey}>
       <SettingsInput
@@ -350,23 +344,25 @@ function AddAccount({ values, save }: Shared) {
         placeholder="work"
         initialValue=""
         onChangeText={setName}
-        error={full ? `At most ${MAX_ACCOUNTS} accounts` : problem}
+        error={problem}
       />
       <SettingsAction
         label={values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"}
         actionLabel="Add"
-        disabled={trimmed === "" || problem !== null || full}
-        onPress={() =>
-          void save((v) => ({
-            ...v,
-            accounts: [...v.accounts, claudeAccountSchema.parse({ name: trimmed })],
-            activeAccount: v.activeAccount || trimmed,
-          })).then((ok) => {
-            if (!ok) return;
+        disabled={trimmed === "" || problem !== null}
+        onPress={() => {
+          let refused: string | null = null;
+          void save((v) => {
+            const changed = addAccount(v, trimmed);
+            refused = changed.problem;
+            return changed.values;
+          }).then((ok) => {
+            if (refused) toast.error(refused);
+            if (!ok || refused) return;
             setName("");
             setFormKey((k) => k + 1);
-          })
-        }
+          });
+        }}
       />
     </SettingsCard>
   );
