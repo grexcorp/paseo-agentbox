@@ -557,6 +557,11 @@ function reachesOutput(file: string, node: ts.Node): boolean {
 
 /** The module that starts child processes, by either of its names. */
 const CHILD_PROCESS_MODULES = new Set(["child_process", "node:child_process"]);
+/**
+ * The modules that start a forked worker or a thread, by either of their names: named nowhere, since by default
+ * the worker or thread writes to the daemon's output.
+ */
+const WORKER_MODULES = new Set(["cluster", "node:cluster", "worker_threads", "node:worker_threads"]);
 /** The two runners, the only modules that may start a program (B13, PC7). */
 const CHILD_PROCESS_RUNNERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]);
 /** What a child may get for a stream: nothing, or a pipe its runner reads. Never the daemon's output. */
@@ -587,6 +592,18 @@ function givesIgnoreOrPipe(options: ts.Expression | undefined): boolean {
   );
 }
 
+/** Whether `options`, an object literal, is the third argument of a `spawn` called directly in a runner (judged by `givesIgnoreOrPipe`). */
+function isRunnerSpawnOptions(file: string, options: ts.Node): boolean {
+  const call = options.parent;
+  return (
+    CHILD_PROCESS_RUNNERS.has(file) &&
+    ts.isCallExpression(call) &&
+    call.arguments[2] === options &&
+    ts.isIdentifier(call.expression) &&
+    call.expression.text === "spawn"
+  );
+}
+
 /** Whether `node`, a string naming the module of child processes, imports it other than as a runner's named `spawn`. */
 function importsChildProcessWrongly(file: string, node: ts.StringLiteralLike): boolean {
   if (!CHILD_PROCESS_RUNNERS.has(file)) return true;
@@ -599,12 +616,19 @@ function importsChildProcessWrongly(file: string, node: ts.StringLiteralLike): b
 }
 
 /**
- * Whether `node` starts a child that may get the daemon's output: the module of child processes named outside the
- * two runners, or in them imported other than as a named `spawn`, and there a `spawn` not called directly with
- * options that give each stream `"ignore"` or `"pipe"` (`givesIgnoreOrPipe`). An allowlist: Node's defaults
- * (`fork` without `silent`, `execSync` without `stdio`) hand a child the daemon's error output.
+ * Whether `node` starts a child that may get the daemon's output: a module of forked workers or threads named
+ * anywhere, the module of child processes named outside the two runners, or in them imported other than as a
+ * named `spawn`, and there a `spawn` not called directly with options that give each stream `"ignore"` or `"pipe"`
+ * (`givesIgnoreOrPipe`), and anywhere a `stdio` written with another value. An allowlist: Node's defaults (`fork`
+ * without `silent`, `execSync` without `stdio`) hand a child the daemon's error output.
  */
 function startsChildWrongly(file: string, node: ts.Node): boolean {
+  if (ts.isStringLiteralLike(node) && WORKER_MODULES.has(node.text)) return true;
+  // A stdio written anywhere, also for a starter of children handed in, is a literal array of "ignore" and "pipe".
+  if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && propertyName(node.name) === "stdio") {
+    if (isRunnerSpawnOptions(file, node.parent)) return false;
+    return !(ts.isPropertyAssignment(node) && ts.isArrayLiteralExpression(node.initializer) && node.initializer.elements.every(isChildStdio));
+  }
   if (ts.isStringLiteralLike(node) && CHILD_PROCESS_MODULES.has(node.text)) return importsChildProcessWrongly(file, node);
   if (!CHILD_PROCESS_RUNNERS.has(file) || !ts.isIdentifier(node) || node.text !== "spawn" || isMemberName(node)) return false;
   const p = node.parent;
@@ -740,6 +764,15 @@ test("source check of the log lines: a child process only in the two runners, on
     assert.equal(breaks('export { spawn } from "node:child_process";', file), 1, file);
     assert.equal(breaks('import cp = require("child_process");', file), 1, file);
   }
+  // A forked worker or a thread writes to the daemon's output by default: their modules are named nowhere.
+  for (const name of ["cluster", "node:cluster", "worker_threads", "node:worker_threads"]) {
+    for (const file of ["server/box-command.ts", "server/paseo-cli.ts", "server/x.ts", "client/x.tsx", "index.server.ts"]) {
+      assert.equal(breaks(`import cluster from "${name}"; cluster.fork();`, file), 1, `${name} in ${file}`);
+      assert.equal(breaks(`import { Worker } from "${name}"; new Worker(code, { eval: true });`, file), 1, `${name} in ${file}`);
+      assert.equal(breaks(`const m = require("${name}");`, file), 1, `${name} in ${file}`);
+      assert.equal(breaks(`const m = await import("${name}");`, file), 1, `${name} in ${file}`);
+    }
+  }
   // In the runners, only a named spawn: Node's defaults hand a child the daemon's output.
   assert.equal(breaks('import { fork } from "node:child_process"; fork("m.js");'), 1);
   assert.equal(breaks('import { execSync } from "child_process"; execSync("ls");'), 1);
@@ -768,9 +801,19 @@ test("source check of the log lines: a child process only in the two runners, on
   assert.equal(breaks(`${allowed}spawn(p, a, { detached: true });`), 1);
   assert.equal(breaks(`${allowed}spawn(p, a);`), 1);
   assert.equal(breaks(`${allowed}spawn(p, { stdio: ["ignore", "pipe", "pipe"] });`), 1);
+  // A stdio written anywhere else, such as for a starter of children handed in, is such an array too.
+  for (const file of ["server/x.ts", "server/switchboard/x.ts", "shared/x.ts", "client/x.tsx", "index.server.ts", "server/box-command.ts"]) {
+    assert.equal(breaks('run(cmd, { stdio: "inherit" });', file), 1, file);
+    assert.equal(breaks('run(cmd, { "stdio": ["ignore", 1, 2] });', file), 1, file);
+    assert.equal(breaks("run(cmd, { stdio: io });", file), 1, file);
+    assert.equal(breaks("run(cmd, { stdio });", file), 1, file);
+    assert.equal(breaks('run(cmd, { stdio: ["ignore", "pipe", s ? "pipe" : "ignore"] });', file), 0, file);
+    assert.equal(breaks("const { stdio } = options; interface O { stdio: string[] }", file), 0, file);
+  }
   // A spawn handed on is a spawn called elsewhere, without the check.
   assert.equal(breaks(`${allowed}const run = spawn;`), 1);
-  assert.equal(breaks(`${allowed}spawn.call(null, p, a, { stdio: "inherit" });`), 1);
+  // Here twice: the spawn handed on, and the stdio written for it.
+  assert.equal(breaks(`${allowed}spawn.call(null, p, a, { stdio: "inherit" });`), 2);
 });
 
 test("a hook right after start waits for the settings instead of skipping the session", async () => {
