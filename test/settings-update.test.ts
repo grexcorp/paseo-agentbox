@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
 import { resetDocument, updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { writesIn } from "./source-code";
 
@@ -100,23 +101,50 @@ test("D4: a reset never rejects: it answers true exactly when the reset took, fa
 const ROOT = join(import.meta.dirname, "..");
 
 /**
- * Each reset of a settings document in client/ outside `resetDocument`, however it is reached (`writesIn`
- * in test/source-code.ts), by file and line; `override` replaces a file's code.
+ * The one named exception: the Claude screen hands its own `save` (`Shared["save"]` in
+ * client/claude-screen.tsx, a change it writes through `useSettingsUpdater`) to its parts as a prop,
+ * so a part's parameter typed `Shared`, `Shared & { … }` (no `save` there) or
+ * `{ save: Shared["save"]; … }` destructures a `save` that is no document's.
  */
-function resetsOutsideHelper(override: ReadonlyMap<string, string> = new Map()): string[] {
+function isClaudeScreenSave(file: string, node: ts.Node): boolean {
+  if (file !== "client/claude-screen.tsx" || !ts.isBindingElement(node) || !ts.isParameter(node.parent.parent)) return false;
+  const shared = (type: ts.TypeNode): boolean => ts.isTypeReferenceNode(type) && type.typeName.getText() === "Shared";
+  const type = node.parent.parent.type;
+  if (type === undefined || node.propertyName !== undefined) return false;
+  return (
+    shared(type) ||
+    // `Shared` and types written out that hold no `save` of their own.
+    (ts.isIntersectionTypeNode(type) &&
+      type.types.some(shared) &&
+      type.types.every((t) => shared(t) || (ts.isTypeLiteralNode(t) && !t.members.some((m) => m.name?.getText() === "save")))) ||
+    (ts.isTypeLiteralNode(type) &&
+      type.members.some((m) => ts.isPropertySignature(m) && m.name.getText() === "save" && m.type !== undefined && m.type.getText() === 'Shared["save"]'))
+  );
+}
+
+/**
+ * Each save or reset of a settings document in client/ outside `updateDocument` and `resetDocument`,
+ * however it is reached (`writesIn` in test/source-code.ts), by file and line, but the Claude screen's
+ * own `save` prop; `override` replaces a file's code.
+ */
+function writesOutsideHelpers(override: ReadonlyMap<string, string> = new Map()): string[] {
   const files = new Map(
     readdirSync(join(ROOT, "client")).map((f) => [`client/${f}`, override.get(`client/${f}`) ?? readFileSync(join(ROOT, "client", f), "utf8")]),
   );
-  return writesIn(files, { methods: ["reset"], functions: [] })
-    .filter(({ file, inside }) => !(file === "client/settings-update.ts" && inside === "resetDocument"))
+  return writesIn(files, { methods: ["save", "reset"], functions: [] })
+    .filter(
+      ({ file, inside, write, node }) =>
+        !(file === "client/settings-update.ts" && ((inside === "updateDocument" && write === ".save(") || (inside === "resetDocument" && write === ".reset("))) &&
+        !isClaudeScreenSave(file, node),
+    )
     .map(({ file, line, write }) => `${file}:${line}: ${write}`);
 }
 
-test("D4: every reset of a settings document in client/ goes through resetDocument", () => {
-  assert.deepEqual(resetsOutsideHelper(), []);
+test("D4: every save or reset of a settings document in client/ goes through updateDocument or resetDocument", () => {
+  assert.deepEqual(writesOutsideHelpers(), []);
 });
 
-test("D4: the reset check finds a reset however it is reached", () => {
+test("D4: the save and reset check finds a save or reset however it is reached", () => {
   const file = "client/claude-screen.tsx";
   const real = readFileSync(join(ROOT, file), "utf8");
   assert.ok(real.includes("resetDocument(settings)"));
@@ -126,8 +154,15 @@ test("D4: the reset check finds a reset however it is reached", () => {
     "(({ reset }: typeof settings) => reset())(settings)",
     "(({ reset: r }: typeof settings) => r())(settings)",
     "(() => { const { reset } = settings; return reset(); })()",
+    "settings.save(settings.values!, settings.revision!)",
+    'settings["save"](settings.values!, settings.revision!)',
+    "(({ save }: typeof settings) => save(settings.values!, settings.revision!))(settings)",
+    "(() => { const { save: put } = settings; return put(settings.values!, settings.revision!); })()",
+    // The exception holds only for a part's props: a parameter whose type may hold a document's save is read.
+    "(({ save }: Shared & typeof settings) => save(settings.values!, settings.revision!))(settings)",
+    "(({ save }: Shared & { save: typeof settings.save }) => save(settings.values!, settings.revision!))(settings as never)",
   ]) {
-    assert.ok(resetsOutsideHelper(new Map([[file, real.replace("resetDocument(settings)", reset)]])).some((r) => r.startsWith(`${file}:`)), reset);
+    assert.ok(writesOutsideHelpers(new Map([[file, real.replace("resetDocument(settings)", reset)]])).some((r) => r.startsWith(`${file}:`)), reset);
   }
 });
 

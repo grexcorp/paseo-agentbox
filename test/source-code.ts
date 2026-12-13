@@ -44,6 +44,8 @@ export interface Write {
   /** The name as it reads in the source, `(` added when it is called there; a method as `.save`. */
   write: string;
   inside: string | null;
+  /** The node the write was found at, for a check's named exceptions. */
+  node: ts.Node;
 }
 
 /**
@@ -119,7 +121,7 @@ export function writesIn(files: ReadonlyMap<string, string>, writers: Writers): 
     return nodesIn(source).flatMap((node) => {
       const write = node === source ? null : writeOf(node);
       if (write === null) return [];
-      return [{ file: source.fileName, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, write, inside: topLevel(node) }];
+      return [{ file: source.fileName, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, write, inside: topLevel(node), node }];
     });
   });
 }
