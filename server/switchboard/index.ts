@@ -8,17 +8,29 @@
 // writes the keys (docs/invariants.md, SC2).
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
-import { schedulesRpc } from "../../shared/switchboard/rpc";
+import { instructionsRpc, listenerStatusRpc, schedulesRpc, setTokenRpc, tokenStatusRpc } from "../../shared/switchboard/rpc";
 import { settingsDefinition, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
-import { SwitchboardKeys } from "./keys";
+import { instructionsFor } from "./instructions";
+import { SwitchboardKeys, sha256 } from "./keys";
 import { DEFAULT_LIMITS, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
 import { readScheduleList } from "./schedule-list";
 import { createStage1 } from "./stage1";
-import { carriesScreenText, oneLine, partText, rpcError, rpcText, stage1Text, type ScreenText } from "./texts";
+import { createStage2 } from "./stage2";
+import {
+  carriesScreenText,
+  listenerStatusText,
+  oneLine,
+  partText,
+  rpcError,
+  rpcText,
+  stage1Text,
+  stage2Text,
+  type ScreenText,
+} from "./texts";
 
 export interface SwitchboardDeps {
   /** The plugin's data folder; the part's keys are in its `switchboard/`. */
@@ -62,8 +74,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // Paseo), stays on one line: no value can start a line of its own.
   const log = (line: string): void => deps.log(oneLine(line));
   const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
-  // Paseo serves the document to the settings screens; the part only reads it.
-  const reads = createReads({ settings: host.registerSettings(settingsDefinition), cli: deps.cli, limits });
+  // Paseo serves the document to the settings screens; the part only reads it and follows its changes.
+  const document = host.registerSettings(settingsDefinition);
+  const reads = createReads({ settings: document, cli: deps.cli, limits });
   // The keys, or null when the private folder cannot be used: then messages and agent schedules stay off
   // as long as this start runs, as Switchboard's stages 2 and 3 did without their store (keys that do not
   // belong together stay refused at every start, until they are stored again). Stage 1 runs without them,
@@ -89,9 +102,13 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     log,
   });
 
+  // Stage 2: the badge and the instructions at an agent's open, and the listener; off while the part does not do the job.
+  const stage2 = createStage2({ keys, document, reads, active: doesTheJob, stop: deps.stop, now, limits, log });
+
   // Stage 1 handles scheduled runs once the part does the job. It never throws, so Paseo calls the Claude
   // accounts' handler of this hook whatever stage 1 meets, and the other way round.
   host.addHook("agent.turn.after", async (event, { paseo }) => {
+    stage2.keepPaseo(paseo);
     try {
       const settings = await reads.settings();
       if (settings.state !== "ready" || !doesTheJob(settings.values)) return;
@@ -100,6 +117,14 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     } catch (error) {
       log(stage1Text.unexpected(String(event?.agent?.id), error));
     }
+  });
+
+  // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
+  // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it.
+  host.addHook("agent.open.before", async ({ request }, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    if (request.purpose === "history") return undefined;
+    return stage2.openBefore(request, paseo);
   });
 
   /**
@@ -114,7 +139,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   };
 
   /**
-   * Registers an RPC. It gives `handler` the RPC's one time limit. An error the handler raises with
+   * Registers an RPC. It keeps the Paseo API for the listener and gives `handler` the RPC's one time limit. An error the handler raises with
    * `rpcError` reaches the settings screen as it is; any other is logged in one line and becomes the RPC's
    * fixed screen text `failure`, so no error's own text reaches the screen.
    */
@@ -124,6 +149,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     handler: (input: ZodOutput<I>, time: RpcTime) => Wire<ZodInput<O>> | Promise<Wire<ZodInput<O>>>,
   ): void {
     host.handle(contract, async (input, { paseo }) => {
+      stage2.keepPaseo(paseo);
       try {
         return await handler(input, rpcTime(paseo));
       } catch (error) {
@@ -142,10 +168,44 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return answer;
   });
 
+  rpc(instructionsRpc, "listsUnread", async ({ projectId }, { reads }) => {
+    const [settings, projects] = await Promise.all([reads.settings(), reads.projects()]);
+    if (settings.state === "unread") throw settings.error;
+    if (settings.state === "invalid") throw rpcError.settingsUnread();
+    if (!projects.ok) throw projects.error;
+    return { text: instructionsFor(settings.values, projectId, projects.value) };
+  });
+
+  rpc(tokenStatusRpc, "notAnswered", async () => {
+    const opened = await keys;
+    return { set: opened?.tokenHash() != null, usable: opened !== null };
+  });
+
+  // From memory only: no Paseo call, no CLI call.
+  rpc(listenerStatusRpc, "notAnswered", () => {
+    const status = stage2.listenerStatus();
+    return { ...status, text: listenerStatusText(status) };
+  });
+
+  // A change, so only while the part does the job: before that, Switchboard's token counts (task 10 takes it over).
+  rpc(setTokenRpc, "tokenNotStored", async ({ token }, { reads }) => {
+    const settings = await reads.settings();
+    if (settings.state === "unread") log(rpcText.failed(setTokenRpc.name, settings.error));
+    if (settings.state !== "ready") throw rpcError.settingsUnread();
+    if (!doesTheJob(settings.values)) throw rpcError.tokenSetBySwitchboard();
+    const opened = await keys;
+    if (opened === null) throw rpcError.storeUnusable();
+    await opened.setTokenHash(sha256(token));
+    log(stage2Text.tokenSet);
+    return { set: true as const };
+  });
+
   return {
     async close() {
-      // A first start writes the secret; it lands before the stop is over, or not at all.
+      // A first start writes the secret; it lands before the stop is over, or not at all. The listener closes when
+      // the stop begins; this waits until it has.
       await keys;
+      await stage2.close();
     },
   };
 }

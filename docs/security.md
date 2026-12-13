@@ -93,6 +93,17 @@ The CLI's output never reaches a log, an error or an answer: a run hands its par
 with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
 has to match `^[A-Z][A-Z0-9_]{0,63}$`.
 
+## Messages listener
+
+Once the messages document says `activeIn: "agent-vault"` and stage 2 is on, the Switchboard part listens on the
+one address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`,
+so the listener is reachable only where the owner chose (the same host, a private network or a tunnel). Each
+agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent ID under the part's secret; a request counts only with the
+service token (stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the
+agent as Paseo has it then, not archived and placed in a project. Every refusal gets the same 404 body, so a
+request learns nothing of which check failed. The listener closes when the plugin's stop begins, when the document
+is invalid or cannot be read, and when Switchboard does the job again ([invariants](invariants.md), SL1 to SL7).
+
 ## Connections tab
 
 The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab

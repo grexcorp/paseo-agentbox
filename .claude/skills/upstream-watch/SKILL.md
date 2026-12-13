@@ -141,6 +141,15 @@ Kept here; a run does not derive them anew.
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
   for the decision table.
+- **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`,
+  `listener.ts`, `requests.ts`, `request-decision.ts`): the part's own `agent.open.before`, registered after the
+  vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order added)
+  and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
+  reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies
+  no appended text, absent counts as true) without returning it changed; a sender is identified by
+  `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is
+  not the exact ID asked for (Paseo resolves prefixes and titles there) counts as unknown. The listener is the part's own `node:http` server, bound only while the part does the
+  job; Paseo knows nothing of it.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

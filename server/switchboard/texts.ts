@@ -5,12 +5,13 @@
 // a request's text, a token or a path in its message. Nothing in this file reads an error's message.
 // Each stage adds its own section with the types it needs.
 
-import type { AgentScheduleRow, PairNoteKind } from "../../shared/switchboard/rpc";
+import type { AgentScheduleRow, NotListeningReason, PairNoteKind } from "../../shared/switchboard/rpc";
 import { approvedComplete, type AgentScheduleRules, type PushLanguage } from "../../shared/switchboard/settings";
 import type { CliFailure } from "../paseo-cli";
 import type { ReportLine, ReportTag } from "./answer";
 import type { DoneReason } from "./done-decision";
 import type { KeptReason } from "./run-decision";
+import type { ListenerStatus } from "./stage2";
 
 const PREFIX = "switchboard:";
 
@@ -285,6 +286,7 @@ export const rpcError = {
   rulesUnchecked: screen("The pair rules could not be checked: the settings or Paseo's projects and providers could not be read"),
   storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
   tokenNotStored: screen("The service token could not be stored; see the plugin log"),
+  tokenSetBySwitchboard: screen("Switchboard still does this job, so the service token is set there"),
   notAnAgentSchedule: screen("This is not an agent schedule of Switchboard's"),
   scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
   notAnswered: screen("The plugin could not answer; see the plugin log"),
@@ -372,3 +374,146 @@ function schedulesLine(url: string, rules: AgentScheduleRules): string {
     `${approved.length > 0 ? approved.join(", ") : "none approved yet"}.`
   );
 }
+
+/** Stage-2 log lines. */
+export const stage2Text = {
+  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
+  tokenSet: `${PREFIX} a new service token was set`,
+  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
+  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+  instructionsUnread: (agentId: string, error: unknown) =>
+    `${PREFIX} agent ${agentId} opens without instructions, they could not be read: ${failureOf(error)}`,
+};
+
+const where = (target: { address: string; port: number }) =>
+  target.address.includes(":") ? `[${target.address}]:${target.port}` : `${target.address}:${target.port}`;
+
+/** Listener log lines. */
+export const listenerText = {
+  listening: (target: { address: string; port: number }) => `${PREFIX} listening on ${where(target)}`,
+  closed: (target: { address: string; port: number }) => `${PREFIX} stopped listening on ${where(target)}`,
+  notListening: (target: { address: string; port: number }, error: unknown) =>
+    `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${failureOf(error)}`,
+  serverFailed: (target: { address: string; port: number }, error: unknown) => `${PREFIX} listener on ${where(target)}: ${failureOf(error)}`,
+  invalidTarget: (problem: "missing" | "address" | "port") =>
+    problem === "missing"
+      ? `${PREFIX} stage 2 is on but the listen address or port is not set, the listener stays off`
+      : problem === "address"
+        ? `${PREFIX} the listen address is not the IP address of one interface, the listener stays off`
+        : `${PREFIX} the listen port is not a number from 1 to 65535, the listener stays off`,
+};
+
+const NOT_LISTENING: Record<NotListeningReason, string> = {
+  "store-refused": "the plugin's private folder cannot be used",
+  "settings-unread": "the settings could not be read",
+  "settings-invalid": "the settings document is invalid",
+  missing: "the listen address or port is not set",
+  address: "the listen address is not accepted; it must be the IP address of one interface, not 0.0.0.0 or ::",
+  port: "the listen port is not accepted; it must be a whole number from 1 to 65535",
+  "bind-failed": "the address and port could not be bound",
+  "apply-failed": "applying the settings failed",
+};
+
+/** The messages screen's line for the listener status: fixed words, the address and port, at most an error code. */
+export function listenerStatusText(status: ListenerStatus): string {
+  switch (status.state) {
+    case "off":
+      return "Off: messages between projects are off";
+    case "listening":
+      return `Listening on ${where(status)}`;
+    case "not-listening":
+      return `Not listening: ${NOT_LISTENING[status.reason]}${status.code === null ? "" : ` (${status.code})`}`;
+  }
+}
+
+/** Why a request was refused before its sender was known; fixed words for the log. */
+export type RefusalReason =
+  | "no-paseo-api"
+  | "no-route"
+  | "body-too-large"
+  | "service-token"
+  | "badge"
+  | "unknown-agent"
+  | "archived-agent"
+  | "no-project"
+  | "lookup-failed";
+
+/**
+ * Why a request of an identified sender was refused; fixed words for the log. `inactive`: Switchboard does the job
+ * again; `not-built`: no route takes the request yet (tasks 08b and 09a add them).
+ */
+export type DecisionReason = "settings-unknown" | "stage2-off" | "inactive" | "rate-limited" | "plugin-stopped" | "not-built";
+
+/** What an identified request was about, for its log line. */
+export interface RequestSubject {
+  /** `schedule` creates one, `list` lists them, `delete` deletes one. */
+  route: "message" | "reply" | "schedule" | "list" | "delete";
+  /** A message's target project ID; null while unknown. Never the name the agent sent. */
+  targetProject: string | null;
+  /** A reply's thread; null while no valid thread record was found. */
+  thread: string | null;
+  /** A created schedule's ID, null while none was created; the ID in the path of a delete. */
+  schedule: string | null;
+  /** How many schedules a list answered with; null when it answered with none. */
+  listed: number | null;
+  /** The length of the text, or of a schedule's prompt, in UTF-8 bytes; null when there is none. */
+  textBytes: number | null;
+}
+
+function subjectText(subject: RequestSubject): string {
+  if (subject.route === "reply") return `reply on ${subject.thread === null ? "no valid thread" : `thread ${subject.thread}`}`;
+  if (subject.route === "schedule") return `schedule ${subject.schedule === null ? "not created" : subject.schedule}`;
+  if (subject.route === "list") return `list of schedules${subject.listed === null ? "" : `, ${subject.listed} listed`}`;
+  if (subject.route === "delete") return `delete of schedule ${subject.schedule}`;
+  return `message to ${subject.targetProject === null ? "no known project" : `project ${subject.targetProject}`}`;
+}
+
+/**
+ * Stage-2 request log lines: time, sender agent and project when known, target project, response code and text
+ * length. Never a header value the part did not establish itself, never a badge, token, project name sent by the
+ * agent or message text.
+ */
+export const requestText = {
+  refused: (time: string, status: number, reason: RefusalReason) => `${PREFIX} ${time} request refused (${reason}): ${status}`,
+  identified: (
+    time: string,
+    sender: { agentId: string; projectId: string },
+    subject: RequestSubject,
+    status: number,
+    reason: DecisionReason | null,
+    detail: string | null,
+  ) =>
+    `${PREFIX} ${time} request from agent ${sender.agentId} of project ${sender.projectId}: ` +
+    `${subjectText(subject)}, ` +
+    `text ${subject.textBytes === null ? "none" : `${subject.textBytes} bytes`}: ${status}` +
+    `${reason === null ? "" : ` (${reason})`}${detail === null ? "" : `; ${detail}`}`,
+  failed: (time: string, error: unknown) => `${PREFIX} ${time} request failed, answered 404: ${failureOf(error)}`,
+};
+
+/** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
+export const detailText = {
+  error: (error: unknown) => failureOf(error),
+  /** Several details in one line, in order; null when there is none. */
+  joined: (parts: ReadonlyArray<string | null>): string | null => {
+    const present = parts.filter((part) => part !== null);
+    return present.length === 0 ? null : present.join("; ");
+  },
+};
+
+/** A response: status and body. */
+export interface Response {
+  status: number;
+  body: string;
+}
+
+/**
+ * Every status and body the listener answers with. One body per status, so that all refusals of a kind are
+ * byte-identical and none carries a badge, token, secret or message text. The routes add theirs with their stage.
+ */
+export const RESPONSES = {
+  badRequest: { status: 400, body: '{"error":"bad request"}' },
+  notFound: { status: 404, body: '{"error":"not found"}' },
+  tooLarge: { status: 413, body: '{"error":"too large"}' },
+  tooMany: { status: 429, body: '{"error":"too many requests"}' },
+  unavailable: { status: 503, body: '{"error":"unavailable"}' },
+} as const;

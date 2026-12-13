@@ -34,7 +34,9 @@ The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's
 this plugin; it changes something in Paseo only while the messages document says
 `activeIn: "agent-vault"`; what it does before that is listed in docs/invariants.md, SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
-and sends one push for a report.
+and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
+request-decision.ts) gives agents a badge at their open and runs an HTTP listener whose requests are
+identified by the service token and the badge.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -76,6 +78,15 @@ Severity:
   one Switchboard marked); a push carries anything of a run's answer beyond the count and the tags,
   or is retried; a log line carries a run's answer or an error's message; or its `agent.turn.after`
   handler rejects, so another handler of the hook may not run.
+  For the Switchboard part's stage 2: a request counts as sent by another agent than the one whose
+  full ID and badge passed with the service token, or by an archived agent or one without a project;
+  a badge, the service token, its hash or the secret leaves the process (logs, errors, RPC answers,
+  agent instructions); two refusals other than 413, 429 and 503 answer differently; the listener
+  binds `0.0.0.0` or `::`, listens while `activeIn` is not `agent-vault`, stage 2 is off or the
+  settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
+  of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
+  or text the request already held (the vault's session variables too), or makes a start wait longer
+  than the instructions' time limit.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
