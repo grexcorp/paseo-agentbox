@@ -823,11 +823,12 @@ function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look
       {children}
     </View>
   );
+  const title = <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>;
   const frame = { borderWidth: 1, borderRadius: shape.radius, borderColor: openCardEdge(theme.colors), backgroundColor: theme.colors.surface1, overflow: "hidden" as const };
   if (card.kind === "project") {
     return (
       <View style={frame}>
-        {head(<Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>)}
+        {head(title)}
         <MoreDetails more={card.more} card={shape} compact={false} look={look} onJump={onJump} />
       </View>
     );
@@ -840,7 +841,7 @@ function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look
           {card.mark !== null ? (
             <AccountTag part={{ mark: card.mark, name: card.title }} look={look} strong />
           ) : (
-            <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>
+            title
           )}
           <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{count}</Text>
           <View style={{ marginLeft: "auto" }}>

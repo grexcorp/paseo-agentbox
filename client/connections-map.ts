@@ -1,7 +1,6 @@
-import { BOX_TEXTS } from "./boxes-texts";
 import type { Dot } from "./boxes-view";
 import { MAP, mapGaps } from "./connections-layout";
-import { JUMPS, markOf, moreView, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
+import { accountFacts, JUMPS, markOf, moreView, NO_ACCOUNTS, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
 import type { ConnectionsModel, ModelProject } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 
@@ -108,30 +107,32 @@ const idOf = (kind: MapKind, key: string) => `${kind}:${key}`;
 /** What a node is, read aloud before its name; a project is said by its title alone. */
 const KIND_WORDS: Record<MapKind, string | null> = { account: CONNECTION_TEXTS.claude, project: null, service: CONNECTION_TEXTS.service };
 
+const same = (a: Selection | null, b: Selection) => a !== null && a.kind === b.kind && a.key === b.key;
+
 /** A node pressed: selected, or cleared when it was the one selected. */
 export function select(current: Selection | null, pressed: Selection): Selection | null {
-  return current !== null && current.kind === pressed.kind && current.key === pressed.key ? null : pressed;
+  return same(current, pressed) ? null : pressed;
+}
+
+/** The projects a node stands for: a project itself, an account's projects, a service's projects. */
+function projectsOf(model: ConnectionsModel, { kind, key }: Selection): ModelProject[] {
+  return model.projects.filter((p) =>
+    kind === "project" ? p.id === key : kind === "account" ? p.account?.name === key : p.entries?.some((e) => e.entry === key),
+  );
 }
 
 /** For a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
 function relatedTo(model: ConnectionsModel, sel: Selection): Set<string> {
   const lit = new Set([idOf(sel.kind, sel.key)]);
-  const uses = (p: ModelProject, account: boolean, services: boolean) => {
+  for (const p of projectsOf(model, sel)) {
     lit.add(idOf("project", p.id));
-    if (account && p.account !== null) lit.add(idOf("account", p.account.name));
-    if (services) for (const e of p.entries ?? []) lit.add(idOf("service", e.entry));
-  };
-  for (const p of model.projects) {
-    if (sel.kind === "project" && p.id === sel.key) uses(p, true, true);
-    if (sel.kind === "account" && p.account?.name === sel.key) uses(p, false, true);
-    if (sel.kind === "service" && p.entries?.some((e) => e.entry === sel.key)) uses(p, true, false);
+    if (sel.kind !== "account" && p.account !== null) lit.add(idOf("account", p.account.name));
+    if (sel.kind !== "service") for (const e of p.entries ?? []) lit.add(idOf("service", e.entry));
   }
   return lit;
 }
 
 export function mapView(model: ConnectionsModel, wanted: Selection | null): MapView {
-  const users = (kind: "account" | "service", key: string) =>
-    model.projects.filter((p) => (kind === "account" ? p.account?.name === key : p.entries?.some((e) => e.entry === key)));
   const listed = model.accounts.length > 0;
   const dots = model.boxes === "ready" || model.boxes === "loading";
 
@@ -159,18 +160,24 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
       mark: null,
       dot: null,
       count: null,
-      selected: selection !== null && selection.kind === kind && selection.key === key,
+      selected: same(selection, { kind, key }),
       dimmed: lit !== null && !lit.has(id),
       accessibilityLabel: CONNECTION_TEXTS.nodeLabel(KIND_WORDS[kind], label, parts),
       ...patch,
     };
   };
   const counted = (kind: "account" | "service", key: string, label: string, patch: Partial<MapNode>) => {
-    const n = users(kind, key).length;
+    const n = projectsOf(model, { kind, key }).length;
     return node(kind, key, label, { count: String(n), ...patch }, [CONNECTION_TEXTS.projectCount(n)]);
   };
 
   const note = (text: string, hint: string | null = null, jump: Jump | null = null): MapNote => ({ text, hint, jump });
+  const notices = noticesOf(model);
+  /** A settings document that cannot be read: the list's notice of it, in its column. */
+  const unreadable = (key: "claude" | "vault"): MapNote => {
+    const { text, hint, jump } = notices.find((n) => n.key === key)!;
+    return note(text, hint, jump);
+  };
   const accounts: MapColumn = {
     key: "accounts",
     title: CONNECTION_TEXTS.tiles.accounts,
@@ -179,10 +186,10 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
       model.claude === "loading"
         ? note(CONNECTION_TEXTS.checking)
         : model.claude === "unreadable"
-          ? note(CONNECTION_TEXTS.claudeUnreadable, CONNECTION_TEXTS.saysWhy("claude"), JUMPS.claudeTab)
+          ? unreadable("claude")
           : listed
             ? null
-            : note(CONNECTION_TEXTS.noAccounts, null, JUMPS.addAccount),
+            : note(NO_ACCOUNTS.text, null, NO_ACCOUNTS.jump),
   };
   const projects: MapColumn = {
     key: "projects",
@@ -205,7 +212,7 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
       model.vault === "loading"
         ? note(CONNECTION_TEXTS.checking)
         : model.vault === "unreadable"
-          ? note(CONNECTION_TEXTS.vaultUnreadable, CONNECTION_TEXTS.saysWhy("vault"), JUMPS.vaultTab)
+          ? unreadable("vault")
           : model.entries?.length === 0
             ? note(CONNECTION_TEXTS.noServices)
             : null,
@@ -219,30 +226,32 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
     legend: { box: dots ? CONNECTION_TEXTS.boxRunning : null, uses: CONNECTION_TEXTS.uses },
     hint: selection === null ? CONNECTION_TEXTS.pick : null,
     clear: selection === null ? null : CONNECTION_TEXTS.showAll,
-    notices: noticesOf(model).filter((n) => n.key === "boxes"),
+    notices: notices.filter((n) => n.key === "boxes"),
     empty: model.projects.length === 0 ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } : null,
     gaps: mapGaps(model.accounts.length, model.entries?.length ?? 0),
-    card: selection === null ? null : cardOf(model, selection, users(selection.kind === "account" ? "account" : "service", selection.key)),
+    card: selection === null ? null : cardOf(model, selection),
   };
 }
 
-function cardOf(model: ConnectionsModel, sel: Selection, users: ModelProject[]): MapCard {
+function cardOf(model: ConnectionsModel, sel: Selection): MapCard {
+  const users = projectsOf(model, sel);
   if (sel.kind === "project") {
-    const p = model.projects.find((q) => q.id === sel.key)!;
+    const p = users[0]!;
     return { kind: "project", id: p.id, title: p.title, more: moreView(p, model.vault) };
   }
   const chips = users.map((p) => ({ id: p.id, title: p.title }));
   const count = CONNECTION_TEXTS.projectCount(chips.length);
   if (sel.kind === "account") {
     const a = model.accounts.find((b) => b.name === sel.key)!;
+    const { extra, empty } = accountFacts(a);
     return {
       kind: "account",
       title: a.label,
       mark: markOf(a).mark,
       count,
-      extra: a.active ? BOX_TEXTS.activeAccount : null,
+      extra,
       chips,
-      empty: chips.length === 0 ? CONNECTION_TEXTS.accountUnused : null,
+      empty: chips.length === 0 ? empty : null,
       jump: JUMPS.claudeTab,
     };
   }
@@ -297,10 +306,10 @@ interface Gap {
   /** Where its lanes may lie. */
   from: number;
   to: number;
-  /** Whose lane a line runs on: an account's (it fans out to its projects) or a service's (its projects come to it). */
-  owner(e: MapEdge): string;
 }
 
+/** Whose lane a line runs on: an account's (it fans out to its projects) or a service's (its projects come to it). */
+const ownerOf = (e: MapEdge) => (e.kind === "account" ? e.from : e.to);
 const middle = (r: Rect) => r.y + r.height / 2;
 const ROW = 2 * MAP.ports.step;
 /** Where a line leaves a node: the even row nearest its middle. */
@@ -328,14 +337,14 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
     const left = edgeOf(before, "right");
     const right = edgeOf(after, "left");
     const from = left + MAP.lanes.margin + (kind === "service" ? MAP.lanes.lead : 0);
-    return { left, right, from, to: right - MAP.lanes.margin, owner: (e) => (kind === "account" ? e.from : e.to) };
+    return { left, right, from, to: right - MAP.lanes.margin };
   };
   const lanes = new Map<string, number>();
   for (const kind of ["account", "service"] as const) {
     const lines = measured.filter((e) => e.kind === kind);
     if (lines.length === 0) continue;
     const gap = gapOf(kind);
-    const owners = [...new Set(lines.map(gap.owner))].sort((a, b) => middle(rects.get(a)!) - middle(rects.get(b)!) || (a < b ? -1 : 1));
+    const owners = [...new Set(lines.map(ownerOf))].sort((a, b) => middle(rects.get(a)!) - middle(rects.get(b)!) || (a < b ? -1 : 1));
     const place = (order: string[]) => new Map(order.map((o, i) => [o, gap.from + ((i + 0.5) * (gap.to - gap.from)) / order.length]));
     const down = place(owners);
     const up = place([...owners].reverse());
@@ -345,7 +354,7 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
   return measured.map((e) => {
     const start = { x: rects.get(e.from)!.x + rects.get(e.from)!.width, y: exitAt(rects.get(e.from)!) };
     const end = { x: rects.get(e.to)!.x, y: entryAt(rects.get(e.to)!) };
-    const lane = lanes.get(e.kind === "account" ? e.from : e.to)!;
+    const lane = lanes.get(ownerOf(e))!;
     const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
     return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, stroke: strokeOf(thickness, ratio), pieces: pieces(start, end, lane, thickness, ratio) };
   });
@@ -356,13 +365,13 @@ function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, 
   const spans = new Map<string, [number, number]>();
   for (const e of lines) {
     const ys = [exitAt(rects.get(e.from)!), entryAt(rects.get(e.to)!)];
-    const [lo, hi] = spans.get(gap.owner(e)) ?? [Infinity, -Infinity];
-    spans.set(gap.owner(e), [Math.min(lo, ...ys), Math.max(hi, ...ys)]);
+    const [lo, hi] = spans.get(ownerOf(e)) ?? [Infinity, -Infinity];
+    spans.set(ownerOf(e), [Math.min(lo, ...ys), Math.max(hi, ...ys)]);
   }
   // The pieces across, each once: the lines of one owner share the piece at their owner's node.
   const across = new Map<string, [string, number, number, number]>();
   for (const e of lines) {
-    const own = gap.owner(e);
+    const own = ownerOf(e);
     const x = lanes.get(own)!;
     for (const piece of [[own, gap.left, x, exitAt(rects.get(e.from)!)], [own, x, gap.right, entryAt(rects.get(e.to)!)]] as const) {
       across.set(piece.join(" "), [...piece]);
