@@ -56,7 +56,7 @@ Kept here; a run does not derive them anew.
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
-  as of 0.20.3): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
+  as of 0.21.2): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
   the profile and memory changes take minutes; a limit below about 5 s would cut off the boxes list (its runs,
   `ls` and `profiles` at the same time, may take 5 s); `useProjects` with `groupBy`
   (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
@@ -85,13 +85,35 @@ Kept here; a run does not derive them anew.
   `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
+- **Paseo, theme colours** (`client/colors.ts`): the theme a plugin gets (`toPluginTheme` in
+  `packages/app/src/plugins/theme.ts`) and the values behind it (`packages/app/src/styles/theme.ts`,
+  `packages/app/src/styles/derive-colors.ts`, `packages/app/src/utils/color.ts`), and the themes other plugins
+  contribute (`addTheme`; `packages/app/src/plugins/themes/`, colours checked by `HexColorSchema` in
+  `packages/protocol/src/messages.ts`: `#rgb`, `#rrggbb`, `#rrggbbaa`, so `surface0` may have alpha, which
+  `client/colors.ts` drops): colours as CSS strings in a form
+  `client/colors.ts` reads (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`; as of 0.21.2 the built-in
+  themes' `border` is a translucent `rgba()` derived on `surface0`, the rest six-digit hex). A colour in another
+  form (`hsl()`, `oklch()`, a CSS variable) is left as it is, so the plugin's card lines fall back to Paseo's border
+  and its status pills lose their tint. `test/visuals.test.ts` holds the built-in themes' values: new or changed
+  themes go in there, so their contrast is tested.
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
-  `server.notifications.send` with `key` and `open`; `paseo.agents.ref(…).refresh()` and the snapshot's `model`
+  `server.notifications.send` with `key` and `open`, whose answer `host.notify` passes on unchanged: every answer
+  that is not a rejection counts as delivered, also `suppressed` (since 0.21: not shown because the user has the
+  agent named in `open` on screen, in a visible Paseo window used within the last 3 minutes; never for a
+  notification without `open`; the key left free), so the same notice is not sent again within the plugin's
+  quiet time;
+  `paseo.agents.ref(…).refresh()` and the snapshot's `model`
   and `runtimeInfo.model` (the model an agent's account is checked with);
   `registerUsageSource` (global and session scope with the agent's `env`, `cacheTtlMs`, the report fields
-  `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`); the open hook seeing a reload as a new open.
+  `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`; since 0.21 Paseo keeps the account list of
+  `discover` for 60 s and clears it when a plugin setting, the plugin switch or the providers change); the open
+  hook seeing a reload as a new open.
+- **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
+  does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
+  as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
+  that stops unexpectedly stops the whole daemon; this plugin is not marked `required`.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model
@@ -114,8 +136,9 @@ Kept here; a run does not derive them anew.
    - `PASEO`, `INFISICAL`, `INFISICAL-CLI`: new stable releases, the diffs limited to the surface paths with a
      stat, `<upstream>-hits.txt` (changed lines naming the surface) and `<upstream>-notes.txt` (release-note
      lines on Agent Vault, logins, the proxy, plugins, hooks, security or removals).
-   - Build: the committed plugin in a throwaway copy with the newest `@getpaseo/plugin`: `install`,
-     `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
+   - Build: the committed plugin in a throwaway copy with the newest `@getpaseo/plugin`: `install` (with each
+     peer the SDK pins to one version and the plugin names too, such as `zod`, at the SDK's version;
+     `install-specs.mjs`), `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
      version in `package.json`), and `audit` (`npm audit --omit=dev --audit-level=high`). Each prints
      `GREEN <step>` or `RED <step>` with its output file; for a `RED`, read only the first errors in that file.
 

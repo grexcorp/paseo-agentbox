@@ -1,6 +1,7 @@
 // The page's pills and meters (client/colors.ts), drawn as the Switchboard plugin draws them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import ts from "typescript";
 import {
   buttonColors,
@@ -11,6 +12,7 @@ import {
   mapLineColors,
   markColors,
   meterColor,
+  opaque,
   openCardEdge,
   mix,
   pillColors,
@@ -35,7 +37,7 @@ const LIGHT: Colors = {
   statusDanger: "#9d433b",
 };
 
-// Paseo's default dark theme (0.18.2 and 0.20.3, `styles/theme.ts`).
+// Paseo's default dark theme in 0.18.2 and 0.20.3 (`styles/theme.ts`), with a hex border; 0.21.2 is below.
 const PASEO_DARK: Colors = {
   surface0: "#181B1A",
   surface1: "#1E2120",
@@ -49,6 +51,54 @@ const PASEO_DARK: Colors = {
   statusWarning: "#c09664",
   statusDanger: "#d8847b",
 };
+
+// Paseo's default light theme in 0.20.3, as measured for the box mockup, with a hex border; 0.21.2 is below.
+const PASEO_LIGHT: Colors = {
+  surface0: "#ffffff",
+  surface1: "#fafafa",
+  surface2: "#f4f4f5",
+  border: "#e4e4e7",
+  foreground: "#1a1a1e",
+  foregroundMuted: "#71717a",
+  accent: "#20744a",
+  accentForeground: "#ffffff",
+  statusSuccess: "#3e704a",
+  statusWarning: "#7b5d39",
+  statusDanger: "#9d433b",
+};
+
+// Paseo 0.20.3's built-in themes (light and the six dark ones), as its web app defines them, all in hex. A dark theme
+// without an accent label of its own gets white (`accentForeground ?? "#ffffff"` in the web app).
+const LIGHT_STATUS = { statusSuccess: "#3e704a", statusDanger: "#9d433b", statusWarning: "#7b5d39" };
+const DARK_STATUS = { statusSuccess: "#6cb17b", statusDanger: "#d8847b", statusWarning: "#c09664" };
+const WHITE_LABEL = { accentForeground: "#ffffff" };
+const PASEO_THEMES_0_20: Colors[] = [
+  { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", foreground: "#1a1a1e", foregroundMuted: "#71717a", border: "#e4e4e7", accent: "#20744A", ...WHITE_LABEL, ...LIGHT_STATUS },
+  { surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", foreground: "#fafafa", foregroundMuted: "#A1A5A4", border: "#252B2A", accent: "#20744A", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#27272a", accent: "#e4e4e7", accentForeground: "#18181b", ...DARK_STATUS },
+  { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", foreground: "#fafafa", foregroundMuted: "#9a9db0", border: "#242636", accent: "#3b6fcf", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", foreground: "#fafafa", foregroundMuted: "#ada9a5", border: "#2c2a27", accent: "#d97757", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", foreground: "#fafafa", foregroundMuted: "#c8ccd8", border: "#353a47", accent: "#3570e0", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#1c1c1c", accent: "#20744A", ...WHITE_LABEL, ...DARK_STATUS },
+];
+
+// Paseo 0.21.2's eight built-in themes as a plugin gets them (`toPluginTheme` in `packages/app/src/plugins/theme.ts`).
+// Their border is derived, a translucent `rgba()` of the text colour measured on `surface0` (`deriveBorderLadder` in
+// `packages/app/src/styles/derive-colors.ts`); taken from the web app of 0.21.2's server package.
+const PASEO_THEMES_0_21: Colors[] = [
+  { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", border: "rgba(26, 26, 30, 0.063)", foreground: "#1a1a1e", foregroundMuted: "#71717a", accent: "#20744A", accentForeground: "#ffffff", ...LIGHT_STATUS },
+  { surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#A1A5A4", accent: "#20744A", accentForeground: "#ffffff", ...DARK_STATUS },
+  { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#a1a1aa", accent: "#e4e4e7", accentForeground: "#18181b", ...DARK_STATUS },
+  { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#9a9db0", accent: "#3b6fcf", accentForeground: "#ffffff", ...DARK_STATUS },
+  { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#ada9a5", accent: "#d97757", accentForeground: "#ffffff", ...DARK_STATUS },
+  { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", border: "rgba(250, 250, 250, 0.031)", foreground: "#fafafa", foregroundMuted: "#c8ccd8", accent: "#3570e0", accentForeground: "#ffffff", ...DARK_STATUS },
+  { surface0: "#222222", surface1: "#262626", surface2: "#2f2e2c", border: "rgba(218, 215, 203, 0.039)", foreground: "#dad7cb", foregroundMuted: "#9b968c", accent: "#e1cd81", accentForeground: "#1e1d1b", ...DARK_STATUS },
+  { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", border: "rgba(250, 250, 250, 0.059)", foreground: "#fafafa", foregroundMuted: "#a1a1aa", accent: "#20744A", accentForeground: "#ffffff", ...DARK_STATUS },
+];
+// Every built-in theme of the Paseo versions the plugin runs on.
+const PASEO_THEMES: Colors[] = [...PASEO_THEMES_0_20, ...PASEO_THEMES_0_21];
+// The default light and dark theme of each version.
+const LIGHT_AND_DARK: Colors[] = [PASEO_LIGHT, PASEO_DARK, PASEO_THEMES_0_21[0]!, PASEO_THEMES_0_21[1]!];
 
 test("a status pill: its status colour on a tint of it, no visible border, and an icon of its own", () => {
   assert.deepEqual(pillColors("success", LIGHT), { text: "#3e704a", fill: "#3e704a1f", border: "transparent", icon: "CircleCheck" });
@@ -68,9 +118,15 @@ test("muted, pending and active pills sit on the raised surface with a border, e
   assert.deepEqual(pillColors("active", LIGHT), { text: "#111111", fill: "#eeeeee", border: "#dddddd", icon: "Activity" });
 });
 
-test("a status colour that is no six-digit hex colour gets no tint", () => {
+test("a status colour in another form gets its tint too; one that cannot be read gets none", () => {
   assert.deepEqual(pillColors("success", { ...LIGHT, statusSuccess: "rgb(62, 112, 74)" }), {
     text: "rgb(62, 112, 74)",
+    fill: "#3e704a1f",
+    border: "transparent",
+    icon: "CircleCheck",
+  });
+  assert.deepEqual(pillColors("success", { ...LIGHT, statusSuccess: "var(--green)" }), {
+    text: "var(--green)",
     fill: "#eeeeee",
     border: "#dddddd",
     icon: "CircleCheck",
@@ -83,50 +139,35 @@ test("every tone has an icon of its own, so colour is never the only signal", ()
   assert.equal(icons.size, tones.length);
 });
 
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const over = (fill: string, base: string) => {
-  const alpha = fill.length === 9 ? parseInt(fill.slice(7), 16) / 255 : 1;
-  const [f, b] = [rgb(fill), rgb(base)];
-  const mixed = f.map((c, i) => Math.round(alpha * c + (1 - alpha) * b[i]!));
-  return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
-};
+// The contrast of `a` drawn on `b`: a colour with alpha (a pill's tint, Paseo 0.21's borders) is painted over `b` first.
 const ratio = (a: string, b: string) => {
-  const [x, y] = [luminance(a), luminance(b)];
+  const [x, y] = [luminance(a, b), luminance(b)];
+  assert.ok(Number.isFinite(x) && Number.isFinite(y), `${a} on ${b} cannot be read`);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
-const pillContrast = (tone: Tone) => {
-  const pill = pillColors(tone, PASEO_DARK);
-  return ratio(pill.text, over(pill.fill, PASEO_DARK.surface1));
+const pillContrast = (tone: Tone, colors: Colors) => {
+  const pill = pillColors(tone, colors);
+  return ratio(pill.text, opaque(pill.fill, colors.surface1));
 };
 
-test("in Paseo's dark theme every pill is at least as readable as Paseo's own weakest status badge", () => {
-  const floor = Math.min(pillContrast("success"), pillContrast("warning"), pillContrast("danger"));
-  for (const tone of ["active", "muted", "pending"] as const) {
-    assert.ok(pillContrast(tone) >= floor, `${tone} ${pillContrast(tone).toFixed(2)}:1, floor ${floor.toFixed(2)}:1`);
+test("in every dark Paseo theme every pill is at least as readable as Paseo's own weakest status badge", () => {
+  for (const colors of PASEO_THEMES.filter(darkTheme)) {
+    const floor = Math.min(pillContrast("success", colors), pillContrast("warning", colors), pillContrast("danger", colors));
+    for (const tone of ["active", "muted", "pending"] as const) {
+      const contrast = pillContrast(tone, colors);
+      assert.ok(contrast >= floor, `${tone} on ${colors.surface1} ${contrast.toFixed(2)}:1, floor ${floor.toFixed(2)}:1`);
+    }
   }
 });
 
-test("in Paseo's dark theme a meter's fill stands out from its track at 3:1 or more (WCAG non-text contrast)", () => {
-  for (const tone of ["ok", "warning", "danger", "default"] as const) {
-    const contrast = ratio(meterColor(tone, PASEO_DARK), PASEO_DARK.surface2);
-    assert.ok(contrast >= 3, `${tone} ${contrast.toFixed(2)}:1`);
+test("in every dark Paseo theme a meter's fill stands out from its track at 3:1 or more (WCAG non-text contrast)", () => {
+  for (const colors of PASEO_THEMES.filter(darkTheme)) {
+    for (const tone of ["ok", "warning", "danger", "default"] as const) {
+      const contrast = ratio(meterColor(tone, colors), colors.surface2);
+      assert.ok(contrast >= 3, `${tone} on ${colors.surface2} ${contrast.toFixed(2)}:1`);
+    }
   }
 });
-
-// Paseo's default light theme (0.20.3), as measured for the box mockup.
-const PASEO_LIGHT: Colors = {
-  surface0: "#ffffff",
-  surface1: "#fafafa",
-  surface2: "#f4f4f5",
-  border: "#e4e4e7",
-  foreground: "#1a1a1e",
-  foregroundMuted: "#71717a",
-  accent: "#20744a",
-  accentForeground: "#ffffff",
-  statusSuccess: "#3e704a",
-  statusWarning: "#7b5d39",
-  statusDanger: "#9d433b",
-};
 
 test("buttons take their colours from the theme only: primary in the accent, red text and red fill in the danger colour", () => {
   assert.deepEqual(buttonColors("primary", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
@@ -138,16 +179,33 @@ test("buttons take their colours from the theme only: primary in the accent, red
   assert.deepEqual(buttonColors("danger", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
 });
 
-test("in Paseo's light and dark themes every button's label is readable on what is behind it (4.5:1 or more)", () => {
+test("T3: in every Paseo theme every button's label is readable on what is behind it (4.5:1 or more)", () => {
   const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
-  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+  for (const colors of PASEO_THEMES) {
     for (const kind of kinds) {
       const { text, fill } = buttonColors(kind, colors);
       // A button without a fill sits on a card.
       const contrast = ratio(text, fill === "transparent" ? colors.surface1 : fill);
-      assert.ok(contrast >= 4.5, `${kind} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+      assert.ok(contrast >= 4.5, `${kind} on ${colors.surface0}: ${text} on ${fill} ${contrast.toFixed(2)}:1`);
     }
   }
+});
+
+test("T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only where it does not", () => {
+  for (const colors of PASEO_THEMES) {
+    for (const kind of ["primary", "danger"] as const) {
+      const { text, fill, border } = buttonColors(kind, colors);
+      const theirs = kind === "primary" ? colors.accent : colors.statusDanger;
+      assert.equal(border, fill);
+      if (ratio(text, opaque(theirs, colors.surface0)) >= 4.5) assert.equal(fill, theirs, `${kind} on ${colors.surface0}`);
+      else assert.ok(luminance(fill) < luminance(theirs, colors.surface0) === ratio(text, "#000000") > ratio(text, "#ffffff"), `${kind} on ${colors.surface0}: ${fill} moved the wrong way from ${theirs}`);
+    }
+  }
+  // Paseo's Claude theme: white on its orange accent reads 3.12:1, so the orange is darkened, as little as it takes.
+  const claude = PASEO_THEMES_0_21[4]!;
+  const { fill } = buttonColors("primary", claude);
+  assert.notEqual(fill, claude.accent);
+  assert.ok(ratio("#ffffff", fill) >= 4.5 && ratio("#ffffff", mix(claude.accent, fill, 0.9)) < 4.5, fill);
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
@@ -156,20 +214,24 @@ test("a state dot: running in the success colour, not working in the danger colo
   assert.equal(dotColor("off", LIGHT), "#666666");
 });
 
-test("a colour mixed toward another by a share, channel by channel; no hex colour stays as it is", () => {
+test("a colour mixed toward another by a share, channel by channel; a colour that cannot be read stays as it is", () => {
   assert.equal(mix("#000000", "#ffffff", 0), "#000000");
   assert.equal(mix("#000000", "#ffffff", 1), "#ffffff");
   assert.equal(mix("#dddddd", "#111111", 0.25), "#aaaaaa");
-  assert.equal(mix("rgb(0, 0, 0)", "#ffffff", 0.5), "rgb(0, 0, 0)");
+  assert.equal(mix("rgb(0, 0, 0)", "#fff", 0.5), "#808080");
   assert.equal(mix("#000000", "white", 0.5), "#000000");
+  assert.equal(mix("var(--line)", "#ffffff", 0.5), "var(--line)");
+  // A colour with alpha is painted over the surface below first; without one it cannot be read.
+  assert.equal(mix("rgba(255, 255, 255, 0.5)", "#000000", 0.5, "#000000"), "#404040");
+  assert.equal(mix("rgba(255, 255, 255, 0.5)", "#000000", 0.5), "rgba(255, 255, 255, 0.5)");
 });
 
 test("the stronger colours are mixed from the theme: quiet text toward the foreground, lines and outlines from the border", () => {
   assert.deepEqual(strongerColors(LIGHT), { quietText: "#4d4d4d", line: "#c5c5c5", outline: "#aaaaaa" });
 });
 
-test("in Paseo's light and dark themes the stronger quiet text is readable on the page and on a card (4.5:1 or more) and stronger than the muted one", () => {
-  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+test("in every Paseo theme the stronger quiet text is readable on the page and on a card (4.5:1 or more) and stronger than the muted one", () => {
+  for (const colors of PASEO_THEMES) {
     const { quietText } = strongerColors(colors);
     for (const base of [colors.surface0, colors.surface1]) {
       assert.ok(ratio(quietText, base) >= 4.5, `${quietText} on ${base}: ${ratio(quietText, base).toFixed(2)}:1`);
@@ -178,33 +240,14 @@ test("in Paseo's light and dark themes the stronger quiet text is readable on th
   }
 });
 
-test("in Paseo's light and dark themes dividers and card edges stand out more than the border, and a button's outline more still", () => {
-  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+test("in every Paseo theme dividers and card edges stand out more than the border, and a button's outline more still", () => {
+  for (const colors of PASEO_THEMES) {
     const { line, outline } = strongerColors(colors);
     const border = ratio(colors.border, colors.surface1);
     assert.ok(ratio(line, colors.surface1) >= 1.4 && ratio(line, colors.surface1) > border, `line ${ratio(line, colors.surface1).toFixed(2)}:1`);
     assert.ok(ratio(outline, colors.surface1) >= 2 && ratio(outline, colors.surface1) > ratio(line, colors.surface1), `outline ${ratio(outline, colors.surface1).toFixed(2)}:1`);
   }
 });
-
-// Paseo 0.20.3's built-in themes (light and the six dark ones), as its web app defines them.
-const LIGHT_STATUS = { statusSuccess: "#3e704a", statusDanger: "#9d433b", statusWarning: "#7b5d39" };
-const DARK_STATUS = { statusSuccess: "#6cb17b", statusDanger: "#d8847b", statusWarning: "#c09664" };
-const theme = (status: typeof LIGHT_STATUS, colors: Omit<Colors, keyof typeof LIGHT_STATUS | "accent" | "accentForeground">): Colors => ({
-  ...colors,
-  ...status,
-  accent: "#20744a",
-  accentForeground: "#ffffff",
-});
-const PASEO_THEMES: Colors[] = [
-  theme(LIGHT_STATUS, { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", foreground: "#1a1a1e", foregroundMuted: "#71717a", border: "#e4e4e7" }),
-  theme(DARK_STATUS, { surface0: "#181b1a", surface1: "#1e2120", surface2: "#272a29", foreground: "#fafafa", foregroundMuted: "#a1a5a4", border: "#252b2a" }),
-  theme(DARK_STATUS, { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#27272a" }),
-  theme(DARK_STATUS, { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", foreground: "#fafafa", foregroundMuted: "#9a9db0", border: "#242636" }),
-  theme(DARK_STATUS, { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", foreground: "#fafafa", foregroundMuted: "#ada9a5", border: "#2c2a27" }),
-  theme(DARK_STATUS, { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", foreground: "#fafafa", foregroundMuted: "#c8ccd8", border: "#353a47" }),
-  theme(DARK_STATUS, { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#1c1c1c" }),
-];
 
 test("in every Paseo theme the state words and the quiet text read at 5:1 or more on the page and on a card", () => {
   for (const colors of PASEO_THEMES) {
@@ -355,7 +398,7 @@ test("a state word: running in the success colour, not working in the danger col
   assert.equal(stateWordColor("bad", LIGHT), "#813933");
   assert.equal(stateWordColor("off", LIGHT), "#4d4d4d");
   assert.equal(stateWordColor("busy", LIGHT), "#4d4d4d");
-  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+  for (const colors of PASEO_THEMES) {
     for (const dot of ["on", "off", "bad", "busy"] as const) {
       const contrast = ratio(stateWordColor(dot, colors), colors.surface1);
       assert.ok(contrast >= 4.5, `${dot} on ${colors.surface1}: ${contrast.toFixed(2)}:1`);
@@ -374,7 +417,7 @@ test("an account's mark: in every Paseo theme its letter reads at 4.5:1 or more 
 });
 
 test("an account's mark: each of the first six accounts has a colour of its own, then the colours repeat", () => {
-  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+  for (const colors of LIGHT_AND_DARK) {
     const fills = [0, 1, 2, 3, 4, 5].map((slot) => markColors(slot, colors).fill);
     assert.equal(new Set(fills).size, 6);
     assert.deepEqual(markColors(6, colors), markColors(0, colors));
@@ -422,5 +465,311 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
       assert.ok(ratio(fill, card) >= 3, `mark ${slot} ${fill} on ${card}: ${ratio(fill, card).toFixed(2)}:1`);
       assert.ok(ratio(fill, faint) >= 2.5, `mark ${slot} ${fill} against faint ${faint}: ${ratio(fill, faint).toFixed(2)}:1`);
     }
+  }
+});
+
+// T1: one colour parser for every theme colour, whatever CSS form Paseo hands it in.
+test("T1: the colour parser reads #rgb, #rgba, #rrggbb, #rrggbbaa, rgb() and rgba(), and paints a colour with alpha over the surface below", () => {
+  assert.equal(opaque("#abc", "#000000"), "#aabbcc");
+  assert.equal(opaque("#fff8", "#000000"), "#888888");
+  assert.equal(opaque("#AABBCC", "#000000"), "#aabbcc");
+  assert.equal(opaque("#ffffff80", "#000000"), "#808080");
+  assert.equal(opaque("#ffffff00", "#123456"), "#123456");
+  assert.equal(opaque("rgb(62, 112, 74)", "#000000"), "#3e704a");
+  assert.equal(opaque("rgb(62,112,74)", "#000000"), "#3e704a");
+  assert.equal(opaque("RGBA(62, 112, 74, 1)", "#000000"), "#3e704a");
+  assert.equal(opaque(" rgb(62 112 74 / 50%) ", "#ffffff"), "#9fb8a5");
+  // Paseo 0.21.2's derived borders of its default dark and light theme, on their base surface.
+  assert.equal(opaque("rgba(250, 250, 250, 0.035)", "#181B1A"), "#202322");
+  assert.equal(opaque("rgba(26, 26, 30, 0.063)", "#ffffff"), "#f1f1f1");
+  // An opaque colour needs no surface; a surface that cannot be read or is itself see-through leaves alpha unknown.
+  assert.equal(opaque("#000000", "var(--page)"), "#000000");
+  assert.equal(opaque("rgba(0, 0, 0, 0.5)", "var(--page)"), "rgba(0, 0, 0, 0.5)");
+  assert.equal(opaque("rgba(0, 0, 0, 0.5)", "rgba(255, 255, 255, 0.5)"), "rgba(0, 0, 0, 0.5)");
+  // Luminance and the dark-theme test read every form too.
+  assert.equal(luminance("rgb(255, 255, 255)"), 1);
+  assert.equal(luminance("rgba(255, 255, 255, 0.5)", "#000000"), luminance("#808080"));
+  assert.equal(darkTheme({ ...LIGHT, surface0: "rgb(24, 27, 26)" }), true);
+  assert.equal(darkTheme({ ...LIGHT, surface0: "#000" }), true);
+});
+
+test("T1: a colour the parser cannot read stays as it is, and nothing throws", () => {
+  const garbage = [
+    "", "white", "transparent", "#12", "#12345", "#1234567", "#gggggg", "rgb(1, 2)", "rgba(1, 2, 3, 0.5, 1)",
+    "rgb(256, 0, 0)", "rgb(-1, 0, 0)", "rgba(0, 0, 0, 1.5)", "rgba(0, 0, 0, 101%)", "rgb(1, 2, 3", "rgb(1,, 2, 3)",
+    "rgb(1 2, 3)", "rgb(NaN, 1, 2)", "hsl(0, 0%, 0%)", "var(--line)", "rgb(1, 2, 3) x",
+  ];
+  for (const color of garbage) {
+    assert.equal(opaque(color, "#ffffff"), color, color);
+    assert.equal(mix(color, "#000000", 0.5, "#ffffff"), color, color);
+    assert.equal(mix("#ffffff", color, 0.5, "#ffffff"), "#ffffff", color);
+    assert.ok(Number.isNaN(luminance(color, "#ffffff")), color);
+    assert.equal(darkTheme({ ...PASEO_DARK, surface0: color }), false, color);
+    const stronger = strongerColors({ ...PASEO_DARK, border: color });
+    assert.deepEqual([stronger.line, stronger.outline, mapLineColors({ ...PASEO_DARK, border: color }).faint], [color, color, color]);
+    assert.deepEqual(pillColors("success", { ...PASEO_DARK, statusSuccess: color }).fill, PASEO_DARK.surface2, color);
+  }
+});
+
+// Code that reads or builds a colour by hand: hex digits read or written, a hex digit class, a pattern for rgb() and
+// rgba(), an alpha byte put after a colour, a colour written out or put together in a string, a CSS colour function in
+// a string, and a theme colour (`colors.border`, `colors?.border`, `colors["border"]`) compared, indexed, tested with a
+// pattern, taken apart as text or its parts read. A theme colour first put into a name of its own
+// (`const { border } = theme.colors`) is beyond a check by text; the destructured names are handed on as they are.
+const THEME_KEYS = String.raw`surface\d|border|foreground(?:Muted)?|accent(?:Foreground)?|status(?:Success|Warning|Danger)`;
+const THEME_KEY = String.raw`colors\s*(?:\??\.\s*(?:${THEME_KEYS})\b|\??\.?\[\s*["'${"`"}](?:${THEME_KEYS})["'${"`"}]\s*\])`;
+const BY_HAND: RegExp[] = [
+  /parseInt\(.*,\s*16\s*\)/,
+  /toString\(\s*16\s*\)/,
+  /\[[^\]\n]*a-f[^\]\n]*\]/i,
+  /["'`]0x/i,
+  /rgba?\??\\\(/,
+  /\$\{[^}]*\}[0-9a-f]{2}(?![0-9a-z])/i,
+  /\+\s*["'`][0-9a-f]{2}["'`]/i,
+  /["'`]#[0-9a-f]{0,8}["'`]/i,
+  /#\$\{/,
+  /["'`]\s*(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i,
+  new RegExp(String.raw`${THEME_KEY}\s*(?:\??\.\s*\w+|\[|[!=]==?|\+|\}\s*\$\{)`),
+  new RegExp(String.raw`(?:[!=]==?|\+|\.(?:test|exec)\()\s*(?:\w+\s*\??\.\s*)*${THEME_KEY}`),
+];
+const byHand = (code: string) => BY_HAND.some((pattern) => pattern.test(code));
+
+test("T1: the source check knows every way a colour is read or built by hand, and leaves colours handed on as they are", () => {
+  const caught = [
+    "const n = parseInt(hex.slice(1, 3), 16);",
+    "const pair = c.toString(16);",
+    "const HEX = /^#[0-9a-f]{6}$/;",
+    "const RGB = /^rgba?\\(/;",
+    // The shape the class came from: an alpha byte after a theme colour (`rgba(...)29` on Paseo 0.21).
+    "const fill = `${theme.colors.statusSuccess}29`;",
+    "const fill = `${colors.statusSuccess}1f`;",
+    'const tint = colors.accent + "33";',
+    "const shadow = `rgba(0, 0, 0, ${alpha})`;",
+    'const shadow = "rgb(0 0 0 / 20%)";',
+    'const dark = colors.surface0 === "#000000";',
+    'const dark = "#000" == theme.colors.surface0;',
+    "const flat = colors.border.slice(0, 7);",
+    'const translucent = border.startsWith("rgba(");',
+    'const hex = border.startsWith("#");',
+    "const first = colors.border[0];",
+    "const same = line !== theme.colors.border;",
+    'const edge = colors.border + "";',
+    // A hex-only test before reading, the other shape the class came from, and a colour's length or form tested.
+    "const isHex = /^#/.test(theme.colors.border);",
+    "const flat = theme.colors.border.length === 7;",
+    "const translucent = colors.border.length > 7;",
+    "const flat = colors?.border.slice(0, 7);",
+    "const flat = theme.colors?.border?.slice(0, 7);",
+    'const flat = theme.colors["border"].slice(0, 7);',
+    // A colour built from parts, an alpha byte from a constant, hex digits read another way.
+    "const css = `#${hex}`;",
+    "const fill = `${colors.accent}${TINT}`;",
+    "const HEX = /^#[\\da-f]{6}$/i;",
+    "const HEX = /^#[a-f\\d]{6}$/i;",
+    'const n = Number("0x" + pair);',
+  ];
+  const handedOn = [
+    "<View style={{ borderColor: colors.border, backgroundColor: theme.colors.surface1 }} />",
+    'const quiet = colors.fill === "transparent";',
+    "const edge = cardLineColor(theme.colors, strong);",
+    "const { line } = strongerColors(theme.colors);",
+    "const label = `${count} boxes`;",
+    "const edge = `1px solid ${colors.border}`;",
+    "const { foreground, surface0, border } = theme.colors;",
+    "<Line stroke={border} fill={colors?.surface1} />",
+    'const anchor = `/settings#section-${id}`;',
+    "const mixed = mix(colors.border, colors.foreground, 0.12);",
+    'const key = `${project}:${box}`;',
+  ];
+  assert.deepEqual(caught.filter((code) => !byHand(code)), []);
+  assert.deepEqual(handedOn.filter(byHand), []);
+});
+
+test("T1: one reader of theme colours: no file of the app but client/colors.ts parses or builds a colour by hand", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  const files = [...(await readdir("client")).map((file) => `client/${file}`), "index.client.tsx"].filter((file) => file !== "client/colors.ts");
+  for (const file of files) {
+    const code = await readFile(file, "utf8");
+    for (const pattern of BY_HAND) assert.doesNotMatch(code, pattern, `${file} reads or builds colours itself; use client/colors.ts`);
+  }
+});
+
+test("T1: a theme value that is not a string (a host breaking its type) counts as a colour that cannot be read, and nothing throws", () => {
+  for (const value of [undefined, null, 0, {}]) {
+    const broken = { ...PASEO_DARK, border: value, surface0: value, statusSuccess: value } as unknown as Colors;
+    assert.equal(darkTheme(broken), false);
+    assert.equal(strongerColors(broken).line, value);
+    assert.equal(mapLineColors(broken).faint, value);
+    assert.equal(pillColors("success", broken).text, value);
+    assert.equal(buttonColors("default", broken).border, value);
+    assert.equal(stateWordColor("on", broken), broken.statusSuccess);
+    assert.deepEqual(markColors(0, broken), markColors(0, PASEO_LIGHT));
+    assert.equal(opaque(value as unknown as string, "#ffffff"), value);
+    assert.equal(mix(value as unknown as string, "#000000", 0.5), value);
+    assert.equal(mix("#ffffff", value as unknown as string, 0.5), "#ffffff");
+    assert.ok(Number.isNaN(luminance(value as unknown as string)));
+  }
+});
+
+// A theme another plugin contributes (Paseo's `addTheme`, `plugins/themes/` in its app): its colours are checked by
+// `HexColorSchema` (`#rgb`, `#rrggbb`, `#rrggbbaa`), so the base surface itself may have alpha.
+const CONTRIBUTED_DARK: Colors = {
+  surface0: "#1e1e2ef2",
+  surface1: "#181825",
+  surface2: "#313244",
+  border: "#ffffff14",
+  foreground: "#cdd6f4",
+  foregroundMuted: "#a6adc8",
+  accent: "#cba6f7",
+  accentForeground: "#1e1e2e",
+  ...DARK_STATUS,
+};
+const CONTRIBUTED_LIGHT: Colors = { ...PASEO_LIGHT, surface0: "#fffffff0", border: "#0000001a" };
+
+test("T1: a contributed theme whose base surface has alpha counts by the surface's own colour, since what lies under the page is unknown", () => {
+  assert.equal(darkTheme(CONTRIBUTED_DARK), true);
+  assert.equal(darkTheme(CONTRIBUTED_LIGHT), false);
+  assert.equal(markColors(0, CONTRIBUTED_DARK).text, "#111111");
+  for (const colors of [CONTRIBUTED_DARK, CONTRIBUTED_LIGHT]) {
+    const { quietText, line, outline } = strongerColors(colors);
+    const { faint } = mapLineColors(colors);
+    const card = colors.surface1;
+    for (const color of [quietText, line, outline, faint, stateWordColor("on", colors)]) assert.match(color, /^#[0-9a-f]{6}$/);
+    assert.ok(ratio(line, card) >= 1.4, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
+    assert.ok(ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card), `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`);
+    assert.ok(ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
+    assert.notEqual(pillColors("success", colors).border, colors.border);
+  }
+});
+
+// Property tests with their own seed: FC_SEED and FC_RUNS (docs/invariants.md).
+const params = { seed: Number(process.env.FC_SEED ?? 20261216), numRuns: Number(process.env.FC_RUNS ?? 400) };
+const channel = fc.integer({ min: 0, max: 255 });
+const hexOf = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+const surface = fc.tuple(channel, channel, channel);
+// Painted the way a browser composes a see-through colour over an opaque one, rounded to whole channels.
+const painted = (rgb: number[], alpha: number, under: number[]) => hexOf(rgb.map((c, i) => Math.round(alpha * c + (1 - alpha) * under[i]!)));
+
+test("T1: random colours with alpha over random surfaces: painted channel by channel, the same in every form, and measured and mixed as painted", () => {
+  fc.assert(
+    fc.property(surface, surface, fc.integer({ min: 0, max: 1000 }), channel, fc.boolean(), (rgb, under, thousandths, alphaByte, upper) => {
+      const base = hexOf(under);
+      const alpha = thousandths / 1000;
+      const functional = `rgba(${rgb.join(", ")}, ${alpha})`;
+      const expected = painted(rgb, alpha, under);
+      assert.equal(opaque(functional, base), expected);
+      let hex = `${hexOf(rgb)}${alphaByte.toString(16).padStart(2, "0")}`;
+      if (upper) hex = hex.toUpperCase();
+      assert.equal(opaque(hex, upper ? base.toUpperCase() : base), painted(rgb, alphaByte / 255, under));
+      assert.equal(opaque(`rgb(${rgb.join(" ")} / ${thousandths / 10}%)`, base), painted(rgb, thousandths / 10 / 100, under));
+      for (const color of [functional, hex]) {
+        const solid = opaque(color, base);
+        assert.match(solid, /^#[0-9a-f]{6}$/);
+        assert.equal(luminance(color, base), luminance(solid));
+        assert.equal(mix(color, "#000000", 0, base), solid);
+        // Each channel lies between the colour's and the surface's.
+        solid.slice(1).match(/../g)!.forEach((pair, i) => {
+          const c = parseInt(pair, 16);
+          assert.ok(c >= Math.min(rgb[i]!, under[i]!) && c <= Math.max(rgb[i]!, under[i]!), `${color} over ${base}: ${solid}`);
+        });
+      }
+    }),
+    params,
+  );
+});
+
+test("T1: any text given as a colour comes back unchanged or as a six-digit hex colour, never an error", () => {
+  const text = fc.oneof(
+    fc.string(),
+    fc.tuple(fc.constantFrom("#", "rgb(", "rgba(", "RGB(", "rgba( "), fc.string({ unit: fc.constantFrom(..."0123456789abcdefABCDEF ,./%()-e+") })).map(([a, b]) => a + b),
+  );
+  fc.assert(
+    fc.property(text, text, (color, under) => {
+      const solid = opaque(color, under);
+      assert.ok(solid === color || /^#[0-9a-f]{6}$/.test(solid), `${JSON.stringify(color)} over ${JSON.stringify(under)}: ${solid}`);
+      const theme = { ...PASEO_DARK, border: color, surface0: under };
+      for (const value of [...Object.values(strongerColors(theme)), mapLineColors(theme).faint]) {
+        assert.ok(value === color || /^#[0-9a-f]{6}$/.test(value), value);
+      }
+      darkTheme(theme);
+      luminance(color, under);
+    }),
+    params,
+  );
+});
+
+test("T3: a primary button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one", () => {
+  // The accent with or without alpha, as a contributed theme may give it; the label opaque.
+  const accent = fc.oneof(
+    surface.map(hexOf),
+    fc.tuple(surface, channel).map(([rgb, a]) => `${hexOf(rgb)}${a.toString(16).padStart(2, "0")}`),
+  );
+  fc.assert(
+    fc.property(accent, surface.map(hexOf), surface, (accent, label, under) => {
+      const colors = { ...PASEO_DARK, surface0: hexOf(under), accent, accentForeground: label };
+      const { text, fill } = buttonColors("primary", colors);
+      assert.equal(text, label);
+      const before = ratio(label, opaque(accent, colors.surface0));
+      const after = ratio(label, opaque(fill, colors.surface0));
+      assert.ok(after >= 4.5, `${label} on ${accent} over ${colors.surface0}: ${fill} ${after.toFixed(2)}:1`);
+      if (before >= 4.5) assert.equal(fill, accent);
+      else assert.equal(luminance(label) > luminance(fill), ratio(label, "#000000") > ratio(label, "#ffffff"), `${label} on ${fill}`);
+    }),
+    params,
+  );
+});
+
+test("T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the theme's fill, so a danger button stays red", () => {
+  // A contributed theme's accentForeground is its background, and a dark theme's danger label is its surface0; both
+  // may carry alpha. Painted over black or white, #1e1e2e80 reads at most 3.25:1 and #1e1e2e40 at most 1.69:1.
+  for (const label of ["#1e1e2e80", "#1e1e2e40", "#80808080"]) {
+    const colors: Colors = { ...PASEO_DARK, surface0: label, accentForeground: label, accent: "#cba6f7", statusDanger: "#d8847b" };
+    assert.ok(Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) < 4.5, label);
+    assert.deepEqual(buttonColors("primary", colors), { text: label, fill: colors.accent, border: colors.accent });
+    assert.deepEqual(buttonColors("danger", colors), { text: label, fill: colors.statusDanger, border: colors.statusDanger });
+  }
+});
+
+test("T3: for any label with alpha, the fill is moved only when that makes the label read at 4.5:1, else it stays the theme's", () => {
+  const label = fc.tuple(surface, channel).map(([rgb, a]) => `${hexOf(rgb)}${a.toString(16).padStart(2, "0")}`);
+  fc.assert(
+    fc.property(surface.map(hexOf), label, surface.map(hexOf), (accent, label, under) => {
+      const colors = { ...PASEO_DARK, surface0: under, accent, accentForeground: label };
+      const { text, fill } = buttonColors("primary", colors);
+      assert.equal(text, label);
+      const reachable = Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) >= 4.5;
+      if (ratio(label, accent) >= 4.5 || !reachable) assert.equal(fill, accent, `${label} on ${accent}: ${fill}`);
+      else assert.ok(ratio(label, fill) >= 4.5, `${label} on ${accent}: ${fill} ${ratio(label, fill).toFixed(2)}:1`);
+    }),
+    params,
+  );
+});
+
+// T2: the plugin's own lines in Paseo 0.21.2's themes, whose borders are rgba() colours.
+test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline and the map's faint lines are mixed from the real border and reach their targets", () => {
+  assert.deepEqual(PASEO_THEMES_0_21.map(darkTheme), [false, true, true, true, true, true, true, true]);
+  for (const colors of PASEO_THEMES_0_21) {
+    const { line, outline } = strongerColors(colors);
+    const { faint } = mapLineColors(colors);
+    const card = colors.surface1;
+    for (const color of [line, outline, faint]) {
+      assert.match(color, /^#[0-9a-f]{6}$/);
+      assert.notEqual(color, colors.border);
+      assert.notEqual(color, opaque(colors.border, colors.surface0), `${color} is the border itself`);
+    }
+    const border = ratio(colors.border, card);
+    assert.ok(ratio(line, card) >= 1.4 && ratio(line, card) > border, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
+    assert.ok(ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card), `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`);
+    assert.ok(ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
+    assert.equal(cardLineColor(colors), line);
+    assert.equal(buttonColors("default", colors).border, outline);
+  }
+});
+
+test("T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so the card lines and outlines look as before", () => {
+  for (const colors of PASEO_THEMES_0_20) {
+    const { line, outline } = strongerColors(colors);
+    assert.equal(line, mix(colors.border, colors.foreground, 0.12, colors.surface0), `line on ${colors.surface0}`);
+    assert.equal(outline, mix(colors.border, colors.foreground, 0.25, colors.surface0), `outline on ${colors.surface0}`);
   }
 });

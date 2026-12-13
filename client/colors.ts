@@ -23,24 +23,97 @@ const TONE_ICONS: Record<Tone, string> = {
   active: "Activity",
 };
 
-const HEX = /^#[0-9a-fA-F]{6}$/;
+/*
+ * The one reader of theme colours. Paseo hands plugins its theme colours as CSS strings, and their form
+ * changes between versions: up to 0.20 all six-digit hex, from 0.21 the built-in themes' `border` an
+ * `rgba()` colour (translucent, derived from the text colour), and a theme another plugin contributes
+ * may give any colour alpha (`#rrggbbaa`). Every function here reads colours through `solid`; no other
+ * code in `client/` parses, builds or compares a colour by hand.
+ */
 
-function rgb(hex: string): number[] {
-  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const NUMBER = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
+// `rgb(1, 2, 3)`, `rgba(1, 2, 3, 0.5)` and `rgb(1 2 3 / 50%)`; channels as numbers, alpha as a number or a percentage.
+const COMMAS = new RegExp(String.raw`^rgba?\(\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*(?:,\s*${NUMBER}(%?)\s*)?\)$`, "i");
+const SPACES = new RegExp(String.raw`^rgba?\(\s*${NUMBER}\s+${NUMBER}\s+${NUMBER}\s*(?:\/\s*${NUMBER}(%?)\s*)?\)$`, "i");
+
+/**
+ * A colour's red, green and blue (0 to 255) and its alpha (0 to 1); null when it is in no form read here,
+ * or not a string at all (a host that breaks its type).
+ */
+function parse(color: unknown): { rgb: number[]; alpha: number } | null {
+  if (typeof color !== "string") return null;
+  const text = color.trim();
+  const hex = HEX.exec(text);
+  if (hex) {
+    const digits = hex[1]!.length <= 4 ? [...hex[1]!].map((d) => d + d).join("") : hex[1]!;
+    const bytes = digits.match(/../g)!.map((pair) => parseInt(pair, 16));
+    return { rgb: bytes.slice(0, 3), alpha: bytes.length === 4 ? bytes[3]! / 255 : 1 };
+  }
+  const call = COMMAS.exec(text) ?? SPACES.exec(text);
+  if (!call) return null;
+  const rgb = call.slice(1, 4).map(Number);
+  const alpha = call[4] === undefined ? 1 : Number(call[4]) / (call[5] ? 100 : 1);
+  return rgb.every((c) => c <= 255) && alpha <= 1 ? { rgb, alpha } : null;
 }
 
-/** Relative luminance (WCAG) of a six-digit hex colour. */
-export function luminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((v) => {
+/**
+ * The colour as it shows, in whole channels: one with alpha painted over `under`, the surface it sits
+ * on. Null when either cannot be read, or when the colour has alpha and `under` is missing or has
+ * alpha itself, since what shows through is then unknown.
+ */
+function solid(color: string, under?: string): number[] | null {
+  const read = parse(color);
+  if (!read) return null;
+  if (read.alpha === 1) return read.rgb.map(Math.round);
+  const base = under === undefined ? null : parse(under);
+  if (!base || base.alpha !== 1) return null;
+  return read.rgb.map((c, i) => Math.round(read.alpha * c + (1 - read.alpha) * base.rgb[i]!));
+}
+
+function hexOf(rgb: number[]): string {
+  return `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** `color` in any form read here, as the six-digit hex colour it shows as over `under`; `color` as is when it cannot be read. */
+export function opaque(color: string, under: string): string {
+  const rgb = solid(color, under);
+  return rgb ? hexOf(rgb) : color;
+}
+
+function luminanceOf(rgb: number[]): number {
+  const [r, g, b] = rgb.map((v) => {
     const s = v / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 
-/** Whether the theme is dark, told by its base surface; a colour that is no hex counts as light. */
+/** Relative luminance (WCAG) of a colour, painted over `under` when it has alpha; NaN when it cannot be read. */
+export function luminance(color: string, under?: string): number {
+  const rgb = solid(color, under);
+  return rgb ? luminanceOf(rgb) : NaN;
+}
+
+function contrast(a: number[], b: number[]): number {
+  const [x, y] = [luminanceOf(a), luminanceOf(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/**
+ * The base surface (`surface0`), the one every other colour sits on, as six-digit hex. A theme another plugin
+ * contributes may give it alpha; what lies under the page is unknown to a plugin, so the surface counts by its own
+ * colour, alpha dropped. `surface0` as is when it cannot be read.
+ */
+function ground(colors: Colors): string {
+  const read = parse(colors.surface0);
+  return read ? hexOf(read.rgb.map(Math.round)) : colors.surface0;
+}
+
+/** Whether the theme is dark, told by its base surface; a surface that cannot be read counts as light. */
 export function darkTheme(colors: Colors): boolean {
-  return HEX.test(colors.surface0) && luminance(colors.surface0) < 0.2;
+  const surface = solid(ground(colors));
+  return surface !== null && luminanceOf(surface) < 0.2;
 }
 
 /** The colours and icon of a pill of `tone`. */
@@ -52,8 +125,9 @@ export function pillColors(tone: Tone, colors: Colors): { text: string; fill: st
   if (tone === "active") return { text: colors.foreground, ...shell };
   if (tone === "pending") return { text: colors.statusWarning, ...shell };
   const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
-  if (!HEX.test(text)) return { text, ...shell };
-  return { text, fill: `${text}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
+  const shown = solid(text, ground(colors));
+  if (!shown) return { text, ...shell };
+  return { text, fill: `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
 }
 
 /** The fill of a meter whose share has `tone`: the status colour, or the muted text colour while unknown. */
@@ -74,12 +148,44 @@ export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
 /** A button's colours of `kind`, from the theme only. Pure, for the tests. */
 export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
   const none = "transparent";
-  if (kind === "primary") return { text: colors.accentForeground, fill: colors.accent, border: colors.accent };
+  if (kind === "primary") return filled(colors.accentForeground, colors.accent, colors);
   if (kind === "default") return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
   if (kind === "plain") return { text: strongerColors(colors).quietText, fill: none, border: none };
   if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
   // The danger colour is light in a dark theme, so the label takes the base surface there.
-  return { text: darkTheme(colors) ? colors.surface0 : colors.accentForeground, fill: colors.statusDanger, border: colors.statusDanger };
+  return filled(darkTheme(colors) ? colors.surface0 : colors.accentForeground, colors.statusDanger, colors);
+}
+
+// The least contrast of a button's label on its fill (WCAG AA for text); test/visuals.test.ts checks it in every
+// built-in theme.
+const LABEL_FLOOR = 4.5;
+
+/**
+ * A filled button: the theme's label on the theme's fill, where the label reads at `LABEL_FLOOR`:1 on it. Where it
+ * does not (white on the orange accent of Paseo's Claude theme reads 3.12:1), the label stays and the fill moves
+ * toward black or white, whichever the label stands out from more, a hundredth at a time, only as far as it takes.
+ * An opaque label always gets there. A label with alpha (a contributed theme may give one) may read below the floor
+ * even on black and white; the fill then stays the theme's, since moving it would cost the button its colour (a
+ * danger button its red) and still not make the label read. A fill or label that cannot be read stays as it is.
+ */
+function filled(label: string, fill: string, colors: Colors): { text: string; fill: string; border: string } {
+  const theirs = solid(fill, ground(colors));
+  // The label as it shows on `rgb`: painted over it when the label has alpha.
+  const reads = (rgb: number[]) => {
+    const text = solid(label, hexOf(rgb));
+    return text ? contrast(text, rgb) : NaN;
+  };
+  if (!theirs || !(reads(theirs) < LABEL_FLOOR)) return { text: label, fill, border: fill };
+  const away = reads([0, 0, 0]) >= reads([255, 255, 255]) ? [0, 0, 0] : [255, 255, 255];
+  if (!(reads(away) >= LABEL_FLOOR)) return { text: label, fill, border: fill };
+  let step = 0;
+  let rgb = theirs;
+  while (step < 1 && reads(rgb) < LABEL_FLOOR) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(theirs, away, step);
+  }
+  const moved = hexOf(rgb);
+  return { text: label, fill: moved, border: moved };
 }
 
 /** The dot before a box's state word: running, stopped or not working. */
@@ -93,30 +199,60 @@ export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
 export function stateWordColor(dot: "on" | "off" | "bad" | "busy", colors: Colors): string {
   // A fifth of the way to the text colour: still green or red, and never weaker than quiet text
   // in any Paseo theme, light or dark.
-  if (dot === "on") return mix(colors.statusSuccess, colors.foreground, 0.2);
-  if (dot === "bad") return mix(colors.statusDanger, colors.foreground, 0.2);
+  if (dot === "on") return mix(colors.statusSuccess, colors.foreground, 0.2, ground(colors));
+  if (dot === "bad") return mix(colors.statusDanger, colors.foreground, 0.2, ground(colors));
   return strongerColors(colors).quietText;
 }
 
-/** `from` moved toward `to` by `share` (held to 0 to 1), channel by channel; `from` as is when either is no six-digit hex colour. */
-export function mix(from: string, to: string, share: number): string {
-  if (!HEX.test(from) || !HEX.test(to)) return from;
+/**
+ * `from` moved toward `to` by `share` (held to 0 to 1), channel by channel, both as they show over
+ * `under` when they have alpha; a six-digit hex colour, or `from` as is when either cannot be read.
+ */
+export function mix(from: string, to: string, share: number, under?: string): string {
+  const [a, b] = [solid(from, under), solid(to, under)];
+  if (!a || !b) return from;
+  return hexOf(mixOf(a, b, share));
+}
+
+function mixOf(a: number[], b: number[], share: number): number[] {
   share = Math.min(1, Math.max(0, share));
-  const [a, b] = [rgb(from), rgb(to)];
-  return `#${a.map((c, i) => Math.round(c + (b[i]! - c) * share).toString(16).padStart(2, "0")).join("")}`;
+  return a.map((c, i) => Math.round(c + (b[i]! - c) * share));
+}
+
+// The least contrast on a card (`surface1`) of the card lines and of a button's outline; test/visuals.test.ts
+// checks them in every built-in theme.
+const LINE_FLOOR = 1.4;
+const OUTLINE_FLOOR = 2;
+
+/**
+ * The theme's border moved toward the text colour by `share`, or further, a hundredth at a time, until
+ * it reads at `floor`:1 on a card. Paseo 0.21 derives its border fainter than before (in its light
+ * theme a fixed share no longer reaches the floor); in the themes of 0.20 the share alone reaches it.
+ */
+function fromBorder(colors: Colors, share: number, floor: number): string {
+  const [border, text, card] = [colors.border, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
+  if (!border || !text) return colors.border;
+  let step = share;
+  let rgb = mixOf(border, text, step);
+  while (card && step < 1 && contrast(rgb, card) < floor) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(border, text, step);
+  }
+  return hexOf(rgb);
 }
 
 /**
  * A step more contrast than the theme's quiet colours, mixed from the theme by fixed shares, so it
  * follows every theme, light or dark: `quietText` for quiet lines that still say something (hints,
  * fact labels, group titles), `line` for dividers and card edges (taken as `cardLineColor`),
- * `outline` for a button's edge.
+ * `outline` for a button's edge; the last two at least `LINE_FLOOR` and `OUTLINE_FLOOR` on a card.
+ * A border with alpha is taken as it shows on the base surface.
  */
 export function strongerColors(colors: Colors): { quietText: string; line: string; outline: string } {
   return {
-    quietText: mix(colors.foregroundMuted, colors.foreground, 0.3),
-    line: mix(colors.border, colors.foreground, 0.12),
-    outline: mix(colors.border, colors.foreground, 0.25),
+    quietText: mix(colors.foregroundMuted, colors.foreground, 0.3, ground(colors)),
+    line: fromBorder(colors, 0.12, LINE_FLOOR),
+    outline: fromBorder(colors, 0.25, OUTLINE_FLOOR),
   };
 }
 
@@ -166,5 +302,5 @@ export interface LineColors {
 }
 
 export function mapLineColors(colors: Colors): LineColors {
-  return { faint: mix(colors.border, colors.foreground, 0.06), strong: colors.foreground };
+  return { faint: mix(colors.border, colors.foreground, 0.06, ground(colors)), strong: colors.foreground };
 }

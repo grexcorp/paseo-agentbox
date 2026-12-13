@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, type RunResult } from "../server/box-command";
@@ -12,6 +12,7 @@ import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import { createHarness, until, waitAsLongAgain } from "./harness";
+import { ROOT, sourcesIn } from "./sources";
 
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
@@ -269,21 +270,12 @@ test("B11: examples", () => {
 
 /** Every source file the plugin ships, with its text. */
 function sources(): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (/\.tsx?$/.test(entry.name)) out.push([relative(ROOT, path), readFileSync(path, "utf8")]);
-    }
-  };
-  for (const dir of ["server", "shared", "client"]) walk(join(ROOT, dir));
+  const out = sourcesIn(["server", "shared", "client"]);
   for (const file of readdirSync(ROOT).filter((f) => /^index\..*\.tsx?$/.test(f))) {
     out.push([file, readFileSync(join(ROOT, file), "utf8")]);
   }
   return out;
 }
-const ROOT = join(import.meta.dirname, "..");
 
 test("B13: one module starts the box command, with the program from the daemon's environment and the builder's argv", () => {
   const files = sources();

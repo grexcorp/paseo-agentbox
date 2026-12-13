@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inTime } from "../shared/claude-texts";
 import {
@@ -31,6 +30,7 @@ import {
   probeUrl,
   type ClaudeAccount,
 } from "../shared/claude-settings";
+import { sourcesIn } from "./sources";
 
 /*
  * The Claude account model: what a check's answer means (C1), the pace and the limit, the token's
@@ -435,11 +435,10 @@ test("how long, in words: minutes, hours and minutes, days and hours", () => {
 });
 
 test("C9: no clock time is made on the daemon: server/ and shared/ never format one", () => {
-  const files = ["server", "shared"].flatMap((dir) =>
-    readdirSync(join(import.meta.dirname, "..", dir)).map((f) => join(import.meta.dirname, "..", dir, f)),
-  );
-  for (const file of files) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /toLocaleTimeString|getHours|getMinutes|hour12|hourCycle/, file);
+  const files = sourcesIn(["server", "shared"]);
+  assert.ok(files.some(([file]) => file.startsWith(join("shared", "switchboard"))), "the files of subfolders are read");
+  for (const [file, text] of files) {
+    assert.doesNotMatch(text, /toLocaleTimeString|getHours|getMinutes|hour12|hourCycle/, file);
   }
 });
 

@@ -10,24 +10,9 @@ import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
 import { claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
+import { refusedAtKeyCost, watched } from "./cap-cost";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 200) };
-
-/** `n` copies of `item`, as an array or a record, counting how often an item is read. */
-function watched(n: number, item: (i: number) => unknown, as: "array" | "record") {
-  let reads = 0;
-  const value: unknown[] | Record<string, unknown> = as === "array" ? new Array<unknown>(n) : {};
-  for (let i = 0; i < n; i++) {
-    Object.defineProperty(value, as === "array" ? i : `box:b${i}`, {
-      enumerable: true,
-      get: () => {
-        reads++;
-        return item(i);
-      },
-    });
-  }
-  return { value, reads: () => reads };
-}
 
 const CAPPED: Array<{ name: string; schema: z.ZodType; max: number; item: (i: number) => unknown; as: "array" | "record"; doc: (value: unknown) => unknown }> = [
   { name: "groups", schema: boxGroupsSchema, max: MAX_GROUPS, item: (i) => ({ id: `g${i}`, name: `Group ${i}` }), as: "array", doc: (groups) => ({ groups }) },
@@ -62,26 +47,6 @@ test("a settings document past a cap is refused before any item of it is read", 
   }
 });
 
-/**
- * Asserts that `refuse` turns `value` down at about the cost of listing its keys once, the least
- * a record's cap can cost: at most twice that plus 10 ms. A parse of every entry costs four to seven
- * times as much. Both are timed in turn and at their best of five, so a busy machine slows both alike.
- */
-function refusedAtKeyCost(name: string, value: object, refuse: () => boolean) {
-  assert.equal(refuse(), false, name);
-  const timed = (run: () => unknown) => {
-    const started = performance.now();
-    run();
-    return performance.now() - started;
-  };
-  let [keys, ms] = [Infinity, Infinity];
-  for (let i = 0; i < 5; i++) {
-    keys = Math.min(keys, timed(() => Object.keys(value).length));
-    ms = Math.min(ms, timed(refuse));
-  }
-  assert.ok(ms <= 2 * keys + 10, `${name}: ${ms.toFixed(0)} ms, listing its keys ${keys.toFixed(0)} ms`);
-}
-
 test("a huge groups document is refused at the cost of listing its keys: 20k groups, 100k memberships, 200k collapsed sections", () => {
   const groups = Array.from({ length: 20_000 }, (_, i) => ({ id: `g${i.toString(36)}`, name: `n${i}` }));
   const memberOf = Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [`box:b${i}`, "ga"]));
@@ -99,11 +64,55 @@ test("a huge record of projects is refused at the cost of listing its keys: 200k
   refusedAtKeyCost("200k with own account", projectAccounts, () => claudeSettingsSchema.safeParse({ projectAccounts }).success);
 });
 
-test("the settings documents cap their lists and records only with cappedArray and cappedRecord, which check the cap first", () => {
-  for (const file of ["shared/settings.ts", "shared/claude-settings.ts", "shared/box-groups.ts", "client/collapsed.ts", "client/nav.tsx"]) {
+test("the settings documents cap their lists and records only through shared/capped.ts, which checks the cap first", () => {
+  for (const file of [
+    "shared/settings.ts",
+    "shared/claude-settings.ts",
+    "shared/box-groups.ts",
+    "shared/switchboard/settings.ts",
+    "client/collapsed.ts",
+    "client/nav.tsx",
+  ]) {
     const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
-    assert.doesNotMatch(source, /z\.array\(/, file);
-    assert.doesNotMatch(source, /z\.record\(/, file);
+    assert.doesNotMatch(source, /\bz\s*\.array\(/, file);
+    assert.doesNotMatch(source, /\bz\s*\.record\(/, file);
+    // A cap written again by hand (a check of a length or a key count) is a second way that this test cannot see.
+    assert.doesNotMatch(source, /\bz\s*\.custom\b/, file);
+    for (const pattern of HAND_CAPS) assert.doesNotMatch(source, pattern, file);
+  }
+});
+
+/**
+ * Other ways to write a list, a record or a cap by hand: a list in method form, the other collections, a check or
+ * preprocessing step, and a refinement that counts (a length, keys, a size). A refinement that checks something
+ * else (a date, each name once) stays allowed.
+ */
+const HAND_CAPS = [
+  /\.array\(\s*\)/,
+  /\bz\s*\.(?:map|set|tuple|preprocess)\(/,
+  /\.check\(/,
+  /\.(?:refine|superRefine)\([^;]*?(?:\.length\b|\.size\b|Object\.(?:keys|entries|values)\b)/s,
+];
+
+test("the caps source check sees a list, record or cap written by hand in any of the usual forms", () => {
+  const caught = (code: string) => HAND_CAPS.some((pattern) => pattern.test(code)) || /\bz\s*\.(?:array|record|custom)\b/.test(code);
+  for (const code of [
+    "allowed: approvedSchema.array().max(MAX_APPROVED).default([]),",
+    "pairs: z.map(z.string(), pairSchema),",
+    "pairs: z.set(z.string()),",
+    "pair: z.tuple([z.string(), z.string()]),",
+    "rules: z.preprocess((value) => value, rulesSchema),",
+    "rules: rulesSchema.check(z.maxLength(50)),",
+    "rules: z.unknown().refine((value) => (value as { allowed: unknown[] }).allowed.length <= MAX_APPROVED).pipe(rulesSchema),",
+    "rules: z.unknown().superRefine((value, ctx) => {\n  if (Object.keys(value as object).length > 1000) ctx.addIssue({ code: \"custom\" });\n}),",
+  ]) {
+    assert.ok(caught(code), code);
+  }
+  for (const code of [
+    'date: z.string().refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), "Not a date"),',
+    "accounts: cappedArray(claudeAccountSchema, MAX_ACCOUNTS).superRefine(namedOnce).default([]),",
+  ]) {
+    assert.ok(!caught(code), code);
   }
 });
 

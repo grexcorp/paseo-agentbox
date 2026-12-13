@@ -34,6 +34,7 @@ import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, boxActionArgv, NO_BOX, t
 import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MEMORY_SIZES, type Box } from "../shared/boxes";
 import type { BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
+import { sourcesIn } from "./sources";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
 const CHECKED = NOW - 60_000;
@@ -1066,8 +1067,8 @@ test("G7: nothing on the box action path reads the groups; the daemon only regis
     assert.doesNotMatch(read(file), /box-groups|memberOf|groupOf/, file);
   }
   // On the daemon only the plugin's setup names the groups, to register their document.
-  const server = readdirSync(join(root, "server")).filter((f) => /box-groups/.test(read(`server/${f}`)));
-  assert.deepEqual(server, ["plugin.ts"]);
+  const server = sourcesIn(["server"]).filter(([, text]) => /box-groups/.test(text)).map(([file]) => file);
+  assert.deepEqual(server, [join("server", "plugin.ts")]);
   const plugin = read("server/plugin.ts");
   assert.deepEqual(plugin.match(/\bboxGroups\w*/g), ["boxGroupsDefinition", "boxGroupsDefinition"]);
   assert.match(plugin, /registerSettings\(boxGroupsDefinition\)/);

@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { Settings } from "../shared/settings";
@@ -8,6 +8,7 @@ import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain } from "./harness";
+import { sourcesIn } from "./sources";
 
 let mock: MockInfisical;
 
@@ -344,17 +345,7 @@ test("no token in logs, status or settings", async () => {
 });
 
 test("source never logs request or response objects whole", () => {
-  const files: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const p = join(dir, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (/\.tsx?$/.test(name)) files.push(p);
-    }
-  };
-  for (const dir of ["server", "shared", "client"]) walk(join(import.meta.dirname, "..", dir));
-  for (const file of files) {
-    const text = readFileSync(file, "utf8");
+  for (const [file, text] of sourcesIn(["server", "shared", "client"])) {
     assert.ok(!/console\.(log|error|warn|info)\([^)]*\b(request|response|session|body|env)\b/.test(text), file);
   }
 });

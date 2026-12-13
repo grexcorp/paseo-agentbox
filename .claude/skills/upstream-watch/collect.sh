@@ -3,10 +3,11 @@
 #   Paseo     getpaseo/paseo tags vX.Y.Z (baseline: @getpaseo/plugin in package.json)
 #   Infisical Infisical/infisical tags vX.Y.Z (backend and docs of Agent Vault)
 #   Infisical-CLI Infisical/cli tags vX.Y.Z (the Agent Vault proxy, packages/agentvault)
-# and builds the plugin in a throwaway copy against the newest @getpaseo/plugin (install, typecheck,
-# check:rules when present, tests, build check, `npm audit --omit=dev`), each step `GREEN <step>` or
-# `RED <step>`. An upstream that cannot be read prints `<UPSTREAM> ERROR` (PASEO, INFISICAL,
-# INFISICAL-CLI); a failure of the copy itself prints `BUILD ERROR`.
+# and builds the plugin in a throwaway copy against the newest @getpaseo/plugin and the peers it pins
+# (install-specs.mjs; install, typecheck, check:rules when present, tests, build check,
+# `npm audit --omit=dev`), each step `GREEN <step>` or `RED <step>`. An upstream that cannot be read
+# prints `<UPSTREAM> ERROR` (PASEO, INFISICAL, INFISICAL-CLI); a failure of the copy itself prints
+# `BUILD ERROR`.
 #
 # Usage: collect.sh [update]. Monthly runs start each upstream at its tag in state.json; `update` (before
 # raising the Paseo version) starts Paseo at the @getpaseo/plugin version in package.json instead.
@@ -27,6 +28,7 @@ INFISICAL_BASELINE=v0.167.23
 CLI_BASELINE=v0.45.19
 
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+skill=$(cd "$(dirname "$0")" && pwd)
 work="$main/tmp/upstream-watch"
 run="$work/run"
 mkdir -p "$work"
@@ -95,8 +97,9 @@ notes() {
   printf '  %-24s %6s lines\n' "$3.txt" "$(wc -l < "$run/$3.txt")"
 }
 
-# What the plugin uses from Paseo (server/plugin.ts, index.*, shared/, client/; see SKILL.md step 2).
-PASEO_ANY='addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|PluginSettings|defineSettings|defineRpc|setMetadata|reload\(|untrusted|purpose|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|useProjects?([^A-Za-z0-9_]|$)|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginHostProps|compact([^A-Za-z0-9_]|$)|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result)|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|addSettingsScreen|openSettings|SettingsSelect|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|ProjectRef|prj_|projectId|hostId|host\.id|reset\(|onLayout|PixelRatio|aria-|role=|react-native(-web)?"|external'
+# What the plugin uses from Paseo (server/plugin.ts, index.*, shared/, client/; see SKILL.md step 2), and the theme's
+# colour values and their form (client/colors.ts).
+PASEO_ANY='addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|PluginSettings|defineSettings|defineRpc|setMetadata|reload\(|untrusted|purpose|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|useProjects?([^A-Za-z0-9_]|$)|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginHostProps|compact([^A-Za-z0-9_]|$)|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result)|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|suppressed|RequiredPlugin|[Rr]equired(Restart|Failure)|addSettingsScreen|openSettings|SettingsSelect|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|ProjectRef|prj_|projectId|hostId|host\.id|reset\(|onLayout|PixelRatio|aria-|role=|react-native(-web)?"|external|toPluginTheme|deriveBorder|translucentStep|paintHexOver|surface[0-9]|foregroundMuted|status(Success|Warning|Danger)|border:|HexColorSchema|appearance|rgba?\(|hsla?\(|oklch|#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]'
 PASEO_REMOVED='export |handle|workspaces|agents|env|stop'
 
 # --- Paseo ---------------------------------------------------------------------------------------
@@ -114,6 +117,8 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-host.diff packages/server/src/server/plugins || return 1
   diff_to paseo "$from" "$newest" paseo-ids.diff packages/server/src/server/workspace-registry-model.ts || return 1
   diff_to paseo "$from" "$newest" paseo-app.diff packages/app/package.json || return 1
+  diff_to paseo "$from" "$newest" paseo-theme.diff packages/app/src/plugins/theme.ts packages/app/src/styles/theme.ts \
+    packages/app/src/styles/derive-colors.ts packages/app/src/utils/color.ts packages/app/src/plugins/themes || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
   notes getpaseo/paseo "$run/paseo-new.txt" paseo-notes
@@ -131,15 +136,20 @@ build() {
   latest=$(npm view @getpaseo/plugin dist-tags.latest 2>/dev/null) || { echo "PASEO ERROR: npm view @getpaseo/plugin failed (registry.npmjs.org)"; return 0; }
   echo "BUILD @getpaseo/plugin newest on npm: $latest (package.json: $paseo_baseline)"
   if [ "$latest" = "$paseo_baseline" ]; then echo "BUILD skipped, same version"; return 0; fi
+  npm view "@getpaseo/plugin@$latest" peerDependencies --json > "$run/sdk-peers.json" 2>/dev/null \
+    || { echo "PASEO ERROR: npm view @getpaseo/plugin@$latest peerDependencies failed (registry.npmjs.org)"; return 0; }
   copy="$work/copy"
   rm -rf "$copy"; mkdir -p "$copy"
   git -C "$main" archive HEAD | tar -x -C "$copy" || return 1
   if [ -d "$main/node_modules" ]; then cp -R "$main/node_modules" "$copy/node_modules"
   else (cd "$copy" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error) || return 1
   fi
+  # The packages to install come from install-specs.mjs (one name@version per line, no spaces).
   # --save-exact so the copy's package.json names the new version, which build:check compiles with.
+  specs=$(node "$skill/install-specs.mjs" "$latest" "$copy/package.json" "$run/sdk-peers.json") \
+    || { echo "BUILD ERROR: install-specs.mjs failed"; rm -rf "$copy"; return 0; }
   step install build-install.txt npm install --save-dev --save-exact --ignore-scripts --no-audit --no-fund \
-    --loglevel=error "@getpaseo/plugin@$latest" || { rm -rf "$copy"; return 0; }
+    --loglevel=error $specs || { rm -rf "$copy"; return 0; }
   step typecheck build-typecheck.txt npx tsc --noEmit || true
   if node -e 'process.exit(require("./package.json").scripts["check:rules"] ? 0 : 1)' 2>/dev/null; then
     step check:rules build-rules.txt npm run check:rules || true

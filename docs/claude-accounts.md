@@ -123,6 +123,9 @@ automatically* off is never chosen, neither recommended nor switched to.
 - **Times:** notifications and Paseo's usage cards are made on the daemon, whose time zone need not be yours, so
   they say how long (*in 2 h 5 min*) and never a clock time; the usage card's reset times and the tab are written
   in the app, in your time.
+- **Agent on screen:** from Paseo 0.21 on, Paseo does not show a notification about an agent while you have that
+  agent open in Paseo. The plugin counts such a notification as delivered and does not send the same one again
+  within 30 minutes.
 
 ## What is kept
 
