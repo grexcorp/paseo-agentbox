@@ -2,18 +2,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { BOX_WORDS, COLUMNS, type ColumnSet, COMPACT_BUDGET, GLYPH, PHONE_CONTENT, PROJECT_CARD, SERVICE_WORDS, WIDE_MIN } from "../client/connections-layout";
+import {
+  BOX_WORDS,
+  CARD_EDGE,
+  COLUMNS,
+  type ColumnSet,
+  COMPACT_BUDGET,
+  GLYPH,
+  PAGE_PADDING,
+  PHONE,
+  PROJECT_CARD,
+  SERVICE_WORDS,
+  SMALL_PHONE,
+  WIDE_MIN,
+} from "../client/connections-layout";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { MAX_ENTRIES } from "../shared/settings";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
 const inner = (set: ColumnSet) => set.box + set.account + set.services + 2 * set.gap;
 
-test("N8: on a phone, the second line of a row (box, account, services) fits two lines in all, with room to spare", () => {
-  // The tab's content on a 390 px phone is about 330 px wide; a row loses its padding and the card's edge.
-  assert.equal(PHONE_CONTENT, 330);
-  assert.ok(COMPACT_BUDGET < PHONE_CONTENT - 2 * (PROJECT_CARD.compact.paddingX + 1), String(COMPACT_BUDGET));
-  assert.ok(inner(COLUMNS.compact) <= COMPACT_BUDGET, `${inner(COLUMNS.compact)} > ${COMPACT_BUDGET}`);
+test("N8: on a phone, the second line of a row (box, account, services) fits a 360 px phone, and the account gets all the width the others leave", () => {
+  // Measured in the app: on a 390 px phone the search field starts at x=16 and is 358 px wide.
+  assert.deepEqual([PHONE, PAGE_PADDING, PHONE - 2 * PAGE_PADDING], [390, 16, 358]);
+  // A row loses the page's padding, then the card's padding and edge, on each side: 294 px on a 360 px phone.
+  assert.equal(SMALL_PHONE, 360);
+  assert.equal(COMPACT_BUDGET, SMALL_PHONE - 2 * PAGE_PADDING - 2 * (PROJECT_CARD.compact.paddingX + CARD_EDGE));
+  // Box and account keep their widths, so the marks line up; services, the last column, takes the rest of the line
+  // and needs only its least width here, so all the width left goes to the account.
+  assert.equal(inner(COLUMNS.compact), COMPACT_BUDGET);
+  assert.ok(COLUMNS.compact.account > 100, String(COLUMNS.compact.account));
   // Wide, a row is one line from WIDE_MIN on: its padding, a title of at least `title`, the columns and More.
   const wide = COLUMNS.wide;
   assert.equal(WIDE_MIN, 2 * (PROJECT_CARD.wide.paddingX + 1) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap);

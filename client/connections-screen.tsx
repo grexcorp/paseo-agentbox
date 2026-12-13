@@ -265,9 +265,10 @@ function BoxTag({ box, look, oneLine = false }: { box: BoxPart; look: Look; oneL
   );
 }
 
-/** A cell of a fixed width, the same in the header line and in every row. */
-function Cell({ width, children }: { width: number; children?: ReactNode }) {
-  return <View style={{ width, flexDirection: "row", alignItems: "center", overflow: "hidden" }}>{children}</View>;
+/** A cell of a fixed width, the same in the header line and in every row; one that grows takes the rest of its line, from that width on. */
+function Cell({ width, grow = false, children }: { width: number; grow?: boolean; children?: ReactNode }) {
+  const size = grow ? { flexGrow: 1, flexBasis: width, minWidth: width } : { width };
+  return <View style={{ ...size, flexDirection: "row", alignItems: "center", overflow: "hidden" }}>{children}</View>;
 }
 
 /** The quiet line naming the columns above the rows, wide layout only; a column left out is left out here too. */
@@ -387,7 +388,7 @@ function ProjectLine({
         </Cell>
       ) : null}
       {row.services !== null ? (
-        <Cell width={cols.services}>
+        <Cell width={cols.services} grow={compact}>
           <Text numberOfLines={1} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
             {row.services}
           </Text>

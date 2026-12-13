@@ -529,6 +529,8 @@ test("by projects, the header line and every row take their column widths from o
   assert.ok(cells.length >= 7, String(cells.length));
   // The header line is drawn only in the wide layout; a row takes the set of its layout.
   for (const width of cells) assert.match(width!, /^(COLUMNS\.wide|cols)\.(box|account|services|toggle)$/);
+  // Compact, the services column (the last) takes the rest of its line, from the same start in every row.
+  assert.match(component("ProjectLine"), /<Cell width=\{cols\.services\} grow=\{compact\}>/);
   assert.match(screen, /const cols = COLUMNS\[compact \? "compact" : "wide"\];/);
   // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
   assert.match(screen, /width: cols\.toggle, alignItems: "flex-end"/);

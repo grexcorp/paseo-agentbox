@@ -16,6 +16,15 @@ const DOT = 14;
 /** The padding of a row in a shared card (notices, the lists by account and by service). */
 export const ROW_PADDING = 16;
 
+/** The edge of a project's card, on each side. */
+export const CARD_EDGE = 1;
+
+/** The phone the live check measured, and the narrowest the compact rows are made to fit. */
+export const PHONE = 390;
+export const SMALL_PHONE = 360;
+/** Paseo's padding of a settings page on a phone, each side (measured at 390 px: the search starts at x=16, 358 px wide). */
+export const PAGE_PADDING = 16;
+
 /** The shape of a project's own card in the list by projects. */
 export interface CardShape {
   readonly radius: number;
@@ -54,6 +63,7 @@ const TOGGLE = 88;
 export interface ColumnSet {
   readonly box: number;
   readonly account: number;
+  /** In the compact layout its least width: the last column there, it takes the rest of its line. */
   readonly services: number;
   readonly toggle: number;
   readonly gap: number;
@@ -61,21 +71,27 @@ export interface ColumnSet {
   readonly title: number;
 }
 
+/** What the second line of a compact row may take on the smaller phone: its width less the page's and the card's padding and edge. */
+export const COMPACT_BUDGET = SMALL_PHONE - 2 * PAGE_PADDING - 2 * (PROJECT_CARD.compact.paddingX + CARD_EDGE);
+const COMPACT_GAP = 10;
+
 export const COLUMNS: { readonly wide: ColumnSet; readonly compact: ColumnSet } = {
   /** One line per row: the title takes what is left, at least `title`. */
   wide: { box: BOX, account: 168, services: SERVICES, toggle: TOGGLE, gap: 16, title: 160 },
-  /** The title and More on the first line, the columns on the second. */
-  compact: { box: BOX, account: 100, services: SERVICES, toggle: TOGGLE, gap: 10, title: 0 },
+  /** The title and More on the first line, the columns on the second; the account gets what box and services leave. */
+  compact: {
+    box: BOX,
+    account: COMPACT_BUDGET - BOX - SERVICES - 2 * COMPACT_GAP,
+    services: SERVICES,
+    toggle: TOGGLE,
+    gap: COMPACT_GAP,
+    title: 0,
+  },
 };
-
-/** The content width of the tab on a 390 px phone. */
-export const PHONE_CONTENT = 330;
-/** What the second line of a compact row may take: the phone's content less the row's padding and edge, and a margin. */
-export const COMPACT_BUDGET = PHONE_CONTENT - 2 * (PROJECT_CARD.compact.paddingX + 1) - 8;
 
 /** Narrower than this, the rows by projects take two lines. */
 export const WIDE_MIN =
-  2 * (PROJECT_CARD.wide.paddingX + 1) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
+  2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
 
 /** The width of a label under More in the wide layout. */
 export const MORE_LABEL = 150;
