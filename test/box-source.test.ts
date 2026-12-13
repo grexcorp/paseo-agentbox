@@ -191,22 +191,28 @@ test("B23: after a normal end the program's process group is not killed; what it
   const timeoutMs = 1000;
   const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
   const answer = await boxes.read();
-  // Each run, ls and profiles, started one program and ended with exit 0.
-  const started = ["ls", "profiles"].map((run) => {
-    const [pid = 0, program = 0] = readFileSync(join(dir, `background-${run}.pid`), "utf8").split(" ").map(Number);
-    return { pid, program };
-  });
+  const started: { pid: number; program: number }[] = [];
   try {
+    // Each run, ls and profiles, started one program and ended with exit 0.
+    for (const run of ["ls", "profiles"]) {
+      const [pid = 0, program = 0] = readFileSync(join(dir, `background-${run}.pid`), "utf8").split(" ").map(Number);
+      started.push({ pid, program });
+    }
     assert.deepEqual([answer.available, answer.boxes, answer.profiles, logs], [true, [], [], []]);
-    // Past the deadline too, so no timer of the runs kills the group later.
-    await new Promise((r) => setTimeout(r, timeoutMs + 300));
+    // Past the deadline too, so no timer of the runs kills the group later: a run with the same deadline,
+    // begun after both ended, must have been killed at its deadline first, and so after theirs.
+    const later = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, timeoutMs);
+    assert.equal((await later.boxes.read()).available, false);
+    assert.deepEqual(later.logs, [`box command: timeout after ${timeoutMs} ms`]);
     for (const { pid, program } of started) {
+      assert.ok(pid > 0 && program > 0, `pid file holds ${pid} ${program}`);
       const group = Number(execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).trim());
       assert.equal(group, program, `the program ${pid} is in the process group of the box command ${program}`);
       assert.ok(alive(pid), `the program ${pid} the box command left running was killed`);
     }
   } finally {
-    for (const { pid } of started) {
+    // Only a real pid: 0 or a negative one would kill a whole process group, the test runner's among them.
+    for (const { pid } of started.filter(({ pid }) => Number.isInteger(pid) && pid > 0)) {
       try {
         process.kill(pid, "SIGKILL");
       } catch {
