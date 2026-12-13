@@ -19,9 +19,11 @@ environment, show what it lists and create, rebuild, stop, start and delete boxe
 tab's own groups (shared/box-groups.ts, client/box-groups-view.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
 The Connections tab (client/connections-model.ts, client/connections-list.ts,
-client/connections-layout.ts, client/connections-screen.tsx, and client/box-list.ts, the one place the
-box list is requested, shared with the Boxes tab) only reads what the client already has and shows
-names; it changes nothing.
+client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
+client/connections-screen.tsx, and client/box-list.ts, the one place the box list is requested,
+shared with the Boxes tab) only reads what the client already has and shows names, as a list or a
+map; it changes nothing but which of the two this device shows (useViewChoice in
+client/settings-store.ts, device settings only).
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -42,7 +44,8 @@ Severity:
   can be opened. Any value of the groups (a group ID or name, a key, a membership) that reaches the
   box action path (an action request, the argv, the box command or its jobs).
   For the Connections tab: it shows an address, a token, a folder path or a credential file
-  (also behind More), makes a request other than the box list, or changes a setting or a box.
+  (also behind More or in the map's card), makes a request other than the box list, or changes a
+  setting (other than which view this device shows) or a box.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
