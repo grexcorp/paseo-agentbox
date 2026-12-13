@@ -7,7 +7,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSyn
 import { join } from "node:path";
 import { setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import type { Host } from "./switchboard/harness";
-import { TOKEN, assertNoSecrets, dataDir, sha256, start } from "./switchboard/stage2";
+import { TOKEN, assertNoSecrets, dataDir, freePort, sha256, start } from "./switchboard/stage2";
 
 const hashFile = (host: Host) => join(dataDir(host), "token-sha256");
 
@@ -87,4 +87,12 @@ test("with the private folder refused, the token cannot be set and the screen is
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), /private folder/);
   assert.equal(existsSync(join(host.dir, "data", "nowhere")), false);
   assertNoSecrets(host, [TOKEN]);
+});
+
+// Right after a start the part has not tried its listen port yet: the port counts as not its own until that first
+// bind, which is no sign that Switchboard holds it. The token set then waits for the bind instead of refusing.
+test("right after a start with the job here and a listen target, setting the token waits for the first bind and stores it", async (t) => {
+  const { host } = await start(t, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() });
+  assert.deepEqual(await host.rpc(setTokenRpc.name, { token: TOKEN }), { set: true });
+  assert.equal(readFileSync(hashFile(host), "utf8"), sha256(TOKEN));
 });

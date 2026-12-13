@@ -293,6 +293,11 @@ export function createStage2(deps: Stage2Deps) {
     listenerStatus: (): ListenerStatus => status,
     portFor,
     /**
+     * Resolves once the settings applies begun by now have ended, the bind they try included; never rejects. Until
+     * then `portFor` may answer `waiting` only because the bind has not come yet (the first one after a start).
+     */
+    settled: (): Promise<void> => chain,
+    /**
      * Stops applying settings and closes the listener for good. Resolves once no listener is bound: it waits for a
      * listener move under way, not for a settings read under way.
      */

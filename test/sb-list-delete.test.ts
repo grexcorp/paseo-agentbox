@@ -570,6 +570,20 @@ test("while Switchboard does the job, the settings screen lists agent schedules 
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
+// Right after a start the part has not tried its listen port yet: that is no sign that Switchboard holds it. The
+// delete waits for the first bind instead of refusing.
+// The in-process fake answers the delete's list at once, so the delete reaches its decision before that bind.
+test("right after a restart, the settings screen's delete waits for the first bind and deletes", async (t) => {
+  const { paseo, exec } = inProcess();
+  const first = await ready(t, {}, {}, { exec });
+  assert.equal((await first.create()).status, 202);
+  await first.stop();
+  const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: first.port, rateLimitPerHour: 100, agentSchedules: ALPHA_ON };
+  await start(t, settings, { now: first.time.now }, { host: first.host, env: first.env, exec });
+  assert.deepEqual(await first.host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  assert.deepEqual(paseo.schedules.map((s) => s.id), []);
+});
+
 /**
  * Asserts the one log line of `rpc` about a `paseo schedule <command>` call that gave no answer, and
  * that the time limit it names is the RPC's own, `rpcMs`, or less. An RPC hands each CLI call what is

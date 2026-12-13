@@ -89,6 +89,13 @@ type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 interface RpcTime {
   reads: Reads;
   cli: () => CliDeps;
+  /**
+   * Waits, with what is left of the limit, for the settings applies under way, so that a change RPC asks `doesTheJob`
+   * once the bind they try is known: right after a start the port counts as `waiting` only until the first bind has
+   * been tried, not because Switchboard holds it. Never rejects; once the limit is used up it returns, and the
+   * decision then fails closed.
+   */
+  applied: () => Promise<void>;
 }
 
 /** Whether the owner moved the job here under `settings`; the part does it only once the port is its own too (`doesTheJob`). */
@@ -227,6 +234,11 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return {
       reads: reads.on(paseo, { paseoMs: () => Math.min(limits.paseoCallMs, left()), cliMs: left }),
       cli: () => ({ cli: deps.cli, limits: { cliMs: left(), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
+      applied: () => {
+        let cancel: () => void = () => undefined;
+        const limit = new Promise<void>((resolve) => (cancel = timer(left(), resolve)));
+        return Promise.race([stage2.settled(), limit]).finally(() => cancel());
+      },
     };
   };
 
@@ -305,7 +317,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // A change, so only while the part does the job; only an agent schedule Paseo's list shows with a valid mark
   // reaches the CLI.
-  rpc(deleteAgentScheduleRpc, "scheduleNotDeleted", async ({ id }, { reads, cli }) => {
+  rpc(deleteAgentScheduleRpc, "scheduleNotDeleted", async ({ id }, { reads, cli, applied }) => {
+    await applied();
     const opened = await keys;
     if (opened === null) throw rpcError.storeUnusable();
     const outcome = await deleteOwnerSchedule(opened.secret, reads, doesTheJob, cli, id);
@@ -353,7 +366,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   // A change, so only while the part does the job: before that, Switchboard's token counts (task 10 takes it over).
-  rpc(setTokenRpc, "tokenNotStored", async ({ token }, { reads }) => {
+  rpc(setTokenRpc, "tokenNotStored", async ({ token }, { reads, applied }) => {
+    await applied();
     const settings = await reads.settings();
     if (settings.state === "unread") log(rpcText.failed(setTokenRpc.name, settings.error));
     if (settings.state !== "ready") throw rpcError.settingsUnread();
