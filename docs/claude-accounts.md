@@ -67,10 +67,11 @@ passed it counts as not checked for that model until a check with the model find
 that fails (no answer, Anthropic overloaded) tells nothing of that limit: a limit found before it still holds,
 however many such checks follow, and the account is checked with the model again just after its reset. Like a
 general limit, a model's limit holds until its reset also while the general check is older than half an hour or
-failed. A waiting agent keeps its
-model on disk and a move made at a model's own limit names it, so after a restart the accounts are still checked
-with that model and judged for it. Further windows show as meters on the tab and in Paseo's usage list, and a
-model at its own limit as a line on the account's card.
+failed; at both a general limit and a model's own, the one that ends later counts for that model. A waiting
+agent keeps its model on disk and a move made at a model's own limit names it, so after a restart the accounts are
+still checked with that model and judged for it. Further windows show as meters on the tab and in Paseo's usage
+list, and a model at its own limit as a line on the account's card, which says that agents with other models still
+have room only while the general check finds room.
 
 The checks run one account after the other, every 10 minutes while *Check the usage every 10 minutes* is on and
 a gateway address is set, and once at start; each round checks every account, also one at its limit, as it may
@@ -112,8 +113,8 @@ automatically* off is never chosen, neither recommended nor switched to.
   The conversation stays.
 - **Once per limit event:** an agent is moved at most once in 30 minutes. It keeps the new account until the one
   it left has room again by a check (for the model whose limit it was), at the latest until the reset that limit
-  named; after that it gets its usual account at its next open. An account reset early is so taken back within
-  one round.
+  named (at both the 5-hour or weekly limit and the model's own, the later reset); after that it gets its usual
+  account at its next open. An account reset early is so taken back within one round.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until
   then. The agent **waits**: as soon as a check shows that the account it would get at its next open has room
   (mostly the check just after a reset; for an agent whose model has limits of its own, a check with that model
