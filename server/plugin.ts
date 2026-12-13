@@ -810,16 +810,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   /**
-   * The vault the next start's check for leftovers uses: the one of `c`, unless the settings as
-   * saved make another connection (a connection or credential change the stop overtook) or cannot
-   * be read; the next start then connects otherwise or not at all, so its check cannot see what
-   * `c`'s identity left.
+   * What the stop leaves to the next start, decided once from the settings as saved: `next`, the
+   * vault the next start's check for leftovers uses (the one of `c`, unless the saved settings make
+   * another connection or cannot be read, when the next start connects otherwise or not at all and
+   * its check cannot see what `c`'s identity left), and `replaced`, whether the saved settings make
+   * another connection (a connection or credential change the stop overtook).
    */
-  async function nextStartVault(c: Connection | null): Promise<Vault | null> {
-    if (!c?.vault) return null;
+  async function nextStart(c: Connection | null): Promise<{ next: Vault | null; replaced: boolean }> {
+    if (!c?.vault) return { next: null, replaced: false };
     const state = await settingsHandle.read().catch(() => null);
-    if (state?.status !== "ready") return null;
-    return connectionKey(state.values as Settings, credentialGeneration) === c.key ? c.vault : null;
+    if (state?.status !== "ready") return { next: null, replaced: false };
+    const same = connectionKey(state.values as Settings, credentialGeneration) === c.key;
+    return { next: same ? c.vault : null, replaced: !same };
   }
 
   async function stopping(): Promise<void> {
@@ -833,14 +835,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
-    let last: Connection | null = null;
+    // Decided once, by the stop's turn or, when launches held it up past the stop's time, by the
+    // report after it; either way with the connection in use then.
+    let decided: ReturnType<typeof nextStart> | null = null;
+    const decide = () => (decided ??= nextStart(connection));
     const revoking = lock.exclusive(async () => {
-      last = connection;
+      const last = connection;
+      const { next, replaced } = await decide();
       connection = null;
-      const next = await nextStartVault(last);
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.
-      if (last?.vault && last.vault !== next) last.vault.api.retire?.();
+      if (replaced) last?.vault?.api.retire?.();
       // Its own time from when it can run: when launches held it up past the stop's time and the
       // process still runs, the revocations still get their chance.
       const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
@@ -856,7 +861,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
-      const next = await nextStartVault(connection ?? last);
+      const { next } = await decide();
       log(
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
           (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),

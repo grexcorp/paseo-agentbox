@@ -589,3 +589,31 @@ test("P1: once the stop has begun, the plugin's settings listeners do nothing", 
   h.setClaudeSettings({ activeAccount: "a" });
   assert.deepEqual(heard, ["settings", "claude"], "Paseo's write of a document starts no work of the plugin");
 });
+
+for (const failure of ["fails", "says invalid"] as const) {
+  test(`a stop whose read of the settings ${failure} still revokes with the connection in use, logging in again`, async () => {
+    const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+    h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+    let broken = false;
+    const register = h.server.registerSettings.bind(h.server);
+    (h.server as any).registerSettings = (definition: any) => {
+      const handle = register(definition);
+      if (definition.id !== settingsDefinition.id) return handle;
+      const read = async () => {
+        if (!broken) return handle.read();
+        if (failure === "fails") throw new Error("EACCES");
+        return { status: "invalid", revision: "x", error: "bad" };
+      };
+      return { ...handle, read };
+    };
+    const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+    await settle();
+    await h.runHook("agent.open.before", { request: openRequest() });
+    assert.equal(mock.activeSessions().length, 1);
+    // The client's access token no longer counts, so revoking needs a new login.
+    mock.expireAccessTokens();
+    broken = true;
+    await stop();
+    assert.equal(mock.activeSessions().length, 0, "the stop revoked the session");
+  });
+}
