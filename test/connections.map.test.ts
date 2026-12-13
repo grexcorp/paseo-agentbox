@@ -443,17 +443,19 @@ test("N11: every line runs only across and down: from its source's right edge, o
         const from = d.kind === "account" ? left + MAP.lanes.margin : left + MAP.lanes.margin + MAP.lanes.serviceFrom * (right - left - 2 * MAP.lanes.margin);
         assert.ok(d.lane > from - 1e-9 && d.lane < right - MAP.lanes.margin + 1e-9, `${d.lane} in ${from} to ${right - MAP.lanes.margin}`);
         assert.equal(d.thickness, d.strong ? MAP.line.strong : MAP.line.faint);
-        // Drawn as straight bars along the line and rounded corner pieces where it turns, no wider than the line.
-        const t = d.thickness;
+        // Drawn as straight bars along the line and rounded corner pieces where it turns, at one stroke width, each
+        // within a pixel of where the line runs (the pieces lie on whole pixels).
+        const t = Math.max(1, Math.round(d.thickness));
+        const pixel = (a: number, b: number) => Math.abs(a - b) <= 1 + 1e-9;
         for (const piece of d.pieces) {
           if (piece.kind === "bar") {
             assert.ok(piece.width >= 0 && piece.height >= 0);
-            const across = near(piece.height, t) && [start.y, end.y].some((y) => near(piece.top + t / 2, y));
-            const down = near(piece.width, t) && near(piece.left + t / 2, d.lane);
+            const across = near(piece.height, t) && [start.y, end.y].some((y) => pixel(piece.top + t / 2, y));
+            const down = near(piece.width, t) && pixel(piece.left + t / 2, d.lane);
             assert.ok(across || down, JSON.stringify(piece));
           } else {
-            assert.ok(piece.size > 0 && piece.size <= MAP.lanes.radius + t / 2 + 1e-9, JSON.stringify(piece));
-            assert.ok(near(piece.left, d.lane - t / 2) || near(piece.left + piece.size, d.lane + t / 2), "a corner sits on the lane");
+            assert.ok(piece.size >= t && piece.size <= MAP.lanes.radius + t / 2 + 1e-9, JSON.stringify(piece));
+            assert.ok(pixel(piece.left, d.lane - t / 2) || pixel(piece.left + piece.size, d.lane + t / 2), "a corner sits on the lane");
           }
         }
         // Together they reach from the source to the target, and no further.
@@ -461,8 +463,8 @@ test("N11: every line runs only across and down: from its source's right edge, o
         const rights = d.pieces.map((p) => p.left + (p.kind === "bar" ? p.width : p.size));
         const tops = d.pieces.map((p) => p.top);
         const bottoms = d.pieces.map((p) => p.top + (p.kind === "bar" ? p.height : p.size));
-        assert.ok(near(Math.min(...lefts), start.x) && near(Math.max(...rights), end.x), "across");
-        assert.ok(near(Math.min(...tops), Math.min(start.y, end.y) - t / 2) && near(Math.max(...bottoms), Math.max(start.y, end.y) + t / 2), "down");
+        assert.ok(pixel(Math.min(...lefts), start.x) && pixel(Math.max(...rights), end.x), "across");
+        assert.ok(pixel(Math.min(...tops), Math.min(start.y, end.y) - t / 2) && pixel(Math.max(...bottoms), Math.max(start.y, end.y) + t / 2), "down");
       }
       // Each owner its own lane.
       const xs = [...lanes.values()];
@@ -577,6 +579,39 @@ test("the lanes are ordered so that fewer lines cross: here the top account's la
   assert.ok(again.find((d) => d.from === "account:a")!.lane < again.find((d) => d.from === "account:b")!.lane);
 });
 
+test("N11: on any screen density every piece lies on whole device pixels, at one stroke width, and joins the next flush, so corners show no step", () => {
+  const edge = (p: Route["pieces"][number]): [number, number, number, number] => [
+    p.left,
+    p.top,
+    p.left + (p.kind === "bar" ? p.width : p.size),
+    p.top + (p.kind === "bar" ? p.height : p.size),
+  ];
+  fc.assert(
+    fc.property(anyRelations, anyStack, fc.constantFrom(1, 1.5, 2, 2.625, 3), fc.double({ min: 0, max: 1, noNaN: true }), (edges, nodes, ratio, shift) => {
+      // The whole map moved by a fraction of a pixel, as a layout may place it.
+      const moved = new Map([...nodes].map(([id, n]) => [id, { ...n, rect: { ...n.rect, x: n.rect.x + shift, y: n.rect.y + shift } }]));
+      for (const d of routes(edges, moved, ratio)) {
+        const stroke = Math.max(1, Math.round(d.thickness * ratio)) / ratio;
+        assert.equal(d.stroke, stroke);
+        for (const v of d.pieces.flatMap(edge)) assert.ok(Math.abs(v * ratio - Math.round(v * ratio)) < 1e-6, `${v} at ${ratio}x`);
+        for (const p of d.pieces) {
+          if (p.kind === "bar") assert.ok(near(p.width, stroke) || near(p.height, stroke), JSON.stringify(p));
+          else assert.ok(p.size >= stroke - 1e-9, JSON.stringify(p));
+        }
+        // Each piece meets the next along a full stroke width.
+        for (let i = 1; i < d.pieces.length; i++) {
+          const [l1, t1, r1, b1] = edge(d.pieces[i - 1]!);
+          const [l2, t2, r2, b2] = edge(d.pieces[i]!);
+          const x = Math.min(r1, r2) - Math.max(l1, l2);
+          const y = Math.min(b1, b2) - Math.max(t1, t2);
+          assert.ok((near(x, 0) && near(y, stroke)) || (near(y, 0) && near(x, stroke)), `${i}: ${JSON.stringify([d.pieces[i - 1], d.pieces[i]])}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
 test("lines leave and reach a node on rows at least a strong line apart", () => {
   assert.ok(MAP.ports.step >= MAP.line.strong, String(MAP.ports.step));
   // Near the middle: a row is never further from it than a quarter of the lowest node.
@@ -659,11 +694,12 @@ test("the lines are plain views, no SVG: bars and rounded corners along lanes, b
   assert.match(lines, /pointerEvents: "none"/);
   assert.match(lines, /accessibilityElementsHidden/);
   assert.match(lines, /importantForAccessibility="no-hide-descendants"/);
-  assert.match(lines, /routes\(edges, nodes\)/);
+  // On whole device pixels of this screen.
+  assert.match(lines, /routes\(edges, nodes, PixelRatio\.get\(\)\)/);
   // Nothing is turned: every bar lies across or down, and a corner is two borders with one round end.
   assert.doesNotMatch(lines, /rotate/);
   assert.match(lines, /left: piece\.left, top: piece\.top, width: piece\.width, height: piece\.height/);
-  assert.match(lines, /\[`border\$\{side\}Width`, line\.thickness\]/);
+  assert.match(lines, /\[`border\$\{side\}Width`, line\.stroke\]/);
   assert.match(lines, /\[`border\$\{piece\.corner\}Radius`\]: piece\.size/);
   // An account's strong line in its mark's colour, a strong service line in the strong line colour, faint ones fainter.
   assert.match(lines, /markColors\(line\.slot, theme\.colors\)\.fill/);

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { PixelRatio, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
@@ -704,7 +704,7 @@ function MapPanel({
  */
 function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap<string, Placed>; look: Look }) {
   const { theme } = look;
-  const lines = routes(edges, nodes).sort((a, b) => Number(a.strong) - Number(b.strong));
+  const lines = routes(edges, nodes, PixelRatio.get()).sort((a, b) => Number(a.strong) - Number(b.strong));
   const colorOf = (line: MapEdge) =>
     !line.strong ? look.lines.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : look.lines.strong;
   return (
@@ -728,7 +728,7 @@ function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap
                 position: "absolute",
                 left: piece.left, top: piece.top, width: piece.size, height: piece.size,
                 borderColor: color,
-                ...Object.fromEntries(CORNER_SIDES[piece.corner].map((side) => [`border${side}Width`, line.thickness])),
+                ...Object.fromEntries(CORNER_SIDES[piece.corner].map((side) => [`border${side}Width`, line.stroke])),
                 [`border${piece.corner}Radius`]: piece.size,
               }}
             />

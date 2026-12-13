@@ -271,6 +271,8 @@ export interface Route extends MapEdge {
   points: Point[];
   lane: number;
   thickness: number;
+  /** The thickness as drawn, in whole device pixels: a corner's borders take it. */
+  stroke: number;
   pieces: Piece[];
 }
 
@@ -306,9 +308,9 @@ const entryAt = (r: Rect) => ROW * Math.round((middle(r) - MAP.ports.step) / ROW
  * accounts and the projects, every service one near the services, so each reads as a small tree.
  * The lanes of a gap lie evenly apart inside it, a margin from the nodes, in the order of their
  * owners down the column or the reverse, whichever makes fewer lines cross. A line whose nodes are
- * not both measured yet is left out.
+ * not both measured yet is left out. Pieces lie on whole device pixels, `ratio` of them to a point.
  */
-export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>): Route[] {
+export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>, ratio = 1): Route[] {
   const rects = new Map([...nodes].map(([id, n]) => [id, n.rect]));
   const measured = edges.filter((e) => rects.has(e.from) && rects.has(e.to));
   const edgeOf = (column: ColumnKey, side: "left" | "right") => {
@@ -340,7 +342,7 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
     const end = { x: rects.get(e.to)!.x, y: entryAt(rects.get(e.to)!) };
     const lane = lanes.get(e.kind === "account" ? e.from : e.to)!;
     const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
-    return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, pieces: pieces(start, end, lane, thickness) };
+    return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, stroke: strokeOf(thickness, ratio), pieces: pieces(start, end, lane, thickness, ratio) };
   });
 }
 
@@ -371,29 +373,44 @@ function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, 
   return count;
 }
 
+/** A line's thickness in whole device pixels, at least one. */
+const strokeOf = (thickness: number, ratio: number) => Math.max(1, Math.round(thickness * ratio)) / ratio;
+
 /**
- * A line from `start` to `end` turning on `lane`, as bars `t` thick and corners: each corner a
- * square of the radius plus half the line, smaller where the line goes down less than two of them.
+ * A line from `start` to `end` turning on `lane`, as bars and corners on whole device pixels
+ * (`ratio` of them to a point), so every piece has one stroke width and meets the next flush: each
+ * corner a square of the radius plus half the stroke, smaller where the line goes down less than
+ * two of them. Rows are a step at least the strong stroke apart (`MAP.ports`), so there is always
+ * room for both corners.
  */
-function pieces(start: Point, end: Point, lane: number, t: number): Piece[] {
-  const h = t / 2;
-  const across = (x1: number, x2: number, y: number): Piece => ({ kind: "bar", left: Math.min(x1, x2), top: y - h, width: Math.abs(x2 - x1), height: t });
-  const along = (y1: number, y2: number): Piece => ({ kind: "bar", left: lane - h, top: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) });
-  const dy = end.y - start.y;
-  if (dy === 0) return [across(start.x, end.x, start.y)];
-  const down = dy > 0;
-  const size = Math.min(MAP.lanes.radius + h, (Math.abs(dy) + t) / 2);
-  // The first corner: from across to down (or up), its round end on the far side of the turn.
-  const first: Piece = { kind: "corner", left: lane + h - size, top: down ? start.y - h : start.y + h - size, size, corner: down ? "TopRight" : "BottomRight" };
-  // The second: from down (or up) to across.
-  const second: Piece = { kind: "corner", left: lane - h, top: down ? end.y + h - size : end.y - h, size, corner: down ? "BottomLeft" : "TopLeft" };
-  const sign = down ? 1 : -1;
+function pieces(start: Point, end: Point, lane: number, thickness: number, ratio: number): Piece[] {
+  const snap = (v: number) => Math.round(v * ratio) / ratio;
+  const floor = (v: number) => Math.floor(v * ratio + 1e-9) / ratio;
+  const t = strokeOf(thickness, ratio);
+  const [sx, ex] = [snap(start.x), snap(end.x)];
+  // The stroke's edges: the top of each row's stroke and the left of the lane's.
+  const [top1, top2] = [snap(start.y - thickness / 2), snap(end.y - thickness / 2)];
+  const left = snap(lane - thickness / 2);
+  const across = (x1: number, x2: number, top: number): Piece => ({ kind: "bar", left: Math.min(x1, x2), top, width: Math.abs(x2 - x1), height: t });
+  const along = (y1: number, y2: number): Piece => ({ kind: "bar", left, top: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) });
+  if (top1 === top2) return [across(sx, ex, top1)];
+  const size = Math.max(t, floor(Math.min(MAP.lanes.radius + t / 2, (Math.abs(top2 - top1) + t) / 2)));
+  const turn = left + t - size;
+  if (top2 > top1) {
+    return [
+      across(sx, turn, top1),
+      { kind: "corner", left: turn, top: top1, size, corner: "TopRight" },
+      along(top1 + size, top2 + t - size),
+      { kind: "corner", left, top: top2 + t - size, size, corner: "BottomLeft" },
+      across(left + size, ex, top2),
+    ];
+  }
   return [
-    across(start.x, lane + h - size, start.y),
-    first,
-    along(start.y + sign * (size - h), end.y - sign * (size - h)),
-    second,
-    across(lane - h + size, end.x, end.y),
+    across(sx, turn, top1),
+    { kind: "corner", left: turn, top: top1 + t - size, size, corner: "BottomRight" },
+    along(top2 + size, top1 + t - size),
+    { kind: "corner", left, top: top2, size, corner: "TopLeft" },
+    across(left + size, ex, top2),
   ];
 }
 
