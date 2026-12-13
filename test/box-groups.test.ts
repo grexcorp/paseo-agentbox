@@ -2,8 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
+import { doneCheck, moveCheck } from "../client/box-groups-view";
 import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
 import {
   addGroup,
@@ -125,8 +127,8 @@ test("renames are made as a whole, checked against the names they end with", () 
   assert.equal(renameGroups(d, new Map([["g1", "Lab"]])), d);
   assert.equal(renameGroups(d, new Map([["g1", "New"], ["g2", "new"]])), d);
   assert.equal(renameGroups(d, new Map([["g1", "a\tb"], ["g2", "Clients"]])), d);
-  // A group that is gone is left out; the rest are made.
-  assert.deepEqual(renameGroups(d, new Map([["g9", "Lab"], ["g1", "Work"]])).groups.map((g) => g.name), ["Work", "Personal", "Lab"]);
+  // A group that is gone leaves the document as it is: the renames of the others are not made either.
+  assert.equal(renameGroups(d, new Map([["g9", "Lab"], ["g1", "Work"]])), d);
   assert.equal(renameGroups(d, new Map([["g9", "Work"]])), d);
 });
 
@@ -223,7 +225,8 @@ test("G1: every change on any valid document gives a valid document, and does wh
       if (op.op === "add" && after !== before) assert.deepEqual(after.groups.at(-1), { id: op.id, name: op.name.trim() });
       if (op.op === "rename" && after !== before) assert.equal(after.groups.find((g) => g.id === op.id)?.name, op.name.trim());
       if (op.op === "renameAll" && after !== before) {
-        // Every rename of a group there is made; nothing else changes.
+        // Made only when every group it renames is there; every rename is made; nothing else changes.
+        for (const [id] of op.names) assert.ok(ids(before).includes(id), `${id} is gone`);
         for (const g of before.groups) {
           const name = new Map(op.names).get(g.id);
           assert.equal(after.groups.find((x) => x.id === g.id)?.name, name === undefined ? g.name : name.trim());
@@ -256,6 +259,143 @@ test("G2: changes decided on the document shown and applied, one after another, 
   );
 });
 
+// ---- G2: a change of several steps, decided on the groups shown and made on the groups saved by then --
+
+const SHOWN_IDS = ["g1", "g2", "g3", "g4"];
+const SHOWN_NAMES = ["Clients", "Personal", "Web", "Lab"];
+/** Names no group shown has: each draft is a rename, and each can be added on the groups shown. */
+const RENAME_TO = ["Home", "Work", "Garden"];
+const ADD_NAMES = ["Studio", "Desk"];
+const ROW_KEYS = KEYS.filter(isGroupKey);
+
+/** The groups one app shows: up to four, each with a valid name. */
+const shownArb: fc.Arbitrary<BoxGroups> = fc
+  .tuple(
+    fc.shuffledSubarray(SHOWN_IDS),
+    fc.shuffledSubarray(SHOWN_NAMES, { minLength: SHOWN_NAMES.length }),
+    fc.dictionary(fc.constantFrom(...ROW_KEYS), fc.constantFrom(...SHOWN_IDS), { maxKeys: 3 }),
+  )
+  .map(([ids, names, memberOf]) => doc(ids.map((id, i) => [id, names[i]!]), memberOf));
+
+type Theirs = { op: "delete"; id: string } | { op: "add"; name: string } | { op: "rename"; id: string; name: string };
+/**
+ * The groups saved by then: the ones shown after another app deleted, added or renamed a group,
+ * often to a name this app chooses too, and at times filled to a limit.
+ */
+const savedArb = (shown: BoxGroups) =>
+  fc
+    .tuple(
+      fc.array(
+        fc.oneof(
+          fc.record({ op: fc.constant("delete" as const), id: fc.constantFrom(...SHOWN_IDS) }),
+          fc.record({ op: fc.constant("add" as const), name: fc.constantFrom(...RENAME_TO, ...ADD_NAMES) }),
+          fc.record({ op: fc.constant("rename" as const), id: fc.constantFrom(...SHOWN_IDS), name: fc.constantFrom(...RENAME_TO, ...ADD_NAMES) }),
+        ),
+        { maxLength: 2 },
+      ),
+      fc.constantFrom(false, false, false, true),
+      fc.constantFrom(false, false, false, true),
+    )
+    .map(([theirs, fullGroups, fullMembers]) => {
+      const step = (d: BoxGroups, t: Theirs, i: number) =>
+        t.op === "delete" ? deleteGroup(d, t.id) : t.op === "add" ? addGroup(d, t.name, `gt${i}`) : renameGroup(d, t.id, t.name);
+      let d = theirs.reduce(step, shown);
+      for (let i = 0; fullGroups && canAddGroup(d); i++) d = addGroup(d, `Filler ${i}`, `gf${i}`);
+      const memberOf = { ...d.memberOf };
+      for (let i = 0; fullMembers && Object.keys(memberOf).length < MAX_MEMBERSHIPS; i++) memberOf[`box:f${i}`] = "g1";
+      return { ...d, memberOf };
+    });
+
+/** Counts each branch a property reaches; `reached` fails for one it never did. */
+function branches() {
+  const seen = new Map<string, number>();
+  return {
+    count: (branch: string) => seen.set(branch, (seen.get(branch) ?? 0) + 1),
+    reached: (...wanted: string[]) => {
+      for (const branch of wanted) assert.ok((seen.get(branch) ?? 0) > 0, `never reached "${branch}": ${JSON.stringify([...seen])}`);
+    },
+  };
+}
+
+test("G2: Done of several steps (renames, an add) decided on the groups shown makes every step on the groups saved by then, or leaves them the same object", () => {
+  const { count, reached } = branches();
+  fc.assert(
+    fc.property(
+      shownArb.chain((shown) =>
+        fc.tuple(
+          fc.constant(shown),
+          savedArb(shown),
+          fc.shuffledSubarray(shown.groups.map((g) => g.id), { maxLength: Math.min(shown.groups.length, RENAME_TO.length) }),
+          fc.shuffledSubarray(RENAME_TO, { minLength: RENAME_TO.length }),
+          fc.constantFrom("", ...ADD_NAMES),
+        ),
+      ),
+      ([shown, saved, ids, targets, addText]) => {
+        const drafts = new Map(ids.map((id, i) => [id, targets[i]!]));
+        const check = doneCheck(shown, drafts, addText);
+        assert.equal(check.error, null);
+        const after = check.change!(saved);
+        assert.ok(valid(after));
+        const several = drafts.size + (addText === "" ? 0 : 1) >= 2;
+        // What every step together makes there, worked out from the drafts and the groups saved.
+        const renamed = saved.groups.map((g) => ({ id: g.id, name: drafts.get(g.id) ?? g.name }));
+        const names = [...renamed.map((g) => g.name), ...(addText === "" ? [] : [addText])].map((n) => n.toLowerCase());
+        const gone = ids.some((id) => !saved.groups.some((g) => g.id === id));
+        const taken = new Set(names).size < names.length;
+        const full = addText !== "" && saved.groups.length >= MAX_GROUPS;
+        if (gone || taken || full) {
+          assert.equal(after, saved, "refused whole: the same object");
+          if (several) count(gone ? "refused: a renamed group gone" : taken ? "refused: a name taken" : "refused: groups at the limit");
+          return;
+        }
+        assert.deepEqual(after.groups.slice(0, renamed.length), renamed);
+        const added = after.groups.slice(renamed.length);
+        assert.deepEqual(added.map((g) => g.name), addText === "" ? [] : [addText]);
+        for (const g of added) assert.ok(!saved.groups.some((x) => x.id === g.id) && !Object.values(saved.memberOf).includes(g.id), "a new ID");
+        assert.equal(after.memberOf, saved.memberOf);
+        if (several) count("made whole");
+      },
+    ),
+    params,
+  );
+  reached("made whole", "refused: a renamed group gone", "refused: a name taken", "refused: groups at the limit");
+});
+
+test("G2: Move into a new group decided on the groups shown makes the group and moves the row on the groups saved by then, moves it into a group of that name made meanwhile, or leaves them the same object", () => {
+  const { count, reached } = branches();
+  fc.assert(
+    fc.property(
+      shownArb.chain((shown) => fc.tuple(fc.constant(shown), savedArb(shown), fc.constantFrom(...ROW_KEYS), fc.constantFrom(...ADD_NAMES, ...RENAME_TO))),
+      ([shown, saved, key, name]) => {
+        const check = moveCheck(shown, key, { kind: "new", name });
+        assert.equal(check.error, null);
+        const after = check.change!(saved);
+        assert.ok(valid(after));
+        const room = Object.keys(saved.memberOf).includes(key) || Object.keys(saved.memberOf).length < MAX_MEMBERSHIPS;
+        const meanwhile = saved.groups.find((g) => g.name.toLowerCase() === name.toLowerCase());
+        if (meanwhile !== undefined) {
+          // One step: the move into that group.
+          if (room) assert.deepEqual(after, { groups: saved.groups, memberOf: { ...saved.memberOf, [key]: meanwhile.id } });
+          else assert.equal(after, saved, "refused whole: the same object");
+          count(room ? "into a group made meanwhile" : "into a group made meanwhile: refused");
+          return;
+        }
+        if (!room || saved.groups.length >= MAX_GROUPS) {
+          assert.equal(after, saved, "refused whole: the same object");
+          count(room ? "refused: groups at the limit" : "refused: memberships at the limit");
+          return;
+        }
+        const id = after.groups.at(-1)!.id;
+        assert.deepEqual(after, { groups: [...saved.groups, { id, name }], memberOf: { ...saved.memberOf, [key]: id } });
+        assert.ok(!saved.groups.some((g) => g.id === id) && !Object.values(saved.memberOf).includes(id), "a new ID");
+        count("made whole");
+      },
+    ),
+    params,
+  );
+  reached("made whole", "refused: groups at the limit", "refused: memberships at the limit", "into a group made meanwhile");
+});
+
 test("G2: from an empty document, a long run of changes never passes a limit", () => {
   let d = EMPTY_GROUPS;
   for (let i = 0; i < MAX_GROUPS + 10; i++) d = addGroup(d, `Group ${i}`, newGroupId(d));
@@ -285,6 +425,78 @@ test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which
   assert.equal(canMoveKey(doc([["g1", "Clients"]]), "box:constructor"), true);
   const view = readFileSync(join(import.meta.dirname, "..", "client", "box-groups-view.ts"), "utf8");
   assert.doesNotMatch(view, /MAX_GROUPS|MAX_MEMBERSHIPS|hasOwnProperty|\.length >=/);
+});
+
+/**
+ * The functions (and top levels) of a source that call more than one change of the groups, each as
+ * "line: the changes it calls". A step passed to `allOrNone` is a function of its own; a local
+ * function or arrow that calls a change counts as a change where it is called. Steps run another
+ * way (functions of one change each, applied by `reduce`) are not found.
+ */
+function severalChanges(file: string, source: string, changes: readonly string[]): string[] {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const scopes: ts.Node[] = [code];
+  const helpers = new Map<string, ts.Node>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) {
+      scopes.push(node);
+      if (ts.isFunctionDeclaration(node) && node.name !== undefined) helpers.set(node.name.text, node);
+      if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) helpers.set(node.parent.name.text, node);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(code);
+  const callsIn = (scope: ts.Node, names: ReadonlySet<string>): string[] => {
+    const found: string[] = [];
+    const walk = (node: ts.Node): void => {
+      if (node !== scope && ts.isFunctionLike(node)) return;
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.has(node.expression.text)) found.push(node.expression.text);
+      ts.forEachChild(node, walk);
+    };
+    walk(scope);
+    return found;
+  };
+  const names = new Set(changes);
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const [name, helper] of helpers) {
+      if (names.has(name) || callsIn(helper, names).length === 0) continue;
+      names.add(name);
+      grown = true;
+    }
+  }
+  return scopes.flatMap((scope) => {
+    const calls = callsIn(scope, names);
+    return calls.length < 2 ? [] : [`${code.getLineAndCharacterOfPosition(scope.getStart()).line + 1}: ${calls.join(", ")}`];
+  });
+}
+
+test("a change of several steps is built with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of the groups", () => {
+  const root = join(import.meta.dirname, "..");
+  const shared = readFileSync(join(root, "shared", "box-groups.ts"), "utf8");
+  // Every change: an exported function from a document to a document.
+  const changes = [...shared.matchAll(/export function (\w+)\(doc: BoxGroups\b[^)]*\): BoxGroups\b/g)].map((m) => m[1]!);
+  assert.deepEqual([...changes].sort(), ["addGroup", "deleteGroup", "moveKey", "renameGroup", "renameGroups"]);
+  const found = (body: string) => severalChanges("shape.ts", `const change = (latest: BoxGroups) => {\n${body}\n};`, changes);
+  // The check finds both changes made in part in client/box-groups-view.ts before allOrNone (main at 58812f3).
+  const before = readFileSync(join(root, "test", "fixtures", "box-groups-view-58812f3.ts.txt"), "utf8");
+  assert.deepEqual(severalChanges("client/box-groups-view.ts", before, changes), ["109: moveKey, moveKey, addGroup", "180: renameGroups, addGroup"]);
+  // It finds the usual shapes: nested, through a name (with a type, through a condition), through a local helper.
+  assert.equal(found("return moveKey(addGroup(latest, name, id), key, id);").length, 1);
+  assert.equal(found("const made = addGroup(latest, name, id);\nreturn moveKey(made, key, id);").length, 1);
+  assert.equal(found("const made: BoxGroups = addGroup(latest, name, id);\nreturn moveKey(made, key, id);").length, 1);
+  assert.equal(found("const renamed = renames.size === 0 ? latest : renameGroups(latest, renames);\nreturn adding ? addGroup(renamed, text, newGroupId(renamed)) : renamed;").length, 1);
+  assert.equal(found("const add = (d: BoxGroups) => addGroup(d, name, id);\nreturn moveKey(add(latest), key, id);").length, 1);
+  assert.equal(found("function add(d: BoxGroups) { return addGroup(d, name, id); }\nreturn moveKey(add(latest), key, id);").length, 1);
+  // A step of allOrNone made of two changes is found too; allOrNone's steps of one change each pass.
+  assert.equal(found("return allOrNone((d) => moveKey(addGroup(d, name, id), key, id))(latest);").length, 1);
+  assert.deepEqual(found("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);"), []);
+  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(root, dir)).map((f) => `${dir}/${f}`));
+  assert.ok(files.includes("client/box-groups-view.ts") && files.includes("client/boxes-screen.tsx"));
+  for (const file of files.filter((f) => f !== "shared/box-groups.ts")) {
+    assert.deepEqual(severalChanges(file, readFileSync(join(root, file), "utf8"), changes), [], file);
+  }
 });
 
 // ---- G4: collapsed sections on this device ---------------------------------------------------------

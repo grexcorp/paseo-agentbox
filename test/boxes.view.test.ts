@@ -23,8 +23,8 @@ import {
   type GroupsState,
   type TabState,
 } from "../client/boxes-view";
-import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange } from "../client/box-groups-view";
-import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups } from "../shared/box-groups";
+import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups } from "../client/box-groups-view";
+import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups, type GroupsChange } from "../shared/box-groups";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -1188,6 +1188,43 @@ test("a group change the groups saved by then make pointless says so in one sent
   assert.equal(same.state.writes, 0);
   // A write that fails says so.
   assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update), "The groups weren't saved. Try again.");
+});
+
+test("a group change of several steps is made all or none: a step the groups saved by then refuse leaves them as they are, and says so", async () => {
+  const shown = groupDoc([["ga", "Alpha"]]);
+  const meanwhile = "The groups changed meanwhile. Check and try again.";
+  const write = async (change: GroupsChange, start: BoxGroups) => {
+    let saved = start;
+    const message = await writeGroups(shown, change, async (c) => ((saved = c(saved)), true));
+    return { saved, message };
+  };
+  // Done with a rename and an add; another app made a group of the rename's name meanwhile: nothing is added.
+  const taken = groupDoc([["ga", "Alpha"], ["gb", "Work"]]);
+  const done = await write(doneCheck(shown, new Map([["ga", "Work"]]), "Home").change!, taken);
+  assert.deepEqual(done, { saved: taken, message: meanwhile });
+  assert.equal(done.saved, taken, "the same object");
+  // Move into a new group; the memberships were filled to the cap meanwhile: no group is made.
+  const full = groupDoc([["ga", "Alpha"]], Object.fromEntries(Array.from({ length: MAX_MEMBERSHIPS }, (_, i) => [`box:b${i}`, "ga"])));
+  const moved = await write(moveCheck(shown, "box:web", { kind: "new", name: "Home" }).change!, full);
+  assert.deepEqual(moved, { saved: full, message: meanwhile });
+  assert.equal(moved.saved, full, "the same object");
+  // A group of that name made meanwhile, at the cap: the one step, the move into it, is refused as a whole too.
+  const fullWithHome = groupDoc([["ga", "Alpha"], ["gh", "Home"]], full.memberOf);
+  const into = await write(moveCheck(shown, "box:web", { kind: "new", name: "home" }).change!, fullWithHome);
+  assert.deepEqual(into, { saved: fullWithHome, message: meanwhile });
+  // Done with renames; a renamed group was deleted meanwhile: no other rename and no add is made.
+  const two = groupDoc([["ga", "Alpha"], ["gb", "Beta"]]);
+  const gaGone = groupDoc([["gb", "Beta"]]);
+  for (const [drafts, addText] of [
+    [[["ga", "Work"], ["gb", "Home"]], "Lab"],
+    [[["ga", "Work"], ["gb", "Home"]], ""],
+    [[["ga", "Work"]], "Lab"],
+  ] as const) {
+    let saved = gaGone;
+    const message = await writeGroups(two, doneCheck(two, new Map(drafts), addText).change!, async (c) => ((saved = c(saved)), true));
+    assert.equal(saved, gaGone, `the same object: ${JSON.stringify([drafts, addText])}`);
+    assert.equal(message, meanwhile);
+  }
 });
 
 test("G5: no two rows share a group key, for any box list, jobs, projects and groups", () => {

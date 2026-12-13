@@ -11,7 +11,8 @@ import { cappedArray, cappedRecord } from "./capped";
  *
  * Every change is a function applied to the latest saved document (see `setSingleService` in
  * `shared/assignment.ts`): each is safe on any valid document, keeps the limits, and leaves the
- * document as it is (the same object) when it cannot be made there.
+ * document as it is (the same object) when it cannot be made there. A change of several steps:
+ * see `allOrNone`.
  */
 
 /** Most groups a document holds. */
@@ -159,12 +160,12 @@ export function renameGroup(doc: BoxGroups, id: string, name: string): BoxGroups
 
 /**
  * Gives groups new names (trimmed), all at once: each is checked against the names the groups end
- * with, so two groups can swap names. A rename of a group that is gone is left out; when any other
- * name cannot be taken there, nothing changes.
+ * with, so two groups can swap names. All or none: when a group to rename is gone, or any name
+ * cannot be taken there, nothing changes.
  */
 export function renameGroups(doc: BoxGroups, names: ReadonlyMap<string, string>): BoxGroups {
   const renamed = doc.groups.filter((g) => names.has(g.id));
-  if (renamed.length === 0) return doc;
+  if (renamed.length === 0 || renamed.length < names.size) return doc;
   const groups = doc.groups.map((g) => (names.has(g.id) ? { id: g.id, name: names.get(g.id)!.trim() } : g));
   if (renamed.some((g) => groupNameProblem(names.get(g.id)!, groups, g.id) !== null)) return doc;
   return { ...doc, groups };
@@ -190,4 +191,24 @@ export function moveKey(doc: BoxGroups, key: string, id: string | null): BoxGrou
   if (!doc.groups.some((g) => g.id === id)) return doc;
   if (!canMoveKey(doc, key)) return doc;
   return { ...doc, memberOf: { ...rest, [key]: id } };
+}
+
+/** A change of the groups; it gives the document it got (the same object) when it changes nothing there. */
+export type GroupsChange = (doc: BoxGroups) => BoxGroups;
+
+/**
+ * A change of several steps, each applied to what the one before gave: when any of them leaves the
+ * document as it is, the whole gives the document it got (the same object). Every change of more
+ * than one step is built with it, so none is made in part; a step with nothing to do is left out.
+ */
+export function allOrNone(...steps: readonly GroupsChange[]): GroupsChange {
+  return (doc) => {
+    let next = doc;
+    for (const step of steps) {
+      const after = step(next);
+      if (after === next) return doc;
+      next = after;
+    }
+    return next;
+  };
 }
