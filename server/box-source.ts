@@ -5,7 +5,7 @@ import type { BoxesResult } from "../shared/rpc";
 import { BOX_LIST_ARGV, NOT_ABSOLUTE, PROFILES_ARGV, type BoxCommand, type RunLimits, type RunResult } from "./box-command";
 import { SharedRead } from "./shared-read";
 
-/** How long a run may take; then the program and everything it started are killed. */
+/** How long a run may take; then its process group is killed. After a normal end nothing is killed. */
 export const BOX_TIMEOUT_MS = 5_000;
 /** The most output read from one run; more and the run fails. */
 export const MAX_BOX_OUTPUT_BYTES = 1 << 20;

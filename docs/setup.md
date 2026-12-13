@@ -102,7 +102,8 @@ seconds while one of its actions runs, and on *Refresh*), the daemon runs, at th
   arguments and no shell, in the folder `/`, as the daemon user;
 - with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
   (those that are set), so rootless Podman works and nothing else is passed on;
-- each for at most 5 seconds: then the program and everything it started (its process group) are killed;
+- each for at most 5 seconds: then the program's process group (the program and what it started in it) is
+  killed; after a normal end nothing is killed;
 - reading at most 1 MiB from each standard output (more counts as a failure); the error output is not read.
   Each has to exit with 0.
 
@@ -190,8 +191,9 @@ The exit code tells the plugin how it went:
 | 2 | Wrong arguments; the daemon log names it as a bug |
 
 Any other exit, a signal, or a program that cannot start counts as failed. `new`, `renew`, `profile` and `memory`
-may take up to 15 minutes, the others 2 minutes; then the program and everything it started are killed. Of each output the
-plugin reads at most 64 KiB, only to look for `is in use`, and drops the rest; nothing of it is shown or logged.
+may take up to 15 minutes, the others 2 minutes; then the program's process group is killed. After a normal end
+nothing is killed, so the containers Podman started keep running. Of each output the plugin reads at most 64 KiB,
+only to look for `is in use`, and drops the rest; nothing of it is shown or logged.
 
 Each action runs as a job, since Paseo gives up on a plugin call after 30 seconds: the button gets its answer at
 once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at

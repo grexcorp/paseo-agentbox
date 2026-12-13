@@ -9,7 +9,7 @@ import {
 import { logPart } from "../shared/one-line";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
 
-/** How long an action may take; then the program and everything it started are killed. */
+/** How long an action may take; then its process group is killed. After a normal end nothing is killed. */
 export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   new: 15 * 60_000,
   renew: 15 * 60_000,

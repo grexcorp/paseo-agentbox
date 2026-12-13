@@ -65,8 +65,11 @@ export interface BoxCommandOptions {
  * named by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never by a setting, and has to be
  * an absolute path. It runs without a shell, with an argv only the two lists or the action builder
  * make, in `/`, with only the allowed variables, in a process group of its own. A run ends by its
- * deadline whatever the program does: then the whole group is killed, also what it started and left
- * holding its output. Once the stop has begun, no run starts and the runs under way are killed.
+ * deadline whatever the program does: then the group is killed (SIGKILL), also what the program started
+ * in it and left holding its output; so it is when the output runs past its limit. Once the stop has
+ * begun, no run starts and the group of each run under way is killed. After a normal end the group is
+ * not killed, as Podman's containers and their helpers must keep running; what left the group is never
+ * killed here.
  */
 export class BoxCommand {
   private readonly running = new Set<() => void>();
@@ -91,7 +94,7 @@ export class BoxCommand {
     return { ok: true, path };
   }
 
-  /** Kills every run under way, with what it started; no run starts after it. */
+  /** Kills the process group of every run under way; no run starts after it. */
   stop(): void {
     this.stopped = true;
     for (const end of [...this.running]) end();
@@ -116,7 +119,7 @@ export class BoxCommand {
           cwd: "/",
           env: boxCommandEnv(this.options.daemonEnv),
           shell: false,
-          // A process group of its own, so a deadline or a stop kills everything the program started.
+          // A process group of its own, so a deadline or a stop kills the program with what it started in it.
           detached: true,
           stdio: ["ignore", "pipe", limits.stderr ? "pipe" : "ignore"],
         });
