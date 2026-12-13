@@ -1,5 +1,6 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import { boxActionArgv, NO_BOX, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
+import { boxKey, groupOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import { BOX_NAME_PATTERN, boxesForProjects, boxNameOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
@@ -14,6 +15,7 @@ import type { ButtonKind } from "./colors";
  * the owner does. Everything from the box list is shown as plain text; a preview only as an address
  * `safePreview` keeps. The only requests the tab sends are the `TabRequest`s made here: an action
  * and a box name of the box name pattern, and `data: true` only from the delete dialog's option.
+ * Own groups only sort the rows into sections: no request takes anything from them.
  */
 
 /** The answer of the boxes call as the tab has it: still loading, failed, or the answer. */
@@ -107,6 +109,10 @@ export interface MoreView {
 export interface BoxRow {
   /** The project's ID, or `box:NAME` for a box no project maps to. */
   key: string;
+  /** The row's key in the groups (`box:NAME` or `project:ID`, see `shared/box-groups.ts`); null without one. */
+  group: string | null;
+  /** More's button that moves the row to a group; null while the groups cannot be changed, or without a key. */
+  move: string | null;
   projectId: string | null;
   title: string;
   /** The box name the row acts on; null when there is none to act on. */
@@ -120,6 +126,29 @@ export interface BoxRow {
   notices: RowNotice[];
   more: MoreView;
 }
+
+/** A section of the list: a group, the rows in no group, or without groups "Projects" and "Other boxes". */
+export interface Section {
+  /** With groups, a group's ID or `other`, for collapsing; null for the two sections without groups. */
+  id: string | null;
+  title: string;
+  /** With groups, the number of rows, shown with the title; else null. */
+  count: number | null;
+  /** Collapsed on this device: the rows are not drawn. */
+  collapsed: boolean;
+  rows: BoxRow[];
+  /** What the section says without rows; null when it is left out then. */
+  empty: { label: string; hint: string | null } | null;
+}
+
+/** The owner's groups as the tab has them, and the sections collapsed on this device. */
+export interface GroupsState {
+  /** The saved document; null while it loads; `unreadable` when it cannot be read. */
+  saved: BoxGroups | "unreadable" | null;
+  collapsed: ReadonlySet<string>;
+}
+
+export const NO_GROUPS_STATE: GroupsState = { saved: null, collapsed: new Set() };
 
 export interface BoxesView {
   /** Instead of box data, when the host has no box overview. */
@@ -136,6 +165,12 @@ export interface BoxesView {
   projects: BoxRow[];
   /** Boxes no project maps to, in the order of the list, then names only a job or a refusal knows. */
   others: BoxRow[];
+  /** The rows of `projects` and `others`, each once, in sections. */
+  sections: Section[];
+  /** "New Group…" or "Edit Groups…"; null while the groups cannot be changed. */
+  groupsButton: string | null;
+  /** One plain notice when the saved groups cannot be read, with the button that clears them; else null. */
+  groupsNotice: { text: string; clear: string } | null;
   pollMs: number;
 }
 
@@ -195,9 +230,12 @@ function activityOf(name: string, answer: BoxesResult, tab: TabState, atProject:
 
 const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null };
 
+/** Where a row goes in the groups: its key, and More's Move button. */
+type Place = Pick<BoxRow, "group" | "move">;
+
 /** A row for the box name `name`, with its box from the list or none. */
 function boxRow(
-  base: { key: string; projectId: string | null; title: string; rootPath: string | null; hint: string | null },
+  base: Place & { key: string; projectId: string | null; title: string; rootPath: string | null; hint: string | null },
   name: string,
   box: Box | null,
   activity: Activity,
@@ -262,9 +300,88 @@ function updatedOf(checkedAt: string, now: number): string | null {
   return Number.isNaN(at) ? null : BOX_TEXTS.updated(clock(at, now));
 }
 
-export function boxesView(projects: readonly TabProject[], answer: BoxesAnswer, now: number, tab: TabState = NO_TAB_STATE): BoxesView {
+/**
+ * Each project's key in the groups: `box:NAME` when its folder name is a box name no other project
+ * has and the box list does not have twice (then it is the key of its box too), else `project:ID`,
+ * as for every project whose box is ambiguous. Taken from the projects and the names the list has
+ * twice alone, so a project keeps its group while the box list cannot be read.
+ */
+function projectKeys(projects: readonly TabProject[], twice: ReadonlySet<string>): Map<string, string | null> {
+  const folders = new Map<string, number>();
+  for (const p of projects) {
+    const name = boxNameOf(p.rootPath);
+    if (name !== null) folders.set(name, (folders.get(name) ?? 0) + 1);
+  }
+  return new Map(
+    projects.map((p) => {
+      const name = boxNameOf(p.rootPath);
+      return [p.id, name !== null && folders.get(name) === 1 && !twice.has(name) ? boxKey(name) : projectKey(p.id)];
+    }),
+  );
+}
+
+/** The box names the list has more than once (only an answer that bypassed the schema has any). */
+function namesTwice(boxes: readonly Box[]): Set<string> {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const box of boxes) (seen.has(box.name) ? twice : seen).add(box.name);
+  return twice;
+}
+
+/** The rows in sections: without (readable) groups "Projects" and "Other boxes"; with groups one each, then "Other". */
+function sectionsOf(rows: readonly BoxRow[], others: readonly BoxRow[], saved: BoxGroups | null, collapsed: ReadonlySet<string>): Section[] {
+  if (saved === null || saved.groups.length === 0) {
+    const projects: Section = {
+      id: null,
+      title: BOX_TEXTS.projects,
+      count: null,
+      collapsed: false,
+      rows: [...rows],
+      empty: { label: BOX_TEXTS.noProjects, hint: BOX_TEXTS.noProjectsHint },
+    };
+    return others.length === 0 ? [projects] : [projects, { id: null, title: BOX_TEXTS.others, count: null, collapsed: false, rows: [...others], empty: null }];
+  }
+  const all = [...rows, ...others];
+  const section = (id: string, title: string, members: BoxRow[]): Section => ({
+    id,
+    title,
+    count: members.length,
+    collapsed: collapsed.has(id),
+    rows: members,
+    empty: { label: BOX_TEXTS.groupEmpty, hint: null },
+  });
+  const sections = saved.groups.map((g) => section(g.id, g.name, all.filter((r) => groupOf(saved, r.group)?.id === g.id)));
+  const rest = all.filter((r) => groupOf(saved, r.group) === null);
+  if (rest.length > 0) sections.push(section(OTHER_SECTION, BOX_TEXTS.other, rest));
+  return sections;
+}
+
+export function boxesView(
+  projects: readonly TabProject[],
+  answer: BoxesAnswer,
+  now: number,
+  tab: TabState = NO_TAB_STATE,
+  groups: GroupsState = NO_GROUPS_STATE,
+): BoxesView {
+  // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
+  const twice = typeof answer === "string" || !answer.available ? new Set<string>() : namesTwice(answer.boxes);
+  const keys = projectKeys(projects, twice);
+  const saved = groups.saved === "unreadable" ? null : groups.saved;
+  const place = (group: string | null): Place => ({
+    group,
+    move: saved === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(saved, group)?.name ?? null),
+  });
+  const projectPlace = (id: string) => place(keys.get(id) ?? null);
+  const boxPlace = (name: string) => place(twice.has(name) ? null : boxKey(name));
+  /** The sections of the rows, and what the groups offer. */
+  const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => ({
+    ...view,
+    sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
+    groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
+    groupsNotice: groups.saved === "unreadable" ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups } : null,
+  });
   if (answer === "loading" || answer === "failed" || !answer.available) {
-    return {
+    return finish({
       note: answer === "loading" ? null : BOX_TEXTS.noOverview,
       counts: null,
       updated: null,
@@ -272,6 +389,7 @@ export function boxesView(projects: readonly TabProject[], answer: BoxesAnswer, 
       canCreate: false,
       projects: projects.map(({ id, title, rootPath }) => ({
         key: id,
+        ...projectPlace(id),
         projectId: id,
         title,
         name: null,
@@ -284,12 +402,12 @@ export function boxesView(projects: readonly TabProject[], answer: BoxesAnswer, 
       })),
       others: [],
       pollMs: pollMs(answer, tab),
-    };
+    });
   }
   const overview = boxesForProjects(projects, answer.boxes);
   const rows = overview.projects.map(({ id, match }, index): BoxRow => {
     const { title, rootPath } = projects[index]!;
-    const base = { key: id, projectId: id, title, rootPath, hint: null };
+    const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
     if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, tab, true));
     const name = boxNameOf(rootPath);
     if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, tab, true));
@@ -306,7 +424,14 @@ export function boxesView(projects: readonly TabProject[], answer: BoxesAnswer, 
   });
   const others = overview.unmatched.map((box) =>
     boxRow(
-      { key: `box:${box.name}`, projectId: null, title: called(box.name), rootPath: null, hint: box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject },
+      {
+        key: `box:${box.name}`,
+        ...boxPlace(box.name),
+        projectId: null,
+        title: called(box.name),
+        rootPath: null,
+        hint: box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
+      },
       box.name,
       box,
       activityOf(box.name, answer, tab, false),
@@ -319,9 +444,9 @@ export function boxesView(projects: readonly TabProject[], answer: BoxesAnswer, 
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
     const activity = activityOf(name, answer, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
-    others.push(boxRow({ key: `box:${name}`, projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity));
+    others.push(boxRow({ key: `box:${name}`, ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity));
   }
-  return {
+  return finish({
     note: null,
     counts: countsOf(answer.boxes),
     updated: updatedOf(answer.checkedAt, now),
@@ -330,7 +455,7 @@ export function boxesView(projects: readonly TabProject[], answer: BoxesAnswer, 
     projects: rows,
     others,
     pollMs: pollMs(answer, tab),
-  };
+  });
 }
 
 /** Names the New Box dialog refuses as taken: boxes in the list and names with a job under way or sent. */

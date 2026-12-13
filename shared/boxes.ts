@@ -33,8 +33,12 @@ export function safePreview(value: unknown): string | null {
   return url.href.length <= MAX_PREVIEW_LENGTH ? url.href : null;
 }
 
-// Control characters (C0, DEL and C1) are not shown in a role.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/**
+ * Characters not taken in a role or a group's name: control characters (Cc: C0, DEL, C1), format
+ * characters (Cf: zero-width characters, bidi overrides and isolates, the soft hyphen) and the
+ * line and paragraph separators (Zl, Zp). Invisible, or able to turn the text around it.
+ */
+export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 /**
  * One entry of the list the box command prints. Keys beyond these are dropped, not a reason to

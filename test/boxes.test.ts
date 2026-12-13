@@ -88,7 +88,7 @@ const validEntryArb = fc.record({
   state: fc.stringMatching(/^[a-z]{1,16}$/),
   imageCurrent: fc.boolean(),
   preview: fc.oneof(fc.constant(null), fc.constantFrom("https://example.com/", "https://box.example.com:8443/a?b=c")),
-  role: fc.oneof(fc.constant(null), fc.constantFrom("", "web", "db", "Primary database", "\u00e9t\u00e9", "x".repeat(64))),
+  role: fc.oneof(fc.constant(null), fc.constantFrom("", "web", "db", "Primary database", "\u00e9t\u00e9", "x".repeat(64), "\u65e5\u672c", "web \u2192 db")),
 });
 type Entry = Record<string, unknown>;
 const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
@@ -100,7 +100,25 @@ const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
     .constantFrom("http://example.com/", "javascript:alert(1)", "https://u:p@example.com/", "garbage", "", 5, false)
     .map((preview) => (e: Entry) => ({ ...e, preview })),
   fc
-    .constantFrom("x".repeat(65), "a\u0000b", "line\nbreak", "tab\there", "a\u007fb", "a\u0085b", "a\u009fb", 3, false)
+    .constantFrom(
+      "x".repeat(65),
+      "a\u0000b",
+      "line\nbreak",
+      "tab\there",
+      "a\u007fb",
+      "a\u0085b",
+      "a\u009fb",
+      // Format characters and the line and paragraph separators: invisible, or turning the text around.
+      "a\u2028b",
+      "a\u2029b",
+      "\u202eevil",
+      "a\u2066b\u2069",
+      "a\u200bb",
+      "a\u00adb",
+      "\ufeffweb",
+      3,
+      false,
+    )
     .map((role) => (e: Entry) => ({ ...e, role })),
   fc.constantFrom("name", "state", "imageCurrent", "preview", "role").map((key) => (e: Entry) => {
     const { [key]: _gone, ...rest } = e;

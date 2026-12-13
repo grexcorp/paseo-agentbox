@@ -1,4 +1,5 @@
 import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
+import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX } from "../shared/boxes";
 
 /*
@@ -123,4 +124,46 @@ export const BOX_TEXTS = {
   noAccount: "New agents of this project get no account from the plugin",
   ownAccount: "Chosen for this project",
   activeAccount: "The active account",
+
+  /** Own groups: they only sort this list. */
+  newGroup: "New Group…",
+  editGroups: "Edit Groups…",
+  other: "Other",
+  groupEmpty: "Empty. Pick this group for a box to put it here.",
+  groupsUnreadable: "The saved groups can't be read, so the list shows no groups.",
+  clearGroups: "Clear Groups…",
+  clearGroupsTitle: "Clear groups",
+  clearGroupsWhat: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
+  clearGroupsConfirm: "Clear Groups",
+  groupsNotSaved: "The groups weren't saved. Try again.",
+  groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
+  showGroup: (name: string, count: number) => `${name}, ${count}`,
+  /** More's button: where the row is, or "Move to Group…" when it is in none. */
+  inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${name}…`),
+  moveTitle: (title: string) => `Move ${quoted(title)} to`,
+  noGroup: "No group",
+  newGroupChoice: "New group:",
+  newGroupName: "Name",
+  moveHint: "Groups only sort this list. The box itself doesn't change.",
+  move: "Move",
+  groupsTitle: "Groups",
+  firstGroupTitle: "New group",
+  groupsWhat: "Groups sort this list, like folders. A box is in one group at most; the boxes themselves don't change.",
+  groupsDeleteHint: `Deleting a group moves its boxes to ${quoted("Other")}.`,
+  groupName: "Group name",
+  deleteGroup: "Delete",
+  deleteGroupLabel: (name: string) => `Delete the group ${quoted(name)}`,
+  addGroup: "Add",
+  firstGroupPlaceholder: "Name, for example: Clients",
+  addGroupPlaceholder: "Another group",
+  done: "Done",
+  /** Why a group name is not taken, one sentence. */
+  groupNameProblems: {
+    empty: "Give the group a name.",
+    long: `At most ${GROUP_NAME_MAX} characters.`,
+    control: "Leave out tabs, line breaks and invisible characters.",
+    taken: "A group with this name already exists.",
+  } satisfies Record<GroupNameProblem, string>,
+  groupsFull: `At most ${MAX_GROUPS} groups.`,
+  membershipsFull: `At most ${MAX_MEMBERSHIPS} boxes can be in groups; take one out first.`,
 } as const;

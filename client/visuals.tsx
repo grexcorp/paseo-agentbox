@@ -393,6 +393,96 @@ export function count(n: number, one: string, many = `${one}s`): string {
 }
 
 /**
+ * A section of a settings page whose rows can be folded away, like a folder: a chevron, the title
+ * and a count, drawn like Paseo's section headings (muted, small, the same margins). Pressing the
+ * heading folds or opens it; the count shows either way.
+ */
+export function FoldingSection({
+  title,
+  count,
+  collapsed,
+  label,
+  onToggle,
+  theme,
+  children,
+}: {
+  title: string;
+  count: number;
+  collapsed: boolean;
+  /** Read out for the heading, such as the title with the count. */
+  label: string;
+  onToggle(): void;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
+  const muted = theme.colors.foregroundMuted;
+  return (
+    <View style={{ marginBottom: 24 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: !collapsed }}
+        onPress={onToggle}
+        hitSlop={6}
+        style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginBottom: 12, marginLeft: 4 }}
+      >
+        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={SMALL + 2} color={muted} />
+        <Text style={{ color: muted, fontSize: SMALL }}>{title}</Text>
+        <View style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}>
+          <Text style={{ color: muted, fontSize: SMALL - 1, lineHeight: SMALL + 4 }}>{count}</Text>
+        </View>
+      </Pressable>
+      {collapsed ? null : <View style={{ gap: 12 }}>{children}</View>}
+    </View>
+  );
+}
+
+/** One choice of several, as a radio: a ring with a dot in it when chosen, the label, and what may follow it. */
+export function Choice({
+  label,
+  chosen,
+  onChoose,
+  theme,
+  children,
+}: {
+  label: string;
+  chosen: boolean;
+  onChoose(): void;
+  theme: PluginTheme;
+  /** After the label on its line, such as a name field. */
+  children?: ReactNode;
+}) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 36 }}>
+      <Pressable
+        accessibilityRole="radio"
+        accessibilityLabel={label}
+        accessibilityState={{ checked: chosen }}
+        onPress={onChoose}
+        hitSlop={4}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+      >
+        <View
+          style={{
+            width: 16,
+            height: 16,
+            borderRadius: 8,
+            borderWidth: 1.5,
+            borderColor: chosen ? theme.colors.foreground : theme.colors.foregroundMuted,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {chosen ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.colors.foreground }} /> : null}
+        </View>
+        <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{label}</Text>
+      </Pressable>
+      {children}
+    </View>
+  );
+}
+
+/**
  * A settings card outlined in the danger color, for state that is lost unless the user acts, such
  * as unsaved changes, or in the warning color for something that needs a look. Rows inside get the
  * same dividers as in a settings card.

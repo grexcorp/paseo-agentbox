@@ -29,6 +29,7 @@ import {
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
+import { boxGroupsDefinition } from "../shared/box-groups";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
@@ -191,6 +192,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const lock = new HostLock();
   const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, now, log);
   const settingsHandle = host.registerSettings(settingsDefinition);
+  // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
+  host.registerSettings(boxGroupsDefinition);
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(
     data,

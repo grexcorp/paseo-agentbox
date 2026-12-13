@@ -1,4 +1,5 @@
-// What the Boxes tab shows and sends (client/boxes-view.ts): invariants B9, B10, B17-B19 and examples.
+// What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-view.ts): invariants B9,
+// B10, B17-B19, G5-G7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -9,6 +10,7 @@ import {
   claudeProjectView,
   deleteDialog,
   newBoxCheck,
+  NO_GROUPS_STATE,
   NO_TAB_STATE,
   openPreview,
   pollMs,
@@ -17,8 +19,11 @@ import {
   vaultView,
   type BoxRow,
   type BoxesView,
+  type GroupsState,
   type TabState,
 } from "../client/boxes-view";
+import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange } from "../client/box-groups-view";
+import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups } from "../shared/box-groups";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -426,7 +431,7 @@ test("New Box: the name is checked while typing with the daemon's rule; not none
 
 test("the Boxes tab's texts write an ellipsis as one character, never three dots", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["boxes-texts.ts", "boxes-view.ts", "boxes-screen.tsx"]) {
+  for (const file of ["boxes-texts.ts", "boxes-view.ts", "box-groups-view.ts", "boxes-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
@@ -653,4 +658,344 @@ test("B9: box fields are shown as plain text only, and links open only through o
     assert.doesNotMatch(code, /openExternalUrl\(/, file);
   }
   assert.match(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
+});
+
+// ---- Own groups --------------------------------------------------------------------------------
+
+const groups = (saved: GroupsState["saved"], collapsed: string[] = []): GroupsState => ({ saved, collapsed: new Set(collapsed) });
+const groupDoc = (list: Array<[string, string]>, memberOf: Record<string, string> = {}): BoxGroups =>
+  boxGroupsSchema.parse({ groups: list.map(([id, name]) => ({ id, name })), memberOf });
+/** Each section: title, count, collapsed, row titles, and what it says when it has no rows. */
+const sectionsOf = (view: BoxesView) =>
+  view.sections.map((s) => [s.title, s.count, s.collapsed, s.rows.map((r) => r.title), s.rows.length === 0 ? (s.empty?.label ?? null) : null]);
+const GROUPED_PROJECTS = [
+  ...PROJECTS,
+  { id: "p-one", rootPath: "/srv/a/billing", title: "Billing A" },
+  { id: "p-two", rootPath: "/srv/b/billing", title: "Billing B" },
+  { id: "p-odd", rootPath: "/srv/projects/My_Project", title: "Odd" },
+];
+
+test("without groups the tab has its two sections as before, and offers New Group and Move to Group", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("worker")]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.deepEqual(sectionsOf(view), [
+    ["Projects", null, false, ["Web shop", "Research notes"], null],
+    ["Other boxes", null, false, ["worker"], null],
+  ]);
+  assert.deepEqual(view.sections.map((s) => s.id), [null, null]);
+  assert.equal(view.groupsButton, "New Group…");
+  assert.equal(view.groupsNotice, null);
+  assert.deepEqual(sectionsOf(boxesView([], answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS))), [
+    ["Projects", null, false, [], "No projects on this host yet"],
+  ]);
+  assert.deepEqual([...view.projects, ...view.others].map((r) => r.move), ["Move to Group…", "Move to Group…", "Move to Group…"]);
+  // No other boxes: no section for them. While the groups load: no group button, no Move.
+  const loading = boxesView(PROJECTS, answer([box("web-shop")]), NOW);
+  assert.deepEqual(sectionsOf(loading).map((s) => s[0]), ["Projects"]);
+  assert.equal(loading.groupsButton, null);
+  assert.deepEqual(loading.projects.map((r) => r.move), [null, null]);
+});
+
+test("G5: a row's group key: box:NAME for a row with a box name, project:ID for a project without one", () => {
+  const view = boxesView(
+    GROUPED_PROJECTS,
+    answer([box("web-shop"), box(NO_BOX), box("worker")], { jobs: [job("web-tools", { action: "new", state: "running", endedAt: null })] }),
+    NOW,
+    NO_TAB_STATE,
+    groups(EMPTY_GROUPS),
+  );
+  assert.deepEqual(
+    [...view.projects, ...view.others].map((r) => [r.title, r.group]),
+    [
+      ["Web shop", "box:web-shop"],
+      // A project whose box is still to come keeps its key once the box exists.
+      ["Research notes", "box:research-notes"],
+      ["Billing A", "project:p-one"],
+      ["Billing B", "project:p-two"],
+      ["Odd", "project:p-odd"],
+      ["Shared box", "box:none"],
+      ["worker", "box:worker"],
+      ["web-tools", "box:web-tools"],
+    ],
+  );
+  // Without a box overview, projects keep the same keys, so their groups stay.
+  const off = boxesView(GROUPED_PROJECTS, "failed", NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.deepEqual(off.projects.map((r) => r.group), ["box:web-shop", "box:research-notes", "project:p-one", "project:p-two", "project:p-odd"]);
+  // A project ID a key cannot hold gives no key and no Move.
+  const odd = boxesView([{ id: "a b", rootPath: "/srv/My_Project", title: "Odd" }], answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.deepEqual([odd.projects[0]!.group, odd.projects[0]!.move], [null, null]);
+});
+
+test("with groups: a section per group in the order made, with its count, then Other; an empty group says how to fill it", () => {
+  const saved = groupDoc(
+    [["g1", "Clients"], ["g2", "Personal"], ["g3", "Archive"]],
+    { "box:research-notes": "g1", "box:worker": "g1", "project:p-odd": "g2", "box:gone": "g2", "box:web-shop": "g9" },
+  );
+  const view = boxesView(GROUPED_PROJECTS, answer([box("web-shop"), box("worker")]), NOW, NO_TAB_STATE, groups(saved, ["g2"]));
+  assert.deepEqual(sectionsOf(view), [
+    ["Clients", 2, false, ["Research notes", "worker"], null],
+    // A membership whose row is gone is kept but not shown.
+    ["Personal", 1, true, ["Odd"], null],
+    ["Archive", 0, false, [], "Empty. Pick this group for a box to put it here."],
+    // A membership to a group that is gone is ignored.
+    ["Other", 3, false, ["Web shop", "Billing A", "Billing B"], null],
+  ]);
+  assert.deepEqual(view.sections.map((s) => s.id), ["g1", "g2", "g3", "other"]);
+  assert.equal(view.groupsButton, "Edit Groups…");
+  assert.deepEqual([row(view, "worker").move, row(view, "Web shop").move], ["Group: Clients…", "Move to Group…"]);
+  // Nothing in no group: no Other.
+  const all = groupDoc([["g1", "Clients"]], { "box:web-shop": "g1", "box:research-notes": "g1" });
+  assert.deepEqual(sectionsOf(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(all))).map((s) => s[0]), ["Clients"]);
+});
+
+test("G6: saved groups that cannot be read show as no groups with one plain notice; the one way out is to clear them", () => {
+  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("unreadable", ["g1"]));
+  assert.deepEqual(sectionsOf(view).map((s) => s[0]), ["Projects", "Other boxes"]);
+  assert.deepEqual(view.groupsNotice, { text: "The saved groups can't be read, so the list shows no groups.", clear: "Clear Groups…" });
+  assert.equal(view.groupsButton, null);
+  assert.deepEqual([...view.projects, ...view.others].map((r) => r.move), [null, null, null]);
+  // Also without a box overview.
+  assert.deepEqual(boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups("unreadable")).groupsNotice, view.groupsNotice);
+  // Clearing asks first, in one sentence; the screen then resets the document, which reads as no groups.
+  assert.deepEqual(clearGroupsDialog(), {
+    title: "Clear groups",
+    text: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
+    confirm: "Clear Groups",
+  });
+  assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
+  // Readable groups: no notice.
+  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS)).groupsNotice, null);
+});
+
+const anyGroups: fc.Arbitrary<GroupsState> = fc
+  .record({
+    groups: fc.uniqueArray(fc.record({ id: fc.constantFrom("g1", "g2", "g3"), name: fc.constantFrom("Clients", "Personal", "Lab") }), {
+      maxLength: 3,
+      selector: (g) => g.id,
+    }),
+    memberOf: fc.dictionary(fc.constantFrom(...NAMES.map((n) => `box:${n}`), "project:p-shop", "box:gone"), fc.constantFrom("g1", "g2", "g3", "g9"), {
+      maxKeys: 6,
+    }),
+    collapsed: fc.uniqueArray(fc.constantFrom("g1", "g2", "g3", "other"), { maxLength: 4 }),
+  })
+  .chain(({ groups: list, memberOf, collapsed }) => {
+    const parsed = boxGroupsSchema.safeParse({ groups: list, memberOf });
+    return fc.constantFrom<GroupsState>(
+      { saved: parsed.success ? parsed.data : "unreadable", collapsed: new Set(collapsed) },
+      { saved: "unreadable", collapsed: new Set() },
+      NO_GROUPS_STATE,
+    );
+  });
+
+test("G5: with or without groups, every row the tab has is shown in exactly one section", () => {
+  fc.assert(
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        const view = boxesView(projects, result, NOW, state, g);
+        const inSections = view.sections.flatMap((s) => s.rows);
+        assert.deepEqual(new Set(inSections), new Set([...view.projects, ...view.others]));
+        assert.equal(inSections.length, view.projects.length + view.others.length);
+        const saved = g.saved;
+        if (saved === null || saved === "unreadable" || saved.groups.length === 0) {
+          assert.deepEqual(view.sections.map((s) => s.id), view.others.length > 0 ? [null, null] : [null]);
+        } else {
+          for (const s of view.sections) {
+            for (const r of s.rows) {
+              const member: string | undefined = r.group === null ? undefined : saved.memberOf[r.group];
+              assert.equal(s.id, member !== undefined && saved.groups.some((x) => x.id === member) ? member : "other");
+            }
+            assert.equal(s.collapsed, g.collapsed.has(s.id!));
+          }
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("G7: groups are display only: every request the tab can send is the same with any groups, or none", () => {
+  fc.assert(
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
+      const plain = requestsOf(boxesView(projects, result, NOW, state), NAMES, projects, result, state);
+      const grouped = requestsOf(boxesView(projects, result, NOW, state, g), NAMES, projects, result, state);
+      const sorted = (list: typeof plain) => list.map((x) => JSON.stringify(x)).sort();
+      assert.deepEqual(sorted(grouped), sorted(plain));
+    }),
+    params,
+  );
+});
+
+test("G7: nothing on the box action path reads the groups; the daemon only registers their document", () => {
+  const root = join(import.meta.dirname, "..");
+  const read = (file: string) => readFileSync(join(root, file), "utf8");
+  // The groups' modules make no request and know no action.
+  for (const file of ["shared/box-groups.ts", "client/box-groups-view.ts"]) {
+    assert.doesNotMatch(read(file), /box-actions|TabRequest|boxActionArgv|boxActionRpc/, file);
+  }
+  // The action path imports nothing of the groups.
+  for (const file of ["shared/box-actions.ts", "server/box-actions.ts", "server/box-command.ts", "server/box-source.ts", "shared/rpc.ts"]) {
+    assert.doesNotMatch(read(file), /box-groups|memberOf|groupOf/, file);
+  }
+  // On the daemon only the plugin's setup names the groups, to register their document.
+  const server = readdirSync(join(root, "server")).filter((f) => /box-groups/.test(read(`server/${f}`)));
+  assert.deepEqual(server, ["plugin.ts"]);
+  const plugin = read("server/plugin.ts");
+  assert.deepEqual(plugin.match(/\bboxGroups\w*/g), ["boxGroupsDefinition", "boxGroupsDefinition"]);
+  assert.match(plugin, /registerSettings\(boxGroupsDefinition\)/);
+  // The tab's one maker of requests and its one sender take nothing from the groups.
+  const view = read("client/boxes-view.ts");
+  const maker = view.match(/function request\([^]*?\n\}/)?.[0] ?? "";
+  assert.ok(maker.length > 0);
+  assert.doesNotMatch(maker, /group|saved|memberOf/i);
+  const screen = read("client/boxes-screen.tsx");
+  const sender = screen.match(/async function send\([^]*?\n {2}\}/)?.[0] ?? "";
+  assert.ok(sender.length > 0);
+  assert.doesNotMatch(sender, /group|saved|memberOf/i);
+});
+
+test("Move to Group: a choice per group, No group, or a new group by name; the box itself doesn't change", () => {
+  const saved = groupDoc([["g1", "Clients"], ["g2", "Personal"]], { "box:web-shop": "g2" });
+  const dialog = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
+  assert.equal(dialog.title, "Move “Web shop” to");
+  assert.deepEqual(dialog.choices, [
+    { id: "g1", label: "Clients" },
+    { id: "g2", label: "Personal" },
+    { id: null, label: "No group" },
+  ]);
+  assert.equal(dialog.current, "g2");
+  assert.equal(dialog.newChoice, "New group:");
+  assert.equal(dialog.hint, "Groups only sort this list. The box itself doesn't change.");
+  assert.equal(dialog.confirm, "Move");
+  const moved = moveCheck(saved, "box:web-shop", { kind: "group", id: "g1" });
+  assert.equal(moved.error, null);
+  assert.deepEqual(moved.change!(saved).memberOf, { "box:web-shop": "g1" });
+  assert.deepEqual(moveCheck(saved, "box:web-shop", { kind: "group", id: null }).change!(saved).memberOf, {});
+  // A new group: its name is checked; the change makes it and moves the row there.
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: " " }).error, "Give the group a name.");
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "x".repeat(41) }).error, "At most 40 characters.");
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "clients" }).error, "A group with this name already exists.");
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "a\tb" }).error, "Leave out tabs, line breaks and invisible characters.");
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "a\u200bb" }).error, "Leave out tabs, line breaks and invisible characters.");
+  const made = moveCheck(saved, "box:worker", { kind: "new", name: " Lab " }).change!(saved);
+  const lab = made.groups.find((g) => g.name === "Lab");
+  assert.ok(lab);
+  assert.equal(made.memberOf["box:worker"], lab.id);
+  // Applied to the document as saved by then: a group deleted meanwhile is not filled again.
+  assert.deepEqual(moved.change!(groupDoc([["g2", "Personal"]], { "box:web-shop": "g2" })).memberOf, { "box:web-shop": "g2" });
+  // The limits say so in one sentence.
+  const full = groupDoc(
+    Array.from({ length: MAX_GROUPS }, (_, i) => [`g${i}`, `Group ${i}`]),
+    Object.fromEntries(Array.from({ length: MAX_MEMBERSHIPS }, (_, i) => [`box:b${i}`, "g0"])),
+  );
+  assert.equal(moveCheck(full, "box:b1", { kind: "new", name: "One more" }).error, "At most 50 groups.");
+  assert.equal(moveCheck(full, "box:new-one", { kind: "group", id: "g1" }).error, "At most 1000 boxes can be in groups; take one out first.");
+  assert.equal(moveCheck(full, "box:b1", { kind: "group", id: "g1" }).error, null);
+});
+
+test("Edit Groups: names to change, Delete per group, a field to add one, Done checks every name", () => {
+  const none = editGroupsDialog(EMPTY_GROUPS);
+  assert.deepEqual([none.title, none.groups, none.deleteHint, none.addPlaceholder], ["New group", [], null, "Name, for example: Clients"]);
+  assert.equal(none.intro, "Groups sort this list, like folders. A box is in one group at most; the boxes themselves don't change.");
+  const saved = groupDoc([["g1", "Clients"], ["g2", "Personal"]]);
+  const some = editGroupsDialog(saved);
+  assert.deepEqual([some.title, some.groups, some.deleteHint, some.addPlaceholder], [
+    "Groups",
+    [{ id: "g1", name: "Clients" }, { id: "g2", name: "Personal" }],
+    "Deleting a group moves its boxes to “Other”.",
+    "Another group",
+  ]);
+  assert.equal(addCheck(saved, "").error, "Give the group a name.");
+  assert.equal(addCheck(saved, "PERSONAL").error, "A group with this name already exists.");
+  assert.deepEqual(addCheck(saved, " Lab ").change!(saved).groups.map((g) => g.name), ["Clients", "Personal", "Lab"]);
+  // Done: renames, and what is typed in the add field, each checked first.
+  const done = doneCheck(saved, new Map([["g1", "Customers"]]), "Lab");
+  assert.equal(done.error, null);
+  assert.deepEqual(done.change!(saved).groups.map((g) => g.name), ["Customers", "Personal", "Lab"]);
+  assert.deepEqual(doneCheck(saved, new Map([["g1", ""]]), ""), { error: "Give the group a name.", field: "g1", change: null });
+  assert.deepEqual(doneCheck(saved, new Map([["g1", "personal"]]), "").field, "g1");
+  // Two drafts with one name, and a draft against the add field.
+  assert.equal(doneCheck(saved, new Map([["g1", "Lab"], ["g2", "lab"]]), "").field, "g2");
+  assert.equal(doneCheck(saved, new Map([["g1", "Lab"]]), "lab").field, "add");
+  // Nothing changed: Done just closes.
+  assert.equal(doneCheck(saved, new Map([["g1", "Clients"]]), " ").change!(saved), saved);
+  // The renames are checked as a whole, against the names they end with: two groups can swap names.
+  const swap = doneCheck(saved, new Map([["g1", "Personal"], ["g2", "clients"]]), "");
+  assert.equal(swap.error, null);
+  assert.deepEqual(swap.change!(saved).groups.map((g) => g.name), ["Personal", "clients"]);
+  assert.equal(doneCheck(saved, new Map([["g2", "Clients"]]), "").field, "g2", "a name another group keeps");
+  assert.equal(doneCheck(saved, new Map([["g1", "Lab"]]), "clients").error, null, "a name a rename gives up can be added");
+  // Cancel closes and drops the names typed; Done saves them.
+  assert.deepEqual([some.cancel, some.confirm], ["Cancel", "Done"]);
+});
+
+test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async () => {
+  const shown = groupDoc([["g1", "Clients"]]);
+  /** The groups another app saved meanwhile, with what the screen writes applied to them. */
+  const store = (saved: BoxGroups, ok = true) => {
+    const state = { saved, writes: 0 };
+    const update = async (change: GroupsChange) => {
+      state.writes++;
+      state.saved = change(state.saved);
+      return ok;
+    };
+    return { state, update };
+  };
+  const meanwhile = "The groups changed meanwhile. Check and try again.";
+  // The group was deleted meanwhile: the row is not moved, and the screen says why.
+  const gone = store(EMPTY_GROUPS);
+  assert.equal(await writeGroups(shown, moveCheck(shown, "box:web-shop", { kind: "group", id: "g1" }).change!, gone.update), meanwhile);
+  assert.deepEqual(gone.state.saved, EMPTY_GROUPS);
+  // A name taken meanwhile: the group is not added, and the screen says why.
+  const taken = store(groupDoc([["g1", "Clients"], ["g2", "Lab"]]));
+  assert.equal(await writeGroups(shown, addCheck(shown, "lab").change!, taken.update), meanwhile);
+  assert.equal(await writeGroups(shown, doneCheck(shown, new Map([["g1", "LAB"]]), "").change!, taken.update), meanwhile);
+  // Moving to a new group whose name was made meanwhile moves the row into that group.
+  const made = store(groupDoc([["g2", "Lab"]]));
+  assert.equal(await writeGroups(shown, moveCheck(shown, "box:web-shop", { kind: "new", name: " lab " }).change!, made.update), null);
+  assert.deepEqual(made.state.saved, groupDoc([["g2", "Lab"]], { "box:web-shop": "g2" }));
+  // Nothing to change on the groups shown: nothing is written, nothing said.
+  const same = store(shown);
+  assert.equal(await writeGroups(shown, moveCheck(shown, "box:web-shop", { kind: "group", id: null }).change!, same.update), null);
+  assert.equal(same.state.writes, 0);
+  // A write that fails says so.
+  assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update), "The groups weren't saved. Try again.");
+});
+
+test("G5: no two rows share a group key, for any box list, jobs, projects and groups", () => {
+  fc.assert(
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        const view = boxesView(projects, result, NOW, state, g);
+        const keys = [...view.projects, ...view.others].map((r) => r.group).filter((k) => k !== null);
+        assert.equal(new Set(keys).size, keys.length, JSON.stringify(keys));
+      }
+    }),
+    params,
+  );
+});
+
+test("G5: a box name the list has twice: the project is ambiguous and keyed by its ID, the boxes get no key and no Move", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-shop", { state: "exited" })]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.deepEqual(
+    [...view.projects, ...view.others].map((r) => [r.title, r.group, r.move]),
+    [
+      ["Web shop", "project:p-shop", "Move to Group…"],
+      ["Research notes", "box:research-notes", "Move to Group…"],
+      ["web-shop", null, null],
+      ["web-shop", null, null],
+    ],
+  );
+});
+
+test("without a box overview the groups button stays in the top line, as Move stays at the rows", () => {
+  const view = boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.notEqual(view.note, null);
+  assert.equal(view.groupsButton, "New Group…");
+  assert.deepEqual(view.projects.map((r) => r.move), ["Move to Group…", "Move to Group…"]);
+  // The screen draws the top line in one piece: the note does not replace the buttons.
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  const topLine = screen.match(/function TopLine\([^]*?\n\}\n/)?.[0] ?? "";
+  assert.ok(topLine.length > 0);
+  assert.equal(topLine.match(/\breturn\b/g)?.length, 1, "one return in TopLine");
+  assert.equal(topLine.match(/view\.groupsButton/g)?.length, 2, "the groups button drawn once");
 });

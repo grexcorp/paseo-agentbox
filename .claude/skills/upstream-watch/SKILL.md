@@ -35,8 +35,8 @@ Kept here; a run does not derive them anew.
 - **Paseo** (`@getpaseo/plugin`): the imports in `index.*`, `server/`, `shared/`, `client/`; in
   `server/plugin.ts` the hooks `agent.open.before`, `terminal.create.before`, `command.run.before` (return the
   request with a changed `env`), `workspace.create.after` (and its `untrusted` flag), `agent.close.after`,
-  `agent.archive.after`; `registerSettings` (also a second, host-scope document `claude-accounts`, and a
-  device-scope one on the client); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`;
+  `agent.archive.after`; `registerSettings` (also the host-scope documents `claude-accounts` and `box-groups`,
+  and a device-scope one on the client); `handle` with the RPCs of `shared/rpc.ts` and `shared/claude-rpc.ts`;
   `handle`, `addHook`, `registerSettings`, `registerUsageSource` and `notifications.send` are called only in
   `server/stop.ts` (its RPC handler type mirrors the SDK's `PluginWireInput`, not exported from its root); the
   plugin assumes nothing about what Paseo calls during or after its stop, nor about what Paseo does with a call
@@ -55,7 +55,15 @@ Kept here; a run does not derive them anew.
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
   titles, and which project a new box name serves); `openExternalUrl` (opens a box's preview, after the plugin's
   own `https:` check); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
-  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete and New Box dialogs).
+  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete, New Box, Move and Edit Groups dialogs); `useSettings`
+  with a save against the revision shown, for the tab's own groups (host scope, `box-groups`) and the sections
+  folded on this device (device scope: kept per installation, shared across hosts, so keyed by host ID), and
+  its `reset` (clears groups that cannot be read). Project IDs (`ProjectRef.id` from `useProjects`, made as
+  `prj_` and 16 hex digits in `packages/server/src/server/workspace-registry-model.ts`) and host IDs
+  (`host.id`) stay the same for a project and a host and keep their shape: a project without a box name is
+  kept in its group as `project:ID`, which only takes IDs of `PROJECT_ID_PATTERN` (`shared/box-groups.ts`),
+  and the folded sections are kept per host ID (at most 256 characters, `client/collapsed.ts`). A new ID or
+  another shape drops such a row from its group or unfolds the sections; nothing else depends on it.
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
