@@ -487,6 +487,7 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
   // Later, with the timed checks on: the round at start finds room, but has no handle on Paseo yet.
   gateway.answers.b = usage(0.1, 0.9);
   const later = () => Date.now() + 11 * MINUTE;
+  const started = Date.now();
   const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, now: later });
   // Read from the record, not by a call: a call would hand the plugin Paseo's handle.
   const roomRecorded = () => {
@@ -498,9 +499,10 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
     }
   };
   await until(roomRecorded, "the round at start records that b has room");
-  // Nothing is opened again here, whether or not the resume that the check hands on has run yet:
-  // without a handle on Paseo it cannot reopen the agent. The hook below is what reopens it.
-  await new Promise((r) => setImmediate(r));
+  // Without a handle on Paseo the start round cannot reopen the agent; the hook below is what reopens it.
+  // A wrong early reopen would come after the record is written, so the test waits as long again as the
+  // round took (100 ms at least): a busy machine slows the round and this wait alike.
+  await settle(Math.max(Date.now() - started, 100));
   assert.deepEqual(second.h.reloaded, []);
   await second.h.runHook("command.run.before", { request: { workspaceId: null, cwd: "/", purpose: "setup", command: "true", env: {} } });
   await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again");
@@ -593,10 +595,13 @@ test("C8: a full account is checked again just after its reset, and a waiting ag
   t += resetIn + 30_000;
   gateway.answers.a = usage(0, 0.7);
   gateway.answers.b = usage(0, 0.9);
+  const started = Date.now();
   for (const timer of atReset) timer.run();
   await until(() => h.reloaded.length > 0, "the waiting agent is opened again after the check at the reset");
+  // As long again as the reload took, so a second reload would show up as well.
+  await settle(Date.now() - started);
   assert.ok(gateway.seen.length > seen, "checked at the reset");
-  assert.deepEqual(h.reloaded, ["agent-1"]);
+  assert.deepEqual(h.reloaded, ["agent-1"], "once");
   await stop();
 });
 
