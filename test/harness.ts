@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
+import type { createPlugin } from "../server/plugin";
+import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 
 type Handler = (payload: any, context: any) => Promise<any>;
@@ -197,6 +199,32 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     },
   };
 }
+
+/** The Infisical calls the plugin makes, as its `createApi` gives them. */
+export type PluginApi = ReturnType<NonNullable<NonNullable<Parameters<typeof createPlugin>[1]>["createApi"]>>;
+
+/**
+ * The Infisical client for settings `s`, logging in with the mock's credentials, with the calls
+ * `change` gives in place of the real ones it gets.
+ */
+export function mockClient(s: Settings, change: (real: PluginApi) => Partial<PluginApi> = () => ({})): PluginApi {
+  const client = new InfisicalClient({
+    baseUrl: s.infisicalUrl,
+    projectId: s.projectId,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+  });
+  const real: PluginApi = {
+    listServices: (signal) => client.listServices(signal),
+    createSession: (input, signal) => client.createSession(input, signal),
+    revokeSession: (id, signal) => client.revokeSession(id, signal),
+    listOwnActiveSessions: (metadata, signal) => client.listOwnActiveSessions(metadata, signal),
+    retire: () => client.retire(),
+  };
+  return { ...real, ...change(real) };
+}
+
+/** What a session request whose answer is lost throws. */
+export const noAnswer = () => new InfisicalError("Infisical did not answer in time", null, null);
 
 /** What a read of the plugin's settings answers. */
 export type SettingsState = PluginSettingsState<typeof settingsSchema>;
