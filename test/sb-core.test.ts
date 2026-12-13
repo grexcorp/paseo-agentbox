@@ -17,6 +17,8 @@ import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
   instructionsRpc,
   listenerStatusRpc,
   listsRpc,
@@ -139,6 +141,8 @@ function seedRun(host: Host): void {
 /** The input each RPC the part registers is called with below; an RPC not named here fails those tests. */
 const RPC_INPUTS: Record<string, unknown> = {
   [schedulesRpc.name]: {},
+  [agentSchedulesRpc.name]: {},
+  [deleteAgentScheduleRpc.name]: { id: "a0000001" },
   [tokenStatusRpc.name]: {},
   [setTokenRpc.name]: { token: "service-token-1" },
   [listenerStatusRpc.name]: {},
@@ -149,10 +153,13 @@ const RPC_INPUTS: Record<string, unknown> = {
 };
 
 /** The RPCs that would change something: while Switchboard does the job, they refuse with one sentence. */
-const CHANGING_RPCS = new Set([setTokenRpc.name]);
+const CHANGING_RPCS = new Set([setTokenRpc.name, deleteAgentScheduleRpc.name]);
 
-/** The RPCs that read Paseo's schedule list, each through one run of the CLI's `schedule ls`. */
-const LISTING_RPCS = new Set([schedulesRpc.name]);
+/**
+ * The RPCs that read Paseo's schedule list, each through one run of the CLI's `schedule ls`; the delete reads it
+ * before its settings read, the last of its decision, refuses.
+ */
+const LISTING_RPCS = new Set([schedulesRpc.name, agentSchedulesRpc.name, deleteAgentScheduleRpc.name]);
 
 /** The payload each hook the part registers is fired with below, as Paseo fires it; a hook not named here fails those tests. */
 const HOOK_PAYLOADS: Record<string, unknown> = {
