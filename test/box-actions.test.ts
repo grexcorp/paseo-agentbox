@@ -328,7 +328,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
   const file = join(dir, "runs");
   if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  // Programs may still be writing: only lines ended by a newline are complete, the tail is dropped.
+  const lines = readFileSync(file, "utf8").split("\n");
+  lines.pop();
+  return lines.filter(Boolean).map((line) => JSON.parse(line));
 }
 
 function jobsWith(
@@ -501,6 +504,8 @@ test("B15: a second action for a box with a job under way is busy and starts not
   const dir = runDir();
   const { actions, command } = jobsWith(env(dir));
   try {
+    // Every program is started inside the call that accepts it, so the clock starts before the first.
+    const started = Date.now();
     assert.deepEqual(actions.start({ action: "new", name: "hang-web-shop" }), { ok: true });
     for (const action of BOX_ACTIONS) {
       assert.deepEqual(actions.start(requestFor(action, "hang-web-shop")), { ok: false, reason: "busy" }, action);
@@ -509,9 +514,8 @@ test("B15: a second action for a box with a job under way is busy and starts not
     assert.deepEqual(actions.start({ action: "start", name: "hang-d" }), { ok: false, reason: "full" });
     // A box with a job under way is busy, also when the cap is reached.
     assert.deepEqual(actions.start({ action: "stop", name: "hang-a" }), { ok: false, reason: "busy" });
-    // Every program is started before the calls answer; a refused one would note itself about as
-    // soon as the four did, so after they have, the test waits as long again for a fifth.
-    const started = Date.now();
+    // A refused program would note itself about as soon as the four did, so after they have, the
+    // test waits as long again as they took from the first call, for a fifth.
     await until(() => runs(dir).length >= 4, "the four accepted programs have started");
     await wait(Date.now() - started);
     assert.equal(runs(dir).length, 4);

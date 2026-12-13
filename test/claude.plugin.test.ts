@@ -444,7 +444,10 @@ test("reopen: agents still on another account than they would get now are opened
 
 test("a round of checks runs at start when checks are on, one request per account", async () => {
   const { h, stop } = start({ probe: true });
-  await until(() => gateway.seen.length >= 2, "both accounts checked at start");
+  await until(
+    async () => gateway.seen.length >= 2 && !(await h.rpc("agent-vault.claude.status", {})).checking,
+    "the round at start has checked both accounts and ended",
+  );
   assert.deepEqual(gateway.seen.map((s) => s.path).sort(), ["/account/a/v1/messages", "/account/b/v1/messages"]);
   assert.ok(h);
   await stop();
@@ -495,8 +498,8 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
     }
   };
   await until(roomRecorded, "the round at start records that b has room");
-  // The write is done once its file is in place; one turn of the event loop more lets the
-  // resume that the check hands on run, and find no handle.
+  // Nothing is opened again here, whether or not the resume that the check hands on has run yet:
+  // without a handle on Paseo it cannot reopen the agent. The hook below is what reopens it.
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(second.h.reloaded, []);
   await second.h.runHook("command.run.before", { request: { workspaceId: null, cwd: "/", purpose: "setup", command: "true", env: {} } });

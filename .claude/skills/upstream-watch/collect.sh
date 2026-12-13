@@ -63,8 +63,8 @@ diff_to() {
 
 # hits any removed diffs... -> changed lines as "file: +line", cut to 220 characters: added or removed
 # lines matching $any, and removed lines matching $removed (names too common to follow every addition).
-# The patterns are extended regular expressions as awk reads them: no \b, \d or \s (awk has none; a
-# word end is ([^A-Za-z0-9_]|$)). They reach awk through ENVIRON, not -v, which would read each
+# The patterns are extended regular expressions as awk reads them: no \b, \d or \s (POSIX awk has
+# none, only gawk has some; a word end is ([^A-Za-z0-9_]|$)). They reach awk through ENVIRON, not -v, which would read each
 # backslash as an escape sequence of a string (\b a backspace, \. a plain dot in some awks).
 hits() {
   any=$1; removed=$2; shift 2
