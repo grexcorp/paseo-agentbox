@@ -1,5 +1,7 @@
 // Every limit of the Switchboard part with its default, in one place. Tests set any of them through
-// the part's deps; each module takes the ones it needs.
+// the part's deps; each module takes the ones it needs. The CLI's two come from the CLI's runner.
+
+import { CLI_LIMITS } from "../paseo-cli";
 
 export interface Limits {
   /** Time for a client to send its headers to the listener. */
@@ -37,8 +39,8 @@ export const DEFAULT_LIMITS: Limits = {
   keepAliveTimeoutMs: 1_000,
   paseoCallMs: 10_000,
   paseoCreateMs: 30_000,
-  cliMs: 30_000,
-  cliMaxBufferBytes: 1024 * 1024,
+  cliMs: CLI_LIMITS.cliMs,
+  cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes,
   rpcMs: 20_000,
   instructionsMs: 2_000,
 };
