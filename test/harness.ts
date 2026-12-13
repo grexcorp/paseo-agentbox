@@ -200,6 +200,27 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
 
 export const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
+/** How long `until` waits by default: far beyond what any awaited step takes, also on a busy machine. */
+export const UNTIL_TIMEOUT_MS = 15_000;
+
+/**
+ * Waits until `holds()` is true, asking every few milliseconds; fails the test with `what` once
+ * `timeoutMs` has passed. Background work is awaited this way, not with a fixed sleep before an
+ * assert: a busy machine makes the test slower, not wrong. A claim that something does not happen
+ * is anchored to a step it can be observed after, or waits a time measured in the same run.
+ */
+export async function until(
+  holds: () => boolean | Promise<boolean>,
+  what: string,
+  { timeoutMs = UNTIL_TIMEOUT_MS, everyMs = 10 }: { timeoutMs?: number; everyMs?: number } = {},
+): Promise<void> {
+  const started = Date.now();
+  while (!(await holds())) {
+    if (Date.now() - started >= timeoutMs) assert.fail(`waited ${timeoutMs} ms, still not true: ${what}`);
+    await settle(everyMs);
+  }
+}
+
 export function openRequest(over: Record<string, unknown> = {}) {
   return {
     agentId: "agent-1",
