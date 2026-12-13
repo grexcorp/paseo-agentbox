@@ -16,6 +16,7 @@ import {
   resumeAccount,
   stateFor,
   type CheckAnswer,
+  type Override,
   type Reading,
 } from "../shared/claude-model";
 import { claudeCheckRpc, claudeReopenRpc, claudeStatusRpc, type ClaudeStatus } from "../shared/claude-rpc";
@@ -103,7 +104,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const agents = new Map<string, AgentRecord>();
   /**
    * The model each agent uses, as Paseo last said, for agents whose model has limits of its own to
-   * check (`modelOfAgent`). Kept while the agent is closed, as it may wait for an account.
+   * check (`modelOfAgent`). Kept while the agent is closed, as it may wait for an account. Memory
+   * only: judgments read an agent's model through `modelFor`.
    */
   const agentModels = new Map<string, string>();
   /** Notices sent, by key, with when; so one state of one account is told once in a while. */
@@ -148,10 +150,31 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return model ? (store.modelChecks()[account]?.[model] ?? []) : store.history(account);
   }
 
-  /** The models agents use now whose own limits are checked: open agents', and waiting agents'. */
+  /** Whether a move still holds by the checks now (`overrideHolds`), judged for the model of the move. */
+  function moveHolds(override: Override): boolean {
+    return overrideHolds(override, { accounts: settings.accounts, histories: store.histories(), modelChecks: store.modelChecks(), now: now() });
+  }
+
+  /**
+   * The model an agent is judged for: the one Paseo last said (`learnModel`), else the one it
+   * stopped with while it waits, else the model of its move while that holds. Every judgment of an
+   * agent's account reads the model here, so a restart, which forgets what Paseo said, keeps it.
+   */
+  function modelFor(agentId: string): string | null {
+    const known = agentModels.get(agentId) ?? store.waiting()[agentId]?.model;
+    if (known) return known;
+    const override = store.override(agentId);
+    return override?.model && moveHolds(override) ? override.model : null;
+  }
+
+  /**
+   * The models agents use now whose own limits are checked: open agents', waiting agents' and those
+   * of moves that still hold.
+   */
   function modelsInUse(): string[] {
     const ids = new Set([...agents.keys(), ...Object.keys(store.waiting())]);
-    return [...new Set([...ids].map((id) => agentModels.get(id)).filter((m): m is string => !!m))];
+    const moves = Object.values(store.overrides()).filter((o) => o.model && moveHolds(o)).map((o) => o.model);
+    return [...new Set([...[...ids].map(modelFor), ...moves].filter((m): m is string => !!m))];
   }
 
   /**
@@ -255,7 +278,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       new Promise<null>((resolve) => (cancel = deps.later(MODEL_LOOKUP_MS, () => resolve(null)))),
     ]);
     cancel();
-    if (!snapshot) return agentModels.get(agentId) ?? null;
+    if (!snapshot) return modelFor(agentId);
     const model = modelOfAgent(snapshot);
     if (model) agentModels.set(agentId, model);
     else agentModels.delete(agentId);
@@ -297,7 +320,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           autoSwitch: settings.autoSwitch,
           accounts: settings.accounts,
           histories: store.histories(),
-          model: agentModels.get(agentId) ?? null,
+          model: modelFor(agentId),
           modelChecks: store.modelChecks(),
           now: at,
         });
@@ -333,7 +356,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const input = {
       accounts: settings.accounts,
       histories: store.histories(),
-      model: agentModels.get(agentId) ?? null,
+      model: modelFor(agentId),
       modelChecks: store.modelChecks(),
       now: now(),
     };
@@ -484,7 +507,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         return;
       }
       case "all-full":
-        await store.setWaiting(agentId, { projectId: record.projectId, projectName: record.projectName, from, since: at });
+        await store.setWaiting(agentId, { projectId: record.projectId, projectName: record.projectName, from, since: at, ...(model ? { model } : {}) });
         notify(`full:${agentId}:${decision.limitedUntil}`, notifications.allFull(label(from), decision.firstFree && { name: label(decision.firstFree.name), at: decision.firstFree.at }, at), agentId);
         return;
       case "switch": {

@@ -487,6 +487,8 @@ export interface Waiting {
   /** The account it stopped on. */
   from: string;
   since: number;
+  /** The agent's model as it stopped, when it has limits of its own to check (`modelOfAgent`). */
+  model?: string;
 }
 
 /**

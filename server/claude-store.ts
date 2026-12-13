@@ -46,6 +46,7 @@ const waitingSchema = z.record(
       projectName: z.string().max(200).nullable(),
       from: name,
       since: z.number(),
+      model: modelIdSchema.optional(),
     })
     .strict(),
 );
@@ -155,6 +156,11 @@ export class ClaudeStore {
 
   override(agentId: string): Override | null {
     return this.record.overrides[agentId] ?? null;
+  }
+
+  /** The agents moved to another account, by agent ID. */
+  overrides(): Readonly<Record<string, Override>> {
+    return this.record.overrides;
   }
 
   setOverride(agentId: string, override: Override | null): Promise<void> {

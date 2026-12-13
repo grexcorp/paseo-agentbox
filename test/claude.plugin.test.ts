@@ -776,3 +776,66 @@ test("C10: a Paseo that cannot say an agent's model still gives the agent its ac
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
   await stop();
 });
+
+test("C7: an agent waiting at its model's own limit stays waiting after a restart while only the general check finds room, and goes on once a round's check with its model does", async () => {
+  // a has room by the general check but refuses the agent's model; b is full for every model.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  const first = start({ autoSwitch: true });
+  first.h.agentModels.set("agent-1", FABLE);
+  await first.h.rpc("agent-vault.claude.check", {});
+  const opened = await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await first.h.runHook("agent.turn.after", failedTurn());
+  assert.deepEqual((await first.h.rpc("agent-vault.claude.status", {})).waiting.map((w: any) => w.agentId), ["agent-1"]);
+  await first.stop();
+
+  let clock = Date.now();
+  const rounds: Array<() => void> = [];
+  const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, now: () => clock, rounds });
+  second.h.agentModels.set("agent-1", FABLE);
+  gateway.seen = [];
+  // Checks every account now, and returns once the waiting agents have been judged.
+  await second.h.rpc("agent-vault.claude.check", {});
+  assert.deepEqual(second.h.reloaded, [], "the general check's room is not room for its model");
+  assert.ok(modelsAsked().includes(`a ${FABLE}`), "checked with the waiting agent's model");
+  await until(async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking, "the round at start has ended");
+  // The model's window is reset early, long before the reset the refusal named.
+  gateway.modelAnswers[`a ${FABLE}`] = usage(0.15, 0.54);
+  clock += 11 * MINUTE;
+  rounds[0]!();
+  await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again after the round");
+  assert.deepEqual(second.h.reloaded, ["agent-1"]);
+  assert.deepEqual(second.h.sent, [{ id: "agent-1", text: "Continue." }]);
+  await second.stop();
+});
+
+test("C11: after a restart, a move made at a model's own limit ends once a round's check with that model finds room on the account left", async () => {
+  const first = start({ autoSwitch: true });
+  first.h.agentModels.set("agent-1", FABLE);
+  await first.h.rpc("agent-vault.claude.check", {});
+  await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  await first.h.runHook("agent.turn.after", failedTurn());
+  assert.deepEqual((await first.h.rpc("agent-vault.claude.status", {})).switches.map((s: any) => [s.from, s.to]), [["a", "b"]]);
+  await first.stop();
+
+  let clock = Date.now();
+  const rounds: Array<() => void> = [];
+  const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, now: () => clock, rounds });
+  second.h.agentModels.set("agent-1", FABLE);
+  await until(async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking, "the round at start has ended");
+  // The model's window on a is reset early; the agent has not opened since the restart.
+  gateway.modelAnswers[`a ${FABLE}`] = usage(0.15, 0.54);
+  gateway.seen = [];
+  clock += 11 * MINUTE;
+  rounds[0]!();
+  await until(async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking, "the round has ended");
+  assert.ok(modelsAsked().includes(`a ${FABLE}`), "the round checks the account left with the model of the move");
+  gateway.seen = [];
+  const reopened = await second.h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(reopened.env.CLAUDE_GATEWAY_ACCOUNT, "a", "back on its usual account");
+  assert.ok(!modelsAsked().includes(`a ${FABLE}`), "the round's check decided, not one at the open");
+  await second.stop();
+});
