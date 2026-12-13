@@ -52,8 +52,10 @@ Kept here; a run does not derive them anew.
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
   as of 0.20.3): the action RPC answers at once and runs the box command as a job, since `new` and `renew`
   take minutes; a limit below about 5 s would cut off the boxes list (its run may take 5 s); `useProjects` with `groupBy` and
-  the project snapshot's `rootPath` (a project's box is the last folder of its path); `openExternalUrl` (opens a
-  box's preview, after the plugin's own `https:` check).
+  the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
+  titles, and which project a new box name serves); `openExternalUrl` (opens a box's preview, after the plugin's
+  own `https:` check); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
+  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete and New Box dialogs).
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
