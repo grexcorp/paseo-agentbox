@@ -25,6 +25,7 @@ import {
 } from "../client/boxes-view";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups } from "../client/box-groups-view";
 import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups, type GroupsChange } from "../shared/box-groups";
+import { updateDocument, type Updatable } from "../client/settings-update";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -1158,7 +1159,7 @@ test("Edit Groups: names to change, Delete per group, a field to add one, Done c
   assert.deepEqual([some.cancel, some.confirm], ["Cancel", "Done"]);
 });
 
-test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async () => {
+test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async (t) => {
   const shown = groupDoc([["g1", "Clients"]]);
   /** The groups another app saved meanwhile, with what the screen writes applied to them. */
   const store = (saved: BoxGroups, ok = true) => {
@@ -1189,11 +1190,19 @@ test("a group change the groups saved by then make pointless says so in one sent
   assert.equal(same.state.writes, 0);
   // A write that fails says so.
   assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update), "The groups weren't saved. Try again.");
-  // So does one that rejects, or whose change throws, rather than failing unseen (D4).
-  const rejects = async () => Promise.reject(new Error("save failed"));
-  assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, rejects), "The groups weren't saved. Try again.");
-  const throws = async (change: GroupsChange) => (change(undefined as unknown as BoxGroups), true);
-  assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, throws), "The groups weren't saved. Try again.");
+  // So does one whose save rejects or whose change throws: the updater answers false then (D4), never rejects.
+  t.mock.method(console, "error", () => {});
+  // The groups as saved: the same as shown, read anew.
+  const document = (save: () => Promise<boolean>): Updatable<BoxGroups> => ({ status: "ready", values: structuredClone(shown), revision: "r1", save, reload: async () => {} });
+  const add = addCheck(shown, "Lab").change!;
+  const rejects = (change: GroupsChange) => updateDocument(() => document(async () => Promise.reject(new Error("save failed"))), change);
+  assert.equal(await writeGroups(shown, add, rejects), "The groups weren't saved. Try again.");
+  const saves = (change: GroupsChange) => updateDocument(() => document(async () => true), change);
+  const throwsOnSaved: GroupsChange = (groups) => {
+    if (groups !== shown) throw new TypeError("change failed");
+    return add(groups);
+  };
+  assert.equal(await writeGroups(shown, throwsOnSaved, saves), "The groups weren't saved. Try again.");
 });
 
 test("a group change of several steps is made all or none: a step the groups saved by then refuse leaves them as they are, and says so", async () => {

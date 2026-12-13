@@ -25,10 +25,11 @@ import { BOX_TEXTS } from "./boxes-texts";
  */
 
 /**
- * Writes a change with `update` (which applies it to the groups as saved by then) and gives the
- * one sentence the screen shows, or null. A change that changes nothing on the groups shown writes
- * nothing; one that changes nothing on the groups saved by then (a group deleted or a name taken
- * meanwhile) says so, as does a write that fails or rejects.
+ * Writes a change with `update` (the updater, `useSettingsUpdater`, which applies it to the groups as
+ * saved by then and never rejects: a save, reload or change that fails answers false, D4) and gives
+ * the one sentence the screen shows, or null. A change that changes nothing on the groups shown
+ * writes nothing; one that changes nothing on the groups saved by then (a group deleted or a name
+ * taken meanwhile) says so, as does a write that answers false.
  */
 export async function writeGroups(
   shown: BoxGroups,
@@ -37,14 +38,11 @@ export async function writeGroups(
 ): Promise<string | null> {
   if (change(shown) === shown) return null;
   let changed = false;
-  // A write that rejects is said like one that fails, never left unseen (D4). `update` is any function the
-  // caller hands in, not only `updateDocument`, which never rejects, so that promise is not this function's to
-  // rely on: its own test hands it one that rejects.
   const ok = await update((latest) => {
     const next = change(latest);
     changed = next !== latest;
     return next;
-  }).catch(() => false);
+  });
   if (!ok) return BOX_TEXTS.groupsNotSaved;
   return changed ? null : BOX_TEXTS.groupsChangedMeanwhile;
 }
