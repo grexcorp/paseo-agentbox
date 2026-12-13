@@ -63,3 +63,28 @@ export function meterColor(tone: "ok" | "warning" | "danger" | "default", colors
   if (tone === "danger") return colors.statusDanger;
   return colors.foregroundMuted;
 }
+
+/**
+ * How a button reads: `primary` for the one thing to do next, `default` for other actions, `plain`
+ * for quiet links (Preview, More), `redText` for the quietest destructive entry and `danger` for the
+ * button that confirms a deletion.
+ */
+export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
+
+/** A button's colours of `kind`, from the theme only. Pure, for the tests. */
+export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
+  const none = "transparent";
+  if (kind === "primary") return { text: colors.accentForeground, fill: colors.accent, border: colors.accent };
+  if (kind === "default") return { text: colors.foreground, fill: colors.surface0, border: colors.border };
+  if (kind === "plain") return { text: colors.foregroundMuted, fill: none, border: none };
+  if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
+  // The danger colour is light in a dark theme, so the label takes the base surface there.
+  return { text: darkTheme(colors) ? colors.surface0 : colors.accentForeground, fill: colors.statusDanger, border: colors.statusDanger };
+}
+
+/** The dot before a box's state word: running, stopped or not working. */
+export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
+  if (dot === "on") return colors.statusSuccess;
+  if (dot === "bad") return colors.statusDanger;
+  return colors.foregroundMuted;
+}

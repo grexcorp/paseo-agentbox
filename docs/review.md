@@ -13,11 +13,12 @@ Read first: README.md and docs/ (setup, security, reference, limits, claude-acco
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
-The box overview (server/box-source.ts, shared/boxes.ts, client/boxes-view.ts) runs a program named
-in the daemon's environment and shows what it prints. The Claude accounts part
-(server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts, server/claude-usage.ts,
-shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage through a gateway and
-chooses the account each agent gets; it holds no token.
+The box overview and actions (server/box-command.ts, server/box-source.ts, server/box-actions.ts,
+shared/boxes.ts, shared/box-actions.ts, client/boxes-view.ts) run a program named in the daemon's
+environment, show what it lists and create, rebuild, stop, start and delete boxes with it.
+The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
+server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
+through a gateway and chooses the account each agent gets; it holds no token.
 
 Report a finding only if you can show it: a script or a test (node --import tsx, using
 test/mock-infisical.ts and test/harness.ts like the existing tests) that fails on the current code.
@@ -27,9 +28,12 @@ Severity:
 - blocker: an agent gets access it should not have, a session stays active after revoke/stop/
   connection change/credential change without the log saying so, a token or secret leaves the
   process (logs, errors, RPC answers, settings), or the plugin hangs or crashes. For the box
-  overview: the daemon runs a program other than the one its environment names, the program gets
-  environment variables beyond the allowlist in docs/setup.md, its output reaches a log or an error
-  or is shown as anything but plain text, or a preview link that is not https can be opened.
+  overview and actions: the daemon runs a program other than the one its environment names, or with
+  arguments other than `ls --json` and those the argv builder (shared/box-actions.ts) gives, with a
+  box name outside the box name pattern, or `rm none` (with or without `--data`); the program gets
+  environment variables beyond the allowlist in docs/setup.md; its output reaches a log, an error, an
+  RPC answer or a job, or is shown as anything but plain text; or a preview link that is not https
+  can be opened.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a

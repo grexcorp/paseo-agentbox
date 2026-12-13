@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- The daemon runs box actions for the Boxes tab: create, set up again, stop, start and delete a box (optionally
+  with its files and chats), through the box command's `new`, `renew`, `stop`, `start` and `rm` subcommands
+  (see the setup guide). Each action runs as a job and shows its outcome in the box list, such as *in use* when
+  a chat or terminal runs in the box. The arguments are only the action, the checked box name and `--data`;
+  `rm none` is never run, and the command's output is never logged or shown
+- The Boxes tab has buttons: each row has one for the next step (*Start*, *Stop*, or *Create Box* for a project
+  whose box is missing), *More* shows the details and *Set Up Again* and *Delete Box*, each behind a dialog, and
+  *New Box* makes a box by name. A row follows its job and says in one sentence how it went, such as that a
+  chat or terminal is still open in the box. The shared box `none` cannot be deleted from the tab
+
 ## 1.4.1
 
 - Once the plugin's stop has begun, no call, hook or background work starts anything new, and once it is over

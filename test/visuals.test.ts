@@ -1,7 +1,7 @@
 // The page's pills and meters (client/colors.ts), drawn as the Switchboard plugin draws them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { darkTheme, luminance, meterColor, pillColors, type Colors, type Tone } from "../client/colors";
+import { buttonColors, darkTheme, dotColor, luminance, meterColor, pillColors, type ButtonKind, type Colors, type Tone } from "../client/colors";
 
 const LIGHT: Colors = {
   surface0: "#ffffff",
@@ -93,4 +93,47 @@ test("in Paseo's dark theme a meter's fill stands out from its track at 3:1 or m
     const contrast = ratio(meterColor(tone, PASEO_DARK), PASEO_DARK.surface2);
     assert.ok(contrast >= 3, `${tone} ${contrast.toFixed(2)}:1`);
   }
+});
+
+// Paseo's default light theme (0.20.3), as measured for the box mockup.
+const PASEO_LIGHT: Colors = {
+  surface0: "#ffffff",
+  surface1: "#fafafa",
+  surface2: "#f4f4f5",
+  border: "#e4e4e7",
+  foreground: "#1a1a1e",
+  foregroundMuted: "#71717a",
+  accent: "#20744a",
+  accentForeground: "#ffffff",
+  statusSuccess: "#3e704a",
+  statusWarning: "#7b5d39",
+  statusDanger: "#9d433b",
+};
+
+test("buttons take their colours from the theme only: primary in the accent, red text and red fill in the danger colour", () => {
+  assert.deepEqual(buttonColors("primary", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
+  assert.deepEqual(buttonColors("default", LIGHT), { text: "#111111", fill: "#ffffff", border: "#dddddd" });
+  assert.deepEqual(buttonColors("plain", LIGHT), { text: "#666666", fill: "transparent", border: "transparent" });
+  assert.deepEqual(buttonColors("redText", LIGHT), { text: "#9d433b", fill: "transparent", border: "transparent" });
+  assert.deepEqual(buttonColors("danger", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
+  // In a dark theme the danger color is light, so the label takes the dark base surface.
+  assert.deepEqual(buttonColors("danger", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
+});
+
+test("in Paseo's light and dark themes every button's label is readable on what is behind it (4.5:1 or more)", () => {
+  const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
+  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+    for (const kind of kinds) {
+      const { text, fill } = buttonColors(kind, colors);
+      // A button without a fill sits on a card.
+      const contrast = ratio(text, fill === "transparent" ? colors.surface1 : fill);
+      assert.ok(contrast >= 4.5, `${kind} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
+  assert.equal(dotColor("on", LIGHT), "#3e704a");
+  assert.equal(dotColor("bad", LIGHT), "#9d433b");
+  assert.equal(dotColor("off", LIGHT), "#666666");
 });

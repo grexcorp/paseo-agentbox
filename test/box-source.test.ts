@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BoxSource, boxCommandEnv } from "../server/box-source";
+import { BoxCommand, boxCommandEnv } from "../server/box-command";
+import { BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
@@ -23,8 +24,9 @@ const runDir = () => mkdtempSync(join(tmpdir(), "av-box-"));
 
 function source(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
   const logs: string[] = [];
-  const boxes = new BoxSource({ daemonEnv, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
-  return { boxes, logs };
+  const command = new BoxCommand({ daemonEnv });
+  const boxes = new BoxSource({ command, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
+  return { boxes, command, logs };
 }
 
 test("B4: the box command's environment holds only the allowed variables, and only those set", () => {
@@ -174,7 +176,7 @@ test("B7: box reads asked during a run share the next run, never one that began 
   let clock = 1_000_000;
   const logs: string[] = [];
   const boxes = new BoxSource({
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    command: new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir } }),
     log: (m) => logs.push(m),
     now: () => clock++,
   });
@@ -196,11 +198,11 @@ test("B7: box reads asked during a run share the next run, never one that began 
 });
 
 test("B8: a stop ends a box command under way at once", async () => {
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, 60_000);
+  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, 60_000);
   const started = Date.now();
   const reading = boxes.read();
   await new Promise((r) => setTimeout(r, 200));
-  boxes.stop();
+  command.stop();
   const answer = await reading;
   assert.equal(answer.available, false);
   assert.ok(Date.now() - started < 1000);
@@ -218,12 +220,12 @@ function starts(dir: string): number {
 
 test("B8: after a stop, a read queued behind the run under way starts no program", async () => {
   const dir = runDir();
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
+  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
   const first = boxes.read();
   for (let i = 0; i < 100 && starts(dir) === 0; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(starts(dir), 1);
   const queued = boxes.read();
-  boxes.stop();
+  command.stop();
   const [a, b] = await Promise.all([first, queued]);
   assert.equal(a.available, false);
   assert.equal(b.available, false);
@@ -235,8 +237,8 @@ test("B8: after a stop, a read queued behind the run under way starts no program
 
 test("B8: a read after a stop starts no program", async () => {
   const dir = runDir();
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
-  boxes.stop();
+  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
+  command.stop();
   const answer = await boxes.read();
   assert.equal(answer.available, false);
   await new Promise((r) => setTimeout(r, 500));
@@ -261,7 +263,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
 test("boxes rpc: no box list without the variable; with a box command, its checked list", async () => {
   const off = startPlugin({});
   const none = await off.h.rpc("agent-vault.boxes", {});
-  assert.deepEqual({ ...boxesRpc.output.parse(none), checkedAt: "" }, { available: false, boxes: [], skipped: 0, checkedAt: "" });
+  assert.deepEqual({ ...boxesRpc.output.parse(none), checkedAt: "" }, { available: false, boxes: [], skipped: 0, checkedAt: "", jobs: [] });
   assert.ok(!off.logs.some((m) => m.startsWith("box command")));
   await off.stop();
 

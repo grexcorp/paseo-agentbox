@@ -57,15 +57,17 @@ what the gateway must provide, every error and its next step, and what is not re
 
 ## Boxes
 
-If each project runs in a box (a container named like the project's folder), the read-only *Boxes* tab shows
-every project with its box's state, whether its image is current, its preview link and its role, next to the
-project's services and Claude account. It is off until the daemon's environment names a program that lists the
-boxes; [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#box-overview-optional)
+If each project runs in a box (a container named like the project's folder), the *Boxes* tab lists every
+project with its box's state and one button for the next step: *Start*, *Stop*, or *Create Box* when the box is
+missing. *More* shows the details (role, version, preview address, services, Claude account) and the rarer
+actions, *Set Up Again* and *Delete Box*; *New Box* makes a box for a folder still to come. A program the
+daemon's environment names lists and manages the boxes; without one, the tab is off;
+[Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#box-overview-optional)
 has the contract.
 
 ## Documentation
 
-- [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview
+- [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview and actions
 - [Security](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/security.md): when the per-project separation holds, and how to harden the host identity
 - [Reference](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/reference.md): what the plugin does, settings, the variables a launch gets, the files it
   keeps, sessions in Infisical

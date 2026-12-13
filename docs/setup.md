@@ -79,23 +79,23 @@ launch then starts without services, unless the settings say to refuse it).
 
 The *Boxes* tab shows each project of the host with its box: the box named like the last folder of the
 project's path (`/srv/projects/shop` has the box `shop`), its state, whether its image is current, its preview
-address and its role, next to the project's Agent Vault services and Claude account. The tab only shows; it
-starts, stops and creates nothing.
+address and its role, next to the project's Agent Vault services and Claude account. The same program can also
+create, rebuild, stop, start and delete boxes for the tab ([Actions](#actions)).
 
 The plugin does not know how your boxes are made. It reads them from a program you name in the daemon's
-environment, never in the plugin's settings (see [Security](security.md#box-overview)). With systemd, add the
+environment, never in the plugin's settings (see [Security](security.md#box-overview-and-actions)). With systemd, add the
 variable to the daemon's unit and restart the daemon:
 
 ```ini
 [Service]
-Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box-list
+Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box
 ```
 
 Without the variable, or when the program fails, the tab says *No box overview on this host* and still shows
 the projects; the daemon log says why it failed.
 
-**How the program is called.** Each time the tab asks (when it opens, every minute while it is open, and on
-*Refresh*), the daemon runs:
+**How the program is called.** Each time the tab asks (when it opens, every minute while it is open, every 2
+seconds while one of its actions runs, and on *Refresh*), the daemon runs:
 
 - `<program> ls --json`, with exactly these two arguments and no shell, in the folder `/`, as the daemon user;
 - with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
@@ -127,4 +127,39 @@ a name that appears more than once and every entry after the first 1000; the tab
 Output that is not a JSON array counts as a failure.
 
 Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told; that
-box is listed under *Boxes without a project*, as are the boxes that no project's folder names.
+box is listed under *Other boxes*, as are the boxes that no project's folder names.
+
+### Actions
+
+For the buttons of the tab, the daemon runs the same program with one of these argument lists, again without a
+shell, in `/`, with the same few variables:
+
+| Arguments | What the program does |
+|---|---|
+| `new NAME` | Creates the box `NAME` |
+| `renew NAME` | Sets the box up again from the current image. The project folder (files, Git repository, work not committed), the box's home (chat histories, settings), the preview port and the role stay; whatever was installed elsewhere in the box is gone |
+| `stop NAME` | Stops the box |
+| `start NAME` | Starts the box |
+| `rm NAME` | Removes only the box's container; its data stays, and opening the project from Paseo builds the box again |
+| `rm NAME --data` | Removes the container, the project folder (all files, also work not pushed), the box's home and its preview port. The project in Paseo, the plugin's bundles and the remote repository stay |
+
+`NAME` always matches the box name pattern above. The plugin never runs `rm none`, with or without `--data`.
+
+The exit code tells the plugin how it went:
+
+| Exit | Meaning |
+|---|---|
+| 0 | Done |
+| 1, with `is in use` in the output (standard or error output) | Refused, because a chat or terminal runs in the box; `renew`, `stop` and `rm` should refuse then |
+| 1 otherwise | Refused for another reason |
+| 2 | Wrong arguments; the daemon log names it as a bug |
+
+Any other exit, a signal, or a program that cannot start counts as failed. `new` and `renew` may take up to 15
+minutes, the others 2 minutes; then the program and everything it started are killed. Of each output the
+plugin reads at most 64 KiB, only to look for `is in use`, and drops the rest; nothing of it is shown or logged.
+
+Each action runs as a job, since Paseo gives up on a plugin call after 30 seconds: the button gets its answer at
+once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at
+once. A finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are
+kept, the oldest go first. The daemon log gets one line per
+finished job, with the action, the box and how it went.

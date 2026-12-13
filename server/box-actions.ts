@@ -1,0 +1,173 @@
+import {
+  BAD_ARGUMENTS,
+  boxActionArgv,
+  STOPPED_WITH_PLUGIN,
+  type BoxAction,
+  type BoxActionAnswer,
+  type BoxJob,
+} from "../shared/box-actions";
+import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
+
+/** How long an action may take; then the program and everything it started are killed. */
+export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
+  new: 15 * 60_000,
+  renew: 15 * 60_000,
+  stop: 2 * 60_000,
+  start: 2 * 60_000,
+  rm: 2 * 60_000,
+};
+/** The most read of each of an action's two outputs, only to tell "is in use"; the rest is dropped. */
+export const BOX_ACTION_OUTPUT_BYTES = 64 * 1024;
+/** The most actions under way at once, over all boxes. */
+export const BOX_JOB_LIMIT = 4;
+/** How long a finished job stays in the boxes answer, unless the box's next job replaces it. */
+export const BOX_JOB_KEPT_MS = 10 * 60_000;
+/** The most finished jobs kept, whatever names the requests bring; the oldest go first. */
+export const BOX_JOBS_KEPT = 50;
+
+/** What the box command prints when it refuses because a chat or terminal runs in the box. */
+const IN_USE = "is in use";
+
+export interface BoxActionsOptions {
+  /** The one runner of the box command, shared with the list; it holds the stop check. */
+  command: BoxCommand;
+  log: (message: string) => void;
+  now?: () => number;
+  /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
+  timeoutMs?: Partial<Record<BoxAction, number>>;
+  /** Replaces `BOX_JOB_LIMIT`, for tests. */
+  limit?: number;
+  /** Replaces `BOX_JOB_KEPT_MS`, for tests. */
+  keptMs?: number;
+  /** Replaces `BOX_JOBS_KEPT`, for tests. */
+  kept?: number;
+}
+
+/**
+ * The box actions as jobs. A request is answered at once (Paseo gives up on a plugin call after
+ * 30 s, and creating a box takes minutes); the job runs on and shows in the boxes answer. At most
+ * one job per box at a time and `BOX_JOB_LIMIT` over all boxes. Of the finished jobs, those that
+ * ended within `BOX_JOB_KEPT_MS` are kept, at most `BOX_JOBS_KEPT`: the bound holds wherever a job is
+ * added or ends, so no run of requests grows memory or the boxes answer. The argv comes only from
+ * `boxActionArgv`. The program's output is read, capped, only to tell "is in use" from another
+ * refusal; it never reaches the log, an answer or a job. One log line per finished job.
+ */
+export class BoxActions {
+  /** The latest job of each box, under way or finished; finished ones in the order they ended. */
+  private readonly jobs = new Map<string, { job: BoxJob; done: Promise<void> }>();
+  private readonly now: () => number;
+
+  constructor(private readonly options: BoxActionsOptions) {
+    this.now = options.now ?? Date.now;
+  }
+
+  /** Starts the action `input` asks for, or says why not. Never throws, never waits for the program. */
+  start(input: unknown): BoxActionAnswer {
+    const { command, log } = this.options;
+    if (command.stopping) return { ok: false, reason: "stopping" };
+    const program = command.program();
+    if (!program.ok) {
+      if (program.reason === "notAbsolute") log(`box action: ${NOT_ABSOLUTE}`);
+      return { ok: false, reason: "unavailable" };
+    }
+    const plan = boxActionArgv(input);
+    if (!plan.ok) return { ok: false, reason: "invalid" };
+    if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
+    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
+    const job: BoxJob = {
+      action: plan.action,
+      name: plan.name,
+      data: plan.data,
+      state: "running",
+      reason: null,
+      startedAt: new Date(this.now()).toISOString(),
+      endedAt: null,
+    };
+    const run = command.run(plan.argv, {
+      timeoutMs: this.options.timeoutMs?.[plan.action] ?? BOX_ACTION_TIMEOUT_MS[plan.action],
+      maxBytes: BOX_ACTION_OUTPUT_BYTES,
+      whenOver: "cut",
+      stderr: true,
+    });
+    const done = run.then((result) => {
+      const { state, reason, detail } = outcome(result);
+      Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
+      log(`box action: ${plan.argv.join(" ")}: ${state === "inUse" ? "in use" : state}${detail ? ` (${detail})` : ""}`);
+      // Moved to the end, so the finished jobs stay in the order they ended.
+      this.jobs.delete(plan.name);
+      this.jobs.set(plan.name, entry);
+      this.trim();
+    });
+    const entry = { job, done };
+    this.jobs.delete(plan.name);
+    this.jobs.set(plan.name, entry);
+    this.trim();
+    return { ok: true };
+  }
+
+  /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies. */
+  list(): BoxJob[] {
+    this.trim();
+    return [...this.jobs.values()].map(({ job }) => ({ ...job }));
+  }
+
+  /** How many jobs are kept, under way and finished. */
+  get size(): number {
+    return this.jobs.size;
+  }
+
+  /** Resolves once no job is under way. */
+  async settled(): Promise<void> {
+    await Promise.all([...this.jobs.values()].map(({ done }) => done));
+  }
+
+  /** Drops the finished jobs older than `BOX_JOB_KEPT_MS`, then the oldest finished past `BOX_JOBS_KEPT`. */
+  private trim(): void {
+    const keptMs = this.options.keptMs ?? BOX_JOB_KEPT_MS;
+    const now = this.now();
+    const finished: string[] = [];
+    for (const [name, { job }] of this.jobs) {
+      if (job.endedAt === null) continue;
+      if (now - Date.parse(job.endedAt) > keptMs) this.jobs.delete(name);
+      else finished.push(name);
+    }
+    const over = finished.length - (this.options.kept ?? BOX_JOBS_KEPT);
+    for (const name of finished.slice(0, Math.max(0, over))) this.jobs.delete(name);
+  }
+
+  private running(): number {
+    let n = 0;
+    for (const { job } of this.jobs.values()) if (job.state === "running") n++;
+    return n;
+  }
+}
+
+/** The text of a failed run's kind, as a job keeps it. */
+const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
+  unavailable: "could not start",
+  cannotStart: "could not start",
+  timeout: "timed out",
+  signal: "ended by a signal",
+  tooMuchOutput: "too much output",
+  stopped: STOPPED_WITH_PLUGIN,
+};
+
+/**
+ * How a run went, as a job state, a fixed reason and a detail for the log made from the exit code
+ * or the runner's reason. The output is only searched for "is in use", never kept or passed on.
+ */
+function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: string | null } {
+  if (!result.ok) return { state: "failed", reason: FAILURES[result.kind], detail: result.reason };
+  switch (result.code) {
+    case 0:
+      return { state: "done", reason: null, detail: null };
+    case 1: {
+      const inUse = result.stdout.includes(IN_USE) || result.stderr.includes(IN_USE);
+      return { state: inUse ? "inUse" : "refused", reason: null, detail: null };
+    }
+    case 2:
+      return { state: "failed", reason: BAD_ARGUMENTS, detail: `${BAD_ARGUMENTS}, exit 2` };
+    default:
+      return { state: "failed", reason: "unexpected exit code", detail: `exit ${result.code}` };
+  }
+}

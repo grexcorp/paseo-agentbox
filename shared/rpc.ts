@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxSchema } from "./boxes";
 
 export const catalogServiceSchema = z.object({
@@ -163,7 +164,8 @@ export const deleteCredentialsRpc = defineRpc({
 /**
  * The boxes the box command lists, read anew for each call (calls at the same time share a read
  * that began after they asked). `available` is false when there is no list: no box command set, or
- * it failed; the daemon log says why.
+ * it failed; the daemon log says why. `jobs` are the box actions under way and those that ended
+ * in the last 10 minutes (one per box, the latest), read after the list.
  */
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
@@ -174,6 +176,18 @@ export const boxesRpc = defineRpc({
     /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
     skipped: z.number().int().nonnegative(),
     checkedAt: z.string(),
+    jobs: z.array(boxJobSchema),
   }),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;
+
+/**
+ * Starts a box action (`shared/box-actions.ts`) and answers at once, since Paseo gives up on a
+ * plugin call after 30 s and creating a box can take minutes. How the job goes shows in the boxes
+ * answer. Never an error for a request it does not start: the answer says why.
+ */
+export const boxActionRpc = defineRpc({
+  name: "agent-vault.boxes.action",
+  input: boxActionInputSchema,
+  output: boxActionAnswerSchema,
+});

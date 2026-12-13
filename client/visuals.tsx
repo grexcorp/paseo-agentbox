@@ -1,10 +1,10 @@
 import { Children, isValidElement, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { meterColor, pillColors, type Tone } from "./colors";
+import { buttonColors, dotColor, meterColor, pillColors, type ButtonKind, type Tone } from "./colors";
 
-export type { Tone };
+export type { ButtonKind, Tone };
 
 /**
  * The plugin's own pieces of a settings page, drawn like the Switchboard plugin's (spacing, type
@@ -13,10 +13,11 @@ export type { Tone };
  */
 const ROW_PADDING = 16;
 const NOTICE_PADDING = 12;
-const SMALL = 12;
-const BASE = 14;
-const SMALL_LINE = 18;
-const BASE_LINE = 20;
+/** The type scale, for screens that draw text of their own beside these pieces. */
+export const SMALL = 12;
+export const BASE = 14;
+export const SMALL_LINE = 18;
+export const BASE_LINE = 20;
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
@@ -42,6 +43,148 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
     >
       <Icon name={colors.icon} size={SMALL} color={colors.text} />
       <Text style={{ color: colors.text, fontSize: SMALL }}>{label}</Text>
+    </View>
+  );
+}
+
+/**
+ * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
+ * optional icon after the label. Disabled, it is faded and does nothing.
+ */
+export function Button({
+  label,
+  kind = "default",
+  icon,
+  disabled = false,
+  expanded,
+  accessibilityLabel,
+  onPress,
+  theme,
+}: {
+  label: string;
+  kind?: ButtonKind;
+  icon?: string;
+  disabled?: boolean;
+  /** For a button that shows or hides something: whether it is shown. */
+  expanded?: boolean;
+  accessibilityLabel?: string;
+  onPress(): void;
+  theme: PluginTheme;
+}) {
+  const colors = buttonColors(kind, theme.colors);
+  const quiet = colors.fill === "transparent";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled, ...(expanded === undefined ? {} : { expanded }) }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        height: 32,
+        paddingHorizontal: quiet ? 10 : 14,
+        borderRadius: 9999,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: pressed && !disabled ? (quiet ? theme.colors.surface2 : colors.fill) : colors.fill,
+        opacity: disabled ? 0.5 : pressed && !quiet ? 0.85 : 1,
+      })}
+    >
+      <Text numberOfLines={1} style={{ color: colors.text, fontSize: BASE, lineHeight: BASE_LINE }}>
+        {label}
+      </Text>
+      {icon === undefined ? null : <Icon name={icon} size={SMALL + 1} color={colors.text} />}
+    </Pressable>
+  );
+}
+
+/**
+ * A box's state: a dot (or a spinner while something is under way) and the word, which carries the
+ * state, so colour is never the only signal.
+ */
+export function StateLine({ word, dot, theme }: { word: string; dot: "on" | "off" | "bad" | "busy"; theme: PluginTheme }) {
+  return (
+    <View accessible accessibilityLabel={word} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      {dot === "busy" ? (
+        <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />
+      ) : (
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor(dot, theme.colors) }} />
+      )}
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL + 1 }}>{word}</Text>
+    </View>
+  );
+}
+
+/**
+ * A sentence under a row about how something went, on a tint of its colour, with a button that
+ * closes it and, when there is one, a technical reason folded behind a "Details" toggle.
+ */
+export function RowNotice({
+  text,
+  tone,
+  details,
+  labels,
+  onDismiss,
+  theme,
+}: {
+  text: string;
+  tone: "success" | "warning" | "danger";
+  details: string | null;
+  labels: { details: string; hide: string; dismiss: string };
+  onDismiss(): void;
+  theme: PluginTheme;
+}) {
+  const [open, setOpen] = useState(false);
+  const colors = pillColors(tone, theme.colors);
+  return (
+    <View
+      accessibilityRole="alert"
+      style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: ROW_PADDING, paddingVertical: NOTICE_PADDING, backgroundColor: colors.fill }}
+    >
+      <View style={{ paddingTop: 2 }}>
+        <Icon name={colors.icon} size={BASE} color={colors.text} />
+      </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={{ color: colors.text, fontSize: SMALL + 1, lineHeight: SMALL_LINE + 1 }}>{text}</Text>
+        {open && details !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, fontFamily: "monospace" }}>{details}</Text> : null}
+        {details === null ? null : (
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
+            <Text style={{ color: colors.text, fontSize: SMALL, textDecorationLine: "underline" }}>{open ? labels.hide : labels.details}</Text>
+          </Pressable>
+        )}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel={labels.dismiss} onPress={onDismiss} hitSlop={8} style={{ padding: 2 }}>
+        <Icon name="X" size={BASE} color={colors.text} />
+      </Pressable>
+    </View>
+  );
+}
+
+/** Facts as label and value, two columns where there is room and one under the other where not. */
+export function Facts({
+  facts,
+  theme,
+}: {
+  /** `after` follows the value on its line, such as a pill. */
+  facts: ReadonlyArray<{ label: string; value: string; after?: ReactNode }>;
+  theme: PluginTheme;
+}) {
+  return (
+    <View style={{ paddingHorizontal: ROW_PADDING, paddingVertical: 14, gap: 8 }}>
+      {facts.map((fact) => (
+        <View key={fact.label} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 2 }}>
+          <Text style={{ width: 170, color: theme.colors.foregroundMuted, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{fact.label}</Text>
+          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <Text selectable style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+              {fact.value}
+            </Text>
+            {fact.after}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }

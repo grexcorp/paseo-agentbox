@@ -6,8 +6,10 @@ import { z } from "zod";
  * the daemon checks the list with it, the app shows it and checks a preview again before opening it.
  */
 
+/** The longest box name, in characters. */
+export const BOX_NAME_MAX = 63;
 /** A box name, as the box command prints it and as the last segment of a project's folder. */
-export const BOX_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export const BOX_NAME_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${BOX_NAME_MAX - 1}}$`);
 /** The most boxes kept from one list; further entries count as skipped. */
 export const MAX_BOXES = 1000;
 /** The longest preview address kept, before and after URL parsing. */
