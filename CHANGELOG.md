@@ -93,6 +93,9 @@
   Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 - Each log line stays one line: a workspace ID, a name or an error's message with a line break or another control
   character in it no longer starts a line of its own in the daemon log. A long value is cut with `...`.
+- A 5-hour or weekly limit holds until its reset also when later checks of the account fail (no answer, an error),
+  however many, so a move no longer ends early; the card, Paseo's usage card and the warning at an agent's open still
+  tell a recent failure, beside the limit.
 
 ## 1.5.0
 

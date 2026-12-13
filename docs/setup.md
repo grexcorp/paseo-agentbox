@@ -104,8 +104,8 @@ seconds while one of its actions runs, and on *Refresh*), the daemon runs, at th
   (those that are set), so rootless Podman works and nothing else is passed on;
 - each for at most 5 seconds: then the program's process group (the program and what it started in it) is
   killed; after a normal end nothing is killed;
-- reading at most 1 MiB from each standard output (more counts as a failure); the error output is not read.
-  Each has to exit with 0.
+- reading at most 1 MiB from each standard output (more counts as a failure, and the process group is killed
+  then, as at an error of the run after it started); the error output is not read. Each has to exit with 0.
 
 The path in the variable has to be absolute.
 

@@ -1,5 +1,6 @@
 import {
   accountState,
+  failedCheck,
   recommend,
   stateFor,
   tokenExpiry,
@@ -14,7 +15,7 @@ import {
   checkErrorShort,
   checkErrorText,
   GOES_ON_BY_ITSELF,
-  LIMIT_REACHED,
+  limitNotice,
   NO_GATEWAY,
   NOT_CHECKED,
   tokenText,
@@ -105,7 +106,8 @@ function standingOf(state: AccountState, gateway: boolean): Standing {
     case "error":
       return "problem";
     case "limited":
-      return "limited";
+      // A failed check after the limit is a problem to see, as without the limit.
+      return failedCheck(state) ? "problem" : "limited";
     case "ok":
       return hasRoom(state) ? "room" : "low";
   }
@@ -145,7 +147,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
     const notice = !gateway
       ? { text: NO_GATEWAY, tone: "warning" as const }
       : state.kind === "limited"
-        ? { text: `${LIMIT_REACHED}, free again at ${clock(state.until, now)}.`, tone: "danger" as const }
+        ? { text: limitNotice(`at ${clock(state.until, now)}`, failedCheck(state)), tone: "danger" as const }
         : state.kind === "error"
           ? { text: checkErrorText(state.error, state.status), tone: "danger" as const }
           : state.kind === "unknown"

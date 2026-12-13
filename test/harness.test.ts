@@ -28,7 +28,7 @@ const FIXED_SLEEPS: Readonly<Record<string, number>> = {
   "claude.plugin.test.ts": 10,
   "connection-test.test.ts": 7,
   "credentials.test.ts": 11,
-  "plugin.test.ts": 114,
+  "plugin.test.ts": 111,
   "proxy-ca.test.ts": 5,
   "session-model.ts": 9,
   "session.model.test.ts": 2,

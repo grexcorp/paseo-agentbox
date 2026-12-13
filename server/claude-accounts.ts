@@ -6,11 +6,12 @@ import {
   CHECK_EVERY_MS,
   classify,
   decideSwitch,
+  failedCheck,
+  limitChecks,
   limitedUntil,
   limitEnded,
   limitModel,
   MINUTE,
-  modelLimitChecks,
   modelOfAgent,
   overrideHolds,
   recommend,
@@ -152,9 +153,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return model ? (store.modelChecks()[account]?.[model] ?? []) : store.history(account);
   }
 
-  /** The checks of `account` that tell its limit: the general ones, or those with `model` that told it (`modelLimitChecks`). */
+  /** The checks of `account` that told its limit (`limitChecks`): general ones, or those with `model`. */
   function limitHistory(account: string, model: string | null = null): readonly Reading[] {
-    return model ? modelLimitChecks(historyOf(account, model)) : historyOf(account);
+    return limitChecks(historyOf(account, model));
   }
 
   /**
@@ -479,9 +480,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         request.agentId,
       );
     }
-    const state = accountState(store.history(account), at);
-    if (state.kind === "error") {
-      notify(`warn:${account}:${state.error}`, notifications.openWarning(label(account), state.error), request.agentId);
+    // Also at a limit found before the failed check: a recent failure is told as without the limit.
+    const failed = failedCheck(accountState(store.history(account), at));
+    if (failed) {
+      notify(`warn:${account}:${failed.error}`, notifications.openWarning(label(account), failed.error), request.agentId);
     }
     return account;
   }
