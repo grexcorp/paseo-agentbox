@@ -103,6 +103,18 @@ test("single values stay lenient as in Switchboard: a value that does not parse 
   assert.equal(parsed.agentSchedules[ALPHA]?.enabled, false);
 });
 
+test("a silentConfirmed that is an array is read as empty, as Switchboard reads it, whatever its length and without reading an item", () => {
+  for (const n of [MAX_LIST + 1, 200_000]) {
+    const list = watched(n, () => "2026-12-04T08:00:00.000Z", "array");
+    const doc = { silentConfirmed: list.value };
+    assert.deepEqual(originalSettingsSchema.parse(doc).silentConfirmed, {});
+    const parsed = settingsSchema.safeParse(doc);
+    assert.equal(parsed.success, true, `${n} items`);
+    assert.deepEqual(parsed.data!.silentConfirmed, {});
+    assert.equal(list.reads(), 0, `${n} items`);
+  }
+});
+
 // Switchboard's test/settings.test.ts, without its case of 501 entries, which is a cap here (SB2).
 test("silentConfirmed is empty by default; a value that does not parse counts as nothing confirmed and keeps the document valid", () => {
   assert.deepEqual(settingsSchema.parse({}).silentConfirmed, {});
@@ -164,6 +176,7 @@ const switchboardDocumentArb = fc.record(
     silentConfirmed: fc.oneof(
       fc.dictionary(fc.constantFrom("s1", "s2", "s".repeat(201)), fc.oneof(looseArb, fc.constant("2026-12-04T08:00:00.000Z")), { maxKeys: 3 }),
       fc.constant(Object.fromEntries(Array.from({ length: MAX_LIST + 1 }, (_, i) => [`s${i}`, "2026-12-04T08:00:00.000Z"]))),
+      fc.constant(Array.from({ length: MAX_LIST + 1 }, () => "2026-12-04T08:00:00.000Z")),
       looseArb,
     ),
   },
@@ -178,7 +191,9 @@ function withinMovedLimits(doc: Record<string, unknown>): boolean {
     const allowed = record(rules).allowed;
     return !Array.isArray(allowed) || allowed.length <= MAX_APPROVED;
   });
-  return projectKeysFit(doc.allowSameProject) && projectKeysFit(doc.agentSchedules) && approvedFit && Object.keys(record(doc.silentConfirmed)).length <= MAX_LIST;
+  // silentConfirmed is capped as a record; an array is not one, and reads as empty as in Switchboard.
+  const confirmedFit = Array.isArray(doc.silentConfirmed) || Object.keys(record(doc.silentConfirmed)).length <= MAX_LIST;
+  return projectKeysFit(doc.allowSameProject) && projectKeysFit(doc.agentSchedules) && approvedFit && confirmedFit;
 }
 
 test("a document Switchboard takes is read here the same way, unless it is past a cap or has a project key Paseo never makes", () => {

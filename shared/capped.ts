@@ -29,11 +29,12 @@ export function cappedRecord<Key extends z.core.$ZodRecordKey, Value extends z.Z
 /**
  * A record as `cappedRecord` that reads as empty when it is within the cap but does not parse (not a
  * record, or one key or value that does not parse). The leniency is inside the cap: a larger record is
- * still refused before any key or value is read.
+ * still refused before any key or value is read. An array is not a record and reads as empty whatever its
+ * length; the record's type check turns it down before any item is read.
  */
 export function cappedRecordOrEmpty<Key extends z.core.$ZodRecordKey, Value extends z.ZodType>(key: Key, value: Value, max: number) {
   return z
-    .custom<Record<string, unknown>>((input) => recordWithin(input, max), atMost(max))
+    .custom<Record<string, unknown>>((input) => Array.isArray(input) || recordWithin(input, max), atMost(max))
     .pipe(z.record(key, value).catch(() => ({}) as z.output<z.ZodRecord<Key, Value>>));
 }
 
