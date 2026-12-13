@@ -198,7 +198,7 @@ neither the box nor what an action sends. Next to *New Box…* the tab offers *N
 once there are groups. With groups, each group is a section with its name and count, in the order the groups
 were made, and the rows in no group follow under *Other*; an empty group says how to fill it. Each section can
 be folded away with its heading; which ones are folded is kept on this device only (in the plugin's device
-settings, per host), not shared with other apps. *Edit Groups…* renames groups (saved with *Done*), deletes one
+settings, per host), not shared with other apps. *Edit Groups…* renames groups (saved with *Done*, dropped with *Cancel*; two groups can swap names), deletes one
 (its rows go to *Other*) and adds one. *Move to Group…* under a row's *More* (*Group: NAME…* once it has one)
 moves the row to a group, to none, or to a new group named there.
 

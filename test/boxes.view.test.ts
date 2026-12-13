@@ -918,6 +918,14 @@ test("Edit Groups: names to change, Delete per group, a field to add one, Done c
   assert.equal(doneCheck(saved, new Map([["g1", "Lab"]]), "lab").field, "add");
   // Nothing changed: Done just closes.
   assert.equal(doneCheck(saved, new Map([["g1", "Clients"]]), " ").change!(saved), saved);
+  // The renames are checked as a whole, against the names they end with: two groups can swap names.
+  const swap = doneCheck(saved, new Map([["g1", "Personal"], ["g2", "clients"]]), "");
+  assert.equal(swap.error, null);
+  assert.deepEqual(swap.change!(saved).groups.map((g) => g.name), ["Personal", "clients"]);
+  assert.equal(doneCheck(saved, new Map([["g2", "Clients"]]), "").field, "g2", "a name another group keeps");
+  assert.equal(doneCheck(saved, new Map([["g1", "Lab"]]), "clients").error, null, "a name a rename gives up can be added");
+  // Cancel closes and drops the names typed; Done saves them.
+  assert.deepEqual([some.cancel, some.confirm], ["Cancel", "Done"]);
 });
 
 test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async () => {

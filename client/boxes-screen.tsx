@@ -646,8 +646,8 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
 }
 
 /**
- * Edit Groups: rename each group (saved with Done), delete one (at once; its rows go to "Other"),
- * add one (at once). Without groups it is the New group dialog, with the field ready to type in.
+ * Edit Groups: rename each group (saved with Done, dropped with Cancel), delete one (at once; its
+ * rows go to "Other"), add one (at once). Without groups it is the New group dialog, with the field ready to type in.
  */
 function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
   const dialog = editGroupsDialog(saved);
@@ -710,7 +710,8 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
         {error !== null ? <FieldLine text={error.text} error theme={theme} /> : null}
         {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
         <Actions>
-          <Button kind="primary" label={BOX_TEXTS.done} onPress={done} theme={theme} />
+          <Button label={dialog.cancel} onPress={close} theme={theme} />
+          <Button kind="primary" label={dialog.confirm} onPress={done} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>

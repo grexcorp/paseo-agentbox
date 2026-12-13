@@ -21,6 +21,7 @@ import {
   OTHER_SECTION,
   projectKey,
   renameGroup,
+  renameGroups,
   setCollapsed,
   type BoxGroups,
 } from "../shared/box-groups";
@@ -115,6 +116,19 @@ test("the operations: add, rename, delete with its memberships, move a key into 
   assert.deepEqual(d, doc([["g1", "Clients"]]));
 });
 
+test("renames are made as a whole, checked against the names they end with", () => {
+  const d = doc([["g1", "Clients"], ["g2", "Personal"], ["g3", "Lab"]], { "box:web-shop": "g1" });
+  const swapped = renameGroups(d, new Map([["g1", " Personal "], ["g2", "clients"]]));
+  assert.deepEqual(swapped, doc([["g1", "Personal"], ["g2", "clients"], ["g3", "Lab"]], { "box:web-shop": "g1" }));
+  // A clash in the result, or a name that is no name, leaves the document as it is.
+  assert.equal(renameGroups(d, new Map([["g1", "Lab"]])), d);
+  assert.equal(renameGroups(d, new Map([["g1", "New"], ["g2", "new"]])), d);
+  assert.equal(renameGroups(d, new Map([["g1", "a\tb"], ["g2", "Clients"]])), d);
+  // A group that is gone is left out; the rest are made.
+  assert.deepEqual(renameGroups(d, new Map([["g9", "Lab"], ["g1", "Work"]])).groups.map((g) => g.name), ["Work", "Personal", "Lab"]);
+  assert.equal(renameGroups(d, new Map([["g9", "Work"]])), d);
+});
+
 test("refused changes leave the document as it is", () => {
   const d = doc([["g1", "Clients"]], { "box:web-shop": "g1", "box:gone": "g7" });
   assert.equal(addGroup(d, "clients", "g2"), d);
@@ -167,17 +181,23 @@ const docArb: fc.Arbitrary<BoxGroups> = fc
 type Op =
   | { op: "add"; name: string; id: string }
   | { op: "rename"; id: string; name: string }
+  | { op: "renameAll"; names: Array<[string, string]> }
   | { op: "delete"; id: string }
   | { op: "move"; key: string; id: string | null };
 const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.record({ op: fc.constant("add" as const), name: fc.constantFrom(...NAMES), id: fc.constantFrom(...IDS) }),
   fc.record({ op: fc.constant("rename" as const), id: fc.constantFrom(...IDS), name: fc.constantFrom(...NAMES) }),
+  fc.record({
+    op: fc.constant("renameAll" as const),
+    names: fc.uniqueArray(fc.tuple(fc.constantFrom(...IDS), fc.constantFrom(...NAMES)), { maxLength: 3, selector: ([id]) => id }),
+  }),
   fc.record({ op: fc.constant("delete" as const), id: fc.constantFrom(...IDS) }),
   fc.record({ op: fc.constant("move" as const), key: fc.constantFrom(...KEYS), id: fc.constantFrom(null, ...IDS) }),
 );
 function apply(d: BoxGroups, op: Op): BoxGroups {
   if (op.op === "add") return addGroup(d, op.name, op.id);
   if (op.op === "rename") return renameGroup(d, op.id, op.name);
+  if (op.op === "renameAll") return renameGroups(d, new Map(op.names));
   if (op.op === "delete") return deleteGroup(d, op.id);
   return moveKey(d, op.key, op.id);
 }
@@ -201,6 +221,14 @@ test("G1: every change on any valid document gives a valid document, and does wh
       }
       if (op.op === "add" && after !== before) assert.deepEqual(after.groups.at(-1), { id: op.id, name: op.name.trim() });
       if (op.op === "rename" && after !== before) assert.equal(after.groups.find((g) => g.id === op.id)?.name, op.name.trim());
+      if (op.op === "renameAll" && after !== before) {
+        // Every rename of a group there is made; nothing else changes.
+        for (const g of before.groups) {
+          const name = new Map(op.names).get(g.id);
+          assert.equal(after.groups.find((x) => x.id === g.id)?.name, name === undefined ? g.name : name.trim());
+        }
+        assert.deepEqual(after.groups.map((g) => g.id), before.groups.map((g) => g.id));
+      }
       // A group is never made, renamed or kept with a membership to it dropped, but by delete.
       if (op.op !== "delete") {
         for (const [key, id] of Object.entries(before.memberOf)) if (!(op.op === "move" && key === op.key)) assert.equal(after.memberOf[key], id);

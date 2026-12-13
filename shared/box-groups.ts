@@ -137,8 +137,20 @@ export function addGroup(doc: BoxGroups, name: string, id: string): BoxGroups {
 }
 
 export function renameGroup(doc: BoxGroups, id: string, name: string): BoxGroups {
-  if (!doc.groups.some((g) => g.id === id) || groupNameProblem(name, doc.groups, id) !== null) return doc;
-  return { ...doc, groups: doc.groups.map((g) => (g.id === id ? { id, name: name.trim() } : g)) };
+  return renameGroups(doc, new Map([[id, name]]));
+}
+
+/**
+ * Gives groups new names (trimmed), all at once: each is checked against the names the groups end
+ * with, so two groups can swap names. A rename of a group that is gone is left out; when any other
+ * name cannot be taken there, nothing changes.
+ */
+export function renameGroups(doc: BoxGroups, names: ReadonlyMap<string, string>): BoxGroups {
+  const renamed = doc.groups.filter((g) => names.has(g.id));
+  if (renamed.length === 0) return doc;
+  const groups = doc.groups.map((g) => (names.has(g.id) ? { id: g.id, name: names.get(g.id)!.trim() } : g));
+  if (renamed.some((g) => groupNameProblem(names.get(g.id)!, groups, g.id) !== null)) return doc;
+  return { ...doc, groups };
 }
 
 /** Deletes a group and its memberships; its rows go to "Other". */

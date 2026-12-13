@@ -7,7 +7,7 @@ import {
   MAX_MEMBERSHIPS,
   moveKey,
   newGroupId,
-  renameGroup,
+  renameGroups,
   type BoxGroup,
   type BoxGroups,
 } from "../shared/box-groups";
@@ -126,6 +126,10 @@ export interface EditGroupsDialog {
   /** Under the list; null without groups. */
   deleteHint: string | null;
   addPlaceholder: string;
+  /** Closes and drops the names typed. */
+  cancel: string;
+  /** Saves the names typed, and adds what the add field holds. */
+  confirm: string;
 }
 
 export function editGroupsDialog(saved: BoxGroups): EditGroupsDialog {
@@ -136,6 +140,8 @@ export function editGroupsDialog(saved: BoxGroups): EditGroupsDialog {
     groups: saved.groups,
     deleteHint: none ? null : BOX_TEXTS.groupsDeleteHint,
     addPlaceholder: none ? BOX_TEXTS.firstGroupPlaceholder : BOX_TEXTS.addGroupPlaceholder,
+    cancel: BOX_TEXTS.cancel,
+    confirm: BOX_TEXTS.done,
   };
 }
 
@@ -148,31 +154,34 @@ export function addCheck(saved: BoxGroups, text: string): GroupCheck {
 }
 
 /**
- * Done: the names changed in the list, then what is typed in the add field, each checked against
- * the names saved and the other new names. `field` is the group's ID, or `add`, of the first
- * name that cannot be taken.
+ * Done: the names changed in the list, then what is typed in the add field, checked as a whole
+ * against the names the groups end with (so two groups can swap names). `field` is the group's
+ * ID, or `add`, of the first name that cannot be taken: of two renames that clash, the later one.
  */
 export function doneCheck(saved: BoxGroups, drafts: ReadonlyMap<string, string>, addText: string): GroupCheck & { field: string | null } {
-  const renames: Array<[string, string]> = [];
-  const taken: BoxGroup[] = [...saved.groups];
+  const renames = new Map<string, string>();
   for (const group of saved.groups) {
     const draft = drafts.get(group.id);
-    if (draft === undefined || draft.trim() === group.name) continue;
-    const error = nameError(draft, taken, group.id);
+    if (draft !== undefined && draft.trim() !== group.name) renames.set(group.id, draft);
+  }
+  const final = saved.groups.map((g) => ({ id: g.id, name: renames.get(g.id)?.trim() ?? g.name }));
+  for (const [i, group] of final.entries()) {
+    const draft = renames.get(group.id);
+    if (draft === undefined) continue;
+    // Against the groups before it and those keeping their names, so a clash marks the later rename.
+    const error = nameError(draft, final.filter((g, j) => j < i || !renames.has(g.id)), group.id);
     if (error !== null) return { error, field: group.id, change: null };
-    renames.push([group.id, draft]);
-    taken.push({ id: `${group.id}-new`, name: draft.trim() });
   }
   const adding = addText.trim() !== "";
   if (adding) {
-    const error = nameError(addText, taken) ?? (saved.groups.length >= MAX_GROUPS ? BOX_TEXTS.groupsFull : null);
+    const error = nameError(addText, final) ?? (saved.groups.length >= MAX_GROUPS ? BOX_TEXTS.groupsFull : null);
     if (error !== null) return { error, field: "add", change: null };
   }
   return {
     error: null,
     field: null,
     change: (latest) => {
-      const renamed = renames.reduce((doc, [id, name]) => renameGroup(doc, id, name), latest);
+      const renamed = renames.size === 0 ? latest : renameGroups(latest, renames);
       return adding ? addGroup(renamed, addText, newGroupId(renamed)) : renamed;
     },
   };
