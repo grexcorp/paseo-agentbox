@@ -1,0 +1,85 @@
+// How a whole settings document is written (`updateDocument` in client/settings-update.ts, the hook
+// `useSettingsUpdater`): invariant D4.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import { updateDocument, type Updatable } from "../client/settings-update";
+
+const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
+
+interface Values {
+  n: number;
+}
+
+test("D4: a document Paseo reports ready without values is not written, and the write answers false", async () => {
+  let changed = 0;
+  let saved = 0;
+  const doc: Updatable<Values> = {
+    status: "ready",
+    values: undefined,
+    revision: "r1",
+    save: async () => (saved++, true),
+    reload: async () => {},
+  };
+  const ok = await updateDocument(() => doc, (v) => (changed++, { n: v.n + 1 }));
+  assert.deepEqual({ ok, changed, saved }, { ok: false, changed: 0, saved: 0 });
+});
+
+/** One state of the document as a render shows it, and how its save and reload answer. */
+const anyState = (status: fc.Arbitrary<string>) =>
+  fc.record({
+    status,
+    values: fc.option(fc.integer().map((n) => ({ n })), { nil: undefined }),
+    revision: fc.option(fc.constant("r"), { nil: undefined }),
+    save: fc.constantFrom("saved", "conflict", "rejects"),
+    reload: fc.constantFrom("reloads", "rejects"),
+  });
+
+test("D4: a write never rejects and never hands its change a document without values: any state, change, save or reload that fails answers false", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      anyState(fc.constantFrom("ready", "loading", "error", "invalid")),
+      // After each reload (also the last): a newer revision, so the write does not wait for it.
+      fc.array(anyState(fc.constant("ready")), { minLength: 3, maxLength: 3 }),
+      fc.constantFrom("returns", "throws"),
+      async (first, later, changeDoes) => {
+        const states = [first, ...later].map((s, i) => ({ ...s, revision: s.revision === undefined ? undefined : `${s.revision}${i}` }));
+        let at = 0;
+        let answeredSaved = false;
+        let withoutValues = false;
+        const doc = (): Updatable<Values> => {
+          const s = states[at]!;
+          return {
+            status: s.status,
+            values: s.values,
+            revision: s.revision,
+            save: async () => {
+              if (s.save === "rejects") throw new Error("save failed");
+              answeredSaved = s.save === "saved";
+              return answeredSaved;
+            },
+            reload: async () => {
+              if (s.reload === "rejects") throw new Error("reload failed");
+              at = Math.min(at + 1, states.length - 1);
+            },
+          };
+        };
+        const change = (v: Values): Values => {
+          if (v === undefined) withoutValues = true;
+          if (changeDoes === "throws") throw new TypeError("change failed");
+          return { n: v.n + 1 };
+        };
+        let ok: boolean;
+        try {
+          ok = await updateDocument(doc, change);
+        } catch (error) {
+          assert.fail(`the write rejected: ${String(error)}`);
+        }
+        assert.equal(withoutValues, false, "a change is never handed a document without values");
+        assert.equal(typeof ok, "boolean");
+        assert.equal(ok, answeredSaved, "true exactly when a save answered true");
+      },
+    ),
+    params,
+  );
+});

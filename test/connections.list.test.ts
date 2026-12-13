@@ -441,7 +441,7 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
 /** The top-level function a place of a source lies in, by name; null outside any. */
 function functionAt(code: string, index: number): string | null {
   let name: string | null = null;
-  for (const m of code.matchAll(/^(?:export )?function (\w+)/gm)) {
+  for (const m of code.matchAll(/^(?:export )?(?:async )?function (\w+)/gm)) {
     if (m.index! > index) break;
     name = m[1]!;
   }
@@ -471,14 +471,17 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
         (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
-    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
+    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
       problems.push(`${file} writes or reloads`);
     }
     // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
-    // itself, and the helper of the device settings, which writes one value at a time.
-    for (const write of code.matchAll(/\buseSettingsUpdater\s*(?:<[^>]*>)?\(|\.save\(|\.reset\(|\.reload\(/g)) {
+    // itself (the hook, and the function it calls, which writes), and the helper of the device settings, which
+    // writes one value at a time.
+    for (const write of code.matchAll(/\buseSettingsUpdater\s*(?:<[^>]*>)?\(|\bupdateDocument\s*(?:<[^>]*>)?\(|\.save\(|\.reset\(|\.reload\(/g)) {
       const inside = functionAt(code, write.index!);
-      const allowed = file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting");
+      const allowed =
+        (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
+        (file === "client/settings-update.ts" && inside === "updateDocument");
       if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write[0]}`);
     }
     for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
@@ -533,6 +536,13 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     const problems = readOnlyProblems(override);
     assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings`)), problems.join("\n"));
   }
+  // The same through the updater's write itself, without the hook.
+  const direct = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { updateDocument } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void updateDocument(() => s, (v) => ({ ...v, defaultServices: [] })); }',
+  );
+  assert.ok(readOnlyProblems(new Map([[projects, direct]])).some((p) => p.startsWith(`${projects} writes settings in useStamp: updateDocument(`)));
   // A second write of the device settings in the settings store, beside the one helper.
   const second = edit(
     store,

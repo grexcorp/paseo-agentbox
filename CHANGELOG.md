@@ -53,6 +53,9 @@
   group, are made whole or not at all: when another device changed the groups meanwhile so that one part can no
   longer be made (a name taken, a renamed group deleted, a limit reached), nothing is saved and the tab says the
   groups changed meanwhile.
+- A settings change that cannot be written is always said: a document Paseo reports ready without its values is
+  no longer written (the change failed unseen, and on the Boxes tab nothing was said), and a write that fails in
+  any other way answers like one that was refused, so a screen never stays busy after it.
 
 ## 1.5.0
 
