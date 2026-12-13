@@ -1,5 +1,5 @@
 import { BOX_TEXTS } from "./boxes-texts";
-import type { BoxPart, ConnectionsModel, ModelAccount, ModelProject } from "./connections-model";
+import type { BoxPart, ConnectionsModel, Known, ModelAccount, ModelProject } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TabId } from "./nav";
 
@@ -70,7 +70,8 @@ export interface ProjectRow {
   box: BoxPart | null;
   /** Null exactly when the list has no account column. */
   account: AccountPart | null;
-  services: string;
+  /** Null exactly when the list has no services column. */
+  services: string | null;
   open: boolean;
   toggle: { label: string; accessibilityLabel: string };
   /** What More shows; null while the row is closed. */
@@ -82,7 +83,7 @@ export interface PickRow {
   kind: "pick";
   id: string;
   title: string;
-  /** By account: the services line; by service: null. */
+  /** By account: the services line (null when the Agent Vault settings cannot be read); by service: null. */
   services: string | null;
   /** By service: the account; by account, or without any account listed: null. */
   account: AccountPart | null;
@@ -119,19 +120,29 @@ export interface Tile {
 export interface Columns {
   box: string | null;
   account: string | null;
-  services: string;
+  services: string | null;
+}
+
+/** What could not be read, in one sentence, with where to look. */
+export interface Notice {
+  key: "boxes" | "claude" | "vault";
+  text: string;
+  hint: string;
+  jump: Jump;
 }
 
 export interface ConnectionsView {
   tiles: Tile[];
   columns: Columns;
+  /** One per source that could not be read, above every list: the box list, the Claude and the Agent Vault settings. */
+  notices: Notice[];
   sections: Section[];
   /** One plain sentence instead of the sections: no projects, no hits, or still reading. */
   empty: { label: string; hint: string | null } | null;
 }
 
 const JUMPS = {
-  boxes: { label: CONNECTION_TEXTS.openInBoxes, tab: "boxes" },
+  boxes: { label: CONNECTION_TEXTS.openIn("boxes"), tab: "boxes" },
   claude: { label: CONNECTION_TEXTS.change, tab: "claude" },
   vault: { label: CONNECTION_TEXTS.change, tab: "vault" },
 } as const satisfies Record<string, Jump>;
@@ -150,20 +161,28 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
   const tiles = [tile("projects", counts.projects), tile("accounts", counts.accounts), tile("services", counts.services)];
   const listed = model.accounts.length > 0;
   const columns: Columns = {
-    box: model.boxes ? CONNECTION_TEXTS.box : null,
-    account: listed ? CONNECTION_TEXTS.claude : null,
-    services: CONNECTION_TEXTS.services,
+    box: model.boxes === "ready" || model.boxes === "loading" ? CONNECTION_TEXTS.box : null,
+    account: listed || model.claude === "loading" ? CONNECTION_TEXTS.claude : null,
+    services: model.vault === "unreadable" ? null : CONNECTION_TEXTS.services,
   };
+  const notices: Notice[] = [];
+  if (model.boxes === "failed") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
+  if (model.claude === "unreadable") notices.push(unreadable("claude", CONNECTION_TEXTS.claudeUnreadable));
+  if (model.vault === "unreadable") notices.push(unreadable("vault", CONNECTION_TEXTS.vaultUnreadable));
   if (model.projects.length === 0) {
-    return { tiles, columns, sections: [], empty: { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } };
+    return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } };
   }
 
   const needle = state.search.trim().toLowerCase();
   const searching = needle !== "";
   const shown = model.projects.filter((p) => p.title.toLowerCase().includes(needle));
-  const accountPart = (p: ModelProject): AccountPart | null =>
-    !listed ? null : p.account === null ? { mark: null, name: CONNECTION_TEXTS.noAccount } : markOf(p.account);
-  const servicesLine = (p: ModelProject) => (p.entries === null ? CONNECTION_TEXTS.checking : CONNECTION_TEXTS.serviceCount(p.entries.length));
+  const accountPart = (p: ModelProject): AccountPart | null => {
+    if (columns.account === null) return null;
+    if (model.claude === "loading") return { mark: null, name: CONNECTION_TEXTS.checking };
+    return p.account === null ? { mark: null, name: CONNECTION_TEXTS.noAccount } : markOf(p.account);
+  };
+  const servicesLine = (p: ModelProject): string | null =>
+    columns.services === null ? null : p.entries === null ? CONNECTION_TEXTS.checking : CONNECTION_TEXTS.serviceCount(p.entries.length);
   const pick = (p: ModelProject, by: "accounts" | "services"): PickRow => ({
     kind: "pick",
     id: p.id,
@@ -186,14 +205,23 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
   const finish = (sections: Section[]): ConnectionsView => {
     const kept = searching ? sections.filter((s) => s.rows.length > 0) : sections;
     const rows = kept.reduce((n, s) => n + s.rows.length, 0);
-    return { tiles, columns, sections: kept, empty: rows === 0 && searching ? { label: CONNECTION_TEXTS.noMatch, hint: null } : null };
+    return { tiles, columns, notices, sections: kept, empty: rows === 0 && searching ? { label: CONNECTION_TEXTS.noMatch, hint: null } : null };
   };
+  /** A list whose source is not known yet says so; one that cannot be read is told by its notice alone. */
+  const unknown = (state: Known): ConnectionsView => ({
+    tiles,
+    columns,
+    notices,
+    sections: [],
+    empty: state === "loading" ? { label: CONNECTION_TEXTS.checking, hint: null } : null,
+  });
 
   if (state.pivot === "projects") {
-    const rows = shown.map((p) => projectRow(p, accountPart(p), servicesLine(p), state.opened.has(p.id)));
+    const rows = shown.map((p) => projectRow(p, accountPart(p), servicesLine(p), state.opened.has(p.id), model.vault));
     return finish([section("projects", CONNECTION_TEXTS.projects, rows, { count: String(rows.length) })]);
   }
   if (state.pivot === "accounts") {
+    if (model.claude !== "ready") return unknown(model.claude);
     const none = section(
       "no-account",
       CONNECTION_TEXTS.noAccount,
@@ -212,7 +240,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
     });
     return finish(none.rows.length > 0 ? [...sections, none] : sections);
   }
-  if (model.entries === null) return { tiles, columns, sections: [], empty: { label: CONNECTION_TEXTS.checking, hint: null } };
+  if (model.vault !== "ready" || model.entries === null) return unknown(model.vault);
   const sections = model.entries.map(({ entry, label }) =>
     section(`entry:${entry}`, label, shown.filter((p) => p.entries?.some((e) => e.entry === entry)).map((p) => pick(p, "services"))),
   );
@@ -220,7 +248,11 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
   return finish(none.rows.length > 0 ? [...sections, none] : sections);
 }
 
-function projectRow(p: ModelProject, account: AccountPart | null, services: string, open: boolean): ProjectRow {
+function unreadable(key: "claude" | "vault", text: string): Notice {
+  return { key, text, hint: CONNECTION_TEXTS.saysWhy(key), jump: { label: CONNECTION_TEXTS.openIn(key), tab: key } };
+}
+
+function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, open: boolean, vault: Known): ProjectRow {
   const toggle = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
   const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, open, toggle };
   if (!open) return { ...base, more: null };
@@ -232,7 +264,14 @@ function projectRow(p: ModelProject, account: AccountPart | null, services: stri
       services: {
         label: CONNECTION_TEXTS.services,
         chips: (p.entries ?? []).map((e) => e.label),
-        none: p.entries === null ? CONNECTION_TEXTS.checking : p.entries.length === 0 ? CONNECTION_TEXTS.none : null,
+        none:
+          vault === "unreadable"
+            ? CONNECTION_TEXTS.cantRead
+            : p.entries === null
+              ? CONNECTION_TEXTS.checking
+              : p.entries.length === 0
+                ? CONNECTION_TEXTS.none
+                : null,
         jump: JUMPS.vault,
       },
     },

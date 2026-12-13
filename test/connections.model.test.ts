@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { boxesView, NO_TAB_STATE, type BoxesAnswer, type TabProject } from "../client/boxes-view";
+import { boxesView, NO_TAB_STATE, type TabProject } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { connectionsModel, type ConnectionsModel } from "../client/connections-model";
+import { connectionsModel, loaded, type ConnectionsModel } from "../client/connections-model";
 import type { BoxJob } from "../shared/box-actions";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, BOXES, CHECKED, inputs, iso, params, stringsIn } from "./connections.fixtures";
@@ -45,13 +45,13 @@ test("the model: each project sorted by title, with its box, its account and how
 
 test("the model's box while the list loads, without a box overview, when the call failed, and as the Boxes tab words a job or a folder", () => {
   for (const p of connectionsModel(inputs({ boxes: "loading" })).projects) assert.deepEqual(p.box, { word: "Checking…", dot: null });
-  for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
-    const m = connectionsModel(inputs({ boxes }));
-    assert.equal(m.boxes, false);
-    for (const p of m.projects) assert.equal(p.box, null);
-  }
-  assert.equal(connectionsModel(inputs()).boxes, true);
-  assert.equal(connectionsModel(inputs({ boxes: "loading" })).boxes, true);
+  // No box overview on the host is a fact; a list that could not be read is not, and is told apart.
+  const none = connectionsModel(inputs({ boxes: answer([], { available: false }) }));
+  const failed = connectionsModel(inputs({ boxes: "failed" }));
+  assert.deepEqual([none.boxes, failed.boxes], ["none", "failed"]);
+  for (const p of [...none.projects, ...failed.projects]) assert.equal(p.box, null);
+  assert.equal(connectionsModel(inputs()).boxes, "ready");
+  assert.equal(connectionsModel(inputs({ boxes: "loading" })).boxes, "loading");
   const projects: TabProject[] = [
     ...inputs().projects,
     { id: "p-odd", rootPath: "/srv/My_Project", title: "odd" },
@@ -65,15 +65,33 @@ test("the model's box while the list loads, without a box overview, when the cal
   assert.deepEqual(project(m, "api a").box, { word: BOX_TEXTS.ambiguous, dot: null });
 });
 
-test("the model without Claude accounts, and without readable Agent Vault settings", () => {
-  for (const claude of [null, claudeSettingsSchema.parse({})]) {
-    const m = connectionsModel(inputs({ claude }));
-    assert.deepEqual([m.accounts, m.counts.accounts], [[], 0]);
-    for (const p of m.projects) assert.deepEqual([p.account, p.how], [null, "No Claude accounts are listed yet."]);
+test("the model without Claude accounts listed: none, and each project says so", () => {
+  const m = connectionsModel(inputs({ claude: claudeSettingsSchema.parse({}) }));
+  assert.equal(m.claude, "ready");
+  assert.deepEqual([m.accounts, m.counts.accounts], [[], 0]);
+  for (const p of m.projects) assert.deepEqual([p.account, p.how], [null, "No Claude accounts are listed yet."]);
+});
+
+test("the model while a settings document loads or cannot be read: unknown, never none", () => {
+  for (const known of ["loading", "unreadable"] as const) {
+    const claude = connectionsModel(inputs({ claude: known }));
+    assert.equal(claude.claude, known);
+    assert.deepEqual([claude.accounts, claude.counts.accounts], [[], null]);
+    const how = known === "loading" ? "Checking…" : "Can't be read right now";
+    for (const p of claude.projects) assert.deepEqual([p.account, p.how], [null, how]);
+    const vault = connectionsModel(inputs({ vault: known }));
+    assert.equal(vault.vault, known);
+    assert.deepEqual([vault.entries, vault.counts.services], [null, null]);
+    for (const p of vault.projects) assert.equal(p.entries, null);
   }
-  const m = connectionsModel(inputs({ vault: null }));
-  assert.deepEqual([m.entries, m.counts.services], [null, null]);
-  for (const p of m.projects) assert.equal(p.entries, null);
+  assert.deepEqual([connectionsModel(inputs()).claude, connectionsModel(inputs()).vault], ["ready", "ready"]);
+});
+
+test("a settings document as Paseo hands it: loading while it loads; an error, values that do not match or no values cannot be read", () => {
+  const values = { a: 1 };
+  assert.equal(loaded({ status: "ready", values }), values);
+  assert.equal(loaded({ status: "loading" }), "loading");
+  for (const status of ["error", "invalid", "ready"]) assert.equal(loaded({ status }), "unreadable", status);
 });
 
 test("N1: the model has every project of the host once, sorted by title, and counts what it lists", () => {
@@ -83,7 +101,7 @@ test("N1: the model has every project of the host once, sorted by title, and cou
       assert.deepEqual(m.projects.map((p) => p.id).sort(), given.projects.map((p) => p.id).sort());
       const titles = m.projects.map((p) => p.title);
       assert.deepEqual(titles, [...titles].sort((a, b) => a.localeCompare(b)));
-      assert.deepEqual(m.counts, { projects: m.projects.length, accounts: m.accounts.length, services: m.entries?.length ?? null });
+      assert.deepEqual(m.counts, { projects: m.projects.length, accounts: m.claude === "ready" ? m.accounts.length : null, services: m.entries?.length ?? null });
       // The entries are exactly those the projects use, each once; each project's account is one of the list.
       if (m.entries !== null) {
         const used = new Set(m.projects.flatMap((p) => p.entries!.map((e) => e.entry)));
@@ -91,10 +109,10 @@ test("N1: the model has every project of the host once, sorted by title, and cou
       }
       for (const p of m.projects) {
         if (p.account !== null) assert.ok(m.accounts.includes(p.account));
-        const expected = given.vault === null ? null : (given.vault.assignments[p.id] ?? given.vault.defaultServices);
+        const expected = typeof given.vault === "string" ? null : (given.vault.assignments[p.id] ?? given.vault.defaultServices);
         assert.deepEqual(p.entries?.map((e) => e.entry).sort() ?? null, expected === null ? null : [...new Set(expected)].sort());
       }
-      assert.deepEqual(m.accounts.map((a) => [a.name, a.slot]), (given.claude?.accounts ?? []).map((a, i) => [a.name, i]));
+      assert.deepEqual(m.accounts.map((a) => [a.name, a.slot]), (typeof given.claude === "string" ? [] : given.claude.accounts).map((a, i) => [a.name, i]));
     }),
     params,
   );

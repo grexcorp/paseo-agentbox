@@ -15,14 +15,24 @@ import { CONNECTION_TEXTS } from "./connections-texts";
  * one fact differently.
  */
 
+/** A settings document as the screen has it: its values, still loading, or not readable (an error, or values that do not match). */
+export type Loaded<T> = T | "loading" | "unreadable";
+
+/** How far a document is known: an unknown one never reads as empty. */
+export type Known = "ready" | "loading" | "unreadable";
+
 export interface Inputs {
   projects: readonly TabProject[];
   boxes: BoxesAnswer;
-  /** The Agent Vault settings; null while they cannot be read. */
-  vault: Settings | null;
-  /** The Claude account settings; null reads as no account listed. */
-  claude: ClaudeSettings | null;
+  vault: Loaded<Settings>;
+  claude: Loaded<ClaudeSettings>;
   now: number;
+}
+
+/** A document's state as the screen has it from Paseo's `useSettings`. */
+export function loaded<T>(settings: { status: string; values?: T }): Loaded<T> {
+  if (settings.status === "loading") return "loading";
+  return settings.status === "ready" && settings.values ? settings.values : "unreadable";
 }
 
 /** A box's state word with its dot; no dot for a project without a box, or while the list loads. */
@@ -53,24 +63,30 @@ export interface ModelProject {
   title: string;
   /** Null without a box overview on the host. */
   box: BoxPart | null;
-  /** The account its new agents get; null when that is none of the list (or none is listed). */
+  /** The account its new agents get; null when that is none of the list, none is listed, or the settings are not known. */
   account: ModelAccount | null;
-  /** How it gets its account (its own, or the active one), or why it gets none. */
+  /** How it gets its account (its own, or the active one), why it gets none, or that it is not known. */
   how: string;
-  /** Its entries, sorted by label; null while the Agent Vault settings cannot be read. */
+  /** Its entries, sorted by label; null while the Agent Vault settings are not known. */
   entries: ModelEntry[] | null;
 }
 
 export interface ConnectionsModel {
   /** Every project of the host once, sorted by title. */
   projects: ModelProject[];
-  /** Whether the host has a box overview (or it is still being read): else no project has a box part. */
-  boxes: boolean;
-  /** The listed accounts, in the settings' order; empty when none is listed. */
+  /**
+   * The box list: `ready`, `loading`, `none` (the host has no box overview) or `failed` (it could not be
+   * read). Only while it is ready or loading do projects have a box part.
+   */
+  boxes: "ready" | "loading" | "none" | "failed";
+  claude: Known;
+  vault: Known;
+  /** The listed accounts, in the settings' order; empty when none is listed or the settings are not known. */
   accounts: ModelAccount[];
-  /** The entries any project uses, each once, sorted by label; null while the Agent Vault settings cannot be read. */
+  /** The entries any project uses, each once, sorted by label; null while the Agent Vault settings are not known. */
   entries: ModelEntry[] | null;
-  counts: { projects: number; accounts: number; services: number | null };
+  /** Null while not known. */
+  counts: { projects: number; accounts: number | null; services: number | null };
 }
 
 /** Each project's box as the Boxes tab words it: "Checking…" while it loads, null without a box overview. */
@@ -85,7 +101,13 @@ function boxParts(projects: readonly TabProject[], answer: BoxesAnswer, now: num
 
 const byLabel = (a: ModelEntry, b: ModelEntry) => a.label.localeCompare(b.label);
 
-export function connectionsModel({ projects, boxes, vault, claude: given, now }: Inputs): ConnectionsModel {
+const known = (value: unknown): Known => (value === "loading" ? "loading" : value === "unreadable" ? "unreadable" : "ready");
+
+export function connectionsModel(inputs: Inputs): ConnectionsModel {
+  const { projects, boxes, now } = inputs;
+  const vault = typeof inputs.vault === "string" ? null : inputs.vault;
+  const given = typeof inputs.claude === "string" ? null : inputs.claude;
+  const claudeKnown = known(inputs.claude);
   const claude = given !== null && given.accounts.length > 0 ? given : null;
   const accounts: ModelAccount[] = (claude?.accounts ?? []).map((a, slot) => {
     const label = accountLabel(claude!, a.name);
@@ -93,17 +115,22 @@ export function connectionsModel({ projects, boxes, vault, claude: given, now }:
   });
   const parts = boxParts(projects, boxes, now);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });
+  /** How a project gets its account, in the Boxes tab's words, or that it is not known. */
+  const howOf = (id: string): string => {
+    if (claudeKnown === "loading") return CONNECTION_TEXTS.checking;
+    if (claudeKnown === "unreadable") return CONNECTION_TEXTS.cantRead;
+    const how = claudeProjectView(claude, null, id, now);
+    return how === null ? CONNECTION_TEXTS.noAccounts : how.kind === "none" ? how.text : how.how;
+  };
   const list: ModelProject[] = projects
     .map((p) => {
       const name = claude === null ? null : chosenAccount(claude, p.id);
-      // The Boxes tab's words for how the project gets its account, or that it gets none.
-      const how = claudeProjectView(claude, null, p.id, now);
       return {
         id: p.id,
         title: p.title,
         box: parts.get(p.id) ?? null,
         account: accounts.find((a) => a.name === name) ?? null,
-        how: how === null ? CONNECTION_TEXTS.noAccounts : how.kind === "none" ? how.text : how.how,
+        how: howOf(p.id),
         entries: vault === null ? null : assignedServices(vault, p.id).map(entry).sort(byLabel),
       };
     })
@@ -111,9 +138,11 @@ export function connectionsModel({ projects, boxes, vault, claude: given, now }:
   const entries = vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
   return {
     projects: list,
-    boxes: boxes === "loading" || (boxes !== "failed" && boxes.available),
+    boxes: boxes === "loading" || boxes === "failed" ? boxes : boxes.available ? "ready" : "none",
+    claude: claudeKnown,
+    vault: known(inputs.vault),
     accounts,
     entries,
-    counts: { projects: list.length, accounts: accounts.length, services: entries?.length ?? null },
+    counts: { projects: list.length, accounts: claudeKnown === "ready" ? accounts.length : null, services: entries?.length ?? null },
   };
 }

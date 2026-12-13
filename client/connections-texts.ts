@@ -1,5 +1,8 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { count } from "./count";
+import { SETTINGS_TABS, type TabId } from "./nav";
+
+const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 
 /*
  * Every text of the Connections tab, in one place: the view model (`client/connections-view.ts`)
@@ -27,6 +30,8 @@ export const CONNECTION_TEXTS = {
   projectCount: (n: number) => count(n, "project"),
   none: "None",
   checking: BOX_TEXTS.checking,
+  /** In a row or under More, where a document that cannot be read leaves a value unknown. */
+  cantRead: "Can't be read right now",
   noBox: BOX_TEXTS.noBox,
 
   noAccount: "No account",
@@ -36,8 +41,13 @@ export const CONNECTION_TEXTS = {
   noProjects: BOX_TEXTS.noProjects,
   noProjectsHint: BOX_TEXTS.noProjectsHint,
   noMatch: "No project matches.",
+  /** A settings document that cannot be read: what is wrong, and where to look. */
+  claudeUnreadable: "The Claude account settings can't be read.",
+  vaultUnreadable: "The Agent Vault settings can't be read.",
+  saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
 
-  openInBoxes: "Open in Boxes",
+  /** A jump to the tab where something is changed or explained. */
+  openIn: (id: TabId) => `Open in ${tabTitle(id)}`,
   change: "Change",
   addAccount: "Add an Account",
 } as const;

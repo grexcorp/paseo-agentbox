@@ -102,9 +102,11 @@ const anyBoxes = (s: Secrets): fc.Arbitrary<BoxesAnswer> =>
       )
       .map(([boxes, jobs]) => answer(boxes as Box[], { jobs: jobs as BoxJob[] })),
   );
+/** A settings document as the screen has it: its values, still loading, or not readable. */
+const NOT_READY = fc.constantFrom<"loading" | "unreadable">("loading", "unreadable");
 const anyVault = (s: Secrets) =>
   fc.oneof(
-    fc.constant(null),
+    NOT_READY,
     fc
       .record({
         defaultServices: fc.subarray(ENTRIES),
@@ -125,7 +127,7 @@ const anyVault = (s: Secrets) =>
   );
 const anyClaude = (s: Secrets) =>
   fc.oneof(
-    fc.constant(null),
+    NOT_READY,
     fc
       .record({
         accounts: fc.uniqueArray(

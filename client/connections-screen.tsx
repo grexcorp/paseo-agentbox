@@ -25,7 +25,7 @@ import {
   type TabState,
   type Tile,
 } from "./connections-list";
-import { connectionsModel } from "./connections-model";
+import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { BOXES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -90,8 +90,8 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const model = connectionsModel({
     projects,
     boxes: answer,
-    vault: vaultSettings.status === "ready" && vaultSettings.values ? vaultSettings.values : null,
-    claude: claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null,
+    vault: loaded(vaultSettings),
+    claude: loaded(claudeSettings),
     now: Date.now(),
   });
   const view = connectionsView(model, state);
@@ -113,6 +113,17 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         ))}
       </View>
       <Search value={state.search} theme={theme} onChange={(search) => setState((s) => ({ ...s, search }))} />
+      {view.notices.map((notice) => (
+        <AttentionCard key={notice.key} theme={theme} tone="warning">
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
+            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 2 }}>
+              <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{notice.text}</Text>
+              <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{notice.hint}</Text>
+            </View>
+            <JumpButton jump={notice.jump} theme={theme} onJump={jump} />
+          </View>
+        </AttentionCard>
+      ))}
       {view.empty !== null ? (
         <AttentionCard theme={theme} tone="neutral">
           <SettingsRow label={view.empty.label} hint={view.empty.hint ?? undefined} />
@@ -268,7 +279,7 @@ function ColumnHeader({ columns, theme }: { columns: Columns; theme: PluginTheme
       <View style={{ flex: 1 }} />
       {columns.box !== null ? <Cell width={COLUMNS.box}>{label(columns.box)}</Cell> : null}
       {columns.account !== null ? <Cell width={COLUMNS.account}>{label(columns.account)}</Cell> : null}
-      <Cell width={COLUMNS.services}>{label(columns.services)}</Cell>
+      {columns.services !== null ? <Cell width={COLUMNS.services}>{label(columns.services)}</Cell> : null}
       <Cell width={COLUMNS.toggle} />
     </View>
   );
@@ -363,11 +374,13 @@ function ProjectLine({
           <AccountTag part={row.account} theme={theme} />
         </Cell>
       ) : null}
-      <Cell width={COLUMNS.services}>
-        <Text numberOfLines={1} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
-          {row.services}
-        </Text>
-      </Cell>
+      {row.services !== null ? (
+        <Cell width={COLUMNS.services}>
+          <Text numberOfLines={1} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+            {row.services}
+          </Text>
+        </Cell>
+      ) : null}
     </>
   );
   const toggle = (

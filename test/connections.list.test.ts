@@ -102,32 +102,100 @@ test("the box line while the list loads, without a box overview, and when the ca
   const loading = view({ boxes: "loading" }, { opened: new Set(["p-shop"]) });
   assert.deepEqual(row(loading, "web-shop").box, { word: "Checking…", dot: null });
   assert.deepEqual(row(loading, "web-shop").more?.box?.value, { word: "Checking…", dot: null });
+  assert.deepEqual(loading.notices, []);
   for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
     const v = view({ boxes }, { opened: new Set(["p-shop"]) });
+    assert.equal(v.columns.box, null);
     for (const r of projectRows(v)) assert.equal(r.box, null, r.title);
     assert.equal(row(v, "web-shop").more?.box, null);
   }
+  // No box overview on the host is normal and needs no sentence; a box list that could not be read gets the Boxes tab's.
+  assert.deepEqual(view({ boxes: answer([], { available: false }) }).notices, []);
+  assert.deepEqual(view({ boxes: "failed" }).notices, [
+    { key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: { label: "Open in Boxes", tab: "boxes" } },
+  ]);
 });
 
 test("no Claude account listed: the account is left out of every row, the tile counts none", () => {
-  for (const claude of [null, claudeSettingsSchema.parse({})]) {
-    const v = view({ claude }, { opened: new Set(["p-shop"]) });
-    assert.equal(v.tiles[1]!.count, 0);
-    for (const r of projectRows(v)) assert.equal(r.account, null, r.title);
-    const more = row(v, "web-shop").more!;
-    assert.deepEqual([more.account.value, more.account.how], [null, "No Claude accounts are listed yet."]);
-  }
+  const v = view({ claude: claudeSettingsSchema.parse({}) }, { opened: new Set(["p-shop"]) });
+  assert.equal(v.tiles[1]!.count, 0);
+  assert.equal(v.columns.account, null);
+  for (const r of projectRows(v)) assert.equal(r.account, null, r.title);
+  const more = row(v, "web-shop").more!;
+  assert.deepEqual([more.account.value, more.account.how], [null, "No Claude accounts are listed yet."]);
+  assert.deepEqual(v.notices, []);
 });
 
-test("Agent Vault settings not readable yet: services say Checking, the tile has no number", () => {
-  const v = view({ vault: null }, { opened: new Set(["p-shop"]) });
+test("Claude account settings still loading: Checking in the account column, no number on the tile, never no accounts", () => {
+  const v = view({ claude: "loading" }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.value], [null, "…"]);
+  assert.equal(v.columns.account, "Claude account");
+  for (const r of projectRows(v)) assert.deepEqual(r.account, { mark: null, name: "Checking…" }, r.title);
+  assert.deepEqual([row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how], [null, "Checking…"]);
+  assert.deepEqual(v.notices, []);
+  const accounts = view({ claude: "loading" }, { pivot: "accounts" });
+  assert.deepEqual([accounts.sections, accounts.empty], [[], { label: "Checking…", hint: null }]);
+});
+
+test("Claude account settings that cannot be read: one sentence with where to look, the account column left out, never no accounts", () => {
+  const notice = {
+    key: "claude",
+    text: "The Claude account settings can't be read.",
+    hint: "The Claude accounts tab says what is wrong.",
+    jump: { label: "Open in Claude accounts", tab: "claude" },
+  };
+  for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+    const v = view({ claude: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
+    assert.deepEqual(v.notices, [notice], pivot);
+    assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.value], [null, "…"]);
+    assert.equal(v.columns.account, null);
+    const all = stringsIn(v);
+    for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
+  }
+  const v = view({ claude: "unreadable" }, { opened: new Set(["p-shop"]) });
+  for (const r of projectRows(v)) assert.equal(r.account, null, r.title);
+  assert.deepEqual([row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how], [null, "Can't be read right now"]);
+  // By account there is nothing to list but the sentence.
+  const accounts = view({ claude: "unreadable" }, { pivot: "accounts" });
+  assert.deepEqual([accounts.sections, accounts.empty], [[], null]);
+});
+
+test("Agent Vault settings still loading: services say Checking, the tile has no number", () => {
+  const v = view({ vault: "loading" }, { opened: new Set(["p-shop"]) });
   assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.value], [null, "…"]);
+  assert.equal(v.columns.services, "Services");
   assert.equal(row(v, "web-shop").services, "Checking…");
   assert.deepEqual(row(v, "web-shop").more?.services.chips, []);
   assert.equal(row(v, "web-shop").more?.services.none, "Checking…");
-  const services = view({ vault: null }, { pivot: "services" });
-  assert.deepEqual(services.sections, []);
-  assert.deepEqual(services.empty, { label: "Checking…", hint: null });
+  assert.deepEqual(v.notices, []);
+  const services = view({ vault: "loading" }, { pivot: "services" });
+  assert.deepEqual([services.sections, services.empty], [[], { label: "Checking…", hint: null }]);
+});
+
+test("Agent Vault settings that cannot be read: one sentence with where to look, the services column left out, never no services", () => {
+  const notice = {
+    key: "vault",
+    text: "The Agent Vault settings can't be read.",
+    hint: "The Agent Vault tab says what is wrong.",
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  };
+  for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+    const v = view({ vault: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
+    assert.deepEqual(v.notices, [notice], pivot);
+    assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.value], [null, "…"]);
+    assert.equal(v.columns.services, null);
+    const all = stringsIn(v);
+    for (const none of ["No services", "None", "Checking…"]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
+  }
+  const v = view({ vault: "unreadable" }, { opened: new Set(["p-shop"]) });
+  for (const r of projectRows(v)) assert.equal(r.services, null, r.title);
+  assert.deepEqual([row(v, "web-shop").more!.services.chips, row(v, "web-shop").more!.services.none], [[], "Can't be read right now"]);
+  const services = view({ vault: "unreadable" }, { pivot: "services" });
+  assert.deepEqual([services.sections, services.empty], [[], null]);
+});
+
+test("several documents not readable at once: one sentence each, boxes first", () => {
+  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).notices.map((n) => n.key), ["boxes", "claude", "vault"]);
 });
 
 // ---- By Claude accounts and by services ----------------------------------------------------------
@@ -152,7 +220,7 @@ test("by Claude accounts: a section per account in the settings' order, the acti
 });
 
 test("by Claude accounts without any account: one section with every project that says so, with the jump to add one", () => {
-  const v = view({ claude: null }, { pivot: "accounts" });
+  const v = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "accounts" });
   assert.deepEqual(sectionsOf(v), [["No account", "4 projects", null, ["billing-api", "blog", "research-notes", "web-shop"]]]);
   assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an Account", tab: "claude" } });
   assert.equal(view({}, { pivot: "accounts" }).sections.every((s) => s.notice === null), true);
@@ -174,7 +242,7 @@ test("by services: a section per entry sorted by its label, bundles worded as th
     ],
   );
   // Without accounts listed, the rows carry no account.
-  const plain = view({ claude: null }, { pivot: "services" });
+  const plain = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "services" });
   assert.ok(plain.sections.flatMap((s) => s.rows).every((r) => r.kind === "pick" && r.account === null));
 });
 
@@ -240,10 +308,11 @@ test("N4: every project is shown once by projects, in exactly one section by Cla
       const all = given.projects.map((p) => p.id);
       const byProjects = list(given, state());
       assert.deepEqual(sorted(ids(byProjects)), sorted(all));
+      // While a document is not ready, its list shows no project (and says why); else every project as stated.
       const byAccounts = list(given, state({ pivot: "accounts" }));
-      assert.deepEqual(sorted(ids(byAccounts)), sorted(all));
-      if (given.vault === null) return;
+      assert.deepEqual(sorted(ids(byAccounts)), typeof given.claude === "string" ? [] : sorted(all));
       const vault = given.vault;
+      if (typeof vault === "string") return assert.deepEqual(ids(list(given, state({ pivot: "services" }))), []);
       const byServices = list(given, state({ pivot: "services" }));
       const expected = given.projects.flatMap((p) => {
         const entries = vault.assignments[p.id] ?? vault.defaultServices;
@@ -261,8 +330,10 @@ test("N4: with a search, every list shows exactly the projects whose title holds
       const v = list(given, tab);
       const needle = tab.search.trim().toLowerCase();
       const hits = given.projects.filter((p) => p.title.toLowerCase().includes(needle)).map((p) => p.id);
-      assert.deepEqual(new Set(ids(v)), new Set(given.vault === null && tab.pivot === "services" ? [] : hits));
-      if (ids(v).length === 0) assert.notEqual(v.empty, null);
+      const known = tab.pivot === "projects" || typeof (tab.pivot === "services" ? given.vault : given.claude) !== "string";
+      assert.deepEqual(new Set(ids(v)), new Set(known ? hits : []));
+      // An empty list always says why: in one sentence, or in the notice of the document that cannot be read.
+      if (ids(v).length === 0) assert.ok(v.empty !== null || v.notices.length > 0);
     }),
     params,
   );
@@ -277,8 +348,8 @@ test("N5: the counts in the tiles are the model's and equal what the lists show"
       if (given.projects.length === 0) return;
       assert.equal(list(given, state()).sections[0]!.rows.length, projects!.count);
       const accountSections = list(given, state({ pivot: "accounts" })).sections.filter((s) => s.mark !== null);
-      assert.equal(accountSections.length, accounts!.count);
-      if (given.vault === null) return assert.equal(services!.count, null);
+      assert.equal(accountSections.length, accounts!.count ?? 0);
+      if (typeof given.vault === "string") return assert.equal(services!.count, null);
       const entrySections = list(given, state({ pivot: "services" })).sections.filter((s) => s.key.startsWith("entry:"));
       assert.equal(entrySections.length, services!.count);
       for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
@@ -308,26 +379,38 @@ test("N2: names only: no string of the list holds an address, a token-like value
   );
 });
 
-test("N8: by projects every row has the same columns: a box and an account part exactly when the list names that column", () => {
+test("N8: by projects every row has the same columns: a box, an account and a services part exactly when the list names that column", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given, tab }) => {
       const v = list(given, { ...tab, pivot: "projects" });
       for (const r of projectRows(v)) {
         assert.equal(r.box !== null, v.columns.box !== null, r.title);
         assert.equal(r.account !== null, v.columns.account !== null, r.title);
+        assert.equal(r.services !== null, v.columns.services !== null, r.title);
         if (r.more !== null) assert.deepEqual(r.more.box?.value ?? null, r.box);
       }
-      assert.equal(v.columns.services, "Services");
     }),
     params,
   );
 });
 
-test("the columns' names: Box without a box overview left out, Claude account without accounts left out", () => {
+test("the columns' names: each left out without its data (no box overview, no accounts, a document that cannot be read), kept while loading", () => {
   assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services" });
-  assert.deepEqual(view({ boxes: "loading" }).columns.box, "Box");
-  assert.deepEqual(view({ boxes: "failed" }).columns.box, null);
-  assert.deepEqual(view({ claude: null }).columns.account, null);
+  assert.deepEqual(view({ boxes: "loading", claude: "loading", vault: "loading" }).columns, { box: "Box", account: "Claude account", services: "Services" });
+  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).columns, { box: null, account: null, services: null });
+  assert.deepEqual(view({ boxes: answer([], { available: false }), claude: claudeSettingsSchema.parse({}) }).columns, { box: null, account: null, services: "Services" });
+});
+
+test("N9: an unknown state never reads as none: while a document loads or cannot be read, nothing says there are no accounts or no services", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given, tab }) => {
+      const all = new Set(stringsIn(list(given, { ...tab, opened: new Set(given.projects.map((p) => p.id)) })));
+      if (typeof given.claude === "string") for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.has(none), none);
+      if (typeof given.vault === "string") for (const none of ["No services", "None"]) assert.ok(!all.has(none), none);
+      if (given.boxes === "failed") assert.ok(all.has(BOX_TEXTS.noOverview));
+    }),
+    params,
+  );
 });
 
 test("N7: the Connections tab reads only: no RPC but the box list, nothing of the daemon, no settings written, no other plugin's data", () => {
@@ -355,7 +438,7 @@ test("N7: the Connections tab reads only: no RPC but the box list, nothing of th
 test("N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given }) => {
-      const accounts = given.claude?.accounts ?? [];
+      const accounts = typeof given.claude === "string" ? [] : given.claude.accounts;
       for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
         const v = list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) }));
         const parts = [
