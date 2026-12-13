@@ -4,7 +4,6 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
-import { BOX_TEXTS } from "./boxes-texts";
 import { useBoxList } from "./box-list";
 import { markColors, strongerColors } from "./colors";
 import {
@@ -23,6 +22,7 @@ import {
   type TabState,
   type Tile,
 } from "./connections-list";
+import { COLUMNS, MORE_LABEL, MORE_VALUE_MIN, ROW_PADDING, WIDE_MIN } from "./connections-layout";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -43,30 +43,6 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
 }
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
-
-/** The words the box column shows with a dot or as a short state; longer hints are cut there and shown whole under More. */
-const BOX_WORDS = [BOX_TEXTS.running, BOX_TEXTS.stopped, BOX_TEXTS.broken, BOX_TEXTS.noBox, BOX_TEXTS.checking, ...Object.values(BOX_TEXTS.underWay)];
-/** A generous width per character of the small text, so the longest of these words fits whatever the font. */
-const GLYPH = 7.5;
-
-/**
- * The fixed widths of the columns by projects, shared by the header line and every row so they
- * line up: the box (its dot and the longest box word), the account (mark and name, cut to one
- * line), the services count and More / Less, which keeps its width when its word changes.
- */
-const COLUMNS = {
-  box: 14 + Math.ceil(Math.max(...BOX_WORDS.map((w) => w.length)) * GLYPH),
-  account: 168,
-  services: 96,
-  toggle: 88,
-  gap: 16,
-  /** The narrowest a title may get before the rows take two lines. */
-  title: 160,
-} as const;
-/** Row padding on each side, plus the card's edge. */
-const ROW_PADDING = 16;
-/** Narrower than this, the rows by projects take two lines: the title, then the columns. */
-const WIDE_MIN = 2 * (ROW_PADDING + 1) + COLUMNS.title + COLUMNS.box + COLUMNS.account + COLUMNS.services + COLUMNS.toggle + 4 * COLUMNS.gap;
 
 function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const nav = useNav();
@@ -265,13 +241,13 @@ function ColumnHeader({ columns, theme }: { columns: Columns; theme: PluginTheme
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.gap, paddingHorizontal: ROW_PADDING + 1 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.wide.gap, paddingHorizontal: ROW_PADDING + 1 }}
     >
       <View style={{ flex: 1 }} />
-      {columns.box !== null ? <Cell width={COLUMNS.box}>{label(columns.box)}</Cell> : null}
-      {columns.account !== null ? <Cell width={COLUMNS.account}>{label(columns.account)}</Cell> : null}
-      {columns.services !== null ? <Cell width={COLUMNS.services}>{label(columns.services)}</Cell> : null}
-      <Cell width={COLUMNS.toggle} />
+      {columns.box !== null ? <Cell width={COLUMNS.wide.box}>{label(columns.box)}</Cell> : null}
+      {columns.account !== null ? <Cell width={COLUMNS.wide.account}>{label(columns.account)}</Cell> : null}
+      {columns.services !== null ? <Cell width={COLUMNS.wide.services}>{label(columns.services)}</Cell> : null}
+      <Cell width={COLUMNS.wide.toggle} />
     </View>
   );
 }
@@ -348,6 +324,7 @@ function ProjectLine({
 }) {
   const quiet = strongerColors(theme.colors).quietText;
   const more = row.more;
+  const cols = COLUMNS[compact ? "compact" : "wide"];
   const title = (
     <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
       {row.title}
@@ -356,17 +333,17 @@ function ProjectLine({
   const cells = (
     <>
       {row.box !== null ? (
-        <Cell width={COLUMNS.box}>
+        <Cell width={cols.box}>
           <BoxTag box={row.box} theme={theme} oneLine />
         </Cell>
       ) : null}
       {row.account !== null ? (
-        <Cell width={COLUMNS.account}>
+        <Cell width={cols.account}>
           <AccountTag part={row.account} theme={theme} />
         </Cell>
       ) : null}
       {row.services !== null ? (
-        <Cell width={COLUMNS.services}>
+        <Cell width={cols.services}>
           <Text numberOfLines={1} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
             {row.services}
           </Text>
@@ -375,7 +352,7 @@ function ProjectLine({
     </>
   );
   const toggle = (
-    <View style={{ width: COLUMNS.toggle, alignItems: "flex-end" }}>
+    <View style={{ width: cols.toggle, alignItems: "flex-end" }}>
       <Button
         kind="plain"
         label={row.toggle.label}
@@ -391,14 +368,14 @@ function ProjectLine({
     <View>
       {compact ? (
         <View style={{ paddingHorizontal: ROW_PADDING, paddingVertical: 10, gap: 4 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.gap }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap }}>
             {title}
             {toggle}
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: COLUMNS.gap, rowGap: 4 }}>{cells}</View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: cols.gap, rowGap: 4 }}>{cells}</View>
         </View>
       ) : (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.gap, paddingHorizontal: ROW_PADDING, paddingVertical: 10, minHeight: 52 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap, paddingHorizontal: ROW_PADDING, paddingVertical: 10, minHeight: 52 }}>
           {title}
           {cells}
           {toggle}
@@ -431,8 +408,8 @@ function ProjectLine({
 function MoreLine({ label, jump, theme, onJump, children }: { label: string; jump: Jump; theme: PluginTheme; onJump(jump: Jump): void; children: ReactNode }) {
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 4, paddingVertical: 8 }}>
-      <Text style={{ width: 150, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 180, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
+      <Text style={{ width: MORE_LABEL, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: MORE_VALUE_MIN, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
       <JumpButton jump={jump} theme={theme} onJump={onJump} />
     </View>
   );

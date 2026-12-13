@@ -520,13 +520,15 @@ test("the Connections tab's texts write an ellipsis as one character, and its sc
 
 test("by projects, the header line and every row take their column widths from one constant, More and Less too", () => {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
-  assert.equal(screen.match(/^const COLUMNS = /gm)?.length, 1);
+  assert.doesNotMatch(screen, /^const (COLUMNS|GLYPH|WIDE_MIN)\b/m);
   const cells = [...screen.matchAll(/<Cell width=\{([^}]+)\}/g)].map((m) => m[1]);
   assert.ok(cells.length >= 7, String(cells.length));
-  for (const width of cells) assert.match(width!, /^COLUMNS\.(box|account|services|toggle)$/);
+  // The header line is drawn only in the wide layout; a row takes the set of its layout.
+  for (const width of cells) assert.match(width!, /^(COLUMNS\.wide|cols)\.(box|account|services|toggle)$/);
+  assert.match(screen, /const cols = COLUMNS\[compact \? "compact" : "wide"\];/);
   // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
-  assert.match(screen, /width: COLUMNS\.toggle, alignItems: "flex-end"/);
-  assert.match(screen, /<Cell width=\{COLUMNS\.toggle\} \/>/);
+  assert.match(screen, /width: cols\.toggle, alignItems: "flex-end"/);
+  assert.match(screen, /<Cell width=\{COLUMNS\.wide\.toggle\} \/>/);
 });
 
 test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {

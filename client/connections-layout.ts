@@ -1,0 +1,66 @@
+import { MAX_ENTRIES } from "../shared/settings";
+import { BOX_TEXTS } from "./boxes-texts";
+import { CONNECTION_TEXTS } from "./connections-texts";
+
+/*
+ * The fixed columns of the Connections tab's rows by projects, in one place, so the header line
+ * and every row take the same widths and line up: the box (its dot and the longest box word), the
+ * account (mark and name, cut to one line), the services count, and More / Less, which keeps its
+ * width when its word changes. Pure, for the tests.
+ */
+
+/** A generous width per character of the rows' small text, so the longest word fits whatever the font. */
+export const GLYPH = 7;
+/** The dot before a box word and the gap after it (`StateLine`). */
+const DOT = 14;
+/** A row's padding on each side; the card's edge adds one more. */
+export const ROW_PADDING = 16;
+
+/** The words the box column shows with a dot or as a short state; longer hints are cut there and shown whole under More. */
+export const BOX_WORDS: readonly string[] = [
+  BOX_TEXTS.running,
+  BOX_TEXTS.stopped,
+  BOX_TEXTS.broken,
+  BOX_TEXTS.noBox,
+  BOX_TEXTS.checking,
+  ...Object.values(BOX_TEXTS.underWay),
+];
+/** What the services column can show. */
+export const SERVICE_WORDS: readonly string[] = [CONNECTION_TEXTS.serviceCount(0), CONNECTION_TEXTS.serviceCount(MAX_ENTRIES), CONNECTION_TEXTS.checking];
+
+const widthOf = (words: readonly string[]) => Math.ceil(Math.max(...words.map((w) => w.length)) * GLYPH);
+const BOX = DOT + widthOf(BOX_WORDS);
+const SERVICES = widthOf(SERVICE_WORDS);
+/** More / Less with its chevron, in both layouts. */
+const TOGGLE = 88;
+
+/** The widths of one layout, and the gap between its columns. */
+export interface ColumnSet {
+  readonly box: number;
+  readonly account: number;
+  readonly services: number;
+  readonly toggle: number;
+  readonly gap: number;
+  /** The narrowest the title may get on the row's one line; 0 where it has a line of its own. */
+  readonly title: number;
+}
+
+export const COLUMNS: { readonly wide: ColumnSet; readonly compact: ColumnSet } = {
+  /** One line per row: the title takes what is left, at least `title`. */
+  wide: { box: BOX, account: 168, services: SERVICES, toggle: TOGGLE, gap: 16, title: 160 },
+  /** The title and More on the first line, the columns on the second. */
+  compact: { box: BOX, account: 100, services: SERVICES, toggle: TOGGLE, gap: 10, title: 0 },
+};
+
+/** The content width of the tab on a 390 px phone. */
+export const PHONE_CONTENT = 330;
+/** What the second line of a compact row may take: the phone's content less the row's padding and edge, and a margin. */
+export const COMPACT_BUDGET = PHONE_CONTENT - 2 * (ROW_PADDING + 1) - 8;
+
+/** Narrower than this, the rows by projects take two lines. */
+export const WIDE_MIN =
+  2 * (ROW_PADDING + 1) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
+
+/** The lines under More: the label's width in the wide layout, and the least width of the value before it wraps. */
+export const MORE_LABEL = 150;
+export const MORE_VALUE_MIN = 180;

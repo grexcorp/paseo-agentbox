@@ -1,0 +1,36 @@
+// The fixed columns of the Connections tab's rows by projects (client/connections-layout.ts): invariant N8.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { BOX_TEXTS } from "../client/boxes-texts";
+import { BOX_WORDS, COLUMNS, type ColumnSet, COMPACT_BUDGET, GLYPH, PHONE_CONTENT, ROW_PADDING, SERVICE_WORDS, WIDE_MIN } from "../client/connections-layout";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { MAX_ENTRIES } from "../shared/settings";
+
+const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
+const inner = (set: ColumnSet) => set.box + set.account + set.services + 2 * set.gap;
+
+test("N8: on a phone, the second line of a row (box, account, services) fits two lines in all, with room to spare", () => {
+  // The tab's content on a 390 px phone is about 330 px wide; a row loses its padding and the card's edge.
+  assert.equal(PHONE_CONTENT, 330);
+  assert.ok(COMPACT_BUDGET < PHONE_CONTENT - 2 * (ROW_PADDING + 1), String(COMPACT_BUDGET));
+  assert.ok(inner(COLUMNS.compact) <= COMPACT_BUDGET, `${inner(COLUMNS.compact)} > ${COMPACT_BUDGET}`);
+  // Wide, a row is one line from WIDE_MIN on: its padding, a title of at least `title`, the columns and More.
+  const wide = COLUMNS.wide;
+  assert.equal(WIDE_MIN, 2 * (ROW_PADDING + 1) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap);
+});
+
+test("N8: in both layouts the box column fits the longest box word with its dot, and the services column the longest services text", () => {
+  for (const word of [BOX_TEXTS.running, BOX_TEXTS.stopped, BOX_TEXTS.broken, BOX_TEXTS.noBox, BOX_TEXTS.checking, ...Object.values(BOX_TEXTS.underWay)]) {
+    assert.ok(BOX_WORDS.includes(word), word);
+  }
+  for (const words of [CONNECTION_TEXTS.serviceCount(0), CONNECTION_TEXTS.serviceCount(MAX_ENTRIES), CONNECTION_TEXTS.checking]) {
+    assert.ok(SERVICE_WORDS.includes(words), words);
+  }
+  for (const set of [COLUMNS.wide, COLUMNS.compact]) {
+    assert.ok(set.box >= 14 + longest(BOX_WORDS) * GLYPH, String(set.box));
+    assert.ok(set.services >= longest(SERVICE_WORDS) * GLYPH, String(set.services));
+  }
+  // More and Less keep one width, the same in both layouts, so a row never shifts when its word changes.
+  assert.equal(COLUMNS.compact.toggle, COLUMNS.wide.toggle);
+  assert.ok(COLUMNS.wide.toggle >= 14 + 4 + Math.max(CONNECTION_TEXTS.more.length, CONNECTION_TEXTS.less.length) * GLYPH + 20);
+});
