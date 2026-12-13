@@ -1285,7 +1285,8 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
  * Every binding of `name` in a function: among its parameters, a `const`, `let` or `var` (with the
- * whole declaration), and the parameters of functions, arrows and `catch` clauses inside it.
+ * whole declaration), and the parameters of functions, arrows, methods (accessors and constructors
+ * too) and `catch` clauses inside it.
  */
 function bindingsOf(name: string, params: string, body: string): string[] {
   const id = new RegExp(`(?<![\\w$.])${name}(?![\\w$])`);
@@ -1296,13 +1297,18 @@ function bindingsOf(name: string, params: string, body: string): string[] {
     if (id.test(pattern)) found.push(body.slice(match.index, scan(body, from, ";")));
   }
   // Parameter lists in brackets, read to the bracket that closes them: after `function` or `catch`,
-  // or before an arrow.
+  // before an arrow, or after a name (not a keyword) and before a block, as a method's, an accessor's
+  // or a constructor's.
   for (let open = body.indexOf("("); open >= 0; open = body.indexOf("(", open + 1)) {
     const close = scan(body, open + 1);
     const list = body.slice(open + 1, close);
+    const before = body.slice(0, open);
+    const after = body.slice(close + 1);
     const isParams =
-      /(?<![\w$.])(?:function\s*\*?\s*[\w$]*|catch)\s*$/.test(body.slice(0, open)) ||
-      /^\s*(?::\s*[^=;{}()]+)?=>/.test(body.slice(close + 1));
+      /(?<![\w$.])(?:function\s*\*?\s*[\w$]*|catch)\s*$/.test(before) ||
+      /^\s*(?::\s*[^=;{}()]+)?=>/.test(after) ||
+      (/(?<![\w$.])(?!(?:if|for|while|switch|with|await)(?![\w$]))[\w$]+\s*(?:<[^()]*>)?\s*$/.test(before) &&
+        /^\s*(?::\s*[^=;{}()]+)?\{/.test(after));
     if (isParams && id.test(list)) found.push(list);
   }
   // An arrow's one parameter without brackets.
@@ -1529,4 +1535,46 @@ test("a notification Paseo does not show because its agent is open on screen is 
   h.answerNotifications({ status: "suppressed", reason: "focused" });
   assert.deepEqual(await host.notify({ title: "t", body: "b", key: "k" }), { status: "suppressed", reason: "focused" });
   assert.equal(h.notifications.length, 2);
+});
+
+test("P5: the stop path's source check finds a parameter of a method, accessor or constructor that shadows the stop's signal", () => {
+  const own = "const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal";
+  // Each form, and the parameter list the check should name for it.
+  const forms: Array<[string, string]> = [
+    ["const helper = { run(signal) { return settingsHandle.read(signal); } };", "signal"],
+    ["const helper = { async run(signal: AbortSignal) { await settingsHandle.read(signal); } };", "signal: AbortSignal"],
+    ["const helper = { async *run(x, signal) { await settingsHandle.read(signal); } };", "x, signal"],
+    ["const helper = { async run<T>(signal: AbortSignal): Promise<T> { return settingsHandle.read(signal); } };", "signal: AbortSignal"],
+    ["const helper = { set run(signal) { void settingsHandle.read(signal); } };", "signal"],
+    ["class Helper { constructor(signal) { void settingsHandle.read(signal); } }", "signal"],
+    ["class Helper { async run(signal) { await settingsHandle.read(signal); } }", "signal"],
+  ];
+  for (const [form, list] of forms) {
+    const source = [
+      "async function stopping() {",
+      '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+      `  ${own};`,
+      `  ${form}`,
+      '  await untilAborted(slow(), limit.signal, "t");',
+      "}",
+    ].join("\n");
+    assert.deepEqual(
+      unbounded(source, "stopping", STOP_PATH.stopping!),
+      [`stopping binds signal as ${own} and ${list}, not only as ${own}`],
+      `the check finds: ${form}`,
+    );
+  }
+  // Brackets before a block that are no parameters bind nothing.
+  const source = [
+    "async function stopping() {",
+    '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+    `  ${own};`,
+    "  if (signal.aborted) { log(signal); } else if (signal) { log(1); }",
+    "  for (const x of [signal]) { log(x); }",
+    "  while (signal) { break; }",
+    "  switch (signal) { default: }",
+    '  await untilAborted(slow(), signal, "t");',
+    "}",
+  ].join("\n");
+  assert.deepEqual(unbounded(source, "stopping", STOP_PATH.stopping!), []);
 });
