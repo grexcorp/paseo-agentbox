@@ -24,32 +24,33 @@
   renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
   Each group is a section with its count that can be folded away on this device; the rest shows under
   *Other*. Without groups the tab looks as before. Groups only sort the list: nothing of them reaches a box
-  action or the box command. They are saved in a settings document of their own (`box-groups`)
+  action or the box command. They are saved in a settings document of their own (`box-groups`), so an older
+  plugin version neither reads nor rewrites them.
 - A box's role from the box list, and a group's name, take no invisible characters: zero-width characters,
   direction marks and overrides and the Unicode line and paragraph separators are refused like control
-  characters (a box list entry with such a role is skipped)
+  characters (a box list entry with such a role is skipped).
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
   titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
-  colours are mixed from Paseo's theme, so they follow any theme; the other tabs keep Paseo's card border
+  colours are mixed from Paseo's theme, so they follow any theme; the other tabs keep Paseo's card border.
 - At most 1000 projects can have their own services and at most 1000 their own Claude account; a change past
-  that says so and changes nothing, and a settings document past it is refused as invalid without being read
+  that says so and changes nothing, and a settings document past it is refused as invalid without being read.
 - A stop that comes before a connection change was applied no longer tells the log that the next start revokes a
   session it could not look for: the next start uses the new connection, which cannot see it, so the log says that
-  such sessions may stay active until they expire, and the old client no longer logs in again
+  such sessions may stay active until they expire, and the old client no longer logs in again.
 - A stop whose read of the settings is slow, never answers or throws at once no longer holds up the revocations or
   keeps the stop from returning: the read gets a small share of the stop's time and the revocations the rest, and a
   read that does not answer in its share counts as unreadable (the revocations use the connection in use). When
   launches hold a stop up past its time, its report no longer waits for the settings; the stop's revocations once
-  the launches end still read them, within a small share of a time of their own
+  the launches end still read them, within a small share of a time of their own.
 - When a stop could not look for every session a request without an answer may have left, the log names the
   Infisical connection in use at the stop and says such sessions may stay active until they expire: when the
   settings could not be read and when they make another connection (a change the stop overtook), where it said
   "the previous Infisical connection" before, and in the report of a stop that ran out of time, which no longer
-  waits for the settings to learn which connection the next start uses
+  waits for the settings to learn which connection the next start uses.
 - *Done* in *Edit Groups…* with several renames or a rename and a new group, and *Move to Group…* into a new
   group, are made whole or not at all: when another device changed the groups meanwhile so that one part can no
   longer be made (a name taken, a renamed group deleted, a limit reached), nothing is saved and the tab says the
-  groups changed meanwhile
+  groups changed meanwhile.
 
 ## 1.5.0
 
