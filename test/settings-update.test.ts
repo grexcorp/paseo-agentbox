@@ -198,7 +198,9 @@ test("D4: a change that leaves the document as it is (the same object) writes no
   assert.equal(saved, 0);
 });
 
-test("D4: a change that may be refused writes nothing when refused, and says one sentence: the refusal's, or that the write failed", async () => {
+test("D4: a change that may be refused writes nothing when refused, and says one sentence: the refusal's, or that the write failed", async (t) => {
+  // The rejected saves' log lines stay out of the test output.
+  t.mock.method(console, "error", () => {});
   await fc.assert(
     fc.asyncProperty(
       // Per attempt: whether the change is refused there, and how the save answers.
@@ -225,34 +227,28 @@ test("D4: a change that may be refused writes nothing when refused, and says one
             },
           };
         };
-        const logged = console.error;
-        console.error = () => {};
-        try {
-          const said = await updateChanged<Values>(
-            (change) => updateDocument(doc, change),
-            (v) => (attempts[v.n]!.refused ? { values: v, problem: `refused at ${v.n}` } : { values: { n: v.n + 10 }, problem: null }),
-            "not saved",
-          );
-          // What the attempts say: the first refusal ends it unwritten; a save that answers true ends it written.
-          for (const [i, a] of attempts.entries()) {
-            if (a.refused) {
-              expected = `refused at ${i}`;
-              break;
-            }
-            if (a.save === "saved") {
-              expected = null;
-              break;
-            }
-            if (a.save === "rejects") {
-              expected = "not saved";
-              break;
-            }
+        const said = await updateChanged<Values>(
+          (change) => updateDocument(doc, change),
+          (v) => (attempts[v.n]!.refused ? { values: v, problem: `refused at ${v.n}` } : { values: { n: v.n + 10 }, problem: null }),
+          "not saved",
+        );
+        // What the attempts say: the first refusal ends it unwritten; a save that answers true ends it written.
+        for (const [i, a] of attempts.entries()) {
+          if (a.refused) {
+            expected = `refused at ${i}`;
+            break;
           }
-          assert.equal(said, expected);
-          assert.ok(saves.every((i) => !attempts[i]!.refused), "a refused change is never saved");
-        } finally {
-          console.error = logged;
+          if (a.save === "saved") {
+            expected = null;
+            break;
+          }
+          if (a.save === "rejects") {
+            expected = "not saved";
+            break;
+          }
         }
+        assert.equal(said, expected);
+        assert.ok(saves.every((i) => !attempts[i]!.refused), "a refused change is never saved");
       },
     ),
     params,
