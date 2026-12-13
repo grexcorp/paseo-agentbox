@@ -46,7 +46,7 @@ export interface AccountView {
   standing: Standing;
   pill: { tone: Tone; word: string };
   meters: MeterView[];
-  /** A line for each model at a limit of its own on this account, while the account has room for others. */
+  /** A line for each model at a limit of its own on this account, while the account is not at a limit for every model. */
   models: string[];
   /** What went wrong and what to do, or why there are no numbers. */
   notice: { text: string; tone: "warning" | "danger" } | null;
@@ -124,9 +124,10 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
     const checks = status?.models ?? {};
     const models = state.kind === "limited" ? [] : Object.keys(checks[account.name] ?? {}).sort().flatMap((model) => {
       const own = stateFor(status?.histories ?? {}, account.name, now, { model, checks });
-      return own.kind === "limited"
-        ? [`${model}: at its limit here, free again at ${clock(own.until, now)}. Agents with other models still have room.`]
-        : [];
+      if (own.kind !== "limited") return [];
+      // Only a general check with room says other models have room.
+      const others = state.kind === "ok" ? " Agents with other models still have room." : "";
+      return [`${model}: at its limit here, free again at ${clock(own.until, now)}.${others}`];
     });
     if (state.kind === "limited") for (const m of meters) if (m.percent >= 100) m.tone = "danger";
     const notice = !gateway
