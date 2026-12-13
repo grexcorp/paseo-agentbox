@@ -23,7 +23,7 @@ import {
   type TabState,
   type Tile,
 } from "./connections-list";
-import { LOOKS, shownView, type ConnectionsLook } from "./connections-choice";
+import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
 import { COLUMNS, MAP, mapWidth, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
 import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
@@ -46,11 +46,10 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
 }
 
-/** The theme, the quiet text a step stronger than the theme's (`strongerColors`) and the map's line colours, for every piece of the tab. */
+/** The theme, and the quiet text a step stronger than the theme's (`strongerColors`), for every piece of the tab. */
 interface Look {
   theme: PluginTheme;
   quiet: string;
-  lines: { faint: string; strong: string };
 }
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
@@ -88,8 +87,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     if (gone) setSelection(null);
   }, [gone]);
   // The stronger colours, worked out once per drawing and handed down with the theme.
-  const stronger = strongerColors(theme.colors);
-  const look: Look = { theme, quiet: stronger.quietText, lines: mapLineColors(theme.colors) };
+  const look: Look = { theme, quiet: strongerColors(theme.colors).quietText };
   const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
   const notices = map?.notices ?? view.notices;
@@ -585,23 +583,23 @@ function PickLine({ row, look, onPress }: { row: PickRow; look: Look; onPress():
 }
 
 /** List or Map, at the right of the title line on a wide screen: the chosen one filled, as a chosen tile. */
-function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsLook; look: Look; onChoose(view: ConnectionsLook): void }) {
+function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsView; look: Look; onChoose(view: ConnectionsView): void }) {
   const { theme, quiet } = look;
   const { foreground, surface0, surface1, border } = theme.colors;
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: "row", padding: 2, gap: 2, borderRadius: 9999, borderWidth: 1, borderColor: border, backgroundColor: surface1 }}>
-      {LOOKS.map((look) => (
+      {VIEWS.map((view) => (
         <Pressable
-          key={look}
+          key={view}
           accessibilityRole="tab"
-          accessibilityLabel={CONNECTION_TEXTS.looks[look]}
-          accessibilityState={{ selected: chosen === look }}
-          aria-selected={chosen === look}
-          onPress={() => onChoose(look)}
-          style={{ paddingHorizontal: 14, paddingVertical: 4, borderRadius: 9999, backgroundColor: chosen === look ? foreground : "transparent" }}
+          accessibilityLabel={CONNECTION_TEXTS.views[view]}
+          accessibilityState={{ selected: chosen === view }}
+          aria-selected={chosen === view}
+          onPress={() => onChoose(view)}
+          style={{ paddingHorizontal: 14, paddingVertical: 4, borderRadius: 9999, backgroundColor: chosen === view ? foreground : "transparent" }}
         >
-          <Text style={{ color: chosen === look ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, fontWeight: chosen === look ? "600" : "400" }}>
-            {CONNECTION_TEXTS.looks[look]}
+          <Text style={{ color: chosen === view ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, fontWeight: chosen === view ? "600" : "400" }}>
+            {CONNECTION_TEXTS.views[view]}
           </Text>
         </Pressable>
       ))}
@@ -656,7 +654,7 @@ function MapPanel({
       </View>
       <View>
         <MapLines edges={map.edges} nodes={placed(map.columns, measured.columns, measured.nodes)} look={look} />
-        <View role="radiogroup" accessibilityLabel={CONNECTION_TEXTS.looks.map} style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <View role="radiogroup" accessibilityLabel={CONNECTION_TEXTS.views.map} style={{ flexDirection: "row", alignItems: "flex-start" }}>
           {map.columns.map((column) => (
             <View
               key={column.key}
@@ -710,8 +708,8 @@ function MapPanel({
 function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap<string, Placed>; look: Look }) {
   const { theme } = look;
   const lines = routes(edges, nodes, PixelRatio.get()).sort((a, b) => Number(a.strong) - Number(b.strong));
-  const colorOf = (line: MapEdge) =>
-    !line.strong ? look.lines.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : look.lines.strong;
+  const colors = mapLineColors(theme.colors);
+  const colorOf = (line: MapEdge) => (!line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong);
   return (
     <View
       accessibilityElementsHidden

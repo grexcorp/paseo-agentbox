@@ -723,8 +723,8 @@ test("the switch: List or Map, wide only, at the right of the title line; a phon
   // The tiles and the search belong to the list.
   assert.match(tab, /\{shown === "list" \? \(\s*<>\s*<View accessibilityRole="tablist"/);
   const toggle = component("ViewSwitch");
-  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === look \}\}/);
-  assert.match(toggle, /onPress=\{\(\) => onChoose\(look\)\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
+  assert.match(toggle, /onPress=\{\(\) => onChoose\(view\)\}/);
 });
 
 test("the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden from screen readers", () => {
@@ -741,8 +741,9 @@ test("the lines are plain views, no SVG: bars and rounded corners along lanes, b
   assert.match(lines, /\[`border\$\{piece\.corner\}Radius`\]: piece\.size/);
   // An account's strong line in its mark's colour, a strong service line in the strong line colour, faint ones fainter.
   assert.match(lines, /markColors\(line\.slot, theme\.colors\)\.fill/);
-  assert.match(lines, /look\.lines\.strong/);
-  assert.match(lines, /look\.lines\.faint/);
+  assert.match(lines, /const colors = mapLineColors\(theme\.colors\);/);
+  assert.match(lines, /colors\.strong/);
+  assert.match(lines, /colors\.faint/);
   // Drawn before the columns, so the nodes lie on top; strong lines last, over the faint ones.
   assert.match(lines, /\.sort\(\(a, b\) => Number\(a\.strong\) - Number\(b\.strong\)\)/);
   const panel = component("MapPanel");
@@ -776,6 +777,6 @@ test("the web announces what is selected: the List or Map switch sets aria-selec
   // A tab is where aria-selected belongs: the switch is a tab list of two.
   assert.match(toggle, /accessibilityRole="tablist"/);
   assert.match(toggle, /accessibilityRole="tab"/);
-  assert.match(toggle, /aria-selected=\{chosen === look\}/);
-  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === look \}\}/);
+  assert.match(toggle, /aria-selected=\{chosen === view\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
 });

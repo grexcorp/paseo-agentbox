@@ -2,14 +2,14 @@
 // invariant N12.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shownView, type ConnectionsLook } from "../client/connections-choice";
+import { shownView, type ConnectionsView } from "../client/connections-choice";
 import { deviceSettings, deviceValue } from "../client/nav";
 import { mapWidth } from "../client/connections-layout";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { component } from "./connections.fixtures";
 
 test("N12: compact always shows the list, whatever was chosen; wide shows the choice", () => {
-  for (const chosen of ["list", "map"] as ConnectionsLook[]) assert.equal(shownView(chosen, true), "list");
+  for (const chosen of ["list", "map"] as ConnectionsView[]) assert.equal(shownView(chosen, true), "list");
   assert.equal(shownView("list", false), "list");
   assert.equal(shownView("map", false), "map");
 });

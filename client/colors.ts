@@ -159,6 +159,11 @@ export function openCardEdge(colors: Colors): string {
  * them stay quiet, and strong ones (what belongs to the selection) in the text colour, so they stand
  * out in a dark theme too. An account's strong line takes its mark's colour instead.
  */
-export function mapLineColors(colors: Colors): { faint: string; strong: string } {
+export interface LineColors {
+  faint: string;
+  strong: string;
+}
+
+export function mapLineColors(colors: Colors): LineColors {
   return { faint: mix(colors.border, colors.foreground, 0.06), strong: colors.foreground };
 }

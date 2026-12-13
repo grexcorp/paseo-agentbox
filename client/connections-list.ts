@@ -133,7 +133,7 @@ export interface Notice {
   jump: Jump;
 }
 
-export interface ConnectionsView {
+export interface ListView {
   tiles: Tile[];
   columns: Columns;
   /** One per source that could not be read, above every list: the box list, the Claude and the Agent Vault settings. */
@@ -168,7 +168,7 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
   return notices;
 }
 
-export function connectionsView(model: ConnectionsModel, state: TabState): ConnectionsView {
+export function connectionsView(model: ConnectionsModel, state: TabState): ListView {
   const { counts } = model;
   const tile = (pivot: Pivot, n: number | null, known: Known): Tile => ({
     pivot,
@@ -223,13 +223,13 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
     ...patch,
   });
   /** The sections, with those a search leaves empty dropped; one sentence when nothing is left. */
-  const finish = (sections: Section[]): ConnectionsView => {
+  const finish = (sections: Section[]): ListView => {
     const kept = searching ? sections.filter((s) => s.rows.length > 0) : sections;
     const rows = kept.reduce((n, s) => n + s.rows.length, 0);
     return { tiles, columns, notices, sections: kept, empty: rows === 0 && searching ? { label: CONNECTION_TEXTS.noMatch, hint: null } : null };
   };
   /** A list whose source is not known yet says so; one that cannot be read is told by its notice alone. */
-  const unknown = (state: Known): ConnectionsView => ({
+  const unknown = (state: Known): ListView => ({
     tiles,
     columns,
     notices,

@@ -12,7 +12,7 @@ import {
   showProject,
   START,
   toggleProject,
-  type ConnectionsView,
+  type ListView,
   type Pivot,
   type ProjectRow,
   type TabState,
@@ -25,15 +25,15 @@ import { answer, anyHost, component, inputs, params, stringsIn } from "./connect
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
 
-const projectRows = (v: ConnectionsView): ProjectRow[] =>
+const projectRows = (v: ListView): ProjectRow[] =>
   v.sections.flatMap((s) => s.rows).filter((r): r is ProjectRow => r.kind === "project");
-const row = (v: ConnectionsView, title: string): ProjectRow => {
+const row = (v: ListView, title: string): ProjectRow => {
   const found = projectRows(v).find((r) => r.title === title);
   assert.ok(found, `no row ${title}`);
   return found;
 };
 /** Each section: title, its count, the extra after it, and the titles of its rows. */
-const sectionsOf = (v: ConnectionsView) => v.sections.map((s) => [s.title, s.count, s.extra, s.rows.map((r) => r.title)]);
+const sectionsOf = (v: ListView) => v.sections.map((s) => [s.title, s.count, s.extra, s.rows.map((r) => r.title)]);
 
 // ---- By projects -------------------------------------------------------------------------------
 
@@ -302,7 +302,7 @@ const anyState = (ids: string[]) =>
 const anyCase = anyHost.chain(({ s, inputs: given }) => anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })));
 const list = (given: Inputs, tab: TabState) => connectionsView(connectionsModel(given), tab);
 
-const ids = (v: ConnectionsView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
+const ids = (v: ListView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
 const sorted = (list: string[]) => [...list].sort();
 
 test("N4: every project is shown once by projects, in exactly one section by Claude accounts, and by services once per entry or once under No services", () => {
