@@ -6,7 +6,7 @@
 // logged once and keeps it off; a read over its time limit fails closed.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createPlugin, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
@@ -130,22 +130,32 @@ function seedRun(host: Host): void {
 /** The input each RPC the part registers is called with below; an RPC not named here fails those tests. */
 const RPC_INPUTS: Record<string, unknown> = { [schedulesRpc.name]: {} };
 
+/** The payload each hook the part registers is fired with below, as Paseo fires it; a hook not named here fails those tests. */
+const HOOK_PAYLOADS: Record<string, unknown> = {
+  // A scheduled run's turn ended.
+  "agent.turn.after": {
+    agent: { id: "run-1", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", title: null, labels: { "paseo.schedule-id": "sched-1" } },
+    turnId: "t1",
+    outcome: { kind: "completed" },
+  },
+};
+
 /** The only Paseo calls the part may make while Switchboard does the job: the schedules RPC's agent and project list. */
 const INACTIVE_READS = new Set(["agents.list", "projects.list"]);
 
-type Entry = { kind: "file" | "folder"; ino: number; mtimeMs: number; content: string };
+type Entry = { kind: "file" | "folder"; ino: number; mtimeMs: number; mode: number; content: string };
 
 /**
  * The data folder and everything under it (nothing when it does not exist yet), by path relative to it, with what
- * tells a change: inode, modification time and a file's content. A folder's time changes when an entry in it is
- * made or removed, also a temporary one.
+ * tells a change: inode, modification time, permission bits and a file's content. A folder's time changes when an
+ * entry in it is made or removed, also a temporary one.
  */
 function entriesIn(dir: string): Record<string, Entry> {
   const found: Record<string, Entry> = {};
   if (!existsSync(dir)) return found;
   const entry = (path: string, kind: Entry["kind"]): Entry => {
-    const { ino, mtimeMs } = statSync(path);
-    return { kind, ino, mtimeMs, content: kind === "file" ? readFileSync(path, "utf8") : "" };
+    const { ino, mtimeMs, mode } = statSync(path);
+    return { kind, ino, mtimeMs, mode: mode & 0o7777, content: kind === "file" ? readFileSync(path, "utf8") : "" };
   };
   found["."] = entry(dir, "folder");
   for (const item of readdirSync(dir, { recursive: true, withFileTypes: true })) {
@@ -155,17 +165,22 @@ function entriesIn(dir: string): Record<string, Entry> {
   return found;
 }
 
-/** What a first start leaves in the data folder: the part's folder with its secret and fingerprint, nothing else. */
+/** What a first start leaves in an empty data folder: the part's folder with its secret and fingerprint, nothing else. */
 const FIRST_START = [".", "switchboard", join("switchboard", "fingerprint"), join("switchboard", "secret")].sort();
+
+/** The token hash a start with no stored secret removes. */
+const TOKEN_HASH = join("switchboard", "token-sha256");
 
 /**
  * Starts the part while Switchboard does the job, on a data folder `seed` fills first, and waits until the
- * keys landed. Then calls every RPC the part registers, fires a scheduled run's turn and an agent's start, stops
- * the part and checks SC2: the CLI ran only the schedule list, once per RPC; Paseo was only read through the
- * agent and project list; no notification, no listener, the agent's start as it was; nothing in the data folder
- * changed after the keys landed. Returns the data folder's path.
+ * keys landed: the start may only make the data folder private, write the secret and fingerprint and remove a
+ * token hash; every other entry `seed` left stays as it was. Then calls every RPC the part registers, fires every
+ * hook it registers and an agent's start, stops the part and checks SC2: the CLI ran only the schedule list, once
+ * per RPC; Paseo was only read through the agent and project list; no notification, no listener, the agent's start
+ * as it was; nothing in the data folder changed after the keys landed, not even a mode; the secret and fingerprint
+ * stored belong together. Returns the data folder's path and what `seed` left there.
  */
-async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): Promise<string> {
+async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): Promise<{ dir: string; seeded: Record<string, Entry> }> {
   assert.ok(settingsDefinition.schema.safeParse(SWITCHBOARD_DOES_THE_JOB).success, "a valid document");
   const before = listeners();
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
@@ -173,17 +188,29 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     id: "a0000001", name: "Status", cadence: "cron:0 9 * * *", target: "new-agent:claude", status: "active",
     nextRunAt: "2026-12-06T09:00:00.000Z", lastRunAt: null, prompt: "Write the status report.", cwd: "/projects/alpha", expiresAt: null,
   });
-  const started = await startPart(t, { settings: SWITCHBOARD_DOES_THE_JOB, exec: fake.exec, seed });
+  let seeded: Record<string, Entry> = {};
+  const started = await startPart(t, {
+    settings: SWITCHBOARD_DOES_THE_JOB,
+    exec: fake.exec,
+    seed: (dataDir) => {
+      seed(dataDir);
+      seeded = entriesIn(dataDir);
+    },
+  });
   const { host } = started;
   const dir = started.data.dir;
   seedRun(host);
-  // The start creates the keys; wait until both landed and no temporary file is left.
+  // The start writes the keys; wait until both landed and no temporary file is left.
   await until(() => {
     const names = Object.keys(entriesIn(dir));
     return FIRST_START.every((name) => names.includes(name)) && !names.some((name) => name.endsWith(".tmp"));
   }, "the start's keys landed");
   const keys = entriesIn(dir);
-  assert.deepEqual(Object.keys(keys).sort(), FIRST_START, "the start left only its secret and fingerprint in the data folder");
+  const others = Object.keys(seeded).filter((name) => !FIRST_START.includes(name) && name !== TOKEN_HASH);
+  assert.deepEqual(Object.keys(keys).sort(), [...FIRST_START, ...others].sort(), "the start added only its secret and fingerprint and removed only a token hash");
+  for (const name of others) assert.deepEqual(keys[name], seeded[name], `the start left ${name} as it was`);
+  assert.equal(keys["."]?.mode, 0o700, "the data folder is private");
+  assert.equal(keys["switchboard"]?.mode, 0o700, "the part's folder is private");
 
   const names = host.rpcNames();
   assert.ok(names.includes(schedulesRpc.name), "the part registers the schedules RPC");
@@ -191,12 +218,12 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
     await host.rpc(name, RPC_INPUTS[name]);
   }
-  // Every hook the part registered, as Paseo fires them: a scheduled run's turn ended, an agent opens.
-  await host.fire("agent.turn.after", {
-    agent: { id: "run-1", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", title: null, labels: { "paseo.schedule-id": "sched-1" } },
-    turnId: "t1",
-    outcome: { kind: "completed" },
-  });
+  const hooks = host.hookNames();
+  assert.ok(hooks.includes("agent.turn.after"), "the part registers agent.turn.after");
+  for (const name of hooks) {
+    assert.ok(name in HOOK_PAYLOADS, `a payload for ${name}: every hook the part registers is fired here`);
+    await host.fire(name, HOOK_PAYLOADS[name]);
+  }
   const opened = await host.open({
     agentId: "agent-2", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", reason: "create", purpose: "interactive",
     title: null, background: false, labels: {}, metadata: {}, tools: [], env: { KEPT: "1" }, mcpServers: [],
@@ -209,22 +236,46 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   assert.deepEqual(host.notifications, [], "no notification");
   assert.equal(listeners(), before, "no listener");
   assert.deepEqual(entriesIn(dir), keys, "nothing in the data folder changed after the keys landed");
-  return dir;
+  // A next start opens the keys only when the fingerprint belongs to the secret; opening them writes nothing.
+  const reopened = await SwitchboardKeys.open(new DataFolder(dir, new PluginStop()));
+  assert.equal(reopened.secret.toString("hex"), readFileSync(join(dir, "switchboard", "secret"), "utf8"), "the secret and fingerprint belong together");
+  return { dir, seeded };
 }
 
-test("SC2: while Switchboard does the job, the part's RPCs, a turn and an agent's start run only the CLI's schedule list, only read Paseo, start no listener and write only a first start's keys", async (t: TestContext) => {
+test("SC2: while Switchboard does the job, the part's RPCs, hooks and an agent's start run only the CLI's schedule list, only read Paseo, start no listener and write only a first start's keys", async (t: TestContext) => {
   await inactiveStart(t, (dataDir) => assert.ok(!existsSync(dataDir), "a first start: no data folder yet"));
 });
 
 test("SC2: while Switchboard does the job, a start with only a token hash stored removes it and writes a new secret and fingerprint, and the part then acts as on a first start", async (t: TestContext) => {
-  const leftover = join("switchboard", "token-sha256");
-  const dir = await inactiveStart(t, (dataDir) => {
+  const { dir } = await inactiveStart(t, (dataDir) => {
     mkdirSync(join(dataDir, "switchboard"), { recursive: true, mode: 0o700 });
-    writeFileSync(join(dataDir, leftover), sha256("service-token-1").toString("hex"), { mode: 0o600 });
-    assert.deepEqual(Object.keys(entriesIn(dataDir)).sort(), [".", "switchboard", leftover].sort(), "only the token hash is stored");
+    writeFileSync(join(dataDir, TOKEN_HASH), sha256("service-token-1").toString("hex"), { mode: 0o600 });
+    assert.deepEqual(Object.keys(entriesIn(dataDir)).sort(), [".", "switchboard", TOKEN_HASH].sort(), "only the token hash is stored");
   });
-  assert.ok(!existsSync(join(dir, leftover)), "the token hash is gone");
+  assert.ok(!existsSync(join(dir, TOKEN_HASH)), "the token hash is gone");
   assert.match(readFileSync(join(dir, "switchboard", "secret"), "utf8"), /^[0-9a-f]{64}$/, "a new secret");
+});
+
+test("SC2: while Switchboard does the job, a start with only a fingerprint stored replaces it with one that belongs to a new secret", async (t: TestContext) => {
+  const fingerprint = join("switchboard", "fingerprint");
+  const { dir, seeded } = await inactiveStart(t, (dataDir) => {
+    mkdirSync(join(dataDir, "switchboard"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(dataDir, fingerprint), "a".repeat(64), { mode: 0o600 });
+    assert.deepEqual(Object.keys(entriesIn(dataDir)).sort(), [".", "switchboard", fingerprint].sort(), "only a fingerprint is stored");
+  });
+  assert.notEqual(readFileSync(join(dir, fingerprint), "utf8"), seeded[fingerprint]?.content, "the fingerprint left without its secret is replaced");
+});
+
+test("SC2: while Switchboard does the job, a first start in a data folder others can open makes it private and leaves the vault's files there as they are", async (t: TestContext) => {
+  await inactiveStart(t, (dataDir) => {
+    mkdirSync(dataDir, { recursive: true });
+    chmodSync(dataDir, 0o755);
+    writeFileSync(join(dataDir, "proxy-ca.json"), "{}", { mode: 0o644 });
+    chmodSync(join(dataDir, "proxy-ca.json"), 0o644);
+    mkdirSync(join(dataDir, "credentials"), { mode: 0o700 });
+    writeFileSync(join(dataDir, "credentials", "client-id"), "client-1", { mode: 0o600 });
+    assert.equal(entriesIn(dataDir)["."]?.mode, 0o755, "the data folder is open to others");
+  });
 });
 
 test("a key folder the part cannot use is logged once, without a path, and changes nothing there; stage 1 runs on without it", async (t: TestContext) => {

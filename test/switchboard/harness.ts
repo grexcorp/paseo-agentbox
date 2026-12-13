@@ -751,6 +751,8 @@ export function createHost() {
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
     /** The names of every RPC registered on the host, in order. */
     rpcNames: () => [...rpcs.keys()],
+    /** The names of every hook a handler is registered for on the host, in order. */
+    hookNames: () => [...hooks.keys()],
     /** Fires a hook as Paseo does and waits until every handler finished. */
     async fire(name: string, payload: unknown): Promise<void> {
       for (const handler of hooks.get(name) ?? []) {

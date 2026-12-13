@@ -32,9 +32,7 @@ The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `pa
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
 this plugin; it changes something in Paseo only while the messages document says
-`activeIn: "agent-vault"`. Before that it only answers the owner's schedule list (one
-`paseo schedule ls --json`, the agent and project list) and writes its keys on a start with no
-stored secret (docs/invariants.md, SC2). Its stage 1
+`activeIn: "agent-vault"`; what it does before that is listed in docs/invariants.md, SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
 and sends one push for a report.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
