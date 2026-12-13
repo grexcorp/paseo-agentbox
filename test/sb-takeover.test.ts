@@ -407,6 +407,39 @@ test("TK6: the import is refused while the part does the job, and writes nothing
   assert.deepEqual(switchboardTree(host), before.switchboard);
 });
 
+// The import decides on the last settings read before it writes (K3b): a switch saved while it reads Switchboard's
+// files refuses it, so it never replaces the keys of a part that does the job by then.
+test("TK6: a switch saved while the import reads Switchboard's files refuses the import, and it writes nothing", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  // The first settings read after `armed` answers the document as it was, and the switch (no listen target, so the
+  // part does the job at once) is saved before that answer reaches the import.
+  let armed = false;
+  const server = host.server as unknown as { registerSettings(definition: unknown): { read(): Promise<unknown> } };
+  const register = server.registerSettings.bind(server);
+  server.registerSettings = (definition) => {
+    const settings = register(definition);
+    return {
+      ...settings,
+      read: async () => {
+        const state = await settings.read();
+        if (armed) {
+          armed = false;
+          await host.setSettings(switchTo(savedDocument(host, {})));
+        }
+        return state;
+      },
+    };
+  };
+  await started(t, host);
+  const before = partTree(host);
+  armed = true;
+  await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: rpcError.takeoverWhileActive().message });
+  assert.equal(armed, false, "the switch was saved during the import");
+  assert.equal((await status(host)).state, "active");
+  assert.deepEqual(partTree(host), before);
+});
+
 test("TK7: what changed since the import: a pair added is counted, the parts left alone are not", async (t) => {
   const host = createHost();
   withSwitchboard(host);

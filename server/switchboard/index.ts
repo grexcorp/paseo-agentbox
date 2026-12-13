@@ -414,19 +414,28 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // Switchboard's values, which the client writes; it reads Switchboard's files and changes none of them.
   rpc(takeoverImportRpc, "takeoverFailed", (_input, { reads }) =>
     takeovers.run("import", async () => {
-      const settings = await reads.settings();
-      if (settings.state === "unread") log(rpcText.failed(takeoverImportRpc.name, settings.error));
-      if (settings.state !== "ready") throw rpcError.settingsUnread();
-      if (assigned(settings.values)) {
-        log(takeoverText.refused("active"));
-        throw takeoverRefusalError.active();
-      }
+      // Refuses unless the settings as saved now leave the job with Switchboard.
+      const stillSwitchboards = async (): Promise<void> => {
+        const settings = await reads.settings();
+        if (settings.state === "unread") log(rpcText.failed(takeoverImportRpc.name, settings.error));
+        if (settings.state !== "ready") throw rpcError.settingsUnread();
+        if (assigned(settings.values)) {
+          log(takeoverText.refused("active"));
+          throw takeoverRefusalError.active();
+        }
+      };
+      await stillSwitchboards();
       const read = await readSwitchboard(deps.env);
       if (!read.ok) {
         log(takeoverText.refused(read.why, read.error));
         throw takeoverRefusalError[read.why]();
       }
       const { source } = read;
+      // The last read decides: a switch saved while Switchboard's files were read refuses the import, so it never
+      // replaces the keys of a part that does the job by then. The keys are open before it, so only the keys' own
+      // write follows it (the rest window, docs/invariants.md TK6).
+      await keys;
+      await stillSwitchboards();
       await importKeys(source.secretHex, source.tokenHashHex);
       await writeRecord(deps.data, recordOf(source, now()));
       const counts = countsOf(source.values);
