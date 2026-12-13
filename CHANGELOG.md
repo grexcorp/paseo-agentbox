@@ -87,6 +87,8 @@
   limit and the model's own, the later reset counts, so such a move no longer ends at the 5-hour reset; the card's
   line for the model says other models have room only while the general check finds room.
   Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
+- Each log line stays one line: a workspace ID, a name or an error's message with a line break or another control
+  character in it no longer starts a line of its own in the daemon log. A long value is cut with `...`.
 
 ## 1.5.0
 

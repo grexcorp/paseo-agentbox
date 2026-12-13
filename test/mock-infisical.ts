@@ -39,6 +39,8 @@ export class MockInfisical {
   delays: Record<string, number> = {};
   /** Answer every request with this status, for outage tests. */
   failAll: number | null = null;
+  /** Refuse every session request (400) with this message. */
+  sessionError: string | null = null;
   loginCount = 0;
   /** Login attempts, successful or not. */
   loginAttempts = 0;
@@ -147,6 +149,7 @@ export class MockInfisical {
     }
 
     if (req.method === "POST" && url.pathname === "/api/v1/agent-vault/sessions") {
+      if (this.sessionError) return fail(400, "BadRequest", this.sessionError);
       const names: string[] = body.services ?? [];
       for (const name of names) {
         if (!this.services.some((s) => s.name === name)) {
