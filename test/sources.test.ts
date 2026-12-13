@@ -37,3 +37,18 @@ test("the plugin's shipped code is every script file its package lists, in a fol
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("the plugin's shipped code takes a folder named without a trailing slash, and fails on an entry it cannot read", () => {
+  const shipped = ["index.server.ts", "server/a.ts", "shared/deep/b.ts"];
+  const root = tree([...shipped, "README.md"]);
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ files: ["README.md", "index.server.ts", "server", "shared/"] }));
+    assert.deepEqual(shippedSources(root).map(([file]) => file).sort(), shipped);
+    for (const entry of ["client/", "missing.ts", "dist/*.js"]) {
+      writeFileSync(join(root, "package.json"), JSON.stringify({ files: ["server/", entry] }));
+      assert.throws(() => shippedSources(root), new RegExp(entry.replace(/[.*]/g, "\\$&")), entry);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

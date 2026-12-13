@@ -1,5 +1,5 @@
 // The plugin's source files, read for the tests that check its source text.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const ROOT = join(import.meta.dirname, "..");
@@ -26,13 +26,23 @@ export function sourcesIn(dirs: readonly string[], root = ROOT): Array<[string, 
 }
 
 /**
- * Every script file the plugin ships (`SCRIPT`, by the `files` of `root`'s package.json: a folder's, and one named
- * there), with its text. The one list for the checks that hold for all of the plugin's code, such as LG3's of child
- * processes.
+ * Every script file the plugin ships (`SCRIPT`, by the `files` of `root`'s package.json: in a folder named there,
+ * with or without a trailing slash as npm takes both, and one named there), with its text. Throws for an entry it
+ * cannot read (a missing file or folder, a pattern), so none is dropped unread. The one list for the checks that hold
+ * for all of the plugin's code, such as LG3's of the shipped code.
  */
 export function shippedSources(root = ROOT): Array<[string, string]> {
   const { files } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { files: string[] };
-  const folders = files.filter((entry) => entry.endsWith("/")).map((entry) => entry.slice(0, -1));
-  const named = files.filter((entry) => !entry.endsWith("/") && SCRIPT.test(entry));
-  return [...named.map((file): [string, string] => [file, readFileSync(join(root, file), "utf8")]), ...sourcesIn(folders, root)];
+  return files.flatMap((entry): Array<[string, string]> => {
+    const path = entry.replace(/\/$/, "");
+    let stats;
+    try {
+      stats = statSync(join(root, path));
+    } catch (error) {
+      throw new Error(`package.json files: cannot read ${entry} (${(error as NodeJS.ErrnoException).code})`);
+    }
+    if (stats.isDirectory()) return sourcesIn([path], root);
+    if (entry.endsWith("/")) throw new Error(`package.json files: ${entry} is no folder`);
+    return SCRIPT.test(path) ? [[path, readFileSync(join(root, path), "utf8")]] : [];
+  });
 }
