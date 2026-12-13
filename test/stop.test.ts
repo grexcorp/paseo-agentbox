@@ -1097,6 +1097,13 @@ const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
 };
 
 /**
+ * The names the check takes by name: the helpers that bound a wait or make the stop's signal, and the
+ * stop path's functions. A stop-path function that binds one of them itself fails the check, as the
+ * check could not tell what it calls.
+ */
+const OWN_NAMES: readonly string[] = ["untilAborted", "timeoutSignal", "anySignal", "timeLimit", ...Object.keys(STOP_PATH)];
+
+/**
  * `code` without its comments. Strings, template literals and regular expressions stay as they are
  * (a template literal is read up to its next backtick, which the stop path never nests).
  */
@@ -1240,6 +1247,16 @@ function bindingProblems(name: string, params: string, body: string, at: StopPat
   return problems;
 }
 
+/** The names of `OWN_NAMES` that function `name` binds itself: as a parameter, variable or function, or by assigning it. */
+function ownNameProblems(name: string, params: string, body: string): string[] {
+  return OWN_NAMES.filter(
+    (own) =>
+      bindingsOf(own, params, body).length > 0 ||
+      new RegExp(`(?<![\\w$.])function\\s*\\*?\\s*${own}\\s*\\(`).test(body) ||
+      assignments(own, body) > 0,
+  ).map((own) => `${name} binds ${own} itself`);
+}
+
 /**
  * Ends by the stop's deadline, failing closed: `untilAborted(work, <the stop's signal>, …)`, which may
  * go on with `.catch(() => null)` or `.catch(() => undefined)` and `.finally(() => { … })` that
@@ -1318,6 +1335,7 @@ test("P5: no await or returned call in the stop path's functions waits without t
 function unbounded(source: string, name: string, at: StopPathFunction): string[] {
   const { params, body } = functionParts(source, name);
   return [
+    ...ownNameProblems(name, params, body),
     ...bindingProblems(name, params, body, at),
     ...[...awaited(body), ...returnedCalls(body)]
       .filter((expression) => !bounded(expression, at))
@@ -1350,6 +1368,35 @@ test("P5: the stop path's source check finds a promise a stop-path function retu
 test("P5: the stop path's source check takes only its own functions for stop-path functions", () => {
   for (const expression of ["toString(slow())", "constructor(slow())", "hasOwnProperty(slow())"]) {
     assert.equal(bounded(expression, STOP_PATH.stopping!), false, `the check finds: ${expression}`);
+  }
+});
+
+test("P5: the stop path's source check finds a helper or a stop-path function that a stop-path function binds itself", () => {
+  const forms = (name: string) => [
+    `const ${name} = (p, s, m) => p;`,
+    `let ${name} = (p, s, m) => p;`,
+    `function ${name}(p, s, m) { return p; }`,
+    `${name} = (p, s, m) => p;`,
+    `const { ${name} } = helpers;`,
+    `[0].map((${name}) => ${name});`,
+  ];
+  for (const name of OWN_NAMES) {
+    for (const form of forms(name)) {
+      const source = [
+        "async function stopping() {",
+        '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+        "  const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;",
+        `  ${form}`,
+        '  await untilAborted(slow(), limit.signal, "t");',
+        "}",
+      ].join("\n");
+      assert.ok(
+        unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) => problem === `stopping binds ${name} itself`),
+        `the check finds: ${form}`,
+      );
+    }
+    const asParameter = ["async function stopPlugin(" + name + ") {", "  await stopping();", "}"].join("\n");
+    assert.deepEqual(unbounded(asParameter, "stopPlugin", STOP_PATH.stopPlugin!), [`stopPlugin binds ${name} itself`], `a parameter ${name}`);
   }
 });
 
