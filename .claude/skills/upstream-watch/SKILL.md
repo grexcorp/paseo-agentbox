@@ -158,7 +158,8 @@ Kept here; a run does not derive them anew.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
-  that stops unexpectedly stops the whole daemon; this plugin is not marked `required`.
+  that stops unexpectedly stops the whole daemon; this plugin is not marked `required`, and docs/setup.md
+  ("Before you start and install") gives this as the reason, so a change here is a question for that sentence.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model
