@@ -23,6 +23,7 @@ import {
   gatewayUrlProblem,
   MAX_ACCOUNTS,
   ACCOUNT_ENV,
+  setProjectAccount,
   type ClaudeAccount,
   type ClaudeSettings,
 } from "../shared/claude-settings";
@@ -413,20 +414,23 @@ const ACTIVE = "__active__";
 
 function ProjectRow({ projectRef, values, save }: Pick<Shared, "values" | "save"> & { projectRef: ProjectRef }) {
   const name = useProject(projectRef, (p) => p.displayName);
+  const toast = useToast();
   const current = values.projectAccounts[projectRef.id] ?? ACTIVE;
   return (
     <SettingsSelect
       label={name ?? projectRef.id}
       value={current}
       options={[{ label: "The active account", value: ACTIVE }, ...accountOptions(values.accounts)]}
-      onValueChange={(value) =>
+      onValueChange={(value) => {
+        let problem: string | null = null;
         void save((v) => {
-          const projectAccounts = { ...v.projectAccounts };
-          if (value === ACTIVE) delete projectAccounts[projectRef.id];
-          else projectAccounts[projectRef.id] = value;
-          return { ...v, projectAccounts };
-        })
-      }
+          const changed = setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value);
+          problem = changed.problem;
+          return changed.values;
+        }).then(() => {
+          if (problem) toast.error(problem);
+        });
+      }}
     />
   );
 }

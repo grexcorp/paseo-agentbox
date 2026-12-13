@@ -1,7 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedArray } from "./capped";
-import { projectRecord } from "./settings";
+import { canAddProject, MAX_PROJECTS, projectRecord, type Changed } from "./settings";
 
 /**
  * Claude accounts: which account agents use, where the plugin checks each account's usage, and
@@ -107,6 +107,24 @@ export function probeUrl(gatewayUrl: string, account: string): string | null {
 export function chosenAccount(settings: ClaudeSettings, projectId: string | null): string | null {
   const name = (projectId ? settings.projectAccounts[projectId] : undefined) ?? settings.activeAccount;
   return name && settings.accounts.some((a) => a.name === name) ? name : null;
+}
+
+/**
+ * Gives a project its own account (`null`: it follows the active account again). An account for one
+ * project more than `MAX_PROJECTS` changes nothing and says why in one sentence. Applied to the
+ * settings as saved by then, so it is safe on any of them.
+ */
+export function setProjectAccount(settings: ClaudeSettings, projectId: string, account: string | null): Changed<ClaudeSettings> {
+  if (account !== null && !canAddProject(settings.projectAccounts, projectId)) {
+    return {
+      values: settings,
+      problem: `At most ${MAX_PROJECTS} projects can have their own account; set another project back to the active account first`,
+    };
+  }
+  const projectAccounts = { ...settings.projectAccounts };
+  if (account === null) delete projectAccounts[projectId];
+  else projectAccounts[projectId] = account;
+  return { values: { ...settings, projectAccounts }, problem: null };
 }
 
 /** The account's display name: its label, else its name. */

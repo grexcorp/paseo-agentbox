@@ -29,6 +29,21 @@ export function projectRecord<Value extends z.ZodType>(value: Value) {
   return cappedRecord(z.string().min(1).max(128), value, MAX_PROJECTS);
 }
 
+/**
+ * Whether `record` can keep something for `projectId`: it does already, or it holds fewer than
+ * `MAX_PROJECTS` projects. The one check of that cap for every change that adds a project.
+ */
+export function canAddProject(record: Readonly<Record<string, unknown>>, projectId: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, projectId) || Object.keys(record).length < MAX_PROJECTS;
+}
+
+/** A change of a settings document: the values to save, and, when it could not be made, why. */
+export interface Changed<Values> {
+  /** The values it got (the same object) when `problem` is set. */
+  values: Values;
+  problem: string | null;
+}
+
 const trimmed = z.string().trim();
 
 /** Workspace metadata key marking a workspace Paseo reported as untrusted. */
@@ -75,6 +90,31 @@ export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({});
 export function assignedServices(settings: Settings, projectId: string): string[] {
   const own = settings.assignments[projectId];
   return [...new Set(own ?? settings.defaultServices)].sort();
+}
+
+/**
+ * Gives a project its own list (`null`: it follows the defaults again). A list of more than
+ * `MAX_ENTRIES` entries, or a list for one project more than `MAX_PROJECTS`, changes nothing and
+ * says why in one sentence. Applied to the settings as saved by then, so it is safe on any of them.
+ */
+export function setAssignment(settings: Settings, projectId: string, list: readonly string[] | null): Changed<Settings> {
+  const assignments = { ...settings.assignments };
+  if (list === null) {
+    delete assignments[projectId];
+    return { values: { ...settings, assignments }, problem: null };
+  }
+  const tidy = [...new Set(list)].sort();
+  if (tidy.length > MAX_ENTRIES) {
+    return { values: settings, problem: `A project holds at most ${MAX_ENTRIES} entries; switch on the whole bundle instead` };
+  }
+  if (!canAddProject(settings.assignments, projectId)) {
+    return {
+      values: settings,
+      problem: `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`,
+    };
+  }
+  assignments[projectId] = tidy;
+  return { values: { ...settings, assignments }, problem: null };
 }
 
 /** What is still missing before the plugin can fetch sessions. Empty when usable. */
