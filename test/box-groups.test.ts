@@ -258,66 +258,141 @@ test("G2: changes decided on the document shown and applied, one after another, 
   );
 });
 
-/** A saved document: the one shown with another app's changes, at times filled to a limit. */
-const savedArb = (shown: BoxGroups) =>
-  fc.tuple(fc.array(opArb, { maxLength: 6 }), fc.boolean(), fc.boolean()).map(([theirs, fullGroups, fullMembers]) => {
-    let d = theirs.reduce(apply, shown);
-    for (let i = 0; fullGroups && canAddGroup(d); i++) d = addGroup(d, `Filler ${i}`, `gf${i}`);
-    const memberOf = { ...d.memberOf };
-    for (let i = 0; fullMembers && Object.keys(memberOf).length < MAX_MEMBERSHIPS; i++) memberOf[`box:f${i}`] = "g1";
-    return { ...d, memberOf };
-  });
-const NEW_NAMES = [...NAMES, "Home", "Work", "work"];
+// ---- G2: a change of several steps, decided on the groups shown and made on the groups saved by then --
 
-test("G2: a change of several steps (Done with renames and an add, Move into a new group) does every step on the groups saved by then, or leaves them the same object", () => {
-  const step = fc.record({
-    drafts: fc.uniqueArray(fc.tuple(fc.constantFrom(...IDS), fc.constantFrom(...NEW_NAMES)), { maxLength: 3, selector: ([id]) => id }),
-    addText: fc.constantFrom(...NEW_NAMES),
-    key: fc.constantFrom(...KEYS.filter(isGroupKey)),
-    name: fc.constantFrom(...NEW_NAMES),
-  });
-  const named = (d: BoxGroups, name: string) => d.groups.filter((g) => g.name.toLowerCase() === name.trim().toLowerCase());
+const SHOWN_IDS = ["g1", "g2", "g3", "g4"];
+const SHOWN_NAMES = ["Clients", "Personal", "Web", "Lab"];
+/** Names no group shown has: each draft is a rename, and each can be added on the groups shown. */
+const RENAME_TO = ["Home", "Work", "Garden"];
+const ADD_NAMES = ["Studio", "Desk"];
+const ROW_KEYS = KEYS.filter(isGroupKey);
+
+/** The groups one app shows: up to four, each with a valid name. */
+const shownArb: fc.Arbitrary<BoxGroups> = fc
+  .tuple(
+    fc.shuffledSubarray(SHOWN_IDS),
+    fc.shuffledSubarray(SHOWN_NAMES, { minLength: SHOWN_NAMES.length }),
+    fc.dictionary(fc.constantFrom(...ROW_KEYS), fc.constantFrom(...SHOWN_IDS), { maxKeys: 3 }),
+  )
+  .map(([ids, names, memberOf]) => doc(ids.map((id, i) => [id, names[i]!]), memberOf));
+
+type Theirs = { op: "delete"; id: string } | { op: "add"; name: string } | { op: "rename"; id: string; name: string };
+/**
+ * The groups saved by then: the ones shown after another app deleted, added or renamed a group,
+ * often to a name this app chooses too, and at times filled to a limit.
+ */
+const savedArb = (shown: BoxGroups) =>
+  fc
+    .tuple(
+      fc.array(
+        fc.oneof(
+          fc.record({ op: fc.constant("delete" as const), id: fc.constantFrom(...SHOWN_IDS) }),
+          fc.record({ op: fc.constant("add" as const), name: fc.constantFrom(...RENAME_TO, ...ADD_NAMES) }),
+          fc.record({ op: fc.constant("rename" as const), id: fc.constantFrom(...SHOWN_IDS), name: fc.constantFrom(...RENAME_TO, ...ADD_NAMES) }),
+        ),
+        { maxLength: 2 },
+      ),
+      fc.constantFrom(false, false, false, true),
+      fc.constantFrom(false, false, false, true),
+    )
+    .map(([theirs, fullGroups, fullMembers]) => {
+      const step = (d: BoxGroups, t: Theirs, i: number) =>
+        t.op === "delete" ? deleteGroup(d, t.id) : t.op === "add" ? addGroup(d, t.name, `gt${i}`) : renameGroup(d, t.id, t.name);
+      let d = theirs.reduce(step, shown);
+      for (let i = 0; fullGroups && canAddGroup(d); i++) d = addGroup(d, `Filler ${i}`, `gf${i}`);
+      const memberOf = { ...d.memberOf };
+      for (let i = 0; fullMembers && Object.keys(memberOf).length < MAX_MEMBERSHIPS; i++) memberOf[`box:f${i}`] = "g1";
+      return { ...d, memberOf };
+    });
+
+/** Counts each branch a property reaches; `reached` fails for one it never did. */
+function branches() {
+  const seen = new Map<string, number>();
+  return {
+    count: (branch: string) => seen.set(branch, (seen.get(branch) ?? 0) + 1),
+    reached: (...wanted: string[]) => {
+      for (const branch of wanted) assert.ok((seen.get(branch) ?? 0) > 0, `never reached "${branch}": ${JSON.stringify([...seen])}`);
+    },
+  };
+}
+
+test("G2: Done of several steps (renames, an add) decided on the groups shown makes every step on the groups saved by then, or leaves them the same object", () => {
+  const { count, reached } = branches();
   fc.assert(
     fc.property(
-      docArb.chain((shown) => fc.tuple(fc.constant(shown), savedArb(shown), step)),
-      ([shown, saved, { drafts, addText, key, name }]) => {
-        assert.ok(valid(saved));
-        const done = doneCheck(shown, new Map(drafts), addText);
-        if (done.change !== null) {
-          const after = done.change(saved);
-          assert.ok(valid(after));
-          // Drafts of groups shown that change a name.
-          const renames = new Map(drafts.filter(([id, draft]) => shown.groups.some((g) => g.id === id && g.name !== draft.trim())));
-          const adding = addText.trim() !== "";
-          if (after !== saved) {
-            // Every rename of a group still there is made, and the add.
-            if (renames.size > 0) assert.ok(saved.groups.some((g) => renames.has(g.id)), "a rename of no group there");
-            for (const g of saved.groups) {
-              const draft = renames.get(g.id);
-              assert.equal(after.groups.find((x) => x.id === g.id)?.name, draft === undefined ? g.name : draft.trim());
-            }
-            assert.equal(after.groups.length, saved.groups.length + (adding ? 1 : 0));
-            if (adding) assert.equal(after.groups.at(-1)!.name, addText.trim());
-            assert.equal(after.memberOf, saved.memberOf);
-          }
+      shownArb.chain((shown) =>
+        fc.tuple(
+          fc.constant(shown),
+          savedArb(shown),
+          fc.shuffledSubarray(shown.groups.map((g) => g.id), { maxLength: Math.min(shown.groups.length, RENAME_TO.length) }),
+          fc.shuffledSubarray(RENAME_TO, { minLength: RENAME_TO.length }),
+          fc.constantFrom("", ...ADD_NAMES),
+        ),
+      ),
+      ([shown, saved, ids, targets, addText]) => {
+        const drafts = new Map(ids.map((id, i) => [id, targets[i]!]));
+        const check = doneCheck(shown, drafts, addText);
+        assert.equal(check.error, null);
+        const after = check.change!(saved);
+        assert.ok(valid(after));
+        const several = drafts.size + (addText === "" ? 0 : 1) >= 2;
+        // What every step together makes there, worked out from the drafts and the groups saved.
+        const renamed = saved.groups.map((g) => ({ id: g.id, name: drafts.get(g.id) ?? g.name }));
+        const names = [...renamed.map((g) => g.name), ...(addText === "" ? [] : [addText])].map((n) => n.toLowerCase());
+        const gone = ids.some((id) => !saved.groups.some((g) => g.id === id));
+        const taken = new Set(names).size < names.length;
+        const full = addText !== "" && saved.groups.length >= MAX_GROUPS;
+        if (gone || taken || full) {
+          assert.equal(after, saved, "refused whole: the same object");
+          if (several) count(gone ? "refused: a renamed group gone" : taken ? "refused: a name taken" : "refused: groups at the limit");
+          return;
         }
-        const move = moveCheck(shown, key, { kind: "new", name });
-        if (move.change !== null) {
-          const after = move.change(saved);
-          assert.ok(valid(after));
-          if (after !== saved) {
-            // The row is in the group of that name: the one made meanwhile, or a new one at the end.
-            const [group] = named(after, name);
-            assert.equal(after.memberOf[key], group!.id);
-            const made = named(saved, name).length === 0;
-            assert.equal(after.groups.length, saved.groups.length + (made ? 1 : 0));
-            if (made) assert.deepEqual(after.groups.at(-1), { id: group!.id, name: name.trim() });
-          }
-        }
+        assert.deepEqual(after.groups.slice(0, renamed.length), renamed);
+        const added = after.groups.slice(renamed.length);
+        assert.deepEqual(added.map((g) => g.name), addText === "" ? [] : [addText]);
+        for (const g of added) assert.ok(!saved.groups.some((x) => x.id === g.id) && !Object.values(saved.memberOf).includes(g.id), "a new ID");
+        assert.equal(after.memberOf, saved.memberOf);
+        if (several) count("made whole");
       },
     ),
     params,
   );
+  reached("made whole", "refused: a renamed group gone", "refused: a name taken", "refused: groups at the limit");
+});
+
+test("G2: Move into a new group decided on the groups shown makes the group and moves the row on the groups saved by then, moves it into a group of that name made meanwhile, or leaves them the same object", () => {
+  const { count, reached } = branches();
+  fc.assert(
+    fc.property(
+      shownArb.chain((shown) => fc.tuple(fc.constant(shown), savedArb(shown), fc.constantFrom(...ROW_KEYS), fc.constantFrom(...ADD_NAMES, ...RENAME_TO))),
+      ([shown, saved, key, name]) => {
+        const check = moveCheck(shown, key, { kind: "new", name });
+        assert.equal(check.error, null);
+        const after = check.change!(saved);
+        assert.ok(valid(after));
+        const room = Object.keys(saved.memberOf).includes(key) || Object.keys(saved.memberOf).length < MAX_MEMBERSHIPS;
+        const meanwhile = saved.groups.find((g) => g.name.toLowerCase() === name.toLowerCase());
+        if (meanwhile !== undefined) {
+          // One step: the move into that group.
+          if (room) assert.deepEqual(after, { groups: saved.groups, memberOf: { ...saved.memberOf, [key]: meanwhile.id } });
+          else assert.equal(after, saved, "refused whole: the same object");
+          count(room ? "into a group made meanwhile" : "into a group made meanwhile: refused");
+          return;
+        }
+        if (!room || saved.groups.length >= MAX_GROUPS) {
+          assert.equal(after, saved, "refused whole: the same object");
+          count(room ? "refused: groups at the limit" : "refused: memberships at the limit");
+          return;
+        }
+        const id = after.groups.at(-1)!.id;
+        assert.deepEqual(after, { groups: [...saved.groups, { id, name }], memberOf: { ...saved.memberOf, [key]: id } });
+        assert.ok(!saved.groups.some((g) => g.id === id) && !Object.values(saved.memberOf).includes(id), "a new ID");
+        count("made whole");
+      },
+    ),
+    params,
+  );
+  reached("made whole", "refused: groups at the limit", "refused: memberships at the limit", "into a group made meanwhile");
 });
 
 test("G2: from an empty document, a long run of changes never passes a limit", () => {
