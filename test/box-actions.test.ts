@@ -11,7 +11,7 @@ import { BAD_ARGUMENTS, BOX_ACTIONS, BOX_JOB_FAILURES, boxActionArgv, NO_BOX, ST
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
-import { createHarness } from "./harness";
+import { createHarness, until, waitAsLongAgain } from "./harness";
 
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
@@ -328,7 +328,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
   const file = join(dir, "runs");
   if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  // Programs may still be writing: only lines ended by a newline are complete, the tail is dropped.
+  const lines = readFileSync(file, "utf8").split("\n");
+  lines.pop();
+  return lines.filter(Boolean).map((line) => JSON.parse(line));
 }
 
 function jobsWith(
@@ -440,12 +443,14 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds the
     ["bad-args", "failed", "bad arguments", "box action: stop bad-args: failed (bad arguments, exit 2)"],
     ["exit-three", "failed", "unexpected exit code", "box action: stop exit-three: failed (exit 3)"],
     ["signal", "failed", "ended by a signal", "box action: stop signal: failed (ended by SIGTERM)"],
-    ["hang", "failed", "timed out", "box action: stop hang: failed (timeout after 700 ms)"],
+    ["hang", "failed", "timed out", "box action: start hang: failed (timeout after 700 ms)"],
     // Output past 64 KiB is read and dropped: no failure, and what follows the cut is not looked at.
     ["loud", "done", null, "box action: stop loud: done"],
   ];
-  const { actions, logs } = jobsWith(env(dir), { timeoutMs: { stop: 700 }, limit: cases.length });
-  for (const [name] of cases) assert.deepEqual(actions.start({ action: "stop", name }), { ok: true });
+  // Only the program that never ends gets the short deadline (as a start); the others keep the
+  // stop's own, so a slow start on a busy machine cannot run into it.
+  const { actions, logs } = jobsWith(env(dir), { timeoutMs: { start: 700 }, limit: cases.length });
+  for (const [name] of cases) assert.deepEqual(actions.start({ action: name === "hang" ? "start" : "stop", name }), { ok: true });
   await actions.settled();
   const list = actions.list();
   for (const [name, state, reason] of cases) {
@@ -499,6 +504,8 @@ test("B15: a second action for a box with a job under way is busy and starts not
   const dir = runDir();
   const { actions, command } = jobsWith(env(dir));
   try {
+    // Every program is started inside the call that accepts it, so the clock starts before the first.
+    const started = Date.now();
     assert.deepEqual(actions.start({ action: "new", name: "hang-web-shop" }), { ok: true });
     for (const action of BOX_ACTIONS) {
       assert.deepEqual(actions.start(requestFor(action, "hang-web-shop")), { ok: false, reason: "busy" }, action);
@@ -507,7 +514,10 @@ test("B15: a second action for a box with a job under way is busy and starts not
     assert.deepEqual(actions.start({ action: "start", name: "hang-d" }), { ok: false, reason: "full" });
     // A box with a job under way is busy, also when the cap is reached.
     assert.deepEqual(actions.start({ action: "stop", name: "hang-a" }), { ok: false, reason: "busy" });
-    await wait(400);
+    // A refused program would note itself about as soon as the four did, so after they have, the
+    // test waits as long again as they took from the first call, for a fifth.
+    await until(() => runs(dir).length >= 4, "the four accepted programs have started");
+    await waitAsLongAgain(Date.now() - started);
     assert.equal(runs(dir).length, 4);
     assert.deepEqual(
       actions.list().map((j) => [j.name, j.state]).sort(),
