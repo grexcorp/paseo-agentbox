@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { sourcesIn } from "./sources";
+import { shippedSources, sourcesIn } from "./sources";
 
 /** A folder with `files` in it, each holding its own path. */
 function tree(files: readonly string[]): string {
@@ -21,6 +21,18 @@ test("the source checks read every script file in a folder, whatever its module 
   try {
     assert.deepEqual(sourcesIn(["server"], root).map(([file]) => file).sort(), scripts);
     assert.deepEqual(sourcesIn(["server"], root).find(([file]) => file === "server/c.mts"), ["server/c.mts", "server/c.mts"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the plugin's shipped code is every script file its package lists, in a folder or by name", () => {
+  const files = ["paseo-plugin.json", "index.client.tsx", "index.server.ts", "assets/", "server/"];
+  const shipped = ["index.client.tsx", "index.server.ts", "server/a.ts", "server/deep/b.mts"];
+  const root = tree([...shipped, "paseo-plugin.json", "assets/icon.svg", "index.other.ts", "test/c.ts", "scripts/d.ts"]);
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ files }));
+    assert.deepEqual(shippedSources(root).map(([file]) => file).sort(), shipped);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -24,3 +24,15 @@ export function sourcesIn(dirs: readonly string[], root = ROOT): Array<[string, 
   for (const dir of dirs) walk(join(root, dir));
   return out;
 }
+
+/**
+ * Every script file the plugin ships (`SCRIPT`, by the `files` of `root`'s package.json: a folder's, and one named
+ * there), with its text. The one list for the checks that hold for all of the plugin's code, such as LG3's of child
+ * processes.
+ */
+export function shippedSources(root = ROOT): Array<[string, string]> {
+  const { files } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { files: string[] };
+  const folders = files.filter((entry) => entry.endsWith("/")).map((entry) => entry.slice(0, -1));
+  const named = files.filter((entry) => !entry.endsWith("/") && SCRIPT.test(entry));
+  return [...named.map((file): [string, string] => [file, readFileSync(join(root, file), "utf8")]), ...sourcesIn(folders, root)];
+}

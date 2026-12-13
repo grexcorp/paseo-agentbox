@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import fc from "fast-check";
 import {
   asArgument,
@@ -23,6 +23,7 @@ import {
 } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
 import { until, waitAsLongAgain } from "./harness";
+import { shippedSources } from "./sources";
 
 /*
  * Invariants PC1 to PC7 of the runner for Paseo's CLI (docs/invariants.md): the three argv builders,
@@ -447,26 +448,11 @@ test("PC6: neither output reaches a failure: an exit, a signal, output that is n
 
 // --- PC7: one module ----------------------------------------------------------------------------------
 
-const ROOT = join(import.meta.dirname, "..");
-function sources(): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (/\.tsx?$/.test(entry.name)) out.push([relative(ROOT, path), readFileSync(path, "utf8")]);
-    }
-  };
-  for (const dir of ["server", "shared", "client"]) walk(join(ROOT, dir));
-  for (const file of readdirSync(ROOT).filter((f) => /^index\..*\.tsx?$/.test(f))) out.push([file, readFileSync(join(ROOT, file), "utf8")]);
-  return out;
-}
-
 test("PC7: one module starts paseo, names the program and makes its argv", () => {
-  const files = sources();
+  const files = shippedSources();
   const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
-  // A runner per program: the box command's and this one; nothing else starts a program.
-  assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts", "server/paseo-cli.ts"]);
+  // A runner per program: the box command's and this one; nothing else starts a program (LG3's check of child
+  // processes in test/plugin.test.ts, the one home of that rule).
   assert.deepEqual(where(/\bPASEO_PROGRAM\b/), ["server/paseo-cli.ts"]);
   // The argv type is made only by the builders, with one cast.
   assert.deepEqual(where(/as (unknown as )?PaseoArgv/), ["server/paseo-cli.ts"]);

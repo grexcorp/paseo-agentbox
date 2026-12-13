@@ -9,7 +9,7 @@ import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain } from "./harness";
-import { ROOT, sourcesIn } from "./sources";
+import { shippedSources, sourcesIn } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
 
@@ -562,7 +562,7 @@ const CHILD_PROCESS_MODULES = new Set(["child_process", "node:child_process"]);
  * the worker or thread writes to the daemon's output.
  */
 const WORKER_MODULES = new Set(["cluster", "node:cluster", "worker_threads", "node:worker_threads"]);
-/** The two runners, the only modules that may start a program (B13, PC7). */
+/** The two runners, the only modules that may start a program (B13, PC7); this check is the one home of that rule. */
 const CHILD_PROCESS_RUNNERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]);
 /** What a child may get for a stream: nothing, or a pipe its runner reads. Never the daemon's output. */
 const CHILD_STDIO = new Set(["ignore", "pipe"]);
@@ -674,17 +674,16 @@ function logRuleBreaks(file: string, code: string): string[] {
 }
 
 test("source check: in the daemon's code only the log sink reaches the console or process output, and every value in a log text outside switchboard goes through logPart", () => {
-  const daemon: Array<[string, string]> = [
-    ...sourcesIn(["server", "shared"]),
-    ["index.server.ts", readFileSync(join(ROOT, "index.server.ts"), "utf8")],
-  ];
+  const shipped = shippedSources();
+  const isDaemon = (file: string) => file.startsWith("server/") || file.startsWith("shared/") || file === "index.server.ts";
+  assert.ok(shipped.some(([file]) => file === "index.server.ts") && shipped.some(([file]) => file === "index.client.tsx"));
   assert.deepEqual(
-    daemon.flatMap(([file, code]) => logRuleBreaks(file, code)),
+    shipped.filter(([file]) => isDaemon(file)).flatMap(([file, code]) => logRuleBreaks(file, code)),
     [],
   );
   // The app's code may write to its own console, but starts no child either.
   assert.deepEqual(
-    sourcesIn(["client"]).flatMap(([file, code]) => childProcessBreaks(file, code)),
+    shipped.filter(([file]) => !isDaemon(file)).flatMap(([file, code]) => childProcessBreaks(file, code)),
     [],
   );
 });

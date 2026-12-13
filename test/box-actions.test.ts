@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
@@ -12,7 +12,7 @@ import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import { createHarness, until, waitAsLongAgain } from "./harness";
-import { ROOT, sourcesIn } from "./sources";
+import { shippedSources } from "./sources";
 
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
@@ -268,20 +268,11 @@ test("B11: examples", () => {
   }
 });
 
-/** Every source file the plugin ships, with its text. */
-function sources(): Array<[string, string]> {
-  const out = sourcesIn(["server", "shared", "client"]);
-  for (const file of readdirSync(ROOT).filter((f) => /^index\..*\.tsx?$/.test(f))) {
-    out.push([file, readFileSync(join(ROOT, file), "utf8")]);
-  }
-  return out;
-}
-
 test("B13: one module starts the box command, with the program from the daemon's environment and the builder's argv", () => {
-  const files = sources();
+  const files = shippedSources();
   const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
-  // Only this module can start a program at all, besides the runner of Paseo's CLI, which starts only `paseo` (PC7).
-  assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts", "server/paseo-cli.ts"]);
+  // Only this module can start a program at all, besides the runner of Paseo's CLI, which starts only `paseo` (PC7):
+  // LG3's check of child processes in test/plugin.test.ts, the one home of that rule.
   // The program is named only by the variable, read there from the daemon's environment.
   assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
   // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
@@ -300,7 +291,7 @@ test("B13: one module starts the box command, with the program from the daemon's
 });
 
 test("the fixed reasons also used as log text are each written once in the sources", () => {
-  const files = sources();
+  const files = shippedSources();
   for (const reason of [STOPPED_WITH_PLUGIN, BAD_ARGUMENTS]) {
     assert.ok((BOX_JOB_FAILURES as readonly string[]).includes(reason), reason);
     const uses = files.flatMap(([file, text]) => (text.match(new RegExp(`["\`]${reason}`, "g")) ?? []).map(() => file));
