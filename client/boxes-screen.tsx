@@ -11,9 +11,11 @@ import {
 } from "@getpaseo/plugin/client";
 import { Modal, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
+import { boxGroupsDefinition, collapsedIn, deleteGroup, EMPTY_GROUPS, GROUP_NAME_MAX, setCollapsed, type BoxGroups } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, boxesRpc, statusRpc } from "../shared/rpc";
+import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog, type GroupsChange, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import {
   boxesView,
@@ -30,25 +32,52 @@ import {
   type BoxesView,
   type BoxRow,
   type CallRefusal,
+  type GroupsState,
+  type Section,
   type TabProject,
   type TabRequest,
   type TabState,
 } from "./boxes-view";
 import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
-import { AttentionCard, BASE, BASE_LINE, Button, Facts, Meter, Notice, RowNotice, SMALL, SMALL_LINE, StateLine, StatusPill } from "./visuals";
+import { deviceSettings, type DeviceSettings } from "./nav";
+import { useSettingsUpdater } from "./settings-store";
+import {
+  AttentionCard,
+  BASE,
+  BASE_LINE,
+  Button,
+  Choice,
+  Facts,
+  FoldingSection,
+  Meter,
+  Notice,
+  RowNotice,
+  SMALL,
+  SMALL_LINE,
+  StateLine,
+  StatusPill,
+} from "./visuals";
 
 /**
  * The Boxes tab: each project of this host with its box (found by the project's folder name) and
  * one button for the next step, the boxes no project uses, and the rest behind "More". What it
  * shows and every request it sends come from the view model (`client/boxes-view.ts`); every value
- * from the box list is shown as plain text, and a preview opens only through `openPreview`.
+ * from the box list is shown as plain text, and a preview opens only through `openPreview`. Own
+ * groups only sort the rows into sections; they are saved in their own settings document, and
+ * which sections are folded away in this device's settings.
  */
 export function BoxesScreen(props: PluginSurfaceProps) {
   return <Boxes key={props.host.id} {...props} />;
 }
 
-type Dialog = { kind: "setUp"; name: string } | { kind: "delete"; name: string } | { kind: "new" } | null;
+type Dialog =
+  | { kind: "setUp"; name: string }
+  | { kind: "delete"; name: string }
+  | { kind: "new" }
+  | { kind: "move"; group: string; title: string }
+  | { kind: "groups" }
+  | null;
 
 const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.hideDetails, dismiss: BOX_TEXTS.dismiss };
 
@@ -74,6 +103,11 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     refetchInterval: (query) => pollMs(query.state.data ?? "loading", tabNow.current),
   });
   const claudeSettings = useSettings(claudeSettingsDefinition);
+  const groupSettings = useSettings(boxGroupsDefinition);
+  const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
+  const device = useSettings(deviceSettings);
+  const updateDevice = useSettingsUpdater<DeviceSettings>(device);
+  const toast = useToast();
   const claudeStatus = useClaudeStatus();
   const refs = useProjects({ hosts: [host.id], orderBy: "displayName" });
   const byFolder = useProjects({ hosts: [host.id], groupBy: (p) => p.rootPath });
@@ -84,7 +118,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const projects: TabProject[] = refs.map((ref) => ({ id: ref.id, rootPath: folders.get(ref.id) ?? "", title: names.get(ref.id) ?? ref.id }));
   const answer: BoxesAnswer = boxes.isPending ? "loading" : boxes.isError ? "failed" : boxes.data;
   const now = Date.now();
-  const view = boxesView(projects, answer, now, tab);
+  const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
+  const groups: GroupsState = {
+    saved: groupSettings.status === "invalid" || groupSettings.status === "error" ? "unreadable" : saved,
+    collapsed: device.status === "ready" && device.values ? collapsedIn(device.values.collapsedGroups, host.id) : new Set(),
+  };
+  const view = boxesView(projects, answer, now, tab, groups);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
   const shared: Shared = { theme, settings, usage, now: usage?.now ?? now };
@@ -107,6 +146,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
+  /** Writes a change of the groups to the groups as saved by then; says so when it could not. */
+  const changeGroups = (change: GroupsChange) => {
+    void updateGroups(change).then((ok) => (ok ? undefined : toast.error(BOX_TEXTS.groupsNotSaved)));
+  };
+  const toggle = (section: Section) => {
+    if (section.id === null) return;
+    const id = section.id;
+    void updateDevice((values) => ({ ...values, collapsedGroups: setCollapsed(values.collapsedGroups, host.id, id, !section.collapsed) }));
+  };
 
   return (
     <>
@@ -121,33 +169,25 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
         }}
         onNew={() => setDialog({ kind: "new" })}
+        onGroups={() => setDialog({ kind: "groups" })}
       />
-      <SettingsSection title={BOX_TEXTS.projects}>
-        {view.projects.length === 0 ? (
-          <SettingsCard>
-            <SettingsRow label={BOX_TEXTS.noProjects} hint={BOX_TEXTS.noProjectsHint} />
-          </SettingsCard>
-        ) : (
-          <AttentionCard theme={theme} tone="neutral">
-            {view.projects.map((row) => (
-              <Row key={row.key} row={row} {...rowProps} />
-            ))}
-          </AttentionCard>
-        )}
-      </SettingsSection>
-      {view.others.length > 0 ? (
-        <SettingsSection title={BOX_TEXTS.others}>
-          <AttentionCard theme={theme} tone="neutral">
-            {view.others.map((row) => (
-              <Row key={row.key} row={row} {...rowProps} />
-            ))}
-          </AttentionCard>
-        </SettingsSection>
-      ) : null}
+      {view.sections.map((section) => (
+        <ListSection key={section.id ?? section.title} section={section} theme={theme} onToggle={() => toggle(section)}>
+          {section.rows.map((row) => (
+            <Row key={row.key} row={row} {...rowProps} />
+          ))}
+        </ListSection>
+      ))}
       {dialog?.kind === "setUp" ? <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "delete" ? <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "new" ? (
         <NewBoxModal projects={projects} answer={answer} tab={tab} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
+      ) : null}
+      {dialog?.kind === "move" && saved !== null ? (
+        <MoveModal key={dialog.group} saved={saved} group={dialog.group} title={dialog.title} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
+      ) : null}
+      {dialog?.kind === "groups" && saved !== null ? (
+        <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
       ) : null}
     </>
   );
@@ -168,6 +208,7 @@ function TopLine({
   refreshing,
   onRefresh,
   onNew,
+  onGroups,
 }: {
   theme: PluginTheme;
   view: BoxesView;
@@ -175,6 +216,7 @@ function TopLine({
   refreshing: boolean;
   onRefresh(): void;
   onNew(): void;
+  onGroups(): void;
 }) {
   const quiet = { color: theme.colors.foregroundMuted, fontSize: SMALL + 1 };
   if (view.note !== null) {
@@ -183,6 +225,7 @@ function TopLine({
         <SettingsCard>
           <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
         </SettingsCard>
+        {view.groupsNotice !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.groupsNotice}</Text> : null}
       </SettingsSection>
     );
   }
@@ -194,10 +237,45 @@ function TopLine({
         <Pressable accessibilityRole="button" disabled={refreshing} onPress={onRefresh}>
           <Text style={{ ...quiet, textDecorationLine: "underline" }}>{refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh}</Text>
         </Pressable>
-        <View style={{ marginLeft: "auto" }}>{view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}</View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+          {view.groupsButton !== null ? <Button kind="plain" label={view.groupsButton} onPress={onGroups} theme={theme} /> : null}
+          {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
+        </View>
       </View>
       {view.skipped !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
+      {view.groupsNotice !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.groupsNotice}</Text> : null}
     </View>
+  );
+}
+
+/**
+ * A section of the list: without groups a plain section ("Projects", "Other boxes"), with groups a
+ * folding one with its count. Its rows in one card, or what it says without rows.
+ */
+function ListSection({ section, theme, onToggle, children }: { section: Section; theme: PluginTheme; onToggle(): void; children: ReactNode }) {
+  const body =
+    section.rows.length > 0 ? (
+      <AttentionCard theme={theme} tone="neutral">
+        {children}
+      </AttentionCard>
+    ) : section.empty !== null ? (
+      <SettingsCard>
+        <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
+      </SettingsCard>
+    ) : null;
+  if (body === null) return null;
+  if (section.id === null || section.count === null) return <SettingsSection title={section.title}>{body}</SettingsSection>;
+  return (
+    <FoldingSection
+      title={section.title}
+      count={section.count}
+      collapsed={section.collapsed}
+      label={BOX_TEXTS.showGroup(section.title, section.count)}
+      onToggle={onToggle}
+      theme={theme}
+    >
+      {body}
+    </FoldingSection>
   );
 }
 
@@ -220,6 +298,7 @@ function Row({
   const [open, setOpen] = useState(false);
   const line = { borderTopWidth: 1, borderTopColor: theme.colors.border };
   const name = row.name;
+  const group = row.group;
   return (
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
@@ -284,9 +363,12 @@ function Row({
           ) : (
             <Facts facts={row.more.facts} theme={theme} />
           )}
-          {row.more.setUp !== null || row.more.remove !== null || row.more.sharedNote !== null ? (
+          {row.move !== null || row.more.setUp !== null || row.more.remove !== null || row.more.sharedNote !== null ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                {row.move !== null && group !== null ? (
+                  <Button label={row.move} onPress={() => ask({ kind: "move", group, title: row.title })} theme={theme} />
+                ) : null}
                 {row.more.setUp !== null && name !== null ? (
                   <Button label={row.more.setUp.label} disabled={row.more.setUp.disabled} onPress={() => ask({ kind: "setUp", name })} theme={theme} />
                 ) : null}
@@ -410,6 +492,25 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
   );
 }
 
+/** A one-line text field of the dialogs, outlined in the danger color while what it holds is refused. */
+function fieldStyle(theme: PluginTheme, error: boolean) {
+  return {
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: error ? theme.colors.statusDanger : theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+    color: theme.colors.foreground,
+    paddingHorizontal: 12,
+    fontSize: BASE,
+  };
+}
+
+/** A sentence under a field: what is wrong in the danger color, else a quiet hint. */
+function FieldLine({ text, error, theme }: { text: string; error: boolean; theme: PluginTheme }) {
+  return <Text style={{ color: error ? theme.colors.statusDanger : theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>;
+}
+
 function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps & { projects: readonly TabProject[]; answer: BoxesAnswer; tab: TabState }) {
   const [value, setValue] = useState("");
   const check = newBoxCheck(value, projects, answer, tab);
@@ -433,24 +534,138 @@ function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps &
             autoCapitalize="none"
             autoCorrect={false}
             autoFocus
-            style={{
-              height: 36,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: check.error ? theme.colors.statusDanger : theme.colors.border,
-              backgroundColor: theme.colors.surface1,
-              color: theme.colors.foreground,
-              paddingHorizontal: 12,
-              fontSize: BASE,
-            }}
+            style={fieldStyle(theme, check.error)}
           />
-          <Text style={{ color: check.error ? theme.colors.statusDanger : theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>
-            {check.message}
-          </Text>
+          <FieldLine text={check.message} error={check.error} theme={theme} />
         </View>
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button kind="primary" label={BOX_TEXTS.create} disabled={check.request === null} onPress={create} theme={theme} />
+        </Actions>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+interface GroupsModalProps {
+  saved: BoxGroups;
+  theme: PluginTheme;
+  close(): void;
+  /** Writes a change to the groups as saved by then. */
+  apply(change: GroupsChange): void;
+}
+
+/** Move a row to a group, to none, or to a new group named here. Only the list changes, never the box. */
+function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProps & { group: string; title: string }) {
+  const dialog = moveDialog(saved, { title, group });
+  const [choice, setChoice] = useState<string | null | "new">(dialog.current);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const move = () => {
+    const picked: MoveChoice = choice === "new" ? { kind: "new", name } : { kind: "group", id: choice };
+    const check = moveCheck(saved, group, picked);
+    if (check.change === null) return setError(check.error);
+    close();
+    apply(check.change);
+  };
+  return (
+    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
+      <Modal.Content>
+        <View accessibilityRole="radiogroup" style={{ gap: 2 }}>
+          {dialog.choices.map((c) => (
+            <Choice key={c.id ?? "none"} label={c.label} chosen={choice === c.id} onChoose={() => (setChoice(c.id), setError(null))} theme={theme} />
+          ))}
+          <Choice label={dialog.newChoice} chosen={choice === "new"} onChoose={() => (setChoice("new"), setError(null))} theme={theme}>
+            <TextInput
+              value={name}
+              onChangeText={(text) => (setName(text), setError(null))}
+              onFocus={() => setChoice("new")}
+              onSubmitEditing={move}
+              placeholder={dialog.newPlaceholder}
+              placeholderTextColor={theme.colors.foregroundMuted}
+              accessibilityLabel={BOX_TEXTS.groupName}
+              maxLength={GROUP_NAME_MAX}
+              style={{ ...fieldStyle(theme, error !== null && choice === "new"), flex: 1, minWidth: 120 }}
+            />
+          </Choice>
+        </View>
+        {error !== null ? <FieldLine text={error} error theme={theme} /> : null}
+        <FieldLine text={dialog.hint} error={false} theme={theme} />
+        <Actions>
+          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+          <Button kind="primary" label={dialog.confirm} onPress={move} theme={theme} />
+        </Actions>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+/**
+ * Edit Groups: rename each group (saved with Done), delete one (at once; its rows go to "Other"),
+ * add one (at once). Without groups it is the New group dialog, with the field ready to type in.
+ */
+function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
+  const dialog = editGroupsDialog(saved);
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const [addText, setAddText] = useState("");
+  const [error, setError] = useState<{ text: string; field: string | null } | null>(null);
+  const add = () => {
+    const check = addCheck(saved, addText);
+    if (check.change === null) return setError({ text: check.error ?? "", field: "add" });
+    apply(check.change);
+    setAddText("");
+    setError(null);
+  };
+  const done = () => {
+    const check = doneCheck(saved, drafts, addText);
+    if (check.change === null) return setError({ text: check.error ?? "", field: check.field });
+    close();
+    if (check.change(saved) !== saved) apply(check.change);
+  };
+  return (
+    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
+      <Modal.Content>
+        <Body text={dialog.intro} theme={theme} />
+        {dialog.groups.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            {dialog.groups.map((g) => (
+              <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <TextInput
+                  value={drafts.get(g.id) ?? g.name}
+                  onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
+                  accessibilityLabel={BOX_TEXTS.groupName}
+                  maxLength={GROUP_NAME_MAX}
+                  style={{ ...fieldStyle(theme, error?.field === g.id), flex: 1 }}
+                />
+                <Button
+                  kind="redText"
+                  label={BOX_TEXTS.deleteGroup}
+                  accessibilityLabel={BOX_TEXTS.deleteGroupLabel(g.name)}
+                  onPress={() => apply((latest) => deleteGroup(latest, g.id))}
+                  theme={theme}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <TextInput
+            value={addText}
+            onChangeText={(text) => (setAddText(text), setError(null))}
+            onSubmitEditing={add}
+            placeholder={dialog.addPlaceholder}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            accessibilityLabel={BOX_TEXTS.groupName}
+            maxLength={GROUP_NAME_MAX}
+            autoFocus={dialog.groups.length === 0}
+            style={{ ...fieldStyle(theme, error?.field === "add"), flex: 1 }}
+          />
+          <Button label={BOX_TEXTS.addGroup} onPress={add} theme={theme} />
+        </View>
+        {error !== null ? <FieldLine text={error.text} error theme={theme} /> : null}
+        {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
+        <Actions>
+          <Button kind="primary" label={BOX_TEXTS.done} onPress={done} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>

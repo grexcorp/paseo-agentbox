@@ -431,7 +431,7 @@ test("New Box: the name is checked while typing with the daemon's rule; not none
 
 test("the Boxes tab's texts write an ellipsis as one character, never three dots", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["boxes-texts.ts", "boxes-view.ts", "boxes-screen.tsx"]) {
+  for (const file of ["boxes-texts.ts", "boxes-view.ts", "box-groups-view.ts", "boxes-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);

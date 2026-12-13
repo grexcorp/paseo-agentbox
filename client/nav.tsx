@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { collapsedSchema } from "../shared/box-groups";
 
 /** The plugin's settings tabs, in their order; the first opens when the plugin's settings open. */
 export const SETTINGS_TABS = [
@@ -30,10 +31,14 @@ export function useNav(): Nav {
   return nav;
 }
 
-/** This device's own settings for the page: whether the welcome was hidden. Never on the host. */
+/**
+ * This device's own settings for the page: whether the welcome was hidden, and the sections of the
+ * Boxes tab folded away. Never on the host.
+ */
 export const deviceSettings = defineSettings({
   id: "device",
   scope: "device",
   version: 1,
-  schema: z.object({ introDone: z.boolean().catch(false).default(false) }),
+  schema: z.object({ introDone: z.boolean().catch(false).default(false), collapsedGroups: collapsedSchema }),
 });
+export type DeviceSettings = z.output<typeof deviceSettings.schema>;
