@@ -7,7 +7,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { connectionsView, START } from "../client/connections-list";
 import { MAP, PROJECT_CARD } from "../client/connections-layout";
-import { mapView, placed, routes, select, type MapEdge, type MapView, type Rect, type Selection } from "../client/connections-map";
+import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Rect, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
@@ -381,6 +381,7 @@ const middleLeft = (r: Rect) => ({ x: r.x, y: r.y + r.height / 2 });
 const ACCOUNTS = ["account:a", "account:b", "account:c"];
 const PROJECTS = ["project:p", "project:q", "project:r", "project:s"];
 const SERVICES = ["service:x", "service:y", "service:z", "service:bundle:w"];
+const columnOf = (id: string): ColumnKey => (id.startsWith("account:") ? "accounts" : id.startsWith("project:") ? "projects" : "services");
 const ID = fc.double({ min: -500, max: 1500, noNaN: true });
 /** A map as the screen lays it out: three columns, the given gaps apart, each node as wide as its column, anywhere down it. */
 const anyLayout = fc
@@ -395,10 +396,10 @@ const anyLayout = fc
     const xs = xp + wp + MAP.gapBefore.services;
     const columns: [string[], number, number][] = [[ACCOUNTS, x, wa], [PROJECTS, xp, wp], [SERVICES, xs, ws]];
     const all = columns.flatMap(([ids, left, width]) => ids.map((id) => [id, left, width] as const));
-    const rects = new Map<string, Rect>();
+    const rects = new Map<string, Placed>();
     all.forEach(([id, left, width], i) => {
       const [y, height] = ys[i]!;
-      if (measured.includes(id)) rects.set(id, { x: left, y, width, height });
+      if (measured.includes(id)) rects.set(id, { column: columnOf(id), rect: { x: left, y, width, height } });
     });
     return { rects, gaps: { accounts: [x + wa, xp] as const, services: [xp + wp, xs] as const } };
   });
@@ -418,8 +419,8 @@ test("N11: every line runs only across and down: from its source's right edge mi
       assert.deepEqual(drawn.map((d) => `${d.from} ${d.to} ${d.strong}`), edges.filter((e) => rects.has(e.from) && rects.has(e.to)).map((e) => `${e.from} ${e.to} ${e.strong}`));
       const lanes = new Map<string, number>();
       for (const d of drawn) {
-        const start = middleRight(rects.get(d.from)!);
-        const end = middleLeft(rects.get(d.to)!);
+        const start = middleRight(rects.get(d.from)!.rect);
+        const end = middleLeft(rects.get(d.to)!.rect);
         assert.deepEqual(d.points, [start, { x: d.lane, y: start.y }, { x: d.lane, y: end.y }, end]);
         for (let i = 1; i < d.points.length; i++) {
           const [a, b] = [d.points[i - 1]!, d.points[i]!];
@@ -468,19 +469,21 @@ test("the lanes are ordered so that fewer lines cross: here the top account's la
   // from its node crosses a's lane; with a's lane right of b's, both of b's lines into its projects would.
   const rect = (x: number, y: number): Rect => ({ x, y, width: 100, height: 36 });
   const px = 100 + MAP.gapBefore.projects;
-  const rects = new Map<string, Rect>([
-    ["account:a", rect(0, 0)],
-    ["account:b", rect(0, 44)],
-    ["project:q", rect(px, 44)],
-    ["project:r", rect(px, 88)],
-    ["project:s", rect(px, 132)],
-  ]);
+  const rects = new Map<string, Placed>(
+    [
+      ["account:a", rect(0, 0)],
+      ["account:b", rect(0, 44)],
+      ["project:q", rect(px, 44)],
+      ["project:r", rect(px, 88)],
+      ["project:s", rect(px, 132)],
+    ].map(([id, r]) => [id as string, { column: columnOf(id as string), rect: r as Rect }]),
+  );
   const line = (from: string, to: string): MapEdge => ({ from, to, kind: "account", slot: 0, strong: false });
   const drawn = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], rects);
   const lane = (owner: string) => drawn.find((d) => d.from === owner)!.lane;
   assert.ok(lane("account:a") < lane("account:b"));
   // Turned upside down, the better order turns too.
-  const flipped = new Map([...rects].map(([id, r]) => [id, { ...r, y: 200 - r.y }]));
+  const flipped = new Map([...rects].map(([id, n]) => [id, { ...n, rect: { ...n.rect, y: 200 - n.rect.y } }]));
   const again = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], flipped);
   assert.ok(again.find((d) => d.from === "account:a")!.lane < again.find((d) => d.from === "account:b")!.lane);
 });
@@ -499,20 +502,47 @@ test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint an
   assert.ok(MAP.lanes.radius > 0 && MAP.lanes.radius + MAP.line.strong <= MAP.lanes.margin);
 });
 
-test("a node's place in the map is its column's place plus its place in the column; one not measured yet has none", () => {
-  const columns = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 4 } };
-  const nodes = {
-    "account:a": { column: "accounts", rect: { x: 2, y: 10, width: 200, height: 36 } },
-    "project:p": { column: "projects", rect: { x: 0, y: 44, width: 260, height: 36 } },
-    "service:s": { column: "services", rect: { x: 0, y: 0, width: 200, height: 36 } },
+test("a node's place in the map is its column's place plus its place in the column; one not measured yet, or no longer in the map, has none", () => {
+  const at = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 4 } };
+  const columns = [
+    { key: "accounts" as const, nodes: [{ id: "account:a" }] },
+    { key: "projects" as const, nodes: [{ id: "project:p" }, { id: "project:q" }] },
+    { key: "services" as const, nodes: [{ id: "service:s" }] },
+  ];
+  const measured = {
+    "account:a": { x: 2, y: 10, width: 200, height: 36 },
+    "project:p": { x: 0, y: 44, width: 260, height: 36 },
+    // Measured once, gone from the map since: left out.
+    "project:gone": { x: 0, y: 88, width: 900, height: 36 },
+    // Its column is not measured yet.
+    "service:s": { x: 0, y: 0, width: 200, height: 36 },
   };
   assert.deepEqual(
-    [...placed(columns, nodes)],
+    [...placed(columns, at, measured)],
     [
-      ["account:a", { x: 2, y: 10, width: 200, height: 36 }],
-      ["project:p", { x: 300, y: 48, width: 260, height: 36 }],
+      ["account:a", { column: "accounts", rect: { x: 2, y: 10, width: 200, height: 36 } }],
+      ["project:p", { column: "projects", rect: { x: 300, y: 48, width: 260, height: 36 } }],
     ],
   );
+});
+
+test("a node gone from the map does not move the lanes: they stay inside the gap of the nodes shown", () => {
+  const columns = [
+    { key: "accounts" as const, nodes: [{ id: "account:a" }] },
+    { key: "projects" as const, nodes: [{ id: "project:p" }] },
+    { key: "services" as const, nodes: [{ id: "service:s" }] },
+  ];
+  const at = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 0 }, services: { x: 700, y: 0 } };
+  const rect = (width: number, y = 0) => ({ x: 0, y, width, height: 36 });
+  // A project and an account measured when the map was wider, gone since.
+  const measured = { "account:a": rect(200), "project:p": rect(250), "service:s": rect(200), "project:gone": rect(600, 44), "account:gone": rect(290, 44) };
+  const lines: MapEdge[] = [
+    { from: "account:a", to: "project:p", kind: "account", slot: 0, strong: true },
+    { from: "project:p", to: "service:s", kind: "service", slot: null, strong: true },
+  ];
+  const [toProject, toService] = routes(lines, placed(columns, at, measured));
+  assert.ok(toProject!.lane > 200 && toProject!.lane < 300, String(toProject!.lane));
+  assert.ok(toService!.lane > 550 && toService!.lane < 700, String(toService!.lane));
 });
 
 // ---- The screen, by its source -------------------------------------------------------------------
@@ -534,7 +564,7 @@ test("the lines are plain views, no SVG: bars and rounded corners along lanes, b
   assert.match(lines, /pointerEvents: "none"/);
   assert.match(lines, /accessibilityElementsHidden/);
   assert.match(lines, /importantForAccessibility="no-hide-descendants"/);
-  assert.match(lines, /routes\(edges, rects\)/);
+  assert.match(lines, /routes\(edges, nodes\)/);
   // Nothing is turned: every bar lies across or down, and a corner is two borders with one round end.
   assert.doesNotMatch(lines, /rotate/);
   assert.match(lines, /left: piece\.left, top: piece\.top, width: piece\.width, height: piece\.height/);

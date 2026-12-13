@@ -25,7 +25,7 @@ import {
 } from "./connections-list";
 import { LOOKS, shownView, type ConnectionsLook } from "./connections-choice";
 import { COLUMNS, MAP, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
-import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Point, type Rect, type Selection } from "./connections-map";
+import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -607,8 +607,8 @@ function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsLook; look:
 
 /** Where a node lies in its column, by node ID, and where each column lies in the map, as last measured. */
 interface Measured {
-  columns: Record<string, Point>;
-  nodes: Record<string, { column: string; rect: Rect }>;
+  columns: Partial<Record<ColumnKey, Point>>;
+  nodes: Record<string, Rect>;
 }
 
 const same = (a: Rect | Point | undefined, b: Rect | Point) => a !== undefined && Object.entries(b).every(([k, v]) => (a as unknown as Record<string, number>)[k] === v);
@@ -633,10 +633,9 @@ function MapPanel({
   const { theme, quiet } = look;
   const card = PROJECT_CARD.wide;
   const [measured, setMeasured] = useState<Measured>({ columns: {}, nodes: {} });
-  const columnAt = (key: string, at: Point) =>
+  const columnAt = (key: ColumnKey, at: Point) =>
     setMeasured((m) => (same(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
-  const nodeAt = (id: string, column: string, rect: Rect) =>
-    setMeasured((m) => (m.nodes[id]?.column === column && same(m.nodes[id]?.rect, rect) ? m : { ...m, nodes: { ...m.nodes, [id]: { column, rect } } }));
+  const nodeAt = (id: string, rect: Rect) => setMeasured((m) => (same(m.nodes[id], rect) ? m : { ...m, nodes: { ...m.nodes, [id]: rect } }));
   return (
     <View style={{ gap: 14, padding: card.paddingX, borderRadius: card.radius, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
       <View style={{ flexDirection: "row" }}>
@@ -651,7 +650,7 @@ function MapPanel({
         ))}
       </View>
       <View>
-        <MapLines edges={map.edges} rects={placed(measured.columns, measured.nodes)} look={look} />
+        <MapLines edges={map.edges} nodes={placed(map.columns, measured.columns, measured.nodes)} look={look} />
         <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
           {map.columns.map((column) => (
             <View
@@ -667,7 +666,7 @@ function MapPanel({
                   dots={map.dots && column.key === "projects"}
                   look={look}
                   onPress={() => onSelect({ kind: node.kind, key: node.key })}
-                  onPlaced={(rect) => nodeAt(node.id, column.key, rect)}
+                  onPlaced={(rect) => nodeAt(node.id, rect)}
                 />
               ))}
             </View>
@@ -703,9 +702,9 @@ function MapPanel({
  * the strong ones drawn last. Behind the nodes, never pressed, and hidden from screen readers:
  * every node says what it relates to.
  */
-function MapLines({ edges, rects, look }: { edges: MapEdge[]; rects: ReadonlyMap<string, Rect>; look: Look }) {
+function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap<string, Placed>; look: Look }) {
   const { theme } = look;
-  const lines = routes(edges, rects).sort((a, b) => Number(a.strong) - Number(b.strong));
+  const lines = routes(edges, nodes).sort((a, b) => Number(a.strong) - Number(b.strong));
   const colorOf = (line: MapEdge) =>
     !line.strong ? look.lines.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : look.lines.strong;
   return (

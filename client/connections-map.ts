@@ -274,6 +274,14 @@ export interface Route extends MapEdge {
   pieces: Piece[];
 }
 
+export type ColumnKey = MapColumn["key"];
+
+/** A node of the map now, measured: its column and its place in the map. */
+export interface Placed {
+  column: ColumnKey;
+  rect: Rect;
+}
+
 /** The lines of one gap: from the column before it to the column after it, each owned by a node of one of them. */
 interface Gap {
   left: number;
@@ -294,14 +302,15 @@ const middle = (r: Rect) => r.y + r.height / 2;
  * owners down the column or the reverse, whichever makes fewer lines cross. A line whose nodes are
  * not both measured yet is left out.
  */
-export function routes(edges: readonly MapEdge[], rects: ReadonlyMap<string, Rect>): Route[] {
+export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>): Route[] {
+  const rects = new Map([...nodes].map(([id, n]) => [id, n.rect]));
   const measured = edges.filter((e) => rects.has(e.from) && rects.has(e.to));
-  const edgeOf = (kind: string, side: "left" | "right") => {
-    const xs = [...rects].filter(([id]) => id.startsWith(`${kind}:`)).map(([, r]) => (side === "right" ? r.x + r.width : r.x));
+  const edgeOf = (column: ColumnKey, side: "left" | "right") => {
+    const xs = [...nodes.values()].filter((n) => n.column === column).map(({ rect: r }) => (side === "right" ? r.x + r.width : r.x));
     return side === "right" ? Math.max(...xs) : Math.min(...xs);
   };
   const gapOf = (kind: MapEdge["kind"]): Gap => {
-    const [before, after] = kind === "account" ? ["account", "project"] : ["project", "service"];
+    const [before, after] = kind === "account" ? (["accounts", "projects"] as const) : (["projects", "services"] as const);
     const left = edgeOf(before, "right");
     const right = edgeOf(after, "left");
     const band = right - left - 2 * MAP.lanes.margin;
@@ -383,17 +392,23 @@ function pieces(start: Point, end: Point, lane: number, t: number): Piece[] {
 }
 
 /**
- * Each node's place in the map: its column's place plus its place in the column, as `onLayout`
- * reports both. A node whose column is not measured yet has none.
+ * Each node of the map now, measured, with its column and its place in the map: its column's place
+ * plus its place in the column, as `onLayout` reports both. A node measured once but no longer in
+ * the map, or whose column is not measured yet, has none, so a gone node never moves the lanes.
  */
 export function placed(
-  columns: Readonly<Record<string, Point>>,
-  nodes: Readonly<Record<string, { column: string; rect: Rect }>>,
-): Map<string, Rect> {
+  columns: readonly { key: ColumnKey; nodes: readonly { id: string }[] }[],
+  at: Readonly<Partial<Record<ColumnKey, Point>>>,
+  measured: Readonly<Record<string, Rect>>,
+): Map<string, Placed> {
   return new Map(
-    Object.entries(nodes).flatMap(([id, { column, rect }]) => {
-      const at = columns[column];
-      return at === undefined ? [] : [[id, { ...rect, x: rect.x + at.x, y: rect.y + at.y }] as const];
+    columns.flatMap(({ key, nodes }) => {
+      const origin = at[key];
+      if (origin === undefined) return [];
+      return nodes.flatMap(({ id }) => {
+        const rect = measured[id];
+        return rect === undefined ? [] : [[id, { column: key, rect: { ...rect, x: rect.x + origin.x, y: rect.y + origin.y } }] as const];
+      });
     }),
   );
 }
