@@ -11,12 +11,13 @@ import {
 } from "@getpaseo/plugin/client";
 import { Modal, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
-import { boxGroupsDefinition, collapsedIn, deleteGroup, EMPTY_GROUPS, GROUP_NAME_MAX, setCollapsed, type BoxGroups } from "../shared/box-groups";
+import { boxGroupsDefinition, deleteGroup, EMPTY_GROUPS, GROUP_NAME_MAX, type BoxGroups } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, boxesRpc, statusRpc } from "../shared/rpc";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
+import { collapsedIn, setCollapsed } from "./collapsed";
 import {
   boxesView,
   claudeProjectView,

@@ -230,9 +230,12 @@ function activityOf(name: string, answer: BoxesResult, tab: TabState, atProject:
 
 const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null };
 
+/** Where a row goes in the groups: its key, and More's Move button. */
+type Place = Pick<BoxRow, "group" | "move">;
+
 /** A row for the box name `name`, with its box from the list or none. */
 function boxRow(
-  base: { key: string; projectId: string | null; title: string; rootPath: string | null; hint: string | null },
+  base: Place & { key: string; projectId: string | null; title: string; rootPath: string | null; hint: string | null },
   name: string,
   box: Box | null,
   activity: Activity,
@@ -282,7 +285,7 @@ function boxRow(
     preview = null;
     if (!box) hint = null;
   }
-  return { ...base, group: boxKey(name), move: null, name: actionable ? name : null, state, hint, preview, main, notices: activity.notices, more };
+  return { ...base, name: actionable ? name : null, state, hint, preview, main, notices: activity.notices, more };
 }
 
 function countsOf(boxes: readonly Box[]): string {
@@ -364,23 +367,19 @@ export function boxesView(
   const twice = typeof answer === "string" || !answer.available ? new Set<string>() : namesTwice(answer.boxes);
   const keys = projectKeys(projects, twice);
   const saved = groups.saved === "unreadable" ? null : groups.saved;
-  /** The rows with their group keys and More's Move button, then the sections. */
-  const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => {
-    const withGroup = (row: BoxRow, group: string | null): BoxRow => {
-      const move = saved === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(saved, group)?.name ?? null);
-      return { ...row, group, move };
-    };
-    const rows = view.projects.map((r) => withGroup(r, keys.get(r.key) ?? null));
-    const others = view.others.map((r) => withGroup(r, r.name !== null && twice.has(r.name) ? null : r.group));
-    return {
-      ...view,
-      projects: rows,
-      others,
-      sections: sectionsOf(rows, others, saved, groups.collapsed),
-      groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
-      groupsNotice: groups.saved === "unreadable" ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups } : null,
-    };
-  };
+  const place = (group: string | null): Place => ({
+    group,
+    move: saved === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(saved, group)?.name ?? null),
+  });
+  const projectPlace = (id: string) => place(keys.get(id) ?? null);
+  const boxPlace = (name: string) => place(twice.has(name) ? null : boxKey(name));
+  /** The sections of the rows, and what the groups offer. */
+  const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => ({
+    ...view,
+    sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
+    groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
+    groupsNotice: groups.saved === "unreadable" ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups } : null,
+  });
   if (answer === "loading" || answer === "failed" || !answer.available) {
     return finish({
       note: answer === "loading" ? null : BOX_TEXTS.noOverview,
@@ -390,8 +389,7 @@ export function boxesView(
       canCreate: false,
       projects: projects.map(({ id, title, rootPath }) => ({
         key: id,
-        group: null,
-        move: null,
+        ...projectPlace(id),
         projectId: id,
         title,
         name: null,
@@ -409,14 +407,12 @@ export function boxesView(
   const overview = boxesForProjects(projects, answer.boxes);
   const rows = overview.projects.map(({ id, match }, index): BoxRow => {
     const { title, rootPath } = projects[index]!;
-    const base = { key: id, projectId: id, title, rootPath, hint: null };
+    const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
     if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, tab, true));
     const name = boxNameOf(rootPath);
     if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, tab, true));
     return {
       ...base,
-      group: null,
-      move: null,
       name: null,
       state: null,
       hint: match.kind === "ambiguous" ? BOX_TEXTS.ambiguous : BOX_TEXTS.noName,
@@ -428,7 +424,14 @@ export function boxesView(
   });
   const others = overview.unmatched.map((box) =>
     boxRow(
-      { key: `box:${box.name}`, projectId: null, title: called(box.name), rootPath: null, hint: box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject },
+      {
+        key: `box:${box.name}`,
+        ...boxPlace(box.name),
+        projectId: null,
+        title: called(box.name),
+        rootPath: null,
+        hint: box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
+      },
       box.name,
       box,
       activityOf(box.name, answer, tab, false),
@@ -441,7 +444,7 @@ export function boxesView(
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
     const activity = activityOf(name, answer, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
-    others.push(boxRow({ key: `box:${name}`, projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity));
+    others.push(boxRow({ key: `box:${name}`, ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity));
   }
   return finish({
     note: null,

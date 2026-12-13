@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { collapsedSchema } from "../shared/box-groups";
+import { collapsedSchema } from "./collapsed";
 
 /** The plugin's settings tabs, in their order; the first opens when the plugin's settings open. */
 export const SETTINGS_TABS = [

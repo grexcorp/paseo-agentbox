@@ -120,19 +120,36 @@ export function groupNamed(doc: BoxGroups, name: string): BoxGroup | null {
   return doc.groups.find((g) => sameName(g.name, trimmed)) ?? null;
 }
 
+/** The IDs a group or a membership of `doc` uses: a new group takes none of them. */
+function usedIds(doc: BoxGroups): Set<string> {
+  return new Set([...doc.groups.map((g) => g.id), ...Object.values(doc.memberOf)]);
+}
+
 /** An ID no group and no membership of `doc` uses. */
 export function newGroupId(doc: BoxGroups, random: () => string = () => `g${Math.random().toString(36).slice(2, 12)}`): string {
-  const used = new Set([...doc.groups.map((g) => g.id), ...Object.values(doc.memberOf)]);
+  const used = usedIds(doc);
   for (;;) {
     const id = random();
     if (GROUP_ID_PATTERN.test(id) && !used.has(id)) return id;
   }
 }
 
+/** Whether a group can be added: fewer than `MAX_GROUPS`. The one home of that limit, for the dialogs too. */
+export function canAddGroup(doc: BoxGroups): boolean {
+  return doc.groups.length < MAX_GROUPS;
+}
+
+/**
+ * Whether the row `key` can go into a group: it is in one already, or there are fewer than
+ * `MAX_MEMBERSHIPS`. The one home of that limit, for the dialogs too.
+ */
+export function canMoveKey(doc: BoxGroups, key: string): boolean {
+  return has(doc.memberOf, key) || Object.keys(doc.memberOf).length < MAX_MEMBERSHIPS;
+}
+
 /** Adds a group at the end; not past `MAX_GROUPS`, not with a name in use or an ID in use. */
 export function addGroup(doc: BoxGroups, name: string, id: string): BoxGroups {
-  const used = doc.groups.some((g) => g.id === id) || Object.values(doc.memberOf).includes(id);
-  if (doc.groups.length >= MAX_GROUPS || !GROUP_ID_PATTERN.test(id) || used || groupNameProblem(name, doc.groups) !== null) return doc;
+  if (!canAddGroup(doc) || !GROUP_ID_PATTERN.test(id) || usedIds(doc).has(id) || groupNameProblem(name, doc.groups) !== null) return doc;
   return { ...doc, groups: [...doc.groups, { id, name: name.trim() }] };
 }
 
@@ -171,33 +188,6 @@ export function moveKey(doc: BoxGroups, key: string, id: string | null): BoxGrou
   const rest = Object.fromEntries(Object.entries(doc.memberOf).filter(([k]) => k !== key));
   if (id === null) return has(doc.memberOf, key) ? { ...doc, memberOf: rest } : doc;
   if (!doc.groups.some((g) => g.id === id)) return doc;
-  if (!has(doc.memberOf, key) && Object.keys(doc.memberOf).length >= MAX_MEMBERSHIPS) return doc;
+  if (!canMoveKey(doc, key)) return doc;
   return { ...doc, memberOf: { ...rest, [key]: id } };
-}
-
-// ---- Collapsed sections: this device's own, in its device settings (`client/nav.tsx`) ---------------
-
-/** Most collapsed sections kept on a device, over all hosts; the oldest go first. */
-export const MAX_COLLAPSED = 200;
-const HOST_ID_MAX = 256;
-const isSection = (section: string) => section === OTHER_SECTION || GROUP_ID_PATTERN.test(section);
-
-/** The sections collapsed on this device, per host (group IDs are the host's own). Invalid: none. */
-export const collapsedSchema = cappedArray(
-  z.object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) }).strict(),
-  MAX_COLLAPSED,
-)
-  .catch([])
-  .default([]);
-export type Collapsed = z.output<typeof collapsedSchema>;
-
-/** Shuts or opens a section of the host; the newest entry goes last, and the oldest past the cap go. */
-export function setCollapsed(list: Collapsed, host: string, section: string, shut: boolean): Collapsed {
-  if (host === "" || host.length > HOST_ID_MAX || !isSection(section)) return list;
-  const rest = list.filter((c) => !(c.host === host && c.section === section));
-  return shut ? [...rest, { host, section }].slice(-MAX_COLLAPSED) : rest;
-}
-
-export function collapsedIn(list: Collapsed, host: string): Set<string> {
-  return new Set(list.filter((c) => c.host === host).map((c) => c.section));
 }

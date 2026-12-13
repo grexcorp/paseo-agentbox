@@ -1,10 +1,10 @@
 import {
   addGroup,
+  canAddGroup,
+  canMoveKey,
   groupNameProblem,
   groupNamed,
   groupOf,
-  MAX_GROUPS,
-  MAX_MEMBERSHIPS,
   moveKey,
   newGroupId,
   renameGroups,
@@ -61,9 +61,6 @@ function nameError(name: string, groups: readonly BoxGroup[], except?: string): 
   return problem === null ? null : BOX_TEXTS.groupNameProblems[problem];
 }
 
-const membershipsFull = (saved: BoxGroups, key: string) =>
-  !Object.prototype.hasOwnProperty.call(saved.memberOf, key) && Object.keys(saved.memberOf).length >= MAX_MEMBERSHIPS;
-
 export interface MoveDialog {
   title: string;
   /** One per group in the order made, then "No group" (`id` null). */
@@ -99,13 +96,13 @@ export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): Gr
   if (choice.kind === "group") {
     if (choice.id === null) return { error: null, change: (latest) => moveKey(latest, key, null) };
     const id = choice.id;
-    if (membershipsFull(saved, key)) return refused(BOX_TEXTS.membershipsFull);
+    if (!canMoveKey(saved, key)) return refused(BOX_TEXTS.membershipsFull);
     return { error: null, change: (latest) => moveKey(latest, key, id) };
   }
   const error = nameError(choice.name, saved.groups);
   if (error !== null) return refused(error);
-  if (saved.groups.length >= MAX_GROUPS) return refused(BOX_TEXTS.groupsFull);
-  if (membershipsFull(saved, key)) return refused(BOX_TEXTS.membershipsFull);
+  if (!canAddGroup(saved)) return refused(BOX_TEXTS.groupsFull);
+  if (!canMoveKey(saved, key)) return refused(BOX_TEXTS.membershipsFull);
   const name = choice.name;
   return {
     error: null,
@@ -149,7 +146,7 @@ export function editGroupsDialog(saved: BoxGroups): EditGroupsDialog {
 export function addCheck(saved: BoxGroups, text: string): GroupCheck {
   const error = nameError(text, saved.groups);
   if (error !== null) return refused(error);
-  if (saved.groups.length >= MAX_GROUPS) return refused(BOX_TEXTS.groupsFull);
+  if (!canAddGroup(saved)) return refused(BOX_TEXTS.groupsFull);
   return { error: null, change: (latest) => addGroup(latest, text, newGroupId(latest)) };
 }
 
@@ -174,7 +171,7 @@ export function doneCheck(saved: BoxGroups, drafts: ReadonlyMap<string, string>,
   }
   const adding = addText.trim() !== "";
   if (adding) {
-    const error = nameError(addText, final) ?? (saved.groups.length >= MAX_GROUPS ? BOX_TEXTS.groupsFull : null);
+    const error = nameError(addText, final) ?? (canAddGroup(saved) ? null : BOX_TEXTS.groupsFull);
     if (error !== null) return { error, field: "add", change: null };
   }
   return {

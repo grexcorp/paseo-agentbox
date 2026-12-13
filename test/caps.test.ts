@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
-import { boxGroupsSchema, collapsedSchema, MAX_COLLAPSED, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
+import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
+import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
 import { MAX_ENTRIES, settingsSchema } from "../shared/settings";
 
@@ -76,7 +77,7 @@ test("a huge groups document is refused in well under 100 ms: 20k groups, 100k m
 });
 
 test("the settings documents cap their lists only with cappedArray, which checks the cap first", () => {
-  for (const file of ["shared/settings.ts", "shared/claude-settings.ts", "shared/box-groups.ts", "client/nav.tsx"]) {
+  for (const file of ["shared/settings.ts", "shared/claude-settings.ts", "shared/box-groups.ts", "client/collapsed.ts", "client/nav.tsx"]) {
     const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
     assert.doesNotMatch(source, /z\.array\(/, file);
   }

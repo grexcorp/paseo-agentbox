@@ -2,18 +2,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
 import {
   addGroup,
   boxGroupsSchema,
   boxKey,
-  collapsedIn,
-  collapsedSchema,
+  canAddGroup,
+  canMoveKey,
   deleteGroup,
   EMPTY_GROUPS,
   GROUP_NAME_MAX,
   groupNameProblem,
   isGroupKey,
-  MAX_COLLAPSED,
   MAX_GROUPS,
   MAX_MEMBERSHIPS,
   moveKey,
@@ -22,7 +24,6 @@ import {
   projectKey,
   renameGroup,
   renameGroups,
-  setCollapsed,
   type BoxGroups,
 } from "../shared/box-groups";
 
@@ -262,6 +263,28 @@ test("G2: from an empty document, a long run of changes never passes a limit", (
   for (let i = 0; i < MAX_MEMBERSHIPS + 10; i++) d = moveKey(d, `box:b${i}`, d.groups[i % MAX_GROUPS]!.id);
   assert.equal(Object.keys(d.memberOf).length, MAX_MEMBERSHIPS);
   assert.ok(valid(d));
+});
+
+test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do", () => {
+  fc.assert(
+    fc.property(docArb, fc.constantFrom(...KEYS), (d, key) => {
+      assert.equal(addGroup(d, "A new name", newGroupId(d)) !== d, canAddGroup(d));
+      for (const g of d.groups) {
+        if (!isGroupKey(key) || d.memberOf[key] === g.id) continue;
+        assert.equal(moveKey(d, key, g.id) !== d, canMoveKey(d, key), `${key} -> ${g.id}`);
+      }
+    }),
+    params,
+  );
+  const full = doc(
+    Array.from({ length: MAX_GROUPS }, (_, i) => [`g${i}`, `Group ${i}`]),
+    Object.fromEntries(Array.from({ length: MAX_MEMBERSHIPS }, (_, i) => [`box:b${i}`, "g0"])),
+  );
+  assert.deepEqual([canAddGroup(full), canMoveKey(full, "box:b1"), canMoveKey(full, "box:new-one")], [false, true, false]);
+  // An inherited name is no membership.
+  assert.equal(canMoveKey(doc([["g1", "Clients"]]), "box:constructor"), true);
+  const view = readFileSync(join(import.meta.dirname, "..", "client", "box-groups-view.ts"), "utf8");
+  assert.doesNotMatch(view, /MAX_GROUPS|MAX_MEMBERSHIPS|hasOwnProperty|\.length >=/);
 });
 
 // ---- G4: collapsed sections on this device ---------------------------------------------------------
