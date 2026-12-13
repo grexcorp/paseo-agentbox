@@ -976,3 +976,34 @@ test("C7: a waiting agent goes on with an account only once a check with its mod
   assert.deepEqual(h.sent, [{ id: "agent-1", text: "Continue." }]);
   await stop();
 });
+
+test("C11: a move off an account at its 5-hour limit and its model's own holds until the model's reset, not the 5-hour one; the agent is not moved again", async () => {
+  let t = Date.now();
+  const { h, stop } = start({ autoSwitch: true }, { now: () => t });
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  // a's 5-hour window is full for two hours, and its window for the agent's model for four days.
+  gateway.answers.a = usage(1, 0.7, 429);
+  const both = modelRefused();
+  both.headers = { ...both.headers, "anthropic-ratelimit-unified-5h-utilization": "1", "anthropic-ratelimit-unified-7d-utilization": "0.7" };
+  gateway.modelAnswers[`a ${FABLE}`] = both;
+  await h.runHook("agent.turn.after", failedTurn());
+  assert.deepEqual(h.reloaded, ["agent-1"]);
+  const reloaded = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(reloaded.env.CLAUDE_GATEWAY_ACCOUNT, "b");
+  // The 5-hour window resets; the model's own is still full.
+  t += 2 * HOUR + MINUTE;
+  gateway.answers.a = usage(0.02, 0.7);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  await h.rpc("agent-vault.claude.check", {});
+  const status = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(status.agents.map((a: any) => [a.id, a.account, a.expected]), [["agent-1", "b", "b"]], "the move holds");
+  const reopened = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(reopened.env.CLAUDE_GATEWAY_ACCOUNT, "b");
+  const after = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(after.switches.map((s: any) => [s.from, s.to, s.reason]), [["a", "b", "limit"]], "one move, one entry");
+  assert.equal(h.notifications.filter((n) => /moved to Claude account|opens with Claude account|Second/.test(n.title)).length, 1, "one notice");
+  await stop();
+});

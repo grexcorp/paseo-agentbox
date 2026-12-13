@@ -339,14 +339,16 @@ export function keepModelChecks(history: readonly Reading[], length: number): Re
  * check made with that model that told its limit (`modelLimitChecks`) finds the account at its
  * limit, or found a limit that has ended since (then it counts as unchecked for that model until
  * checked with it again, see `limitEnded`). A limit found with the model outlasts the check that
- * found it, as a general one does: it holds while the general check is stale or failed, and only a
- * general limit comes first. Without a model, the general check alone.
+ * found it, as a general one does: it holds while the general check is stale or failed. At both a
+ * general limit and the model's own, the one that ends later counts. Without a model, the general
+ * check alone.
  */
 export function stateFor(histories: Histories, name: string, now: number, view?: ModelView | null): AccountState {
   const general = accountState(histories[name] ?? [], now);
-  if (!view || general.kind === "limited") return general;
+  if (!view) return general;
   const checks = modelLimitChecks(view.checks[name]?.[view.model] ?? []);
   const own = accountState(checks, now);
+  if (general.kind === "limited") return own.kind === "limited" && own.until > general.until ? own : general;
   if (own.kind === "limited") return own;
   if (general.kind !== "ok") return general;
   return limitEnded(checks, now) ? { kind: "unknown" } : general;
@@ -357,11 +359,16 @@ function viewOf(model: string | null | undefined, checks: ModelChecks | undefine
 }
 
 /**
- * The model to note on a move off `from`: the agent's, when `from` is at that model's own limit
- * only (the general check finds room), so the move ends once a check with that model finds room.
+ * The model to note on a move off `from`: the agent's, when `from` is at that model's own limit and
+ * that limit ends last (the general check finds room, or its limit ends earlier), so the move ends
+ * once a check with that model finds room.
  */
-export function limitModel(histories: Histories, from: string, now: number, model: string | null | undefined): { model?: string } {
-  return model && accountState(histories[from] ?? [], now).kind !== "limited" ? { model } : {};
+export function limitModel(histories: Histories, from: string, now: number, view: ModelView | null): { model?: string } {
+  if (!view) return {};
+  const general = accountState(histories[from] ?? [], now);
+  if (general.kind !== "limited") return { model: view.model };
+  const state = stateFor(histories, from, now, view);
+  return state.kind === "limited" && state.until > general.until ? { model: view.model } : {};
 }
 
 export type Recommendation =
@@ -501,7 +508,7 @@ export function accountAtOpen(input: ForModel & {
   if (state.kind !== "limited") return { account: current, newOverride: null, ...ended };
   const pick = recommend(accounts, histories, now, [current], view);
   if (pick.kind !== "pick") return { account: current, newOverride: null, ...ended };
-  const newOverride = { account: pick.name, from: current, until: state.until, at: now, ...limitModel(histories, current, now, view?.model) };
+  const newOverride = { account: pick.name, from: current, until: state.until, at: now, ...limitModel(histories, current, now, view) };
   return { account: pick.name, newOverride };
 }
 
