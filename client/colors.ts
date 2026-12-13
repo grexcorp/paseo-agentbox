@@ -81,3 +81,10 @@ export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; 
   // The danger colour is light in a dark theme, so the label takes the base surface there.
   return { text: darkTheme(colors) ? colors.surface0 : colors.accentForeground, fill: colors.statusDanger, border: colors.statusDanger };
 }
+
+/** The dot before a box's state word: running, stopped or not working. */
+export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
+  if (dot === "on") return colors.statusSuccess;
+  if (dot === "bad") return colors.statusDanger;
+  return colors.foregroundMuted;
+}

@@ -1,7 +1,7 @@
 // The page's pills and meters (client/colors.ts), drawn as the Switchboard plugin draws them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buttonColors, darkTheme, luminance, meterColor, pillColors, type ButtonKind, type Colors, type Tone } from "../client/colors";
+import { buttonColors, darkTheme, dotColor, luminance, meterColor, pillColors, type ButtonKind, type Colors, type Tone } from "../client/colors";
 
 const LIGHT: Colors = {
   surface0: "#ffffff",
@@ -130,4 +130,10 @@ test("in Paseo's light and dark themes every button's label is readable on what 
       assert.ok(contrast >= 4.5, `${kind} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
     }
   }
+});
+
+test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
+  assert.equal(dotColor("on", LIGHT), "#3e704a");
+  assert.equal(dotColor("bad", LIGHT), "#9d433b");
+  assert.equal(dotColor("off", LIGHT), "#666666");
 });
