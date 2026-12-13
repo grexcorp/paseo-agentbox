@@ -32,7 +32,7 @@ export function listenTarget(address: string | null, port: number | null): Liste
   return { address, port };
 }
 
-const sameTarget = (a: ListenTarget | null, b: ListenTarget | null) =>
+export const sameTarget = (a: ListenTarget | null, b: ListenTarget | null) =>
   a === b || (a !== null && b !== null && a.address === b.address && a.port === b.port);
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -49,6 +49,11 @@ export interface ListenerDeps {
 export function createListener(deps: ListenerDeps) {
   const { limits, handler, stopped, log } = deps;
   let current: { target: ListenTarget; server: Server } | null = null;
+  /**
+   * The last failed bind, logged; the same failure again (a retry while Switchboard holds the port) is not logged
+   * again. Cleared by a bind that succeeds and by a move to nowhere.
+   */
+  let lastFailure: string | null = null;
 
   function close(server: Server): Promise<void> {
     return new Promise((resolve) => {
@@ -71,14 +76,18 @@ export function createListener(deps: ListenerDeps) {
     return new Promise((resolve) => {
       // Attached before `listen`: an unhandled 'error' event would end the daemon's plugin process.
       const failed = (error: Error) => {
-        log(listenerText.notListening(target, error));
+        const code = errorCode(error);
+        const failure = JSON.stringify([target.address, target.port, code]);
+        if (failure !== lastFailure) log(listenerText.notListening(target, error));
+        lastFailure = failure;
         server.close();
-        resolve({ code: errorCode(error) });
+        resolve({ code });
       };
       server.once("error", failed);
       try {
         server.listen({ host: target.address, port: target.port, exclusive: true }, () => {
           server.off("error", failed);
+          lastFailure = null;
           server.on("error", (error) => log(listenerText.serverFailed(target, error)));
           log(listenerText.listening(target));
           resolve({ server });
@@ -107,7 +116,10 @@ export function createListener(deps: ListenerDeps) {
     if (stopped()) return OFF;
     if (sameTarget(current?.target ?? null, target)) return current ? listening(current.target) : OFF;
     await closeCurrent();
-    if (target === null) return OFF;
+    if (target === null) {
+      lastFailure = null;
+      return OFF;
+    }
     const opened = await open(target);
     if (!("server" in opened)) return { state: "not-listening", reason: "bind-failed", code: opened.code };
     current = { target, server: opened.server };

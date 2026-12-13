@@ -112,6 +112,25 @@ the part's secret for that agent. The agent can write its metadata, so it could 
 sealed for it; the part therefore keeps its own count of each thread's replies and done in
 `switchboard/threads.json`, and a record counts for no more than that ([invariants](invariants.md), SN1 to SN6).
 
+## Taking over from Switchboard
+
+Reading another plugin's files is new for this plugin, and it does it only for the takeover, when the owner asks for
+it. Paseo has no way to read another plugin's settings, so the takeover reads the file Paseo stores Switchboard's
+settings in, `$PASEO_HOME/plugin-settings/switchboard/switchboard.json`, and Switchboard's keys,
+`$PASEO_HOME/plugin-data/switchboard/secret` and `token-sha256`. It only reads them: each file is opened without
+following a symlink and must be a plain file of the daemon user that no one else can open, in a real folder of that
+user; the settings file is refused past 4 MiB before it is read, then checked against Switchboard's schema as this
+plugin moved it, and each key must be 64 lower-case hex digits. Anything else refuses the whole takeover with one
+sentence and writes nothing. Nothing of Switchboard's is written, renamed or deleted. The secret and the token hash
+become this plugin's keys (`switchboard/` in its data folder, as above) and are never shown, logged or sent; the
+settings values go to the app, which writes them into the messages document, which every connected app gets
+anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.json`: when, SHA-256 fingerprints
+of the three files and hashes of the parts the owner may change afterwards, never a key or a value.
+
+The two plugins never do the job at once: the listen port is the lock. Once the document says `agent-vault`, the
+part does nothing while another server holds the listen port, and tries again every 2 s; Switchboard's stop closes
+its listener ([invariants](invariants.md), TK4).
+
 ## Connections tab
 
 The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab

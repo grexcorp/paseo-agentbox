@@ -16,6 +16,7 @@ import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
+import { rpcError } from "../server/switchboard/texts";
 import {
   agentSchedulesRpc,
   deleteAgentScheduleRpc,
@@ -25,6 +26,8 @@ import {
   pairNotesRpc,
   schedulesRpc,
   setTokenRpc,
+  takeoverImportRpc,
+  takeoverStatusRpc,
   threadsRpc,
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
@@ -150,10 +153,18 @@ const RPC_INPUTS: Record<string, unknown> = {
   [listsRpc.name]: {},
   [pairNotesRpc.name]: {},
   [threadsRpc.name]: {},
+  [takeoverStatusRpc.name]: {},
+  [takeoverImportRpc.name]: {},
 };
 
 /** The RPCs that would change something: while Switchboard does the job, they refuse with one sentence. */
 const CHANGING_RPCS = new Set([setTokenRpc.name, deleteAgentScheduleRpc.name]);
+
+/**
+ * The takeover, the one change made while Switchboard does the job: with no Switchboard on this host it refuses with
+ * one sentence and writes nothing.
+ */
+const NOTHING_TO_TAKE_OVER = { [takeoverImportRpc.name]: rpcError.switchboardNotFound().message };
 
 /**
  * The RPCs that read Paseo's schedule list, each through one run of the CLI's `schedule ls`; the delete reads it
@@ -260,6 +271,7 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
     const called = host.rpc(name, RPC_INPUTS[name]);
     if (CHANGING_RPCS.has(name)) await assert.rejects(called, /^Error: Switchboard still does this job/, `${name} refuses`);
+    else if (name in NOTHING_TO_TAKE_OVER) await assert.rejects(called, { message: NOTHING_TO_TAKE_OVER[name] }, `${name} finds nothing to take over`);
     else await called;
   }
   const hooks = host.hookNames();

@@ -37,6 +37,11 @@ export interface Limits {
    * start waits at most this long for them, and gets no text when they take longer.
    */
   instructionsMs: number;
+  /**
+   * How often the part tries the listen port again while another server holds it (Switchboard, until the owner
+   * turns it off): the port is the lock between the two plugins, so the part does nothing until it has it.
+   */
+  portRetryMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -51,4 +56,5 @@ export const DEFAULT_LIMITS: Limits = {
   rpcMs: 20_000,
   turnAfterMs: 20_000,
   instructionsMs: 2_000,
+  portRetryMs: 2_000,
 };

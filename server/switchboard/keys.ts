@@ -279,14 +279,25 @@ export class SwitchboardKeys implements BadgeKey {
    * as 64 lower-case hex digits each. Allowed only while the part is inactive; the caller checks.
    */
   importFrom(secretHex: string, tokenHashHex: string | null): Promise<void> {
-    if (!HEX_32.test(secretHex)) return Promise.reject(storeError.notStorable("secret"));
-    if (tokenHashHex !== null && !HEX_32.test(tokenHashHex)) return Promise.reject(storeError.notStorable("token hash"));
+    const refused = notImportable(secretHex, tokenHashHex);
+    if (refused !== null) return Promise.reject(refused);
     return this.#change(async () => {
-      if (tokenHashHex === null) await this.#data.remove(join(this.#dir, TOKEN_HASH_FILE));
-      await this.#data.writeTogether(filesOf(this.#dir, secretHex, tokenHashHex));
+      await writeSet(this.#data, this.#dir, secretHex, tokenHashHex);
       this.#secretHex = secretHex;
       this.#tokenHashHex = tokenHashHex;
     });
+  }
+
+  /**
+   * Writes Switchboard's values over keys `open` refused (task 10's way back, for keys that do not belong
+   * together) and returns them, held: the same files and checks as `importFrom`, without opening what is there.
+   * Allowed only while the part is inactive and holds no keys; the caller checks.
+   */
+  static async replace(data: DataFolder, secretHex: string, tokenHashHex: string | null): Promise<SwitchboardKeys> {
+    const refused = notImportable(secretHex, tokenHashHex);
+    if (refused !== null) throw refused;
+    await writeSet(data, join(data.dir, FOLDER), secretHex, tokenHashHex);
+    return new SwitchboardKeys(data, secretHex, tokenHashHex);
   }
 
   /** Nothing of the values, whatever turns the keys into text. */
@@ -303,6 +314,19 @@ export class SwitchboardKeys implements BadgeKey {
     this.#queue = done.catch(() => undefined);
     return done;
   }
+}
+
+/** Why the values cannot be taken over (each 64 lower-case hex digits, the token hash or null), or null. */
+function notImportable(secretHex: string, tokenHashHex: string | null): Error | null {
+  if (!HEX_32.test(secretHex)) return storeError.notStorable("secret");
+  if (tokenHashHex !== null && !HEX_32.test(tokenHashHex)) return storeError.notStorable("token hash");
+  return null;
+}
+
+/** Writes a whole set into `dir`: a token hash left from before removed first when there is none. */
+async function writeSet(data: DataFolder, dir: string, secretHex: string, tokenHashHex: string | null): Promise<void> {
+  if (tokenHashHex === null) await data.remove(join(dir, TOKEN_HASH_FILE));
+  await data.writeTogether(filesOf(dir, secretHex, tokenHashHex));
 }
 
 /**

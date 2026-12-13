@@ -74,6 +74,7 @@ export const storeError = {
   notAFile: (path: string) => new PluginError("STORE_NOT_A_FILE", `${path} is not a file`),
   otherUser: (path: string, uid: number) => new PluginError("STORE_OTHER_USER", `${path} belongs to another user (uid ${uid})`),
   malformed: (path: string) => new PluginError("STORE_MALFORMED", `${path} is malformed`),
+  tooLarge: (path: string) => new PluginError("STORE_TOO_LARGE", `${path} is larger than this plugin reads`),
   openToOthers: (path: string) => new PluginError("STORE_OPEN_TO_OTHERS", `${path} can be opened by other users than its owner`),
   mismatch: (dir: string) => new PluginError(STORE_MISMATCH, `the secret and the token hash in ${dir} were not stored together`),
   notStorable: (what: string) => new PluginError("STORE_NOT_STORABLE", `the ${what} to store is malformed`),
@@ -300,6 +301,13 @@ export const rpcError = {
   notAnAgentSchedule: screen("This is not an agent schedule of Switchboard's"),
   scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
   notAnswered: screen("The plugin could not answer; see the plugin log"),
+  takeoverWhileActive: screen("This plugin does the job now; switch back to Switchboard before taking over again"),
+  switchboardNotFound: screen("Switchboard's settings and keys were not found on this host, so there is nothing to take over"),
+  switchboardUnsafe: screen("Switchboard's files are not plain files of this plugin's user that only it can read, so nothing was taken over"),
+  switchboardTooLarge: screen("Switchboard's settings file is too large to read, so nothing was taken over"),
+  switchboardInvalid: screen("Switchboard's settings are not valid, so nothing was taken over; fix them in Switchboard first"),
+  switchboardKeysMalformed: screen("Switchboard's keys are malformed, so nothing was taken over"),
+  takeoverFailed: screen("The takeover could not be finished; see the plugin log"),
 };
 
 /** One of the fixed texts the settings screen gets from a failed RPC. */
@@ -317,6 +325,31 @@ export const rpcText = {
   runsUnread: (name: string, error: unknown) => `${PREFIX} ${name}: the runs could not be read: ${failureOf(error)}`,
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
+};
+
+// ---- the takeover ----
+
+/** Why the takeover took nothing over; the reasons of `readSwitchboard` (`takeover.ts`) and the part's own. */
+export type TakeoverRefusal = "active" | "not-found" | "unsafe" | "too-large" | "invalid" | "keys-malformed" | "unreadable";
+
+/** The screen's sentence for each refusal. */
+export const takeoverRefusalError: Record<TakeoverRefusal, () => Error> = {
+  active: rpcError.takeoverWhileActive,
+  "not-found": rpcError.switchboardNotFound,
+  unsafe: rpcError.switchboardUnsafe,
+  "too-large": rpcError.switchboardTooLarge,
+  invalid: rpcError.switchboardInvalid,
+  "keys-malformed": rpcError.switchboardKeysMalformed,
+  unreadable: rpcError.takeoverFailed,
+};
+
+/** Takeover log lines: counts and fixed words, never a value of Switchboard's files. */
+export const takeoverText = {
+  imported: (counts: { schedules: number; pairs: number; agentScheduleProjects: number }) =>
+    `${PREFIX} took over Switchboard's settings and keys: ${counts.schedules} schedules, ${counts.pairs} pairs, ${counts.agentScheduleProjects} projects with agent schedules`,
+  refused: (why: TakeoverRefusal, error?: unknown) =>
+    `${PREFIX} took nothing over from Switchboard (${why})${error === undefined ? "" : `: ${failureOf(error)}`}`,
+  recordUnread: (error: unknown) => `${PREFIX} the takeover record cannot be read, so the takeover counts as not made: ${failureOf(error)}`,
 };
 
 /** The settings screen's note on a pair rule that cannot work, one per reason. */

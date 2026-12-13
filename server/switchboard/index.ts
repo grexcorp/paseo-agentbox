@@ -5,7 +5,9 @@
 // only through the plugin's one `PaseoCli`. While the messages document's `activeIn` is not
 // `agent-vault`, Switchboard still does the job: the part changes nothing in Paseo and its RPCs still
 // answer reads (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still
-// writes the keys (docs/invariants.md, SC2).
+// writes the keys, and the takeover may take Switchboard's over (docs/invariants.md, SC2). Once it is
+// `agent-vault`, the listen port is the lock: while another server (Switchboard) holds it, the part
+// still does nothing (`doesTheJob`, task 10).
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import {
@@ -17,8 +19,11 @@ import {
   pairNotesRpc,
   schedulesRpc,
   setTokenRpc,
+  takeoverImportRpc,
+  takeoverStatusRpc,
   threadsRpc,
   tokenStatusRpc,
+  type TakeoverState,
 } from "../../shared/switchboard/rpc";
 import { settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
@@ -31,8 +36,10 @@ import { DEFAULT_LIMITS, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
 import { pairNotes } from "./pair-notes";
 import { readScheduleList } from "./schedule-list";
+import { createSerialQueue } from "./serial";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
+import { changesSince, countsOf, readRecord, readSwitchboard, recordOf, switchboardFound, writeRecord } from "./takeover";
 import { ThreadState } from "./thread-state";
 import { readThreads } from "./threads";
 import type { TurnAfter } from "./run-decision";
@@ -46,6 +53,8 @@ import {
   rpcText,
   stage1Text,
   stage2Text,
+  takeoverRefusalError,
+  takeoverText,
   type ScreenText,
 } from "./texts";
 
@@ -64,6 +73,8 @@ export interface SwitchboardDeps {
   env: NodeJS.ProcessEnv;
   /** Any of the part's limits (`limits.ts`); replaceable for tests. */
   limits?: Partial<Limits>;
+  /** Runs `run` once after `ms` and returns what cancels it (the next try of a taken port); a timer unless replaced for tests. */
+  later?: (ms: number, run: () => void) => () => void;
 }
 
 export interface Switchboard {
@@ -80,11 +91,15 @@ interface RpcTime {
   cli: () => CliDeps;
 }
 
-/**
- * Whether the part does the job under `settings`: only once the owner moved it here. Task 10's port lock
- * joins this check; every decision before a write asks it.
- */
-const doesTheJob = (settings: Settings): boolean => settings.activeIn === "agent-vault";
+/** Whether the owner moved the job here under `settings`; the part does it only once the port is its own too (`doesTheJob`). */
+const assigned = (settings: Settings): boolean => settings.activeIn === "agent-vault";
+
+/** A timer that does not keep the process alive. */
+function timer(ms: number, run: () => void): () => void {
+  const handle = setTimeout(run, ms);
+  handle.unref();
+  return () => clearTimeout(handle);
+}
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
   const { now } = deps;
@@ -97,10 +112,10 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   const reads = createReads({ settings: document, cli: deps.cli, limits });
   // The keys, or null when the private folder cannot be used: then messages and agent schedules stay off
   // as long as this start runs, as Switchboard's stages 2 and 3 did without their store (keys that do not
-  // belong together stay refused at every start, until they are stored again). Stage 1 runs without them,
-  // with no agent schedule.
+  // belong together stay refused at every start, until they are stored again: the takeover stores
+  // Switchboard's, and replaces these then). Stage 1 runs without them, with no agent schedule.
   let opened: SwitchboardKeys | null = null;
-  const keys: Promise<SwitchboardKeys | null> = SwitchboardKeys.open(deps.data).then(
+  let keys: Promise<SwitchboardKeys | null> = SwitchboardKeys.open(deps.data).then(
     (value) => (opened = value),
     (error: unknown) => {
       log(partText.keysUnusable(error));
@@ -110,14 +125,26 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // The part's count of thread replies, opened in the same folder once the keys are: without it no reply could be
   // decided, so stage 2 stays off as without the keys (whose failure is logged once, above).
-  const threads: Promise<ThreadState | null> = keys.then((opened) =>
-    opened === null
-      ? null
-      : ThreadState.open(deps.data).catch((error: unknown) => {
-          log(partText.threadsUnusable(error));
-          return null;
-        }),
-  );
+  const threadsOf = (keysOpened: Promise<SwitchboardKeys | null>): Promise<ThreadState | null> =>
+    keysOpened.then((value) =>
+      value === null
+        ? null
+        : ThreadState.open(deps.data).catch((error: unknown) => {
+            log(partText.threadsUnusable(error));
+            return null;
+          }),
+    );
+  let threads = threadsOf(keys);
+
+  /**
+   * Whether the part does the job under `settings`: once the owner moved it here, and while the listen port is its own
+   * (`portFor`: Switchboard holds it no longer). Every decision before a write asks it.
+   */
+  const doesTheJob = (settings: Settings): boolean => assigned(settings) && stage2.portFor(settings) === "ours";
+
+  /** Where the job is under `settings`, for the takeover's screen. */
+  const stateOf = (settings: Settings): TakeoverState =>
+    !assigned(settings) ? "inactive" : stage2.portFor(settings) === "ours" ? "active" : "waiting-for-switchboard";
 
   // Stage 1 reads Paseo's schedule list under the time limit for one Paseo call, as its other reads.
   const runTime: ReadTime = { paseoMs: () => limits.paseoCallMs, cliMs: () => limits.paseoCallMs };
@@ -132,7 +159,21 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   // Stage 2: the badge and the instructions at an agent's open, and the listener; off while the part does not do the job.
-  const stage2 = createStage2({ keys, threads, document, reads, cli: deps.cli, host, active: doesTheJob, stop: deps.stop, now, limits, log });
+  const stage2 = createStage2({
+    keys: () => keys,
+    threads: () => threads,
+    document,
+    reads,
+    cli: deps.cli,
+    host,
+    assigned,
+    active: doesTheJob,
+    later: deps.later ?? timer,
+    stop: deps.stop,
+    now,
+    limits,
+    log,
+  });
 
   /**
    * The reads of one turn's end under the turn handler's one time limit, started when the handler begins: each read
@@ -324,11 +365,68 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return { set: true as const };
   });
 
+  rpc(takeoverStatusRpc, "notAnswered", async (_input, { reads }) => {
+    const [found, record, settings] = await Promise.all([switchboardFound(deps.env), readRecord(deps.data), reads.settings()]);
+    if (!record.ok) log(takeoverText.recordUnread(record.error));
+    if (settings.state === "unread") log(rpcText.failed(takeoverStatusRpc.name, settings.error));
+    const saved = record.ok ? record.record : null;
+    const values = settings.state === "ready" ? settings.values : null;
+    return {
+      switchboardFound: found,
+      imported: saved === null ? null : { at: saved.at },
+      // A document the part cannot read leaves it doing nothing.
+      state: values === null ? "inactive" : stateOf(values),
+      changedSinceImport: saved === null || values === null ? null : changesSince(saved, values),
+    };
+  });
+
+  /**
+   * Takes Switchboard's keys over: into the keys this start holds, or, when it refused them, in their place, so the
+   * part has keys again without a restart.
+   */
+  async function importKeys(secretHex: string, tokenHashHex: string | null): Promise<void> {
+    const held = await keys;
+    if (held !== null) return held.importFrom(secretHex, tokenHashHex);
+    const replaced = await SwitchboardKeys.replace(deps.data, secretHex, tokenHashHex);
+    opened = replaced;
+    keys = Promise.resolve(replaced);
+    threads = threadsOf(keys);
+  }
+
+  // One takeover at a time, so two never interleave their keys and records.
+  const takeovers = createSerialQueue();
+
+  // A change, so only while Switchboard does the job: it stores Switchboard's keys and the takeover record and answers
+  // Switchboard's values, which the client writes; it reads Switchboard's files and changes none of them.
+  rpc(takeoverImportRpc, "takeoverFailed", (_input, { reads }) =>
+    takeovers.run("import", async () => {
+      const settings = await reads.settings();
+      if (settings.state === "unread") log(rpcText.failed(takeoverImportRpc.name, settings.error));
+      if (settings.state !== "ready") throw rpcError.settingsUnread();
+      if (assigned(settings.values)) {
+        log(takeoverText.refused("active"));
+        throw takeoverRefusalError.active();
+      }
+      const read = await readSwitchboard(deps.env);
+      if (!read.ok) {
+        log(takeoverText.refused(read.why, read.error));
+        throw takeoverRefusalError[read.why]();
+      }
+      const { source } = read;
+      await importKeys(source.secretHex, source.tokenHashHex);
+      await writeRecord(deps.data, recordOf(source, now()));
+      const counts = countsOf(source.values);
+      log(takeoverText.imported(counts));
+      return { values: source.values, counts };
+    }),
+  );
+
   return {
     async close() {
       // A first start writes the secret; it lands before the stop is over, or not at all. The listener closes when
       // the stop begins; this waits until it has.
       await Promise.all([keys, threads]);
+      await takeovers.run("import", async () => undefined);
       await stage2.close();
     },
   };

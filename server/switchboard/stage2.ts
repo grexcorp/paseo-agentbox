@@ -1,8 +1,10 @@
 // Stage 2, ported from Switchboard's `server/stage2.ts`: badges for agents, the listener, and archive when done on a
 // message agent's turn end, switched by the messages document. The state kept is what the last applied settings say, the listener status they left, the Paseo API a hook
-// or RPC of the part handed over (always the plugin's `PaseoCalls`), and the listener. While the part does not do the
-// job (Switchboard still does it), stage 2 counts as off: no badge, no instructions, nothing listens. Once the plugin's
-// stop has begun, the listener closes and nothing opens it again.
+// or RPC of the part handed over (always the plugin's `PaseoCalls`), and the listener. While the job is not moved here
+// (Switchboard still does it), stage 2 counts as off: no badge, no instructions, nothing listens. Once it is, the listen
+// port is the lock between the two plugins (task 10): while another server holds it, the part tries again every
+// `portRetryMs` and does nothing meanwhile (`portFor`). Once the plugin's stop has begun, the listener closes and
+// nothing opens it again.
 import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
 import type { NotListeningReason, listenerStatusRpc } from "../../shared/switchboard/rpc";
@@ -12,7 +14,7 @@ import type { CliRunner } from "./agent-schedules";
 import { readInstructions } from "./instructions";
 import { BADGE_VARIABLE, badgeFor, type SwitchboardKeys } from "./keys";
 import type { Limits } from "./limits";
-import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
+import { createListener, listenTarget, sameTarget, type ListenTarget, type ListenerLimits } from "./listener";
 import type { Reads, ReadsModule } from "./reads";
 import type { RequestLimits } from "./request-decision";
 import { createRequestHandler } from "./requests";
@@ -25,7 +27,7 @@ import { archiveDone, type DoneResult } from "./writes";
 type OpenRequest = PluginHookPayload<"agent.open.before">["request"];
 type OpenResult = PluginHookResult<"agent.open.before">;
 
-export type Stage2Limits = ListenerLimits & RequestLimits & Pick<Limits, "instructionsMs">;
+export type Stage2Limits = ListenerLimits & RequestLimits & Pick<Limits, "instructionsMs" | "portRetryMs">;
 
 /** Why the listener is not listening: the list in `shared/switchboard/rpc.ts`; a `TargetProblem` it lacks fails the typecheck. */
 export type { NotListeningReason };
@@ -40,11 +42,20 @@ export type ListenerStatus = WithoutText<ZodOutput<typeof listenerStatusRpc.outp
 
 const notListening = (reason: NotListeningReason, code: string | null = null): ListenerStatus => ({ state: "not-listening", reason, code });
 
+/**
+ * Whether the listen port lets the part do the job: `ours` when it needs none or holds it, `waiting` while
+ * another server may hold it.
+ */
+export type PortState = "ours" | "waiting";
+
 export interface Stage2Deps {
-  /** The part's keys once opened, or null when they cannot be used (stage 2 then stays off). */
-  keys: Promise<SwitchboardKeys | null>;
+  /**
+   * The part's keys once opened, or null when they cannot be used (stage 2 then stays off). Read at every apply: a
+   * takeover can store keys this start refused.
+   */
+  keys(): Promise<SwitchboardKeys | null>;
   /** The part's count of thread replies once opened, or null when it cannot be used (stage 2 then stays off). */
-  threads: Promise<ThreadState | null>;
+  threads(): Promise<ThreadState | null>;
   /** The messages document, for its changes; it is read through `reads`. */
   document: PluginSettings<typeof settingsDefinition.schema>;
   reads: ReadsModule;
@@ -52,8 +63,12 @@ export interface Stage2Deps {
   cli: CliRunner;
   /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
   host: Pick<PluginHost, "notify">;
-  /** Whether the part does the job under `settings`. */
+  /** Whether the job is moved to this plugin under `settings` (`activeIn`); the listener opens only then. */
+  assigned(settings: Settings): boolean;
+  /** Whether the part does the job under `settings`: moved here, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
+  /** Runs `run` once after `ms` and returns what cancels it: the next try of a taken port. */
+  later(ms: number, run: () => void): () => void;
   /** The plugin's stop: once it has begun, the listener closes and no move opens it. */
   stop: StopState;
   now: () => Date;
@@ -62,7 +77,11 @@ export interface Stage2Deps {
   log(line: string): void;
 }
 
-type Wanted = ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & { anyInstructions: boolean };
+type Wanted = ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & {
+  anyInstructions: boolean;
+  /** The settings applied; null when they could not be read or are invalid. */
+  values: Settings | null;
+};
 
 export function createStage2(deps: Stage2Deps) {
   const { log } = deps;
@@ -82,6 +101,14 @@ export function createStage2(deps: Stage2Deps) {
   let chain: Promise<void> = Promise.resolve();
   /** The listener as last applied; replaced on every apply. */
   let status: ListenerStatus = { state: "off" };
+  /** The settings last applied, null before the first apply and while they cannot be read. */
+  let applied: Settings | null = null;
+  /** Whether the last apply found the keys or the count of thread replies unusable: then stage 2 never listens. */
+  let storeRefused = false;
+  /** The listen target the last apply bound or tried, and whether it found the port not the part's. */
+  let port: { target: ListenTarget; taken: boolean } | null = null;
+  /** Cancels the next try of a taken port; a no-op while none is due. */
+  let cancelRetry: () => void = () => undefined;
 
   const handle = createRequestHandler({
     keys: () => keys,
@@ -100,44 +127,76 @@ export function createStage2(deps: Stage2Deps) {
 
   /** What the saved settings ask for: badges on or off, and where to listen; without a target, the status that says why. */
   async function wanted(): Promise<Wanted> {
-    keys = await deps.keys;
-    threads = await deps.threads;
+    keys = await deps.keys();
+    threads = await deps.threads();
+    storeRefused = keys === null || threads === null;
     // A read that fails or runs over the limit counts as unread; a late result is ignored.
     const state = await deps.reads.settings();
     if (state.state === "unread") {
       log(stage2Text.settingsUnread);
-      return { enabled: false, target: null, status: notListening("settings-unread"), anyInstructions: false };
+      return { enabled: false, target: null, status: notListening("settings-unread"), anyInstructions: false, values: null };
     }
     if (state.state === "invalid") {
       log(stage2Text.settingsInvalid);
-      return { enabled: false, target: null, status: notListening("settings-invalid"), anyInstructions: false };
+      return { enabled: false, target: null, status: notListening("settings-invalid"), anyInstructions: false, values: null };
     }
     const { values } = state;
-    if (!deps.active(values) || !values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false };
-    if (keys === null || threads === null) return { enabled: false, target: null, status: notListening("store-refused"), anyInstructions: false };
+    if (!deps.assigned(values) || !values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
+    if (storeRefused) return { enabled: false, target: null, status: notListening("store-refused"), anyInstructions: false, values };
     const instructions = values.pairs.length > 0 || Object.keys(values.agentSchedules).some((id) => agentScheduleRules(values, id) !== null);
     const target = listenTarget(values.listenAddress, values.listenPort);
     if (typeof target === "string") {
       log(listenerText.invalidTarget(target));
-      return { enabled: true, target: null, status: notListening(target), anyInstructions: instructions };
+      return { enabled: true, target: null, status: notListening(target), anyInstructions: instructions, values };
     }
-    return { enabled: true, target, anyInstructions: instructions };
+    return { enabled: true, target, anyInstructions: instructions, values };
   }
+
+  /**
+   * Whether the listen port lets the part do the job under `settings`: the port is the lock between Switchboard and the
+   * part, so the two never act at once. `ours` when the settings name no listen target (stage 2 off, no valid address
+   * and port, or keys this start cannot use, with which stage 2 never listens), when the part listens on the one they
+   * name, or when its bind there failed for another reason than the port being in use (no one listens there then).
+   * `waiting` while the bind on it is still to come, or found the port in use (EADDRINUSE): Switchboard still listens
+   * there. Decided on the settings the caller read, against what the last bind found, so a change of target counts as
+   * waiting until the part has bound the new one.
+   */
+  function portFor(settings: Settings): PortState {
+    if (!settings.stage2Enabled || storeRefused) return "ours";
+    const target = listenTarget(settings.listenAddress, settings.listenPort);
+    if (typeof target === "string") return "ours";
+    if (port === null || !sameTarget(port.target, target)) return "waiting";
+    return port.taken ? "waiting" : "ours";
+  }
+
+  /**
+   * Whether a bind's outcome leaves the port to someone else: anything but listening, except a failure with a known code
+   * other than EADDRINUSE (no one can listen there then).
+   */
+  const leftTaken = (moved: ListenerStatus): boolean =>
+    moved.state !== "listening" && !(moved.state === "not-listening" && moved.code !== null && moved.code !== "EADDRINUSE");
 
   /** Applies the settings as saved, one change after another, and replaces the status. Never rejects. */
   function applySaved(): Promise<void> {
     chain = chain
       .then(async () => {
+        cancelRetry();
         if (stopped()) return;
         const next = await wanted();
         if (stopped()) return;
         enabled = next.enabled;
         anyInstructions = next.anyInstructions;
+        applied = next.values;
         const moved = await listener.moveTo(next.target);
         status = next.target === null ? next.status : moved;
+        port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
+        // The port is in use: try again, until the server holding it (Switchboard) has stopped.
+        if (port?.taken === true && !stopped() && closing === null) cancelRetry = deps.later(deps.limits.portRetryMs, () => void applySaved());
       })
       .catch(async (error: unknown) => {
         enabled = false;
+        applied = null;
+        port = null;
         status = notListening("apply-failed");
         log(stage2Text.applyFailed(error));
         await listener.moveTo(null);
@@ -153,7 +212,7 @@ export function createStage2(deps: Stage2Deps) {
    * everything the request holds, earlier handlers' variables and texts too, and only adds. Never rejects.
    */
   async function openBefore(request: OpenRequest, api: PaseoCalls): Promise<OpenResult> {
-    if (!enabled || keys === null) return undefined;
+    if (!enabled || keys === null || applied === null || portFor(applied) !== "ours") return undefined;
     const badged = { ...request, env: { ...request.env, [BADGE_VARIABLE]: badgeFor(keys, request.agentId) } };
     const { workspaceId } = request;
     // Paseo before 0.21 sends no capabilities: the text is added as there.
@@ -215,6 +274,7 @@ export function createStage2(deps: Stage2Deps) {
   let closing: Promise<void> | null = null;
   const shutdown = (): Promise<void> => {
     enabled = false;
+    cancelRetry();
     unsubscribe();
     return (closing ??= listener.shutdown());
   };
@@ -231,6 +291,7 @@ export function createStage2(deps: Stage2Deps) {
     turnAfter,
     /** The listener status as last applied, from memory only. */
     listenerStatus: (): ListenerStatus => status,
+    portFor,
     /**
      * Stops applying settings and closes the listener for good. Resolves once no listener is bound: it waits for a
      * listener move under way, not for a settings read under way.

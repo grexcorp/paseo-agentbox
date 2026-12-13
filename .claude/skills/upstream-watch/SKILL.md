@@ -168,6 +168,12 @@ Kept here; a run does not derive them anew.
   ends only, so the mark at the name's end arrives whole; `ls` lists every schedule unpaged with its name, cadence
   (`cron:<expr>[ (<zone>)]`), status (`completed` no longer counts), next and last run. A change to any of these is
   a question for the cap, the mark or the minimum interval.
+- **Paseo, the takeover from Switchboard** (`server/switchboard/takeover.ts`): Paseo keeps a plugin's settings
+  document as a file, `$PASEO_HOME/plugin-settings/<plugin id>/<settings id>.json` in the form
+  `{"version":1,"values":{…}}`, mode 600, and resolves `PASEO_HOME` (unset or empty: `~/.paseo`) as the part's
+  `paseoHome` does; disabling a plugin stops it (its listener closes) and keeps that folder, removing it deletes
+  the folder. Does Paseo still store plugin settings at this path and in this shape? A change is a question for the
+  takeover, which then refuses with one sentence and changes nothing.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

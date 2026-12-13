@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { importedSchema } from "./settings";
 
 /** Whether a service token is set, and whether the private folder can hold one. Never the token. */
 export const tokenStatusRpc = defineRpc({
@@ -226,3 +227,53 @@ export const instructionsRpc = defineRpc({
   input: z.object({ projectId: z.string().max(200) }),
   output: z.object({ text: z.string().nullable() }),
 });
+
+/**
+ * Where the job of messages and schedules set by agents is: with Switchboard (`inactive`), moved here while
+ * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every 2 s), or done here.
+ */
+export const TAKEOVER_STATES = ["inactive", "waiting-for-switchboard", "active"] as const;
+export type TakeoverState = (typeof TAKEOVER_STATES)[number];
+
+/** One part of the document as taken over and as it is now: whether it changed, and how many entries each holds. */
+const changedPart = z.object({ changed: z.boolean(), atImport: z.number().int(), now: z.number().int() });
+
+/**
+ * The takeover's state: whether Switchboard's settings file or private folder exists on this host, when its
+ * values were last taken over (null: never), where the job is, and what changed since the takeover in the
+ * schedules, the pairs and the project rules (own-project switches and agent schedule rules, counted by
+ * project); null when nothing was taken over or the document cannot be read.
+ */
+export const takeoverStatusRpc = defineRpc({
+  name: "agent-vault.sb.takeover.status",
+  input: z.object({}),
+  output: z.object({
+    switchboardFound: z.boolean(),
+    imported: z.object({ at: z.string() }).nullable(),
+    state: z.enum(TAKEOVER_STATES),
+    changedSinceImport: z
+      .object({ changed: z.boolean(), schedules: changedPart, pairs: changedPart, projectRules: changedPart })
+      .nullable(),
+  }),
+});
+export type TakeoverStatus = z.output<typeof takeoverStatusRpc.output>;
+
+/**
+ * Takes Switchboard's keys over and answers its settings values, which the client writes with
+ * `applyImport`, and what they hold: schedules, pairs, projects with agent schedules on, and whether a listen
+ * address is set. Refused while the job is moved here; reads Switchboard's files and changes none of them.
+ */
+export const takeoverImportRpc = defineRpc({
+  name: "agent-vault.sb.takeover.import",
+  input: z.object({}),
+  output: z.object({
+    values: importedSchema,
+    counts: z.object({
+      schedules: z.number().int(),
+      pairs: z.number().int(),
+      agentScheduleProjects: z.number().int(),
+      listenAddressSet: z.boolean(),
+    }),
+  }),
+});
+export type TakeoverImport = z.output<typeof takeoverImportRpc.output>;

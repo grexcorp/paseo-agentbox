@@ -25,9 +25,15 @@ export async function checkFolder(dir: string, uid: number | undefined, strict: 
 /**
  * Reads a file of `uid`, null when it does not exist. Refuses a symlink, anything but a plain file (opened
  * without blocking, so a FIFO is refused rather than waited on), a file of another user, one others can open,
- * and one larger than `maxBytes`. The caller checks the content.
+ * and one larger than `maxBytes` (with `tooLarge`, malformed unless the caller names another), before reading it.
+ * The caller checks the content.
  */
-export async function readPrivateFile(path: string, uid: number | undefined, maxBytes: number): Promise<string | null> {
+export async function readPrivateFile(
+  path: string,
+  uid: number | undefined,
+  maxBytes: number,
+  tooLarge: (path: string) => Error = storeError.malformed,
+): Promise<string | null> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -42,7 +48,7 @@ export async function readPrivateFile(path: string, uid: number | undefined, max
     if (!st.isFile()) throw storeError.notAFile(path);
     if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(path, st.uid);
     if ((st.mode & 0o077) !== 0) throw storeError.openToOthers(path);
-    if (st.size > maxBytes) throw storeError.malformed(path);
+    if (st.size > maxBytes) throw tooLarge(path);
     return await handle.readFile("utf8");
   } finally {
     await handle.close();
