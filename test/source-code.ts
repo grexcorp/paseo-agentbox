@@ -1,5 +1,5 @@
-// What the source checks share: code read as the TypeScript compiler reads it, so a check sees the
-// shapes the language has, not those a pattern knows (CONTRIBUTING.md, "Known classes").
+// What the source checks share: code read as the TypeScript compiler parses it, so a check reads
+// syntax, not text, one file at a time and without types (CONTRIBUTING.md, "Known classes").
 import ts from "typescript";
 
 /** `source` of `file` as the compiler parses it (TSX for a `.tsx` file), with parents set. */
