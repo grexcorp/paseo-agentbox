@@ -5,6 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { buttonColors, cardLineColor, dotColor, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type Tone } from "./colors";
 
 export type { ButtonKind, Tone };
+export { count } from "./count";
 
 /**
  * The plugin's own pieces of a settings page, drawn like the Switchboard plugin's (spacing, type
@@ -385,11 +386,6 @@ export function CoverageBand({
       <View style={{ flex: Math.max(segments.length - on - out, 0) }} />
     </View>
   );
-}
-
-/** "1 service", "9 services". */
-export function count(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
 }
 
 /**
