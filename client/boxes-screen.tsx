@@ -91,7 +91,7 @@ type Dialog =
   | { kind: "clearGroups" }
   | null;
 
-const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.hideDetails, dismiss: BOX_TEXTS.dismiss } as const;
+const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.less, dismiss: BOX_TEXTS.dismiss } as const;
 
 function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K, V> {
   const next = new Map(map);

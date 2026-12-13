@@ -457,7 +457,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   ? "Save or discard your changes before you hide them"
                   : `${hostOf(values.infisicalUrl)} · proxy ${hostOf(values.proxyUrl)} · Infisical, machine identity, proxy, behavior and advanced`
               }
-              actionLabel={setupOpen ? "Less" : "Show"}
+              actionLabel={setupOpen ? "Less" : "More"}
               disabled={setupOpen && unsaved}
               onPress={() => setShowSetup(!setupOpen)}
             />

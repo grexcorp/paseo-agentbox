@@ -3,15 +3,19 @@
 ## Unreleased
 
 - The tabs share one look. *More* opens the same panel in Boxes and Connections: one fact per line, the label in a
-  quiet column, a thin line between facts, a jump or pill at the line's end; in Connections the values start under
-  the row's account column. Cards, tiles and the map are drawn with one corner radius. A Claude account shows its coloured
-  mark wherever its name stands (its card on the Claude accounts tab, *Claude account* under a box's *More*). On a
-  phone, a pill in the plugin's own rows, tiles and *More* lines moves under its line's text (pills inside Paseo's
-  settings rows stay as Paseo lays them out). A project's name is 14 px semibold on the map's nodes too, and the
+  quiet column, a thin line between facts, a pill or a button at the line's end. In Connections the values start
+  under the row's account column (without one, under the row's first column) and run to the line's end, and each line
+  that leads to another tab is pressed as a whole and shows only a chevron (›); a screen reader reads it as the tab
+  it opens (*Open in Claude Accounts*). Cards, tiles and the map are drawn with one corner radius. A Claude account
+  shows its coloured mark wherever its name stands (its card on the Claude accounts tab, *Claude account* under a
+  box's *More*); Paseo's own project picker on the Claude accounts tab takes plain words, so it shows none. On a
+  phone, a pill in the plugin's own rows, tiles, *More* lines and Claude account cards moves under its line's text, at
+  the left (pills inside Paseo's settings rows are left to Paseo, which lays them out). A project's name is 14 px semibold on the map's nodes too, and the
   map's card counts its projects in the same small pill as a group's count. Buttons are in Title Case (*Check
-  Again*, *Got It*, *Show All*), every toggle says *Less* while open (Boxes' *More* and *Advanced* too), Boxes'
-  *Refresh* is a quiet button, and every jump in Connections names its tab (*Open in Claude Accounts* instead of
-  *Change*).
+  Again*, *Got It*, *Show All*), every toggle says *Less* while open (Boxes' *More* and *Advanced*, a notice's
+  *Details* too) and *More* while closed where it names nothing else (*Connection settings*, which said *Show*),
+  Boxes' *Refresh* is a quiet button, and every other jump in Connections names its tab (*Open in Claude Accounts*
+  instead of *Change*).
 - Each box can get a profile and a memory size from the Boxes tab. Under a row's *More*, *Profile* offers
   *Standard* and the profiles the box command lists (`profiles --json`), each with one line about it; *Advanced*
   holds *Memory* (4, 6 (Standard), 8 or 10 GB). A change asks first, then sets the box up again (files and chats

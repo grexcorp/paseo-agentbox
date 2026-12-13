@@ -31,7 +31,7 @@ import { SETTINGS_TABS, useNav } from "./nav";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects } from "./tab-projects";
 import { CARD_RADIUS, SMALL_RADIUS } from "./shapes";
-import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
+import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, type FactJump, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
@@ -445,8 +445,9 @@ function ProjectLine({
 
 /**
  * What More shows of a project, the one More panel (`Facts`) inside its card: in the list's row and in the map's card.
- * Wide, the values start at the row's account column, so the account's mark and name stand under the row's; each line
- * ends with the jump to the tab where it is changed, in one column at the right end.
+ * Wide, the values start at the row's account column (without one, at its first column), so the account's mark and
+ * name stand under the row's; each line leads to the tab where it is changed: pressed as a whole, it shows only a
+ * chevron at its right end and is read as the tab it opens.
  */
 function MoreDetails({
   more,
@@ -465,7 +466,7 @@ function MoreDetails({
   onJump(jump: Jump): void;
 }) {
   const { theme, quiet } = look;
-  const jump = (target: Jump) => <JumpButton jump={target} theme={theme} onJump={onJump} />;
+  const open = (target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) });
   const lined = moreColumns({ box: columns.box !== null, account: columns.account !== null, services: columns.services !== null });
   return (
     <Facts
@@ -475,7 +476,7 @@ function MoreDetails({
       narrow={compact}
       theme={theme}
       facts={[
-        ...(more.box !== null ? [{ label: more.box.label, value: <BoxTag box={more.box.value} look={look} />, action: jump(more.box.jump) }] : []),
+        ...(more.box !== null ? [{ label: more.box.label, value: <BoxTag box={more.box.value} look={look} />, jump: open(more.box.jump) }] : []),
         {
           label: more.account.label,
           value:
@@ -484,7 +485,7 @@ function MoreDetails({
             ) : (
               more.account.how
             ),
-          action: jump(more.account.jump),
+          jump: open(more.account.jump),
         },
         {
           label: more.services.label,
@@ -496,7 +497,7 @@ function MoreDetails({
               {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
             </>
           ),
-          action: jump(more.services.jump),
+          jump: open(more.services.jump),
         },
       ]}
     />

@@ -130,7 +130,10 @@ export function writesIn(files: ReadonlyMap<string, string>, writers: Writers): 
   });
 }
 
-/** The local modules a file reaches through its imports, itself included, by path from the root, with their code. */
+/**
+ * The local modules a file reaches through its imports, itself included, by path from the root, with their code;
+ * `override` (path from the root to code) is read instead of a file of that path, or as one that is not on disk.
+ */
 export function importGraph(entry: string, override: ReadonlyMap<string, string> = new Map()): Map<string, string> {
   const graph = new Map<string, string>();
   const visit = (file: string) => {
@@ -139,7 +142,7 @@ export function importGraph(entry: string, override: ReadonlyMap<string, string>
     graph.set(file, code);
     for (const spec of moduleNames(file, code).filter((name) => /^\.{1,2}\//.test(name))) {
       const base = join(dirname(file), spec);
-      const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => existsSync(join(ROOT, f)));
+      const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => override.has(f) || existsSync(join(ROOT, f)));
       assert.ok(found, `${file} imports ${spec}, which is not found`);
       visit(found);
     }

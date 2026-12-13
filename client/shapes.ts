@@ -25,5 +25,14 @@ export const BUTTON = { quietPadding: 10, gap: 4, icon: 13 } as const;
 /** The gap between a More line's label and its value, and between the value and its action. */
 export const MORE_GAP = 12;
 
+/** The column of a More line that leads to another tab: its chevron (›) at the line's right end, the row's text size. */
+export const MORE_CHEVRON = 14;
+
+/**
+ * How far a More line's pressed fill reaches past its text at each side: the line's padding, which its margin takes
+ * back, so the text stands where the panel's inset puts it.
+ */
+export const MORE_BLEED = 8;
+
 /** A page narrower than this is a phone's: a row or More line with a pill puts the pill on a line of its own. */
 export const PHONE_MAX = 600;

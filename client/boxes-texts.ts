@@ -138,7 +138,6 @@ export const BOX_TEXTS = {
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   details: "Details",
-  hideDetails: "Hide Details",
   dismiss: "Dismiss",
 
   cancel: "Cancel",

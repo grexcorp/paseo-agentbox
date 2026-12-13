@@ -699,7 +699,7 @@ test("a tile whose settings cannot be read says so in small muted words where th
   assert.match(tile, /color: tile\.chosen \? surface0 : unreadable \? quiet : foreground/);
 });
 
-test("under More every jump sits at the right end of its line, after the value: More is the plugin's one More panel", () => {
+test("L1: a More line that leads to another tab is pressed as a whole, read as the tab it opens, and shows only a chevron at its right end", () => {
   const details = component("MoreDetails");
   // The one panel (Facts), on the card's own fill under a line inset by the card's padding, its values at the row's
   // account column (N8), the lines one under the other where the rows take two lines.
@@ -709,29 +709,49 @@ test("under More every jump sits at the right end of its line, after the value: 
   assert.match(details, /columns=\{lined\}/);
   assert.match(details, /const lined = moreColumns\(/);
   assert.match(details, /narrow=\{compact\}/);
-  // Every line of More, the box's too, has its jump as the line's action.
-  assert.equal(details.match(/action: jump\(/g)?.length, 3);
+  // Every line of More, the box's too, leads to its tab as a whole line, read as the jump's label ("Open in Boxes");
+  // none has a jump button with words beside its value.
+  assert.match(details, /const open = \(target: Jump\): FactJump => \(\{ label: target\.label, onPress: \(\) => onJump\(target\) \}\);/);
+  assert.equal(details.match(/jump: open\(more\.(box|account|services)\.jump\)/g)?.length, 3);
+  assert.doesNotMatch(details, /action:|<JumpButton|<Button\b/);
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
   assert.doesNotMatch(screen, /function MoreLine\b|MORE_LABEL/);
   // The list's More and the map's card of a project draw the same component.
   for (const name of ["ProjectLine", "MapCardView"]) assert.equal(component(name).match(/<MoreDetails\b/g)?.length, 1, name);
-  // In Facts the value wraps inside its own box, which grows; a wide line itself never wraps: the value, its pill,
-  // then the action in the action column, at the line's right end.
+  // Each jump's label names its tab in Title Case, through openIn.
+  const { more } = row(view({}, { opened: new Set(["p-shop"]) }), "web-shop");
+  assert.deepEqual([more!.box!.jump.label, more!.account.jump.label, more!.services.jump.label], ["Open in Boxes", "Open in Claude Accounts", "Open in Agent Vault"]);
+
+  // The line, in Facts: one component draws every line, a button as a whole where it leads to a tab, with the raised
+  // surface while pressed; the chevron, in its own column at the line's right end, is an icon with no words.
   const facts = component("Facts", "visuals.tsx");
+  assert.equal(facts.match(/<FactLine jump=\{fact\.jump\} theme=\{theme\} style=\{/g)?.length, 2);
+  assert.match(facts, /const chevron = fact\.jump !== undefined \? <JumpChevron color=\{quiet\} \/> : null;/);
+  assert.doesNotMatch(facts, /jump\.label|<Pressable\b/);
+  const line = component("FactLine", "visuals.tsx");
+  assert.match(line, /if \(jump === undefined\) return <View style=\{frame\}>\{children\}<\/View>;/);
+  assert.match(line, /<Pressable\s+accessibilityRole="button"\s+accessibilityLabel=\{jump\.label\}\s+onPress=\{jump\.onPress\}/);
+  assert.match(line, /style=\{\(\{ pressed \}\) => \(\{ \.\.\.frame, backgroundColor: pressed \? theme\.colors\.surface2 : "transparent" \}\)\}/);
+  const chevron = component("JumpChevron", "visuals.tsx");
+  assert.match(chevron, /<View style=\{\{ width: MORE_CHEVRON, alignItems: "flex-end" \}\}>\s*<Icon name="ChevronRight" size=\{BASE\} color=\{color\} \/>\s*<\/View>/);
+  assert.doesNotMatch(chevron, /<Text\b/);
+
+  // In Facts the value wraps inside its own box, which grows; a wide line itself never wraps: the value, its pill,
+  // an action that does something here, then the chevron, at the line's right end.
   const value = facts.slice(facts.indexOf("const value = ("), facts.indexOf("if (stacked)"));
   assert.match(value, /<View style=\{\{ flex: stacked \? undefined : 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"/);
   assert.equal(value.match(/flexWrap/g)?.length, 1);
   const wide = facts.slice(facts.indexOf("if (stacked)"));
-  const line = wide.slice(wide.search(/\n {8}return \(/));
-  assert.ok(line.length > 0 && line.length < wide.length);
-  assert.equal(line.match(/flexWrap/g), null);
-  assert.match(
-    line,
-    /\{value\}\s*\{fact\.pill\}\s*\{fact\.action !== undefined \? <View style=\{\{ minWidth: columns === null \? 0 : columns\.action, alignItems: "flex-end" \}\}>\{fact\.action\}<\/View> : null\}\s*<\/View>\s*<\/View>\s*\);\s*\}\)\}/,
-  );
-  // The values take the width from the row's account column to the right end; the label the rest.
-  assert.match(line, /<Text style=\{\{ \.\.\.label, \.\.\.\(columns === null \? \{ width: MORE_LABEL \} : \{ flex: 1, minWidth: 0 \}\) \}\}>/);
-  assert.match(line, /<View style=\{\{ \.\.\.\(columns === null \? \{ flex: 1 \} : \{ width: columns\.values \}\), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP \}\}>/);
+  const wideLine = wide.slice(wide.search(/\n {8}return \(/));
+  assert.ok(wideLine.length > 0 && wideLine.length < wide.length);
+  assert.equal(wideLine.match(/flexWrap/g), null);
+  assert.match(wideLine, /\{value\}\s*\{fact\.pill\}\s*\{fact\.action\}\s*\{chevron\}\s*<\/View>\s*<\/FactLine>\s*<\/View>\s*\);\s*\}\)\}/);
+  // The values take the width from the row's column they line up with to the right end; the label the rest.
+  assert.match(wideLine, /<Text style=\{\{ \.\.\.label, \.\.\.\(columns === null \? \{ width: MORE_LABEL \} : \{ flex: 1, minWidth: 0 \}\) \}\}>/);
+  assert.match(wideLine, /<View style=\{\{ \.\.\.\(columns === null \? \{ flex: 1 \} : \{ width: columns\.values \}\), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP \}\}>/);
+  // On a phone the chevron stays at the line's right end, after the label, the value and the pill's line.
+  const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));
+  assert.match(stacked, /<\/View>\s*\{chevron\}\s*<\/FactLine>/);
 });
 
 test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {

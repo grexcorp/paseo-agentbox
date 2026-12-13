@@ -1,10 +1,10 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
-import { BUTTON, CARD_RADIUS, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, SMALL_RADIUS } from "./shapes";
+import { BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, SMALL_RADIUS } from "./shapes";
 
 export type { ButtonKind, CardLines, Tone };
 
@@ -159,7 +159,8 @@ export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; t
 
 /**
  * A sentence under a row about how something went, on a tint of its colour, with a button that
- * closes it and, when there is one, a technical reason folded behind a "Details" toggle.
+ * closes it and, when there is one, a technical reason folded behind a toggle that names it while
+ * closed ("Details") and says "Less" while open.
  */
 export function RowNotice({
   text,
@@ -202,25 +203,35 @@ export function RowNotice({
   );
 }
 
-/** One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill and an action. */
+/** Where a line of a More panel leads: another tab, named for a screen reader. */
+export interface FactJump {
+  /** What the line says to a screen reader, naming the tab in Title Case ("Open in Claude Accounts", `openIn`). */
+  label: string;
+  onPress(): void;
+}
+
+/** One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill and an action or a jump. */
 export interface Fact {
   label: string;
   value: string | ReactNode;
   /** A pill after the value, in a slot of its own. */
   pill?: ReactNode;
-  /** An action at the line's right end, such as a jump to another tab. */
+  /** A button that does something here ("Change…", "Copy"), with its words, at the line's right end. */
   action?: ReactNode;
+  /** The tab this line leads to: the whole line is pressed to go there, and it shows only a chevron at its right end. */
+  jump?: FactJump;
 }
 
 /**
  * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
  * fill. Each fact is a line at least `MORE_LINE` high, a hairline in the theme's border between lines: the label in
  * quiet text in a column of `MORE_LABEL`, then the value, its pill and its action, which ends at the line's right
- * end. A card whose row has columns gives `columns` (`moreColumns` in `client/connections-layout.ts`): the values take
- * the width from the row's account column to its end, so they stand under the row's, and the label takes the rest; a
- * line with an action keeps the action column at the right end, a line without one gives its value all of that width.
- * On a phone (or `narrow`) the label, then the value across the width, then one line with the pill at the left and
- * the action at the right.
+ * end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a chevron there, in a column
+ * of `MORE_CHEVRON`. A card whose row has columns gives `columns` (`moreColumns` in `client/connections-layout.ts`):
+ * the values take the width from the row's column they line up with to its end, so they stand under the row's, and
+ * the label takes the rest; a line without an action or a jump gives its value all of that width. On a phone (or
+ * `narrow`) the label, then the value across the width, then one line with the pill at the left and the action at the
+ * right; a jump's chevron stays at the line's right end.
  */
 export function Facts({
   facts,
@@ -235,8 +246,8 @@ export function Facts({
   lines: CardLines;
   /** The card's padding, by which the panel is inset. */
   inset?: number;
-  /** Where the values and the actions stand in a card whose row has columns; null for the label column of `MORE_LABEL`. */
-  columns?: { readonly values: number; readonly action: number } | null;
+  /** Where the values stand in a card whose row has columns; null for the label column of `MORE_LABEL`. */
+  columns?: { readonly values: number } | null;
   /** The lines one under the other, as on a phone; the page decides when not given. */
   narrow?: boolean;
   theme: PluginTheme;
@@ -260,31 +271,69 @@ export function Facts({
             )}
           </View>
         );
+        const chevron = fact.jump !== undefined ? <JumpChevron color={quiet} /> : null;
         if (stacked) {
           return (
-            <View key={fact.label} style={{ ...divider, minHeight: MORE_LINE, justifyContent: "center", gap: 4, paddingVertical: 8 }}>
-              <Text style={label}>{fact.label}</Text>
-              {value}
-              {fact.pill !== undefined || fact.action !== undefined ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                  {fact.pill}
-                  <View style={{ marginLeft: "auto" }}>{fact.action}</View>
+            <View key={fact.label} style={divider}>
+              <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", gap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 8 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                  <Text style={label}>{fact.label}</Text>
+                  {value}
+                  {fact.pill !== undefined || fact.action !== undefined ? (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                      {fact.pill}
+                      <View style={{ marginLeft: "auto" }}>{fact.action}</View>
+                    </View>
+                  ) : null}
                 </View>
-              ) : null}
+                {chevron}
+              </FactLine>
             </View>
           );
         }
         return (
-          <View key={fact.label} style={{ ...divider, flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }}>
-            <Text style={{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
-            <View style={{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }}>
-              {value}
-              {fact.pill}
-              {fact.action !== undefined ? <View style={{ minWidth: columns === null ? 0 : columns.action, alignItems: "flex-end" }}>{fact.action}</View> : null}
-            </View>
+          <View key={fact.label} style={divider}>
+            <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }}>
+              <Text style={{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
+              <View style={{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }}>
+                {value}
+                {fact.pill}
+                {fact.action}
+                {chevron}
+              </View>
+            </FactLine>
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/**
+ * A line of a More panel, its fill reaching `MORE_BLEED` past its text at each side. One that leads to another tab is a
+ * button as a whole, read as the tab it opens ("Open in Boxes"), with the raised surface while pressed, on which every
+ * text of the line still reads at 4.5:1.
+ */
+function FactLine({ jump, theme, style, children }: { jump: FactJump | undefined; theme: PluginTheme; style: ViewStyle; children: ReactNode }) {
+  const frame: ViewStyle = { ...style, marginHorizontal: -MORE_BLEED, paddingHorizontal: MORE_BLEED };
+  if (jump === undefined) return <View style={frame}>{children}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={jump.label}
+      onPress={jump.onPress}
+      style={({ pressed }) => ({ ...frame, backgroundColor: pressed ? theme.colors.surface2 : "transparent" })}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** The chevron at the right end of a More line that leads to another tab, in its own column, with no words. */
+function JumpChevron({ color }: { color: string }) {
+  return (
+    <View style={{ width: MORE_CHEVRON, alignItems: "flex-end" }}>
+      <Icon name="ChevronRight" size={BASE} color={color} />
     </View>
   );
 }

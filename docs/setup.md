@@ -45,7 +45,7 @@ have moved since.
    - Once *Status* at the top says *Connected*, click *Edit* next to a project under *Projects* and switch on its
      access bundles, or open a bundle with *Choose* to pick single services. The *Agent Vault* panel of a
      workspace has the same switches. The next agent or terminal you start in that project can use them.
-   - Once connected, the setup sections fold away behind *Setup → Connection settings*; *Show* opens them again.
+   - Once connected, the setup sections fold away behind *Setup → Connection settings*; *More* opens them again.
 
 The proxy's CA certificate is fetched from the proxy, so there is nothing to enter for it. Read
 [Security](security.md) before you rely on the per-project assignment.

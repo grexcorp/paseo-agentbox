@@ -1,19 +1,20 @@
 // The fixed columns of the Connections tab's rows by projects (client/connections-layout.ts): invariant N8.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
 import { BOX_TEXTS } from "../client/boxes-texts";
+import { connectionsView, START } from "../client/connections-list";
 import {
   BOX_WORDS,
   CARD_EDGE,
   COLUMNS,
   type ColumnSet,
   COMPACT_BUDGET,
-  BASE_GLYPH,
   GLYPH,
-  MORE_ACTION,
   moreColumns,
   type MoreColumns,
-  MORE_VALUE_MIN,
   PAGE_PADDING,
   PHONE,
   PROJECT_CARD,
@@ -21,9 +22,13 @@ import {
   SMALL_PHONE,
   WIDE_MIN,
 } from "../client/connections-layout";
+import { connectionsModel } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
-import { BUTTON, MORE_GAP, MORE_LABEL } from "../client/shapes";
+import { MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL } from "../client/shapes";
 import { MAX_ENTRIES } from "../shared/settings";
+import { component, INPUTS } from "./connections.fixtures";
+import { nodesIn, parseSource } from "./source-code";
+import { ROOT } from "./sources";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
 const inner = (set: ColumnSet) => set.box + set.account + set.services + 2 * set.gap;
@@ -67,82 +72,160 @@ test("each project is its own card shaped like a tall pill: the owner's radii, p
   for (const card of [PROJECT_CARD.wide, PROJECT_CARD.compact]) assert.ok(card.radius * 3 >= card.minHeight);
 });
 
-/** Where a wide row's account column starts, from the content's left edge: the title takes what the columns and More leave. */
-function accountColumnAt(content: number, shown: { box: boolean; account: boolean; services: boolean }): number {
+
+/** The columns of a wide row by projects, in the order `ProjectLine` draws them after the title. */
+const ORDER = ["box", "account", "services"] as const;
+type Column = (typeof ORDER)[number];
+type Shown = Record<Column, boolean>;
+/** Every row: with and without a box, an account and a services column. */
+const ALL_SHOWN: Shown[] = [true, false].flatMap((box) => [true, false].flatMap((account) => [true, false].map((services) => ({ box, account, services }))));
+/** The pages the list is seen at: the narrowest wide one, then common widths. */
+const PAGES = [WIDE_MIN, 800, 1000, 1200, 1440];
+
+/**
+ * Where each column of a wide row starts, from the card's left edge, as `ProjectLine` lays it out: inside the card's
+ * edge and its padding (`card.paddingX`, PROJECT_CARD.wide's), More / Less at the right end, each shown column before
+ * it with the row's gap, the title taking what is left. The account's mark stands at its column's start.
+ */
+function rowAt(page: number, shown: Shown): Partial<Record<Column, number>> {
   const wide = COLUMNS.wide;
-  const columns = [shown.box ? wide.box : null, shown.account ? wide.account : null, shown.services ? wide.services : null].filter((w) => w !== null);
-  const title = content - columns.reduce((sum, w) => sum + w, 0) - wide.toggle - (columns.length + 1) * wide.gap;
-  return title + wide.gap + (shown.box ? wide.box + wide.gap : 0);
+  let x = page - CARD_EDGE - PROJECT_CARD.wide.paddingX - wide.toggle;
+  const at: Partial<Record<Column, number>> = {};
+  for (const column of [...ORDER].reverse()) {
+    if (!shown[column]) continue;
+    x -= wide.gap + wide[column];
+    at[column] = x;
+  }
+  return at;
 }
 
-/** A More line as `Facts` lays it out with columns: the label takes the rest, a gap, then the values' width to the right end. */
-function moreLine(content: number, columns: MoreColumns, action: boolean) {
-  const valuesAt = content - columns.values;
-  return {
-    label: valuesAt - MORE_GAP,
-    valueAt: valuesAt,
-    value: action ? columns.values - MORE_GAP - columns.action : columns.values,
-    actionEnd: action ? valuesAt + columns.values : null,
-  };
+/**
+ * A wide More line as `Facts` lays it out in the same card: the panel inset by the card's padding (`inset={card.paddingX}`),
+ * the line's fill reaching `MORE_BLEED` past its text, which its padding of `MORE_BLEED` takes back; with columns the
+ * values take their width up to the line's right end and the label the rest, without them the label takes
+ * `MORE_LABEL`. A jump line keeps the chevron's column (and the gap before it) at the right end; a value's first piece
+ * (an account's mark) stands where the values start.
+ */
+function moreAt(page: number, columns: MoreColumns | null, jump: boolean) {
+  const panel = { left: CARD_EDGE + PROJECT_CARD.wide.paddingX, right: page - CARD_EDGE - PROJECT_CARD.wide.paddingX };
+  const line = { left: panel.left - MORE_BLEED + MORE_BLEED, right: panel.right + MORE_BLEED - MORE_BLEED };
+  const valuesAt = columns === null ? line.left + MORE_LABEL + MORE_GAP : line.right - columns.values;
+  return { label: valuesAt - MORE_GAP - line.left, valuesAt, value: line.right - valuesAt - (jump ? MORE_GAP + MORE_CHEVRON : 0), end: line.right };
 }
 
-/** The rows whose More lines up with their columns: those with an account and a services column, with a box column or without. */
-const SHOWN = [
-  { box: true, account: true, services: true },
-  { box: false, account: true, services: true },
-];
-
-test("N8: a wide row's More lines start their values at the row's account column, so the account's mark and name stand under the row's", () => {
-  const wide = COLUMNS.wide;
-  const content = (width: number) => width - 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE);
-  for (const shown of SHOWN) {
-    const columns = moreColumns(shown)!;
-    // One width, from the account column to the row's end: the columns after it, their gaps and More / Less.
-    assert.equal(columns.values, wide.account + wide.services + 2 * wide.gap + wide.toggle, JSON.stringify(shown));
-    for (const width of [WIDE_MIN, 900, 1440]) {
-      const line = moreLine(content(width), columns, true);
-      assert.equal(line.valueAt, accountColumnAt(content(width), shown), `${width} ${JSON.stringify(shown)}`);
-      // The label gets what is before it, at the narrowest wide row too: at least MORE_LABEL, which holds every label of More.
-      assert.ok(line.label >= MORE_LABEL, `${width}: ${line.label}`);
+test("N8: in every row, More's values start at the row's account column, without one at the row's first column, without any at MORE_LABEL", () => {
+  for (const shown of ALL_SHOWN) {
+    const columns = moreColumns(shown);
+    const first = shown.account ? "account" : ORDER.find((column) => shown[column]);
+    if (first === undefined) {
+      assert.equal(columns, null, "a row without columns keeps the label column of MORE_LABEL");
+      continue;
+    }
+    assert.ok(columns !== null, JSON.stringify(shown));
+    for (const page of PAGES) {
+      const row = rowAt(page, shown);
+      for (const jump of [true, false]) {
+        const more = moreAt(page, columns, jump);
+        // The value's first piece (the account's mark and name, else the box word) stands under the row's column.
+        assert.equal(more.valuesAt, row[first], `${page} ${JSON.stringify(shown)}`);
+        // The label gets what is before it, at the narrowest wide row too: at least MORE_LABEL.
+        assert.ok(more.label >= MORE_LABEL, `${page} ${JSON.stringify(shown)}: ${more.label}`);
+      }
     }
   }
+  // MORE_LABEL holds every label of More.
   for (const label of [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services]) assert.ok(label.length * GLYPH <= MORE_LABEL, label);
-  // Without an account column there is nothing to stand under, and without a services column the account column and
-  // More leave a value too little room beside a jump: More keeps the label column of MORE_LABEL there, as a row
-  // without columns does.
-  assert.equal(moreColumns({ box: true, account: false, services: true }), null);
-  assert.equal(moreColumns({ box: false, account: false, services: false }), null);
-  for (const box of [true, false]) {
-    assert.ok(wide.account + wide.gap + wide.toggle - MORE_GAP - MORE_ACTION < MORE_VALUE_MIN);
-    assert.equal(moreColumns({ box, account: true, services: false }), null);
-  }
 });
 
-test("N8: a More line without an action gives its value the width up to the panel's right edge", () => {
-  for (const shown of SHOWN) {
-    const columns = moreColumns(shown)!;
-    for (const width of [WIDE_MIN, 1440]) {
-      const content = width - 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE);
-      const line = moreLine(content, columns, false);
-      assert.equal(line.valueAt + line.value, content);
+test("N8: a More line without an action runs its value to the panel's right edge; a jump line keeps only the chevron's column", () => {
+  for (const shown of ALL_SHOWN) {
+    const columns = moreColumns(shown);
+    for (const page of PAGES) {
+      const plain = moreAt(page, columns, false);
+      assert.equal(plain.valuesAt + plain.value, plain.end);
+      const jump = moreAt(page, columns, true);
+      assert.equal(jump.valuesAt + jump.value + MORE_GAP + MORE_CHEVRON, jump.end);
+    }
+  }
+  // The chevron's column holds the chevron (the row's text size) and nothing else: no jump words.
+  assert.equal(MORE_CHEVRON, 14);
+});
+
+/** The widest piece of a More fact that never wraps: a box word with its dot, an account's mark and name, a service chip. */
+function widestPieces(): { piece: string; width: number }[] {
+  const model = connectionsModel(INPUTS);
+  const view = connectionsView(model, { ...START, opened: new Set(model.projects.map((p) => p.id)) });
+  const pieces: { piece: string; width: number }[] = [];
+  for (const row of view.sections.flatMap((s) => s.rows)) {
+    if (row.kind !== "project" || row.more === null) continue;
+    const { box, account, services } = row.more;
+    if (box !== null) pieces.push({ piece: box.value.word, width: (box.value.dot === null ? 0 : 14) + box.value.word.length * GLYPH });
+    // The mark (18 px) and the gap after it, then the name, cut to one line; how it is used wraps under it.
+    if (account.value !== null) pieces.push({ piece: account.value.name, width: 18 + 6 + account.value.name.length * GLYPH });
+    // A chip: its words, its padding (8 px each side) and its edge.
+    for (const chip of services.chips) pieces.push({ piece: chip, width: chip.length * GLYPH + 2 * 8 + 2 });
+  }
+  return pieces;
+}
+
+test("N8: with and without a box or services column, at 800 to 1440 px, More's account mark stands at the row's and every value gets the width of the fixtures' widest fact", () => {
+  const pieces = widestPieces();
+  assert.ok(pieces.some((p) => p.piece === "bundle observability"), JSON.stringify(pieces));
+  const widest = Math.max(...pieces.map((p) => p.width));
+  for (const shown of ALL_SHOWN.filter((s) => s.account)) {
+    const columns = moreColumns(shown);
+    for (const page of [800, 1000, 1200, 1440]) {
+      const more = moreAt(page, columns, true);
+      assert.equal(more.valuesAt, rowAt(page, shown).account, `${page} ${JSON.stringify(shown)}`);
+      assert.ok(more.value >= widest, `${page} ${JSON.stringify(shown)}: ${more.value} < ${widest}`);
     }
   }
 });
 
-test("N8: a More line with an action keeps the action column, which holds every jump of More, and every action ends at one right edge", () => {
-  const jumps = (["boxes", "claude", "vault"] as const).map((tab) => CONNECTION_TEXTS.openIn(tab));
-  for (const shown of SHOWN) {
-    const columns = moreColumns(shown)!;
-    assert.equal(columns.action, MORE_ACTION);
-    for (const width of [WIDE_MIN, 1440]) {
-      const content = width - 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE);
-      const line = moreLine(content, columns, true);
-      // The value ends a gap before the action column, and the action at the panel's right edge, on every line.
-      assert.equal(line.valueAt + line.value + MORE_GAP + columns.action, content);
-      assert.equal(line.actionEnd, content);
-      assert.ok(line.value >= MORE_VALUE_MIN, `${width}: ${line.value}`);
+const HORIZONTAL = /^(padding|margin)(Horizontal|Left|Right|Start|End)?$/;
+
+/**
+ * The horizontal paddings and margins set in the named functions of a client file, as written: every object literal
+ * in them, a style or a value it is built from.
+ */
+function horizontalIn(file: string, names: readonly string[]): { inside: string; key: string; value: ts.Expression }[] {
+  const code = parseSource(file, readFileSync(join(ROOT, "client", file), "utf8"));
+  const out: { inside: string; key: string; value: ts.Expression }[] = [];
+  for (const fn of code.statements.filter(ts.isFunctionDeclaration)) {
+    const inside = fn.name?.text ?? "";
+    if (!names.includes(inside)) continue;
+    for (const node of nodesIn(fn)) {
+      if (ts.isPropertyAssignment(node) && HORIZONTAL.test(node.name.getText().replace(/["']/g, ""))) out.push({ inside, key: node.name.getText(), value: node.initializer });
+      if (ts.isShorthandPropertyAssignment(node) && HORIZONTAL.test(node.name.text)) out.push({ inside, key: node.name.text, value: node.name });
     }
   }
-  // The column fits the longest jump: its words at the button's text size, the chevron and the button's padding.
-  for (const jump of jumps) assert.ok(MORE_ACTION >= jump.length * BASE_GLYPH + 2 * (BUTTON.quietPadding + 1) + BUTTON.gap + BUTTON.icon, jump);
+  return out;
+}
+
+test("N8: the alignment above is the screen's own: the wide row's padding and a More line's padding are the named constants it reads, never a literal", () => {
+  const row = horizontalIn("connections-screen.tsx", ["ProjectLine", "MoreDetails"]);
+  const facts = horizontalIn("visuals.tsx", ["Facts", "FactLine", "JumpChevron"]);
+  // Only these names set a horizontal padding or margin there: the card's padding in the row, the inset of the panel,
+  // a line's fill reaching past its text and its padding taking it back, and a pill row's push to the right end.
+  const allowed: Record<string, readonly string[]> = {
+    ProjectLine: ["card.paddingX"],
+    MoreDetails: [],
+    Facts: ["inset", '"auto"'],
+    FactLine: ["-MORE_BLEED", "MORE_BLEED"],
+    JumpChevron: [],
+  };
+  const wrong = [...row, ...facts].filter((h) => !allowed[h.inside]!.includes(h.value.getText())).map((h) => `${h.inside}: ${h.key}: ${h.value.getText()}`);
+  assert.deepEqual(wrong, []);
+  // And each is set where the layout above reads it.
+  const at = (list: typeof row, inside: string, key: string) => list.filter((h) => h.inside === inside && h.key === key).map((h) => h.value.getText());
+  assert.ok(at(row, "ProjectLine", "paddingHorizontal").length >= 2, "the wide and the compact row take the card's padding");
+  assert.match(component("ProjectLine"), /<View style=\{\{ flexDirection: "row", alignItems: "center", gap: cols\.gap, paddingHorizontal: card\.paddingX, paddingVertical: card\.paddingY, minHeight: card\.minHeight \}\}>/);
+  assert.match(component("ProjectLine"), /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
+  assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
+  assert.deepEqual(at(facts, "Facts", "marginHorizontal"), ["inset"]);
+  assert.deepEqual(at(facts, "FactLine", "marginHorizontal"), ["-MORE_BLEED"]);
+  assert.deepEqual(at(facts, "FactLine", "paddingHorizontal"), ["MORE_BLEED"]);
+  // The check finds a literal however it is set: the counter-check's 8 on a More line and 24 on the wide row.
+  const literal = (h: { value: ts.Expression }) => nodesIn(h.value).some((n) => ts.isNumericLiteral(n));
+  assert.equal([...row, ...facts].filter(literal).length, 0);
 });
