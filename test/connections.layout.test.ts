@@ -1,18 +1,24 @@
-// The fixed columns of the Connections tab's rows by projects (client/connections-layout.ts): invariant N8.
+// The fixed columns of the Connections tab's rows by projects (client/connections-layout.ts): invariant N8, at every
+// Interface size Paseo offers (the type scale, client/type-scale.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import type { PluginFontSizes } from "@getpaseo/plugin";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsView, START } from "../client/connections-list";
 import {
+  accountLeast,
   BOX_WORDS,
   CARD_EDGE,
-  COLUMNS,
+  columns,
+  wideColumns,
   type ColumnSet,
   COMPACT_BUDGET,
-  GLYPH,
+  glyph,
+  mapColumnMin,
+  mapWidth,
   moreColumns,
   type MoreColumns,
   PAGE_PADDING,
@@ -20,18 +26,46 @@ import {
   PROJECT_CARD,
   SERVICE_WORDS,
   SMALL_PHONE,
-  WIDE_MIN,
+  wideMin,
 } from "../client/connections-layout";
 import { connectionsModel } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
-import { MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL } from "../client/shapes";
+import { ACCOUNT_MARK, MORE_BLEED, MORE_CHEVRON, MORE_GAP, moreLabel } from "../client/shapes";
+import { typeScale, UI_BASE, type TypeScale } from "../client/type-scale";
 import { MAX_ENTRIES } from "../shared/settings";
 import { component, INPUTS } from "./connections.fixtures";
-import { nodesIn, parseSource } from "./source-code";
+import { nodesIn, parseSource, propertyName } from "./source-code";
 import { ROOT } from "./sources";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
 const inner = (set: ColumnSet) => set.box + set.account + set.services + 2 * set.gap;
+
+/** The type scale at an Interface size (Paseo's base text size); only the base is read. */
+const at = (base: number): TypeScale => typeScale({ base } as PluginFontSizes);
+/** Every Interface size Paseo offers, smallest first: 14 is the web's default, 15 a phone's. */
+const BASES = Array.from({ length: UI_BASE.max - UI_BASE.min + 1 }, (_, i) => UI_BASE.min + i);
+const SCALES = BASES.map(at);
+/** Scale 1: Paseo's default on the web, and every Paseo without sizes. */
+const ONE = typeScale(undefined);
+
+/** The columns of a wide row by projects, in the order `ProjectLine` draws them after the title. */
+const ORDER = ["box", "account", "services"] as const;
+type Column = (typeof ORDER)[number];
+type Shown = Record<Column, boolean>;
+/** Every row: with and without a box, an account and a services column. */
+const ALL_SHOWN: Shown[] = [true, false].flatMap((box) => [true, false].flatMap((account) => [true, false].map((services) => ({ box, account, services }))));
+/** A row with every column. */
+const EVERY: Shown = { box: true, account: true, services: true };
+
+test("N8: at scale 1 every width is today's", () => {
+  assert.deepEqual(columns(ONE, null, EVERY), {
+    wide: { box: 91, account: 168, services: 77, toggle: 88, gap: 16, title: 160, servicesBelow: false },
+    compact: { box: 91, account: 106, services: 77, toggle: 88, gap: 10, title: 0, servicesBelow: false },
+  });
+  assert.deepEqual(columns(at(14), null, EVERY), columns(ONE, null, EVERY));
+  assert.deepEqual([wideMin(ONE), moreLabel(ONE), mapWidth(3, 7, ONE), glyph(ONE), accountLeast(ONE)], [690, 150, 710, 7, 80]);
+  assert.deepEqual(moreColumns({ box: true, account: true, services: true }, ONE), { values: 168 + 16 + 77 + 16 + 88 });
+});
 
 test("N8: on a phone, the second line of a row (box, account, services) fits a 360 px phone, and the account gets all the width the others leave", () => {
   // Measured in the app: on a 390 px phone the search field starts at x=16 and is 358 px wide.
@@ -39,13 +73,116 @@ test("N8: on a phone, the second line of a row (box, account, services) fits a 3
   // A row loses the page's padding, then the card's padding and edge, on each side: 294 px on a 360 px phone.
   assert.equal(SMALL_PHONE, 360);
   assert.equal(COMPACT_BUDGET, SMALL_PHONE - 2 * PAGE_PADDING - 2 * (PROJECT_CARD.compact.paddingX + CARD_EDGE));
-  // Box and account keep their widths, so the marks line up; services, the last column, takes the rest of the line
-  // and needs only its least width here, so all the width left goes to the account.
-  assert.equal(inner(COLUMNS.compact), COMPACT_BUDGET);
-  assert.ok(COLUMNS.compact.account > 100, String(COLUMNS.compact.account));
-  // Wide, a row is one line from WIDE_MIN on: its padding, a title of at least `title`, the columns and More.
-  const wide = COLUMNS.wide;
-  assert.equal(WIDE_MIN, 2 * (PROJECT_CARD.wide.paddingX + 1) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap);
+  assert.equal(COMPACT_BUDGET, 294);
+  for (const [i, s] of SCALES.entries()) {
+    const compact = columns(s, null, EVERY).compact;
+    const where = `base ${BASES[i]}: ${JSON.stringify(compact)}`;
+    // The account's least width: its mark, the gap after it and eight characters of its name.
+    assert.equal(accountLeast(s), s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap + 8 * glyph(s), where);
+    const twoLines: number = COMPACT_BUDGET - compact.box - compact.services - 2 * compact.gap;
+    // Box and account keep their widths, so the marks line up; services, the last column, takes the rest of its line
+    // and needs only its least width, so all the width left goes to the account, which gets at least its least width.
+    assert.ok(compact.account >= accountLeast(s), where);
+    assert.equal(compact.servicesBelow, twoLines < accountLeast(s), where);
+    if (!compact.servicesBelow) {
+      assert.equal(inner(compact), COMPACT_BUDGET, where);
+      assert.equal(compact.account, twoLines, where);
+    } else {
+      // Below that the services take a third line of their own, which holds them, and box and account the second.
+      assert.equal(compact.box + compact.gap + compact.account, COMPACT_BUDGET, where);
+      assert.ok(compact.services <= COMPACT_BUDGET, where);
+    }
+  }
+  // A phone at its own default (base 15) keeps two lines, at the largest size (base 21) the services take a third.
+  assert.deepEqual([columns(at(14), null, EVERY).compact.servicesBelow, columns(at(15), null, EVERY).compact.servicesBelow, columns(at(21), null, EVERY).compact.servicesBelow], [false, false, true]);
+  assert.ok(columns(at(15), null, EVERY).compact.account > accountLeast(at(15)), String(columns(at(15), null, EVERY).compact.account));
+  // Once the services move down they stay down at every larger size.
+  const below = SCALES.map((s) => columns(s, null, EVERY).compact.servicesBelow);
+  assert.deepEqual(below, [...below].sort((a, b) => Number(a) - Number(b)), JSON.stringify(below));
+});
+
+/** A tab's width that is no measure: not measured yet, or a width of none. */
+const UNMEASURED = [null, 0, -40, Number.NaN];
+/** The tab of the smaller phone: its width less the page's padding. */
+const PHONE_TAB = SMALL_PHONE - 2 * PAGE_PADDING;
+/**
+ * The tabs a compact row is seen in at a scale: before it is measured, a sliver, then from 200 px to the widest compact
+ * one, each also with a fraction of a pixel, as a browser measures a tab (392.727 px).
+ */
+const tabs = (s: TypeScale): (number | null)[] => [
+  null,
+  1,
+  ...Array.from({ length: Math.ceil((wideMin(s) - 200) / 7) }, (_, i) => 200 + 7 * i).flatMap((tab) => [tab, tab + 0.727, tab + 0.25]),
+];
+/** What the second line of a compact row may take in a tab: its width less the card's padding and edge, the smaller phone's before it is measured. */
+const budgetOf = (tab: number | null) => (tab === null ? COMPACT_BUDGET : Math.max(0, tab - 2 * (PROJECT_CARD.compact.paddingX + CARD_EDGE)));
+/** The second line of a compact row: its shown columns (the services where they stay on it) and the gaps between them. */
+function lineTwo(set: ColumnSet, shown: Shown): number {
+  const widths = [shown.box ? set.box : null, shown.account ? set.account : null, shown.services && !set.servicesBelow ? set.services : null].filter((w) => w !== null);
+  return widths.reduce((sum, w) => sum + w, 0) + Math.max(0, widths.length - 1) * set.gap;
+}
+
+test("N8: compact, the columns follow the type scale, the tab's measured width and the columns shown: the account gets all the width the others leave, the services take a third line only where it is too little", () => {
+  for (const [i, s] of SCALES.entries()) {
+    const wide = columns(s, null, EVERY).wide;
+    for (const shown of ALL_SHOWN) {
+      // A width that is no measure counts as the smaller phone, also when it is measured as that phone.
+      for (const tab of [...UNMEASURED, PHONE_TAB]) assert.deepEqual(columns(s, tab, shown), columns(s, null, shown), `base ${BASES[i]}, tab ${tab}`);
+      for (const tab of tabs(s)) {
+        const sets = columns(s, tab, shown);
+        const set = sets.compact;
+        const budget = budgetOf(tab);
+        const where = `base ${BASES[i]}, tab ${tab}, ${JSON.stringify(shown)}: ${JSON.stringify(set)}`;
+        // The wide set does not depend on the tab or the columns shown.
+        assert.deepEqual(sets.wide, wide, where);
+        // No width below zero or with a fraction of a pixel (a rounding in Yoga or the browser could push a fractional
+        // line two past the tab); box and services keep their least width (fixed words, so the rows line up).
+        for (const width of [set.box, set.account, set.services, set.toggle, set.gap]) assert.ok(Number.isInteger(width) && width >= 0, where);
+        assert.deepEqual([set.box, set.services, set.toggle, set.gap, set.title], [wide.box, wide.services, wide.toggle, 10, 0], where);
+        // The second line with every shown column on it, the account at its least.
+        const shownOnTwo = [shown.box, shown.account, shown.services].filter(Boolean).length;
+        const least = (shown.box ? set.box : 0) + (shown.account ? accountLeast(s) : 0) + (shown.services ? set.services : 0) + Math.max(0, shownOnTwo - 1) * set.gap;
+        const alone = !shown.services || (!shown.box && !shown.account);
+        // Two lines exactly where that fits, or where the services have nothing to stand under.
+        assert.equal(set.servicesBelow, !alone && least > budget, where);
+        // The account takes all the whole pixels the others on its line leave, never less than none.
+        const others = (shown.box ? set.box + set.gap : 0) + (shown.services && !set.servicesBelow ? set.services + set.gap : 0);
+        assert.equal(set.account, Math.max(0, Math.floor(budget - others)), where);
+        // So with an account its line is the budget less its fraction of a pixel, and any line fits where its fixed columns do.
+        if (shown.account && budget >= others) {
+          const line = lineTwo(set, shown);
+          assert.ok(budget - 1 < line && line <= budget, where);
+          if (Number.isInteger(budget)) assert.equal(line, budget, where);
+        }
+        const fixed = lineTwo({ ...set, account: 0 }, { ...shown, account: false });
+        if (fixed <= budget) assert.ok(lineTwo(set, shown) <= Math.floor(budget), where);
+        if (!set.servicesBelow && shown.account && !alone) assert.ok(set.account >= accountLeast(s), where);
+      }
+    }
+  }
+  // A narrow web tab of 760 px, compact at Interface size 16 and more, keeps two lines with every column at every size.
+  assert.ok(wideMin(at(16)) > 760, String(wideMin(at(16))));
+  for (const [i, s] of SCALES.entries()) {
+    const set = columns(s, 760, EVERY).compact;
+    assert.equal(set.servicesBelow, false, `base ${BASES[i]}`);
+    assert.equal(set.account, budgetOf(760) - set.box - set.services - 2 * set.gap, `base ${BASES[i]}`);
+  }
+  // Without a box column the account keeps the services beside it where the box would have left it too little.
+  const noBox = { box: false, account: true, services: true };
+  assert.deepEqual([columns(at(21), null, EVERY).compact.servicesBelow, columns(at(21), null, noBox).compact.servicesBelow], [true, false]);
+});
+
+test("N8: wide, a row is one line from wideMin on, at every Interface size: its padding, a title of at least its least width, the columns and More", () => {
+  let last = 0;
+  for (const s of SCALES) {
+    const wide = wideColumns(s);
+    assert.equal(wide.servicesBelow, false);
+    assert.equal(wideMin(s), 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap);
+    assert.deepEqual([wide.account, wide.title, wide.toggle, wide.gap], [s.px(168), s.px(160), s.px(88), 16]);
+    // Larger text, a wider row: the narrowest wide page grows with the scale.
+    assert.ok(wideMin(s) > last, String(s.factor));
+    last = wideMin(s);
+  }
 });
 
 test("N8: in both layouts the box column fits the longest box word with its dot, and the services column the longest services text", () => {
@@ -55,13 +192,17 @@ test("N8: in both layouts the box column fits the longest box word with its dot,
   for (const words of [CONNECTION_TEXTS.serviceCount(0), CONNECTION_TEXTS.serviceCount(MAX_ENTRIES), CONNECTION_TEXTS.checking]) {
     assert.ok(SERVICE_WORDS.includes(words), words);
   }
-  for (const set of [COLUMNS.wide, COLUMNS.compact]) {
-    assert.ok(set.box >= 14 + longest(BOX_WORDS) * GLYPH, String(set.box));
-    assert.ok(set.services >= longest(SERVICE_WORDS) * GLYPH, String(set.services));
+  for (const s of SCALES) {
+    const sets = columns(s, null, EVERY);
+    assert.equal(glyph(s), 7 * s.factor);
+    for (const set of [sets.wide, sets.compact]) {
+      assert.ok(set.box >= 14 + longest(BOX_WORDS) * glyph(s), String(set.box));
+      assert.ok(set.services >= longest(SERVICE_WORDS) * glyph(s), String(set.services));
+    }
+    // More and Less keep one width, the same in both layouts, so a row never shifts when its word changes.
+    assert.equal(sets.compact.toggle, sets.wide.toggle);
+    assert.ok(sets.wide.toggle >= s.px(14) + 4 + Math.max(CONNECTION_TEXTS.more.length, CONNECTION_TEXTS.less.length) * glyph(s) + 20, String(s.factor));
   }
-  // More and Less keep one width, the same in both layouts, so a row never shifts when its word changes.
-  assert.equal(COLUMNS.compact.toggle, COLUMNS.wide.toggle);
-  assert.ok(COLUMNS.wide.toggle >= 14 + 4 + Math.max(CONNECTION_TEXTS.more.length, CONNECTION_TEXTS.less.length) * GLYPH + 20);
 });
 
 test("each project is its own card shaped like a tall pill: the owner's radii, paddings and height, 8 px apart", () => {
@@ -72,79 +213,80 @@ test("each project is its own card shaped like a tall pill: the owner's radii, p
   for (const card of [PROJECT_CARD.wide, PROJECT_CARD.compact]) assert.ok(card.radius * 3 >= card.minHeight);
 });
 
-
-/** The columns of a wide row by projects, in the order `ProjectLine` draws them after the title. */
-const ORDER = ["box", "account", "services"] as const;
-type Column = (typeof ORDER)[number];
-type Shown = Record<Column, boolean>;
-/** Every row: with and without a box, an account and a services column. */
-const ALL_SHOWN: Shown[] = [true, false].flatMap((box) => [true, false].flatMap((account) => [true, false].map((services) => ({ box, account, services }))));
-/** The pages the list is seen at: the narrowest wide one, then common widths. */
-const PAGES = [WIDE_MIN, 800, 1000, 1200, 1440];
+/** The pages the list is seen at wide: the narrowest wide one, then the common widths that are wide at this scale. */
+const pages = (s: TypeScale) => [wideMin(s), ...[800, 1000, 1200, 1440].filter((page) => page >= wideMin(s))];
 
 /**
  * Where each column of a wide row starts, from the card's left edge, as `ProjectLine` lays it out: inside the card's
  * edge and its padding (`card.paddingX`, PROJECT_CARD.wide's), More / Less at the right end, each shown column before
  * it with the row's gap, the title taking what is left. The account's mark stands at its column's start.
  */
-function rowAt(page: number, shown: Shown): Partial<Record<Column, number>> {
-  const wide = COLUMNS.wide;
+function rowAt(page: number, shown: Shown, s: TypeScale): Partial<Record<Column, number>> {
+  const wide = wideColumns(s);
   let x = page - CARD_EDGE - PROJECT_CARD.wide.paddingX - wide.toggle;
-  const at: Partial<Record<Column, number>> = {};
+  const where: Partial<Record<Column, number>> = {};
   for (const column of [...ORDER].reverse()) {
     if (!shown[column]) continue;
     x -= wide.gap + wide[column];
-    at[column] = x;
+    where[column] = x;
   }
-  return at;
+  return where;
 }
 
 /**
  * A wide More line as `Facts` lays it out in the same card: the panel inset by the card's padding (`inset={card.paddingX}`),
  * the line's fill reaching `MORE_BLEED` past its text, which its padding of `MORE_BLEED` takes back; with columns the
  * values take their width up to the line's right end and the label the rest, without them the label takes
- * `MORE_LABEL`. A jump line keeps the chevron's column (and the gap before it) at the right end; a value's first piece
- * (an account's mark) stands where the values start.
+ * `moreLabel`. A jump line keeps the chevron's column (the row's text size, and the gap before it) at the right end; a
+ * value's first piece (an account's mark) stands where the values start.
  */
-function moreAt(page: number, columns: MoreColumns | null, jump: boolean) {
+function moreAt(page: number, lined: MoreColumns | null, jump: boolean, s: TypeScale) {
   const panel = { left: CARD_EDGE + PROJECT_CARD.wide.paddingX, right: page - CARD_EDGE - PROJECT_CARD.wide.paddingX };
   const line = { left: panel.left - MORE_BLEED + MORE_BLEED, right: panel.right + MORE_BLEED - MORE_BLEED };
-  const valuesAt = columns === null ? line.left + MORE_LABEL + MORE_GAP : line.right - columns.values;
-  return { label: valuesAt - MORE_GAP - line.left, valuesAt, value: line.right - valuesAt - (jump ? MORE_GAP + MORE_CHEVRON : 0), end: line.right };
+  const valuesAt = lined === null ? line.left + moreLabel(s) + MORE_GAP : line.right - lined.values;
+  return { label: valuesAt - MORE_GAP - line.left, valuesAt, value: line.right - valuesAt - (jump ? MORE_GAP + s.px(MORE_CHEVRON) : 0), end: line.right };
 }
 
-test("N8: in every row, More's values start at the row's account column, without one at the row's first column, without any at MORE_LABEL", () => {
-  for (const shown of ALL_SHOWN) {
-    const columns = moreColumns(shown);
-    const first = shown.account ? "account" : ORDER.find((column) => shown[column]);
-    if (first === undefined) {
-      assert.equal(columns, null, "a row without columns keeps the label column of MORE_LABEL");
-      continue;
-    }
-    assert.ok(columns !== null, JSON.stringify(shown));
-    for (const page of PAGES) {
-      const row = rowAt(page, shown);
-      for (const jump of [true, false]) {
-        const more = moreAt(page, columns, jump);
-        // The value's first piece (the account's mark and name, else the box word) stands under the row's column.
-        assert.equal(more.valuesAt, row[first], `${page} ${JSON.stringify(shown)}`);
-        // The label gets what is before it, at the narrowest wide row too: at least MORE_LABEL.
-        assert.ok(more.label >= MORE_LABEL, `${page} ${JSON.stringify(shown)}: ${more.label}`);
+/** Where More's values start in a wide row with columns: under its account column; without one where the box column stands in a row with every column. */
+const valuesStart = (page: number, shown: Shown, s: TypeScale): number | undefined => (shown.account ? rowAt(page, shown, s).account : rowAt(page, EVERY, s).box);
+
+test("N8: in every row, More's values start at the row's account column, without one where a full row's box column stands, without any at moreLabel", () => {
+  for (const s of SCALES) {
+    for (const shown of ALL_SHOWN) {
+      const lined = moreColumns(shown, s);
+      if (!ORDER.some((column) => shown[column])) {
+        assert.equal(lined, null, "a row without columns keeps the label column of moreLabel");
+        continue;
+      }
+      assert.ok(lined !== null, JSON.stringify(shown));
+      for (const page of pages(s)) {
+        for (const jump of [true, false]) {
+          const more = moreAt(page, lined, jump, s);
+          const where = `${s.factor} ${page} ${JSON.stringify(shown)}`;
+          // The value's first piece (the account's mark and name) stands under the row's account column; without one
+          // the values take the room of the columns the row leaves out, from where the box column of a full row stands.
+          assert.equal(more.valuesAt, valuesStart(page, shown, s), where);
+          // The label gets what is before it, at the narrowest wide row too: at least moreLabel.
+          assert.ok(more.label >= moreLabel(s), `${where}: ${more.label}`);
+        }
       }
     }
+    // moreLabel holds every label of More, and grows with the text.
+    assert.equal(moreLabel(s), s.px(150));
+    for (const label of [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services]) assert.ok(label.length * glyph(s) <= moreLabel(s), label);
   }
-  // MORE_LABEL holds every label of More.
-  for (const label of [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services]) assert.ok(label.length * GLYPH <= MORE_LABEL, label);
 });
 
 test("N8: a More line without an action runs its value to the panel's right edge; a jump line keeps only the chevron's column", () => {
-  for (const shown of ALL_SHOWN) {
-    const columns = moreColumns(shown);
-    for (const page of PAGES) {
-      const plain = moreAt(page, columns, false);
-      assert.equal(plain.valuesAt + plain.value, plain.end);
-      const jump = moreAt(page, columns, true);
-      assert.equal(jump.valuesAt + jump.value + MORE_GAP + MORE_CHEVRON, jump.end);
+  for (const s of SCALES) {
+    for (const shown of ALL_SHOWN) {
+      const lined = moreColumns(shown, s);
+      for (const page of pages(s)) {
+        const plain = moreAt(page, lined, false, s);
+        assert.equal(plain.valuesAt + plain.value, plain.end);
+        const jump = moreAt(page, lined, true, s);
+        assert.equal(jump.valuesAt + jump.value + MORE_GAP + s.px(MORE_CHEVRON), jump.end);
+      }
     }
   }
   // The chevron's column holds the chevron (the row's text size) and nothing else: no jump words.
@@ -152,34 +294,108 @@ test("N8: a More line without an action runs its value to the panel's right edge
 });
 
 /** The widest piece of a More fact that never wraps: a box word with its dot, an account's mark and name, a service chip. */
-function widestPieces(): { piece: string; width: number }[] {
+function widestPieces(s: TypeScale): { piece: string; width: number; chip: boolean }[] {
   const model = connectionsModel(INPUTS);
   const view = connectionsView(model, { ...START, opened: new Set(model.projects.map((p) => p.id)) });
-  const pieces: { piece: string; width: number }[] = [];
-  for (const row of view.sections.flatMap((s) => s.rows)) {
+  const pieces: { piece: string; width: number; chip: boolean }[] = [];
+  for (const row of view.sections.flatMap((section) => section.rows)) {
     if (row.kind !== "project" || row.more === null) continue;
     const { box, account, services } = row.more;
-    if (box !== null) pieces.push({ piece: box.value.word, width: (box.value.dot === null ? 0 : 14) + box.value.word.length * GLYPH });
-    // The mark (18 px) and the gap after it, then the name, cut to one line; how it is used wraps under it.
-    if (account.value !== null) pieces.push({ piece: account.value.name, width: 18 + 6 + account.value.name.length * GLYPH });
+    if (box !== null) pieces.push({ piece: box.value.word, width: (box.value.dot === null ? 0 : 14) + box.value.word.length * glyph(s), chip: false });
+    // The mark and the gap after it, then the name, cut to one line; how it is used wraps under it.
+    if (account.value !== null) pieces.push({ piece: account.value.name, width: s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap + account.value.name.length * glyph(s), chip: false });
     // A chip: its words, its padding (8 px each side) and its edge.
-    for (const chip of services.chips) pieces.push({ piece: chip, width: chip.length * GLYPH + 2 * 8 + 2 });
+    for (const chip of services.chips) pieces.push({ piece: chip, width: chip.length * glyph(s) + 2 * 8 + 2, chip: true });
   }
   return pieces;
 }
 
-test("N8: with and without a box or services column, at 800 to 1440 px, More's account mark stands at the row's and every value gets the width of the fixtures' widest fact", () => {
-  const pieces = widestPieces();
-  assert.ok(pieces.some((p) => p.piece === "bundle observability"), JSON.stringify(pieces));
-  const widest = Math.max(...pieces.map((p) => p.width));
-  for (const shown of ALL_SHOWN.filter((s) => s.account)) {
-    const columns = moreColumns(shown);
-    for (const page of [800, 1000, 1200, 1440]) {
-      const more = moreAt(page, columns, true);
-      assert.equal(more.valuesAt, rowAt(page, shown).account, `${page} ${JSON.stringify(shown)}`);
-      assert.ok(more.value >= widest, `${page} ${JSON.stringify(shown)}: ${more.value} < ${widest}`);
+test("N8: with and without a box, an account or a services column, at every Interface size and page, More's account mark stands at the row's and every jump line's value holds the fixtures' widest chip and widest fact", () => {
+  for (const s of SCALES) {
+    const pieces = widestPieces(s);
+    const chip = Math.max(...pieces.filter((p) => p.chip).map((p) => p.width));
+    const widest = Math.max(...pieces.map((p) => p.width));
+    const wide = wideColumns(s);
+    // The widest chip of the fixtures, "bundle observability", is wider than a services column with its gap and More
+    // at scale 1 (larger text widens the columns more than the chip's fixed padding).
+    assert.equal(pieces.find((p) => p.chip && p.width === chip)?.piece, "bundle observability", JSON.stringify(pieces));
+    if (s.factor === 1) assert.ok(chip > wide.services + wide.gap + wide.toggle - MORE_GAP - s.px(MORE_CHEVRON), String(chip));
+    for (const shown of ALL_SHOWN) {
+      const lined = moreColumns(shown, s);
+      for (const page of pages(s)) {
+        // A jump line's value: the values less the gap before the chevron and the chevron's column, as the screen lays it out.
+        const more = moreAt(page, lined, true, s);
+        const where = `${s.factor} ${page} ${JSON.stringify(shown)}`;
+        if (lined !== null) assert.equal(more.valuesAt, valuesStart(page, shown, s), where);
+        if (shown.account) assert.equal(more.valuesAt, rowAt(page, shown, s).account, where);
+        assert.ok(more.value >= chip, `${where}: ${more.value} < ${chip}`);
+        assert.ok(more.value >= widest, `${where}: ${more.value} < ${widest}`);
+      }
     }
   }
+});
+
+test("N8: the map's least width grows with the scale and comes from the counts alone, never from names", () => {
+  // Three numbers: the accounts, the services and the scale; a name has no way in.
+  assert.equal(mapWidth.length, 3);
+  for (const [i, s] of SCALES.entries()) {
+    // A column's least width: today's at scale 1 and below (a node's padding and its dot's slot do not shrink), larger with larger text.
+    assert.equal(mapColumnMin(s), BASES[i]! <= 14 ? 140 : s.px(140), String(BASES[i]));
+  }
+  for (const [accounts, services] of [[0, 0], [3, 7], [20, 40]] as const) {
+    let last = 0;
+    for (const [i, s] of SCALES.entries()) {
+      const width = mapWidth(accounts, services, s);
+      assert.equal(width, mapWidth(accounts, services, ONE) + 3 * (mapColumnMin(s) - 140));
+      assert.ok(BASES[i]! <= 14 ? width === mapWidth(accounts, services, ONE) : width > last, `${accounts} ${services} ${s.factor}`);
+      last = width;
+    }
+  }
+});
+
+/**
+ * What lets the service chip of `code` (client/connections-screen.tsx) shrink or wrap inside itself: the view `Chip`
+ * returns, with its style written in place, has to set `flexShrink: 0`, and nothing inside it may set `flex`,
+ * `flexShrink`, `flexBasis`, `width` or `maxWidth`. Names are read as the compiler reads them, however they are quoted.
+ */
+function chipShrinks(code: string): string[] {
+  const source = parseSource("connections-screen.tsx", code);
+  const chip = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === "Chip");
+  if (chip === undefined) return ["no Chip"];
+  // The view the chip returns, its outermost element.
+  const statement = nodesIn(chip).find(ts.isReturnStatement)?.expression;
+  const returned = statement !== undefined && ts.isParenthesizedExpression(statement) ? statement.expression : statement;
+  if (returned === undefined || !ts.isJsxElement(returned) || returned.openingElement.tagName.getText() !== "View") return ["Chip returns no single View"];
+  const style = returned.openingElement.attributes.properties.find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "style");
+  const object = style?.initializer !== undefined && ts.isJsxExpression(style.initializer) ? style.initializer.expression : undefined;
+  if (object === undefined || !ts.isObjectLiteralExpression(object)) return ["the chip's style is no object written in place"];
+  const found: string[] = [];
+  const shrink = object.properties.filter((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyName(p.name) === "flexShrink");
+  if (shrink.map((p) => p.initializer.getText()).join() !== "0") found.push(`the chip's flexShrink: ${shrink.map((p) => p.initializer.getText()).join() || "none"}`);
+  // Nothing in the chip lets its words wrap or shrink back: no other flexShrink, flex or width set inside it.
+  const inside = nodesIn(returned).filter((n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && /^(flex|flexShrink|flexBasis|width|maxWidth)$/.test(propertyName(n.name) ?? ""));
+  for (const p of inside) if (!shrink.includes(p)) found.push(`inside the chip: ${p.getText()}`);
+  return found;
+}
+
+const SCREEN = readFileSync(join(ROOT, "client", "connections-screen.tsx"), "utf8");
+
+test("N8: a service chip never shrinks or wraps inside itself: its view does not shrink, and nothing inside it shrinks or sizes it", () => {
+  assert.deepEqual(chipShrinks(SCREEN), []);
+});
+
+test("N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink on it", () => {
+  const chipView = "<View style={{ flexShrink: 0,";
+  const chipText = "<Text style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>";
+  // Each is the chip's alone, so a change below is made inside the chip.
+  for (const shape of [chipView, chipText]) assert.equal(SCREEN.split(shape).length, 2, shape);
+  const inText = (style: string) => SCREEN.replace(chipText, chipText.replace("{{ ", `{{ ${style}, `));
+  assert.deepEqual(chipShrinks(inText('"flex": 1')), ['inside the chip: "flex": 1']);
+  assert.deepEqual(chipShrinks(inText("'maxWidth': 40")), ["inside the chip: 'maxWidth': 40"]);
+  assert.deepEqual(chipShrinks(inText('["width"]: 40')), ['inside the chip: ["width"]: 40']);
+  assert.deepEqual(chipShrinks(inText("flexShrink: 1")), ["inside the chip: flexShrink: 1"]);
+  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, '<View style={{ "flexShrink": 0,')), []);
+  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, "<View style={{ flexShrink: 1,")), ["the chip's flexShrink: 1"]);
 });
 
 const HORIZONTAL = /^(padding|margin)(Horizontal|Left|Right|Start|End)?$/;

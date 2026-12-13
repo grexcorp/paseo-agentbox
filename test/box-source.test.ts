@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { boxesRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
 
 /*
- * Invariants B3, B4, B5, B7, B8 and B22: how the daemon runs the box command. The programs in
+ * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
  * test/fixtures/box-* each show one behavior, since the arguments are fixed (box-profiles.mjs reads
  * which one from a file). They see only the allowed variables, so
  * every run passes a PATH with node's folder; XDG_RUNTIME_DIR names a folder where a fixture writes
@@ -183,6 +184,42 @@ test("B5: a program that never ends is killed at the deadline", async () => {
   const answer = await boxes.read();
   assert.equal(answer.available, false);
   assert.ok(Date.now() - started < 1000);
+});
+
+test("B23: after a normal end the program's process group is not killed; what it started there runs on", async () => {
+  const dir = runDir();
+  const timeoutMs = 1000;
+  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
+  const answer = await boxes.read();
+  const started: { pid: number; program: number }[] = [];
+  try {
+    // Each run, ls and profiles, started one program and ended with exit 0.
+    for (const run of ["ls", "profiles"]) {
+      const [pid = 0, program = 0] = readFileSync(join(dir, `background-${run}.pid`), "utf8").split(" ").map(Number);
+      started.push({ pid, program });
+    }
+    assert.deepEqual([answer.available, answer.boxes, answer.profiles, logs], [true, [], [], []]);
+    // Past the deadline too, so no timer of the runs kills the group later: a run with the same deadline,
+    // begun after both ended, must have been killed at its deadline first, and so after theirs.
+    const later = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, timeoutMs);
+    assert.equal((await later.boxes.read()).available, false);
+    assert.deepEqual(later.logs, [`box command: timeout after ${timeoutMs} ms`]);
+    for (const { pid, program } of started) {
+      assert.ok(pid > 0 && program > 0, `pid file holds ${pid} ${program}`);
+      const group = Number(execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).trim());
+      assert.equal(group, program, `the program ${pid} is in the process group of the box command ${program}`);
+      assert.ok(alive(pid), `the program ${pid} the box command left running was killed`);
+    }
+  } finally {
+    // Only a real pid: 0 or a negative one would kill a whole process group, the test runner's among them.
+    for (const { pid } of started.filter(({ pid }) => Number.isInteger(pid) && pid > 0)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone already.
+      }
+    }
+  }
 });
 
 test("B7: box reads asked during a run share the next run, never one that began before they asked", async () => {

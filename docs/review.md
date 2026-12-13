@@ -1,9 +1,38 @@
 # Reviewing this repository
 
-An outside review (a person or a review tool) gets the prompt below. The rules after it decide what happens
-with the findings, so that review rounds end.
+Every change is reviewed before it is merged, as the next section says. Before a release, an outside review
+(a person or a review tool) gets the prompt below; the rules after it decide what happens with its findings.
+Both have rules that make review rounds end.
 
-## Prompt
+## Review of every change
+
+Every pull request gets two reviews, which may run while its CI runs: a code review of the diff against the
+rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change set out to do, and a
+counter-check, a second review of the same diff. Neither review is done by the change's author: each reviewer
+(a person or a review agent) comes to the diff fresh, without having worked on the change, and the counter-check's
+reviewer has also not seen the first review's findings. The maintainer has both run; a contributor may have them
+run too and say so in the pull request.
+
+Each finding gets one of three levels: a blocker is wrong behavior, a broken invariant or anything the outside
+review's prompt below counts as a blocker; a should-fix finding is a broken rule this repository documents or a
+missing test; everything else is minor. The findings of both reviews are fixed in rounds:
+
+- Only blockers and should-fix findings are fixed in the rounds. Minor findings go on a list in the pull
+  request, and so does every finding the rounds leave open.
+- At most two fix rounds; three for the security-critical parts: the key handling (the Switchboard part's
+  secret, token hash and signatures, `server/switchboard/keys.ts`), the listener (the Switchboard part's
+  listener and its check of every request) and the takeover from Switchboard (importing its settings and keys,
+  switching which plugin does the job, and switching back).
+- Each fix starts with a test that fails ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- The review of a fix round checks only the fix's diff and its direct surroundings, not the whole change again.
+  A new finding outside it goes on the list.
+- When the same area brings new findings in two rounds, stop the rounds and handle it as a class
+  ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- A fix that brings a new failure is reverted, not patched on top; then start that fix again.
+
+## Outside review before a release
+
+### Prompt
 
 ```
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
@@ -122,7 +151,7 @@ For each finding say which known class it belongs to, or that it is a new class,
 existing structure did not prevent it. Order by severity. Keep it short.
 ```
 
-## What happens with the findings
+### What happens with the findings
 
 - Run every reproduction before acting on it. A finding without one is not fixed; at most it becomes an issue.
 - Blockers are fixed before the release, each with its reproduction as a regression test.

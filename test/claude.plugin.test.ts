@@ -950,6 +950,63 @@ test("C8: a run of failed checks with a waiting agent's model, longer than the c
   await stop();
 });
 
+test("C8: a run of failed general checks, longer than the checks kept, leaves the account's limit standing and the check just after its reset planned", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  let t = Date.now();
+  const { h, stop } = start({ autoSwitch: true }, { now: () => t, timers });
+  // a is refused at its weekly limit; then the gateway answers every check of a with an error for a while.
+  gateway.answers.a = usage(0.5, 1, 429);
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  gateway.answers.a = { status: 529, headers: { "request-id": "req_0123456789" } };
+  for (let i = 0; i < 49; i++) {
+    t += 10 * MINUTE;
+    await h.rpc("agent-vault.claude.check", { account: "a" });
+  }
+  const history = (await h.rpc("agent-vault.claude.status", {})).histories.a;
+  assert.equal(history.length, 48, "no more checks kept than before");
+  assert.equal(history.at(-1).error, "anthropic", "the failed checks are kept");
+  assert.ok(history[0].kind === "ok" && history[0].rejected, "the refusal is kept");
+  // b has room: a new agent whose account is a gets b.
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "b", "a is still at its limit");
+  const resetIn = 72 * HOUR;
+  const atReset = timers.filter((x) => !x.cancelled && Math.abs(x.ms - (resetIn + 30_000)) < 5_000);
+  assert.ok(atReset.length >= 1, `a check 30 s after the reset: ${timers.filter((x) => !x.cancelled).map((x) => x.ms).join(", ")}`);
+  await stop();
+});
+
+test("C8: an account at its limit whose newest check failed: Paseo's usage card and the open warning tell the failure beside the limit", async () => {
+  const { h, stop } = start();
+  gateway.answers.a = usage(0.5, 1, 429);
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  gateway.answers.a = { status: 401, headers: { "request-id": "r" } };
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "a", "switching is off: the agent keeps its account");
+  assert.equal(h.notifications.filter((n) => /token no longer works/.test(n.title)).length, 1, "the open warning about the failed check");
+  const card = await h.usageSource().fetch({ account: "a" });
+  assert.equal(card.status, "error");
+  assert.match(card.error, /^Limit reached, free again in \d+ days?\b.*\. Claude no longer accepts this account's token\./);
+  assert.equal(card.retryAt, undefined, "Paseo asks again, so the card changes once a check answers");
+  await stop();
+});
+
+test("C8: an account at its limit whose newest check failed long ago: no warning at an open, as without the limit", async () => {
+  let t = Date.now();
+  const { h, stop } = start({}, { now: () => t, timers: [] });
+  gateway.answers.a = usage(0.5, 1, 429);
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  gateway.answers.a = { status: 401, headers: { "request-id": "r" } };
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  // Timed checks are off: nothing checks a again for five hours.
+  t += 5 * HOUR;
+  const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "a", "switching is off: the agent keeps its account");
+  assert.deepEqual(h.notifications.filter((n) => /token no longer works/.test(n.title)), [], "no warning about a five-hour-old check");
+  await stop();
+});
+
 test("C7: a waiting agent goes on with an account only once a check with its model finds room there, not by the general check alone", async () => {
   // a refuses the agent's model; b is full, and its check with the model fails.
   gateway.answers.a = usage(0.15, 0.54);

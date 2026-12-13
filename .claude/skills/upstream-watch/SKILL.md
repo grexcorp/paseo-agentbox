@@ -55,7 +55,11 @@ Kept here; a run does not derive them anew.
   `projectKey`, the project list's root path, the provider snapshot's models and modes); the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
-  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Every write
+  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Two limits
+  of Paseo's own components are written in `docs/reference.md` ("Two things there are laid out by Paseo"):
+  `SettingsRow` lays out a pill given to it itself, also on a phone, and `SettingsSelect` takes options as plain
+  text only, so the Claude accounts tab's project picker shows no account mark. A row that lets a child pill be
+  laid out by its caller, or a select that takes a piece as an option, is a question for those sentences. Every write
   of a whole settings document goes through `updateDocument` and every reset through `resetDocument`
   (`client/settings-update.ts`, D4), which rely on `useSettings`' state (`SettingsState` in the SDK's client
   contracts): `ready` may come without `values`, and the plugin then writes nothing and says so; `save` against
@@ -105,6 +109,26 @@ Kept here; a run does not derive them anew.
   `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
+- **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes and Connections tabs):
+  `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least Paseo is
+  0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its props:
+  `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default; the
+  plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It fetches the icon
+  through Paseo's own cache (`packages/app/src/plugins/react-native/project-icon.tsx`,
+  `packages/app/src/components/project-icon-view.tsx`), no request of the plugin's, and falls back to a coloured
+  initial drawn as a `Text`, which a screen reader would read, so the plugin hides the whole mark. A change of its
+  props, of what it reads of the reference, of its size or fallback, or a request it makes in the plugin's name is
+  a question for `ProjectMark` and for N7 and L9 (docs/invariants.md).
+- **Paseo, type scale** (`typeScale` in `client/type-scale.ts`, which every text size of `client/` and the Connections
+  tab's widths come from): `theme.fontSize` (`PluginFontSizes`: `sm`, `base`, `lg`, `xl`, `2xl`, `3xl`, `4xl`,
+  `content`, `code`, plain numbers), optional in the plugin SDK and missing before Paseo 0.21, where the plugin
+  draws at its default; scaled by Settings > Appearance > Interface size (`content` and `code` by their own sizes).
+  The defaults are sm 12, base 14, lg 16, xl 18, 2xl 20, 3xl 22, 4xl 26; Interface size scales each by
+  `Math.round(X * uiBase / 14)` with `uiBase` from 10 to 21 (14 by default on the web, 15 on a phone), which the
+  plugin matches: it reads only `base`, clamps it to 10 to 21 and rounds its own sizes the same way (L10,
+  docs/invariants.md). A changed range, default, rounding or field, or a theme that no longer carries the sizes or no
+  longer changes when the size does (the plugin redraws with the theme), is a question for `client/type-scale.ts`,
+  its tests and N8's phone budget.
 - **Paseo, theme colours** (`client/colors.ts`): the theme a plugin gets (`toPluginTheme` in
   `packages/app/src/plugins/theme.ts`) and the values behind it (`packages/app/src/styles/theme.ts`,
   `packages/app/src/styles/derive-colors.ts`, `packages/app/src/utils/color.ts`), and the themes other plugins
@@ -184,7 +208,8 @@ Kept here; a run does not derive them anew.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
-  that stops unexpectedly stops the whole daemon; this plugin is not marked `required`.
+  that stops unexpectedly stops the whole daemon; this plugin is not marked `required`, and docs/setup.md
+  ("Before you start and install") gives this as the reason, so a change here is a question for that sentence.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model

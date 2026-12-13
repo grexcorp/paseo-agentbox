@@ -83,6 +83,14 @@ export function checkErrorShort(error: CheckError): string {
 /** A limit reached, without when it ends: the usage card shows the reset beside it, in the reader's time. */
 export const LIMIT_REACHED = "Limit reached";
 
+/**
+ * A limit reached, with when it is free again (`free`: "at 14:00" in the app, "in 3 days" on the
+ * daemon), and the failed check after it, if any: the limit holds, and the failure is still told.
+ */
+export function limitNotice(free: string, failed: { error: CheckError; status: number | null } | null = null): string {
+  return `${LIMIT_REACHED}, free again ${free}.${failed ? ` ${checkErrorText(failed.error, failed.status)}` : ""}`;
+}
+
 /** Adding an account: the field on the Claude accounts tab, and the jump to it from a list with none. */
 export const ADD_ACCOUNT = "Add an account";
 

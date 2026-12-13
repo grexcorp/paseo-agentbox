@@ -6,6 +6,7 @@
 // Each stage adds its own section with the types it needs.
 
 import { randomBytes } from "node:crypto";
+import { oneLine } from "../../shared/one-line";
 import { REPLY_LIMIT, THREAD_DAYS, type AgentScheduleRow, type NotListeningReason, type PairNoteKind } from "../../shared/switchboard/rpc";
 import { approvedComplete, type AgentScheduleRules, type PushLanguage } from "../../shared/switchboard/settings";
 import type { CliFailure } from "../paseo-cli";
@@ -248,17 +249,11 @@ function cliFailureText(why: CliFailure): string {
 /** A schedule as agents and the settings screen see it listed: never its prompt. */
 export type ListedForAgent = Pick<AgentScheduleRow, "id" | "name" | "cron" | "timezone" | "nextRunAt" | "expiresAt">;
 
-/** Control characters, line and paragraph separators, and bidi controls. */
-const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
-
 /**
  * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text, and every log line of the part
- * (`index.ts`): each run of control characters, line breaks or bidi controls becomes one space, so a value inside
- * cannot start a line of its own.
+ * (`index.ts`), on one line by the plugin's one rule.
  */
-export function oneLine(name: string): string {
-  return name.replace(NOT_ON_ONE_LINE, " ").trim();
-}
+export { oneLine };
 
 /** The agent list reader's error: the list did not end within its page limit. */
 export const agentListError = {

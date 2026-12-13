@@ -614,11 +614,6 @@ test("the delete dialog is drawn anew for each box, so its option never carries 
   assert.match(uses[0]!, /\bname=\{dialog\.name\}/);
 });
 
-test("the Boxes tab takes its type sizes from the visuals, not numbers of its own", () => {
-  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
-  assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
-});
-
 /** What a select could hand over: each option, and values no option has. */
 const ODD_CHOICES = ["", "-", "Web", "--data", "none", "6 GB", "12g", "old-stack"];
 

@@ -46,13 +46,12 @@ import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument } from "./settings-update";
-import { SMALL_RADIUS } from "./shapes";
-import { useTabProjects } from "./tab-projects";
+import { PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { useTabProjects, type ProjectRefs } from "./tab-projects";
+import { typeScale } from "./type-scale";
 import {
   AccountPiece,
   AttentionCard,
-  BASE,
-  BASE_LINE,
   Button,
   Choice,
   Facts,
@@ -60,10 +59,9 @@ import {
   FoldingSection,
   Meter,
   Notice,
+  ProjectMark,
   QUIET_INSET,
   RowNotice,
-  SMALL,
-  SMALL_LINE,
   StateLine,
   StatusPill,
 } from "./visuals";
@@ -115,7 +113,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
   const claudeStatus = useClaudeStatus();
-  const projects = useTabProjects(host.id);
+  const { projects, refs } = useTabProjects(host.id);
 
   const now = Date.now();
   const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
@@ -145,7 +143,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     setTab((t) => ({ ...t, pending: withEntry(t.pending, name, null), refusals: withEntry(t.refusals, name, refusal) }));
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
-  const rowProps = { shared, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
+  const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
   /** Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing. */
   const changeGroups = (change: GroupsChange) => {
     if (saved === null) return;
@@ -228,7 +226,8 @@ function TopLine({
   onNew(): void;
   onGroups(): void;
 }) {
-  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1 };
+  const scale = typeScale(theme.fontSize);
+  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: scale.smallPlus };
   // One piece: without a box overview the note replaces the counts, never the buttons.
   return (
     <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
@@ -252,16 +251,17 @@ function TopLine({
           </AttentionCard>
         </SettingsSection>
       ) : null}
-      {view.skipped !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
+      {view.skipped !== null ? <Text style={{ ...quiet, fontSize: scale.small, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
     </View>
   );
 }
 
 /** Saved groups that cannot be read: one quiet sentence, and the one way out, Clear Groups. */
 function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesView["groupsNotice"]>; theme: PluginTheme; onClear(): void }) {
+  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4, marginBottom: 10 }}>
-      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{notice.text}</Text>
+      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine, flexShrink: 1 }}>{notice.text}</Text>
       <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
     </View>
   );
@@ -298,16 +298,18 @@ function ListSection({ section, theme, onToggle, children }: { section: Section;
   );
 }
 
-/** One project or box: title and state, Preview, the one main button and More; its notices; More's content. */
+/** One project or box: its mark, title and state, Preview, the one main button and More; its notices; More's content. */
 function Row({
   row,
   shared,
+  refs,
   send,
   ask,
   dismiss,
 }: {
   row: BoxRow;
   shared: Shared;
+  refs: ProjectRefs;
   send(request: TabRequest): void;
   ask(dialog: Dialog): void;
   dismiss(key: string): void;
@@ -317,6 +319,7 @@ function Row({
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const { quietText } = strongerColors(theme.colors);
+  const scale = typeScale(theme.fontSize);
   const line = { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, "strong") };
   const name = row.name;
   const group = row.group;
@@ -326,12 +329,15 @@ function Row({
   return (
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 3 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{row.title}</Text>
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: scale.px(140), gap: 3 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
+            <ProjectMark id={row.projectId} refs={refs} theme={theme} />
+            <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{row.title}</Text>
+          </View>
           {row.state !== null || row.hint !== null ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
               {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
-              {row.hint !== null ? <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.hint}</Text> : null}
+              {row.hint !== null ? <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.hint}</Text> : null}
             </View>
           ) : null}
         </View>
@@ -390,7 +396,7 @@ function Row({
           {choices !== null ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}>
               <ChoiceCard choice={choices.profile} onChoose={(value) => choose(changeDialog(row, "profile", value))} theme={theme} />
-              {choices.note !== null ? <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{choices.note}</Text> : null}
+              {choices.note !== null ? <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{choices.note}</Text> : null}
               {/* Pulled in so the toggle's text starts at the cards' edge. */}
               <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
                 <Button
@@ -425,10 +431,10 @@ function Row({
                     theme={theme}
                   />
                 ) : null}
-                {row.more.sharedNote !== null ? <Text style={{ color: quietText, fontSize: SMALL }}>{row.more.sharedNote}</Text> : null}
+                {row.more.sharedNote !== null ? <Text style={{ color: quietText, fontSize: scale.small }}>{row.more.sharedNote}</Text> : null}
               </View>
               {row.more.setUpLine !== null ? (
-                <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.more.setUpLine}</Text>
+                <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.more.setUpLine}</Text>
               ) : null}
             </View>
           ) : null}
@@ -491,7 +497,8 @@ function Actions({ children }: { children: ReactNode }) {
 }
 
 function Body({ text, theme }: { text: string; theme: PluginTheme }) {
-  return <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{text}</Text>;
+  const scale = typeScale(theme.fontSize);
+  return <Text style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}>{text}</Text>;
 }
 
 interface ModalProps {
@@ -558,21 +565,23 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
 
 /** A one-line text field of the dialogs, outlined in the danger color while what it holds is refused. */
 function fieldStyle(theme: PluginTheme, error: boolean) {
+  const scale = typeScale(theme.fontSize);
   return {
-    height: 36,
+    height: scale.px(36),
     borderRadius: SMALL_RADIUS.field,
     borderWidth: 1,
     borderColor: error ? theme.colors.statusDanger : theme.colors.border,
     backgroundColor: theme.colors.surface1,
     color: theme.colors.foreground,
     paddingHorizontal: 12,
-    fontSize: BASE,
+    fontSize: scale.base,
   };
 }
 
 /** A sentence under a field: what is wrong in the danger color, else a quiet hint. */
 function FieldLine({ text, error, theme }: { text: string; error: boolean; theme: PluginTheme }) {
-  return <Text style={{ color: error ? theme.colors.statusDanger : strongerColors(theme.colors).quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>;
+  const scale = typeScale(theme.fontSize);
+  return <Text style={{ color: error ? theme.colors.statusDanger : strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>;
 }
 
 function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps & { projects: readonly TabProject[]; answer: BoxesAnswer; tab: TabState }) {
@@ -673,7 +682,7 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
               placeholderTextColor={theme.colors.foregroundMuted}
               accessibilityLabel={BOX_TEXTS.groupName}
               maxLength={GROUP_NAME_FIELD_MAX}
-              style={{ ...fieldStyle(theme, error !== null && choice === "new"), flex: 1, minWidth: 120 }}
+              style={{ ...fieldStyle(theme, error !== null && choice === "new"), flex: 1, minWidth: typeScale(theme.fontSize).px(120) }}
             />
           </Choice>
         </View>

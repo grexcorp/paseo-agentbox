@@ -1,30 +1,24 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import type { ProjectRef } from "@getpaseo/plugin/client";
+import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
-import { BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, SMALL_RADIUS } from "./shapes";
+import { ACCOUNT_MARK, BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LINE, moreLabel, PHONE_MAX, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { typeScale, type TypeScale } from "./type-scale";
+import { spokenLine } from "./ui-texts";
 
 export type { ButtonKind, CardLines, Tone };
 
 /**
  * The plugin's own pieces of a settings page, drawn like the Switchboard plugin's (spacing, type
- * scale, pills) so the two read as one. Paseo's type scale and row padding are not part of
- * `PluginTheme`.
+ * scale, pills) so the two read as one. Every text size comes from the type scale of Paseo's
+ * Interface size (`typeScale` of `theme.fontSize`, `client/type-scale.ts`), so a piece redraws at
+ * the new size with the theme; Paseo's row padding is not part of `PluginTheme`.
  */
 const ROW_PADDING = 16;
 const NOTICE_PADDING = 12;
-/** The type scale, for screens that draw text of their own beside these pieces. */
-export const SMALL = 12;
-export const BASE = 14;
-export const SMALL_LINE = 18;
-export const BASE_LINE = 20;
-/** A tab's own title, and a big number that leads a tile. */
-export const TITLE = 24;
-export const TITLE_LINE = 30;
-export const NUMBER = 28;
-export const NUMBER_LINE = 32;
 
 const PhoneContext = createContext(false);
 
@@ -54,6 +48,7 @@ export function usePhone(): boolean {
  */
 export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; theme: PluginTheme }) {
   const colors = pillColors(tone, theme.colors);
+  const scale = typeScale(theme.fontSize);
   return (
     <View
       accessible
@@ -70,8 +65,8 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
         paddingVertical: 3,
       }}
     >
-      <Icon name={colors.icon} size={SMALL} color={colors.text} />
-      <Text style={{ color: colors.text, fontSize: SMALL }}>{label}</Text>
+      <Icon name={colors.icon} size={scale.small} color={colors.text} />
+      <Text style={{ color: colors.text, fontSize: scale.small }}>{label}</Text>
     </View>
   );
 }
@@ -110,6 +105,7 @@ export function Button({
 }) {
   const colors = buttonColors(kind, theme.colors);
   const quiet = colors.fill === "transparent";
+  const scale = typeScale(theme.fontSize);
   return (
     <Pressable
       accessibilityRole="button"
@@ -121,7 +117,7 @@ export function Button({
         flexDirection: "row",
         alignItems: "center",
         gap: BUTTON.gap,
-        height: 32,
+        height: scale.px(32),
         paddingHorizontal: quiet ? QUIET_PADDING : 14,
         borderRadius: 9999,
         borderWidth: 1,
@@ -130,10 +126,10 @@ export function Button({
         opacity: disabled ? 0.5 : pressed && !quiet ? 0.85 : 1,
       })}
     >
-      <Text numberOfLines={1} style={{ color: colors.text, fontSize: BASE, lineHeight: BASE_LINE }}>
+      <Text numberOfLines={1} style={{ color: colors.text, fontSize: scale.base, lineHeight: scale.baseLine }}>
         {label}
       </Text>
-      {icon === undefined ? null : <Icon name={icon} size={BUTTON.icon} color={colors.text} />}
+      {icon === undefined ? null : <Icon name={icon} size={scale.px(BUTTON.icon)} color={colors.text} />}
     </Pressable>
   );
 }
@@ -146,7 +142,7 @@ export function StateLine({ word, dot, theme }: { word: string; dot: "on" | "off
   return (
     <View accessible accessibilityLabel={word} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <StateDot dot={dot} theme={theme} />
-      <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: SMALL + 1 }}>{word}</Text>
+      <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: typeScale(theme.fontSize).smallPlus }}>{word}</Text>
     </View>
   );
 }
@@ -179,25 +175,26 @@ export function RowNotice({
 }) {
   const [open, setOpen] = useState(false);
   const colors = pillColors(tone, theme.colors);
+  const scale = typeScale(theme.fontSize);
   return (
     <View
       accessibilityRole="alert"
       style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: ROW_PADDING, paddingVertical: NOTICE_PADDING, backgroundColor: colors.fill }}
     >
       <View style={{ paddingTop: 2 }}>
-        <Icon name={colors.icon} size={BASE} color={colors.text} />
+        <Icon name={colors.icon} size={scale.base} color={colors.text} />
       </View>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.text, fontSize: SMALL + 1, lineHeight: SMALL_LINE + 1 }}>{text}</Text>
-        {open && details !== null ? <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL, fontFamily: "monospace" }}>{details}</Text> : null}
+        <Text style={{ color: colors.text, fontSize: scale.smallPlus, lineHeight: scale.px(19) }}>{text}</Text>
+        {open && details !== null ? <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, fontFamily: "monospace" }}>{details}</Text> : null}
         {details === null ? null : (
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
-            <Text style={{ color: colors.text, fontSize: SMALL, textDecorationLine: "underline" }}>{open ? labels.hide : labels.details}</Text>
+            <Text style={{ color: colors.text, fontSize: scale.small, textDecorationLine: "underline" }}>{open ? labels.hide : labels.details}</Text>
           </Pressable>
         )}
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={labels.dismiss} onPress={onDismiss} hitSlop={8} style={{ padding: 2 }}>
-        <Icon name="X" size={BASE} color={colors.text} />
+        <Icon name="X" size={scale.base} color={colors.text} />
       </Pressable>
     </View>
   );
@@ -205,31 +202,43 @@ export function RowNotice({
 
 /** Where a line of a More panel leads: another tab, named for a screen reader. */
 export interface FactJump {
-  /** What the line says to a screen reader, naming the tab in Title Case ("Open in Claude Accounts", `openIn`). */
+  /** The tab it opens, in Title Case ("Open in Claude Accounts", `openIn`); the line says it after its label and value (`spokenLine`). */
   label: string;
   onPress(): void;
 }
 
-/** One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill and an action or a jump. */
-export interface Fact {
+/** What every line of a More panel has besides its value. */
+interface FactParts {
   label: string;
-  value: string | ReactNode;
   /** A pill after the value, in a slot of its own. */
   pill?: ReactNode;
   /** A button that does something here ("Change…", "Copy"), with its words, at the line's right end. */
   action?: ReactNode;
-  /** The tab this line leads to: the whole line is pressed to go there, and it shows only a chevron at its right end. */
-  jump?: FactJump;
 }
+
+/**
+ * One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill, and an action or a
+ * jump to the tab this line leads to (the whole line is pressed to go there, and it shows only a chevron at its right
+ * end). A line with a jump is read as its label, its value and the tab (`spokenLine`), so a value drawn as a piece
+ * carries its words in `spoken`: the type needs them wherever a piece has a jump, and no line is read as the tab alone.
+ */
+export type Fact = FactParts &
+  (
+    | { value: string; spoken?: undefined; jump?: FactJump }
+    | { value: ReactNode; spoken: string; jump?: FactJump }
+    | { value: ReactNode; spoken?: undefined; jump?: undefined }
+  );
 
 /**
  * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
  * fill. Each fact is a line at least `MORE_LINE` high, a hairline in the theme's border between lines: the label in
- * quiet text in a column of `MORE_LABEL`, then the value, its pill and its action, which ends at the line's right
- * end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a chevron there, in a column
- * of `MORE_CHEVRON`. A card whose row has columns gives `columns` (`moreColumns` in `client/connections-layout.ts`):
- * the values take the width from the row's column they line up with to its end, so they stand under the row's, and
- * the label takes the rest; a line without an action or a jump gives its value all of that width. On a phone (or
+ * quiet text in a column of `moreLabel` (`MORE_LABEL` at scale 1), then the value, its pill and its action, which
+ * ends at the line's right end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a
+ * chevron there, in a column of `MORE_CHEVRON` at scale 1, and is read as its label, its value and the tab it opens
+ * (`spokenLine`), wide and stacked alike. A card whose row has columns gives `columns` (`moreColumns` in
+ * `client/connections-layout.ts`): the values take the width from where they start to the row's end (at the row's account column, so they stand under
+ * the row's, or without one, where a full row's first column stands), and the label takes the rest; a line without an
+ * action or a jump gives its value all of that width. On a phone (or
  * `narrow`) the label, then the value across the width, then one line with the pill at the left and the action at the
  * right; a jump's chevron stays at the line's right end.
  */
@@ -246,7 +255,7 @@ export function Facts({
   lines: CardLines;
   /** The card's padding, by which the panel is inset. */
   inset?: number;
-  /** Where the values stand in a card whose row has columns; null for the label column of `MORE_LABEL`. */
+  /** Where the values stand in a card whose row has columns; null for the label column of `moreLabel`. */
   columns?: { readonly values: number } | null;
   /** The lines one under the other, as on a phone; the page decides when not given. */
   narrow?: boolean;
@@ -255,15 +264,17 @@ export function Facts({
   const phone = usePhone();
   const stacked = narrow ?? phone;
   const quiet = strongerColors(theme.colors).quietText;
-  const label = { color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE };
+  const scale = typeScale(theme.fontSize);
+  const label = { color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine };
   return (
     <View style={{ marginHorizontal: inset, borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, lines), paddingVertical: 2 }}>
       {facts.map((fact, index) => {
+        const spoken = spokenLine(fact);
         const divider = index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {};
         const value = (
           <View style={{ flex: stacked ? undefined : 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             {typeof fact.value === "string" ? (
-              <Text selectable style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+              <Text selectable style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
                 {fact.value}
               </Text>
             ) : (
@@ -271,11 +282,11 @@ export function Facts({
             )}
           </View>
         );
-        const chevron = fact.jump !== undefined ? <JumpChevron color={quiet} /> : null;
+        const chevron = fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale} /> : null;
         if (stacked) {
           return (
             <View key={fact.label} style={divider}>
-              <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", gap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 8 }}>
+              <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", gap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 8 }} spoken={spoken}>
                 <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                   <Text style={label}>{fact.label}</Text>
                   {value}
@@ -293,8 +304,8 @@ export function Facts({
         }
         return (
           <View key={fact.label} style={divider}>
-            <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }}>
-              <Text style={{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
+            <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }} spoken={spoken}>
+              <Text style={{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
               <View style={{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }}>
                 {value}
                 {fact.pill}
@@ -311,16 +322,16 @@ export function Facts({
 
 /**
  * A line of a More panel, its fill reaching `MORE_BLEED` past its text at each side. One that leads to another tab is a
- * button as a whole, read as the tab it opens ("Open in Boxes"), with the raised surface while pressed, on which every
- * text of the line still reads at 4.5:1.
+ * button as a whole, read as `spoken`: its label, its value and the tab it opens ("Box: Running. Open in Boxes"), with
+ * the raised surface while pressed, on which every text of the line still reads at 4.5:1.
  */
-function FactLine({ jump, theme, style, children }: { jump: FactJump | undefined; theme: PluginTheme; style: ViewStyle; children: ReactNode }) {
+function FactLine({ jump, spoken, theme, style, children }: { jump: FactJump | undefined; spoken: string; theme: PluginTheme; style: ViewStyle; children: ReactNode }) {
   const frame: ViewStyle = { ...style, marginHorizontal: -MORE_BLEED, paddingHorizontal: MORE_BLEED };
   if (jump === undefined) return <View style={frame}>{children}</View>;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={jump.label}
+      accessibilityLabel={spoken}
       onPress={jump.onPress}
       style={({ pressed }) => ({ ...frame, backgroundColor: pressed ? theme.colors.surface2 : "transparent" })}
     >
@@ -330,10 +341,10 @@ function FactLine({ jump, theme, style, children }: { jump: FactJump | undefined
 }
 
 /** The chevron at the right end of a More line that leads to another tab, in its own column, with no words. */
-function JumpChevron({ color }: { color: string }) {
+function JumpChevron({ color, scale }: { color: string; scale: TypeScale }) {
   return (
-    <View style={{ width: MORE_CHEVRON, alignItems: "flex-end" }}>
-      <Icon name="ChevronRight" size={BASE} color={color} />
+    <View style={{ width: scale.px(MORE_CHEVRON), alignItems: "flex-end" }}>
+      <Icon name="ChevronRight" size={scale.base} color={color} />
     </View>
   );
 }
@@ -344,12 +355,13 @@ function JumpChevron({ color }: { color: string }) {
  */
 export function Notice({ text, theme, tone = "warning" }: { text: string; theme: PluginTheme; tone?: "warning" | "danger" }) {
   const { text: color, icon } = pillColors(tone, theme.colors);
+  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: ROW_PADDING, paddingVertical: NOTICE_PADDING }}>
       <View style={{ paddingTop: 2 }}>
-        <Icon name={icon} size={BASE} color={color} />
+        <Icon name={icon} size={scale.base} color={color} />
       </View>
-      <Text style={{ flex: 1, color, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>
+      <Text style={{ flex: 1, color, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>
     </View>
   );
 }
@@ -359,10 +371,11 @@ export function Notice({ text, theme, tone = "warning" }: { text: string; theme:
  * text; with one, the title reads as a row title and the sentences as muted text under it.
  */
 export function Prose({ title, lines, theme, children }: { title?: string; lines: readonly string[]; theme: PluginTheme; children?: ReactNode }) {
-  const body = { color: title === undefined ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: BASE, lineHeight: BASE_LINE };
+  const scale = typeScale(theme.fontSize);
+  const body = { color: title === undefined ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: scale.base, lineHeight: scale.baseLine };
   return (
     <View style={{ padding: ROW_PADDING, gap: 8 }}>
-      {title === undefined ? null : <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{title}</Text>}
+      {title === undefined ? null : <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{title}</Text>}
       {lines.map((line, index) => (
         <Text key={index} style={body}>
           {line}
@@ -386,6 +399,7 @@ export function LearnMore({
   children: ReactNode;
 }) {
   const [shown, setShown] = useState(false);
+  const scale = typeScale(theme.fontSize);
   return (
     <View>
       <Pressable
@@ -401,8 +415,8 @@ export function LearnMore({
           backgroundColor: pressed ? theme.colors.surface2 : "transparent",
         })}
       >
-        <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={BASE} color={theme.colors.foregroundMuted} />
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, fontWeight: "600" }}>{shown ? less : more}</Text>
+        <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={scale.base} color={theme.colors.foregroundMuted} />
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, fontWeight: "600" }}>{shown ? less : more}</Text>
       </Pressable>
       {shown
         ? Children.toArray(children).map((child, index) => (
@@ -445,6 +459,7 @@ export function Tile({
 }) {
   // On a phone the pill goes under the line, so the line keeps the width whatever the pill says.
   const phone = usePhone();
+  const scale = typeScale(theme.fontSize);
   const pillShown = <StatusPill tone={tone} label={pill} theme={theme} />;
   return (
     <Pressable
@@ -463,14 +478,14 @@ export function Tile({
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
       })}
     >
-      <Icon name={icon} size={20} color={theme.colors.foreground} />
+      <Icon name={icon} size={scale.px(20)} color={theme.colors.foreground} />
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{title}</Text>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{line}</Text>
+        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{title}</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, lineHeight: scale.smallLine }}>{line}</Text>
         {phone ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
       </View>
       {phone ? null : pillShown}
-      <Icon name="ChevronRight" size={BASE} color={theme.colors.foregroundMuted} />
+      <Icon name="ChevronRight" size={scale.base} color={theme.colors.foregroundMuted} />
     </Pressable>
   );
 }
@@ -493,6 +508,7 @@ export function Meter({
   theme: PluginTheme;
 }) {
   const shown = Math.max(0, Math.min(100, percent));
+  const scale = typeScale(theme.fontSize);
   return (
     <View
       accessible
@@ -500,13 +516,13 @@ export function Meter({
       style={{ paddingHorizontal: ROW_PADDING, paddingVertical: 10, gap: 6 }}
     >
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: BASE }}>{label}</Text>
-        <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{Math.round(percent)} %</Text>
+        <Text style={{ color: theme.colors.foreground, fontSize: scale.base }}>{label}</Text>
+        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{Math.round(percent)} %</Text>
       </View>
       <View style={{ height: 6, borderRadius: SMALL_RADIUS.meter, backgroundColor: theme.colors.surface2, overflow: "hidden" }}>
         <View style={{ width: `${shown}%`, height: 6, backgroundColor: meterColor(tone, theme.colors) }} />
       </View>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{line}</Text>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, lineHeight: scale.smallLine }}>{line}</Text>
     </View>
   );
 }
@@ -566,6 +582,7 @@ export function FoldingSection({
   children: ReactNode;
 }) {
   const quiet = strongerColors(theme.colors).quietText;
+  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ marginBottom: 24 }}>
       <Pressable
@@ -576,8 +593,8 @@ export function FoldingSection({
         hitSlop={6}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginBottom: 12, marginLeft: 4 }}
       >
-        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={SMALL + 2} color={quiet} />
-        <Text style={{ color: quiet, fontSize: SMALL, fontWeight: "600" }}>{title}</Text>
+        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
+        <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{title}</Text>
         <CountPill count={count} theme={theme} />
       </Pressable>
       {collapsed ? null : <View style={{ gap: 12 }}>{children}</View>}
@@ -587,13 +604,14 @@ export function FoldingSection({
 
 /** A group's count as a small pill after its title: a folding section's, the map card's. */
 export function CountPill({ count, accessibilityLabel, theme }: { count: number; accessibilityLabel?: string; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
   return (
     <View
       accessible={accessibilityLabel !== undefined}
       accessibilityLabel={accessibilityLabel}
       style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}
     >
-      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL - 1, lineHeight: SMALL + 4 }}>{count}</Text>
+      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.px(11), lineHeight: scale.px(16) }}>{count}</Text>
     </View>
   );
 }
@@ -613,6 +631,7 @@ export function Choice({
   /** After the label on its line, such as a name field. */
   children?: ReactNode;
 }) {
+  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 36 }}>
       <Pressable
@@ -625,9 +644,9 @@ export function Choice({
       >
         <View
           style={{
-            width: 16,
-            height: 16,
-            borderRadius: SMALL_RADIUS.radio,
+            width: scale.px(16),
+            height: scale.px(16),
+            borderRadius: scale.px(SMALL_RADIUS.radio),
             borderWidth: 1.5,
             borderColor: chosen ? theme.colors.foreground : theme.colors.foregroundMuted,
             alignItems: "center",
@@ -636,7 +655,7 @@ export function Choice({
         >
           {chosen ? <View style={{ width: 8, height: 8, borderRadius: SMALL_RADIUS.radioDot, backgroundColor: theme.colors.foreground }} /> : null}
         </View>
-        <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{label}</Text>
+        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}>{label}</Text>
       </Pressable>
       {children}
     </View>
@@ -683,16 +702,49 @@ export function AttentionCard({
   );
 }
 
-/** An account's mark: its initial on its colour, 18 px round; the name is always written beside it, so colour is never the only signal. */
+/**
+ * An account's mark: its initial on its colour, round, `ACCOUNT_MARK.size` at scale 1; the name is always written
+ * beside it, so colour is never the only signal.
+ */
 export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme }) {
   const { fill, text } = markColors(mark.slot, theme.colors);
+  const scale = typeScale(theme.fontSize);
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ width: 18, height: 18, borderRadius: SMALL_RADIUS.mark, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}
+      style={{
+        width: scale.px(ACCOUNT_MARK.size),
+        height: scale.px(ACCOUNT_MARK.size),
+        borderRadius: scale.px(SMALL_RADIUS.mark),
+        backgroundColor: fill,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
     >
-      <Text style={{ color: text, fontSize: SMALL - 2, lineHeight: SMALL, fontWeight: "700" }}>{mark.initial}</Text>
+      <Text style={{ color: text, fontSize: scale.px(10), lineHeight: scale.small, fontWeight: "700" }}>{mark.initial}</Text>
+    </View>
+  );
+}
+
+/**
+ * A project's mark, before its name in every list of the Boxes and Connections tabs: Paseo's own icon of the project
+ * (its icon, or a coloured initial while it has none), as Paseo's sidebar shows it, found by the project's ID in
+ * `refs`. Hidden from screen readers, since the name stands beside it and the initial would be read as a word. Without
+ * a reference (a box no project maps to, a project Paseo no longer lists) the slot stays empty at the same size, so the
+ * names line up and a row never shifts. It grows with the text (`PROJECT_MARK.size` at scale 1).
+ */
+export function ProjectMark({ id, refs, theme }: { id: string | null; refs: ReadonlyMap<string, ProjectRef>; theme: PluginTheme }) {
+  const project = id === null ? undefined : refs.get(id);
+  const size = typeScale(theme.fontSize).px(PROJECT_MARK.size);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      aria-hidden
+      style={{ width: size, height: size, flexShrink: 0 }}
+    >
+      {project !== undefined ? <ProjectIcon project={project} size={size} /> : null}
     </View>
   );
 }
@@ -716,21 +768,22 @@ export function AccountPiece({
   theme: PluginTheme;
 }) {
   const quiet = strongerColors(theme.colors).quietText;
+  const scale = typeScale(theme.fontSize);
   return (
-    <View style={{ flexDirection: "row", flexWrap: how === null ? "nowrap" : "wrap", alignItems: "center", columnGap: 6, rowGap: 2, flexShrink: 1, minWidth: 0 }}>
+    <View style={{ flexDirection: "row", flexWrap: how === null ? "nowrap" : "wrap", alignItems: "center", columnGap: ACCOUNT_MARK.gap, rowGap: 2, flexShrink: 1, minWidth: 0 }}>
       {mark !== null ? <AccountMark mark={mark} theme={theme} /> : null}
       <Text
         numberOfLines={1}
         style={{
           flexShrink: 1,
           color: mark === null ? quiet : theme.colors.foreground,
-          fontSize: strong ? BASE : SMALL + 1,
+          fontSize: strong ? scale.base : scale.smallPlus,
           fontWeight: strong ? "600" : "400",
         }}
       >
         {name}
       </Text>
-      {how !== null ? <Text style={{ flexShrink: 1, color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{how}</Text> : null}
+      {how !== null ? <Text style={{ flexShrink: 1, color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{how}</Text> : null}
     </View>
   );
 }

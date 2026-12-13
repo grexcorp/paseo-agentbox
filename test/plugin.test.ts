@@ -1,14 +1,17 @@
-import { after, before, beforeEach, test } from "node:test";
+import { after, before, beforeEach, mock as testMock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, logSink } from "../server/plugin";
+import { LOG_LINE_MAX, LOG_PART_MAX } from "../shared/one-line";
 import type { Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain } from "./harness";
-import { sourcesIn } from "./sources";
+import { ROOT, sourcesIn } from "./sources";
+import { nodesIn, parseSource } from "./source-code";
+import ts from "typescript";
 
 let mock: MockInfisical;
 
@@ -29,6 +32,7 @@ beforeEach(() => {
   mock.calls = [];
   mock.delays = {};
   mock.failAll = null;
+  mock.sessionError = null;
   mock.loginEcho = false;
   mock.now = Date.now;
 });
@@ -48,6 +52,11 @@ function start(settings: Record<string, unknown> = {}, extra: Record<string, unk
     ...extra,
   });
   return { h, stop, logs };
+}
+
+/** Whether `server` has been asked for its list of sessions, as the check for leftovers at start does. */
+function listed(server: MockInfisical): boolean {
+  return server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
 }
 
 function tokenOf(env: Record<string, string>): string {
@@ -348,6 +357,316 @@ test("source never logs request or response objects whole", () => {
   for (const [file, text] of sourcesIn(["server", "shared", "client"])) {
     assert.ok(!/console\.(log|error|warn|info)\([^)]*\b(request|response|session|body|env)\b/.test(text), file);
   }
+});
+
+test("a workspace ID with a line break in it gives one log line, not two", async () => {
+  const { h, stop, logs } = start({ defaultServices: ["test-b"] });
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
+  await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-x\n[agent-vault] fake\r\u2028line" }) });
+  await stop();
+  const lines = logs.join("\n").split(/\r\n|[\n\r\u2028\u2029]/);
+  assert.ok(logs.some((entry) => entry.includes("ws-x [agent-vault] fake line")), JSON.stringify(logs));
+  assert.equal(lines.length, logs.length, JSON.stringify(logs));
+  assert.ok(!lines.some((line) => line.startsWith("[agent-vault] fake")), JSON.stringify(logs));
+});
+
+test("LG2: the log sink puts a message handed on whole on one line and cuts it to LOG_LINE_MAX", () => {
+  const lines: string[] = [];
+  const log = logSink((line) => lines.push(line));
+  log("a\n[agent-vault] fake\r b");
+  log("x".repeat(LOG_LINE_MAX + 500));
+  assert.deepEqual(lines, ["a [agent-vault] fake b", `${"x".repeat(LOG_LINE_MAX)}...`]);
+  const printed = testMock.method(console, "log", () => {});
+  try {
+    logSink(undefined)("c\n[agent-vault] fake");
+  } finally {
+    printed.mock.restore();
+  }
+  assert.deepEqual(
+    printed.mock.calls.map((call) => call.arguments),
+    [["[agent-vault] c [agent-vault] fake"]],
+  );
+});
+
+/** The log lines of a launch for which Infisical leaves `count` long-named services out of the session. */
+async function leftOutLogs(count: number): Promise<{ names: string[]; line: string }> {
+  const names = Array.from({ length: count }, (_, i) => `service-with-a-long-name-${String(i).padStart(2, "0")}`);
+  mock.services.push(...names.map((name, i) => ({ name, hostPattern: `host-${i}.example.com`, bundles: ["bundle-c"] })));
+  class Short extends InfisicalClient {
+    override async createSession(input: Parameters<InfisicalClient["createSession"]>[0], signal?: AbortSignal) {
+      const created = await super.createSession(input, signal);
+      return { ...created, services: created.services.filter((n) => !names.includes(n)) };
+    }
+  }
+  const { h, stop, logs } = start(
+    { assignments: { "prj-a": ["test-b", ...names] } },
+    {
+      createApi: (s: any) =>
+        new Short({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) }),
+    },
+  );
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
+  await h.runHook("agent.open.before", { request: openRequest() });
+  await stop();
+  const line = logs.find((l) => l.includes("left services out of the session"));
+  assert.ok(line, JSON.stringify(logs));
+  return { names, line };
+}
+
+test("LG2: the log line names every service Infisical left out of a session", async () => {
+  // More than LOG_PART_MAX characters of names, within the line's cap.
+  const { names, line } = await leftOutLogs(25);
+  assert.ok(names.join(", ").length > LOG_PART_MAX, line);
+  for (const name of names) assert.ok(line.includes(name), `${name} in ${line}`);
+  assert.ok(line.includes("project prj-a"), line);
+});
+
+test("LG2: the line of services Infisical left out names the project when the list runs past the line's cap", async () => {
+  const { names, line } = await leftOutLogs(49);
+  assert.ok(names.join(", ").length > LOG_LINE_MAX, line);
+  assert.ok(line.includes("project prj-a"), line);
+});
+
+test("LG2: an error text from Infisical is logged as whole as the plugin keeps it", async () => {
+  mock.sessionError = Array.from({ length: 60 }, (_, i) => `reason-${String(i).padStart(3, "0")}`).join(" ");
+  const { h, stop, logs } = start({ defaultServices: ["test-b"] });
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+  await stop();
+  const message: string = status.lastError.message;
+  assert.ok(message.length > 400, message);
+  assert.ok(logs.some((l) => l.includes(message)), JSON.stringify(logs));
+});
+
+/** Whether `node` lies inside the function declaration `name` of its file. */
+function insideFunction(node: ts.Node, name: string): boolean {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (ts.isFunctionDeclaration(at) && at.name?.text === name) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a log text only places values through `logPart`: a string, a template whose every value is a
+ * `logPart(...)` call or such a text itself, a choice between two such texts, or two joined with `+`.
+ */
+function placesValuesThroughLogPart(node: ts.Expression): boolean {
+  if (ts.isStringLiteralLike(node)) return true;
+  if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
+  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "logPart";
+  if (ts.isTemplateExpression(node)) return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
+  if (ts.isConditionalExpression(node)) return placesValuesThroughLogPart(node.whenTrue) && placesValuesThroughLogPart(node.whenFalse);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return placesValuesThroughLogPart(node.left) && placesValuesThroughLogPart(node.right);
+  }
+  return false;
+}
+
+/** Modules that hand out the console or the process's output. */
+const OUTPUT_MODULES = new Set(["console", "node:console", "process", "node:process"]);
+/** Calls that write to a file descriptor given as their first argument. */
+const FD_WRITES = new Set(["write", "writeSync", "writev", "writevSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync"]);
+/** Members of `process` that do not write to its output; every other one (`stderr`, `emitWarning`, `_rawDebug`) may. */
+const PROCESS_SILENT = new Set(["env", "kill", "getuid", "getgid", "pid", "platform", "arch", "cwd", "argv", "execPath", "versions", "hrtime", "uptime"]);
+/** Paths that lead to the process's output. */
+const OUTPUT_PATH = /^\/dev\/(stdout|stderr|tty)$|^\/(proc\/self|dev)\/fd\/[12]$/;
+
+/** Whether `node` is the number 1 or 2: the file descriptor of the process's output. */
+function isOutputFd(node: ts.Node): boolean {
+  return ts.isNumericLiteral(node) && ["1", "2"].includes(node.text);
+}
+
+/**
+ * Whether `node`, the value of a child's `stdio` option, hands the child the daemon's output:
+ * `"inherit"`, or an array with `"inherit"`, 1 or 2 in it.
+ */
+function inheritsOutput(node: ts.Expression): boolean {
+  const passes = (e: ts.Node) => (ts.isStringLiteralLike(e) && e.text === "inherit") || isOutputFd(e);
+  return passes(node) || (ts.isArrayLiteralExpression(node) && node.elements.some(passes));
+}
+
+/**
+ * Whether `node` in server/plugin.ts reads the writer handed in (`deps.log`, `deps["log"]`, or `log`
+ * taken out of `deps`) other than as the argument of `logSink`, the only way it may reach the log.
+ */
+function readsWriterPastSink(node: ts.Node): boolean {
+  const isDeps = (e: ts.Node) => ts.isIdentifier(e) && e.text === "deps";
+  const read =
+    (ts.isPropertyAccessExpression(node) && isDeps(node.expression) && node.name.text === "log") ||
+    (ts.isElementAccessExpression(node) && isDeps(node.expression) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === "log");
+  if (read) {
+    const p = node.parent;
+    return !(ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === "logSink" && p.arguments.length === 1 && p.arguments[0] === node);
+  }
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const declaration = node.parent.parent;
+    const key = node.propertyName ?? node.name;
+    return ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined && isDeps(declaration.initializer) && ts.isIdentifier(key) && key.text === "log";
+  }
+  return false;
+}
+
+/** Whether `node` only names a member of an object literal, a type or a class, and so refers to nothing. */
+function isMemberName(node: ts.Identifier): boolean {
+  const p = node.parent;
+  return (
+    (ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p)) &&
+    p.name === node
+  );
+}
+
+/** Whether `node` is the global object, through which the console and the process can be reached by name. */
+function isGlobalObject(node: ts.Node): boolean {
+  return ts.isIdentifier(node) && ["globalThis", "global"].includes(node.text);
+}
+
+/** Whether the identifier `logPart` here declares or imports something other than the one in shared/one-line.ts. */
+function isOtherLogPart(node: ts.Identifier): boolean {
+  const p = node.parent;
+  if (ts.isImportSpecifier(p) && p.name === node) {
+    const from = p.parent.parent.parent.moduleSpecifier;
+    return !(ts.isStringLiteral(from) && /\/one-line$/.test(from.text)) || (p.propertyName !== undefined && p.propertyName.text !== "logPart");
+  }
+  return (
+    ((ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p) || ts.isClassDeclaration(p)) && p.name === node) ||
+    ((ts.isImportClause(p) || ts.isNamespaceImport(p)) && p.name === node)
+  );
+}
+
+/** What in `node` reaches the console or the process's output, if anything. */
+function reachesOutput(file: string, node: ts.Node): boolean {
+  if (ts.isIdentifier(node) && node.text === "console") return !(file === "server/plugin.ts" && insideFunction(node, "logSink"));
+  if (ts.isIdentifier(node) && node.text === "process" && !isMemberName(node)) {
+    let ref: ts.Node = node;
+    if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) {
+      if (!isGlobalObject(node.parent.expression)) return false;
+      ref = node.parent;
+    }
+    // Only a member that does not write may be read: `process.env`, `process.kill`.
+    return !(ts.isPropertyAccessExpression(ref.parent) && ref.parent.expression === ref && PROCESS_SILENT.has(ref.parent.name.text));
+  }
+  if (ts.isElementAccessExpression(node) && isGlobalObject(node.expression)) return true;
+  if (file === "server/plugin.ts" && readsWriterPastSink(node)) return true;
+  if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
+    if (node.name.text === "stdio") return inheritsOutput(node.initializer);
+    if (node.name.text === "fd") return isOutputFd(node.initializer);
+  }
+  if (ts.isStringLiteralLike(node)) {
+    const p = node.parent;
+    const asModule = ts.isImportDeclaration(p) || ts.isExportDeclaration(p) || ts.isExternalModuleReference(p) || ts.isCallExpression(p);
+    return (asModule && OUTPUT_MODULES.has(node.text)) || OUTPUT_PATH.test(node.text);
+  }
+  if (ts.isCallExpression(node)) {
+    const callee = node.expression;
+    const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+    const fd = node.arguments[0];
+    return FD_WRITES.has(name) && fd !== undefined && ts.isNumericLiteral(fd) && ["1", "2"].includes(fd.text);
+  }
+  return false;
+}
+
+/**
+ * What breaks the log rule in `code` (a file of the daemon's code): a way to the console or the process's
+ * output anywhere but in the sink `logSink` of server/plugin.ts (by name, through the global object, an
+ * import of `console` or `process`, a member of `process` not in `PROCESS_SILENT`, a write to file
+ * descriptor 1 or 2 or a path to them, a child given them by its `stdio` or a stream by its `fd`, and
+ * in server/plugin.ts a read of the writer handed in, `deps.log`, other than as `logSink`'s argument), a `logPart`
+ * other than the one in shared/one-line.ts, and, in server/ outside server/switchboard/, a call of `log`
+ * whose text places a value without `logPart`. A message handed on whole, by its name, is allowed: the
+ * sink puts it on one line.
+ */
+function logRuleBreaks(file: string, code: string): string[] {
+  const source = parseSource(file, code);
+  const found: string[] = [];
+  for (const node of nodesIn(source)) {
+    const at = () => `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
+    if (reachesOutput(file, node)) found.push(at());
+    if (ts.isIdentifier(node) && node.text === "logPart" && file !== "shared/one-line.ts" && isOtherLogPart(node)) found.push(at());
+    if (!file.startsWith("server/") || file.startsWith("server/switchboard/") || !ts.isCallExpression(node)) continue;
+    const callee = node.expression;
+    const isLog =
+      (ts.isIdentifier(callee) && callee.text === "log") ||
+      (ts.isPropertyAccessExpression(callee) && callee.name.text === "log" && !(ts.isIdentifier(callee.expression) && callee.expression.text === "console"));
+    if (isLog && !node.arguments.every((arg) => ts.isIdentifier(arg) || placesValuesThroughLogPart(arg))) found.push(at());
+  }
+  return found;
+}
+
+test("source check: in the daemon's code only the log sink reaches the console or process output, and every value in a log text outside switchboard goes through logPart", () => {
+  const daemon: Array<[string, string]> = [
+    ...sourcesIn(["server", "shared"]),
+    ["index.server.ts", readFileSync(join(ROOT, "index.server.ts"), "utf8")],
+  ];
+  assert.deepEqual(
+    daemon.flatMap(([file, code]) => logRuleBreaks(file, code)),
+    [],
+  );
+});
+
+test("source check of the log lines: it finds each way to the console or process output and a value outside logPart", () => {
+  const breaks = (code: string, file = "server/x.ts") => logRuleBreaks(file, code).length;
+  const fromOneLine = 'import { logPart } from "../shared/one-line"; ';
+  assert.equal(breaks(`${fromOneLine}log(\`a \${logPart(x)} b \${y ? \` c \${logPart(y)}\` : ""}\` + "d"); this.log(message);`), 0);
+  assert.equal(breaks("log(`a ${x}`);"), 1);
+  assert.equal(breaks("this.options.log(`a ${n}`);"), 1);
+  assert.equal(breaks('this.log(`a ${y ? ` c ${y}` : ""}`);'), 1);
+  assert.equal(breaks('log("a " + x);'), 1);
+  assert.equal(breaks("log(error.message);"), 1);
+  assert.equal(breaks("log(`a ${x}`);", "server/switchboard/x.ts"), 0);
+  assert.equal(breaks("log(`a ${x}`);", "shared/x.ts"), 0);
+  // A logPart of its own, or one taken from elsewhere, does not count.
+  assert.equal(breaks("function logPart(x) { return x; } log(`a ${logPart(x)}`);"), 1);
+  assert.equal(breaks("const logPart = (x) => x;"), 1);
+  assert.equal(breaks('import { logPart } from "./other";'), 1);
+  assert.equal(breaks('import { oneLine as logPart } from "../shared/one-line";'), 1);
+  assert.equal(breaks("export function logPart(x) { return x; }", "shared/one-line.ts"), 0);
+  // The console, by any way to it.
+  assert.equal(breaks('console.error("a");'), 1);
+  assert.equal(breaks("const { log: say } = console;"), 1);
+  assert.equal(breaks("globalThis.console.log(m);"), 1);
+  assert.equal(breaks('globalThis["console"].log(m);'), 1);
+  assert.equal(breaks('import { log as say } from "node:console";'), 1);
+  assert.equal(breaks('const c = require("console");'), 1);
+  assert.equal(breaks('console.log("a");', "shared/x.ts"), 1);
+  assert.equal(breaks('console.log("a");', "index.server.ts"), 1);
+  assert.equal(breaks("function logSink() { return console.log; }"), 1);
+  assert.equal(breaks("function logSink() { return (m) => console.log(`[agent-vault] ${m}`); }", "server/plugin.ts"), 0);
+  assert.equal(breaks("function other() { console.log(m); }", "server/plugin.ts"), 1);
+  // The process's output, by any way to it; only its members on the list of those that do not write stay open.
+  assert.equal(breaks('process.stderr.write("a");'), 1);
+  assert.equal(breaks('process["stdout"].write("a");'), 1);
+  assert.equal(breaks("const { stdout } = process;"), 1);
+  assert.equal(breaks("const p = process; p.stdout.write(m);"), 1);
+  assert.equal(breaks("globalThis.process.stdout.write(m);"), 1);
+  assert.equal(breaks('import { stderr } from "node:process";'), 1);
+  assert.equal(breaks('import * as proc from "process";'), 1);
+  assert.equal(breaks("writeSync(2, m);"), 1);
+  assert.equal(breaks("fs.writeSync(1, m);"), 1);
+  assert.equal(breaks('createWriteStream("/dev/stderr");'), 1);
+  assert.equal(breaks("process.emitWarning(m);"), 1);
+  assert.equal(breaks("process._rawDebug(m);"), 1);
+  assert.equal(breaks('process.emit("warning", m);'), 1);
+  assert.equal(breaks("process.kill(-pid); const env = process.env; const uid = process.getuid?.();"), 0);
+  assert.equal(breaks("child.stdout.on(m); const o = { process: 1 }; interface I { process: number }"), 0);
+  // A child that writes to the daemon's output, by inheriting it or by its file descriptor.
+  assert.equal(breaks('spawn(cmd, args, { stdio: "inherit" });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: ["ignore", "inherit", "pipe"] });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: ["ignore", "pipe", 2] });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: [0, 1, "pipe"] });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });'), 0);
+  assert.equal(breaks("createWriteStream(null, { fd: 2 });"), 1);
+  assert.equal(breaks("createWriteStream(null, { fd: 1 });"), 1);
+  assert.equal(breaks("createWriteStream(null, { fd: handle });"), 0);
+  assert.equal(breaks('createWriteStream("/dev/fd/1");'), 1);
+  assert.equal(breaks('appendFileSync("/dev/fd/2", m);'), 1);
+  // The writer handed in reaches the log only through the sink.
+  assert.equal(breaks("const log = logSink(deps.log);", "server/plugin.ts"), 0);
+  assert.equal(breaks('deps.log?.("a");', "server/plugin.ts"), 1);
+  assert.equal(breaks("const write = deps.log;", "server/plugin.ts"), 1);
+  assert.equal(breaks('deps["log"]("a");', "server/plugin.ts"), 1);
+  assert.equal(breaks("const { log: write } = deps;", "server/plugin.ts"), 1);
+  assert.equal(breaks("const log = logSink(other(deps.log));", "server/plugin.ts"), 1);
 });
 
 test("a hook right after start waits for the settings instead of skipping the session", async () => {
@@ -663,17 +982,22 @@ test("review 2: a replaced client does not log in again", async () => {
 test("review 2: a wider older session is revoked too, not only the current one", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 }, { now: () => now });
-  await settle(200);
+  const { h, stop, logs } = start({ assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 }, { now: () => now });
+  const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
   await h.runHook("agent.open.before", { request: openRequest() });
+  // A start that runs out of its time limit returns while its fetch goes on: the clock moves on
+  // only once the first session exists, so it is made before the 13 hours and is renewed.
+  await until(() => fetched() === 1, "the first session is fetched");
   now += 13 * 3_600_000;
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
-  await settle(100);
+  await until(() => fetched() === 2, "the renewal fetched a second session");
   assert.equal(mock.activeSessions().length, 2, "renewed; the older session still runs");
   mock.services = mock.services.map((s) => (s.name === "test-b" ? { ...s, bundles: ["bundle-a"] } : s));
   await h.rpc("agent-vault.catalog", { refresh: true });
+  // The read can outlast the call's time limit; the sessions are revoked once it lands.
+  await until(() => logs.some((l) => l.startsWith("a service left the assignment of project prj-a; revoked")), "the wider sessions are revoked");
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
-  await settle(100);
+  await until(() => fetched() === 3, "a session that fits is fetched");
   assert.deepEqual(mock.activeSessions().map((s) => s.services), [["test-a2"]]);
   await stop();
 });
@@ -1014,7 +1338,6 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
       { defaultServices: ["test-b"] },
       { now: () => clock, pruneIntervalMs, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
     );
-    const listed = (server: MockInfisical) => server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
     await until(() => listed(mock), "the check for leftovers at start has read its list");
     await h.runHook("agent.open.before", { request: openRequest() });
     h.setSettings({ infisicalUrl: other.url });

@@ -10,6 +10,9 @@ credential files, and the assignment is a convenience, not a boundary.
 The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo
 daemon (everyone with its password) can change the assignment.
 
+Each line the plugin writes to the daemon log stays one line: a value from outside (a workspace ID, a name, an
+error's message) cannot add a line that looks like the plugin's.
+
 ## Harden the host identity
 
 The machine identity can open sessions for every service in the bundles granted to it. Whoever holds its client

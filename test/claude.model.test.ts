@@ -9,8 +9,9 @@ import {
   classify,
   DAY,
   decideSwitch,
+  failedCheck,
   HOUR,
-  keepModelChecks,
+  keepLimitChecks,
   limitedUntil,
   limitEnded,
   MINUTE,
@@ -646,7 +647,7 @@ test("C10: a limit found with an agent's model holds until its reset, also while
   }
 });
 
-test("C8: keeping only the newest checks with a model never changes what they tell, however many failed after a limit", () => {
+test("C8: keeping only the newest checks never changes what they tell, in general and for a model, however many failed after a limit", () => {
   const failures: CheckAnswer[] = [{ failure: "timeout" }, { status: 529, headers: { "request-id": "req_1" } }];
   const check = fc.record({
     minutesAgo: fc.integer({ min: 0, max: (3 * DAY) / MINUTE }),
@@ -666,16 +667,99 @@ test("C8: keeping only the newest checks with a model never changes what they te
           }
           return classify(failures[failure]!, at);
         });
-      const kept = keepModelChecks(readings, length);
+      const kept = keepLimitChecks(readings, length);
       assert.ok(kept.length <= length, "no more than the length");
       assert.deepEqual(kept, readings.filter((r) => kept.includes(r)), "in the order made");
       assert.deepEqual(kept.slice(-1), readings.slice(-1), "the newest check stays");
       const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
       const judged = (list: readonly Reading[]) => stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: list } } });
       assert.deepEqual(judged(kept), judged(readings));
+      // Kept as the general checks: the same state and limit (the pace reads only the newest ones anyway).
+      const general = (list: readonly Reading[]) => {
+        const state = accountState(list, NOW);
+        return state.kind === "limited" ? { kind: state.kind, until: state.until, failed: state.failed } : { kind: state.kind };
+      };
+      assert.deepEqual(general(kept), general(readings), "in general");
     }),
     params,
   );
+});
+
+test("C8: a limit a general check found holds through any run of failed checks until its end; only after it does the newest failed check decide", () => {
+  type Told = "room" | "full" | "refused" | "limited" | "failed";
+  const failures: CheckAnswer[] = [
+    { failure: "timeout" },
+    { failure: "unreachable" },
+    { status: 529, headers: { "request-id": "req_1" } },
+    { status: 502, headers: {} },
+    { status: 401, headers: { "request-id": "req_1" } },
+  ];
+  const check = fc.record({
+    minutesAgo: fc.integer({ min: 0, max: (3 * DAY) / MINUTE }),
+    told: fc.constantFrom<Told>("room", "full", "refused", "limited", "failed", "failed", "failed"),
+    // How long after the check its limit ends, in minutes.
+    lasts: fc.integer({ min: 1, max: (5 * DAY) / MINUTE }),
+    failure: fc.integer({ min: 0, max: failures.length - 1 }),
+  });
+  fc.assert(
+    fc.property(fc.array(check, { maxLength: 30 }), (generated) => {
+      const checks = [...generated].sort((x, y) => y.minutesAgo - x.minutesAgo);
+      const readings = checks.map(({ minutesAgo, told, lasts, failure }) => {
+        const at = NOW - minutesAgo * MINUTE;
+        const end = sec(at + lasts * MINUTE);
+        if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
+        if (told === "full") return classify({ status: 200, headers: rateHeaders(0.15, 1, { "anthropic-ratelimit-unified-7d-reset": end }) }, at);
+        if (told === "refused") return classify({ status: 429, headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": end } }, at);
+        if (told === "limited") return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
+        return classify(failures[failure]!, at);
+      });
+      const state = accountState(readings, NOW);
+      const told = checks.filter((c) => c.told !== "failed").at(-1);
+      const end = told && told.told !== "room" ? NOW - told.minutesAgo * MINUTE + told.lasts * MINUTE : null;
+      const latest = readings.at(-1);
+      if (end !== null && end > NOW) {
+        assert.equal(state.kind, "limited", "the limit holds until its end, whatever failed after it");
+        assert.equal(state.kind === "limited" && state.until, end);
+        // The newest check failing is still told, beside the limit, while it is as recent as one told without a limit.
+        const current = latest?.kind === "error" && latest.error !== "limited" && NOW - latest.at <= 30 * MINUTE;
+        const failed = current ? { error: latest.error, status: latest.status, at: latest.at } : undefined;
+        assert.deepEqual(state.kind === "limited" && state.failed, failed);
+      } else if (!latest || NOW - latest.at > 30 * MINUTE) assert.equal(state.kind, "unknown", "a stale check says nothing");
+      else if (checks.at(-1)!.told === "failed") assert.equal(state.kind, "error", "after the limit's end, the failed check decides");
+      else if (end !== null) assert.equal(state.kind, "unknown", "a limit that ended since: unchecked");
+      else assert.equal(state.kind, "ok");
+    }),
+    params,
+  );
+});
+
+test("C8: a failed check after a limit is told beside it only while it is recent, as without the limit", () => {
+  // a: refused at its weekly limit 50 hours ago, then a check whose token was refused 48 hours ago, nothing since.
+  const full = classify({ status: 200, headers: rateHeaders(0.4, 1) }, NOW - 50 * HOUR);
+  const rejected = classify({ status: 401, headers: { "request-id": "req_1" } }, NOW - 48 * HOUR);
+  assert.equal(accountState([rejected], NOW).kind, "unknown", "without the limit, the old failure says nothing");
+  const state = accountState([full, rejected], NOW);
+  assert.equal(state.kind, "limited");
+  assert.equal(failedCheck(state), null, "with the limit, the old failure says nothing either");
+  const recent = classify({ status: 401, headers: { "request-id": "req_1" } }, NOW - 30 * MINUTE);
+  assert.deepEqual(failedCheck(accountState([full, recent], NOW)), { error: "token-rejected", status: 401, at: NOW - 30 * MINUTE }, "a recent one is told");
+});
+
+test("C8: a weekly limit found before a failed general check counts for an agent's model whose own limit ends earlier", () => {
+  // a: the weekly window full for three days, then a check that got no answer; FABLE refused on a for four hours. b has room.
+  const accounts = [account("a"), account("b")];
+  const weekly = classify({ status: 200, headers: rateHeaders(0.4, 1) }, NOW - 20 * MINUTE);
+  const timeout = classify({ failure: "timeout" }, NOW - MINUTE);
+  const histories = { a: [weekly, timeout], b: [ok(NOW - MINUTE, 0.2, 0.3)] };
+  const modelChecks: ModelChecks = { a: { [FABLE]: [fableLimit(NOW + 4 * HOUR)] } };
+  const fable = { model: FABLE, checks: modelChecks };
+  const state = stateFor(histories, "a", NOW, fable);
+  assert.equal(state.kind === "limited" && state.until, NOW + 3 * DAY, "free for FABLE at the weekly reset, not at FABLE's own");
+  assert.equal(accountState(histories.a, NOW).kind, "limited", "in general too");
+  const opened = accountAtOpen({ chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW, model: FABLE, modelChecks });
+  assert.deepEqual(opened.newOverride, { account: "b", from: "a", until: NOW + 3 * DAY, at: NOW }, "the move holds until the weekly reset");
+  const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW });
+  assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: NOW + 3 * DAY }, "other models: the weekly limit too");
 });
 
 test("C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads agentModels", () => {

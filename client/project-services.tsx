@@ -18,6 +18,7 @@ import { assignedServices, setAssignment, setDefaultServices, type Settings } fr
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
+import { typeScale } from "./type-scale";
 
 type Update = (change: (values: Settings) => Settings) => Promise<boolean>;
 
@@ -288,7 +289,7 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
       {editing ? (
         <Modal
           title={editing.kind === "defaults" ? "Defaults for new projects" : editing.name}
-          icon={<Icon name="KeyRound" size={16} color={shared.theme.colors.foregroundMuted} />}
+          icon={<Icon name="KeyRound" size={typeScale(shared.theme.fontSize).px(16)} color={shared.theme.colors.foregroundMuted} />}
           open={open}
           onOpenChange={setOpen}
         >

@@ -226,11 +226,25 @@ export function runsOutAt(history: readonly Reading[], which: "fiveHour" | "week
   return at < lastWindow.resetsAt ? Math.round(at) : null;
 }
 
+/** A check that failed: why, with the status of the answer when there was one. */
+export interface FailedCheck {
+  error: CheckError;
+  status: number | null;
+  at: number;
+}
+
 /** An account as the checks show it now. */
 export type AccountState =
   | { kind: "unknown" }
-  | { kind: "error"; error: CheckError; status: number | null; at: number }
-  | { kind: "limited"; until: number; reading: Reading }
+  | ({ kind: "error" } & FailedCheck)
+  | {
+      kind: "limited";
+      until: number;
+      /** The check that found the limit. */
+      reading: Reading;
+      /** The newest check, when it failed after the one that found the limit and is not stale: the limit still holds, and the failure is told beside it. */
+      failed?: FailedCheck;
+    }
   | {
       kind: "ok";
       reading: Reading & { kind: "ok" };
@@ -240,17 +254,36 @@ export type AccountState =
       lastsUntil: number | null;
     };
 
+/**
+ * An account as its checks show it now. A limit found by the newest check that told the limit
+ * (`limitChecks`) holds until its end, also while that check is stale and while checks that failed
+ * otherwise came after it; the newest of those is kept beside it (`failed`) while it is not stale,
+ * as a failed check without a limit. Without such a limit,
+ * the newest check decides: stale, or a limit that has ended since, says nothing; a failed one is an
+ * error.
+ */
 export function accountState(history: readonly Reading[], now: number): AccountState {
   const latest = history.at(-1);
-  // A limit outlasts the check that found it.
-  const until = limitedUntil(latest, now);
-  if (until !== null && latest) return { kind: "limited", until, reading: latest };
+  const told = limitChecks(history).at(-1);
+  const until = limitedUntil(told, now);
+  if (until !== null && told) {
+    // A failed check is told only while it is recent, as without the limit: a stale one says nothing.
+    const current = latest && latest !== told && latest.kind === "error" && now - latest.at <= STALE_MS;
+    const failed = current ? { error: latest.error, status: latest.status, at: latest.at } : null;
+    return { kind: "limited", until, reading: told, ...(failed ? { failed } : {}) };
+  }
   if (!latest || now - latest.at > STALE_MS || limitEnded(history, now)) return { kind: "unknown" };
   if (latest.kind === "error") return { kind: "error", error: latest.error, status: latest.status, at: latest.at };
   const fiveHourRunsOut = runsOutAt(history, "fiveHour");
   const weekRunsOut = runsOutAt(history, "week");
   const ends = [fiveHourRunsOut, weekRunsOut].filter((t): t is number => t !== null);
   return { kind: "ok", reading: latest, fiveHourRunsOut, weekRunsOut, lastsUntil: ends.length ? Math.min(...ends) : null };
+}
+
+/** The newest check, when it failed: what an account in error, or at a limit found before the failure, has to tell. */
+export function failedCheck(state: AccountState): FailedCheck | null {
+  if (state.kind === "error") return { error: state.error, status: state.status, at: state.at };
+  return state.kind === "limited" ? (state.failed ?? null) : null;
 }
 
 /**
@@ -313,30 +346,30 @@ export function modelOfAgent(agent: { model?: string | null; runtimeInfo?: { mod
 }
 
 /**
- * The checks made with a model that tell its limit: those that answered with numbers or a refusal.
- * A check that failed otherwise (no answer, an overloaded or broken service) tells nothing of the
- * model's limit, so a limit found before it still stands; the general check says whether the
- * account answers at all.
+ * The checks that tell a limit: those that answered with numbers or a refusal. A check that failed
+ * otherwise (no answer, an overloaded or broken service, a token refused) tells nothing of the
+ * limit, so a limit found before it still stands until its end. One rule for the general checks
+ * and those with a model; for a model, the general check says whether the account answers at all.
  */
-export function modelLimitChecks(history: readonly Reading[]): readonly Reading[] {
+export function limitChecks(history: readonly Reading[]): readonly Reading[] {
   return history.filter((r) => r.kind === "ok" || r.error === "limited");
 }
 
 /**
- * At most `length` (two or more) checks made with a model: the newest ones, and the newest one
- * that told its limit (`modelLimitChecks`) in place of the oldest when only failed checks came
- * after it. So a run of failed checks, however long, never drops a limit found before it, and what
- * the checks tell for the model stays as it was.
+ * At most `length` (two or more) checks, general or with a model: the newest ones, and the newest
+ * one that told the limit (`limitChecks`) in place of the oldest when only failed checks came after
+ * it. So a run of failed checks, however long, never drops a limit found before it, and what the
+ * checks tell stays as it was.
  */
-export function keepModelChecks(history: readonly Reading[], length: number): Reading[] {
+export function keepLimitChecks(history: readonly Reading[], length: number): Reading[] {
   const newest = history.slice(-length);
-  const told = modelLimitChecks(history).at(-1);
+  const told = limitChecks(history).at(-1);
   return !told || newest.includes(told) ? newest : [told, ...newest.slice(1)];
 }
 
 /**
  * An account as the checks show it for an agent's model: the general check, unless the newest
- * check made with that model that told its limit (`modelLimitChecks`) finds the account at its
+ * check made with that model that told its limit (`limitChecks`) finds the account at its
  * limit, or found a limit that has ended since (then it counts as unchecked for that model until
  * checked with it again, see `limitEnded`). A limit found with the model outlasts the check that
  * found it, as a general one does: it holds while the general check is stale or failed. At both a
@@ -346,7 +379,7 @@ export function keepModelChecks(history: readonly Reading[], length: number): Re
 export function stateFor(histories: Histories, name: string, now: number, view?: ModelView | null): AccountState {
   const general = accountState(histories[name] ?? [], now);
   if (!view) return general;
-  const checks = modelLimitChecks(view.checks[name]?.[view.model] ?? []);
+  const checks = limitChecks(view.checks[name]?.[view.model] ?? []);
   const own = accountState(checks, now);
   if (general.kind === "limited") return own.kind === "limited" && own.until > general.until ? own : general;
   if (own.kind === "limited") return own;

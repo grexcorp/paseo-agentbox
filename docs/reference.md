@@ -61,6 +61,12 @@ The Claude accounts have a settings document of their own (`claude-accounts`), d
 [Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
 [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab with the state of both parts.
 
+Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
+(`SettingsRow`, such as the *Error* pill when the Claude account settings cannot be read) stands where Paseo puts it,
+also on a phone: the plugin moves a pill under its line's text on a phone only in its own rows, tiles, *More* lines
+and Claude account cards. And the project picker on the *Claude accounts* tab (`SettingsSelect`) takes plain text
+only, so it shows no account mark beside an account's name.
+
 The settings document is plain JSON on the daemon and is sent to every connected client. It holds paths and
 choices, never a secret.
 
@@ -97,12 +103,11 @@ No session is added to:
 
 - agents opened without a workspace (Paseo's internal helpers),
 - history-only opens,
-- workspaces Paseo marks as untrusted (change requests from forks, Paseo 0.19 and later). The plugin remembers
-  the mark in the workspace's metadata and in its own `untrusted.json`, because Paseo reports it only when the
-  workspace is created. A fork workspace created while the plugin was not running is therefore not marked. After
-  you checked the code, *Allow Sessions* in the panel lifts the mark. While `untrusted.json` exists but cannot be
-  read, no workspace gets a session. On Paseo 0.18.2 forks are not marked, so their workspaces get sessions like
-  any other.
+- workspaces Paseo marks as untrusted (change requests from forks). The plugin remembers the mark in the
+  workspace's metadata and in its own `untrusted.json`, because Paseo reports it only when the workspace is
+  created. A fork workspace created while the plugin was not running is therefore not marked. After you checked
+  the code, *Allow Sessions* in the panel lifts the mark. While `untrusted.json` exists but cannot be read, no
+  workspace gets a session.
 
 ## Files the plugin keeps
 
@@ -213,7 +218,12 @@ when the list was read, with *Refresh* (a quiet button) right after it; the grou
 *Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
 *Shared box*, used by projects without a box of their own).
 
-Each row shows the project's name (or the box name), the box's state in a word (*Running*, *Stopped*, *Not
+The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
+buttons, marks, icons, the dialogs' text fields and the title's least width grow with it, its paddings and gaps stay.
+Paseo before 0.21 gives no size, and the plugin draws its text at Paseo's default (14 px).
+
+Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
+name, after an empty space of the icon's size, so the names line up), the box's state in a word (*Running*, *Stopped*, *Not
 working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
 address, and one main button: *Start*, *Stop*, or *Create Box* for a project whose folder name is a box name
 without a box. A project whose folder name is no box name, or shared with another project, has no button and
@@ -304,9 +314,11 @@ What the box command is called with, and what its exit codes mean, is in [Setup]
 
 ## The Connections tab
 
-The tab only reads: Paseo's project list, the box list through the Boxes tab's call (`agent-vault.boxes`, read as
-often as the Boxes tab reads it, and shared with it), and the plugin's settings documents `agent-vault` and
-`claude-accounts`. It makes no other call and changes nothing; every change is made in the other tabs. The one thing
+The tab only reads: Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
+through Paseo's own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes
+tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads it, and shared with it), and the plugin's
+settings documents `agent-vault` and `claude-accounts`. It makes no other call and changes nothing; every change is
+made in the other tabs. The one thing
 it keeps is whether this device shows the list or the map, in the plugin's device settings (`device`), never on
 the host.
 
@@ -314,21 +326,27 @@ At the top, three big numbers: *Projects* (of this host), *Claude accounts* (in 
 *Services* (the services and bundles assigned to any project of this host, a bundle counting once). The chosen one
 is drawn filled and decides how the list is sorted; *Projects* is chosen when the tab opens. *Find a project*
 filters every list to the projects whose title holds what is typed, ignoring case and spaces around it; a list
-without a match says so in one sentence.
+without a match says so in one sentence. The text follows Paseo's Interface size, and so do the columns, the marks
+and the search field: with larger text a narrower tab shows the rows on two lines, and a smaller map shows
+as the list.
 
-- **By projects:** one card per project, shaped like a tall pill, sorted by title, in fixed columns that line up from
-  card to card: the box state with its dot, in the Boxes tab's words (left out without a box overview), the Claude
-  account its new agents get with its mark (left out when no account is listed; *No account* when the project's
-  account is not in the list), and the number of services. On a narrow screen the title (up to two lines) and *More*
-  take the first line and the columns the second.
+- **By projects:** one card per project, shaped like a tall pill, sorted by title, its [icon](#project-icons) before
+  its title, in fixed columns that line up from card to card: the box state with its dot, in the Boxes tab's words
+  (left out without a box overview), the Claude account its new agents get with its mark (left out when no account
+  is listed; *No account* when the project's account is not in the list), and the number of services. On a narrow
+  screen the icon, the title (up to two lines) and *More* take the first line and the columns the second, where the
+  account gets all the width the others leave; where the tab's measured width leaves the account too little room for
+  its name on that line (large text on a phone), the services take a third line.
   *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box, the
   Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
   Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
-  only a chevron (›) at its right end; a screen reader reads it as the tab it opens (*Open in Boxes*, *Open in Claude
-  Accounts*, *Open in Agent Vault*). On a wide screen the values start where the row's account column starts, so the
-  account's mark and name stand under the row's; without an account column they start at the row's first column,
-  and without any column the labels take a column of their own. A value runs to the line's right end, less the
-  chevron. A jump only opens the tab; it does not preselect the project there.
+  only a chevron (›) at its right end; a screen reader reads its label, its value and the tab it opens (*Claude
+  account: Studio, the active account. Open in Claude Accounts*; *Services: github, stripe. Open in Agent Vault*).
+  On a wide screen the values start where the row's account column starts, so the account's mark and name stand
+  under the row's; without an account column they start where the box column stands in a card with every column,
+  taking the room of the columns the card leaves out, and without any column the labels take a column of their own.
+  A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
+  opens the tab; it does not preselect the project there.
 - **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
   account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
   always written beside it.
@@ -344,17 +362,26 @@ to the tab that says what is wrong; the tab never reads an unknown state as "no 
 shows names only (project titles, box state words, account names, service and bundle names), never an address, a
 token, a folder path or a credential, not even behind *More*.
 
+### Project icons
+
+In every list of the Boxes and Connections tabs that names a project (the list by projects, the lists by account and
+by service, the map's projects and the Boxes tab's rows), its icon stands before its name: Paseo's own icon of the
+project, as its sidebar shows it, or the coloured initial Paseo shows while it has none. A screen reader skips it and
+reads the name. Paseo's icon loads the picture through Paseo's own cache, as for its sidebar: that is Paseo's read,
+not a call of the plugin.
+
 ### The map
 
 On a wide screen, *List | Map* at the right of the title switches between the list and a map; the choice is kept on
 this device. A narrow screen (a phone, or a tab narrower than the list's columns) shows the list without the switch,
 and a map wider than the tab shows as the list, with *Too many to draw here; this is the list.* above it; the map
-widens by a lane for each Claude account or service past what the gaps between its columns hold. The map takes the
+widens by a lane for each Claude account or service past what the gaps between its columns hold, and its columns and
+nodes grow with Paseo's Interface size (never below their width at the default size). The map takes the
 place of the big numbers, the search and the list:
 three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
-projects), *Projects* (by title, each with its box dot, left out without a box overview) and *Services* (by name,
-each with the number of its projects). A line joins each project to its Claude account, in the account's colour, and
-to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
+projects), *Projects* (by title, each with its box dot, left out without a box overview, and its icon) and
+*Services* (by name, each with the number of its projects). A line joins each project to its Claude account, in the
+account's colour, and to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
 which its lines branch to its projects, and each service one in the gap before it, where its projects' lines meet.
 Lines that share no node never run on top of each other. Lines are faint until something is picked. A screen reader
 reads each item as one choice of the map, with what it is: *Claude account Work: 2 projects*, *Service github: 5
