@@ -1,10 +1,11 @@
-// What the Connections tab shows (client/connections-view.ts): invariants N1-N6 and examples.
+// The Connections tab as a list (client/connections-list.ts), made from the model (client/connections-model.ts):
+// invariants N2 and N4-N7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import { boxesView, NO_TAB_STATE, type BoxesAnswer, type TabProject } from "../client/boxes-view";
+import type { BoxesAnswer } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import {
   connectionsView,
@@ -15,58 +16,13 @@ import {
   type Pivot,
   type ProjectRow,
   type TabState,
-} from "../client/connections-view";
-import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
-import type { Box } from "../shared/boxes";
-import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
-import type { BoxesResult } from "../shared/rpc";
-import { settingsSchema, type Settings } from "../shared/settings";
+} from "../client/connections-list";
+import { connectionsModel, type Inputs } from "../client/connections-model";
+import { claudeSettingsSchema } from "../shared/claude-settings";
+import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
 
-const NOW = Date.UTC(2026, 11, 13, 12, 0);
-const CHECKED = NOW - 60_000;
-const iso = (at: number) => new Date(at).toISOString();
-
-const box = (name: string, state = "running"): Box => ({ name, state, imageCurrent: true, preview: null, role: null });
-const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => ({
-  available: true,
-  boxes,
-  skipped: 0,
-  checkedAt: iso(CHECKED),
-  jobs: [],
-  ...patch,
-});
-
-const PROJECTS: TabProject[] = [
-  { id: "p-shop", rootPath: "/home/user/projects/web-shop", title: "web-shop" },
-  { id: "p-notes", rootPath: "/home/user/projects/research-notes", title: "research-notes" },
-  { id: "p-billing", rootPath: "/home/user/projects/billing-api", title: "billing-api" },
-  { id: "p-blog", rootPath: "/srv/blog", title: "blog" },
-];
-const BOXES = answer([box("web-shop"), box("billing-api", "exited"), box("research-notes", "dead")]);
-const VAULT: Settings = settingsSchema.parse({
-  defaultServices: ["github"],
-  assignments: { "p-shop": ["stripe", "github", "bundle:observability"], "p-notes": [], "p-billing": ["stripe"] },
-});
-const CLAUDE: ClaudeSettings = claudeSettingsSchema.parse({
-  accounts: [
-    { name: "work", label: "Work" },
-    { name: "personal", label: "" },
-    { name: "studio", label: "Studio" },
-  ],
-  activeAccount: "work",
-  projectAccounts: { "p-notes": "personal", "p-billing": "gone" },
-});
-
-const input = (patch: Partial<Parameters<typeof connectionsView>[0]> = {}) => ({
-  projects: PROJECTS,
-  boxes: BOXES as BoxesAnswer,
-  vault: VAULT as Settings | null,
-  claude: CLAUDE as ClaudeSettings | null,
-  now: NOW,
-  ...patch,
-});
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
-const view = (patch: Partial<Parameters<typeof connectionsView>[0]> = {}, tab: Partial<TabState> = {}) => connectionsView(input(patch), state(tab));
+const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
 
 const projectRows = (v: ConnectionsView): ProjectRow[] =>
   v.sections.flatMap((s) => s.rows).filter((r): r is ProjectRow => r.kind === "project");
@@ -153,20 +109,6 @@ test("the box line while the list loads, without a box overview, and when the ca
   }
 });
 
-test("the box line follows the Boxes tab: a job under way, a folder name that is no box name, two projects with one folder name", () => {
-  const projects: TabProject[] = [
-    ...PROJECTS,
-    { id: "p-odd", rootPath: "/srv/My_Project", title: "odd" },
-    { id: "p-a", rootPath: "/srv/a/api", title: "api a" },
-    { id: "p-b", rootPath: "/srv/b/api", title: "api b" },
-  ];
-  const jobs: BoxJob[] = [{ action: "stop", name: "web-shop", data: false, state: "running", reason: null, startedAt: iso(CHECKED), endedAt: null }];
-  const v = view({ projects, boxes: answer(BOXES.boxes, { jobs }) });
-  assert.deepEqual(row(v, "web-shop").box, { word: "Stopping…", dot: "busy" });
-  assert.deepEqual(row(v, "odd").box, { word: BOX_TEXTS.noName, dot: null });
-  assert.deepEqual(row(v, "api a").box, { word: BOX_TEXTS.ambiguous, dot: null });
-});
-
 test("no Claude account listed: the account is left out of every row, the tile counts none", () => {
   for (const claude of [null, claudeSettingsSchema.parse({})]) {
     const v = view({ claude }, { opened: new Set(["p-shop"]) });
@@ -240,7 +182,7 @@ test("pressing a row of another list shows the project in the list by projects, 
   const before = state({ pivot: "services", search: "shop", opened: new Set(["p-notes"]) });
   const after = showProject(before, "p-shop");
   assert.deepEqual([after.pivot, after.search, [...after.opened].sort()], ["projects", "", ["p-notes", "p-shop"]]);
-  assert.equal(row(connectionsView(input(), after), "web-shop").open, true);
+  assert.equal(row(list(inputs(), after), "web-shop").open, true);
   // More and Less only open and close the row.
   const toggled = toggleProject(state({ search: "web" }), "p-shop");
   assert.deepEqual([toggled.pivot, toggled.search, [...toggled.opened]], ["projects", "web", ["p-shop"]]);
@@ -279,133 +221,30 @@ test("empty states in one plain sentence: no projects, no hits", () => {
 
 // ---- Properties ----------------------------------------------------------------------------------
 
-const NAMES = ["web-shop", "research-notes", "billing-api", "none", "docs"];
-const ENTRIES = ["github", "stripe", "sentry", "bundle:observability", "bundle:payments"];
-const hex = fc.stringMatching(/^[0-9a-f]{12}$/);
-/** Addresses, token-like strings and paths, one each per field that is not a name. */
-const secrets = fc.record({
-  url: hex.map((h) => `https://h${h}.example:8443/p`),
-  proxy: hex.map((h) => `http://p${h}.example:17323`),
-  gateway: hex.map((h) => `https://g${h}.example/account/{account}`),
-  path: hex.map((h) => `/home/user/${h}/secret`),
-  token: hex.map((h) => `tok_${h}${h}`),
-  preview: hex.map((h) => `https://v${h}.example/`),
-});
-type Secrets = { url: string; proxy: string; gateway: string; path: string; token: string; preview: string };
-
-const anyProjects = (s: Secrets) =>
-  fc.uniqueArray(
-    fc.record({
-      id: fc.constantFrom("p1", "p2", "p3", "p4", "p5", "p6", "p7"),
-      rootPath: fc.oneof(fc.constantFrom(...NAMES.map((n) => `/srv/${n}`)), fc.constant(`${s.path}/web-shop`), fc.constant(s.path)),
-      title: fc.oneof(fc.string({ maxLength: 6 }), fc.constantFrom("web-shop", "Blog", "API")),
-    }),
-    { maxLength: 7, selector: (p) => p.id },
-  );
-const anyBoxes = (s: Secrets): fc.Arbitrary<BoxesAnswer> =>
-  fc.oneof(
-    fc.constantFrom<BoxesAnswer>("loading", "failed", answer([], { available: false })),
-    fc
-      .tuple(
-        fc.array(
-          fc.record({
-            name: fc.constantFrom(...NAMES),
-            state: fc.constantFrom("running", "exited", "dead", "created"),
-            imageCurrent: fc.boolean(),
-            preview: fc.constantFrom(null, s.preview),
-            role: fc.constantFrom(null, s.token),
-          }),
-          { maxLength: 6 },
-        ),
-        fc.array(
-          fc.record({
-            action: fc.constantFrom(...BOX_ACTIONS),
-            name: fc.constantFrom(...NAMES),
-            data: fc.boolean(),
-            state: fc.constantFrom(...BOX_JOB_STATES),
-            reason: fc.constantFrom(null, ...BOX_JOB_FAILURES),
-            startedAt: fc.constant(iso(CHECKED - 30_000)),
-            endedAt: fc.constantFrom(null, iso(CHECKED - 10_000), iso(CHECKED + 10_000)),
-          }),
-          { maxLength: 3 },
-        ),
-      )
-      .map(([boxes, jobs]) => answer(boxes as Box[], { jobs: jobs as BoxJob[] })),
-  );
-const anyVault = (s: Secrets) =>
-  fc.oneof(
-    fc.constant(null),
-    fc
-      .record({
-        defaultServices: fc.subarray(ENTRIES),
-        assignments: fc.dictionary(fc.constantFrom("p1", "p2", "p3", "p4", "p8"), fc.subarray(ENTRIES), { maxKeys: 5 }),
-      })
-      .map((v) =>
-        settingsSchema.parse({
-          ...v,
-          infisicalUrl: s.url,
-          projectId: s.token,
-          clientIdFile: s.path,
-          clientSecretFile: `${s.path}-2`,
-          proxyUrl: s.proxy,
-          caFile: `${s.path}-ca`,
-          gitUrls: [s.url],
-        }),
-      ),
-  );
-const anyClaude = (s: Secrets) =>
-  fc.oneof(
-    fc.constant(null),
-    fc
-      .record({
-        accounts: fc.uniqueArray(
-          fc.record({ name: fc.constantFrom("work", "personal", "studio", "x1"), label: fc.constantFrom("", "Work", "Ölfeld", "studio 2") }),
-          { maxLength: 4, selector: (a) => a.name },
-        ),
-        activeAccount: fc.constantFrom("", "work", "personal", "gone"),
-        projectAccounts: fc.dictionary(fc.constantFrom("p1", "p2", "p3", "p9"), fc.constantFrom("work", "studio", "gone"), { maxKeys: 4 }),
-      })
-      .map((c) => claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway })),
-  );
 const anyState = (ids: string[]) =>
   fc.record({
     pivot: fc.constantFrom<Pivot>("projects", "accounts", "services"),
     search: fc.constantFrom("", " ", "web", "B", "zz"),
     opened: fc.subarray([...ids, "gone"]).map((list) => new Set(list)),
   });
-const anyCase = secrets.chain((s) =>
-  fc
-    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s))
-    .chain(([projects, boxes, vault, claude]) =>
-      anyState(projects.map((p) => p.id)).map((tab) => ({ s, input: { projects, boxes, vault, claude, now: NOW }, tab })),
-    ),
-);
-const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 400) };
-
-/** Every string anywhere in a value. */
-function stringsIn(value: unknown, out: string[] = []): string[] {
-  if (typeof value === "string") out.push(value);
-  else if (Array.isArray(value)) for (const item of value) stringsIn(item, out);
-  else if (value instanceof Set || value instanceof Map) for (const item of value) stringsIn(item, out);
-  else if (value !== null && typeof value === "object") for (const item of Object.values(value)) stringsIn(item, out);
-  return out;
-}
+const anyCase = anyHost.chain(({ s, inputs: given }) => anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })));
+const list = (given: Inputs, tab: TabState) => connectionsView(connectionsModel(given), tab);
 
 const ids = (v: ConnectionsView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
 const sorted = (list: string[]) => [...list].sort();
 
-test("N1: every project is shown once by projects, in exactly one section by Claude accounts, and by services once per entry or once under No services", () => {
+test("N4: every project is shown once by projects, in exactly one section by Claude accounts, and by services once per entry or once under No services", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given }) => {
       if (given.projects.length === 0) return;
       const all = given.projects.map((p) => p.id);
-      const byProjects = connectionsView(given, state());
+      const byProjects = list(given, state());
       assert.deepEqual(sorted(ids(byProjects)), sorted(all));
-      const byAccounts = connectionsView(given, state({ pivot: "accounts" }));
+      const byAccounts = list(given, state({ pivot: "accounts" }));
       assert.deepEqual(sorted(ids(byAccounts)), sorted(all));
       if (given.vault === null) return;
       const vault = given.vault;
-      const byServices = connectionsView(given, state({ pivot: "services" }));
+      const byServices = list(given, state({ pivot: "services" }));
       const expected = given.projects.flatMap((p) => {
         const entries = vault.assignments[p.id] ?? vault.defaultServices;
         return entries.length === 0 ? [p.id] : [...new Set(entries)].map(() => p.id);
@@ -416,10 +255,10 @@ test("N1: every project is shown once by projects, in exactly one section by Cla
   );
 });
 
-test("N1: with a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it", () => {
+test("N4: with a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given, tab }) => {
-      const v = connectionsView(given, tab);
+      const v = list(given, tab);
       const needle = tab.search.trim().toLowerCase();
       const hits = given.projects.filter((p) => p.title.toLowerCase().includes(needle)).map((p) => p.id);
       assert.deepEqual(new Set(ids(v)), new Set(given.vault === null && tab.pivot === "services" ? [] : hits));
@@ -429,19 +268,21 @@ test("N1: with a search, every list shows exactly the projects whose title holds
   );
 });
 
-test("N2: the counts in the tiles equal what the lists show", () => {
+test("N5: the counts in the tiles are the model's and equal what the lists show", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given }) => {
+      const [projects, accounts, services] = list(given, state()).tiles;
+      const { counts } = connectionsModel(given);
+      assert.deepEqual([projects!.count, accounts!.count, services!.count], [counts.projects, counts.accounts, counts.services]);
       if (given.projects.length === 0) return;
-      const [projects, accounts, services] = connectionsView(given, state()).tiles;
-      assert.equal(connectionsView(given, state()).sections[0]!.rows.length, projects!.count);
-      const accountSections = connectionsView(given, state({ pivot: "accounts" })).sections.filter((s) => s.mark !== null);
+      assert.equal(list(given, state()).sections[0]!.rows.length, projects!.count);
+      const accountSections = list(given, state({ pivot: "accounts" })).sections.filter((s) => s.mark !== null);
       assert.equal(accountSections.length, accounts!.count);
       if (given.vault === null) return assert.equal(services!.count, null);
-      const entrySections = connectionsView(given, state({ pivot: "services" })).sections.filter((s) => s.key.startsWith("entry:"));
+      const entrySections = list(given, state({ pivot: "services" })).sections.filter((s) => s.key.startsWith("entry:"));
       assert.equal(entrySections.length, services!.count);
       for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
-        for (const s of connectionsView(given, state({ pivot })).sections) {
+        for (const s of list(given, state({ pivot })).sections) {
           const n = s.rows.length;
           assert.equal(s.count, pivot === "projects" ? String(n) : `${n} ${n === 1 ? "project" : "projects"}`);
         }
@@ -451,12 +292,12 @@ test("N2: the counts in the tiles equal what the lists show", () => {
   );
 });
 
-test("N3: names only: no string of the view holds an address, a token-like value or a path of the settings or the box list", () => {
+test("N2: names only: no string of the list holds an address, a token-like value or a path of the settings or the box list", () => {
   fc.assert(
     fc.property(anyCase, ({ s, input: given, tab }) => {
       const opened = { ...tab, opened: new Set(given.projects.map((p) => p.id)) };
       for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
-        const all = stringsIn(connectionsView(given, { ...opened, pivot }));
+        const all = stringsIn(list(given, { ...opened, pivot }));
         for (const secret of [...Object.values(s), s.path.slice(0, s.path.lastIndexOf("/")), "{account}", "https://", "http://"]) {
           const found = all.find((text) => text.includes(secret));
           assert.equal(found, undefined, `${pivot} shows ${secret}`);
@@ -467,27 +308,31 @@ test("N3: names only: no string of the view holds an address, a token-like value
   );
 });
 
-test("N4: a project's box word and dot are those of its row in the Boxes tab", () => {
+test("N8: by projects every row has the same columns: a box and an account part exactly when the list names that column", () => {
   fc.assert(
-    fc.property(anyCase, ({ input: given }) => {
-      const rows = projectRows(connectionsView(given, state({ opened: new Set(given.projects.map((p) => p.id)) })));
-      const boxes = boxesView(given.projects, given.boxes, NOW, NO_TAB_STATE).projects;
-      const shown = typeof given.boxes !== "string" && given.boxes.available;
-      for (const r of rows) {
-        const there = boxes.find((b) => b.projectId === r.id)!;
-        if (given.boxes === "loading") assert.deepEqual(r.box, { word: BOX_TEXTS.checking, dot: null });
-        else if (!shown) assert.equal(r.box, null);
-        else assert.deepEqual(r.box, there.state ?? { word: there.hint, dot: null });
-        assert.deepEqual(r.more?.box?.value ?? null, r.box);
+    fc.property(anyCase, ({ input: given, tab }) => {
+      const v = list(given, { ...tab, pivot: "projects" });
+      for (const r of projectRows(v)) {
+        assert.equal(r.box !== null, v.columns.box !== null, r.title);
+        assert.equal(r.account !== null, v.columns.account !== null, r.title);
+        if (r.more !== null) assert.deepEqual(r.more.box?.value ?? null, r.box);
       }
+      assert.equal(v.columns.services, "Services");
     }),
     params,
   );
 });
 
-test("N5: the Connections tab reads only: no RPC but the box list, nothing of the daemon, no settings written, no other plugin's data", () => {
+test("the columns' names: Box without a box overview left out, Claude account without accounts left out", () => {
+  assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services" });
+  assert.deepEqual(view({ boxes: "loading" }).columns.box, "Box");
+  assert.deepEqual(view({ boxes: "failed" }).columns.box, null);
+  assert.deepEqual(view({ claude: null }).columns.account, null);
+});
+
+test("N7: the Connections tab reads only: no RPC but the box list, nothing of the daemon, no settings written, no other plugin's data", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  const files = ["connections-view.ts", "connections-texts.ts", "connections-screen.tsx"].map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+  const files = ["connections-model.ts", "connections-list.ts", "connections-texts.ts", "connections-screen.tsx"].map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
   for (const [file, code] of files) {
     const imports = [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]!);
     assert.deepEqual(imports.filter((i) => /server/.test(i)), [], `${file} imports from the daemon`);
@@ -512,7 +357,7 @@ test("N6: an account's mark is placed by its position in the settings, the same 
     fc.property(anyCase, ({ input: given }) => {
       const accounts = given.claude?.accounts ?? [];
       for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
-        const v = connectionsView(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) }));
+        const v = list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) }));
         const parts = [
           ...v.sections.flatMap((s) => (s.mark === null ? [] : [{ mark: s.mark, name: s.title }])),
           ...v.sections.flatMap((s) => s.rows.flatMap((r) => (r.account === null ? [] : [r.account]))),
@@ -534,11 +379,22 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 
 test("the Connections tab's texts write an ellipsis as one character, and its screen takes type sizes from the visuals", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["connections-texts.ts", "connections-view.ts", "connections-screen.tsx"]) {
+  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
   }
   const screen = readFileSync(join(dir, "connections-screen.tsx"), "utf8");
   assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
+});
+
+test("by projects, the header line and every row take their column widths from one constant, More and Less too", () => {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.equal(screen.match(/^const COLUMNS = /gm)?.length, 1);
+  const cells = [...screen.matchAll(/<Cell width=\{([^}]+)\}/g)].map((m) => m[1]);
+  assert.ok(cells.length >= 7, String(cells.length));
+  for (const width of cells) assert.match(width!, /^COLUMNS\.(box|account|services|toggle)$/);
+  // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
+  assert.match(screen, /width: COLUMNS\.toggle, alignItems: "flex-end"/);
+  assert.match(screen, /<Cell width=\{COLUMNS\.toggle\} \/>/);
 });
