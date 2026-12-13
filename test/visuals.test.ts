@@ -1,7 +1,21 @@
 // The page's pills and meters (client/colors.ts), drawn as the Switchboard plugin draws them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buttonColors, darkTheme, dotColor, luminance, meterColor, pillColors, type ButtonKind, type Colors, type Tone } from "../client/colors";
+import {
+  buttonColors,
+  cardLineColor,
+  darkTheme,
+  dotColor,
+  luminance,
+  meterColor,
+  mix,
+  pillColors,
+  stateWordColor,
+  strongerColors,
+  type ButtonKind,
+  type Colors,
+  type Tone,
+} from "../client/colors";
 
 const LIGHT: Colors = {
   surface0: "#ffffff",
@@ -112,8 +126,8 @@ const PASEO_LIGHT: Colors = {
 
 test("buttons take their colours from the theme only: primary in the accent, red text and red fill in the danger colour", () => {
   assert.deepEqual(buttonColors("primary", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
-  assert.deepEqual(buttonColors("default", LIGHT), { text: "#111111", fill: "#ffffff", border: "#dddddd" });
-  assert.deepEqual(buttonColors("plain", LIGHT), { text: "#666666", fill: "transparent", border: "transparent" });
+  assert.deepEqual(buttonColors("default", LIGHT), { text: "#111111", fill: "#ffffff", border: "#aaaaaa" });
+  assert.deepEqual(buttonColors("plain", LIGHT), { text: "#4d4d4d", fill: "transparent", border: "transparent" });
   assert.deepEqual(buttonColors("redText", LIGHT), { text: "#9d433b", fill: "transparent", border: "transparent" });
   assert.deepEqual(buttonColors("danger", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
   // In a dark theme the danger color is light, so the label takes the dark base surface.
@@ -136,4 +150,97 @@ test("a state dot: running in the success colour, not working in the danger colo
   assert.equal(dotColor("on", LIGHT), "#3e704a");
   assert.equal(dotColor("bad", LIGHT), "#9d433b");
   assert.equal(dotColor("off", LIGHT), "#666666");
+});
+
+test("a colour mixed toward another by a share, channel by channel; no hex colour stays as it is", () => {
+  assert.equal(mix("#000000", "#ffffff", 0), "#000000");
+  assert.equal(mix("#000000", "#ffffff", 1), "#ffffff");
+  assert.equal(mix("#dddddd", "#111111", 0.25), "#aaaaaa");
+  assert.equal(mix("rgb(0, 0, 0)", "#ffffff", 0.5), "rgb(0, 0, 0)");
+  assert.equal(mix("#000000", "white", 0.5), "#000000");
+});
+
+test("the stronger colours are mixed from the theme: quiet text toward the foreground, lines and outlines from the border", () => {
+  assert.deepEqual(strongerColors(LIGHT), { quietText: "#4d4d4d", line: "#c5c5c5", outline: "#aaaaaa" });
+});
+
+test("in Paseo's light and dark themes the stronger quiet text is readable on the page and on a card (4.5:1 or more) and stronger than the muted one", () => {
+  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+    const { quietText } = strongerColors(colors);
+    for (const base of [colors.surface0, colors.surface1]) {
+      assert.ok(ratio(quietText, base) >= 4.5, `${quietText} on ${base}: ${ratio(quietText, base).toFixed(2)}:1`);
+      assert.ok(ratio(quietText, base) > ratio(colors.foregroundMuted, base));
+    }
+  }
+});
+
+test("in Paseo's light and dark themes dividers and card edges stand out more than the border, and a button's outline more still", () => {
+  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+    const { line, outline } = strongerColors(colors);
+    const border = ratio(colors.border, colors.surface1);
+    assert.ok(ratio(line, colors.surface1) >= 1.4 && ratio(line, colors.surface1) > border, `line ${ratio(line, colors.surface1).toFixed(2)}:1`);
+    assert.ok(ratio(outline, colors.surface1) >= 2 && ratio(outline, colors.surface1) > ratio(line, colors.surface1), `outline ${ratio(outline, colors.surface1).toFixed(2)}:1`);
+  }
+});
+
+// Paseo 0.20.3's built-in themes (light and the six dark ones), as its web app defines them.
+const LIGHT_STATUS = { statusSuccess: "#3e704a", statusDanger: "#9d433b", statusWarning: "#7b5d39" };
+const DARK_STATUS = { statusSuccess: "#6cb17b", statusDanger: "#d8847b", statusWarning: "#c09664" };
+const theme = (status: typeof LIGHT_STATUS, colors: Omit<Colors, keyof typeof LIGHT_STATUS | "accent" | "accentForeground">): Colors => ({
+  ...colors,
+  ...status,
+  accent: "#20744a",
+  accentForeground: "#ffffff",
+});
+const PASEO_THEMES: Colors[] = [
+  theme(LIGHT_STATUS, { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", foreground: "#1a1a1e", foregroundMuted: "#71717a", border: "#e4e4e7" }),
+  theme(DARK_STATUS, { surface0: "#181b1a", surface1: "#1e2120", surface2: "#272a29", foreground: "#fafafa", foregroundMuted: "#a1a5a4", border: "#252b2a" }),
+  theme(DARK_STATUS, { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#27272a" }),
+  theme(DARK_STATUS, { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", foreground: "#fafafa", foregroundMuted: "#9a9db0", border: "#242636" }),
+  theme(DARK_STATUS, { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", foreground: "#fafafa", foregroundMuted: "#ada9a5", border: "#2c2a27" }),
+  theme(DARK_STATUS, { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", foreground: "#fafafa", foregroundMuted: "#c8ccd8", border: "#353a47" }),
+  theme(DARK_STATUS, { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#1c1c1c" }),
+];
+
+test("in every Paseo theme the state words and the quiet text read at 5:1 or more on the page and on a card", () => {
+  for (const colors of PASEO_THEMES) {
+    for (const base of [colors.surface0, colors.surface1]) {
+      for (const dot of ["on", "off", "bad", "busy"] as const) {
+        const contrast = ratio(stateWordColor(dot, colors), base);
+        assert.ok(contrast >= 5, `${dot} on ${base}: ${contrast.toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test("a mix keeps its share between 0 and 1, so it always gives a colour", () => {
+  assert.equal(mix("#000000", "#ffffff", 1.5), "#ffffff");
+  assert.equal(mix("#000000", "#ffffff", -1), "#000000");
+});
+
+test("a card's lines: the theme's border unless the card asks for strong lines (only the Boxes tab does)", () => {
+  assert.equal(cardLineColor(LIGHT, false), LIGHT.border);
+  assert.equal(cardLineColor(LIGHT, true), strongerColors(LIGHT).line);
+});
+
+test("only the Boxes tab asks a card for strong lines, so the other tabs' cards keep the border of Paseo's own cards", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  const users: string[] = [];
+  for (const file of await readdir("client")) {
+    if (file.endsWith(".tsx") && /\bstrongLines\b/.test(await readFile(`client/${file}`, "utf8")) && file !== "visuals.tsx") users.push(file);
+  }
+  assert.deepEqual(users, ["boxes-screen.tsx"]);
+});
+
+test("a state word: running in the success colour, not working in the danger colour, stopped and under way quiet; each readable on a card", () => {
+  assert.equal(stateWordColor("on", LIGHT), "#355d3f");
+  assert.equal(stateWordColor("bad", LIGHT), "#813933");
+  assert.equal(stateWordColor("off", LIGHT), "#4d4d4d");
+  assert.equal(stateWordColor("busy", LIGHT), "#4d4d4d");
+  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+    for (const dot of ["on", "off", "bad", "busy"] as const) {
+      const contrast = ratio(stateWordColor(dot, colors), colors.surface1);
+      assert.ok(contrast >= 4.5, `${dot} on ${colors.surface1}: ${contrast.toFixed(2)}:1`);
+    }
+  }
 });

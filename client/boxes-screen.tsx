@@ -18,6 +18,7 @@ import { boxActionRpc, boxesRpc, statusRpc } from "../shared/rpc";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
+import { strongerColors } from "./colors";
 import {
   boxesView,
   claudeProjectView,
@@ -229,7 +230,7 @@ function TopLine({
   onNew(): void;
   onGroups(): void;
 }) {
-  const quiet = { color: theme.colors.foregroundMuted, fontSize: SMALL + 1 };
+  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1 };
   // One piece: without a box overview the note replaces the counts, never the buttons.
   return (
     <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
@@ -250,9 +251,9 @@ function TopLine({
       </View>
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
-          <SettingsCard>
+          <AttentionCard theme={theme} tone="neutral" strongLines>
             <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
-          </SettingsCard>
+          </AttentionCard>
         </SettingsSection>
       ) : null}
       {view.skipped !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
@@ -264,7 +265,7 @@ function TopLine({
 function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesView["groupsNotice"]>; theme: PluginTheme; onClear(): void }) {
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4, marginBottom: 10 }}>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{notice.text}</Text>
+      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{notice.text}</Text>
       <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
     </View>
   );
@@ -277,13 +278,13 @@ function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesVie
 function ListSection({ section, theme, onToggle, children }: { section: Section; theme: PluginTheme; onToggle(): void; children: ReactNode }) {
   const body =
     section.rows.length > 0 ? (
-      <AttentionCard theme={theme} tone="neutral">
+      <AttentionCard theme={theme} tone="neutral" strongLines>
         {children}
       </AttentionCard>
     ) : section.empty !== null ? (
-      <SettingsCard>
+      <AttentionCard theme={theme} tone="neutral" strongLines>
         <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
-      </SettingsCard>
+      </AttentionCard>
     ) : null;
   if (body === null) return null;
   if (section.id === null || section.count === null) return <SettingsSection title={section.title}>{body}</SettingsSection>;
@@ -318,18 +319,19 @@ function Row({
   const { theme } = shared;
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const line = { borderTopWidth: 1, borderTopColor: theme.colors.border };
+  const { quietText, line: lineColor } = strongerColors(theme.colors);
+  const line = { borderTopWidth: 1, borderTopColor: lineColor };
   const name = row.name;
   const group = row.group;
   return (
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 3 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: BASE }}>{row.title}</Text>
+          <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{row.title}</Text>
           {row.state !== null || row.hint !== null ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
               {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
-              {row.hint !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.hint}</Text> : null}
+              {row.hint !== null ? <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.hint}</Text> : null}
             </View>
           ) : null}
         </View>
@@ -403,10 +405,10 @@ function Row({
                     theme={theme}
                   />
                 ) : null}
-                {row.more.sharedNote !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL }}>{row.more.sharedNote}</Text> : null}
+                {row.more.sharedNote !== null ? <Text style={{ color: quietText, fontSize: SMALL }}>{row.more.sharedNote}</Text> : null}
               </View>
               {row.more.setUpLine !== null ? (
-                <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.more.setUpLine}</Text>
+                <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.more.setUpLine}</Text>
               ) : null}
             </View>
           ) : null}
@@ -530,7 +532,7 @@ function fieldStyle(theme: PluginTheme, error: boolean) {
 
 /** A sentence under a field: what is wrong in the danger color, else a quiet hint. */
 function FieldLine({ text, error, theme }: { text: string; error: boolean; theme: PluginTheme }) {
-  return <Text style={{ color: error ? theme.colors.statusDanger : theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>;
+  return <Text style={{ color: error ? theme.colors.statusDanger : strongerColors(theme.colors).quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>;
 }
 
 function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps & { projects: readonly TabProject[]; answer: BoxesAnswer; tab: TabState }) {
