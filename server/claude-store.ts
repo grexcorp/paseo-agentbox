@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { HISTORY_LENGTH, keepModelChecks, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
+import { HISTORY_LENGTH, keepLimitChecks, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
 import { logPart } from "../shared/one-line";
@@ -109,8 +109,9 @@ export class ClaudeStore {
     return this.record.readings[account] ?? [];
   }
 
+  /** Keeps a general check of `account`: the newest few, and the newest that told its limit (`keepLimitChecks`). */
   addReading(account: string, reading: Reading): Promise<void> {
-    const list = [...this.history(account), reading].slice(-HISTORY_LENGTH);
+    const list = keepLimitChecks([...this.history(account), reading], HISTORY_LENGTH);
     this.record = { ...this.record, readings: { ...this.record.readings, [account]: list } };
     return this.save();
   }
@@ -122,7 +123,7 @@ export class ClaudeStore {
 
   /**
    * Keeps a check made with `model` (the newest few, and the newest that told its limit, see
-   * `keepModelChecks`); drops the checks of models whose newest check is a week old, as no agent
+   * `keepLimitChecks`); drops the checks of models whose newest check is a week old, as no agent
    * has used them since.
    */
   addModelReading(account: string, model: string, reading: Reading): Promise<void> {
@@ -132,7 +133,7 @@ export class ClaudeStore {
       for (const [m, list] of Object.entries(models)) {
         if (reading.at - (list.at(-1)?.at ?? 0) < MODEL_CHECKS_KEPT_MS) kept[m] = list;
       }
-      if (name === account) kept[model] = keepModelChecks([...(models[model] ?? []), reading], MODEL_HISTORY_LENGTH);
+      if (name === account) kept[model] = keepLimitChecks([...(models[model] ?? []), reading], MODEL_HISTORY_LENGTH);
       if (Object.keys(kept).length > 0) next[name] = kept;
     }
     this.modelReadings = next;

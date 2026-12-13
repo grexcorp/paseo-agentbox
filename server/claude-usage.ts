@@ -2,6 +2,7 @@ import type { UsageDetail, UsageReport, UsageWindow } from "@getpaseo/plugin/ser
 import {
   accountState,
   DAY,
+  failedCheck,
   HOUR,
   stateFor,
   tokenExpiry,
@@ -12,7 +13,7 @@ import {
   type WindowReading,
 } from "../shared/claude-model";
 import type { ClaudeAccount } from "../shared/claude-settings";
-import { checkErrorText, LIMIT_REACHED, NOT_CHECKED, tokenText, windowLabel } from "../shared/claude-texts";
+import { checkErrorText, inTime, LIMIT_REACHED, limitNotice, NOT_CHECKED, tokenText, windowLabel } from "../shared/claude-texts";
 
 /** A further window's length from its key (`7d_oi`: seven days). */
 function seconds(key: string): number {
@@ -50,7 +51,7 @@ function windowOf(
  * The card of one account in Paseo's usage list: its limits with the pace of the recent checks
  * (further windows the check named after the two), "Active" for the account new agents get, each
  * model at a limit of its own, and its token's end. Instead of numbers, what went wrong and what
- * to do.
+ * to do; at a limit found before a failed check, the limit, how long it lasts and the failure.
  */
 export function usageReport(
   account: ClaudeAccount,
@@ -63,6 +64,9 @@ export function usageReport(
   if (!latest) return { status: "error", error: NOT_CHECKED };
   const state = accountState(history, now);
   if (latest.kind === "error") {
+    // A failed check after the limit: both are told, and Paseo asks again, so the card changes once a check answers.
+    const failed = failedCheck(state);
+    if (state.kind === "limited" && failed) return { status: "error", error: limitNotice(inTime(state.until - now), failed) };
     if (state.kind === "limited") {
       return { status: "error", error: LIMIT_REACHED, retryAt: new Date(state.until).toISOString() };
     }

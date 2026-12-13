@@ -23,7 +23,10 @@ the login of every account and that your agents already reach Claude through. Th
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step on the account's card and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account
-  within 30 minutes).
+  within 30 minutes). A check that fails tells nothing of the limits: a 5-hour or weekly limit found before it
+  still holds until its reset, however many failed checks follow, and the account is checked again just after
+  that reset. Until then the card says *Problem* with the limit, when it is free again and what went wrong; Paseo's
+  usage card says the same, with how long the limit lasts.
 
 ## What the gateway provides
 
@@ -141,7 +144,8 @@ automatically* off is never chosen, neither recommended nor switched to.
 ## What is kept
 
 `claude-accounts.json` in the plugin's folder (see [Reference](reference.md#files-the-plugin-keeps)): per account
-the last 48 checks (time, shares, resets, or the kind of error and the status), the agents moved automatically
+the last 48 checks (time, shares, resets, or the kind of error and the status), among them the newest one that
+told the limit when only failed checks came after it, the agents moved automatically
 until their account is free, and the switch log; `claude-model-checks.json` the last 12 checks per account and
 model made with agents' models, among them the newest one that told the model's limit when only failed checks
 came after it (dropped a week after a model's last check); `claude-waiting.json` the agents
