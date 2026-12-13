@@ -7,7 +7,9 @@ import {
   darkTheme,
   dotColor,
   luminance,
+  markColors,
   meterColor,
+  openCardEdge,
   mix,
   pillColors,
   stateWordColor,
@@ -241,6 +243,47 @@ test("a state word: running in the success colour, not working in the danger col
     for (const dot of ["on", "off", "bad", "busy"] as const) {
       const contrast = ratio(stateWordColor(dot, colors), colors.surface1);
       assert.ok(contrast >= 4.5, `${dot} on ${colors.surface1}: ${contrast.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("an account's mark: in every Paseo theme its letter reads at 4.5:1 or more on its fill, and the fill stands out from the page and a card at 3:1 or more", () => {
+  for (const colors of PASEO_THEMES) {
+    for (let slot = 0; slot < 6; slot++) {
+      const { fill, text } = markColors(slot, colors);
+      assert.ok(ratio(text, fill) >= 4.5, `letter on ${fill}: ${ratio(text, fill).toFixed(2)}:1`);
+      for (const base of [colors.surface0, colors.surface1]) assert.ok(ratio(fill, base) >= 3, `${fill} on ${base}: ${ratio(fill, base).toFixed(2)}:1`);
+    }
+  }
+});
+
+test("an account's mark: each of the first six accounts has a colour of its own, then the colours repeat", () => {
+  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+    const fills = [0, 1, 2, 3, 4, 5].map((slot) => markColors(slot, colors).fill);
+    assert.equal(new Set(fills).size, 6);
+    assert.deepEqual(markColors(6, colors), markColors(0, colors));
+  }
+  assert.notDeepEqual(markColors(0, PASEO_LIGHT), markColors(0, PASEO_DARK));
+});
+
+test("one home for counting words: count comes from client/count.ts only, re-exported nowhere, copied nowhere", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  for (const file of await readdir("client")) {
+    const code = await readFile(`client/${file}`, "utf8");
+    assert.doesNotMatch(code, /export \{[^}]*\bcount\b[^}]*\} from/, file);
+    assert.doesNotMatch(code, /import \{[^}]*\bcount\b[^}]*\} from "\.\/visuals"/, file);
+    assert.doesNotMatch(code, /const plural = |function plural\(/, file);
+  }
+});
+
+test("an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme clearly stronger than a card's border", () => {
+  for (const colors of PASEO_THEMES) {
+    const edge = openCardEdge(colors);
+    if (darkTheme(colors)) assert.notEqual(edge, colors.foreground);
+    else assert.equal(edge, colors.foreground);
+    for (const base of [colors.surface0, colors.surface1]) {
+      assert.ok(ratio(edge, base) >= 4.5, `${edge} on ${base}: ${ratio(edge, base).toFixed(2)}:1`);
+      assert.ok(ratio(edge, base) >= 2 * ratio(colors.border, base), `${edge} against the border ${colors.border}`);
     }
   }
 });

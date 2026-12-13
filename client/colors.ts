@@ -126,3 +126,30 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
 export function cardLineColor(colors: Colors, strong: boolean): string {
   return strong ? strongerColors(colors).line : colors.border;
 }
+
+/**
+ * The marks of the Claude accounts, by the account's position in the settings, so an account has
+ * the same colour in every list. Light themes get deeper colours with a white letter, dark themes
+ * lighter ones with a dark letter. The account's name is always written beside its mark, so colour
+ * is never the only signal.
+ */
+const MARKS = {
+  light: ["#2f6fde", "#c2410c", "#7c3aed", "#0f766e", "#be185d", "#4d7c0f"],
+  dark: ["#6ea0ff", "#f0a45a", "#b192ff", "#4fd1c5", "#f472b6", "#a3e635"],
+};
+
+/** The fill and letter colour of the mark in `slot` (a position in the account list; the palette repeats). */
+export function markColors(slot: number, colors: Colors): { fill: string; text: string } {
+  const dark = darkTheme(colors);
+  const list = dark ? MARKS.dark : MARKS.light;
+  return { fill: list[((slot % list.length) + list.length) % list.length]!, text: dark ? "#111111" : "#ffffff" };
+}
+
+/**
+ * The edge of an opened card, so it is plain which card the details shown belong to: the text
+ * colour in a light theme, the muted text colour (a light grey) in a dark one, where the text
+ * colour would glare.
+ */
+export function openCardEdge(colors: Colors): string {
+  return darkTheme(colors) ? colors.foregroundMuted : colors.foreground;
+}

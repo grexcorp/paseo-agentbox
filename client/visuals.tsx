@@ -18,6 +18,11 @@ export const SMALL = 12;
 export const BASE = 14;
 export const SMALL_LINE = 18;
 export const BASE_LINE = 20;
+/** A tab's own title, and a big number that leads a tile. */
+export const TITLE = 24;
+export const TITLE_LINE = 30;
+export const NUMBER = 28;
+export const NUMBER_LINE = 32;
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
@@ -385,11 +390,6 @@ export function CoverageBand({
       <View style={{ flex: Math.max(segments.length - on - out, 0) }} />
     </View>
   );
-}
-
-/** "1 service", "9 services". */
-export function count(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
 }
 
 /**

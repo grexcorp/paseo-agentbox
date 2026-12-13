@@ -83,6 +83,9 @@ export function checkErrorShort(error: CheckError): string {
 /** A limit reached, without when it ends: the usage card shows the reset beside it, in the reader's time. */
 export const LIMIT_REACHED = "Limit reached";
 
+/** Adding an account: the field on the Claude accounts tab, and the jump to it from a list with none. */
+export const ADD_ACCOUNT = "Add an account";
+
 export const NOT_CHECKED = `Not checked yet. The plugin checks every account every ${CHECK_EVERY}.`;
 
 export const NO_GATEWAY = "Set the gateway address under Settings, Claude accounts, Advanced, so the plugin can check this account.";

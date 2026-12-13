@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginSurfaceProps, PluginWorkspacePanelProps
 import { VaultBadge } from "./client/badge";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
+import { ConnectionsScreen } from "./client/connections-screen";
 import { NavProvider, SETTINGS_TABS, type Nav, type TabId } from "./client/nav";
 import { Overview } from "./client/overview";
 import { VaultPanel } from "./client/panel";
@@ -9,6 +10,7 @@ import { SettingsScreen } from "./client/settings-screen";
 
 const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Element> = {
   settings: Overview,
+  connections: ConnectionsScreen,
   vault: SettingsScreen,
   claude: ClaudeScreen,
   boxes: BoxesScreen,

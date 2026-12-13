@@ -66,6 +66,14 @@ daemon's environment names lists and manages the boxes; without one, the tab is 
 [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#box-overview-optional)
 has the contract.
 
+## Connections
+
+The *Connections* tab shows on one page what each project uses: its box, its Claude account and its Agent Vault
+services. Three big numbers (projects, Claude accounts, services) also choose how the list is sorted: by project,
+by account or by service; a search finds a project by its title. *More* opens a project in place, and each of its
+lines jumps to the tab where that is changed. The tab only reads what the other tabs read and changes nothing; it
+shows names only, never an address, a token or a path.
+
 ## Documentation
 
 - [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview and actions

@@ -37,7 +37,8 @@ import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
-import { AttentionCard, count, StatusPill, type Tone } from "./visuals";
+import { count } from "./count";
+import { AttentionCard, StatusPill, type Tone } from "./visuals";
 
 const GUIDE = "https://github.com/mygrexit/paseo-infisical-agent-vault#set-up";
 

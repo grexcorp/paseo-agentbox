@@ -1,0 +1,642 @@
+// The Connections tab as a list (client/connections-list.ts), made from the model (client/connections-model.ts):
+// invariants N2 and N4-N7 and examples.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import fc from "fast-check";
+import type { BoxesAnswer } from "../client/boxes-view";
+import { BOX_TEXTS } from "../client/boxes-texts";
+import {
+  connectionsView,
+  showProject,
+  START,
+  toggleProject,
+  type ConnectionsView,
+  type Pivot,
+  type ProjectRow,
+  type TabState,
+} from "../client/connections-list";
+import { connectionsModel, type Inputs } from "../client/connections-model";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { claudeSettingsSchema } from "../shared/claude-settings";
+import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
+
+const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
+const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
+
+const projectRows = (v: ConnectionsView): ProjectRow[] =>
+  v.sections.flatMap((s) => s.rows).filter((r): r is ProjectRow => r.kind === "project");
+const row = (v: ConnectionsView, title: string): ProjectRow => {
+  const found = projectRows(v).find((r) => r.title === title);
+  assert.ok(found, `no row ${title}`);
+  return found;
+};
+/** Each section: title, its count, the extra after it, and the titles of its rows. */
+const sectionsOf = (v: ConnectionsView) => v.sections.map((s) => [s.title, s.count, s.extra, s.rows.map((r) => r.title)]);
+
+// ---- By projects -------------------------------------------------------------------------------
+
+test("three tiles count the projects, the Claude accounts and the services; Projects is chosen at first", () => {
+  const v = view();
+  assert.deepEqual(
+    v.tiles.map((t) => [t.pivot, t.label, t.count, t.state, t.value, t.chosen]),
+    [
+      ["projects", "Projects", 4, "ready", "4", true],
+      ["accounts", "Claude accounts", 3, "ready", "3", false],
+      // A bundle counts once, like a service: github, stripe and the bundle observability.
+      ["services", "Services", 3, "ready", "3", false],
+    ],
+  );
+  assert.equal(START.pivot, "projects");
+  assert.equal(START.search, "");
+  assert.equal(START.opened.size, 0);
+  assert.deepEqual(view({}, { pivot: "services" }).tiles.map((t) => t.chosen), [false, false, true]);
+});
+
+test("by projects: one section with its count, a row per project sorted by title, box, account and services on one line", () => {
+  const v = view();
+  assert.deepEqual(sectionsOf(v), [["Projects", "4", null, ["billing-api", "blog", "research-notes", "web-shop"]]]);
+  assert.equal(v.empty, null);
+  const line = (title: string) => {
+    const r = row(v, title);
+    return [r.box, r.account, r.services];
+  };
+  assert.deepEqual(line("web-shop"), [{ word: "Running", dot: "on" }, { mark: { initial: "W", slot: 0 }, name: "Work" }, "3 services"]);
+  assert.deepEqual(line("billing-api"), [{ word: "Stopped", dot: "off" }, { mark: null, name: "No account" }, "1 service"]);
+  // An account without a label is called by its name.
+  assert.deepEqual(line("research-notes"), [{ word: "Not working", dot: "bad" }, { mark: { initial: "P", slot: 1 }, name: "personal" }, "No services"]);
+  // Without a box: the Boxes tab's words, without a dot. Without an own list: the defaults.
+  assert.deepEqual(line("blog"), [{ word: "No box yet", dot: null }, { mark: { initial: "W", slot: 0 }, name: "Work" }, "1 service"]);
+});
+
+test("More opens a row in place: the box, the Claude account and the services, each with a jump to the tab where it is changed", () => {
+  const closed = row(view(), "web-shop");
+  assert.equal(closed.open, false);
+  assert.equal(closed.more, null);
+  assert.deepEqual(closed.toggle, { label: "More", accessibilityLabel: "More about web-shop" });
+
+  const v = view({}, { opened: new Set(["p-shop", "p-notes", "p-billing"]) });
+  const shop = row(v, "web-shop");
+  assert.equal(shop.open, true);
+  assert.deepEqual(shop.toggle, { label: "Less", accessibilityLabel: "More about web-shop" });
+  assert.deepEqual(shop.more, {
+    box: { label: "Box", value: { word: "Running", dot: "on" }, jump: { label: "Open in Boxes", tab: "boxes" } },
+    account: {
+      label: "Claude account",
+      value: { mark: { initial: "W", slot: 0 }, name: "Work" },
+      how: BOX_TEXTS.activeAccount,
+      jump: { label: "Change", tab: "claude" },
+    },
+    services: { label: "Services", chips: ["bundle observability", "github", "stripe"], none: null, jump: { label: "Change", tab: "vault" } },
+  });
+  const notes = row(v, "research-notes").more!;
+  assert.equal(notes.account.how, BOX_TEXTS.ownAccount);
+  assert.deepEqual(notes.services.chips, []);
+  assert.equal(notes.services.none, "None");
+  // An account not in the list: the words the Boxes tab uses for it.
+  const billing = row(v, "billing-api").more!;
+  assert.deepEqual([billing.account.value, billing.account.how], [null, BOX_TEXTS.noAccount]);
+});
+
+test("the box line while the list loads, without a box overview, and when the call failed", () => {
+  const loading = view({ boxes: "loading" }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual(row(loading, "web-shop").box, { word: "Checking…", dot: null });
+  assert.deepEqual(row(loading, "web-shop").more?.box?.value, { word: "Checking…", dot: null });
+  assert.deepEqual(loading.notices, []);
+  for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
+    const v = view({ boxes }, { opened: new Set(["p-shop"]) });
+    assert.equal(v.columns.box, null);
+    for (const r of projectRows(v)) assert.equal(r.box, null, r.title);
+    assert.equal(row(v, "web-shop").more?.box, null);
+  }
+  // The answer cannot tell a box command that is not set from one that failed (both are `available: false`), so
+  // both, like a call that failed, get the Boxes tab's sentence, as the Boxes tab does.
+  for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
+    assert.deepEqual(view({ boxes }).notices, [
+      { key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: { label: "Open in Boxes", tab: "boxes" } },
+    ]);
+  }
+});
+
+test("no Claude account listed: the account is left out of every row, the tile counts none", () => {
+  const v = view({ claude: claudeSettingsSchema.parse({}) }, { opened: new Set(["p-shop"]) });
+  assert.equal(v.tiles[1]!.count, 0);
+  assert.equal(v.columns.account, null);
+  for (const r of projectRows(v)) assert.equal(r.account, null, r.title);
+  const more = row(v, "web-shop").more!;
+  assert.deepEqual([more.account.value, more.account.how], [null, "No Claude accounts are listed yet."]);
+  assert.deepEqual(v.notices, []);
+});
+
+test("Claude account settings still loading: Checking in the account column, no number on the tile, never no accounts", () => {
+  const v = view({ claude: "loading" }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.state, v.tiles[1]!.value], [null, "loading", "…"]);
+  assert.equal(v.columns.account, "Claude account");
+  for (const r of projectRows(v)) assert.deepEqual(r.account, { mark: null, name: "Checking…" }, r.title);
+  assert.deepEqual([row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how], [null, "Checking…"]);
+  assert.deepEqual(v.notices, []);
+  const accounts = view({ claude: "loading" }, { pivot: "accounts" });
+  assert.deepEqual([accounts.sections, accounts.empty], [[], { label: "Checking…", hint: null }]);
+});
+
+test("Claude account settings that cannot be read: one sentence with where to look, the account column left out, never no accounts", () => {
+  const notice = {
+    key: "claude",
+    text: "The Claude account settings can't be read.",
+    hint: "The Claude accounts tab says what is wrong.",
+    jump: { label: "Open in Claude accounts", tab: "claude" },
+  };
+  for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+    const v = view({ claude: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
+    assert.deepEqual(v.notices, [notice], pivot);
+    // Unlike loading (…), the tile says it cannot be read, instead of a number.
+    assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.state, v.tiles[1]!.value], [null, "unreadable", "Can't be read"]);
+    assert.equal(v.columns.account, null);
+    const all = stringsIn(v);
+    for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
+  }
+  const v = view({ claude: "unreadable" }, { opened: new Set(["p-shop"]) });
+  for (const r of projectRows(v)) assert.equal(r.account, null, r.title);
+  assert.deepEqual([row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how], [null, "Can't be read right now"]);
+  // By account there is nothing to list but the sentence.
+  const accounts = view({ claude: "unreadable" }, { pivot: "accounts" });
+  assert.deepEqual([accounts.sections, accounts.empty], [[], null]);
+});
+
+test("Agent Vault settings still loading: services say Checking, the tile has no number", () => {
+  const v = view({ vault: "loading" }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.state, v.tiles[2]!.value], [null, "loading", "…"]);
+  assert.equal(v.columns.services, "Services");
+  assert.equal(row(v, "web-shop").services, "Checking…");
+  assert.deepEqual(row(v, "web-shop").more?.services.chips, []);
+  assert.equal(row(v, "web-shop").more?.services.none, "Checking…");
+  assert.deepEqual(v.notices, []);
+  const services = view({ vault: "loading" }, { pivot: "services" });
+  assert.deepEqual([services.sections, services.empty], [[], { label: "Checking…", hint: null }]);
+});
+
+test("Agent Vault settings that cannot be read: one sentence with where to look, the services column left out, never no services", () => {
+  const notice = {
+    key: "vault",
+    text: "The Agent Vault settings can't be read.",
+    hint: "The Agent Vault tab says what is wrong.",
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  };
+  for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+    const v = view({ vault: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
+    assert.deepEqual(v.notices, [notice], pivot);
+    assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.state, v.tiles[2]!.value], [null, "unreadable", "Can't be read"]);
+    assert.equal(v.columns.services, null);
+    const all = stringsIn(v);
+    for (const none of ["No services", "None", "Checking…"]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
+  }
+  const v = view({ vault: "unreadable" }, { opened: new Set(["p-shop"]) });
+  for (const r of projectRows(v)) assert.equal(r.services, null, r.title);
+  assert.deepEqual([row(v, "web-shop").more!.services.chips, row(v, "web-shop").more!.services.none], [[], "Can't be read right now"]);
+  const services = view({ vault: "unreadable" }, { pivot: "services" });
+  assert.deepEqual([services.sections, services.empty], [[], null]);
+});
+
+test("several documents not readable at once: one sentence each, boxes first", () => {
+  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).notices.map((n) => n.key), ["boxes", "claude", "vault"]);
+});
+
+// ---- By Claude accounts and by services ----------------------------------------------------------
+
+test("by Claude accounts: a section per account in the settings' order, the active one says so, then No account", () => {
+  const v = view({}, { pivot: "accounts" });
+  assert.deepEqual(sectionsOf(v), [
+    ["Work", "2 projects", BOX_TEXTS.activeAccount, ["blog", "web-shop"]],
+    ["personal", "1 project", null, ["research-notes"]],
+    ["Studio", "0 projects", null, []],
+    ["No account", "1 project", null, ["billing-api"]],
+  ]);
+  assert.deepEqual(v.sections.map((s) => s.mark), [{ initial: "W", slot: 0 }, { initial: "P", slot: 1 }, { initial: "S", slot: 2 }, null]);
+  assert.equal(v.sections[2]!.empty, "No project uses this account.");
+  assert.deepEqual(
+    v.sections[0]!.rows.map((r) => (r.kind === "pick" ? [r.id, r.title, r.services, r.account] : null)),
+    [
+      ["p-blog", "blog", "1 service", null],
+      ["p-shop", "web-shop", "3 services", null],
+    ],
+  );
+});
+
+test("by Claude accounts without any account: one section with every project that says so, with the jump to add one", () => {
+  const v = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "accounts" });
+  assert.deepEqual(sectionsOf(v), [["No account", "4 projects", null, ["billing-api", "blog", "research-notes", "web-shop"]]]);
+  assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an account", tab: "claude" } });
+  assert.equal(view({}, { pivot: "accounts" }).sections.every((s) => s.notice === null), true);
+});
+
+test("by services: a section per entry sorted by its label, bundles worded as the picker does, then No services", () => {
+  const v = view({}, { pivot: "services" });
+  assert.deepEqual(sectionsOf(v), [
+    ["bundle observability", "1 project", null, ["web-shop"]],
+    ["github", "2 projects", null, ["blog", "web-shop"]],
+    ["stripe", "2 projects", null, ["billing-api", "web-shop"]],
+    ["No services", "1 project", null, ["research-notes"]],
+  ]);
+  assert.deepEqual(
+    v.sections[2]!.rows.map((r) => (r.kind === "pick" ? [r.title, r.services, r.account] : null)),
+    [
+      ["billing-api", null, { mark: null, name: "No account" }],
+      ["web-shop", null, { mark: { initial: "W", slot: 0 }, name: "Work" }],
+    ],
+  );
+  // Without accounts listed, the rows carry no account.
+  const plain = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "services" });
+  assert.ok(plain.sections.flatMap((s) => s.rows).every((r) => r.kind === "pick" && r.account === null));
+});
+
+test("pressing a row of another list shows the project in the list by projects, opened, with the search cleared", () => {
+  const before = state({ pivot: "services", search: "shop", opened: new Set(["p-notes"]) });
+  const after = showProject(before, "p-shop");
+  assert.deepEqual([after.pivot, after.search, [...after.opened].sort()], ["projects", "", ["p-notes", "p-shop"]]);
+  assert.equal(row(list(inputs(), after), "web-shop").open, true);
+  // More and Less only open and close the row.
+  const toggled = toggleProject(state({ search: "web" }), "p-shop");
+  assert.deepEqual([toggled.pivot, toggled.search, [...toggled.opened]], ["projects", "web", ["p-shop"]]);
+  assert.equal(toggleProject(toggled, "p-shop").opened.size, 0);
+});
+
+// ---- Search and empty states -------------------------------------------------------------------
+
+test("the search filters every list by project title, ignoring case and spaces around it", () => {
+  assert.deepEqual(sectionsOf(view({}, { search: "  SHOP " })), [["Projects", "1", null, ["web-shop"]]]);
+  assert.deepEqual(sectionsOf(view({}, { pivot: "accounts", search: "b" })), [
+    ["Work", "2 projects", BOX_TEXTS.activeAccount, ["blog", "web-shop"]],
+    ["No account", "1 project", null, ["billing-api"]],
+  ]);
+  assert.deepEqual(sectionsOf(view({}, { pivot: "services", search: "web" })), [
+    ["bundle observability", "1 project", null, ["web-shop"]],
+    ["github", "1 project", null, ["web-shop"]],
+    ["stripe", "1 project", null, ["web-shop"]],
+  ]);
+  // The tiles count the host, not the hits.
+  assert.deepEqual(view({}, { search: "shop" }).tiles.map((t) => t.count), [4, 3, 3]);
+  assert.equal(view({}, { search: "   " }).sections[0]!.rows.length, 4);
+});
+
+test("empty states in one plain sentence: no projects, no hits", () => {
+  for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+    const none = view({ projects: [] }, { pivot });
+    assert.deepEqual(none.sections, [], pivot);
+    assert.deepEqual(none.empty, { label: BOX_TEXTS.noProjects, hint: BOX_TEXTS.noProjectsHint }, pivot);
+    const miss = view({}, { pivot, search: "nothing like it" });
+    assert.deepEqual(miss.sections, [], pivot);
+    assert.deepEqual(miss.empty, { label: "No project matches.", hint: null }, pivot);
+  }
+  assert.equal(view({ projects: [] }).tiles[0]!.count, 0);
+});
+
+// ---- Properties ----------------------------------------------------------------------------------
+
+const anyState = (ids: string[]) =>
+  fc.record({
+    pivot: fc.constantFrom<Pivot>("projects", "accounts", "services"),
+    search: fc.constantFrom("", " ", "web", "B", "zz"),
+    opened: fc.subarray([...ids, "gone"]).map((list) => new Set(list)),
+  });
+const anyCase = anyHost.chain(({ s, inputs: given }) => anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })));
+const list = (given: Inputs, tab: TabState) => connectionsView(connectionsModel(given), tab);
+
+const ids = (v: ConnectionsView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
+const sorted = (list: string[]) => [...list].sort();
+
+test("N4: every project is shown once by projects, in exactly one section by Claude accounts, and by services once per entry or once under No services", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given }) => {
+      if (given.projects.length === 0) return;
+      const all = given.projects.map((p) => p.id);
+      const byProjects = list(given, state());
+      assert.deepEqual(sorted(ids(byProjects)), sorted(all));
+      // While a document is not ready, its list shows no project (and says why); else every project as stated.
+      const byAccounts = list(given, state({ pivot: "accounts" }));
+      assert.deepEqual(sorted(ids(byAccounts)), typeof given.claude === "string" ? [] : sorted(all));
+      const vault = given.vault;
+      if (typeof vault === "string") return assert.deepEqual(ids(list(given, state({ pivot: "services" }))), []);
+      const byServices = list(given, state({ pivot: "services" }));
+      const expected = given.projects.flatMap((p) => {
+        const entries = vault.assignments[p.id] ?? vault.defaultServices;
+        return entries.length === 0 ? [p.id] : [...new Set(entries)].map(() => p.id);
+      });
+      assert.deepEqual(sorted(ids(byServices)), sorted(expected));
+    }),
+    params,
+  );
+});
+
+test("N4: with a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given, tab }) => {
+      const v = list(given, tab);
+      const needle = tab.search.trim().toLowerCase();
+      const hits = given.projects.filter((p) => p.title.toLowerCase().includes(needle)).map((p) => p.id);
+      const known = tab.pivot === "projects" || typeof (tab.pivot === "services" ? given.vault : given.claude) !== "string";
+      assert.deepEqual(new Set(ids(v)), new Set(known ? hits : []));
+      // An empty list always says why: in one sentence, or in the notice of the document that cannot be read.
+      if (ids(v).length === 0) assert.ok(v.empty !== null || v.notices.length > 0);
+    }),
+    params,
+  );
+});
+
+test("N5: the counts in the tiles are the model's and equal what the lists show", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given }) => {
+      const [projects, accounts, services] = list(given, state()).tiles;
+      const { counts } = connectionsModel(given);
+      assert.deepEqual([projects!.count, accounts!.count, services!.count], [counts.projects, counts.accounts, counts.services]);
+      if (given.projects.length === 0) return;
+      assert.equal(list(given, state()).sections[0]!.rows.length, projects!.count);
+      const accountSections = list(given, state({ pivot: "accounts" })).sections.filter((s) => s.mark !== null);
+      assert.equal(accountSections.length, accounts!.count ?? 0);
+      if (typeof given.vault === "string") return assert.equal(services!.count, null);
+      const entrySections = list(given, state({ pivot: "services" })).sections.filter((s) => s.key.startsWith("entry:"));
+      assert.equal(entrySections.length, services!.count);
+      for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+        for (const s of list(given, state({ pivot })).sections) {
+          const n = s.rows.length;
+          assert.equal(s.count, pivot === "projects" ? String(n) : `${n} ${n === 1 ? "project" : "projects"}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("N2: names only: no string of the list holds an address, a token-like value or a path of the settings or the box list", () => {
+  fc.assert(
+    fc.property(anyCase, ({ s, input: given, tab }) => {
+      const opened = { ...tab, opened: new Set(given.projects.map((p) => p.id)) };
+      for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+        const all = stringsIn(list(given, { ...opened, pivot }));
+        for (const secret of [...Object.values(s), s.path.slice(0, s.path.lastIndexOf("/")), "{account}", "https://", "http://"]) {
+          const found = all.find((text) => text.includes(secret));
+          assert.equal(found, undefined, `${pivot} shows ${secret}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("N8: by projects every row has the same columns: a box, an account and a services part exactly when the list names that column", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given, tab }) => {
+      const v = list(given, { ...tab, pivot: "projects" });
+      for (const r of projectRows(v)) {
+        assert.equal(r.box !== null, v.columns.box !== null, r.title);
+        assert.equal(r.account !== null, v.columns.account !== null, r.title);
+        assert.equal(r.services !== null, v.columns.services !== null, r.title);
+        if (r.more !== null) assert.deepEqual(r.more.box?.value ?? null, r.box);
+      }
+    }),
+    params,
+  );
+});
+
+test("the columns' names: each left out without its data (no box overview, no accounts, a document that cannot be read), kept while loading", () => {
+  assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services" });
+  assert.deepEqual(view({ boxes: "loading", claude: "loading", vault: "loading" }).columns, { box: "Box", account: "Claude account", services: "Services" });
+  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).columns, { box: null, account: null, services: null });
+  assert.deepEqual(view({ boxes: answer([], { available: false }), claude: claudeSettingsSchema.parse({}) }).columns, { box: null, account: null, services: "Services" });
+});
+
+test("N9: an unknown state never reads as none: while a document loads or cannot be read, nothing says there are no accounts or no services", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given, tab }) => {
+      const all = new Set(stringsIn(list(given, { ...tab, opened: new Set(given.projects.map((p) => p.id)) })));
+      if (typeof given.claude === "string") for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.has(none), none);
+      if (typeof given.vault === "string") for (const none of ["No services", "None"]) assert.ok(!all.has(none), none);
+      if (given.boxes === "failed") assert.ok(all.has(BOX_TEXTS.noOverview));
+    }),
+    params,
+  );
+});
+
+const ROOT = join(import.meta.dirname, "..");
+
+/** The local modules a file reaches through its imports, itself included, by path from the root, with their code. */
+function importGraph(entry: string, override: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+  const graph = new Map<string, string>();
+  const visit = (file: string) => {
+    if (graph.has(file)) return;
+    const code = override.get(file) ?? readFileSync(join(ROOT, file), "utf8");
+    graph.set(file, code);
+    for (const [, spec] of code.matchAll(/(?:from|import)\s+"(\.{1,2}\/[^"]+)"/g)) {
+      const base = join(dirname(file), spec!);
+      const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => existsSync(join(ROOT, f)));
+      assert.ok(found, `${file} imports ${spec}, which is not found`);
+      visit(found);
+    }
+  };
+  visit(entry);
+  return graph;
+}
+
+/**
+ * What would let the Connections tab do more than read: a module of its import graph that is part of
+ * the daemon, makes a request other than the box list, opens a link, reads another settings
+ * document, or a connections module that writes. Empty when it only reads.
+ */
+function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
+  const problems: string[] = [];
+  const graph = importGraph("client/connections-screen.tsx", override);
+  for (const [file, code] of graph) {
+    if (!file.startsWith("client/") && !file.startsWith("shared/")) problems.push(`${file} is not client or shared code`);
+    for (const [call, arg] of [...code.matchAll(/\buseRpc\((\w*)/g)].map((m) => [m[0], m[1]])) {
+      if (!(file === "client/box-list.ts" && arg === "boxesRpc")) problems.push(`${file}: ${call}`);
+    }
+    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts") problems.push(`${file} runs a query`);
+    for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
+      if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
+    }
+    for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
+      const allowed = (file === "client/settings-store.ts" && definition === "settingsDefinition") || (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
+      if (!allowed) problems.push(`${file} reads the settings ${definition}`);
+    }
+    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
+      problems.push(`${file} writes or reloads`);
+    }
+  }
+  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts"]) {
+    if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
+  }
+  return problems;
+}
+
+test("N7: the Connections tab only reads: no module it imports, however deep, sends a request but the box list, reads another settings document, opens a link or is daemon code", () => {
+  assert.deepEqual(readOnlyProblems(), []);
+});
+
+test("N7: the read-only check fails on a screen that adds a request through another module's hook", () => {
+  const file = "client/connections-screen.tsx";
+  const real = readFileSync(join(ROOT, file), "utf8");
+  const mutated = real
+    .replace('import { useTabProjects } from "./tab-projects";', 'import { useTabProjects } from "./tab-projects";\nimport { useCredentialStatus } from "./credentials";\nimport { useProxyCaRows } from "./proxy-ca";')
+    .replace("const projects = useTabProjects(host.id);", "const projects = useTabProjects(host.id);\n  useCredentialStatus(null);\n  useProxyCaRows(\"\", \"\");");
+  assert.notEqual(mutated, real);
+  const problems = readOnlyProblems(new Map([[file, mutated]]));
+  assert.ok(problems.some((p) => p.startsWith("client/credentials.tsx")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
+  // A write in the screen itself, too.
+  assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
+});
+
+test("N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it", () => {
+  fc.assert(
+    fc.property(anyCase, ({ input: given }) => {
+      const accounts = typeof given.claude === "string" ? [] : given.claude.accounts;
+      for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+        const v = list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) }));
+        const parts = [
+          ...v.sections.flatMap((s) => (s.mark === null ? [] : [{ mark: s.mark, name: s.title }])),
+          ...v.sections.flatMap((s) => s.rows.flatMap((r) => (r.account === null ? [] : [r.account]))),
+          ...projectRows(v).flatMap((r) => (r.more?.account.value ? [r.more.account.value] : [])),
+        ];
+        for (const part of parts) {
+          if (part.mark === null) continue;
+          const account = accounts[part.mark.slot];
+          assert.ok(account, `slot ${part.mark.slot}`);
+          const name = account.label || account.name;
+          assert.equal(part.name, name);
+          assert.equal(part.mark.initial, [...name][0]!.toUpperCase());
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("the Connections tab's texts write an ellipsis as one character, and its screen takes type sizes from the visuals", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-screen.tsx"]) {
+    const source = readFileSync(join(dir, file), "utf8");
+    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
+    assert.deepEqual(dots, [], file);
+  }
+  const screen = readFileSync(join(dir, "connections-screen.tsx"), "utf8");
+  assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
+});
+
+test("by projects, the header line and every row take their column widths from one constant, More and Less too", () => {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.doesNotMatch(screen, /^const (COLUMNS|GLYPH|WIDE_MIN)\b/m);
+  const cells = [...screen.matchAll(/<Cell width=\{([^}]+)\}/g)].map((m) => m[1]);
+  assert.ok(cells.length >= 7, String(cells.length));
+  // The header line is drawn only in the wide layout; a row takes the set of its layout.
+  for (const width of cells) assert.match(width!, /^(COLUMNS\.wide|cols)\.(box|account|services|toggle)$/);
+  // Compact, the services column (the last) takes the rest of its line, from the same start in every row.
+  assert.match(component("ProjectLine"), /<Cell width=\{cols\.services\} grow=\{compact\}>/);
+  assert.match(screen, /const cols = COLUMNS\[compact \? "compact" : "wide"\];/);
+  // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
+  assert.match(screen, /width: cols\.toggle, alignItems: "flex-end"/);
+  assert.match(screen, /<Cell width=\{COLUMNS\.wide\.toggle\} \/>/);
+});
+
+test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+  const where = (pattern: RegExp) => files.filter(([, code]) => pattern.test(code)).map(([f]) => f).sort();
+  assert.deepEqual(where(/useRpc\(boxesRpc\)/), ["box-list.ts"]);
+  assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
+  assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
+});
+
+/** The source of one component of the screen, from its `function` line to the next top-level one. */
+function component(name: string): string {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  const start = screen.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, name);
+  const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
+  return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
+}
+
+test("on a phone: tile labels are never cut, the search spans the width, a title may take two lines (one when wide)", () => {
+  assert.doesNotMatch(component("TileButton"), /numberOfLines/);
+  assert.match(component("Search"), /width: compact \? "100%" : SEARCH_WIDTH/);
+  assert.match(component("ProjectLine"), /numberOfLines=\{compact \? 2 : 1\}/);
+});
+
+test("in a notice the jump sits at the right end, also when it wraps under the sentence on a phone", () => {
+  const right = /<View style=\{\{ marginLeft: "auto" \}\}>\s*<JumpButton/;
+  assert.match(component("Connections"), right);
+  assert.match(component("ListSection"), right);
+});
+
+test("a tile whose settings cannot be read says so in small muted words where the number stands, so it never looks like loading", () => {
+  const tile = component("TileButton");
+  assert.match(tile, /const unreadable = tile\.state === "unreadable";/);
+  assert.match(tile, /accessibilityLabel=\{CONNECTION_TEXTS\.tileLabel\(tile\)\}/);
+  // Read aloud: the number before its label, a sentence after it.
+  const [, accounts] = view({ claude: "unreadable" }).tiles;
+  assert.equal(CONNECTION_TEXTS.tileLabel(view().tiles[1]!), "3 Claude accounts");
+  assert.equal(CONNECTION_TEXTS.tileLabel(accounts!), "Claude accounts: Can't be read");
+  assert.match(tile, /fontSize: unreadable \? SMALL \+ 1 : NUMBER, lineHeight: NUMBER_LINE/);
+  assert.match(tile, /color: tile\.chosen \? surface0 : unreadable \? quiet : foreground/);
+});
+
+test("under More every jump sits at the right end of its line, beside the value, the same in both layouts", () => {
+  const line = component("MoreLine");
+  // The value wraps inside its own box; the jump follows it in a row that does not wrap.
+  assert.match(line, /<View style=\{\{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"[^}]*\}\}>\{children\}<\/View>\s*<JumpButton/);
+  assert.equal(line.match(/flexWrap/g)?.length, 1);
+  // Every line of More is a MoreLine, the box's too.
+  const row = component("ProjectLine");
+  assert.equal(row.match(/<MoreLine\b/g)?.length, 3);
+  assert.equal(row.match(/<JumpButton\b/g), null);
+});
+
+test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {
+  assert.match(component("Connections"), /marginBottom: BOTTOM_SPACE/);
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.ok(Number(screen.match(/^const BOTTOM_SPACE = (\d+);/m)?.[1]) >= 24);
+});
+
+test("the search field shows focus on its round edge, not as a square outline inside it", () => {
+  const search = component("Search");
+  // The input itself draws no outline on the web ...
+  assert.match(search, /<TextInput[^]*?style=\{\{[^}]*outlineWidth: 0[^}]*\}\}/);
+  // ... the round field does, while the input has focus.
+  assert.match(search, /onFocus=\{\(\) => setFocused\(true\)\}/);
+  assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
+  assert.match(search, /borderColor: focused \? theme\.colors\.foreground : theme\.colors\.border/);
+  assert.match(search, /outlineWidth: focused \? 1 : 0/);
+});
+
+test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
+  const literals = (file: string) => [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
+  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`));
+  const writing = (pattern: RegExp) => files.filter((f) => literals(f).some((t) => pattern.test(t)));
+  assert.deepEqual(writing(/^"Add an account"$/i), ["shared/claude-texts.ts"]);
+  // The tile takes the tab's title from its one home, SETTINGS_TABS.
+  assert.deepEqual(writing(/^"Claude accounts"$/).filter((f) => f.startsWith("client/connections-")), []);
+  assert.equal(literals("client/connections-texts.ts").filter((t) => t === '"Services"').length, 1);
+  assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
+  assert.equal(view().tiles[1]!.label, "Claude accounts");
+});
+
+test("the list names every jump in one place, and the screen works out the stronger colours once per drawing", () => {
+  const list = readFileSync(join(ROOT, "client/connections-list.ts"), "utf8");
+  const jumps = list.slice(list.indexOf("const JUMPS = {"), list.indexOf("} as const satisfies Record<string, Jump>;"));
+  assert.ok(jumps.length > 0);
+  assert.equal(list.match(/\btab: "/g)?.length, jumps.match(/\btab: "/g)?.length);
+  assert.doesNotMatch(list, /\?\.mark \?/);
+  const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
+  assert.equal(screen.match(/strongerColors\(/g)?.length, 1);
+});
+
+test("by projects each project is its own pill card: the opened one with a stronger edge and its details inside, under a line inset by the card's padding", () => {
+  const line = component("ProjectLine");
+  assert.match(line, /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
+  assert.match(line, /borderRadius: card\.radius/);
+  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
+  assert.match(line, /minHeight: card\.minHeight/);
+  assert.match(line, /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
+  // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
+  assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
+  assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);
+});

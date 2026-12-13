@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
+  its Agent Vault services. Three big numbers (projects, Claude accounts, services) choose whether the list is
+  sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
+  with a jump to the tab where each thing is changed. The rows by project line up in fixed columns, also on a phone.
+  A source that is still being read says *Checking…*, and one that cannot be read is named in one sentence, never
+  shown as empty. The tab only reads what the client already has (no new call, nothing on the daemon), changes
+  nothing and shows names only, never an address, a token or a path.
 - The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,
   renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
   Each group is a section with its count that can be folded away on this device; the rest shows under

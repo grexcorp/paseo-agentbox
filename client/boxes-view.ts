@@ -8,6 +8,7 @@ import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
+import { count } from "./count";
 import type { ButtonKind } from "./colors";
 
 /*
@@ -524,8 +525,6 @@ export function deleteDialog(name: string, withData: boolean): DeleteDialog | nu
   };
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 export interface VaultView {
   line: string;
   /** Assigned entries no longer granted to the plugin's identity, as a warning; null when none. */
@@ -537,7 +536,7 @@ export function vaultView(status: ProjectStatus | undefined, error: Error | null
   if (!status) return { line: error ? BOX_TEXTS.servicesFailed(error.message) : BOX_TEXTS.checking, dropped: null };
   if (status.assigned.length === 0) return { line: BOX_TEXTS.noServices, dropped: null };
   const n = status.usable.length;
-  const gets = n === 0 ? BOX_TEXTS.noService : plural(n, "service", "services");
+  const gets = n === 0 ? BOX_TEXTS.noService : count(n, "service");
   return {
     line: BOX_TEXTS.services(status.assigned.map(entryLabel).join(", "), gets),
     dropped: status.dropped.length > 0 ? `${NOT_GRANTED}: ${status.dropped.map(entryLabel).join(", ")}` : null,

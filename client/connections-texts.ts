@@ -1,0 +1,60 @@
+import { BOX_TEXTS } from "./boxes-texts";
+import { ADD_ACCOUNT } from "../shared/claude-texts";
+import { count } from "./count";
+import { SETTINGS_TABS, type TabId } from "./nav";
+
+const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
+const SERVICES = "Services";
+
+/*
+ * Every text of the Connections tab, in one place: the model (`client/connections-model.ts`), the
+ * list (`client/connections-list.ts`) and the screen (`client/connections-screen.tsx`) take their
+ * words from here. Where the Boxes tab already says the same thing, the words come from
+ * `BOX_TEXTS`, so the two tabs never word one fact differently. Tab titles come from
+ * `SETTINGS_TABS` (`client/nav.tsx`).
+ */
+
+export const CONNECTION_TEXTS = {
+  intro: "What each project uses. Changes are made in the other tabs.",
+  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES },
+  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it. */
+  tileLabel: ({ value, label, state }: { value: string; label: string; state: string }) =>
+    state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`,
+  /** A tile's number while it is not known yet. */
+  unknown: "…",
+  /** In place of a tile's number when its settings cannot be read. */
+  tileCantRead: "Can't be read",
+  search: "Find a project",
+
+  projects: BOX_TEXTS.projects,
+  more: BOX_TEXTS.more,
+  less: "Less",
+  moreLabel: BOX_TEXTS.moreLabel,
+  box: "Box",
+  claude: BOX_TEXTS.facts.claude,
+  services: SERVICES,
+  serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
+  projectCount: (n: number) => count(n, "project"),
+  none: "None",
+  checking: BOX_TEXTS.checking,
+  /** In a row or under More, where a document that cannot be read leaves a value unknown. */
+  cantRead: "Can't be read right now",
+  noBox: BOX_TEXTS.noBox,
+
+  noAccount: "No account",
+  noAccounts: "No Claude accounts are listed yet.",
+  accountUnused: "No project uses this account.",
+  noServices: BOX_TEXTS.noServices,
+  noProjects: BOX_TEXTS.noProjects,
+  noProjectsHint: BOX_TEXTS.noProjectsHint,
+  noMatch: "No project matches.",
+  /** A settings document that cannot be read: what is wrong, and where to look. */
+  claudeUnreadable: "The Claude account settings can't be read.",
+  vaultUnreadable: "The Agent Vault settings can't be read.",
+  saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
+
+  /** A jump to the tab where something is changed or explained. */
+  openIn: (id: TabId) => `Open in ${tabTitle(id)}`,
+  change: "Change",
+  addAccount: ADD_ACCOUNT,
+} as const;
