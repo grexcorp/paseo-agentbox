@@ -433,6 +433,14 @@ test("the Boxes tab's texts write an ellipsis as one character, never three dots
   }
 });
 
+test("the delete dialog is drawn anew for each box, so its option never carries over to another box", () => {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  const uses = screen.match(/<DeleteModal\b[^\n]*/g) ?? [];
+  assert.equal(uses.length, 1);
+  assert.match(uses[0]!, /\bkey=\{dialog\.name\}/);
+  assert.match(uses[0]!, /\bname=\{dialog\.name\}/);
+});
+
 test("the Boxes tab takes its type sizes from the visuals, not numbers of its own", () => {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
   assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);

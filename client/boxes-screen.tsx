@@ -145,7 +145,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         </SettingsSection>
       ) : null}
       {dialog?.kind === "setUp" ? <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
-      {dialog?.kind === "delete" ? <DeleteModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
+      {dialog?.kind === "delete" ? <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "new" ? (
         <NewBoxModal projects={projects} answer={answer} tab={tab} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
       ) : null}
