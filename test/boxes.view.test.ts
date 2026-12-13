@@ -27,6 +27,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => 
   boxes,
   skipped: 0,
   checkedAt: new Date(NOW - 60_000).toISOString(),
+  jobs: [],
   ...patch,
 });
 

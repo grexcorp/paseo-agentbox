@@ -5,6 +5,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  boxActionRpc,
   boxesRpc,
   catalogRpc,
   credentialsRpc,
@@ -41,6 +42,7 @@ import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
+import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PluginStop, PluginStoppedError, type PaseoCalls } from "./stop";
@@ -204,6 +206,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // signal kills its runs under way and keeps new ones from starting.
   const boxCommand = new BoxCommand({ daemonEnv, signal: stop.signal });
   const boxes = new BoxSource({ command: boxCommand, log, now });
+  const boxActions = new BoxActions({ command: boxCommand, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
     stop,
@@ -679,7 +682,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
-  host.handle(boxesRpc, () => boxes.read());
+  // The jobs are read after the list, so an action that ended shows with the list it left.
+  host.handle(boxesRpc, async () => {
+    const list = await boxes.read();
+    return { ...list, jobs: boxActions.list() };
+  });
+
+  // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv
+  // builder as it came, so the builder's check holds whether Paseo checked it or not.
+  host.handle(boxActionRpc, (input) => boxActions.start(input));
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;

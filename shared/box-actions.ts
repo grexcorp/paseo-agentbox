@@ -51,3 +51,55 @@ export function boxActionArgv(input: unknown): BoxActionPlan {
   const argv = Object.freeze(data ? ["rm", name, "--data"] : [action, name]) as unknown as BoxActionArgv;
   return { ok: true, action, name, data, argv };
 }
+
+/** Why an action was not started; the call answers at once either way. */
+export const BOX_ACTION_REFUSALS = [
+  /** The daemon's environment names no box command (not set, or not an absolute path). */
+  "unavailable",
+  /** The request is not one `boxActionArgv` accepts. */
+  "invalid",
+  /** The box has a job under way, or as many jobs as may run at once are under way. */
+  "busy",
+  /** The plugin's stop has begun. */
+  "stopping",
+] as const;
+
+/** The answer to an action request: the job started, or why not. */
+export const boxActionAnswerSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: z.enum(BOX_ACTION_REFUSALS) }),
+]);
+export type BoxActionAnswer = z.output<typeof boxActionAnswerSchema>;
+
+/**
+ * Where a job is: under way, done (exit 0), refused because a chat or terminal runs in the box
+ * (exit 1 with "is in use"), refused otherwise (exit 1), or failed (see `BOX_JOB_FAILURES`).
+ */
+export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] as const;
+
+/** Why a job failed: a fixed text, never anything the program printed. */
+export const BOX_JOB_FAILURES = [
+  /** Exit 2: the box command did not take the arguments, a bug of the plugin or the command. */
+  "bad arguments",
+  /** An exit code other than 0, 1 or 2. */
+  "unexpected exit code",
+  "timed out",
+  "ended by a signal",
+  "could not start",
+  "too much output",
+  "stopped with the plugin",
+] as const;
+
+/** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
+export const boxJobSchema = z.object({
+  action: z.enum(BOX_ACTIONS),
+  name: z.string().regex(BOX_NAME_PATTERN),
+  data: z.boolean(),
+  state: z.enum(BOX_JOB_STATES),
+  /** Only for `failed`. */
+  reason: z.enum(BOX_JOB_FAILURES).nullable(),
+  startedAt: z.string(),
+  /** Null while it runs. */
+  endedAt: z.string().nullable(),
+});
+export type BoxJob = z.output<typeof boxJobSchema>;

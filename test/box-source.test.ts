@@ -263,7 +263,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
 test("boxes rpc: no box list without the variable; with a box command, its checked list", async () => {
   const off = startPlugin({});
   const none = await off.h.rpc("agent-vault.boxes", {});
-  assert.deepEqual({ ...boxesRpc.output.parse(none), checkedAt: "" }, { available: false, boxes: [], skipped: 0, checkedAt: "" });
+  assert.deepEqual({ ...boxesRpc.output.parse(none), checkedAt: "" }, { available: false, boxes: [], skipped: 0, checkedAt: "", jobs: [] });
   assert.ok(!off.logs.some((m) => m.startsWith("box command")));
   await off.stop();
 

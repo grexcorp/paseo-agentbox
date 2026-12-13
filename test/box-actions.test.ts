@@ -1,10 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import fc from "fast-check";
-import { BOX_ACTIONS, boxActionArgv, NO_BOX } from "../shared/box-actions";
+import { BoxActions } from "../server/box-actions";
+import { BoxCommand } from "../server/box-command";
+import { createPlugin } from "../server/plugin";
+import { BOX_ACTIONS, boxActionArgv, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
+import { boxActionRpc, boxesRpc } from "../shared/rpc";
+import { createHarness } from "./harness";
 
 /*
  * Invariants B11 to B16 of the box actions: the one argv builder, the one module that starts the box
@@ -123,9 +129,285 @@ test("B13: one module starts the box command, with the program from the daemon's
   assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts"]);
   // The program is named only by the variable, read there from the daemon's environment.
   assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
-  // An action's argv is made only by the builder.
+  // An action's argv is made only by the builder, and handed on only by the jobs.
   assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
-  // The command is run by the list (with ls --json), nothing else.
-  assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|plan\.argv)/), ["server/box-source.ts"]);
+  assert.deepEqual(where(/\bboxActionArgv\(/), ["server/box-actions.ts", "shared/box-actions.ts"]);
+  // The command is run by the list (with ls --json) and the jobs (with the builder's argv), nothing else.
+  assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|plan\.argv)/), ["server/box-actions.ts", "server/box-source.ts"]);
   assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);
+});
+
+const FIXTURE = join(import.meta.dirname, "fixtures", "box-act.mjs");
+/** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
+const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+const MARKER = "BOX-OUTPUT-MARKER-5c1e";
+const runDir = () => mkdtempSync(join(tmpdir(), "av-box-act-"));
+const env = (dir: string, program = FIXTURE): NodeJS.ProcessEnv => ({ AGENT_VAULT_BOX_COMMAND: program, PATH, XDG_RUNTIME_DIR: dir });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What box-act.mjs was started with, one entry per start (the list's `ls` is not noted). */
+function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
+  const file = join(dir, "runs");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
+function jobsWith(
+  daemonEnv: NodeJS.ProcessEnv,
+  options: { timeoutMs?: Partial<Record<BoxAction, number>>; limit?: number; keptMs?: number; now?: () => number } = {},
+) {
+  const logs: string[] = [];
+  const command = new BoxCommand({ daemonEnv });
+  const actions = new BoxActions({ command, log: (m) => logs.push(m), ...options });
+  return { actions, command, logs };
+}
+
+test("B12: an action runs the program the variable names with exactly the builder's argv, no shell, in /, with only the allowed variables", async () => {
+  const dir = runDir();
+  // A shell would split or expand this path; run without one, it is just a file name.
+  const odd = join(dir, "a dir; echo $(id) 'q'");
+  mkdirSync(odd);
+  const program = join(odd, "box command*");
+  copyFileSync(FIXTURE, program);
+  const { actions, logs } = jobsWith({
+    ...env(dir, program),
+    LANG: "C.UTF-8",
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test",
+    INFISICAL_TOKEN: "token-value",
+    MY_SECRET: "secret-value",
+    HTTPS_PROXY: "http://proxy.example.com:3128",
+    HOME: dir,
+  }, { limit: 32 });
+  const requests: unknown[] = [
+    { action: "new", name: "web-shop" },
+    { action: "renew", name: "research-notes", data: false },
+    { action: "stop", name: "web-shop-2" },
+    { action: "start", name: NO_BOX },
+    { action: "rm", name: "web-shop-3" },
+    { action: "rm", name: "web-shop-4", data: true },
+    ...fc.sample(
+      fc.record({ action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN).filter((n) => n !== NO_BOX) }),
+      { numRuns: 6, seed: params.seed },
+    ),
+  ];
+  const expected: string[][] = [];
+  const names = new Set<string>();
+  for (const request of requests) {
+    const plan = boxActionArgv(request);
+    assert.ok(plan.ok);
+    // One job per box at a time: a sampled name may repeat.
+    if (names.has(plan.name)) continue;
+    names.add(plan.name);
+    assert.deepEqual(actions.start(request), { ok: true });
+    expected.push([...plan.argv]);
+  }
+  await actions.settled();
+  const seen = runs(dir);
+  assert.deepEqual(
+    seen.map((r) => r.argv).sort(),
+    expected.sort(),
+  );
+  for (const run of seen) {
+    assert.equal(run.cwd, "/");
+    assert.deepEqual(run.env, { PATH, LANG: "C.UTF-8", XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test" });
+  }
+  assert.equal(logs.length, expected.length);
+});
+
+test("B12: a request the builder refuses, or a host without the program, starts nothing", async () => {
+  const dir = runDir();
+  const { actions } = jobsWith(env(dir));
+  for (const refused of [
+    { action: "rm", name: NO_BOX },
+    { action: "rm", name: NO_BOX, data: true },
+    { action: "stop", name: "web-shop", data: true },
+    { action: "rm", name: "web-shop", program: "/bin/sh" },
+    { action: "rm", name: "../web-shop" },
+    { action: "exec", name: "web-shop" },
+  ]) {
+    assert.deepEqual(actions.start(refused), { ok: false, reason: "invalid" }, JSON.stringify(refused));
+  }
+  for (const daemonEnv of [{ PATH, XDG_RUNTIME_DIR: dir }, env(dir, "box-act.mjs"), env(dir, "")]) {
+    const other = jobsWith(daemonEnv);
+    assert.deepEqual(other.actions.start({ action: "new", name: "web-shop" }), { ok: false, reason: "unavailable" });
+    assert.deepEqual(other.actions.list(), []);
+  }
+  await actions.settled();
+  await wait(200);
+  assert.deepEqual(runs(dir), []);
+  assert.deepEqual(actions.list(), []);
+});
+
+test("B14: each outcome gives its kind; neither log nor answer nor job holds the program's output", async () => {
+  const dir = runDir();
+  const cases: Array<[string, BoxJob["state"], BoxJob["reason"], string]> = [
+    ["web-shop", "done", null, "box action: stop web-shop: done"],
+    ["in-use-out", "inUse", null, "box action: stop in-use-out: in use"],
+    ["in-use-err", "inUse", null, "box action: stop in-use-err: in use"],
+    ["refuse", "refused", null, "box action: stop refuse: refused"],
+    ["bad-args", "failed", "bad arguments", "box action: stop bad-args: failed (bad arguments, exit 2)"],
+    ["exit-three", "failed", "unexpected exit code", "box action: stop exit-three: failed (exit 3)"],
+    ["signal", "failed", "ended by a signal", "box action: stop signal: failed (ended by SIGTERM)"],
+    ["hang", "failed", "timed out", "box action: stop hang: failed (timeout after 700 ms)"],
+    // Output past 64 KiB is read and dropped: no failure, and what follows the cut is not looked at.
+    ["loud", "done", null, "box action: stop loud: done"],
+  ];
+  const { actions, logs } = jobsWith(env(dir), { timeoutMs: { stop: 700 }, limit: cases.length });
+  for (const [name] of cases) assert.deepEqual(actions.start({ action: "stop", name }), { ok: true });
+  await actions.settled();
+  const list = actions.list();
+  for (const [name, state, reason] of cases) {
+    const job = list.find((j) => j.name === name);
+    assert.ok(job, name);
+    assert.deepEqual({ state: job.state, reason: job.reason }, { state, reason }, name);
+    assert.ok(job.endedAt !== null && Date.parse(job.endedAt) >= Date.parse(job.startedAt));
+  }
+  assert.deepEqual([...logs].sort(), cases.map(([, , , line]) => line).sort());
+  const missing = jobsWith(env(dir, join(dir, "missing")));
+  assert.deepEqual(missing.actions.start({ action: "start", name: "web-shop" }), { ok: true });
+  await missing.actions.settled();
+  assert.deepEqual(
+    missing.actions.list().map((j) => [j.state, j.reason]),
+    [["failed", "could not start"]],
+  );
+  assert.deepEqual(missing.logs, ["box action: start web-shop: failed (cannot start (ENOENT))"]);
+  for (const text of [JSON.stringify(list), JSON.stringify(missing.actions.list()), ...logs, ...missing.logs]) {
+    assert.ok(!text.includes(MARKER) && !text.includes("is in use by"), text);
+  }
+});
+
+test("B15: a second action for a box with a job under way is refused and starts nothing; at most four run at once", async () => {
+  const dir = runDir();
+  const { actions, command } = jobsWith(env(dir));
+  try {
+    assert.deepEqual(actions.start({ action: "new", name: "hang-web-shop" }), { ok: true });
+    for (const action of BOX_ACTIONS) {
+      assert.deepEqual(actions.start({ action, name: "hang-web-shop" }), { ok: false, reason: "busy" }, action);
+    }
+    for (const name of ["hang-a", "hang-b", "hang-c"]) assert.deepEqual(actions.start({ action: "start", name }), { ok: true });
+    assert.deepEqual(actions.start({ action: "start", name: "hang-d" }), { ok: false, reason: "busy" });
+    await wait(400);
+    assert.equal(runs(dir).length, 4);
+    assert.deepEqual(
+      actions.list().map((j) => [j.name, j.state]).sort(),
+      [["hang-a", "running"], ["hang-b", "running"], ["hang-c", "running"], ["hang-web-shop", "running"]],
+    );
+  } finally {
+    command.stop();
+    await actions.settled();
+  }
+});
+
+test("B15: a finished job stays visible for a while, or until the next job for its box", async () => {
+  const dir = runDir();
+  let clock = Date.UTC(2026, 11, 13, 12, 0);
+  const { actions } = jobsWith(env(dir), { keptMs: 60_000, now: () => clock });
+  assert.deepEqual(actions.start({ action: "rm", name: "refuse-web", data: true }), { ok: true });
+  assert.deepEqual(actions.list(), [
+    { action: "rm", name: "refuse-web", data: true, state: "running", reason: null, startedAt: new Date(clock).toISOString(), endedAt: null },
+  ]);
+  await actions.settled();
+  assert.deepEqual(actions.list().map((j) => j.state), ["refused"]);
+  clock += 59_000;
+  assert.equal(actions.list().length, 1);
+  // The next job for the box replaces the finished one.
+  assert.deepEqual(actions.start({ action: "rm", name: "refuse-web" }), { ok: true });
+  assert.deepEqual(actions.list().map((j) => [j.data, j.state]), [[false, "running"]]);
+  await actions.settled();
+  clock += 60_001;
+  assert.deepEqual(actions.list(), []);
+});
+
+/** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
+function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
+  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+  const logs: string[] = [];
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv,
+    log: (m) => logs.push(m),
+    dataDir: join(h.dir, "data"),
+    every: () => () => undefined,
+  });
+  return { h, stop, logs };
+}
+
+/** The boxes answer once no job runs. */
+async function untilIdle(h: ReturnType<typeof createHarness>) {
+  for (let i = 0; i < 200; i++) {
+    const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+    if (!answer.jobs.some((j) => j.state === "running")) return answer;
+    await wait(25);
+  }
+  throw new Error("a job still runs");
+}
+
+test("B15: the action call answers before a slow program ends; the boxes answer shows the job, then its outcome", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin(env(dir));
+  const started = Date.now();
+  const answer = boxActionRpc.output.parse(await h.rpc("agent-vault.boxes.action", { action: "renew", name: "slow-web-shop" }));
+  assert.deepEqual(answer, { ok: true });
+  assert.ok(Date.now() - started < 300, `answered after ${Date.now() - started} ms`);
+  const during = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  assert.deepEqual(during.jobs.map((j) => [j.action, j.name, j.state]), [["renew", "slow-web-shop", "running"]]);
+  const after = await untilIdle(h);
+  assert.deepEqual(after.jobs.map((j) => [j.action, j.name, j.data, j.state, j.reason]), [["renew", "slow-web-shop", false, "done", null]]);
+  assert.deepEqual(boxActionRpc.output.parse(await h.rpc("agent-vault.boxes.action", { action: "rm", name: NO_BOX })), {
+    ok: false,
+    reason: "invalid",
+  });
+  assert.ok(logs.includes("box action: renew slow-web-shop: done"));
+  assert.ok(!JSON.stringify(after).includes(MARKER) && !logs.some((m) => m.includes(MARKER)));
+  await stop();
+});
+
+test("B15: without the variable, the action call answers unavailable and runs nothing", async () => {
+  const dir = runDir();
+  const { h, stop } = startPlugin({ PATH, XDG_RUNTIME_DIR: dir });
+  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web-shop" }), { ok: false, reason: "unavailable" });
+  assert.deepEqual(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs, []);
+  await stop();
+  assert.deepEqual(runs(dir), []);
+});
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("B16: once the stop has begun no action starts a program; a job under way is killed with its group", async () => {
+  const dir = runDir();
+  const { actions, command, logs } = jobsWith(env(dir));
+  assert.deepEqual(actions.start({ action: "new", name: "grandchild-web" }), { ok: true });
+  for (let i = 0; i < 100 && !existsSync(join(dir, "grandchild.pid")); i++) await wait(20);
+  const pid = Number(readFileSync(join(dir, "grandchild.pid"), "utf8"));
+  assert.ok(pid > 0 && alive(pid));
+  command.stop();
+  await actions.settled();
+  assert.deepEqual(actions.list().map((j) => [j.state, j.reason]), [["failed", "stopped with the plugin"]]);
+  assert.deepEqual(logs, ["box action: new grandchild-web: failed (stopped with the plugin)"]);
+  for (let i = 0; i < 50 && alive(pid); i++) await wait(20);
+  assert.equal(alive(pid), false, `the program ${pid} still runs`);
+  assert.deepEqual(actions.start({ action: "start", name: "web-shop" }), { ok: false, reason: "stopping" });
+  await wait(300);
+  assert.equal(runs(dir).length, 1);
+});
+
+test("B16: a stop of the plugin kills a job under way, and the action call starts nothing after it", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin(env(dir));
+  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "hang-web-shop" }), { ok: true });
+  for (let i = 0; i < 100 && runs(dir).length === 0; i++) await wait(20);
+  const started = Date.now();
+  await stop();
+  assert.ok(Date.now() - started < 2000);
+  await assert.rejects(Promise.resolve().then(() => h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" })), /The plugin stopped/);
+  await wait(300);
+  assert.equal(runs(dir).length, 1);
+  assert.ok(logs.includes("box action: new hang-web-shop: failed (stopped with the plugin)"));
 });
