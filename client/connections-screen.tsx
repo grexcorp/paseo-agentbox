@@ -445,9 +445,10 @@ function ProjectLine({
 
 /**
  * What More shows of a project, the one More panel (`Facts`) inside its card: in the list's row and in the map's card.
- * Wide, the values start at the row's account column (without one, at its first column), so the account's mark and
- * name stand under the row's; each line leads to the tab where it is changed: pressed as a whole, it shows only a
- * chevron at its right end and is read as the tab it opens.
+ * Wide, the values start at the row's account column (without one, where a full row's box column stands:
+ * `moreColumns`), so the account's mark and name stand under the row's; each line leads to the tab where it is
+ * changed: pressed as a whole, it shows only a chevron at its right end and is read as its label, its value (the view
+ * model's `spoken`) and the tab it opens.
  */
 function MoreDetails({
   more,
@@ -476,7 +477,7 @@ function MoreDetails({
       narrow={compact}
       theme={theme}
       facts={[
-        ...(more.box !== null ? [{ label: more.box.label, value: <BoxTag box={more.box.value} look={look} />, jump: open(more.box.jump) }] : []),
+        ...(more.box !== null ? [{ label: more.box.label, value: <BoxTag box={more.box.value} look={look} />, spoken: more.box.spoken, jump: open(more.box.jump) }] : []),
         {
           label: more.account.label,
           value:
@@ -485,6 +486,7 @@ function MoreDetails({
             ) : (
               more.account.how
             ),
+          spoken: more.account.spoken,
           jump: open(more.account.jump),
         },
         {
@@ -497,6 +499,7 @@ function MoreDetails({
               {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
             </>
           ),
+          spoken: more.services.spoken,
           jump: open(more.services.jump),
         },
       ]}
@@ -504,10 +507,10 @@ function MoreDetails({
   );
 }
 
-/** A service or bundle name as a small tag. */
+/** A service or bundle name as a small tag, on one line: it never shrinks, so its words never wrap inside it. */
 function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
   return (
-    <View style={{ borderRadius: SMALL_RADIUS.chip, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface2, paddingHorizontal: 8, paddingVertical: 2 }}>
+    <View style={{ flexShrink: 0, borderRadius: SMALL_RADIUS.chip, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface2, paddingHorizontal: 8, paddingVertical: 2 }}>
       <Text style={{ color: theme.colors.foreground, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>
     </View>
   );

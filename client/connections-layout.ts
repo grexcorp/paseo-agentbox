@@ -102,22 +102,25 @@ export interface ColumnsShown {
 
 /** Where a wide row's More lines put their values (`Facts`). */
 export interface MoreColumns {
-  /** From the column the values line up with to the end of the row's content: a value takes all of it on a line without an action. */
+  /** From where the values start (`moreColumns`) to the end of the row's content: a value takes all of it on a line without an action. */
   readonly values: number;
 }
 
 /**
- * Where a wide row's More lines start their values: at the row's account column, so the account's mark and
- * name in More stand under the row's; without an account column at the row's first column; the label takes what is
- * before it, as the title does in the row. The values reach the row's end, so a line without an action gives its value
- * all of that width, and a line that leads to another tab keeps only its chevron's column (`MORE_CHEVRON`). Null for a
- * row without columns: its More keeps the label column of `MORE_LABEL`.
+ * Where a wide row's More lines start their values: at the row's account column, so the account's mark and name in
+ * More stand under the row's. Without an account column there is nothing to line up with, so the values take the room
+ * of the columns the row leaves out too: they start where the box column of a row with every column stands, and take
+ * box, account and services, their gaps and More / Less, whether or not the row shows box or services (a service
+ * chip, wider than the services column, then fits on one line). The label takes what is before the values, as the
+ * title does in the row. The values reach the row's end, so a line without an action gives its value all of that
+ * width, and a line that leads to another tab keeps only its chevron's column (`MORE_CHEVRON`). Null for a row without
+ * columns: its More keeps the label column of `MORE_LABEL`.
  */
 export function moreColumns(shown: ColumnsShown): MoreColumns | null {
   const wide = COLUMNS.wide;
-  const order = (["box", "account", "services"] as const).filter((column) => shown[column]);
-  if (order.length === 0) return null;
-  const lined = order.slice(shown.account ? order.indexOf("account") : 0);
+  const all: readonly (keyof ColumnsShown)[] = ["box", "account", "services"];
+  if (!all.some((column) => shown[column])) return null;
+  const lined = shown.account ? all.filter((column) => column !== "box" && shown[column]) : all;
   return { values: lined.reduce((sum, column) => sum + wide[column] + wide.gap, 0) + wide.toggle };
 }
 

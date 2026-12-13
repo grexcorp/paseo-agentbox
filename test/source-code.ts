@@ -22,6 +22,16 @@ export function nodesIn(node: ts.Node): ts.Node[] {
   return found;
 }
 
+/**
+ * A property's or attribute's name as the compiler reads it, however it is quoted or written (`flex`, `"flex"`,
+ * `['flex']`, `aria-label`); null for a computed name that is not a string.
+ */
+export function propertyName(name: ts.PropertyName | ts.JsxAttributeName): string | null {
+  if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name)) return name.text;
+  if (ts.isComputedPropertyName(name)) return ts.isStringLiteralLike(name.expression) ? name.expression.text : null;
+  return name.getText();
+}
+
 /** The functions that run (declarations, expressions, arrows, methods, accessors, constructors), not types of functions. */
 export function isRunnableFunction(node: ts.Node): node is ts.FunctionLikeDeclaration {
   return (
@@ -170,4 +180,114 @@ function moduleNames(file: string, code: string): string[] {
     }
   }
   return names;
+}
+
+/** The top-level function `name` of `file` (a path from the root), as the compiler parses it. */
+export function functionIn(file: string, name: string): ts.FunctionDeclaration {
+  const source = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
+  const found = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name);
+  assert.ok(found, `${file}: function ${name}`);
+  return found;
+}
+
+const printer = ts.createPrinter({ removeComments: true });
+
+/**
+ * Code as the compiler prints it, on one line and without comments: how it is spaced, broken into lines or
+ * commented, and a trailing comma, do not count. A string keeps the quotes it is written in.
+ */
+export function printed(node: ts.Node): string {
+  return printer
+    .printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
+    .replace(/\s+/g, " ")
+    .replace(/,\s*([}\])])/g, "$1");
+}
+
+/** A declaration `const name = …` (or `let`) under `node`, by its initializer; each one found, in source order. */
+export function initializers(node: ts.Node, name: string): ts.Expression[] {
+  return nodesIn(node).flatMap((n) => (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name && n.initializer !== undefined ? [n.initializer] : []));
+}
+
+/** An object literal written in place (in parentheses or not), by property name however quoted, each value printed; a spread as `...x` with an empty value. */
+export function objectOf(node: ts.Node | undefined): Map<string, string> {
+  let object = node;
+  while (object !== undefined && ts.isParenthesizedExpression(object)) object = object.expression;
+  assert.ok(object !== undefined && ts.isObjectLiteralExpression(object), `no object written in place: ${node === undefined ? "nothing" : printed(node)}`);
+  return new Map(
+    object.properties.map((p): [string, string] => {
+      if (ts.isSpreadAssignment(p)) return [`...${printed(p.expression)}`, ""];
+      if (ts.isShorthandPropertyAssignment(p)) return [p.name.text, p.name.text];
+      return [propertyName(p.name) ?? printed(p.name), ts.isPropertyAssignment(p) ? printed(p.initializer) : printed(p)];
+    }),
+  );
+}
+
+/** A JSX element as the compiler reads it. */
+export interface Jsx {
+  tag: string;
+  node: ts.JsxElement | ts.JsxSelfClosingElement;
+  /** Each attribute by name, its value printed: a string in its quotes, `{x}` as `x`, one without a value as `true`; a spread as `...x`. */
+  attributes: Map<string, string>;
+  /** Each attribute's value as an expression (a string as its literal); none for one without a value or a spread. */
+  values: Map<string, ts.Expression>;
+  /** Its children in order: an element as `<Tag>`, `{x}` as `{x}` printed, text trimmed; whitespace and empty `{}` left out. */
+  children: string[];
+  /** The children that are elements, in order. */
+  elements: Jsx[];
+}
+
+/** The JSX element `node` is, in parentheses or not. */
+export function jsx(node: ts.Node | undefined): Jsx {
+  let element = node;
+  while (element !== undefined && ts.isParenthesizedExpression(element)) element = element.expression;
+  assert.ok(element !== undefined && (ts.isJsxElement(element) || ts.isJsxSelfClosingElement(element)), `no JSX element: ${node === undefined ? "nothing" : printed(node)}`);
+  const opening = ts.isJsxElement(element) ? element.openingElement : element;
+  const attributes = new Map<string, string>();
+  const values = new Map<string, ts.Expression>();
+  for (const a of opening.attributes.properties) {
+    if (ts.isJsxSpreadAttribute(a)) {
+      attributes.set(`...${printed(a.expression)}`, "");
+      continue;
+    }
+    const name = propertyName(a.name) ?? a.name.getText();
+    const init = a.initializer;
+    const value = init === undefined ? undefined : ts.isJsxExpression(init) ? init.expression : ts.isStringLiteral(init) ? init : undefined;
+    attributes.set(name, init === undefined ? "true" : value === undefined ? printed(init) : printed(value));
+    if (value !== undefined) values.set(name, value);
+  }
+  const kids = ts.isJsxElement(element) ? [...element.children] : [];
+  const children: string[] = [];
+  const elements: Jsx[] = [];
+  for (const child of kids) {
+    if (ts.isJsxText(child)) {
+      if (child.text.trim() !== "") children.push(child.text.trim());
+    } else if (ts.isJsxExpression(child)) {
+      if (child.expression !== undefined) children.push(`{${printed(child.expression)}}`);
+    } else if (ts.isJsxFragment(child)) {
+      children.push("<>");
+    } else {
+      const inner = jsx(child);
+      children.push(`<${inner.tag}>`);
+      elements.push(inner);
+    }
+  }
+  return { tag: opening.tagName.getText(), node: element, attributes, values, children, elements };
+}
+
+/** Every JSX element under `node`, itself included, in source order; only those named `tag` when given. */
+export function jsxIn(node: ts.Node, tag?: string): Jsx[] {
+  return nodesIn(node)
+    .filter((n): n is ts.JsxElement | ts.JsxSelfClosingElement => ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n))
+    .map(jsx)
+    .filter((element) => tag === undefined || element.tag === tag);
+}
+
+/** The JSX elements `fn` itself returns (not a function inside it), each in parentheses or not. */
+export function returnedJsx(fn: ts.FunctionLikeDeclaration): Jsx[] {
+  const own = (n: ts.Node): boolean => {
+    let at = n.parent;
+    while (!isRunnableFunction(at)) at = at.parent;
+    return at === fn;
+  };
+  return nodesIn(fn).flatMap((n) => (ts.isReturnStatement(n) && own(n) && n.expression !== undefined ? [jsx(n.expression)] : []));
 }

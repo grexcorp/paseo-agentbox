@@ -55,7 +55,11 @@ Kept here; a run does not derive them anew.
   `projectKey`, the project list's root path, the provider snapshot's models and modes); the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
-  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Every write
+  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Two limits
+  of Paseo's own components are written in `docs/reference.md` ("Two things there are laid out by Paseo"):
+  `SettingsRow` lays out a pill given to it itself, also on a phone, and `SettingsSelect` takes options as plain
+  text only, so the Claude accounts tab's project picker shows no account mark. A row that lets a child pill be
+  laid out by its caller, or a select that takes a piece as an option, is a question for those sentences. Every write
   of a whole settings document goes through `updateDocument` and every reset through `resetDocument`
   (`client/settings-update.ts`, D4), which rely on `useSettings`' state (`SettingsState` in the SDK's client
   contracts): `ready` may come without `values`, and the plugin then writes nothing and says so; `save` against

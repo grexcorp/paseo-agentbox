@@ -9,7 +9,7 @@ import { MAP, PROJECT_CARD } from "../client/connections-layout";
 import { CARD_RADIUS, MORE_LABEL, MORE_LINE, SMALL_RADIUS } from "../client/shapes";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
-import { importGraph, nodesIn, parseSource } from "./source-code";
+import { functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 /** The text size of a row (`BASE` in client/visuals.tsx, which needs React Native and so is read, not imported). */
@@ -17,23 +17,39 @@ const BASE = Number(readFileSync(join(ROOT, "client/visuals.tsx"), "utf8").match
 
 test("L1: every More is the one panel: inset by the card's padding, on the card's fill, the label in a MORE_LABEL column, lines MORE_LINE high with a hairline between", () => {
   assert.deepEqual([MORE_LABEL, MORE_LINE], [150, 44]);
-  const facts = component("Facts", "visuals.tsx");
+  const facts = functionIn("client/visuals.tsx", "Facts");
   // Inside the card, under the tab's card line, inset by the card's padding, and on no fill of its own: the card's shows.
-  assert.match(facts, /<View style=\{\{ marginHorizontal: inset, borderTopWidth: 1, borderTopColor: cardLineColor\(theme\.colors, lines\), paddingVertical: 2 \}\}>/);
-  assert.doesNotMatch(facts, /backgroundColor|surface0/);
+  const panel = returnedJsx(facts);
+  assert.deepEqual(
+    panel.map((p) => [p.tag, objectOf(p.values.get("style"))]),
+    [["View", new Map([["marginHorizontal", "inset"], ["borderTopWidth", "1"], ["borderTopColor", "cardLineColor(theme.colors, lines)"], ["paddingVertical", "2"]])]],
+  );
+  const fills = nodesIn(facts).filter((n) => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(backgroundColor|surface0)$/.test(n.text));
+  assert.deepEqual(fills.map(printed), []);
   // The label in quiet text; in a column of MORE_LABEL where the card's row has no columns to line up with.
-  assert.match(facts, /const quiet = strongerColors\(theme\.colors\)\.quietText;\s*const label = \{ color: quiet,/);
-  assert.match(facts, /<Text style=\{\{ \.\.\.label, \.\.\.\(columns === null \? \{ width: MORE_LABEL \} : \{ flex: 1, minWidth: 0 \}\) \}\}>\{fact\.label\}<\/Text>/);
+  assert.deepEqual(initializers(facts, "quiet").map(printed), ["strongerColors(theme.colors).quietText"]);
+  assert.equal(objectOf(initializers(facts, "label")[0]).get("color"), "quiet");
+  const labels = jsxIn(facts, "Text").filter((t) => t.children.join() === "{fact.label}");
+  assert.ok(labels.some((t) => t.attributes.get("style") === "{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }"), labels.map((t) => t.attributes.get("style")).join("; "));
   // A hairline in the theme's border between lines, not above the first; every line, wide or stacked, MORE_LINE high.
-  assert.match(facts, /const divider = index > 0 \? \{ borderTopWidth: 1, borderTopColor: theme\.colors\.border \} : \{\};/);
-  const lines = facts.match(/<View key=\{fact\.label\} style=\{divider\}>\s*<FactLine jump=\{fact\.jump\} theme=\{theme\} style=\{\{[^}]*\}\}>/g) ?? [];
+  assert.deepEqual(initializers(facts, "divider").map(printed), ["index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {}"]);
+  const lines = jsxIn(facts, "FactLine");
   assert.equal(lines.length, 2);
-  for (const line of lines) assert.match(line, /<FactLine jump=\{fact\.jump\} theme=\{theme\} style=\{\{[^}]*minHeight: MORE_LINE,/);
+  for (const line of lines) {
+    assert.deepEqual([line.attributes.get("jump"), line.attributes.get("theme"), line.attributes.get("spoken")], ["fact.jump", "theme", "spoken"]);
+    assert.equal(objectOf(line.values.get("style")).get("minHeight"), "MORE_LINE");
+    const around = jsx(line.node.parent);
+    assert.deepEqual([around.tag, around.attributes.get("key"), around.attributes.get("style"), around.children], ["View", "fact.label", "divider", ["<FactLine>"]]);
+  }
   // Boxes' More (with and without a project) and Connections' More draw it; no tab draws a More line of its own.
-  assert.equal(component("Row", "boxes-screen.tsx").match(/<Facts facts=\{row\.more\.facts\} lines="strong" theme=\{theme\} \/>/g)?.length, 1);
-  assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts facts=\{all\} lines="strong" theme=\{theme\} \/>/g)?.length, 1);
-  assert.equal(component("MoreDetails").match(/<Facts\b/g)?.length, 1);
-  for (const [file, code] of sourcesIn(["client"])) assert.doesNotMatch(code, /function MoreLine\b/, file);
+  const drawn = (file: string, name: string) => jsxIn(functionIn(file, name), "Facts").map((f) => f.attributes);
+  assert.deepEqual(drawn("client/boxes-screen.tsx", "Row"), [new Map([["facts", "row.more.facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
+  assert.deepEqual(drawn("client/boxes-screen.tsx", "ProjectFacts"), [new Map([["facts", "all"], ["lines", '"strong"'], ["theme", "theme"]])]);
+  assert.equal(drawn("client/connections-screen.tsx", "MoreDetails").length, 1);
+  for (const [file, code] of sourcesIn(["client"])) {
+    const named = nodesIn(parseSource(file, code)).filter((n) => (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name !== undefined && n.name.getText() === "MoreLine");
+    assert.deepEqual(named.map(printed), [], file);
+  }
 });
 
 /** The style keys that size a view. */

@@ -23,7 +23,7 @@ const TOGGLE_PROPS: Record<string, Record<string, "open" | "closed">> = {
   RowNotice: { "labels.hide": "open", "labels.details": "closed" },
 };
 
-/** The properties of a type that carry a label handed over in an object, not a prop: a More line's jump, read as the tab it opens. */
+/** The properties of a type that carry a label handed over in an object, not a prop: a More line's jump, which names the tab it opens. */
 const LABEL_FIELDS: Record<string, readonly string[]> = {
   FactJump: ["label"],
 };
