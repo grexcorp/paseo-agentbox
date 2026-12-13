@@ -713,11 +713,11 @@ export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme })
 }
 
 /**
- * A project's mark, before its name wherever a list names a project: Paseo's own icon of the project (its icon, or a
- * coloured initial while it has none), as Paseo's sidebar shows it, found by the project's ID in `refs`. Hidden from
- * screen readers, since the name stands beside it and the initial would be read as a word. Without a reference (a box
- * no project maps to, a project Paseo no longer lists) the slot stays empty at the same size, so the names line up and
- * a row never shifts.
+ * A project's mark, before its name in every list of the Boxes and Connections tabs: Paseo's own icon of the project
+ * (its icon, or a coloured initial while it has none), as Paseo's sidebar shows it, found by the project's ID in
+ * `refs`. Hidden from screen readers, since the name stands beside it and the initial would be read as a word. Without
+ * a reference (a box no project maps to, a project Paseo no longer lists) the slot stays empty at the same size, so the
+ * names line up and a row never shifts.
  */
 export function ProjectMark({ id, refs }: { id: string | null; refs: ReadonlyMap<string, ProjectRef> }) {
   const project = id === null ? undefined : refs.get(id);

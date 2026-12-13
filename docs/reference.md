@@ -213,8 +213,8 @@ when the list was read, with *Refresh* (a quiet button) right after it; the grou
 *Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
 *Shared box*, used by projects without a box of their own).
 
-Each row shows the project's name after its icon ([as everywhere](#project-icons); a box no project's folder names
-gets an empty space of the icon's size, so the names line up), the box's state in a word (*Running*, *Stopped*, *Not
+Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
+name, after an empty space of the icon's size, so the names line up), the box's state in a word (*Running*, *Stopped*, *Not
 working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
 address, and one main button: *Start*, *Stop*, or *Create Box* for a project whose folder name is a box name
 without a box. A project whose folder name is no box name, or shared with another project, has no button and
@@ -305,9 +305,11 @@ What the box command is called with, and what its exit codes mean, is in [Setup]
 
 ## The Connections tab
 
-The tab only reads: Paseo's project list (each project's icon is drawn by Paseo, which fetches and keeps it as for
-its sidebar), the box list through the Boxes tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads
-it, and shared with it), and the plugin's settings documents `agent-vault` and `claude-accounts`. It makes no other call and changes nothing; every change is made in the other tabs. The one thing
+The tab only reads: Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
+through Paseo's own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes
+tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads it, and shared with it), and the plugin's
+settings documents `agent-vault` and `claude-accounts`. It makes no other call and changes nothing; every change is
+made in the other tabs. The one thing
 it keeps is whether this device shows the list or the map, in the plugin's device settings (`device`), never on
 the host.
 
@@ -349,9 +351,11 @@ token, a folder path or a credential, not even behind *More*.
 
 ### Project icons
 
-Wherever a list names a project (the list by projects, the lists by account and by service, the map's projects and the
-Boxes tab's rows), its icon stands before its name: Paseo's own icon of the project, as its sidebar shows it, or the
-coloured initial Paseo shows while it has none. A screen reader skips it and reads the name.
+In every list of the Boxes and Connections tabs that names a project (the list by projects, the lists by account and
+by service, the map's projects and the Boxes tab's rows), its icon stands before its name: Paseo's own icon of the
+project, as its sidebar shows it, or the coloured initial Paseo shows while it has none. A screen reader skips it and
+reads the name. Paseo's icon loads the picture through Paseo's own cache, as for its sidebar: that is Paseo's read,
+not a call of the plugin.
 
 ### The map
 

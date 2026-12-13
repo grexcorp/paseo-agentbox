@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Needs Paseo 0.21.0 or later (was 0.18.2). A project's icon from Paseo, as its sidebar shows it (or the coloured
-  initial while it has none), stands before its name in every list: Connections' list by projects, its lists by
-  account and by service, the map's projects and the Boxes tab's rows. A screen reader skips it and reads the name; a
+  initial while it has none), stands before its name in every list of the Boxes and Connections tabs: Connections'
+  list by projects, its lists by account and by service, the map's projects and the Boxes tab's rows. A screen reader skips it and reads the name; a
   box no project's folder names keeps an empty space of the same size, so the names line up.
 - The tabs share one look. *More* opens the same panel in Boxes and Connections: one fact per line, the label in a
   quiet column, a thin line between facts, a pill or a button at the line's end. In Connections the values start

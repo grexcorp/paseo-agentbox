@@ -19,9 +19,10 @@ const VISUALS = "client/visuals.tsx";
 
 /**
  * Where Paseo's `ProjectIcon` is reached outside `ProjectMark`, read as the compiler parses each client file: the
- * name however it is imported or renamed (an import specifier names it, also as `ProjectIcon as Other`), a namespace
- * import or a run-time import of Paseo's UI module (which would reach it by another name), and the name used in
- * `client/visuals.tsx` anywhere but in its import and inside `ProjectMark`. Empty when only `ProjectMark` draws it.
+ * name however it is imported, re-exported or renamed (a specifier names it, also as `ProjectIcon as Other`), a
+ * namespace import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module (which would reach it by
+ * another name), and the name used in `client/visuals.tsx` anywhere but in its import and inside `ProjectMark`. Empty
+ * when only `ProjectMark` draws it.
  */
 function iconOutsideMark(files: ReadonlyArray<readonly [string, string]>): string[] {
   const found: string[] = [];
@@ -33,7 +34,12 @@ function iconOutsideMark(files: ReadonlyArray<readonly [string, string]>): strin
       if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === UI && n.importClause?.namedBindings !== undefined && ts.isNamespaceImport(n.importClause.namedBindings)) {
         found.push(`${file}: ${printed(n)}`);
       }
-      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments.some((a) => ts.isStringLiteralLike(a) && a.text === UI)) {
+      const runTime = (call: ts.CallExpression) => call.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(call.expression) && call.expression.text === "require");
+      if (ts.isCallExpression(n) && runTime(n) && n.arguments.some((a) => ts.isStringLiteralLike(a) && a.text === UI)) {
+        found.push(`${file}: ${printed(n)}`);
+      }
+      // `export * from` and `export * as ui from` hand the whole module on; a named re-export names ProjectIcon below.
+      if (ts.isExportDeclaration(n) && n.moduleSpecifier !== undefined && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === UI && (n.exportClause === undefined || ts.isNamespaceExport(n.exportClause))) {
         found.push(`${file}: ${printed(n)}`);
       }
       if (!ts.isIdentifier(n) || n.text !== "ProjectIcon") continue;
@@ -51,13 +57,16 @@ test("L9: Paseo's ProjectIcon is drawn only inside ProjectMark", () => {
   assert.deepEqual(iconOutsideMark(sourcesIn(["client"])), []);
 });
 
-test("L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace or at run time, a use outside ProjectMark", () => {
+test("L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace, at run time or re-exported, a use outside ProjectMark", () => {
   const visuals = readFileSync(join(ROOT, VISUALS), "utf8");
   const shapes: Array<[string, string]> = [
     ["client/boxes-screen.tsx", `import { ProjectIcon } from "${UI}";\n`],
     ["client/boxes-screen.tsx", `import { ProjectIcon as Face } from "${UI}";\n`],
     ["client/boxes-screen.tsx", `import * as ui from "${UI}";\nconst Face = ui["ProjectIcon"];\n`],
     ["client/boxes-screen.tsx", `const ui = import("${UI}");\n`],
+    ["client/boxes-screen.tsx", `const ui = require("${UI}");\n`],
+    ["client/boxes-screen.tsx", `export * from "${UI}";\n`],
+    ["client/boxes-screen.tsx", `export { ProjectIcon } from "${UI}";\n`],
     [VISUALS, `${visuals}\nexport function Other({ project }: { project: ProjectRef }) { return <ProjectIcon project={project} />; }\n`],
     [VISUALS, `${visuals.replace(`import { Icon, ProjectIcon } from "${UI}";`, `import { Icon, ProjectIcon as Face } from "${UI}";`)}\n`],
   ];
