@@ -123,8 +123,9 @@ Kept here; a run does not derive them anew.
    - `PASEO`, `INFISICAL`, `INFISICAL-CLI`: new stable releases, the diffs limited to the surface paths with a
      stat, `<upstream>-hits.txt` (changed lines naming the surface) and `<upstream>-notes.txt` (release-note
      lines on Agent Vault, logins, the proxy, plugins, hooks, security or removals).
-   - Build: the committed plugin in a throwaway copy with the newest `@getpaseo/plugin`: `install`,
-     `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
+   - Build: the committed plugin in a throwaway copy with the newest `@getpaseo/plugin`: `install` (with each
+     peer the SDK pins to one version and the plugin names too, such as `zod`, at the SDK's version;
+     `install-specs.mjs`), `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
      version in `package.json`), and `audit` (`npm audit --omit=dev --audit-level=high`). Each prints
      `GREEN <step>` or `RED <step>` with its output file; for a `RED`, read only the first errors in that file.
 

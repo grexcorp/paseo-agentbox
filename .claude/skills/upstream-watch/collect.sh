@@ -3,10 +3,11 @@
 #   Paseo     getpaseo/paseo tags vX.Y.Z (baseline: @getpaseo/plugin in package.json)
 #   Infisical Infisical/infisical tags vX.Y.Z (backend and docs of Agent Vault)
 #   Infisical-CLI Infisical/cli tags vX.Y.Z (the Agent Vault proxy, packages/agentvault)
-# and builds the plugin in a throwaway copy against the newest @getpaseo/plugin (install, typecheck,
-# check:rules when present, tests, build check, `npm audit --omit=dev`), each step `GREEN <step>` or
-# `RED <step>`. An upstream that cannot be read prints `<UPSTREAM> ERROR` (PASEO, INFISICAL,
-# INFISICAL-CLI); a failure of the copy itself prints `BUILD ERROR`.
+# and builds the plugin in a throwaway copy against the newest @getpaseo/plugin and the peers it pins
+# (install-specs.mjs; install, typecheck, check:rules when present, tests, build check,
+# `npm audit --omit=dev`), each step `GREEN <step>` or `RED <step>`. An upstream that cannot be read
+# prints `<UPSTREAM> ERROR` (PASEO, INFISICAL, INFISICAL-CLI); a failure of the copy itself prints
+# `BUILD ERROR`.
 #
 # Usage: collect.sh [update]. Monthly runs start each upstream at its tag in state.json; `update` (before
 # raising the Paseo version) starts Paseo at the @getpaseo/plugin version in package.json instead.
@@ -27,6 +28,7 @@ INFISICAL_BASELINE=v0.167.23
 CLI_BASELINE=v0.45.19
 
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+skill=$(cd "$(dirname "$0")" && pwd)
 work="$main/tmp/upstream-watch"
 run="$work/run"
 mkdir -p "$work"
@@ -131,15 +133,20 @@ build() {
   latest=$(npm view @getpaseo/plugin dist-tags.latest 2>/dev/null) || { echo "PASEO ERROR: npm view @getpaseo/plugin failed (registry.npmjs.org)"; return 0; }
   echo "BUILD @getpaseo/plugin newest on npm: $latest (package.json: $paseo_baseline)"
   if [ "$latest" = "$paseo_baseline" ]; then echo "BUILD skipped, same version"; return 0; fi
+  npm view "@getpaseo/plugin@$latest" peerDependencies --json > "$run/sdk-peers.json" 2>/dev/null \
+    || { echo "PASEO ERROR: npm view @getpaseo/plugin@$latest peerDependencies failed (registry.npmjs.org)"; return 0; }
   copy="$work/copy"
   rm -rf "$copy"; mkdir -p "$copy"
   git -C "$main" archive HEAD | tar -x -C "$copy" || return 1
   if [ -d "$main/node_modules" ]; then cp -R "$main/node_modules" "$copy/node_modules"
   else (cd "$copy" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error) || return 1
   fi
+  # The packages to install come from install-specs.mjs (one name@version per line, no spaces).
   # --save-exact so the copy's package.json names the new version, which build:check compiles with.
+  specs=$(node "$skill/install-specs.mjs" "$latest" "$copy/package.json" "$run/sdk-peers.json") \
+    || { echo "BUILD ERROR: install-specs.mjs failed"; rm -rf "$copy"; return 0; }
   step install build-install.txt npm install --save-dev --save-exact --ignore-scripts --no-audit --no-fund \
-    --loglevel=error "@getpaseo/plugin@$latest" || { rm -rf "$copy"; return 0; }
+    --loglevel=error $specs || { rm -rf "$copy"; return 0; }
   step typecheck build-typecheck.txt npx tsc --noEmit || true
   if node -e 'process.exit(require("./package.json").scripts["check:rules"] ? 0 : 1)' 2>/dev/null; then
     step check:rules build-rules.txt npm run check:rules || true
