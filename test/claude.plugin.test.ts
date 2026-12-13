@@ -11,7 +11,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle } from "./harness";
+import { createHarness, openRequest, settle, until } from "./harness";
 
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
@@ -444,7 +444,7 @@ test("reopen: agents still on another account than they would get now are opened
 
 test("a round of checks runs at start when checks are on, one request per account", async () => {
   const { h, stop } = start({ probe: true });
-  await settle(200);
+  await until(() => gateway.seen.length >= 2, "both accounts checked at start");
   assert.deepEqual(gateway.seen.map((s) => s.path).sort(), ["/account/a/v1/messages", "/account/b/v1/messages"]);
   assert.ok(h);
   await stop();
@@ -485,10 +485,22 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
   gateway.answers.b = usage(0.1, 0.9);
   const later = () => Date.now() + 11 * MINUTE;
   const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, now: later });
-  await settle(100);
+  // Read from the record, not by a call: a call would hand the plugin Paseo's handle.
+  const roomRecorded = () => {
+    try {
+      const record = JSON.parse(readFileSync(join(second.dataDir, "claude-accounts.json"), "utf8"));
+      return record.readings?.b?.at(-1)?.fiveHour?.used === 0.1;
+    } catch {
+      return false;
+    }
+  };
+  await until(roomRecorded, "the round at start records that b has room");
+  // The write is done once its file is in place; one turn of the event loop more lets the
+  // resume that the check hands on run, and find no handle.
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(second.h.reloaded, []);
   await second.h.runHook("command.run.before", { request: { workspaceId: null, cwd: "/", purpose: "setup", command: "true", env: {} } });
-  await settle(100);
+  await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again");
   assert.deepEqual(second.h.reloaded, ["agent-1"]);
   await second.stop();
 });
@@ -561,8 +573,7 @@ test("C7: waiting agents stay put while automatic switching is off, and one that
   h.setClaudeSettings({ autoSwitch: true });
   const told = () => h.notifications.some((n) => /could not go on/.test(n.title));
   // Nothing but the settings change sets it off, so the test waits for it, a busy machine included.
-  for (let waited = 0; !told() && waited < 3000; waited += 20) await settle(20);
-  assert.ok(told(), "the failure is told");
+  await until(told, "the failure is told");
   assert.deepEqual((await h.rpc("agent-vault.claude.status", {})).waiting, []);
   await stop();
 });
@@ -580,7 +591,7 @@ test("C8: a full account is checked again just after its reset, and a waiting ag
   gateway.answers.a = usage(0, 0.7);
   gateway.answers.b = usage(0, 0.9);
   for (const timer of atReset) timer.run();
-  await settle(150);
+  await until(() => h.reloaded.length > 0, "the waiting agent is opened again after the check at the reset");
   assert.ok(gateway.seen.length > seen, "checked at the reset");
   assert.deepEqual(h.reloaded, ["agent-1"]);
   await stop();
@@ -682,7 +693,11 @@ test("C11: a full account is checked in every round, and a move ends once the ac
   let clock = Date.now();
   const rounds: Array<() => void> = [];
   const { h, stop } = start({ autoSwitch: true, probe: true }, { now: () => clock, rounds });
-  await settle(100);
+  const statusNow = () => h.rpc("agent-vault.claude.status", {});
+  await until(async () => {
+    const s = await statusNow();
+    return !s.checking && s.histories.a.length > 0 && s.histories.b.length > 0;
+  }, "the round at start has checked both accounts");
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.answers.a = usage(1, 0.7, 429);
   await h.runHook("agent.turn.after", failedTurn());
@@ -692,7 +707,7 @@ test("C11: a full account is checked in every round, and a move ends once the ac
   gateway.seen = [];
   clock += 11 * MINUTE;
   rounds[0]!();
-  await settle(150);
+  await until(async () => !(await statusNow()).checking, "the round has ended");
   assert.ok(modelsAsked().includes("a claude-haiku-5-5"), "the full account is checked in the round");
   const reopened = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
   assert.equal(reopened.env.CLAUDE_GATEWAY_ACCOUNT, "a", "back on its usual account");
