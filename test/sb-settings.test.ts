@@ -304,11 +304,25 @@ test("pairRule: the one complete rule of a pair allows it; within one project on
 
 // ---- agentOrigin -----------------------------------------------------------------------------------
 
+/** Hosts written in plain ASCII as the parser reads them; it gives their normal form (lower case, an IPv4 address dotted). */
+const PLAIN_HOSTS = ["example.com", "192.0.2.10", "[2001:db8::1]", "web-shop.example.com", "Example.COM", "0xc0.0.2.10"];
+
 const urlArb = fc.record({
   scheme: fc.constantFrom("http", "https", "HTTPS", "ftp", "file", "ws", "javascript"),
   user: fc.constantFrom("", "user@", "user:pass@", ":pass@"),
-  // A tab or line break inside, which the URL parser drops.
-  host: fc.constantFrom("example.com", "192.0.2.10", "[2001:db8::1]", "web-shop.example.com", "exa\tmple.com", "example.com\n"),
+  // A tab or line break inside, which the URL parser drops (a line break at the end is trimmed away when nothing
+  // follows it); a control character, an invisible or fullwidth letter and a percent escape, which it drops, maps or
+  // decodes; an IPv4 address in hex, which it writes in its dotted form.
+  host: fc.constantFrom(
+    ...PLAIN_HOSTS,
+    "exa\tmple.com",
+    "example.com\n",
+    "example.com\u0001",
+    "exa\u200bmple.com",
+    "exa\u00admple.com",
+    "\uff45xample.com",
+    "%65xample.com",
+  ),
   port: fc.constantFrom("", ":8787", ":80", ":443"),
   // Dot segments and a backslash, which the URL parser reads as the path "/".
   path: fc.constantFrom("", "/", "/message", "/a/b", "/.", "/..", "/%2e", "\\"),
@@ -321,7 +335,10 @@ test("agentOrigin takes only a plain http or https origin as written: no user, p
   fc.assert(
     fc.property(urlArb, (u) => {
       const text = `${u.space}${u.scheme}://${u.user}${u.host}${u.port}${u.path}${u.query}${u.hash}${u.space}`;
-      const plain = /^https?$/i.test(u.scheme) && u.user === "" && !/\s/.test(u.host) && (u.path === "" || u.path === "/") && u.query === "" && u.hash === "";
+      // A host is plain as written, or with a line break at its end when nothing follows but the space trimmed away.
+      const tail = `${u.port}${u.path}${u.query}${u.hash}`;
+      const host = tail === "" ? u.host.trimEnd() : u.host;
+      const plain = /^https?$/i.test(u.scheme) && u.user === "" && PLAIN_HOSTS.includes(host) && (u.path === "" || u.path === "/") && u.query === "" && u.hash === "";
       const origin = agentOrigin(text);
       if (!plain) return assert.equal(origin, null, text);
       assert.equal(origin, new URL(text.trim()).origin, text);
@@ -339,6 +356,9 @@ test("agentOrigin refuses what is not an address", () => {
     }),
     params,
   );
+  for (const text of ["http://example.com\u0001", "http://exa\u200bmple.com", "http://exa\u00admple.com", "http://\uff45xample.com", "http://%65xample.com", "http://example.com:8787\u001f"]) {
+    assert.equal(agentOrigin(text), null, JSON.stringify(text));
+  }
   for (const text of ["", "example.com", "example.com:8787", "//example.com", "http://", "mailto:web-shop@example.com", "http:example.com", "http:/example.com", "http:\\\\example.com", "\u0001http://example.com"]) {
     assert.equal(agentOrigin(text), null, JSON.stringify(text));
   }

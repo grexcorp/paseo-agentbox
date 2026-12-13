@@ -232,10 +232,12 @@ export function pairRule(settings: Settings, fromProject: string, toProject: str
 }
 
 /**
- * A plain origin as written: a scheme, "//", a host and a port at most, and one "/" at most; nothing the
- * URL parser would drop or tidy away (a tab or line break inside, a dot segment, a backslash).
+ * A plain origin as written: a scheme, "//", a host and a port at most in ASCII letters, digits and `.-_~:[]`, and
+ * one "/" at most. So nothing the URL parser would drop, map or decode is taken (a tab, line break or control
+ * character, an invisible or non-ASCII letter, a percent escape, a dot segment, a backslash, a user); what it
+ * still tidies is the normal form of the same origin (lower case, a default port dropped, an IPv4 address dotted).
  */
-const WRITTEN_ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\\\s]+\/?$/;
+const WRITTEN_ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[A-Za-z0-9.:[\]_~-]+\/?$/;
 
 /**
  * An address for agents as a plain origin (`http` or `https`, a host, a port at most; no user, path, query
