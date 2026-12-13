@@ -94,8 +94,8 @@ Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box
 Without the variable, or when the program fails, the tab says *No box overview on this host* and still shows
 the projects; the daemon log says why it failed.
 
-**How the program is called.** Each time the tab asks (when it opens, every minute while it is open, and on
-*Refresh*), the daemon runs:
+**How the program is called.** Each time the tab asks (when it opens, every minute while it is open, every 2
+seconds while one of its actions runs, and on *Refresh*), the daemon runs:
 
 - `<program> ls --json`, with exactly these two arguments and no shell, in the folder `/`, as the daemon user;
 - with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
@@ -127,7 +127,7 @@ a name that appears more than once and every entry after the first 1000; the tab
 Output that is not a JSON array counts as a failure.
 
 Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told; that
-box is listed under *Boxes without a project*, as are the boxes that no project's folder names.
+box is listed under *Other boxes*, as are the boxes that no project's folder names.
 
 ### Actions
 

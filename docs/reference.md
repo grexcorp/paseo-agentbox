@@ -30,10 +30,9 @@
   reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
-- **Boxes:** an optional *Boxes* tab with each project's box (state, whether its image is current, preview and
-  role) next to its services and Claude account, read from a program the daemon's environment names. The same
-  program creates, rebuilds, stops, starts and deletes boxes ([Calls of the Boxes tab](#calls-of-the-boxes-tab)).
-  See [Setup](setup.md#box-overview-optional).
+- **Boxes:** an optional *Boxes* tab with each project's box and the boxes no project uses, read from a program
+  the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
+  same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
@@ -163,6 +162,31 @@ anything in Paseo (workspace metadata, agent reloads and messages, notifications
 Sessions and the Infisical access token live only in the plugin's memory; tokens and the client secret are never
 logged or shown, and the panel shows only "valid until". The connection test's session carries the label
 `paseo connection test` and the metadata `paseo-probe`, lives one minute and is revoked right away.
+
+## The Boxes tab
+
+The top line counts the boxes (running, stopped, and not working when the program reports a box as `dead`), says
+when the list was read, and has *Refresh* and *New Box…*. Then two sections: *Projects*, every project of the
+host, and *Other boxes*, the boxes no project's folder names (the box `none` as *Shared box*, used by projects
+without a box of their own).
+
+Each row shows the project's name (or the box name), the box's state in a word (*Running*, *Stopped*, *Not
+working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
+address, and one main button: *Start*, *Stop*, or *Create Box* for a project whose folder name is a box name
+without a box. A project whose folder name is no box name, or shared with another project, has no button and
+says why. *More* opens the details in place (project folder, box name, role, version, preview address, the state
+as the program reported it, the project's Agent Vault services and Claude account) and *Set Up Again…* and
+*Delete Box…*, each behind a dialog. The shared box is never offered for deletion. The delete dialog's option
+*Also delete files and chats* is the only way to `rm NAME --data`. *New Box…* checks the name while it is typed,
+with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
+the box.
+
+An action answers at once; the row then shows the job under way until a list read that began after the job
+ended, so the state never jumps back. While a job runs, or was just sent, the tab reads the list every 2
+seconds, else every minute. How a job ended shows as one sentence under its row until it is closed or the box's
+next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure with its fixed
+reason behind *Details*; after *New Box*, a box no project uses yet says what to do next. A call the daemon
+refuses (busy, no box command, the plugin stopping) says so in one sentence on the row.
 
 ## Calls of the Boxes tab
 
