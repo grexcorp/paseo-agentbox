@@ -27,20 +27,37 @@ type PaseoApi = PluginHookContext["paseo"];
 
 /**
  * The calls of Paseo's API the plugin makes, each named a read (changes nothing) or a change
- * (refused once the stop is over). A call not listed here cannot be made from plugin code.
+ * (refused once the stop is over), by the handle they are made on: `agents`, `projects` and
+ * `providers` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
+ * `timeline`. A call not listed here cannot be made from plugin code.
  */
 export const PASEO_CALLS = {
-  workspace: { refresh: "read", setMetadata: "change" },
-  agent: { refresh: "read", reload: "change", send: "change" },
+  agents: { list: "read", create: "change" },
+  agent: { refresh: "read", reload: "change", send: "change", setMetadata: "change", archive: "change" },
+  agentTimeline: { refetch: "read" },
+  workspace: { refresh: "read", setMetadata: "change", archive: "change" },
+  projects: { list: "read" },
+  providers: { snapshot: "read" },
 } as const;
 
+type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type WorkspaceCalls = Pick<ReturnType<PaseoApi["workspaces"]["ref"]>, keyof typeof PASEO_CALLS.workspace>;
-type AgentCalls = Pick<ReturnType<PaseoApi["agents"]["ref"]>, keyof typeof PASEO_CALLS.agent>;
+type AgentTimelineCalls = Pick<AgentHandle["timeline"], keyof typeof PASEO_CALLS.agentTimeline>;
+type AgentCalls = Pick<AgentHandle, keyof typeof PASEO_CALLS.agent> & { readonly timeline: AgentTimelineCalls };
+type AgentListOptions = Omit<NonNullable<Parameters<PaseoApi["agents"]["list"]>[0]>, "subscribe">;
 
 /** Paseo as the plugin's hooks and RPCs get it: only the calls in `PASEO_CALLS`. */
 export interface PaseoCalls {
   workspaces: { ref(id: string): WorkspaceCalls };
-  agents: { ref(id: string): AgentCalls };
+  agents: {
+    ref(id: string): AgentCalls;
+    /** One page of the agent list, read once: no subscription. */
+    list(options?: AgentListOptions): ReturnType<PaseoApi["agents"]["list"]>;
+    /** Creates an agent; answers its ID only, never Paseo's handle of it. */
+    create(options: Parameters<PaseoApi["agents"]["create"]>[0]): Promise<{ readonly id: string }>;
+  };
+  projects: Pick<PaseoApi["projects"], keyof typeof PASEO_CALLS.projects>;
+  providers: Pick<PaseoApi["providers"], keyof typeof PASEO_CALLS.providers>;
 }
 
 /** What an RPC handler gets beside its input. */
@@ -204,7 +221,7 @@ export class PluginStop implements Landing, StopState {
 
   /** `api` with only the calls in `PASEO_CALLS`; a change refuses once the stop is over. */
   private paseo(api: PaseoApi): PaseoCalls {
-    const wrap = <H extends object>(handle: H, calls: Record<string, "read" | "change">) =>
+    const wrap = (handle: object, calls: Record<string, "read" | "change">) =>
       Object.fromEntries(
         Object.entries(calls).map(([name, kind]) => [
           name,
@@ -214,9 +231,23 @@ export class PluginStop implements Landing, StopState {
           },
         ]),
       );
+    const agents = wrap(api.agents, PASEO_CALLS.agents) as Pick<PaseoApi["agents"], "list" | "create">;
     return {
       workspaces: { ref: (id) => wrap(api.workspaces.ref(id), PASEO_CALLS.workspace) as unknown as WorkspaceCalls },
-      agents: { ref: (id) => wrap(api.agents.ref(id), PASEO_CALLS.agent) as unknown as AgentCalls },
+      agents: {
+        ref: (id) => {
+          const handle = api.agents.ref(id);
+          return {
+            ...(wrap(handle, PASEO_CALLS.agent) as unknown as Pick<AgentHandle, keyof typeof PASEO_CALLS.agent>),
+            timeline: wrap(handle.timeline, PASEO_CALLS.agentTimeline) as unknown as AgentTimelineCalls,
+          };
+        },
+        list: (options) => agents.list(options),
+        // Paseo answers with its handle of the agent, which reaches every call; only the ID is passed on.
+        create: async (options) => ({ id: (await agents.create(options)).id }),
+      },
+      projects: wrap(api.projects, PASEO_CALLS.projects) as unknown as PaseoCalls["projects"],
+      providers: wrap(api.providers, PASEO_CALLS.providers) as unknown as PaseoCalls["providers"],
     };
   }
 }

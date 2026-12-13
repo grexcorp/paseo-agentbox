@@ -47,8 +47,12 @@ Kept here; a run does not derive them anew.
   `STOP_READ_MS`, a small share of its time, cut short by the stop's time when its turn begins before that is up (`server/plugin.ts`, P5): it relies
   on that read answering within it,
   and one that does not counts as unreadable (sessions it could not look for may stay until they expire). The settings documents' RPCs are
-  Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata`;
-  `paseo.agents.ref(…).refresh/reload/send` (the calls in `PASEO_CALLS`, `server/stop.ts`); the stop and its time
+  Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata/archive`;
+  `paseo.agents.ref(…).refresh/reload/send/setMetadata/archive` and `.timeline.refetch`; `paseo.agents.list/create`
+  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.providers.snapshot` (the calls in
+  `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
+  the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
+  `projectKey`, the project list's root path, the provider snapshot's models and modes); the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
   and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Every write
@@ -57,7 +61,17 @@ Kept here; a run does not derive them anew.
   contracts): `ready` may come without `values`, and the plugin then writes nothing and says so; `save` against
   the revision shown answers false rather than throwing (a rejection is still caught and said); `reset` answers
   whether it took and is not promised never to throw (a rejection is caught and said). A new state, or a change
-  of what `save` and `reset` answer, is a question for both functions. No `paseo` CLI.
+  of what `save` and `reset` answer, is a question for both functions.
+- **Paseo CLI** (`server/paseo-cli.ts`, docs/setup.md "Paseo CLI"): the program `paseo` on the daemon's `PATH`
+  (`packages/cli/bin/paseo`, which runs `node`); `schedule ls --json`, `schedule delete <id> --json` and
+  `schedule create --cwd --cron [--timezone] --provider --mode --expires-in <n>s --no-archive-on-finish --name
+  --json -- <prompt>` (`packages/cli/src/commands/schedule`): the prompt after `--` is the prompt whatever it
+  starts with; the `--json` output and the error shape `{"error":{"code":…}}`. How the CLI picks its daemon
+  (`packages/cli/src/utils/daemon-target.ts`: `PASEO_HOST` before the instance at `PASEO_HOME`, both set
+  refused; `PASEO_AGENT_ID` only for `--target self`) and signs in to a local one with the local credential the
+  daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
+  relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
+  commands is a finding.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
@@ -116,6 +130,17 @@ Kept here; a run does not derive them anew.
   `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`; since 0.21 Paseo keeps the account list of
   `discover` for 60 s and clears it when a plugin setting, the plugin switch or the providers change); the open
   hook seeing a reload as a new open.
+- **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
+  `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
+  `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
+  run's agent (`paseo.schedule-id`, `paseo.schedule-run`) and a subagent (`paseo.parent-agent-id`), read from
+  `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a whole-turn timeline page
+  from the tail with its `assistant_message` items; the run record in the agent's metadata
+  (`switchboard/handled`, shared with Switchboard, so a run either marked is handled once); an agent and a
+  workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
+  `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
+  retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
+  for the decision table.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
@@ -132,7 +157,8 @@ Kept here; a run does not derive them anew.
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
   gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the
   daemon's environment, so only whoever starts the daemon names the box command, and an RPC can choose only
-  the action, the checked box name, `--data`, a checked profile name and a memory size of the fixed list.
+  the action, the checked box name, `--data`, a checked profile name and a memory size of the fixed list; the
+  Paseo CLI reads nothing after `--` as an option, so an agent's prompt cannot become one.
 
 ## A run
 

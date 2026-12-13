@@ -198,3 +198,30 @@ once, and the tab follows the job in the box list. A box has at most one job at 
 once. A finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are
 kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
+
+## Paseo CLI
+
+Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the
+Switchboard part) call Paseo's own CLI. The daemon runs it as `paseo`, as its `PATH` finds it; no setting names
+another program. Each call runs:
+
+- with one of three argument lists: `schedule ls --json`; `schedule delete <id> --json`, the ID of letters,
+  digits, `_` and `-`, starting with a letter or digit; or `schedule create --cwd <folder> --cron <cron>
+  [--timezone <zone>] --provider <provider> --mode <mode> --expires-in <seconds>s --no-archive-on-finish --name
+  <name> --json -- <prompt>`, where no value but the prompt may start with `-`, and the prompt comes last, after
+  `--`;
+- without a shell, in the folder `/`, as the daemon user, in a process group of its own;
+- for at most 30 seconds; when the call ends, also earlier, everything in its process group is killed; reading at
+  most 1 MiB of each output (more counts as a failure);
+- with only these variables of the daemon's environment, those that are set:
+
+| Variable | Why |
+|---|---|
+| `PATH` | To find `paseo`, and the `node` it runs with. |
+| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. |
+| `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
+
+Left out on purpose: `PASEO_HOST` (it would send the CLI to another daemon, and next to `PASEO_HOME` the CLI
+refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local daemon, so the password stays in
+the daemon), `PASEO_AGENT_ID` and `PASEO_WORKSPACE_ID` (the CLI would act for an agent or in a workspace), and
+everything else, this plugin's variables and proxy settings too.

@@ -70,6 +70,29 @@ strictly ([Setup](setup.md#profiles)), and one of more than 50 entries is refuse
 only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened.
 
+## Paseo CLI
+
+Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them call
+Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like the box command's: the program is `paseo` as
+the daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot
+make the daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process
+group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's environment
+([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
+or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
+plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While Switchboard
+still does the job (the messages document's `activeIn` is not `agent-vault`), the Switchboard part runs only the
+schedule list, for the owner's schedules screen, never a create or a delete ([invariants](invariants.md), SC2).
+
+Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
+shape Switchboard uses. No option value may be empty or start with `-`; the prompt, which an agent writes, comes
+last, after `--`, so the CLI never reads it as an option, and no shell sees it. A run ends at the latest at its
+time limit or when the plugin's stop begins; however it ends, everything in its process group is killed then, also
+when `paseo` ended first. A program `paseo` starts in a session of its own (as `setsid` does) leaves the group, and
+the kill does not reach it. Once the stop has begun, no run starts.
+The CLI's output never reaches a log, an error or an answer: a run hands its parsed JSON to its caller, or fails
+with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
+has to match `^[A-Z][A-Z0-9_]{0,63}$`.
+
 ## Connections tab
 
 The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab

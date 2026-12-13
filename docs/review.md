@@ -28,6 +28,13 @@ client/settings-store.ts, device settings only). Every device setting (that view
 intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
 client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
 as stored and keeps the rest as it is.
+The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `paseo`, for the
+schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
+The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
+this plugin; it changes something in Paseo only while the messages document says
+`activeIn: "agent-vault"`; what it does before that is listed in docs/invariants.md, SC2. Its stage 1
+(server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
+and sends one push for a report.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -53,6 +60,22 @@ Severity:
   For the Connections tab: it shows an address, a token, a folder path or a credential file
   (also behind More or in the map's card), makes a request other than the box list, or changes a
   setting (other than which view this device shows) or a box.
+  For the Paseo CLI (server/paseo-cli.ts): the daemon starts a program other than `paseo` from its
+  PATH, or through a shell, or with arguments other than `schedule ls --json`, `schedule delete ID
+  --json` (an ID of `SCHEDULE_ID`) and Switchboard's `schedule create` shape; an option value other
+  than the prompt is empty or starts with `-`, or the prompt is not the last argument after `--`; the
+  CLI gets a variable beyond `PATH`, `HOME` and `PASEO_HOME`; a run starts after the plugin's stop
+  has begun, or something in its process group outlives its time limit or the stop's begin; or its output
+  (other than the parsed JSON a successful run hands its caller, and Paseo's error code in its fixed
+  shape) reaches a log, an error, an RPC answer or a notification.
+  For the Switchboard part's stage 1: a run is archived that is not a silent run of an enabled
+  schedule (a report, a blank or look-alike answer, a run with more than one turn, a pending
+  permission, a failed or canceled turn, a background agent or subagent, a schedule not enabled or
+  only enabled by a mark that does not verify), or a workspace another open agent is in; anything is
+  archived, marked or pushed while `activeIn` is not `agent-vault`, or a run is handled twice (also
+  one Switchboard marked); a push carries anything of a run's answer beyond the count and the tags,
+  or is retried; a log line carries a run's answer or an error's message; or its `agent.turn.after`
+  handler rejects, so another handler of the hook may not run.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a

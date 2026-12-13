@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { PluginNotificationSendResult, PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
+import { settingsDefinition as messagesDefinition, settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
@@ -58,6 +59,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
   const claudeListeners = new Set<(state: any) => void>();
   let claudeRevision = 1;
   let claudeState: any = { status: "ready", values: claudeSettingsSchema.parse(claudeInitial), revision: "1" };
+  /** The Switchboard part's messages document; Switchboard's defaults until a test sets it. */
+  let messagesState: any = { status: "ready", values: messagesSchema.parse({}), revision: "1" };
   const notifications: Array<{ title: string; body: string; key?: string; open?: unknown }> = [];
   /** Paseo's answer to a notification; `sent` unless a test sets another. */
   let notificationAnswer: PluginNotificationSendResult | null = null;
@@ -71,6 +74,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
   const workspaces = new Map<string, FakeWorkspace>();
   const reloaded: string[] = [];
   const metadataWrites: Array<{ id: string; patch: Record<string, unknown> }> = [];
+  /** The other changes made to Paseo (agents created, archived or given metadata, workspaces archived), by call. */
+  const changes: string[] = [];
   const paseo = {
     workspaces: {
       ref: (id: string) => ({
@@ -83,10 +88,36 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
           const ws = workspaces.get(id);
           if (ws) ws.metadata = { ...(ws.metadata ?? {}), ...patch };
         },
+        archive: async () => {
+          changes.push(`workspace.archive ${id}`);
+          return { requestId: "r", workspaceId: id, archivedAt: "2026-12-04T09:00:00.000Z", error: null };
+        },
       }),
     },
+    projects: {
+      list: async () => ({ requestId: "r", projects: [] }),
+    },
+    providers: {
+      snapshot: async () => ({ requestId: "r", entries: [] }),
+    },
     agents: {
+      list: async () => ({ requestId: "r", entries: [], pageInfo: { nextCursor: null, prevCursor: null, hasMore: false } }),
+      create: async () => {
+        changes.push("agents.create");
+        return paseo.agents.ref("created-1");
+      },
       ref: (id: string) => ({
+        id,
+        timeline: {
+          refetch: async () => ({ requestId: "r", agentId: id, entries: [], hasOlder: false, hasNewer: false, error: null }),
+        },
+        setMetadata: async () => {
+          changes.push(`agent.setMetadata ${id}`);
+        },
+        archive: async () => {
+          changes.push(`agent.archive ${id}`);
+          return { archivedAt: "2026-12-04T09:00:00.000Z" };
+        },
         refresh: async () => ({ agent: { id, model: agentModels.get(id) ?? null }, project: null }),
         reload: async () => {
           if (failingAgents.has(id)) throw new Error(`agent ${id} could not be reloaded`);
@@ -111,13 +142,15 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
               return () => claudeListeners.delete(listener);
             },
           }
-        : {
-            read: async () => state,
-            subscribe: (listener: (s: any) => void) => {
-              listeners.add(listener);
-              return () => listeners.delete(listener);
+        : definition.id === messagesDefinition.id
+          ? { read: async () => messagesState, subscribe: () => () => undefined }
+          : {
+              read: async () => state,
+              subscribe: (listener: (s: any) => void) => {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+              },
             },
-          },
     notifications: {
       send: async (input: { title: string; body: string; key?: string; open?: unknown }) => {
         notifications.push(input);
@@ -148,6 +181,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     workspaces,
     reloaded,
     sent,
+    changes,
     failingAgents,
     agentModels,
     notifications,
@@ -166,6 +200,13 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
         revision: String(claudeRevision),
       };
       for (const l of claudeListeners) l(claudeState);
+    },
+    /** Stores the messages document (raw, checked with its schema as Paseo does); no subscriber is told. */
+    setMessages(values: unknown) {
+      const parsed = messagesSchema.safeParse(values);
+      messagesState = parsed.success
+        ? { status: "ready", values: parsed.data, revision: String(Number(messagesState.revision) + 1) }
+        : { status: "invalid", error: "invalid settings", revision: String(Number(messagesState.revision) + 1) };
     },
     settings: () => state.values as Settings,
     setSettings(patch: Partial<Settings>) {

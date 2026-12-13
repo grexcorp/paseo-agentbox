@@ -138,7 +138,8 @@ export const settingsSchema = z.object({
   silentConfirmed: cappedRecordOrEmpty(z.string().max(200), z.string().max(64), MAX_LIST).default({}),
   /**
    * Which plugin does the job of messages and schedules set by agents: Switchboard until the owner
-   * moves it here. While it is not `agent-vault`, the part of this plugin acts on nothing.
+   * moves it here. While it is not `agent-vault`, the part of this plugin changes nothing in Paseo; it
+   * still answers the owner's reads and writes its keys on a start with none (docs/invariants.md, SC2).
    */
   activeIn: z.enum(["switchboard", "agent-vault"]).default("switchboard"),
   /**
