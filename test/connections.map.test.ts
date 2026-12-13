@@ -766,7 +766,7 @@ test("every node is a pill that says what it is and what it relates to, and whet
   assert.match(component("MapPanel"), /role="radiogroup"/);
   assert.match(node, /borderRadius: MAP\.node\.radius/);
   assert.match(node, /opacity: node\.dimmed \? MAP\.dimmed : 1/);
-  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
+  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors\)/);
   // The title on one line, cut with an ellipsis.
   assert.match(node, /<Text numberOfLines=\{1\}/);
 });

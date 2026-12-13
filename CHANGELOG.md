@@ -32,7 +32,8 @@
   characters (a box list entry with such a role is skipped).
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
   titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
-  colours are mixed from Paseo's theme, so they follow any theme; the other tabs keep Paseo's card border.
+  colours are mixed from Paseo's theme, so they follow any theme. The cards the plugin draws take that clearer edge
+  in every tab; Paseo's own settings cards keep their border.
 - At most 1000 projects can have their own services and at most 1000 their own Claude account; a change past
   that says so and changes nothing, and a settings document past it is refused as invalid without being read.
 - A stop that comes before a connection change was applied no longer tells the log that the next start revokes a

@@ -706,7 +706,7 @@ test("by projects each project is its own pill card: the opened one with a stron
   const line = component("ProjectLine");
   assert.match(line, /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
   assert.match(line, /borderRadius: card\.radius/);
-  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
+  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors\)/);
   assert.match(line, /minHeight: card\.minHeight/);
   assert.match(component("MoreDetails"), /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.

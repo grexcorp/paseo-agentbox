@@ -109,7 +109,8 @@ export function mix(from: string, to: string, share: number): string {
 /**
  * A step more contrast than the theme's quiet colours, mixed from the theme by fixed shares, so it
  * follows every theme, light or dark: `quietText` for quiet lines that still say something (hints,
- * fact labels, group titles), `line` for dividers and card edges, `outline` for a button's edge.
+ * fact labels, group titles), `line` for dividers and card edges (taken as `cardLineColor`),
+ * `outline` for a button's edge.
  */
 export function strongerColors(colors: Colors): { quietText: string; line: string; outline: string } {
   return {
@@ -120,11 +121,11 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
 }
 
 /**
- * The edge and dividers of a card: the theme's border, so a card matches Paseo's own cards, or the
- * stronger `line` for a card that asks for it (the Boxes tab, whose cards are all the plugin's own).
+ * The edge and dividers of every card the plugin draws, in every tab: the stronger `line`, a step
+ * more contrast than the theme's border that Paseo's own cards keep.
  */
-export function cardLineColor(colors: Colors, strong: boolean): string {
-  return strong ? strongerColors(colors).line : colors.border;
+export function cardLineColor(colors: Colors): string {
+  return strongerColors(colors).line;
 }
 
 /**

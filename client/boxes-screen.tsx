@@ -18,7 +18,7 @@ import { useBoxList } from "./box-list";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
-import { strongerColors } from "./colors";
+import { cardLineColor, strongerColors } from "./colors";
 import {
   boxesView,
   changeDialog,
@@ -245,7 +245,7 @@ function TopLine({
       </View>
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
-          <AttentionCard theme={theme} tone="neutral" strongLines>
+          <AttentionCard theme={theme} tone="neutral">
             <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
           </AttentionCard>
         </SettingsSection>
@@ -272,11 +272,11 @@ function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesVie
 function ListSection({ section, theme, onToggle, children }: { section: Section; theme: PluginTheme; onToggle(): void; children: ReactNode }) {
   const body =
     section.rows.length > 0 ? (
-      <AttentionCard theme={theme} tone="neutral" strongLines>
+      <AttentionCard theme={theme} tone="neutral">
         {children}
       </AttentionCard>
     ) : section.empty !== null ? (
-      <AttentionCard theme={theme} tone="neutral" strongLines>
+      <AttentionCard theme={theme} tone="neutral">
         <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
       </AttentionCard>
     ) : null;
@@ -314,8 +314,8 @@ function Row({
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const { quietText, line: lineColor } = strongerColors(theme.colors);
-  const line = { borderTopWidth: 1, borderTopColor: lineColor };
+  const { quietText } = strongerColors(theme.colors);
+  const line = { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors) };
   const name = row.name;
   const group = row.group;
   const choices = row.more.choices;
@@ -439,7 +439,7 @@ function Row({
 /** One of More's selects, in a card of its own, as the view model shows it. */
 function ChoiceCard({ choice, onChoose, theme }: { choice: ChoiceView; onChoose(value: string): void; theme: PluginTheme }) {
   return (
-    <AttentionCard theme={theme} tone="neutral" strongLines>
+    <AttentionCard theme={theme} tone="neutral">
       <SettingsSelect
         label={choice.label}
         hint={choice.hint ?? undefined}
