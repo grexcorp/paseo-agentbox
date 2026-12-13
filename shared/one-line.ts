@@ -1,6 +1,7 @@
 // Text kept on one line: the one rule for every log line of the plugin and for a name shown inside a fixed
 // text. A value from outside (a workspace ID, a name, an error's message) with a line break in it could
-// otherwise start a log line of its own that looks like the plugin's.
+// otherwise start a log line of its own that looks like the plugin's. The Switchboard part uses the same
+// rule (through `server/switchboard/texts.ts`) for the names it compares and shows and for its log lines.
 
 /** Control characters, line and paragraph separators, and bidi controls. */
 const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
@@ -18,7 +19,8 @@ const CUT = "...";
 
 /**
  * `text` with each run of control characters, line or paragraph separators or bidi controls as one space,
- * trimmed, so nothing in it can start a line of its own. Not cut: names are compared with it too.
+ * trimmed, so nothing in it can start a line of its own. Not cut: names are compared with it too (the
+ * Switchboard part's schedule and project names).
  */
 export function oneLine(text: string): string {
   return text.replace(NOT_ON_ONE_LINE, " ").trim();

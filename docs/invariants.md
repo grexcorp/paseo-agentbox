@@ -125,8 +125,10 @@ In `test/host-lock.test.ts`.
 ## Log lines (`shared/one-line.ts`, `server/plugin.ts`)
 
 Every line the plugin logs goes through one sink, `logSink` in `server/plugin.ts`. The rule for one line is
-`oneLine` in `shared/one-line.ts`, the one place for it. Unit and property tests in `test/one-line.test.ts`; the
-sink and the source check in `test/plugin.test.ts`.
+`oneLine` in `shared/one-line.ts`, the one place for it. The Switchboard part uses the same rule:
+`server/switchboard/texts.ts` re-exports this `oneLine` for the names the part compares and shows and for its log
+lines, which then reach the sink like every other (SR7, SM3). Unit and property tests in `test/one-line.test.ts`;
+the sink and the source check in `test/plugin.test.ts`.
 
 | ID | Invariant | Test |
 |---|---|---|
