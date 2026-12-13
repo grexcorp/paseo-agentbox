@@ -63,9 +63,13 @@ diff_to() {
 
 # hits any removed diffs... -> changed lines as "file: +line", cut to 220 characters: added or removed
 # lines matching $any, and removed lines matching $removed (names too common to follow every addition).
+# The patterns are extended regular expressions as awk reads them: no \b, \d or \s (awk has none; a
+# word end is ([^A-Za-z0-9_]|$)). They reach awk through ENVIRON, not -v, which would read each
+# backslash as an escape sequence of a string (\b a backspace, \. a plain dot in some awks).
 hits() {
   any=$1; removed=$2; shift 2
-  awk -v any="$any" -v removed="$removed" '
+  HITS_ANY=$any HITS_REMOVED=$removed awk '
+    BEGIN { any = ENVIRON["HITS_ANY"]; removed = ENVIRON["HITS_REMOVED"] }
     /^\+\+\+ b\// { file = substr($0, 7); next }
     /^--- / { next }
     /^[+-]/ && ($0 ~ any || (/^-/ && $0 ~ removed)) { print file ": " substr($0, 1, 220) }
@@ -91,7 +95,7 @@ notes() {
 }
 
 # What the plugin uses from Paseo (server/plugin.ts, index.*, shared/, client/; see SKILL.md step 2).
-PASEO_ANY='addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|defineSettings|defineRpc|setMetadata|reload\(|untrusted|purpose|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|useProjects?\b|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginHostProps|compact\b|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result)|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|addSettingsScreen|openSettings|SettingsSelect|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|ProjectRef|prj_|projectId|hostId|host\.id|reset\(|onLayout|PixelRatio|aria-|role=|react-native(-web)?"|external'
+PASEO_ANY='addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|defineSettings|defineRpc|setMetadata|reload\(|untrusted|purpose|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|useProjects?([^A-Za-z0-9_]|$)|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginHostProps|compact([^A-Za-z0-9_]|$)|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result)|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|addSettingsScreen|openSettings|SettingsSelect|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|ProjectRef|prj_|projectId|hostId|host\.id|reset\(|onLayout|PixelRatio|aria-|role=|react-native(-web)?"|external'
 PASEO_REMOVED='export |handle|workspaces|agents|env|stop'
 
 # --- Paseo ---------------------------------------------------------------------------------------
