@@ -27,6 +27,17 @@ export function cappedRecord<Key extends z.core.$ZodRecordKey, Value extends z.Z
 }
 
 /**
+ * A record as `cappedRecord` that reads as empty when it is within the cap but does not parse (not a
+ * record, or one key or value that does not parse). The leniency is inside the cap: a larger record is
+ * still refused before any key or value is read.
+ */
+export function cappedRecordOrEmpty<Key extends z.core.$ZodRecordKey, Value extends z.ZodType>(key: Key, value: Value, max: number) {
+  return z
+    .custom<Record<string, unknown>>((input) => recordWithin(input, max), atMost(max))
+    .pipe(z.record(key, value).catch(() => ({}) as z.output<z.ZodRecord<Key, Value>>));
+}
+
+/**
  * `schema`, which may read what does not parse as a fallback (`.catch`), behind the cap of its list
  * `field`: a value whose `field` is an array of more than `max` items is refused before anything of it
  * is read, so the cap is never inside the leniency.

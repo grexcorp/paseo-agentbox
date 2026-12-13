@@ -1,13 +1,13 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { cappedArray, cappedListIn, cappedRecord } from "../capped";
+import { cappedArray, cappedListIn, cappedRecordOrEmpty } from "../capped";
 import { projectRecord, serviceNameSchema } from "../settings";
 
 /*
  * The messages settings document: Switchboard's settings document, moved into this plugin with every
  * value unchanged, and two settings of the move (`activeIn`, `messagesService`). Past a cap, a list or
  * record is refused as a whole before any of its items is read (`shared/capped.ts`); leniency
- * (`.catch`) stays on single values and is never around a cap.
+ * (`.catch`) stays where Switchboard has it and is never around a cap.
  */
 
 /** Most entries a list or the record by schedule holds: schedules, pairs, schedules confirmed silent. */
@@ -132,16 +132,10 @@ export const settingsSchema = z.object({
   agentSchedules: projectRecord(projectRulesSchema).default({}),
   /**
    * Stage 1: per schedule ID, the owner's "The prompt already has it" to the settings page's question about silent, as the start of
-   * the schedule's newest run then. Only the page reads it. A value that does not parse
-   * counts as nothing confirmed for its schedule and never invalidates the whole document.
+   * the schedule's newest run then. Only the page reads it. A value that does not parse counts as nothing
+   * confirmed and never invalidates the whole document; more than `MAX_LIST` entries do.
    */
-  silentConfirmed: cappedRecord(z.string().max(200), z.string().max(64).nullable().catch(null), MAX_LIST)
-    .transform((map) => {
-      const confirmed: Record<string, string> = {};
-      for (const [scheduleId, at] of Object.entries(map)) if (at !== null) confirmed[scheduleId] = at;
-      return confirmed;
-    })
-    .default({}),
+  silentConfirmed: cappedRecordOrEmpty(z.string().max(200), z.string().max(64), MAX_LIST).default({}),
   /**
    * Which plugin does the job of messages and schedules set by agents: Switchboard until the owner
    * moves it here. While it is not `agent-vault`, the part of this plugin acts on nothing.
