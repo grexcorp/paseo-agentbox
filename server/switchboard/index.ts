@@ -63,8 +63,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // Paseo serves the document to the settings screens; the part only reads it.
   const reads = createReads({ settings: host.registerSettings(settingsDefinition), cli: deps.cli, limits });
   // The keys, or null when the private folder cannot be used: then messages and agent schedules stay off
-  // until the next start, as Switchboard's stages 2 and 3 did without their store. Stage 1 runs without
-  // them, with no agent schedule.
+  // as long as this start runs, as Switchboard's stages 2 and 3 did without their store (keys that do not
+  // belong together stay refused at every start, until they are stored again). Stage 1 runs without them,
+  // with no agent schedule.
   let opened: SwitchboardKeys | null = null;
   const keys: Promise<SwitchboardKeys | null> = SwitchboardKeys.open(deps.data).then(
     (value) => (opened = value),

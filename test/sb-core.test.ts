@@ -12,6 +12,7 @@ import { DataFolder } from "../server/data-dir";
 import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { PluginStop, type PaseoCalls } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
+import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { tokenStatusRpc } from "../shared/switchboard/rpc";
@@ -179,6 +180,43 @@ test("a key folder the part cannot use is logged once, without a path, and chang
   assert.ok(!host.logs.some((line) => line.includes(host.dir)), "no line names a path");
   assert.equal(readFileSync(join(dir, "switchboard"), "utf8"), "not a folder", "nothing changed");
   assert.deepEqual(archivedAgents(host), [run.id], "stage 1 archived the silent run");
+});
+
+test("keys that do not belong together are logged as such, holding neither value, and a second start still refuses them", async () => {
+  const host = createHost();
+  const dir = join(host.dir, "data");
+  // A token change cut off between its files: the token hash landed, its fingerprint did not.
+  const keys = await SwitchboardKeys.open(new DataFolder(dir, { land: (write) => write() }));
+  await keys.setTokenHash(sha256("service-token-1"));
+  const cut = new DataFolder(dir, { land: (write) => write() });
+  const original = cut.writeTogether.bind(cut);
+  cut.writeTogether = (files) => original(files.slice(0, 1));
+  await (await SwitchboardKeys.open(cut)).setTokenHash(sha256("service-token-2"));
+  const values = [keys.secret.toString("hex"), sha256("service-token-1").toString("hex"), sha256("service-token-2").toString("hex")];
+  const files = () => ["secret", "token-sha256", "fingerprint"].map((name) => readFileSync(join(dir, "switchboard", name), "utf8"));
+  const before = files();
+  for (const start of ["first", "second"]) {
+    const logs: string[] = [];
+    const stop = new PluginStop();
+    const part = createSwitchboard(stop.host(host.server), {
+      data: new DataFolder(dir, stop),
+      stop,
+      cli: new PaseoCli({ stop, env: {} }),
+      env: {},
+      now: () => new Date(NOW),
+      log: (line) => logs.push(line),
+    });
+    await part.close();
+    await stop.end();
+    // Fail closed, as SK3 decides: the next start refuses them again, so the line promises no start.
+    assert.deepEqual(
+      logs,
+      ["switchboard: the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: error (STORE_MISMATCH)"],
+      `${start} start`,
+    );
+    for (const value of values) assert.ok(!logs[0]?.includes(value), `${start} start: the line holds no value`);
+  }
+  assert.deepEqual(files(), before, "nothing changed in the private folder");
 });
 
 /** Paseo as the part's handlers get it from the fake host: through `PluginStop.host`. */

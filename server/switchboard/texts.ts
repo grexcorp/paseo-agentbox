@@ -59,6 +59,9 @@ class PluginError extends Error {
   }
 }
 
+/** The code of keys that do not belong together: refused at every start until they are stored again. */
+const STORE_MISMATCH = "STORE_MISMATCH";
+
 /**
  * The keys' refusals of the private folder, one of its files or a value to store. Their messages name
  * paths and a uid, never a file's content or a value; a log line carries only their code.
@@ -70,15 +73,21 @@ export const storeError = {
   otherUser: (path: string, uid: number) => new PluginError("STORE_OTHER_USER", `${path} belongs to another user (uid ${uid})`),
   malformed: (path: string) => new PluginError("STORE_MALFORMED", `${path} is malformed`),
   openToOthers: (path: string) => new PluginError("STORE_OPEN_TO_OTHERS", `${path} can be opened by other users than its owner`),
-  mismatch: (dir: string) => new PluginError("STORE_MISMATCH", `the secret and the token hash in ${dir} were not stored together`),
+  mismatch: (dir: string) => new PluginError(STORE_MISMATCH, `the secret and the token hash in ${dir} were not stored together`),
   notStorable: (what: string) => new PluginError("STORE_NOT_STORABLE", `the ${what} to store is malformed`),
 };
 
 /** The part's own log lines, of no stage. */
 export const partText = {
-  /** The keys could not be opened (see `storeError`): messages and agent schedules stay off until the next start. */
+  /**
+   * The keys could not be opened (see `storeError`): messages and agent schedules stay off. Keys that do not
+   * belong together (`STORE_MISMATCH`) are refused at every start, so their line promises no start: they stay
+   * off until the keys are stored again (docs/reference.md names the way back).
+   */
   keysUnusable: (error: unknown) =>
-    `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
+    codeOf(error) === STORE_MISMATCH
+      ? `${PREFIX} the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: ${failureOf(error)}`
+      : `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
 };
 
 // ---- stage 1 ----
