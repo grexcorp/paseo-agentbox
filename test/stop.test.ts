@@ -1295,13 +1295,18 @@ function bindingsOf(name: string, params: string, body: string): string[] {
     const pattern = "{[".includes(body[from] ?? "") ? body.slice(from, scan(body, from + 1) + 1) : (/^[\w$]+/.exec(body.slice(from))?.[0] ?? "");
     if (id.test(pattern)) found.push(body.slice(match.index, scan(body, from, ";")));
   }
-  const lists = [
-    /(?<![\w$.])function\s*[\w$]*\s*\(([^()]*)\)/g,
-    /(?<![\w$.])catch\s*\(([^()]*)\)/g,
-    /\(([^()]*)\)\s*(?::\s*[^=;{}()]+)?=>/g,
-    /(?<![\w$.])([\w$]+)\s*=>/g,
-  ];
-  for (const list of lists) for (const match of body.matchAll(list)) if (id.test(match[1]!)) found.push(match[1]!);
+  // Parameter lists in brackets, read to the bracket that closes them: after `function` or `catch`,
+  // or before an arrow.
+  for (let open = body.indexOf("("); open >= 0; open = body.indexOf("(", open + 1)) {
+    const close = scan(body, open + 1);
+    const list = body.slice(open + 1, close);
+    const isParams =
+      /(?<![\w$.])(?:function\s*\*?\s*[\w$]*|catch)\s*$/.test(body.slice(0, open)) ||
+      /^\s*(?::\s*[^=;{}()]+)?=>/.test(body.slice(close + 1));
+    if (isParams && id.test(list)) found.push(list);
+  }
+  // An arrow's one parameter without brackets.
+  for (const match of body.matchAll(/(?<![\w$.])([\w$]+)\s*=>/g)) if (id.test(match[1]!)) found.push(match[1]!);
   return found;
 }
 
@@ -1481,6 +1486,29 @@ test("P5: the stop path's source check finds a helper or a stop-path function th
     }
     const asParameter = ["async function stopPlugin(" + name + ") {", "  await stopping();", "}"].join("\n");
     assert.deepEqual(unbounded(asParameter, "stopPlugin", STOP_PATH.stopPlugin!), [`stopPlugin binds ${name} itself`], `a parameter ${name}`);
+  }
+});
+
+test("P5: the stop path's source check reads a parameter list with a call in it to its end", () => {
+  const forms = [
+    // The shape of the callback the stop's turn runs in `stopping`.
+    "const revoking = lock.exclusive(async (x = f(), { untilAborted } = fakes) => {",
+    "const revoking = lock.exclusive(async function (x = f(), untilAborted) {",
+    "const revoking = lock.exclusive(async (x = f()): Promise<void> => { try { g(); } catch ({ e = f(), untilAborted }) {",
+  ];
+  for (const form of forms) {
+    const closing = form.includes("catch") ? "} });" : "});";
+    const source = [
+      "async function stopping() {",
+      '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+      "  const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;",
+      `  ${form}`,
+      '    await untilAborted(settingsHandle.read(), limit.signal, "t");',
+      `  ${closing}`,
+      '  await untilAborted(revoking, limit.signal, "timeout").catch(() => null);',
+      "}",
+    ].join("\n");
+    assert.deepEqual(unbounded(source, "stopping", STOP_PATH.stopping!), ["stopping binds untilAborted itself"], `the check finds: ${form}`);
   }
 });
 
