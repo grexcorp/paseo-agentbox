@@ -7,11 +7,15 @@ npm test
 npm run build:check   # builds with Paseo's own compiler; installs it once into ~/.cache/paseo-compiler
 ```
 
-CI runs the same checks on every pull request, repeats the timing-dependent tests and runs the random tests with
-a new seed (printed in the log as `FC_SEED`).
+Locally, run `npm run typecheck` after each change and the test files the change touches, each once
+(`node --import tsx --test test/<file>.test.ts`). The full suite, the build check and the stress run are left to
+CI: it runs the same checks on every pull request, repeats the timing-dependent tests and runs the random tests
+with a new seed (printed in the log as `FC_SEED`). A deliberate bug to see a test fail is only for a new test that
+guards a rule, and only in the code that test guards.
 
-Keep pull requests small, with a short, neutral description of what changed and why. Once a pull request is
-ready to merge, add follow-ups as a new pull request rather than pushing to it.
+Open a pull request as a draft and keep it a draft until its CI is green; when CI fails, reproduce the failure
+locally and fix it there. Keep pull requests small, with a short, neutral description of what changed and why.
+Once a pull request is ready to merge, add follow-ups as a new pull request rather than pushing to it.
 
 Everything on GitHub (issues, pull requests, comments, reports) is written in English, whatever language the
 chat with the owner uses.
@@ -21,8 +25,8 @@ The tests run without network against a stand-in for the Infisical API (`test/mo
 against Infisical Cloud.
 [docs/invariants.md](docs/invariants.md) lists the invariants the tests check, each with its test, and how to
 run the random tests with other seeds.
-[docs/review.md](docs/review.md) is the prompt for an outside review and the rules that decide which findings
-are fixed before a release.
+[docs/review.md](docs/review.md) says how every change is reviewed and its findings fixed, and holds the prompt
+for an outside review and the rules that decide which findings are fixed before a release.
 
 ## Checking against a real Infisical
 
@@ -55,6 +59,12 @@ changes in both repositories at once or not at all.
 security assumption added or dropped, or a fact in `docs/` about either) checks in the same pull request
 whether the watch has to change with it, and changes it: the surface and questions in `SKILL.md`, and the diff
 paths and patterns in `collect.sh`.
+
+## Never a required plugin
+
+Paseo lets a plugin be marked `required`. This plugin never is: no code, setup step or default sets it,
+nothing in the plugin or its docs assumes it, and the setup docs say it is not required
+([docs/setup.md](docs/setup.md), "Before you start and install", which also gives the reason).
 
 ## Releasing
 
@@ -92,10 +102,12 @@ and `RowNotice`; a choice on another state than the toggle's is a label it canno
 
 ## Fixing a bug: one-off or a class?
 
-Before fixing a bug, decide which of the two it is, and say so in the pull request.
+Before fixing a bug, decide which of the two it is, and say so in the pull request. Either way, every fix
+(also one for a review finding) starts with a test that shows the bug and fails; a fix without a test that was
+red before it does not count.
 
 **A one-off mistake:** a wrong condition, a typo, a case missed in one place. Nothing about the approach invites
-it again. Fix it and add a test that fails without the fix.
+it again. Fix it.
 
 **An instance of a class:** the same kind of mistake can exist elsewhere in the code or will come back with
 the next change. Signs:
@@ -104,17 +116,22 @@ the next change. Signs:
 - The fix is a guard such as "did X change in the meantime?" or "check again after waiting".
 - The fix repeats a check that already exists somewhere else.
 - A reviewer could find a sibling of it by looking for the same pattern.
+- The same area brings new findings in two review rounds ([docs/review.md](docs/review.md)): a class or a
+  design fault.
 
 For a class, do not only patch the instance:
 
 1. Look for the other instances and list them.
 2. Prefer a change of approach that makes the whole class impossible: one place that does the thing instead of
    many, an immutable snapshot instead of state read twice, operations run one after another instead of
-   interleaved, failing closed instead of open.
+   interleaved, failing closed instead of open, a type that cannot hold the wrong value, a source check that
+   fails on the pattern.
 3. At least add a test that covers the class, not the instance: an invariant over many generated inputs or
    event sequences rather than one example. Add it to [docs/invariants.md](docs/invariants.md).
 4. If the change of approach is too big for now, fix the instance, and add the class to the table below with
-   the planned change.
+   the planned change. This does not hold for a class that showed itself by new findings in the same area in two
+   review rounds: patching its instances is what keeps those rounds going, so it is solved at its root before
+   the pull request is merged.
 
 ## Known classes
 
