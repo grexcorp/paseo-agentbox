@@ -923,17 +923,22 @@ test("review 2: a replaced client does not log in again", async () => {
 test("review 2: a wider older session is revoked too, not only the current one", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 }, { now: () => now });
-  await settle(200);
+  const { h, stop, logs } = start({ assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 }, { now: () => now });
+  const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
   await h.runHook("agent.open.before", { request: openRequest() });
+  // A start that runs out of its time limit returns while its fetch goes on: the clock moves on
+  // only once the first session exists, so it is made before the 13 hours and is renewed.
+  await until(() => fetched() === 1, "the first session is fetched");
   now += 13 * 3_600_000;
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
-  await settle(100);
+  await until(() => fetched() === 2, "the renewal fetched a second session");
   assert.equal(mock.activeSessions().length, 2, "renewed; the older session still runs");
   mock.services = mock.services.map((s) => (s.name === "test-b" ? { ...s, bundles: ["bundle-a"] } : s));
   await h.rpc("agent-vault.catalog", { refresh: true });
+  // The read can outlast the call's time limit; the sessions are revoked once it lands.
+  await until(() => logs.some((l) => l.startsWith("a service left the assignment of project prj-a; revoked")), "the wider sessions are revoked");
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
-  await settle(100);
+  await until(() => fetched() === 3, "a session that fits is fetched");
   assert.deepEqual(mock.activeSessions().map((s) => s.services), [["test-a2"]]);
   await stop();
 });
