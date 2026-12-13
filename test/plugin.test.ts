@@ -54,6 +54,11 @@ function start(settings: Record<string, unknown> = {}, extra: Record<string, unk
   return { h, stop, logs };
 }
 
+/** Whether `server` has been asked for its list of sessions, as the check for leftovers at start does. */
+function listed(server: MockInfisical): boolean {
+  return server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
+}
+
 function tokenOf(env: Record<string, string>): string {
   const token = /x-agent-vault:([^@]+)@/.exec(env.AGENT_VAULT_PROXY ?? "")?.[1];
   assert.ok(token, "AGENT_VAULT_PROXY carries a token");
@@ -356,7 +361,7 @@ test("source never logs request or response objects whole", () => {
 
 test("a workspace ID with a line break in it gives one log line, not two", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
-  await settle();
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
   await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-x\n[agent-vault] fake\r\u2028line" }) });
   await stop();
   const lines = logs.join("\n").split(/\r\n|[\n\r\u2028\u2029]/);
@@ -400,7 +405,7 @@ async function leftOutLogs(count: number): Promise<{ names: string[]; line: stri
         new Short({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) }),
     },
   );
-  await settle();
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
   await h.runHook("agent.open.before", { request: openRequest() });
   await stop();
   const line = logs.find((l) => l.includes("left services out of the session"));
@@ -425,7 +430,7 @@ test("LG2: the line of services Infisical left out names the project when the li
 test("LG2: an error text from Infisical is logged as whole as the plugin keeps it", async () => {
   mock.sessionError = Array.from({ length: 60 }, (_, i) => `reason-${String(i).padStart(3, "0")}`).join(" ");
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
-  await settle();
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
   await stop();
@@ -1269,7 +1274,6 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
       { defaultServices: ["test-b"] },
       { now: () => clock, pruneIntervalMs, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
     );
-    const listed = (server: MockInfisical) => server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
     await until(() => listed(mock), "the check for leftovers at start has read its list");
     await h.runHook("agent.open.before", { request: openRequest() });
     h.setSettings({ infisicalUrl: other.url });
