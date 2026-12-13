@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { connectionsView, START } from "../client/connections-list";
-import { mapView, select, type MapEdge, type MapView, type Selection } from "../client/connections-map";
+import { MAP, PROJECT_CARD } from "../client/connections-layout";
+import { mapView, segments, select, type MapEdge, type MapView, type Rect, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
@@ -368,4 +369,57 @@ test("N9 on the map: while a document loads or cannot be read, nothing says ther
     }),
     params,
   );
+});
+
+// ---- Where the lines run -------------------------------------------------------------------------
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+const anyRect = fc.record({
+  x: fc.double({ min: -2000, max: 2000, noNaN: true }),
+  y: fc.double({ min: -2000, max: 2000, noNaN: true }),
+  width: fc.double({ min: 0, max: 600, noNaN: true }),
+  height: fc.double({ min: 0, max: 200, noNaN: true }),
+});
+
+test("N11: a line starts at the middle of its first node's right edge and ends at the middle of the second node's left edge, for any rectangles", () => {
+  const ids = ["account:a", "project:p", "project:q", "service:s"];
+  const anyEdge = fc.record({
+    from: fc.constantFrom(...ids),
+    to: fc.constantFrom(...ids),
+    kind: fc.constantFrom<"account" | "service">("account", "service"),
+    slot: fc.constantFrom(null, 0, 3),
+    strong: fc.boolean(),
+  });
+  fc.assert(
+    fc.property(fc.array(anyEdge, { maxLength: 6 }), fc.dictionary(fc.constantFrom(...ids), anyRect), (edges, placed) => {
+      const rects = new Map(Object.entries(placed)) as Map<string, Rect>;
+      const drawn = segments(edges, rects);
+      // A line whose nodes are not both measured yet is left out; the others keep their order.
+      assert.deepEqual(drawn.map((d) => [d.from, d.to, d.strong]), edges.filter((e) => rects.has(e.from) && rects.has(e.to)).map((e) => [e.from, e.to, e.strong]));
+      for (const d of drawn) {
+        const a = rects.get(d.from)!;
+        const b = rects.get(d.to)!;
+        assert.deepEqual(d.start, { x: a.x + a.width, y: a.y + a.height / 2 });
+        assert.deepEqual(d.end, { x: b.x, y: b.y + b.height / 2 });
+        // The line is drawn as a bar of its length and thickness, centred between both ends and turned by its angle.
+        assert.ok(near(d.start.x + d.length * Math.cos(d.angle), d.end.x), "x");
+        assert.ok(near(d.start.y + d.length * Math.sin(d.angle), d.end.y), "y");
+        assert.ok(near(d.left + d.length / 2, (d.start.x + d.end.x) / 2));
+        assert.ok(near(d.top + d.thickness / 2, (d.start.y + d.end.y) / 2));
+        assert.equal(d.thickness, d.strong ? MAP.line.strong : MAP.line.faint);
+        assert.ok(d.length >= 0);
+      }
+    }),
+    params,
+  );
+});
+
+test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2 px strong, dimmed nodes still readable", () => {
+  assert.deepEqual(MAP.line, { faint: 1.5, strong: 2 });
+  // A pill: the radius is half the height, as round as a project card.
+  assert.equal(MAP.node.radius * 2, MAP.node.minHeight);
+  assert.ok(MAP.node.radius <= PROJECT_CARD.wide.radius);
+  assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
+  // The lines run in the gap between the columns: wide enough to see where they go.
+  assert.ok(MAP.gap >= 48, String(MAP.gap));
 });

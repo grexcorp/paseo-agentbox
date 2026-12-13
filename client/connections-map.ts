@@ -1,5 +1,6 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Dot } from "./boxes-view";
+import { MAP } from "./connections-layout";
 import { JUMPS, markOf, moreView, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
 import type { ConnectionsModel, ModelProject } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -241,4 +242,47 @@ function cardOf(model: ConnectionsModel, sel: Selection, users: ModelProject[]):
   }
   const e = model.entries!.find((f) => f.entry === sel.key)!;
   return { kind: "service", title: e.label, mark: null, count, extra: null, chips, empty: null, jump: JUMPS.vaultTab };
+}
+
+/** A node's place in the map, as measured on screen. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A line as drawn: a bar `length` long and `thickness` thick, at `left`/`top` before it is turned by `angle` (radians) about its centre. */
+export interface Segment extends MapEdge {
+  start: Point;
+  end: Point;
+  length: number;
+  angle: number;
+  left: number;
+  top: number;
+  thickness: number;
+}
+
+/**
+ * Where each line runs: straight, from the middle of its first node's right edge to the middle of
+ * its second node's left edge. A line whose nodes are not both measured yet is left out.
+ */
+export function segments(edges: readonly MapEdge[], rects: ReadonlyMap<string, Rect>): Segment[] {
+  return edges.flatMap((e) => {
+    const a = rects.get(e.from);
+    const b = rects.get(e.to);
+    if (a === undefined || b === undefined) return [];
+    const start = { x: a.x + a.width, y: a.y + a.height / 2 };
+    const end = { x: b.x, y: b.y + b.height / 2 };
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
+    return [{ ...e, start, end, length, angle: Math.atan2(dy, dx), left: (start.x + end.x) / 2 - length / 2, top: (start.y + end.y) / 2 - thickness / 2, thickness }];
+  });
 }

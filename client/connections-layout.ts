@@ -95,3 +95,18 @@ export const WIDE_MIN =
 
 /** The width of a label under More in the wide layout. */
 export const MORE_LABEL = 150;
+
+/**
+ * The map's shapes: pill nodes (the radius half the height, as round as a project card), the gap
+ * between the columns where the lines run, the lines' thickness, how far an unrelated node fades,
+ * and how the width is shared by the three columns.
+ */
+export const MAP = {
+  node: { minHeight: 36, radius: 18, paddingX: 14 },
+  /** Between the nodes of a column. */
+  nodeGap: 8,
+  gap: 72,
+  line: { faint: 1.5, strong: 2 },
+  dimmed: 0.35,
+  share: { accounts: 1, projects: 1.3, services: 1 },
+} as const;
