@@ -8,7 +8,8 @@
   stay); while a chat or terminal runs in the box it says so, as *Set Up Again* does. A box with a role shows both
   locked with *Set by your admin.* The box command gets only `profiles --json`, `profile NAME PROFILE` or
   `profile NAME -`, and `memory NAME SIZE` or `memory NAME -`, built in the one argument builder; a profile list of
-  more than 50 entries is refused unread. Without a profile list (older box commands) nothing changes in the tab.
+  more than 50 entries is refused unread. Without a profile list (older box commands) nothing changes in the tab,
+  and the log names why once, not on every read of the box list.
 - A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
   its Agent Vault services. Three big numbers (projects, Claude accounts, services) choose whether the list is
   sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
