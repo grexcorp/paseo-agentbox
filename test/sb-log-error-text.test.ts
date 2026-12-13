@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { Server } from "node:net";
 import { join } from "node:path";
-import { instructionsRpc, listenerStatusRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { agentSchedulesRpc, instructionsRpc, listenerStatusRpc, listsRpc, pairNotesRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { createHost, type Host } from "./switchboard/harness";
 import { TOKEN, dataDir, freePort, start, type Started } from "./switchboard/stage2";
 
@@ -126,3 +126,46 @@ test("the instructions RPC with Paseo's project list failing: the log line carri
   const leaked = host.logs.filter((line) => line.includes(LEAK) || line.includes(TOKEN));
   assert.deepEqual(leaked, [], "log lines with the upstream message");
 });
+
+const RPC_FAILURES: Array<{ rpc: string; breaks: string; fail(host: Host): void; message: string }> = [
+  {
+    rpc: listsRpc.name,
+    breaks: "providers.snapshot",
+    fail: (host) => {
+      host.paseo.providers.snapshot = async () => {
+        throw new Error(LEAK);
+      };
+    },
+    message: LEAK,
+  },
+  {
+    rpc: pairNotesRpc.name,
+    breaks: "projects.list",
+    fail: (host) => {
+      host.paseo.projects.list = async () => {
+        throw new Error(LEAK);
+      };
+    },
+    message: LEAK,
+  },
+  {
+    rpc: agentSchedulesRpc.name,
+    breaks: "the settings read",
+    fail: (host) => {
+      host.fail.settingsRead = true;
+    },
+    // The fake's fixed message; it must not appear either.
+    message: "settings read failed",
+  },
+];
+
+for (const c of RPC_FAILURES) {
+  test(`${c.rpc} with ${c.breaks} failing: the log line carries no part of the upstream message`, async (t) => {
+    const { host } = await start(t, {});
+    await host.rpc(setTokenRpc.name, { token: TOKEN });
+    c.fail(host);
+    await assert.rejects(host.rpc(c.rpc, {}));
+    const leaked = host.logs.filter((line) => line.includes(c.message) || line.includes(TOKEN));
+    assert.deepEqual(leaked, [], "log lines with the upstream message");
+  });
+}
