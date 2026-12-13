@@ -878,12 +878,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // Once the stop's time is up the settings are not read any more: launches that held the
       // turn up past it leave nothing to the next start.
       if (limit.signal.aborted) decision ??= NOTHING_FOR_NEXT_START;
-      // Its own time from when it can run: when launches held it up past the stop's time and the
-      // process still runs, the revocations still get their chance. The read takes only a small
-      // share of it, so the revocations have the rest.
-      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
-      const read = decision ?? (await nextStart(connection, signal));
+      // The read takes only a small share of the stop's time, so the revocations have the rest.
+      const read = decision ?? (await nextStart(connection, limit.signal));
       const { next, replaced } = (decision ??= read);
+      // Picked after the read, with its own time from then when the stop's time is up by now: when
+      // launches held the turn up past it, or it ran out during the read, and the process still
+      // runs, the revocations still get their chance.
+      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
       connection = null;
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.

@@ -765,6 +765,44 @@ test("P5: the stop's time also ends its read of the settings when the read's own
   await until(() => revocations > 0, "the stop's turn went on past the read");
 });
 
+test("P5: a stop whose time runs out during its read of the settings still revokes with a time of its own", async () => {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  replaceSettingsRead(h, (real) => {
+    if (!holding) return real();
+    readBegan();
+    return new Promise(() => undefined);
+  });
+  // Both by hand: the stop's time runs out while the read is under way, the read's own share never does.
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  let revocationsDone = 0;
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: () => undefined,
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+    timeLimit,
+    createApi: (s) =>
+      client(s, (real) => ({
+        revokeSession: (id, signal) => real.revokeSession(id, signal).finally(() => revocationsDone++),
+      })),
+  });
+  await h.runHook("agent.open.before", { request: openRequest() });
+  assert.equal(mock.activeSessions().length, 1);
+  holding = true;
+  // The stop's turn comes before its time is up and begins the read.
+  const stopped = stop();
+  await began;
+  end("stop");
+  await stopped;
+  await until(() => revocationsDone > 0, "the stop's turn asked to revoke the session");
+  assert.equal(mock.activeSessions().length, 0, "the session was revoked after the stop's time ran out during the read");
+});
+
 test("P5: once the stop's time is up, the stop does not read the settings, also when a launch ends just after", async () => {
   const hits: number[] = [];
   // The launch holding the stop up ends k microtasks before the stop's time is up.
