@@ -170,7 +170,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
     services: model.vault === "unreadable" ? null : CONNECTION_TEXTS.services,
   };
   const notices: Notice[] = [];
-  if (model.boxes === "failed") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
+  if (model.boxes === "failed" || model.boxes === "none") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
   if (model.claude === "unreadable") {
     notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claudeTab });
   }

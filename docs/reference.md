@@ -264,8 +264,9 @@ without a match says so in one sentence.
 
 Pressing a project in the lists by account or by service shows it opened in the list by projects.
 
-While a source is being read, what it gives says *Checking…* and its big number shows *…*. When the box list could
-not be read, the box column is left out and one sentence says so, as on the Boxes tab. When the Claude account or
+While a source is being read, what it gives says *Checking…* and its big number shows *…*. Without a box overview
+(no box command set, or it failed) or when the box list could not be read, the box column is left out and one
+sentence says so, as on the Boxes tab. When the Claude account or
 the Agent Vault settings cannot be read, their column is left out, their list shows nothing, and one sentence says
 so with a jump to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no
 services". The tab shows

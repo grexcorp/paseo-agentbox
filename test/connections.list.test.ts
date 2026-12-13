@@ -109,11 +109,13 @@ test("the box line while the list loads, without a box overview, and when the ca
     for (const r of projectRows(v)) assert.equal(r.box, null, r.title);
     assert.equal(row(v, "web-shop").more?.box, null);
   }
-  // No box overview on the host is normal and needs no sentence; a box list that could not be read gets the Boxes tab's.
-  assert.deepEqual(view({ boxes: answer([], { available: false }) }).notices, []);
-  assert.deepEqual(view({ boxes: "failed" }).notices, [
-    { key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: { label: "Open in Boxes", tab: "boxes" } },
-  ]);
+  // The answer cannot tell a box command that is not set from one that failed (both are `available: false`), so
+  // both, like a call that failed, get the Boxes tab's sentence, as the Boxes tab does.
+  for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
+    assert.deepEqual(view({ boxes }).notices, [
+      { key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: { label: "Open in Boxes", tab: "boxes" } },
+    ]);
+  }
 });
 
 test("no Claude account listed: the account is left out of every row, the tile counts none", () => {
