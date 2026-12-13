@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin, logSink } from "../server/plugin";
-import { LOG_LINE_MAX } from "../shared/one-line";
+import { LOG_LINE_MAX, LOG_PART_MAX } from "../shared/one-line";
 import type { Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
@@ -383,8 +383,9 @@ test("LG2: the log sink puts a message handed on whole on one line and cuts it t
   );
 });
 
-test("LG2: the log line names every service Infisical left out of a session", async () => {
-  const names = Array.from({ length: 12 }, (_, i) => `service-with-a-long-name-${String(i).padStart(2, "0")}`);
+/** The log lines of a launch for which Infisical leaves `count` long-named services out of the session. */
+async function leftOutLogs(count: number): Promise<{ names: string[]; line: string }> {
+  const names = Array.from({ length: count }, (_, i) => `service-with-a-long-name-${String(i).padStart(2, "0")}`);
   mock.services.push(...names.map((name, i) => ({ name, hostPattern: `host-${i}.example.com`, bundles: ["bundle-c"] })));
   class Short extends InfisicalClient {
     override async createSession(input: Parameters<InfisicalClient["createSession"]>[0], signal?: AbortSignal) {
@@ -404,7 +405,21 @@ test("LG2: the log line names every service Infisical left out of a session", as
   await stop();
   const line = logs.find((l) => l.includes("left services out of the session"));
   assert.ok(line, JSON.stringify(logs));
+  return { names, line };
+}
+
+test("LG2: the log line names every service Infisical left out of a session", async () => {
+  // More than LOG_PART_MAX characters of names, within the line's cap.
+  const { names, line } = await leftOutLogs(25);
+  assert.ok(names.join(", ").length > LOG_PART_MAX, line);
   for (const name of names) assert.ok(line.includes(name), `${name} in ${line}`);
+  assert.ok(line.includes("project prj-a"), line);
+});
+
+test("LG2: the line of services Infisical left out names the project when the list runs past the line's cap", async () => {
+  const { names, line } = await leftOutLogs(49);
+  assert.ok(names.join(", ").length > LOG_LINE_MAX, line);
+  assert.ok(line.includes("project prj-a"), line);
 });
 
 test("LG2: an error text from Infisical is logged as whole as the plugin keeps it", async () => {
@@ -447,6 +462,8 @@ function placesValuesThroughLogPart(node: ts.Expression): boolean {
 const OUTPUT_MODULES = new Set(["console", "node:console", "process", "node:process"]);
 /** Calls that write to a file descriptor given as their first argument. */
 const FD_WRITES = new Set(["write", "writeSync", "writev", "writevSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync"]);
+/** Members of `process` that do not write to its output; every other one (`stderr`, `emitWarning`, `_rawDebug`) may. */
+const PROCESS_SILENT = new Set(["env", "kill", "getuid", "getgid", "pid", "platform", "arch", "cwd", "argv", "execPath", "versions", "hrtime", "uptime"]);
 /** Paths that lead to the process's output. */
 const OUTPUT_PATH = /^\/dev\/(stdout|stderr|tty)$|^\/proc\/self\/fd\/[12]$/;
 
@@ -486,8 +503,8 @@ function reachesOutput(file: string, node: ts.Node): boolean {
       if (!isGlobalObject(node.parent.expression)) return false;
       ref = node.parent;
     }
-    // Only a member other than its output may be read: `process.env`, `process.kill`.
-    return !(ts.isPropertyAccessExpression(ref.parent) && ref.parent.expression === ref && !["stdout", "stderr"].includes(ref.parent.name.text));
+    // Only a member that does not write may be read: `process.env`, `process.kill`.
+    return !(ts.isPropertyAccessExpression(ref.parent) && ref.parent.expression === ref && PROCESS_SILENT.has(ref.parent.name.text));
   }
   if (ts.isElementAccessExpression(node) && isGlobalObject(node.expression)) return true;
   if (ts.isStringLiteralLike(node)) {
@@ -507,7 +524,8 @@ function reachesOutput(file: string, node: ts.Node): boolean {
 /**
  * What breaks the log rule in `code` (a file of the daemon's code): a way to the console or the process's
  * output anywhere but in the sink `logSink` of server/plugin.ts (by name, through the global object, an
- * import of `console` or `process`, a write to file descriptor 1 or 2 or a path to them), a `logPart`
+ * import of `console` or `process`, a member of `process` not in `PROCESS_SILENT`, a write to file
+ * descriptor 1 or 2 or a path to them), a `logPart`
  * other than the one in shared/one-line.ts, and, in server/ outside server/switchboard/, a call of `log`
  * whose text places a value without `logPart`. A message handed on whole, by its name, is allowed: the
  * sink puts it on one line.
@@ -569,7 +587,7 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks("function logSink() { return console.log; }"), 1);
   assert.equal(breaks("function logSink() { return (m) => console.log(`[agent-vault] ${m}`); }", "server/plugin.ts"), 0);
   assert.equal(breaks("function other() { console.log(m); }", "server/plugin.ts"), 1);
-  // The process's output, by any way to it; its other members stay open.
+  // The process's output, by any way to it; only its members on the list of those that do not write stay open.
   assert.equal(breaks('process.stderr.write("a");'), 1);
   assert.equal(breaks('process["stdout"].write("a");'), 1);
   assert.equal(breaks("const { stdout } = process;"), 1);
@@ -580,6 +598,9 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks("writeSync(2, m);"), 1);
   assert.equal(breaks("fs.writeSync(1, m);"), 1);
   assert.equal(breaks('createWriteStream("/dev/stderr");'), 1);
+  assert.equal(breaks("process.emitWarning(m);"), 1);
+  assert.equal(breaks("process._rawDebug(m);"), 1);
+  assert.equal(breaks('process.emit("warning", m);'), 1);
   assert.equal(breaks("process.kill(-pid); const env = process.env; const uid = process.getuid?.();"), 0);
   assert.equal(breaks("child.stdout.on(m); const o = { process: 1 }; interface I { process: number }"), 0);
 });
