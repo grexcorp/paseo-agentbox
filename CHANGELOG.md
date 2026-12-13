@@ -30,8 +30,8 @@
   plugin version neither reads nor rewrites them.
 - A box's role from the box list, and a group's name, take no invisible characters: zero-width characters,
   direction marks and overrides and the Unicode line and paragraph separators are refused like control
-  characters (a box list entry with such a role is skipped). Half of a surrogate pair alone, which is no text,
-  is refused the same way there and in a profile's title and text.
+  characters (a box list entry with such a role is skipped), and so is half of a surrogate pair alone, there and in
+  a profile's title and text (docs/reference.md, "Plain text").
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
   titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
   colours are mixed from Paseo's theme, so they follow any theme. The cards the plugin draws take that clearer edge
@@ -60,6 +60,9 @@
   any other way answers like one that was refused, so a screen never stays busy after it. *Use the stored
   credentials* and *Reset* of settings that cannot be read now say in one sentence when they fail, too.
 - Two boxes of the same name in the box list no longer share one key on the Boxes tab, so each is drawn as its own row.
+- Adding a Claude account checks the limit of 20 accounts and the name against the list as saved by then: when
+  another device added an account meanwhile, the add says why in one sentence and changes nothing, where the save
+  failed with a general error before.
 
 ## 1.5.0
 
