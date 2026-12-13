@@ -2,7 +2,7 @@
 
 ## Before you start and install
 
-You need Paseo 0.18.2 or later with plugins switched on (`"pluginsEnabled": true` in the daemon's
+You need Paseo 0.21.0 or later with plugins switched on (`"pluginsEnabled": true` in the daemon's
 `config.json`), an Infisical Agent Vault project (Agent Vault is a preview feature) with a running proxy, and
 access bundles that hold the services you want to hand out. Install the plugin on the daemon host:
 

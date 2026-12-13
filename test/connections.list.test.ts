@@ -492,8 +492,8 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   const file = "client/connections-screen.tsx";
   const real = readFileSync(join(ROOT, file), "utf8");
   const mutated = real
-    .replace('import { useTabProjects } from "./tab-projects";', 'import { useTabProjects } from "./tab-projects";\nimport { useCredentialStatus } from "./credentials";\nimport { useProxyCaRows } from "./proxy-ca";')
-    .replace("const projects = useTabProjects(host.id);", "const projects = useTabProjects(host.id);\n  useCredentialStatus(null);\n  useProxyCaRows(\"\", \"\");");
+    .replace('import { useTabProjects, type ProjectRefs } from "./tab-projects";', 'import { useTabProjects, type ProjectRefs } from "./tab-projects";\nimport { useCredentialStatus } from "./credentials";\nimport { useProxyCaRows } from "./proxy-ca";')
+    .replace("const { projects, refs } = useTabProjects(host.id);", "const { projects, refs } = useTabProjects(host.id);\n  useCredentialStatus(null);\n  useProxyCaRows(\"\", \"\");");
   assert.notEqual(mutated, real);
   const problems = readOnlyProblems(new Map([[file, mutated]]));
   assert.ok(problems.some((p) => p.startsWith("client/credentials.tsx")), problems.join("\n"));

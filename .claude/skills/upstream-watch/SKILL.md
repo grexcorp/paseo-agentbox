@@ -109,6 +109,16 @@ Kept here; a run does not derive them anew.
   `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
+- **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes and Connections tabs):
+  `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least Paseo is
+  0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its props:
+  `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default; the
+  plugin passes `PROJECT_MARK.size`), `displayName` and `testID`, and no accessibility props. It fetches the icon
+  through Paseo's own cache (`packages/app/src/plugins/react-native/project-icon.tsx`,
+  `packages/app/src/components/project-icon-view.tsx`), no request of the plugin's, and falls back to a coloured
+  initial drawn as a `Text`, which a screen reader would read, so the plugin hides the whole mark. A change of its
+  props, of what it reads of the reference, of its size or fallback, or a request it makes in the plugin's name is
+  a question for `ProjectMark` and for N7 and L9 (docs/invariants.md).
 - **Paseo, theme colours** (`client/colors.ts`): the theme a plugin gets (`toPluginTheme` in
   `packages/app/src/plugins/theme.ts`) and the values behind it (`packages/app/src/styles/theme.ts`,
   `packages/app/src/styles/derive-colors.ts`, `packages/app/src/utils/color.ts`), and the themes other plugins

@@ -20,7 +20,7 @@ connection* checks login, project, services and proxy step by step. The proxy CA
 unless you set a path.
 
 Per-project separation is a security boundary only when agents run isolated, such as in separate containers
-or as separate users. Otherwise agents can read each other's environment. Requires Paseo 0.18.2 or later.
+or as separate users. Otherwise agents can read each other's environment. Requires Paseo 0.21.0 or later.
 
 Optionally it also chooses the Claude account each agent uses, when agents reach Claude through a gateway
 that holds several accounts: it sets `CLAUDE_GATEWAY_ACCOUNT` at every open, shows each account's 5-hour and

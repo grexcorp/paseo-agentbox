@@ -130,7 +130,8 @@ export function moreColumns(shown: ColumnsShown): MoreColumns | null {
  * width is shared by the three columns and the least width of each.
  */
 export const MAP = {
-  node: { minHeight: 36, radius: 18, paddingX: 14 },
+  /** A pill; `gap` between its pieces (a mark, a box dot, the name, a count). */
+  node: { minHeight: 36, radius: 18, paddingX: 14, gap: 8 },
   /** Between the nodes of a column. */
   nodeGap: 8,
   /** The least gap before the projects and before the services; `mapGaps` widens it for more lanes. */

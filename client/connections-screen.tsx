@@ -29,9 +29,9 @@ import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useVaultSettings, useViewChoice } from "./settings-store";
-import { useTabProjects } from "./tab-projects";
-import { CARD_RADIUS, SMALL_RADIUS } from "./shapes";
-import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, type FactJump, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
+import { useTabProjects, type ProjectRefs } from "./tab-projects";
+import { CARD_RADIUS, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, type FactJump, NUMBER, NUMBER_LINE, ProjectMark, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
@@ -63,7 +63,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const { answer } = useBoxList();
   const vaultSettings = useVaultSettings();
   const claudeSettings = useSettings(claudeSettingsDefinition);
-  const projects = useTabProjects(host.id);
+  const { projects, refs } = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -129,6 +129,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         <>
           <MapPanel
             map={map}
+            refs={refs}
             look={look}
             onSelect={(pressed) => setSelection(select(map.selection, pressed))}
             onClear={() => setSelection(null)}
@@ -152,6 +153,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
               <ProjectLine
                 key={row.id}
                 row={row}
+                refs={refs}
                 compact={compact}
                 columns={view.columns}
                 look={look}
@@ -159,7 +161,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 onJump={jump}
               />
             ) : (
-              <PickLine key={row.id} row={row} look={look} onPress={() => setState((s) => showProject(s, row.id))} />
+              <PickLine key={row.id} row={row} refs={refs} look={look} onPress={() => setState((s) => showProject(s, row.id))} />
             ),
           )}
         </ListSection>
@@ -351,12 +353,13 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
 }
 
 /**
- * A project by projects, in fixed columns that line up from row to row: wide, one line (title,
- * box, account, services, More); compact, the title and More on the first line and the columns, at
- * the same widths, on the second. More opens the three lines in place.
+ * A project by projects, in fixed columns that line up from row to row: wide, one line (the project's
+ * mark and title, box, account, services, More); compact, the mark, title and More on the first line
+ * and the columns, at the same widths, on the second. More opens the three lines in place.
  */
 function ProjectLine({
   row,
+  refs,
   compact,
   columns,
   look,
@@ -364,6 +367,7 @@ function ProjectLine({
   onJump,
 }: {
   row: ProjectRow;
+  refs: ProjectRefs;
   compact: boolean;
   columns: Columns;
   look: Look;
@@ -375,9 +379,12 @@ function ProjectLine({
   const cols = COLUMNS[compact ? "compact" : "wide"];
   const card = PROJECT_CARD[compact ? "compact" : "wide"];
   const title = (
-    <Text numberOfLines={compact ? 2 : 1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
-      {row.title}
-    </Text>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
+      <ProjectMark id={row.id} refs={refs} />
+      <Text numberOfLines={compact ? 2 : 1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
+        {row.title}
+      </Text>
+    </View>
   );
   const cells = (
     <>
@@ -517,7 +524,7 @@ function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
 }
 
 /** A project in the lists by account and by service: pressing it shows the project opened in the list by projects. */
-function PickLine({ row, look, onPress }: { row: PickRow; look: Look; onPress(): void }) {
+function PickLine({ row, refs, look, onPress }: { row: PickRow; refs: ProjectRefs; look: Look; onPress(): void }) {
   const { theme, quiet } = look;
   return (
     <Pressable
@@ -534,7 +541,10 @@ function PickLine({ row, look, onPress }: { row: PickRow; look: Look; onPress():
       })}
     >
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: BASE }}>{row.title}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
+          <ProjectMark id={row.id} refs={refs} />
+          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: BASE }}>{row.title}</Text>
+        </View>
         {row.services !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{row.services}</Text> : null}
         {row.account !== null ? <AccountTag part={row.account} look={look} /> : null}
       </View>
@@ -582,12 +592,14 @@ const same = (a: Rect | Point | undefined, b: Rect | Point) => a !== undefined &
  */
 function MapPanel({
   map,
+  refs,
   look,
   onSelect,
   onClear,
   onJump,
 }: {
   map: MapView;
+  refs: ProjectRefs;
   look: Look;
   onSelect(pressed: Selection): void;
   onClear(): void;
@@ -628,6 +640,7 @@ function MapPanel({
                   key={node.id}
                   node={node}
                   dots={map.dots && column.key === "projects"}
+                  refs={refs}
                   look={look}
                   onPress={() => onSelect({ kind: node.kind, key: node.key })}
                   onPlaced={(rect) => nodeAt(node.id, rect)}
@@ -711,10 +724,11 @@ const CORNER_SIDES = {
   BottomRight: ["Bottom", "Right"],
 } as const;
 
-/** A node of the map: an account with its mark and count, a project with its box dot, a service with its count; pressing it selects it. */
+/** A node of the map: an account with its mark and count, a project with its box dot and its mark, a service with its count; pressing it selects it. */
 function MapNodeButton({
   node,
   dots,
+  refs,
   look,
   onPress,
   onPlaced,
@@ -722,6 +736,7 @@ function MapNodeButton({
   node: MapNode;
   /** Whether a project keeps a place for its box dot, so the titles line up. */
   dots: boolean;
+  refs: ProjectRefs;
   look: Look;
   onPress(): void;
   onPlaced(rect: Rect): void;
@@ -738,7 +753,7 @@ function MapNodeButton({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        gap: MAP.node.gap,
         minHeight: MAP.node.minHeight,
         paddingHorizontal: MAP.node.paddingX,
         borderRadius: MAP.node.radius,
@@ -750,6 +765,7 @@ function MapNodeButton({
     >
       {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
       {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
+      {node.kind === "project" ? <ProjectMark id={node.key} refs={refs} /> : null}
       <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: node.kind === "service" ? "400" : "600" }}>
         {node.label}
       </Text>

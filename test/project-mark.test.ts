@@ -1,0 +1,193 @@
+// A project's mark before its name (docs/invariants.md, "Look", L9): Paseo's project icon, drawn by one component
+// (`ProjectMark` in client/visuals.tsx) in the four lists that name a project, hidden from screen readers, keeping its
+// slot without a reference; the references kept by `useTabProjects`; and the room the mark takes in the layout.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+import type { ProjectRef } from "@getpaseo/plugin/client";
+import { COLUMNS, GLYPH, MAP } from "../client/connections-layout";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { PROJECT_MARK } from "../client/shapes";
+import { tabProjectsOf } from "../client/tab-projects";
+import { functionIn, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import { ROOT, sourcesIn } from "./sources";
+
+const UI = "@getpaseo/plugin/client/ui";
+const VISUALS = "client/visuals.tsx";
+
+/**
+ * Where Paseo's `ProjectIcon` is reached outside `ProjectMark`, read as the compiler parses each client file: the
+ * name however it is imported, re-exported or renamed (a specifier names it, also as `ProjectIcon as Other`), a
+ * namespace import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module (which would reach it by
+ * another name), and the name used in `client/visuals.tsx` anywhere but in its import and inside `ProjectMark`. Empty
+ * when only `ProjectMark` draws it.
+ */
+function iconOutsideMark(files: ReadonlyArray<readonly [string, string]>): string[] {
+  const found: string[] = [];
+  for (const [file, code] of files) {
+    const source = parseSource(file, code);
+    const mark = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === "ProjectMark");
+    const inside = (n: ts.Node) => file === VISUALS && mark !== undefined && n.pos >= mark.pos && n.end <= mark.end;
+    for (const n of nodesIn(source)) {
+      if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === UI && n.importClause?.namedBindings !== undefined && ts.isNamespaceImport(n.importClause.namedBindings)) {
+        found.push(`${file}: ${printed(n)}`);
+      }
+      const runTime = (call: ts.CallExpression) => call.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(call.expression) && call.expression.text === "require");
+      if (ts.isCallExpression(n) && runTime(n) && n.arguments.some((a) => ts.isStringLiteralLike(a) && a.text === UI)) {
+        found.push(`${file}: ${printed(n)}`);
+      }
+      // `export * from` and `export * as ui from` hand the whole module on; a named re-export names ProjectIcon below.
+      if (ts.isExportDeclaration(n) && n.moduleSpecifier !== undefined && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === UI && (n.exportClause === undefined || ts.isNamespaceExport(n.exportClause))) {
+        found.push(`${file}: ${printed(n)}`);
+      }
+      if (!ts.isIdentifier(n) || n.text !== "ProjectIcon") continue;
+      const imported = ts.isImportSpecifier(n.parent) && ts.isNamedImports(n.parent.parent);
+      const fromUi = imported && ts.isStringLiteral(n.parent.parent.parent.parent.moduleSpecifier) && n.parent.parent.parent.parent.moduleSpecifier.text === UI;
+      const plainImport = fromUi && ts.isImportSpecifier(n.parent) && n.parent.propertyName === undefined;
+      if (file === VISUALS && (inside(n) || plainImport)) continue;
+      found.push(`${file}: ${printed(n.parent)}`);
+    }
+  }
+  return found;
+}
+
+test("L9: Paseo's ProjectIcon is drawn only inside ProjectMark", () => {
+  assert.deepEqual(iconOutsideMark(sourcesIn(["client"])), []);
+});
+
+test("L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace, at run time or re-exported, a use outside ProjectMark", () => {
+  const visuals = readFileSync(join(ROOT, VISUALS), "utf8");
+  const shapes: Array<[string, string]> = [
+    ["client/boxes-screen.tsx", `import { ProjectIcon } from "${UI}";\n`],
+    ["client/boxes-screen.tsx", `import { ProjectIcon as Face } from "${UI}";\n`],
+    ["client/boxes-screen.tsx", `import * as ui from "${UI}";\nconst Face = ui["ProjectIcon"];\n`],
+    ["client/boxes-screen.tsx", `const ui = import("${UI}");\n`],
+    ["client/boxes-screen.tsx", `const ui = require("${UI}");\n`],
+    ["client/boxes-screen.tsx", `export * from "${UI}";\n`],
+    ["client/boxes-screen.tsx", `export { ProjectIcon } from "${UI}";\n`],
+    [VISUALS, `${visuals}\nexport function Other({ project }: { project: ProjectRef }) { return <ProjectIcon project={project} />; }\n`],
+    [VISUALS, `${visuals.replace(`import { Icon, ProjectIcon } from "${UI}";`, `import { Icon, ProjectIcon as Face } from "${UI}";`)}\n`],
+  ];
+  for (const [file, code] of shapes) assert.notDeepEqual(iconOutsideMark([[file, code]]), [], code.slice(-160));
+});
+
+test("L9: ProjectMark is the project icon at its size, hidden from screen readers, in a slot of the same size with or without a reference", () => {
+  assert.deepEqual(PROJECT_MARK, { size: 16, gap: 8 });
+  const mark = functionIn(VISUALS, "ProjectMark");
+  // One element whatever it is given: no early return, so the slot is always there.
+  const returned = returnedJsx(mark);
+  assert.equal(returned.length, 1);
+  const slot = returned[0]!;
+  assert.equal(slot.tag, "View");
+  // Hidden on the web (aria-hidden), on iOS (accessibilityElementsHidden) and on Android (no-hide-descendants): the
+  // name stands beside it, and the icon's fallback initial is a Text a reader would read.
+  assert.deepEqual(
+    ["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((name) => slot.attributes.get(name)),
+    ["true", '"no-hide-descendants"', "true"],
+  );
+  const style = objectOf(slot.values.get("style"));
+  assert.deepEqual([style.get("width"), style.get("height"), style.get("flexShrink")], ["PROJECT_MARK.size", "PROJECT_MARK.size", "0"]);
+  // The slot's size does not depend on the reference: it holds only the icon, drawn when a reference is known.
+  assert.equal(slot.children.length, 1);
+  const icons = jsxIn(mark, "ProjectIcon");
+  assert.equal(icons.length, 1);
+  assert.equal(icons[0]!.attributes.get("size"), "PROJECT_MARK.size");
+  const shown = icons[0]!.node.parent;
+  assert.ok(ts.isConditionalExpression(shown), printed(shown));
+  assert.equal(printed(shown.whenFalse), "null");
+  assert.equal(enclosing(shown), slot.node);
+});
+
+/** The JSX element `node` stands in, however deep in its expressions. */
+function enclosing(node: ts.Node): ts.Node {
+  let at = node.parent;
+  while (!ts.isJsxElement(at) && !ts.isJsxSelfClosingElement(at)) at = at.parent;
+  return at;
+}
+
+/** The four lists that name a project, with the project's ID each hands to `ProjectMark`, and the name after it. */
+const PLACES = [
+  { file: "client/connections-screen.tsx", fn: "ProjectLine", id: "row.id", name: "{row.title}" },
+  { file: "client/connections-screen.tsx", fn: "PickLine", id: "row.id", name: "{row.title}" },
+  { file: "client/connections-screen.tsx", fn: "MapNodeButton", id: "node.key", name: "{node.label}" },
+  { file: "client/boxes-screen.tsx", fn: "Row", id: "row.projectId", name: "{row.title}" },
+] as const;
+
+test("L9: ProjectMark stands before a project's name in the four lists: Connections' rows, its pick lines, the map's project nodes and Boxes' rows", () => {
+  for (const place of PLACES) {
+    const fn = functionIn(place.file, place.fn);
+    const marks = jsxIn(fn, "ProjectMark");
+    assert.equal(marks.length, 1, place.fn);
+    const mark = marks[0]!;
+    assert.deepEqual([...mark.attributes], [["id", place.id], ["refs", "refs"]], place.fn);
+    // Before the name, beside it in one row.
+    const names = jsxIn(fn, "Text").filter((t) => t.children.includes(place.name));
+    assert.equal(names.length, 1, place.fn);
+    const name = names[0]!;
+    assert.ok(mark.node.getStart() < name.node.getStart(), place.fn);
+    const row = jsx(enclosing(mark.node));
+    assert.equal(enclosing(name.node), row.node, place.fn);
+    assert.equal(objectOf(style(row)).get("flexDirection"), '"row"', place.fn);
+  }
+  // On the map, only a project's node has it, after the slot of its box dot.
+  const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
+  const [mark] = jsxIn(node, "ProjectMark");
+  const condition = mark!.node.parent;
+  assert.ok(ts.isConditionalExpression(condition) && printed(condition.condition) === 'node.kind === "project"', printed(condition));
+  const dot = jsxIn(node, "StateDot")[0]!;
+  assert.ok(dot.node.getStart() < mark!.node.getStart());
+  // And nowhere else: the four lists are every use.
+  const uses = sourcesIn(["client"]).flatMap(([file, code]) => jsxIn(parseSource(file, code), "ProjectMark").map(() => file));
+  assert.equal(uses.length, PLACES.length, uses.join());
+});
+
+/** The style a pressable returns from its style function (`({ pressed }) => ({ … })`). */
+function style(element: ReturnType<typeof jsx>): ts.Expression | undefined {
+  const value = element.values.get("style");
+  return value !== undefined && ts.isArrowFunction(value) && !ts.isBlock(value.body) ? value.body : value;
+}
+
+const ref = (id: string): ProjectRef => ({ kind: "project", key: `host-1:${id}`, hostId: "host-1", id });
+const group = (key: string, items: ProjectRef[]) => ({ key, title: null, color: null, items });
+
+test("L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read", () => {
+  const [a, b, c] = [ref("prj_a"), ref("prj_b"), ref("prj_c")];
+  const { projects, refs } = tabProjectsOf([b!, a!, c!], [group("/work/shop", [a!]), group("/work/blog", [b!])], [group("Shop", [a!]), group("Blog", [b!])]);
+  // The projects as before: in the order given, folder and title from the groups, the ID where a title is missing.
+  assert.deepEqual(projects, [
+    { id: "prj_b", rootPath: "/work/blog", title: "Blog" },
+    { id: "prj_a", rootPath: "/work/shop", title: "Shop" },
+    { id: "prj_c", rootPath: "", title: "prj_c" },
+  ]);
+  // Each reference, the one Paseo gave, by its project's ID; plain data stays plain.
+  assert.deepEqual([...refs.keys()], ["prj_b", "prj_a", "prj_c"]);
+  for (const r of [a!, b!, c!]) assert.equal(refs.get(r.id), r);
+  for (const p of projects) assert.deepEqual(Object.keys(p).sort(), ["id", "rootPath", "title"]);
+  // The hook is that function over Paseo's three lists.
+  const hook = functionIn("client/tab-projects.ts", "useTabProjects");
+  const returns = nodesIn(hook).filter(ts.isReturnStatement);
+  assert.deepEqual(returns.map((r) => printed(r.expression!)), ["tabProjectsOf(ordered, byFolder, byName)"]);
+});
+
+/** How many characters of a project's name stay beside its mark before the name is cut, at the least width. */
+const LEAST_NAME = 10;
+const markRoom = PROJECT_MARK.size + PROJECT_MARK.gap;
+
+test("L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node and Boxes' title it and a name", () => {
+  // Wide, More's labels stand under the title column; the title keeps the mark and room for the longest of them.
+  const labels = [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services];
+  assert.ok(COLUMNS.wide.title >= markRoom + Math.max(...labels.map((l) => l.length)) * GLYPH, String(COLUMNS.wide.title));
+  // The map at its least width (mapWidth): three columns of columnMin shared by MAP.share; the projects' node keeps its
+  // padding and edge, the slot of its box dot (a busy box's spinner, at most 20 px), the mark and a name.
+  const shares = Object.values(MAP.share).reduce((sum, s) => sum + s, 0);
+  const column = (3 * MAP.columnMin * MAP.share.projects) / shares;
+  const name = column - 2 * (MAP.node.paddingX + 1) - (20 + MAP.node.gap) - (PROJECT_MARK.size + MAP.node.gap);
+  assert.ok(name >= LEAST_NAME * GLYPH, String(name));
+  // Boxes: the title's least width (its flex basis) holds the mark and a name.
+  const row = functionIn("client/boxes-screen.tsx", "Row");
+  const bases = nodesIn(row).filter(ts.isObjectLiteralExpression).map((o) => objectOf(o).get("flexBasis")).filter((b) => b !== undefined);
+  assert.equal(bases.length, 1, bases.join());
+  assert.ok(Number(bases[0]) >= markRoom + LEAST_NAME * GLYPH, bases[0]);
+});
