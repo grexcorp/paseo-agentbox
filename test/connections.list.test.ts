@@ -463,9 +463,9 @@ function moduleNames(file: string, code: string): string[] {
 
 /**
  * What writes a settings document (`writesIn` in test/source-code.ts): the updater's hook and function, the
- * reset, and a document's own writes.
+ * reset and the screens' reset that says a failure, and a document's own writes.
  */
-const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "resetDocument"], methods: ["save", "reset", "reload"] };
+const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"], methods: ["save", "reset", "reload"] };
 
 /**
  * What would let the Connections tab do more than read: a module of its import graph that is part of
@@ -498,12 +498,12 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
     }
   }
   // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
-  // itself (the hook, and the function it calls, which writes), the reset (D4), and the helper of the device
-  // settings, which writes one value at a time.
+  // itself (the hook, and the function it calls, which writes), the reset and the screens' reset that calls it
+  // (D4), and the helper of the device settings, which writes one value at a time.
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS)) {
     const allowed =
       (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
-      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument"));
+      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay"));
     if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   }
   for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
@@ -573,6 +573,12 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetDocument } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetDocument(s); }',
   );
   assert.ok(readOnlyProblems(new Map([[projects, reset]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetDocument(`)));
+  const resetAndSay = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetAndSay } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetAndSay(s, { error() {} }); }',
+  );
+  assert.ok(readOnlyProblems(new Map([[projects, resetAndSay]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetAndSay(`)));
   // A write helper beside updateDocument, as an arrow or a function, and a save named by a string: each is a
   // write of its own, not the updater's.
   const update = "client/settings-update.ts";
