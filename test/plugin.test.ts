@@ -470,7 +470,42 @@ const FD_WRITES = new Set(["write", "writeSync", "writev", "writevSync", "writeF
 /** Members of `process` that do not write to its output; every other one (`stderr`, `emitWarning`, `_rawDebug`) may. */
 const PROCESS_SILENT = new Set(["env", "kill", "getuid", "getgid", "pid", "platform", "arch", "cwd", "argv", "execPath", "versions", "hrtime", "uptime"]);
 /** Paths that lead to the process's output. */
-const OUTPUT_PATH = /^\/dev\/(stdout|stderr|tty)$|^\/proc\/self\/fd\/[12]$/;
+const OUTPUT_PATH = /^\/dev\/(stdout|stderr|tty)$|^\/(proc\/self|dev)\/fd\/[12]$/;
+
+/** Whether `node` is the number 1 or 2: the file descriptor of the process's output. */
+function isOutputFd(node: ts.Node): boolean {
+  return ts.isNumericLiteral(node) && ["1", "2"].includes(node.text);
+}
+
+/**
+ * Whether `node`, the value of a child's `stdio` option, hands the child the daemon's output:
+ * `"inherit"`, or an array with `"inherit"`, 1 or 2 in it.
+ */
+function inheritsOutput(node: ts.Expression): boolean {
+  const passes = (e: ts.Node) => (ts.isStringLiteralLike(e) && e.text === "inherit") || isOutputFd(e);
+  return passes(node) || (ts.isArrayLiteralExpression(node) && node.elements.some(passes));
+}
+
+/**
+ * Whether `node` in server/plugin.ts reads the writer handed in (`deps.log`, `deps["log"]`, or `log`
+ * taken out of `deps`) other than as the argument of `logSink`, the only way it may reach the log.
+ */
+function readsWriterPastSink(node: ts.Node): boolean {
+  const isDeps = (e: ts.Node) => ts.isIdentifier(e) && e.text === "deps";
+  const read =
+    (ts.isPropertyAccessExpression(node) && isDeps(node.expression) && node.name.text === "log") ||
+    (ts.isElementAccessExpression(node) && isDeps(node.expression) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === "log");
+  if (read) {
+    const p = node.parent;
+    return !(ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === "logSink" && p.arguments.length === 1 && p.arguments[0] === node);
+  }
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const declaration = node.parent.parent;
+    const key = node.propertyName ?? node.name;
+    return ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined && isDeps(declaration.initializer) && ts.isIdentifier(key) && key.text === "log";
+  }
+  return false;
+}
 
 /** Whether `node` only names a member of an object literal, a type or a class, and so refers to nothing. */
 function isMemberName(node: ts.Identifier): boolean {
@@ -512,6 +547,11 @@ function reachesOutput(file: string, node: ts.Node): boolean {
     return !(ts.isPropertyAccessExpression(ref.parent) && ref.parent.expression === ref && PROCESS_SILENT.has(ref.parent.name.text));
   }
   if (ts.isElementAccessExpression(node) && isGlobalObject(node.expression)) return true;
+  if (file === "server/plugin.ts" && readsWriterPastSink(node)) return true;
+  if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
+    if (node.name.text === "stdio") return inheritsOutput(node.initializer);
+    if (node.name.text === "fd") return isOutputFd(node.initializer);
+  }
   if (ts.isStringLiteralLike(node)) {
     const p = node.parent;
     const asModule = ts.isImportDeclaration(p) || ts.isExportDeclaration(p) || ts.isExternalModuleReference(p) || ts.isCallExpression(p);
@@ -530,7 +570,8 @@ function reachesOutput(file: string, node: ts.Node): boolean {
  * What breaks the log rule in `code` (a file of the daemon's code): a way to the console or the process's
  * output anywhere but in the sink `logSink` of server/plugin.ts (by name, through the global object, an
  * import of `console` or `process`, a member of `process` not in `PROCESS_SILENT`, a write to file
- * descriptor 1 or 2 or a path to them), a `logPart`
+ * descriptor 1 or 2 or a path to them, a child given them by its `stdio` or a stream by its `fd`, and
+ * in server/plugin.ts a read of the writer handed in, `deps.log`, other than as `logSink`'s argument), a `logPart`
  * other than the one in shared/one-line.ts, and, in server/ outside server/switchboard/, a call of `log`
  * whose text places a value without `logPart`. A message handed on whole, by its name, is allowed: the
  * sink puts it on one line.
@@ -608,6 +649,24 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks('process.emit("warning", m);'), 1);
   assert.equal(breaks("process.kill(-pid); const env = process.env; const uid = process.getuid?.();"), 0);
   assert.equal(breaks("child.stdout.on(m); const o = { process: 1 }; interface I { process: number }"), 0);
+  // A child that writes to the daemon's output, by inheriting it or by its file descriptor.
+  assert.equal(breaks('spawn(cmd, args, { stdio: "inherit" });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: ["ignore", "inherit", "pipe"] });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: ["ignore", "pipe", 2] });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: [0, 1, "pipe"] });'), 1);
+  assert.equal(breaks('spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });'), 0);
+  assert.equal(breaks("createWriteStream(null, { fd: 2 });"), 1);
+  assert.equal(breaks("createWriteStream(null, { fd: 1 });"), 1);
+  assert.equal(breaks("createWriteStream(null, { fd: handle });"), 0);
+  assert.equal(breaks('createWriteStream("/dev/fd/1");'), 1);
+  assert.equal(breaks('appendFileSync("/dev/fd/2", m);'), 1);
+  // The writer handed in reaches the log only through the sink.
+  assert.equal(breaks("const log = logSink(deps.log);", "server/plugin.ts"), 0);
+  assert.equal(breaks('deps.log?.("a");', "server/plugin.ts"), 1);
+  assert.equal(breaks("const write = deps.log;", "server/plugin.ts"), 1);
+  assert.equal(breaks('deps["log"]("a");', "server/plugin.ts"), 1);
+  assert.equal(breaks("const { log: write } = deps;", "server/plugin.ts"), 1);
+  assert.equal(breaks("const log = logSink(other(deps.log));", "server/plugin.ts"), 1);
 });
 
 test("a hook right after start waits for the settings instead of skipping the session", async () => {
