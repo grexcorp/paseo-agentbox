@@ -967,20 +967,79 @@ test("P5: a stop's turn that launches hold up past its time still reads the sett
   await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session");
 });
 
-/** Where an await on the stop path may wait: the variables holding the stop's signal, and named exceptions. */
+/** Where a wait on the stop path may wait, in one function of the stop path. */
 interface StopPathFunction {
+  /** The expressions that hold the stop's signal, or one derived from it. */
   signals: readonly string[];
+  /**
+   * The one binding (a parameter or a `const`) of each name those expressions use, and of each name
+   * those bindings use in turn, as it reads in the source. The check fails when a name has another
+   * binding there or is assigned elsewhere, so a variable of the same name holds nothing else.
+   */
+  bindings: Readonly<Record<string, string>>;
+  /** Waits named as they read in the source that end without a deadline (see P5). */
   exceptions: readonly string[];
 }
 
-/** The functions of `server/plugin.ts` the stop runs through: every await in them ends by the stop's deadline. */
+/** The functions of `server/plugin.ts` the stop runs through: every wait in them ends by the stop's deadline. */
 const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
-  nextStart: { signals: ["signal", "deadline.signal"], exceptions: [] },
-  stopping: { signals: ["limit.signal", "signal"], exceptions: [] },
+  nextStart: {
+    signals: ["deadline.signal"],
+    bindings: {
+      signal: "signal: AbortSignal",
+      readLimit: 'const readLimit = timeLimit(STOP_READ_MS, "stop read")',
+      deadline: "const deadline = anySignal([signal, readLimit.signal])",
+    },
+    exceptions: [],
+  },
+  stopping: {
+    signals: ["limit.signal", "turnSignal", "signal"],
+    bindings: {
+      limit: 'const limit = timeLimit(STOP_BUDGET_MS, "stop")',
+      turnSignal: "const turnSignal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal",
+      signal: "const signal = turnSignal.aborted ? timeoutSignal(STOP_BUDGET_MS) : turnSignal",
+    },
+    exceptions: [],
+  },
   // The stop function Paseo calls. Its last step waits for the writes under way without a deadline
   // (each a few file operations): P3, and "Narrowed" in P5.
-  stopPlugin: { signals: [], exceptions: ["stop.end()"] },
+  stopPlugin: { signals: [], bindings: {}, exceptions: ["stop.end()"] },
 };
+
+/**
+ * `code` without its comments. Strings, template literals and regular expressions stay as they are
+ * (a template literal is read up to its next backtick, which the stop path never nests).
+ */
+function withoutComments(code: string): string {
+  let out = "";
+  // Where a `/` begins a regular expression rather than a division.
+  const beforeRegExp = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$/;
+  for (let i = 0; i < code.length; ) {
+    const c = code[i]!;
+    const literal =
+      c === '"' || c === "'" || c === "`" ? c : c === "/" && !"/*".includes(code[i + 1] ?? "") && beforeRegExp.test(out) ? "/" : null;
+    if (literal) {
+      let j = i + 1;
+      for (let inClass = false; j < code.length && (code[j] !== literal || inClass); j++) {
+        if (code[j] === "\\") j++;
+        else if (literal === "/" && code[j] === "[") inClass = true;
+        else if (literal === "/" && code[j] === "]") inClass = false;
+      }
+      out += code.slice(i, j + 1);
+      i = j + 1;
+    } else if (code.startsWith("//", i)) {
+      const end = code.indexOf("\n", i);
+      i = end < 0 ? code.length : end;
+    } else if (code.startsWith("/*", i)) {
+      const end = code.indexOf("*/", i + 2);
+      i = end < 0 ? code.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
 
 /**
  * The one scanner of the check: from `from`, the index of the first character of `stops` outside any
@@ -1009,20 +1068,86 @@ function items(list: string): string[] {
   return out.filter(Boolean);
 }
 
-/** The body of `function name` in `source`, without comments. */
-function functionBody(source: string, name: string): string {
-  const at = source.indexOf(`function ${name}(`);
-  assert.ok(at >= 0, `server/plugin.ts has no function ${name}`);
-  const open = source.indexOf("{", scan(source, source.indexOf("(", at) + 1));
-  return source.slice(open + 1, scan(source, open + 1)).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+/** The parameters and the body of `function name` in `source`, without comments. */
+function functionParts(source: string, name: string): { params: string; body: string } {
+  const code = withoutComments(source);
+  const at = code.indexOf(`function ${name}(`);
+  assert.ok(at >= 0, `the source has no function ${name}`);
+  const params = code.indexOf("(", at) + 1;
+  const close = scan(code, params);
+  const open = code.indexOf("{", close);
+  return { params: code.slice(params, close), body: code.slice(open + 1, scan(code, open + 1)) };
 }
 
 /** The expressions awaited in `body`, each up to the end of its statement or the bracket it is in. */
 function awaited(body: string): string[] {
-  return [...body.matchAll(/\bawait\s+/g)].map((match) => {
+  return [...body.matchAll(/(?<![\w$.])await\s+/g)].map((match) => {
     const from = match.index + match[0].length;
     return body.slice(from, scan(body, from, ";,")).trim();
   });
+}
+
+/**
+ * The expressions returned in `body` that call something: what an async function returns is
+ * waited for as an await is.
+ */
+function returnedCalls(body: string): string[] {
+  return [...body.matchAll(/(?<![\w$.])return\s+/g)]
+    .map((match) => {
+      const from = match.index + match[0].length;
+      return body.slice(from, scan(body, from, ";")).trim();
+    })
+    .filter((expression) => /[\w$)\]>]\s*\(/.test(expression));
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Every binding of `name` in a function: among its parameters, a `const`, `let` or `var` (with the
+ * whole declaration), and the parameters of functions, arrows and `catch` clauses inside it.
+ */
+function bindingsOf(name: string, params: string, body: string): string[] {
+  const id = new RegExp(`(?<![\\w$.])${name}(?![\\w$])`);
+  const found = items(params).filter((item) => id.test(item));
+  for (const match of body.matchAll(/(?<![\w$.])(?:const|let|var)\s+/g)) {
+    const from = match.index + match[0].length;
+    const pattern = "{[".includes(body[from] ?? "") ? body.slice(from, scan(body, from + 1) + 1) : (/^[\w$]+/.exec(body.slice(from))?.[0] ?? "");
+    if (id.test(pattern)) found.push(body.slice(match.index, scan(body, from, ";")));
+  }
+  const lists = [
+    /(?<![\w$.])function\s*[\w$]*\s*\(([^()]*)\)/g,
+    /(?<![\w$.])catch\s*\(([^()]*)\)/g,
+    /\(([^()]*)\)\s*(?::\s*[^=;{}()]+)?=>/g,
+    /(?<![\w$.])([\w$]+)\s*=>/g,
+  ];
+  for (const list of lists) for (const match of body.matchAll(list)) if (id.test(match[1]!)) found.push(match[1]!);
+  return found;
+}
+
+/** How often `name` is assigned in `body`, its declaration's `=` included. */
+function assignments(name: string, body: string): number {
+  const assigned = new RegExp(
+    `(?<![\\w$.])${name}\\s*(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?![=>])|(?:\\+\\+|--)\\s*${name}(?![\\w$])|(?<![\\w$.])${name}\\s*(?:\\+\\+|--)`,
+    "g",
+  );
+  return body.match(assigned)?.length ?? 0;
+}
+
+/** Where the names `at` gives the stop's signal through are bound otherwise than `at.bindings` says. */
+function bindingProblems(name: string, params: string, body: string, at: StopPathFunction): string[] {
+  const problems: string[] = [];
+  for (const signal of at.signals) {
+    const base = /^[\w$]+/.exec(signal)?.[0] ?? signal;
+    if (!Object.hasOwn(at.bindings, base)) problems.push(`${name}: ${signal} has no binding to check`);
+  }
+  for (const [binding, expected] of Object.entries(at.bindings)) {
+    const found = bindingsOf(binding, params, body).map(oneLine);
+    if (found.length !== 1 || found[0] !== expected) {
+      problems.push(`${name} binds ${binding} as ${found.join(" and ") || "nothing"}, not only as ${expected}`);
+    }
+    if (assignments(binding, body) !== (expected.startsWith("const ") ? 1 : 0)) problems.push(`${name} assigns ${binding} elsewhere`);
+  }
+  return problems;
 }
 
 /**
@@ -1045,7 +1170,7 @@ function bounded(expression: string, at: StopPathFunction): boolean {
     const list = args.length === 1 && /^\[[\s\S]*\]$/.test(args[0]!) ? items(args[0]!.slice(1, -1)) : [];
     return list.length > 0 && list.every((item) => bounded(item, at));
   }
-  return callee in STOP_PATH || args.some((arg) => at.signals.includes(arg));
+  return Object.hasOwn(STOP_PATH, callee) || args.some((arg) => at.signals.includes(arg));
 }
 
 /** `then` is only `.catch` handlers that give a value and `.finally` handlers whose body returns nothing. */
@@ -1062,7 +1187,7 @@ function waitsForNothingMore(then: string): boolean {
   return true;
 }
 
-test("P5: no await on the stop path waits without the stop's deadline: each goes through untilAborted with the stop's signal or passes it", () => {
+test("P5: no await or returned call in the stop path's functions waits without the stop's deadline, except stop.end()", () => {
   const stopping = STOP_PATH.stopping!;
   const bad = [
     // A read without a deadline, and a list with one such item.
@@ -1091,8 +1216,59 @@ test("P5: no await on the stop path waits without the stop's deadline: each goes
   for (const expression of good) assert.equal(bounded(expression, stopping), true, `the check lets pass: ${expression}`);
   const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
   for (const [name, at] of Object.entries(STOP_PATH)) {
-    const awaits = awaited(functionBody(source, name));
-    assert.ok(awaits.length > 0, `${name} awaits something`);
-    for (const expression of awaits) assert.ok(bounded(expression, at), `${name} awaits without the stop's deadline: ${expression}`);
+    assert.ok(awaited(functionParts(source, name).body).length > 0, `${name} awaits something`);
+    assert.deepEqual(unbounded(source, name, at), [], `the stop path in server/plugin.ts`);
   }
+});
+
+/**
+ * What the check finds in function `name` of `source`: a name the stop's signal goes through that is
+ * bound otherwise, and each await or returned call that is not bounded.
+ */
+function unbounded(source: string, name: string, at: StopPathFunction): string[] {
+  const { params, body } = functionParts(source, name);
+  return [
+    ...bindingProblems(name, params, body, at),
+    ...[...awaited(body), ...returnedCalls(body)]
+      .filter((expression) => !bounded(expression, at))
+      .map((expression) => `${name} waits without the stop's deadline: ${expression}`),
+  ];
+}
+
+test("P5: the stop path's source check finds a signal variable that does not hold the stop's signal", () => {
+  const source = [
+    "async function stopping() {",
+    '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+    "  const signal = timeoutSignal(60_000);",
+    '  await manager.revokeAll("the plugin stopped", signal);',
+    "}",
+  ].join("\n");
+  assert.ok(
+    unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) => problem.startsWith("stopping binds signal as const signal = timeoutSignal(60_000)")),
+    "a `signal` of its own is not the stop's",
+  );
+});
+
+test("P5: the stop path's source check finds a promise a stop-path function returns without the stop's deadline", () => {
+  const source = ["async function nextStart(c, signal) {", "  return settingsHandle.read();", "}"].join("\n");
+  assert.ok(
+    unbounded(source, "nextStart", STOP_PATH.nextStart!).some((problem) => problem.includes("settingsHandle.read()")),
+    "the returned read is found",
+  );
+});
+
+test("P5: the stop path's source check takes only its own functions for stop-path functions", () => {
+  for (const expression of ["toString(slow())", "constructor(slow())", "hasOwnProperty(slow())"]) {
+    assert.equal(bounded(expression, STOP_PATH.stopping!), false, `the check finds: ${expression}`);
+  }
+});
+
+test("P5: the stop path's source check reads code after a string with // in it", () => {
+  const source = ["async function stopPlugin() {", '  log("see https://example.com"); await settingsHandle.read();', "}"].join("\n");
+  assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), ["stopPlugin waits without the stop's deadline: settingsHandle.read()"]);
+  assert.equal(
+    withoutComments('a("//x", \'/*\', `//`); // note\nb(/\\/\\/[/]/, 4 / 2); /* note */ c'),
+    'a("//x", \'/*\', `//`); \nb(/\\/\\/[/]/, 4 / 2);  c',
+    "comments go, strings and regular expressions stay",
+  );
 });
