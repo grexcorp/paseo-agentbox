@@ -232,19 +232,27 @@ export function pairRule(settings: Settings, fromProject: string, toProject: str
 }
 
 /**
+ * A plain origin as written: a scheme, "//", a host and a port at most, and one "/" at most; nothing the
+ * URL parser would drop or tidy away (a tab or line break inside, a dot segment, a backslash).
+ */
+const WRITTEN_ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\\\s]+\/?$/;
+
+/**
  * An address for agents as a plain origin (`http` or `https`, a host, a port at most; no user, path, query
- * or fragment), or null when `text` is not one.
+ * or fragment), or null when `text` is not written as one.
  */
 export function agentOrigin(text: string): string | null {
+  const written = text.trim();
+  if (!WRITTEN_ORIGIN.test(written)) return null;
   let url: URL;
   try {
-    url = new URL(text.trim());
+    url = new URL(written);
   } catch {
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") return null;
-  if (url.pathname !== "/" || /[?#]$/.test(text.trim())) return null;
+  if (url.pathname !== "/") return null;
   return url.origin;
 }
 

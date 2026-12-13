@@ -292,19 +292,21 @@ test("pairRule: the one complete rule of a pair allows it; within one project on
 const urlArb = fc.record({
   scheme: fc.constantFrom("http", "https", "HTTPS", "ftp", "file", "ws", "javascript"),
   user: fc.constantFrom("", "user@", "user:pass@", ":pass@"),
-  host: fc.constantFrom("example.com", "192.0.2.10", "[2001:db8::1]", "web-shop.example.com"),
+  // A tab or line break inside, which the URL parser drops.
+  host: fc.constantFrom("example.com", "192.0.2.10", "[2001:db8::1]", "web-shop.example.com", "exa\tmple.com", "example.com\n"),
   port: fc.constantFrom("", ":8787", ":80", ":443"),
-  path: fc.constantFrom("", "/", "/message", "/a/b"),
+  // Dot segments and a backslash, which the URL parser reads as the path "/".
+  path: fc.constantFrom("", "/", "/message", "/a/b", "/.", "/..", "/%2e", "\\"),
   query: fc.constantFrom("", "?", "?a=1"),
   hash: fc.constantFrom("", "#", "#x"),
   space: fc.constantFrom("", " ", "\n"),
 });
 
-test("agentOrigin takes only a plain http or https origin: no user, path, query or fragment", () => {
+test("agentOrigin takes only a plain http or https origin as written: no user, path, query or fragment", () => {
   fc.assert(
     fc.property(urlArb, (u) => {
       const text = `${u.space}${u.scheme}://${u.user}${u.host}${u.port}${u.path}${u.query}${u.hash}${u.space}`;
-      const plain = /^https?$/i.test(u.scheme) && u.user === "" && (u.path === "" || u.path === "/") && u.query === "" && u.hash === "";
+      const plain = /^https?$/i.test(u.scheme) && u.user === "" && !/\s/.test(u.host) && (u.path === "" || u.path === "/") && u.query === "" && u.hash === "";
       const origin = agentOrigin(text);
       if (!plain) return assert.equal(origin, null, text);
       assert.equal(origin, new URL(text.trim()).origin, text);
@@ -322,7 +324,9 @@ test("agentOrigin refuses what is not an address", () => {
     }),
     params,
   );
-  for (const text of ["", "example.com", "example.com:8787", "//example.com", "http://", "mailto:web-shop@example.com"]) assert.equal(agentOrigin(text), null, text);
+  for (const text of ["", "example.com", "example.com:8787", "//example.com", "http://", "mailto:web-shop@example.com", "http:example.com", "http:/example.com", "http:\\\\example.com", "\u0001http://example.com"]) {
+    assert.equal(agentOrigin(text), null, JSON.stringify(text));
+  }
 });
 
 test("agentUrl: the address for agents when set, else the listen address and port; null when the one that applies is incomplete", () => {
