@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - The daemon runs box actions for the Boxes tab: create, set up again, stop, start and delete a box (optionally
   with its files and chats), through the box command's `new`, `renew`, `stop`, `start` and `rm` subcommands
