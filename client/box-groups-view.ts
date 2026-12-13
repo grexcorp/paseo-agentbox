@@ -11,6 +11,7 @@ import {
   renameGroups,
   type BoxGroup,
   type BoxGroups,
+  type GroupsChange,
 } from "../shared/box-groups";
 import { BOX_TEXTS } from "./boxes-texts";
 
@@ -23,9 +24,6 @@ import { BOX_TEXTS } from "./boxes-texts";
  * `allOrNone`, so a step the groups saved by then refuse leaves them as they are and is said too.
  * Groups only sort the list: nothing here makes a box action.
  */
-
-/** A change of the groups; it gives the document it got (the same object) when it changes nothing there. */
-export type GroupsChange = (saved: BoxGroups) => BoxGroups;
 
 /**
  * Writes a change with `update` (which applies it to the groups as saved by then) and gives the

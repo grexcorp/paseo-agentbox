@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { doneCheck, moveCheck } from "../client/box-groups-view";
 import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
@@ -349,6 +349,32 @@ test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which
   assert.equal(canMoveKey(doc([["g1", "Clients"]]), "box:constructor"), true);
   const view = readFileSync(join(import.meta.dirname, "..", "client", "box-groups-view.ts"), "utf8");
   assert.doesNotMatch(view, /MAX_GROUPS|MAX_MEMBERSHIPS|hasOwnProperty|\.length >=/);
+});
+
+/** Calls of a change applied to another change's result, directly or through a name it was given. */
+function chainedChanges(source: string, changes: readonly string[]): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  const call = `\\b(?:${changes.join("|")})\\(`;
+  const found = [...code.matchAll(new RegExp(`${call}\\s*${call}`, "g"))].map((m) => m[0]);
+  for (const name of new Set([...code.matchAll(new RegExp(`\\b(\\w+)\\s*=\\s*${call}`, "g"))].map((m) => m[1]!))) {
+    found.push(...[...code.matchAll(new RegExp(`${call}\\s*${name}\\b`, "g"))].map((m) => m[0]));
+  }
+  return found;
+}
+
+test("a change of several steps is built with allOrNone: no change of the groups is applied to another's result in client/ or shared/", () => {
+  const root = join(import.meta.dirname, "..");
+  const shared = readFileSync(join(root, "shared", "box-groups.ts"), "utf8");
+  // Every change: an exported function from a document to a document.
+  const changes = [...shared.matchAll(/export function (\w+)\(doc: BoxGroups\b[^)]*\): BoxGroups\b/g)].map((m) => m[1]!);
+  assert.deepEqual([...changes].sort(), ["addGroup", "deleteGroup", "moveKey", "renameGroup", "renameGroups"]);
+  // The check finds the old shape, directly and through a name, and lets allOrNone's steps pass.
+  assert.equal(chainedChanges("return moveKey(addGroup(latest, name, id), key, id);", changes).length, 1);
+  assert.equal(chainedChanges("const made = addGroup(latest, name, id);\nreturn moveKey(made, key, id);", changes).length, 1);
+  assert.deepEqual(chainedChanges("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);", changes), []);
+  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(root, dir)).map((f) => `${dir}/${f}`));
+  assert.ok(files.includes("client/box-groups-view.ts") && files.includes("client/boxes-screen.tsx"));
+  for (const file of files) assert.deepEqual(chainedChanges(readFileSync(join(root, file), "utf8"), changes), [], file);
 });
 
 // ---- G4: collapsed sections on this device ---------------------------------------------------------

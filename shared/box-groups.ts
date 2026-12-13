@@ -193,12 +193,15 @@ export function moveKey(doc: BoxGroups, key: string, id: string | null): BoxGrou
   return { ...doc, memberOf: { ...rest, [key]: id } };
 }
 
+/** A change of the groups; it gives the document it got (the same object) when it changes nothing there. */
+export type GroupsChange = (doc: BoxGroups) => BoxGroups;
+
 /**
  * A change of several steps, each applied to what the one before gave: when any of them leaves the
  * document as it is, the whole gives the document it got (the same object). Every change of more
  * than one step is built with it, so none is made in part; a step with nothing to do is left out.
  */
-export function allOrNone(...steps: ReadonlyArray<(doc: BoxGroups) => BoxGroups>): (doc: BoxGroups) => BoxGroups {
+export function allOrNone(...steps: readonly GroupsChange[]): GroupsChange {
   return (doc) => {
     let next = doc;
     for (const step of steps) {
