@@ -1,6 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedArray } from "./capped";
+import { projectRecord } from "./settings";
 
 /**
  * Claude accounts: which account agents use, where the plugin checks each account's usage, and
@@ -46,7 +47,7 @@ function namedOnce(accounts: ReadonlyArray<{ name: string }>, ctx: z.RefinementC
   });
 }
 
-/** Past a cap, a list is refused before any of its items is read (`shared/capped.ts`). */
+/** Past a cap, a list or record is refused before any of its items is read (`shared/capped.ts`). */
 export const claudeSettingsSchema = z
   .object({
     /** The gateway address of one account, with `{account}` where its name goes. Empty: no checks. */
@@ -57,7 +58,7 @@ export const claudeSettingsSchema = z
     /** The account new agents get; empty: none is set, and the launcher's default applies. */
     activeAccount: z.union([accountNameSchema, z.literal("")]).default(""),
     /** Paseo project ID → account name, for projects that use another account than the active one. */
-    projectAccounts: z.record(z.string().min(1).max(128), accountNameSchema).default({}),
+    projectAccounts: projectRecord(accountNameSchema).default({}),
     /** Move an agent off an account at its limit, and give new agents another account then. */
     autoSwitch: z.boolean().default(false),
     /** Providers whose agents get an account. */

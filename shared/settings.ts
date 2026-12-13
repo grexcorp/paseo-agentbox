@@ -1,6 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { cappedArray } from "./capped";
+import { cappedArray, cappedRecord } from "./capped";
 
 /** Service names as Infisical accepts them: lowercase letters, digits and hyphens. */
 export const serviceNameSchema = z
@@ -18,6 +18,17 @@ export const assignmentEntrySchema = z
 /** Most entries one assignment list may hold. */
 export const MAX_ENTRIES = 50;
 
+/** Most projects a settings document keeps something of their own for: services, a Claude account. */
+export const MAX_PROJECTS = 1000;
+
+/**
+ * Paseo project ID → `value`, for at most `MAX_PROJECTS` projects; a larger record is refused
+ * before any key or value is read. The one schema of both settings documents' records by project.
+ */
+export function projectRecord<Value extends z.ZodType>(value: Value) {
+  return cappedRecord(z.string().min(1).max(128), value, MAX_PROJECTS);
+}
+
 const trimmed = z.string().trim();
 
 /** Workspace metadata key marking a workspace Paseo reported as untrusted. */
@@ -25,8 +36,8 @@ export const UNTRUSTED_KEY = "agent-vault.untrusted";
 
 /**
  * The host settings document. It is plain JSON on the daemon and is sent to every connected
- * client, so it holds file paths and choices only, never a secret. Past a cap, a list is refused
- * before any of its items is read (`shared/capped.ts`).
+ * client, so it holds file paths and choices only, never a secret. Past a cap, a list or record
+ * is refused before any of its items is read (`shared/capped.ts`).
  */
 export const settingsSchema = z.object({
   infisicalUrl: trimmed.max(512).default("https://app.infisical.com"),
@@ -43,7 +54,7 @@ export const settingsSchema = z.object({
   /** Entries for projects without their own list: service names and `bundle:<name>`. */
   defaultServices: cappedArray(assignmentEntrySchema, MAX_ENTRIES).default([]),
   /** Paseo project id → entries (service names and `bundle:<name>`). Missing: defaults. Empty: none. */
-  assignments: z.record(z.string().min(1).max(128), cappedArray(assignmentEntrySchema, MAX_ENTRIES)).default({}),
+  assignments: projectRecord(cappedArray(assignmentEntrySchema, MAX_ENTRIES)).default({}),
 });
 
 export type Settings = z.output<typeof settingsSchema>;
