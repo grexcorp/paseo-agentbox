@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,
+  renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
+  Each group is a section with its count that can be folded away on this device; the rest shows under
+  *Other*. Without groups the tab looks as before. Groups only sort the list: nothing of them reaches a box
+  action or the box command. They are saved in a settings document of their own (`box-groups`)
+
 ## 1.5.0
 
 - The daemon runs box actions for the Boxes tab: create, set up again, stop, start and delete a box (optionally

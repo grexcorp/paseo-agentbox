@@ -55,7 +55,8 @@ project role *Member*.
 | Advanced: proxy CA file | The CA path **as agents see it**; empty fetches it from the proxy |
 
 The Claude accounts have a settings document of their own (`claude-accounts`), described in
-[Claude accounts](claude-accounts.md). The settings open on an *Overview* tab with the state of both parts.
+[Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
+[The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab with the state of both parts.
 
 The settings document is plain JSON on the daemon and is sent to every connected client. It holds paths and
 choices, never a secret.
@@ -166,9 +167,9 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The top line counts the boxes (running, stopped, and not working when the program reports a box as `dead`), says
-when the list was read, and has *Refresh* and *New Box…*. Then two sections: *Projects*, every project of the
-host, and *Other boxes*, the boxes no project's folder names (the box `none` as *Shared box*, used by projects
-without a box of their own).
+when the list was read, and has *Refresh* and *New Box…*. Then, without [own groups](#own-groups), two sections:
+*Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
+*Shared box*, used by projects without a box of their own).
 
 Each row shows the project's name (or the box name), the box's state in a word (*Running*, *Stopped*, *Not
 working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
@@ -189,6 +190,29 @@ reason behind *Details*; after *New Box*, a box no project uses yet says what to
 refuses (the box busy, too many boxes changing at once, no box command) says so in one sentence on the row. A
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
 not work, with the error ("The plugin stopped") behind *Details*.
+
+### Own groups
+
+Groups sort the list into sections, like folders: a row is in one group at most, and nothing else changes,
+neither the box nor what an action sends. Next to *New Box…* the tab offers *New Group…*, and *Edit Groups…*
+once there are groups. With groups, each group is a section with its name and count, in the order the groups
+were made, and the rows in no group follow under *Other*; an empty group says how to fill it. Each section can
+be folded away with its heading; which ones are folded is kept on this device only (in the plugin's device
+settings, per host), not shared with other apps. *Edit Groups…* renames groups (saved with *Done*), deletes one
+(its rows go to *Other*) and adds one. *Move to Group…* under a row's *More* (*Group: NAME…* once it has one)
+moves the row to a group, to none, or to a new group named there.
+
+A row's place is kept by its key: `box:NAME` for a row with a box name (a project whose folder name is a box
+name no other project has, or a box no project uses, the shared box too), so a box deleted and made again keeps
+its group, and a project and its box are one row; `project:ID` for a project without one. A group name is 1 to
+40 characters without tabs or line breaks, trimmed, and unique ignoring case.
+
+The groups are a host settings document of their own, `box-groups`, which older plugin versions neither read
+nor rewrite: `{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>" } }`, at most 50 groups and
+1000 memberships. A membership whose row is gone is kept, since the box may come back, and counts against the
+limit; one to a group that is gone is ignored. Like every settings document it is sent to every connected app;
+it holds names only. A document that does not match (for example one a newer plugin version wrote) shows as no
+groups, with one notice, and the tab offers no way to change it.
 
 ## Calls of the Boxes tab
 
