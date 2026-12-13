@@ -143,8 +143,8 @@ export interface ConnectionsView {
   empty: { label: string; hint: string | null } | null;
 }
 
-/** Every jump of the list: to see the box, to change the account or the services, to add an account, to see why a document cannot be read. */
-const JUMPS = {
+/** Every jump of the tab, list and map: to see the box, to change the account or the services, to add an account, to see why a document cannot be read. */
+export const JUMPS = {
   boxes: { label: CONNECTION_TEXTS.openIn("boxes"), tab: "boxes" },
   claude: { label: CONNECTION_TEXTS.change, tab: "claude" },
   vault: { label: CONNECTION_TEXTS.change, tab: "vault" },
@@ -153,7 +153,20 @@ const JUMPS = {
   vaultTab: { label: CONNECTION_TEXTS.openIn("vault"), tab: "vault" },
 } as const satisfies Record<string, Jump>;
 
-const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
+export const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
+
+/** What could not be read, one sentence per source, boxes first; the map shows the settings' sentences in their columns. */
+export function noticesOf(model: ConnectionsModel): Notice[] {
+  const notices: Notice[] = [];
+  if (model.boxes === "failed" || model.boxes === "none") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
+  if (model.claude === "unreadable") {
+    notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claudeTab });
+  }
+  if (model.vault === "unreadable") {
+    notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vaultTab });
+  }
+  return notices;
+}
 
 export function connectionsView(model: ConnectionsModel, state: TabState): ConnectionsView {
   const { counts } = model;
@@ -176,14 +189,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
     account: listed || model.claude === "loading" ? CONNECTION_TEXTS.claude : null,
     services: model.vault === "unreadable" ? null : CONNECTION_TEXTS.services,
   };
-  const notices: Notice[] = [];
-  if (model.boxes === "failed" || model.boxes === "none") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
-  if (model.claude === "unreadable") {
-    notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claudeTab });
-  }
-  if (model.vault === "unreadable") {
-    notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vaultTab });
-  }
+  const notices = noticesOf(model);
   if (model.projects.length === 0) {
     return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } };
   }
@@ -266,25 +272,26 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
 function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, open: boolean, vault: Known): ProjectRow {
   const toggle = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
   const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, open, toggle };
-  if (!open) return { ...base, more: null };
+  return { ...base, more: open ? moreView(p, vault) : null };
+}
+
+/** What More shows of a project: its box, its account and its services, each with the jump to where it is changed. The map shows the same. */
+export function moreView(p: ModelProject, vault: Known): MoreView {
   return {
-    ...base,
-    more: {
-      box: p.box === null ? null : { label: CONNECTION_TEXTS.box, value: p.box, jump: JUMPS.boxes },
-      account: { label: CONNECTION_TEXTS.claude, value: p.account === null ? null : markOf(p.account), how: p.how, jump: JUMPS.claude },
-      services: {
-        label: CONNECTION_TEXTS.services,
-        chips: (p.entries ?? []).map((e) => e.label),
-        none:
-          vault === "unreadable"
-            ? CONNECTION_TEXTS.cantRead
-            : p.entries === null
-              ? CONNECTION_TEXTS.checking
-              : p.entries.length === 0
-                ? CONNECTION_TEXTS.none
-                : null,
-        jump: JUMPS.vault,
-      },
+    box: p.box === null ? null : { label: CONNECTION_TEXTS.box, value: p.box, jump: JUMPS.boxes },
+    account: { label: CONNECTION_TEXTS.claude, value: p.account === null ? null : markOf(p.account), how: p.how, jump: JUMPS.claude },
+    services: {
+      label: CONNECTION_TEXTS.services,
+      chips: (p.entries ?? []).map((e) => e.label),
+      none:
+        vault === "unreadable"
+          ? CONNECTION_TEXTS.cantRead
+          : p.entries === null
+            ? CONNECTION_TEXTS.checking
+            : p.entries.length === 0
+              ? CONNECTION_TEXTS.none
+              : null,
+      jump: JUMPS.vault,
     },
   };
 }
