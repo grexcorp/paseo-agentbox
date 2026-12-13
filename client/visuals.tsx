@@ -2,9 +2,9 @@ import { Children, isValidElement, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { meterColor, pillColors, type Tone } from "./colors";
+import { buttonColors, meterColor, pillColors, type ButtonKind, type Tone } from "./colors";
 
-export type { Tone };
+export type { ButtonKind, Tone };
 
 /**
  * The plugin's own pieces of a settings page, drawn like the Switchboard plugin's (spacing, type
@@ -43,6 +43,60 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
       <Icon name={colors.icon} size={SMALL} color={colors.text} />
       <Text style={{ color: colors.text, fontSize: SMALL }}>{label}</Text>
     </View>
+  );
+}
+
+/**
+ * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
+ * optional icon after the label. Disabled, it is faded and does nothing.
+ */
+export function Button({
+  label,
+  kind = "default",
+  icon,
+  disabled = false,
+  expanded,
+  accessibilityLabel,
+  onPress,
+  theme,
+}: {
+  label: string;
+  kind?: ButtonKind;
+  icon?: string;
+  disabled?: boolean;
+  /** For a button that shows or hides something: whether it is shown. */
+  expanded?: boolean;
+  accessibilityLabel?: string;
+  onPress(): void;
+  theme: PluginTheme;
+}) {
+  const colors = buttonColors(kind, theme.colors);
+  const quiet = colors.fill === "transparent";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled, ...(expanded === undefined ? {} : { expanded }) }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        height: 32,
+        paddingHorizontal: quiet ? 10 : 14,
+        borderRadius: 9999,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: pressed && !disabled ? (quiet ? theme.colors.surface2 : colors.fill) : colors.fill,
+        opacity: disabled ? 0.5 : pressed && !quiet ? 0.85 : 1,
+      })}
+    >
+      <Text numberOfLines={1} style={{ color: colors.text, fontSize: BASE }}>
+        {label}
+      </Text>
+      {icon === undefined ? null : <Icon name={icon} size={SMALL + 1} color={colors.text} />}
+    </Pressable>
   );
 }
 
