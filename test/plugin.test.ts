@@ -6,7 +6,7 @@ import { createPlugin } from "../server/plugin";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, nth, openRequest, settle } from "./harness";
+import { createHarness, nth, openRequest, settle, until } from "./harness";
 
 let mock: MockInfisical;
 
@@ -1032,18 +1032,27 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
       { defaultServices: ["test-b"] },
       { now: () => clock, pruneIntervalMs: 20, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
     );
-    await settle(200);
+    const listed = (server: MockInfisical) => server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
+    await until(() => listed(mock), "the check for leftovers at start has read its list");
     await h.runHook("agent.open.before", { request: openRequest() });
     h.setSettings({ infisicalUrl: other.url });
-    await settle(200);
+    // The new connection's first check runs once the old client is retired.
+    await until(() => listed(other), "the new connection is in place");
     mock.expireAccessTokens(); // the retired client's access token is no longer accepted
+    const saying = () => logs.filter((l) => /previous Infisical connection may have left active; they may stay active until they expire/.test(l));
+    const said = () => saying().length > 0;
+    const started = Date.now();
     clock += 6 * 60_000;
-    await settle(200);
-    assert.ok(logs.some((l) => /previous Infisical connection may have left active; they may stay active until they expire/.test(l)));
+    await until(said, "the old connection's check says its sessions may stay");
+    const tookMs = Date.now() - started;
     const attempts = mock.calls.filter((c) => c.path.endsWith("/sessions") && c.path.includes("agent-vault")).length;
     clock += 6 * 60_000;
-    await settle(200);
+    // Twice as long as the first attempt took to show, and at least five rounds of upkeep: a busy
+    // machine slows both alike.
+    await settle(Math.max(2 * tookMs, 100));
     assert.equal(mock.calls.filter((c) => c.path.endsWith("/sessions") && c.path.includes("agent-vault")).length, attempts, "not tried again");
+    // A retired client fails a try without a request once its token is gone, so the log tells.
+    assert.equal(saying().length, 1, "not tried again");
     await stop();
   } finally {
     await other.stop();
