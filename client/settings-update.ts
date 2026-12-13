@@ -1,3 +1,5 @@
+import type { Changed } from "../shared/settings";
+
 /** The parts of a settings document's state an update needs; any document. */
 export interface Updatable<Values> {
   status: string;
@@ -12,6 +14,9 @@ export interface Updatable<Values> {
  * render). The document is written as a whole with a revision; when another client saved first,
  * this reloads and applies the change again.
  *
+ * A change that leaves the document as it is (gives back the same object) writes nothing and
+ * answers true.
+ *
  * It never rejects: it answers true once a save took, false otherwise, also for a document not
  * ready or ready without values (the change is not called then), a change that throws, and a save
  * or reload that rejects, each of these errors logged once. So a caller that says false in one
@@ -23,7 +28,9 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
       const current = latest();
       if (current.status !== "ready" || current.revision === undefined || current.values === undefined) return false;
       const revision = current.revision;
-      if (await current.save(change(current.values), revision)) return true;
+      const next = change(current.values);
+      if (next === current.values) return true;
+      if (await current.save(next, revision)) return true;
       await current.reload();
       // Wait until the reload shows up in a render.
       const started = Date.now();
@@ -39,6 +46,28 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
     logFailure("write", error);
     return false;
   }
+}
+
+/**
+ * Writes a change that may be refused (`Changed`: the values, and why it cannot be made) with
+ * `update` (`updateDocument` through the hook `useSettingsUpdater`), applied to the document as
+ * saved by then. A refused change gives back the document it got, so nothing is written. It answers
+ * null once the change is saved, else the one sentence the caller says: the refusal's, or `failed`
+ * when the write failed. Never both, so a caller shows one toast at most.
+ */
+export async function updateChanged<Values>(
+  update: (change: (values: Values) => Values) => Promise<boolean>,
+  change: (values: Values) => Changed<Values>,
+  failed: string,
+): Promise<string | null> {
+  // The refusal of the last attempt; a change applied again after a conflict decides anew.
+  const last: { problem: string | null } = { problem: null };
+  const ok = await update((values) => {
+    const changed = change(values);
+    last.problem = changed.problem;
+    return changed.problem === null ? changed.values : values;
+  });
+  return last.problem ?? (ok ? null : failed);
 }
 
 /**

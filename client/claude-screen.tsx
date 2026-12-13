@@ -28,10 +28,11 @@ import {
   type ClaudeAccount,
   type ClaudeSettings,
 } from "../shared/claude-settings";
+import type { Changed } from "../shared/settings";
 import { accountOptions, accountViews, recommendationView, switchLine, waitingLine, type AccountView } from "./claude-view";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
-import { resetDocument } from "./settings-update";
+import { resetDocument, updateChanged } from "./settings-update";
 import { AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill } from "./visuals";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -58,6 +59,14 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
       const ok = await update(change);
       if (!ok) toast.error(failed);
       return ok;
+    },
+    [update, toast],
+  );
+  const saveChanged = useCallback(
+    async (change: (values: ClaudeSettings) => Changed<ClaudeSettings>) => {
+      const said = await updateChanged(update, change, "Could not save the settings");
+      if (said !== null) toast.error(said);
+      return said === null;
     },
     [update, toast],
   );
@@ -109,7 +118,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   const data = status.data ?? null;
   const now = data?.now ?? Date.now();
   const views = accountViews(values, data, now);
-  const shared = { values, save, theme, checking, checkNow };
+  const shared = { values, save, saveChanged, theme, checking, checkNow };
 
   return (
     <>
@@ -139,6 +148,8 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
 interface Shared {
   values: ClaudeSettings;
   save(change: (values: ClaudeSettings) => ClaudeSettings, failed?: string): Promise<boolean>;
+  /** Saves a change that may be refused, and says the refusal or a failed write in one toast; true once saved. */
+  saveChanged(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
   theme: PluginTheme;
   checking: boolean;
   checkNow(account?: string): Promise<void>;
@@ -335,10 +346,9 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
   );
 }
 
-function AddAccount({ values, save }: Shared) {
+function AddAccount({ values, saveChanged }: Shared) {
   const [name, setName] = useState("");
   const [formKey, setFormKey] = useState(0);
-  const toast = useToast();
   const trimmed = name.trim();
   const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
   return (
@@ -355,19 +365,13 @@ function AddAccount({ values, save }: Shared) {
         label={values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"}
         actionLabel="Add"
         disabled={trimmed === "" || problem !== null}
-        onPress={() => {
-          let refused: string | null = null;
-          void save((v) => {
-            const changed = addAccount(v, trimmed);
-            refused = changed.problem;
-            return changed.values;
-          }).then((ok) => {
-            if (refused) toast.error(refused);
-            if (!ok || refused) return;
+        onPress={() =>
+          void saveChanged((v) => addAccount(v, trimmed)).then((saved) => {
+            if (!saved) return;
             setName("");
             setFormKey((k) => k + 1);
-          });
-        }}
+          })
+        }
       />
     </SettingsCard>
   );
@@ -413,37 +417,27 @@ function Switching({ values, save, theme, status, now }: Shared & { status: Clau
 
 const ACTIVE = "__active__";
 
-function ProjectRow({ projectRef, values, save }: Pick<Shared, "values" | "save"> & { projectRef: ProjectRef }) {
+function ProjectRow({ projectRef, values, saveChanged }: Pick<Shared, "values" | "saveChanged"> & { projectRef: ProjectRef }) {
   const name = useProject(projectRef, (p) => p.displayName);
-  const toast = useToast();
   const current = values.projectAccounts[projectRef.id] ?? ACTIVE;
   return (
     <SettingsSelect
       label={name ?? projectRef.id}
       value={current}
       options={[{ label: "The active account", value: ACTIVE }, ...accountOptions(values.accounts)]}
-      onValueChange={(value) => {
-        let problem: string | null = null;
-        void save((v) => {
-          const changed = setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value);
-          problem = changed.problem;
-          return changed.values;
-        }).then(() => {
-          if (problem) toast.error(problem);
-        });
-      }}
+      onValueChange={(value) => void saveChanged((v) => setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value))}
     />
   );
 }
 
-function ProjectAccounts({ hostId, values, save }: Shared & { hostId: string }) {
+function ProjectAccounts({ hostId, values, saveChanged }: Shared & { hostId: string }) {
   const refs = useProjects({ hosts: [hostId], orderBy: "displayName" });
   return (
     <SettingsSection title="Projects" info="A project can keep its own account, such as a work account for work projects. The others follow the active account.">
       <SettingsCard>
         {refs.length === 0 ? <SettingsRow label="No projects on this host yet" /> : null}
         {refs.map((ref) => (
-          <ProjectRow key={ref.id} projectRef={ref} values={values} save={save} />
+          <ProjectRow key={ref.id} projectRef={ref} values={values} saveChanged={saveChanged} />
         ))}
       </SettingsCard>
     </SettingsSection>

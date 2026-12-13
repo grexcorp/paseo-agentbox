@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
-import { resetDocument, updateDocument, type Updatable } from "../client/settings-update";
+import { resetDocument, updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { nodesIn, parseSource } from "./source-code";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
@@ -140,6 +140,74 @@ test("D4: a write or reset that fails by an error answers false and leaves one l
   assert.equal(logged.mock.callCount(), 3);
   assert.doesNotMatch(logged.mock.calls[2]!.arguments.map(String).join(" "), /987654/);
   // A save that answers false is no error: nothing is logged.
-  assert.equal(await updateDocument(() => ({ ...doc, save: async () => false, reload: async () => Promise.reject(new Error("x")) }), (v) => v), false);
+  assert.equal(await updateDocument(() => ({ ...doc, save: async () => false, reload: async () => Promise.reject(new Error("x")) }), (v) => ({ ...v })), false);
   assert.equal(logged.mock.callCount(), 4, "the reload's rejection is logged, the false save is not");
+});
+
+test("D4: a change that leaves the document as it is (the same object) writes nothing and answers true", async () => {
+  let saved = 0;
+  const doc: Updatable<Values> = { status: "ready", values: { n: 1 }, revision: "r1", save: async () => (saved++, true), reload: async () => {} };
+  assert.equal(await updateDocument(() => doc, (v) => v), true);
+  assert.equal(saved, 0);
+});
+
+test("D4: a change that may be refused writes nothing when refused, and says one sentence: the refusal's, or that the write failed", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      // Per attempt: whether the change is refused there, and how the save answers.
+      fc.array(fc.record({ refused: fc.boolean(), save: fc.constantFrom("saved", "conflict", "rejects") }), { minLength: 3, maxLength: 3 }),
+      async (attempts) => {
+        let at = 0;
+        const saves: number[] = [];
+        // Three attempts that each meet a conflict fail.
+        let expected: string | null = "not saved";
+        const doc = (): Updatable<Values> => {
+          const i = at;
+          return {
+            status: "ready",
+            values: { n: i },
+            revision: `r${i}`,
+            save: async () => {
+              saves.push(i);
+              if (attempts[i]!.save === "rejects") throw new Error("save failed");
+              return attempts[i]!.save === "saved";
+            },
+            // A newer revision after each reload, also the last, so the write does not wait for it.
+            reload: async () => {
+              at++;
+            },
+          };
+        };
+        const logged = console.error;
+        console.error = () => {};
+        try {
+          const said = await updateChanged<Values>(
+            (change) => updateDocument(doc, change),
+            (v) => (attempts[v.n]!.refused ? { values: v, problem: `refused at ${v.n}` } : { values: { n: v.n + 10 }, problem: null }),
+            "not saved",
+          );
+          // What the attempts say: the first refusal ends it unwritten; a save that answers true ends it written.
+          for (const [i, a] of attempts.entries()) {
+            if (a.refused) {
+              expected = `refused at ${i}`;
+              break;
+            }
+            if (a.save === "saved") {
+              expected = null;
+              break;
+            }
+            if (a.save === "rejects") {
+              expected = "not saved";
+              break;
+            }
+          }
+          assert.equal(said, expected);
+          assert.ok(saves.every((i) => !attempts[i]!.refused), "a refused change is never saved");
+        } finally {
+          console.error = logged;
+        }
+      },
+    ),
+    params,
+  );
 });
