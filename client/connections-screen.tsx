@@ -98,7 +98,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
               <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{notice.text}</Text>
               <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{notice.hint}</Text>
             </View>
-            <JumpButton jump={notice.jump} theme={theme} onJump={jump} />
+            <View style={{ marginLeft: "auto" }}>
+              <JumpButton jump={notice.jump} theme={theme} onJump={jump} />
+            </View>
           </View>
         </AttentionCard>
       ))}
@@ -316,7 +318,9 @@ function ListSection({
       {section.notice !== null ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4 }}>
           <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, flexShrink: 1 }}>{section.notice.text}</Text>
-          <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
+          <View style={{ marginLeft: "auto" }}>
+            <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
+          </View>
         </View>
       ) : null}
       {section.rows.length > 0 ? (

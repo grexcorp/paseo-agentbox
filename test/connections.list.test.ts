@@ -559,6 +559,12 @@ test("on a phone: tile labels are never cut, the search spans the width, a title
   assert.match(component("ProjectLine"), /numberOfLines=\{compact \? 2 : 1\}/);
 });
 
+test("in a notice the jump sits at the right end, also when it wraps under the sentence on a phone", () => {
+  const right = /<View style=\{\{ marginLeft: "auto" \}\}>\s*<JumpButton/;
+  assert.match(component("Connections"), right);
+  assert.match(component("ListSection"), right);
+});
+
 test("a tile whose settings cannot be read says so in small muted words where the number stands, so it never looks like loading", () => {
   const tile = component("TileButton");
   assert.match(tile, /const unreadable = tile\.state === "unreadable";/);
