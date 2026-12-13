@@ -338,6 +338,7 @@ test("a notice closed with ✕ stays closed; the box's next job brings its own",
 test("a refused call says in one sentence why, on its row, until closed", () => {
   const cases: Array<[Parameters<typeof refusalOf>[0], string, string | null]> = [
     [{ ok: false, reason: "busy" }, "“web-shop” is busy with something else. Wait a moment, then try again.", null],
+    [{ ok: false, reason: "full" }, "Too many boxes are changing right now. Wait a moment, then try again.", null],
     [{ ok: false, reason: "unavailable" }, "Boxes can't be changed on this computer right now.", null],
     [{ ok: false, reason: "stopping" }, "The plugin is stopping. Try again in a moment.", null],
     [{ ok: false, reason: "invalid" }, "That didn't work. Refresh and try again.", null],
@@ -468,7 +469,7 @@ const anyProjects = fc.array(
 const anyTab = fc.record({
   pending: fc.array(fc.tuple(fc.constantFrom(...NAMES), fc.constantFrom(...BOX_ACTIONS)), { maxLength: 3 }).map((e) => new Map(e)),
   refusals: fc
-    .array(fc.tuple(fc.constantFrom(...NAMES), fc.constantFrom("busy", "unavailable", "stopping", "invalid") as fc.Arbitrary<"busy">), { maxLength: 3 })
+    .array(fc.tuple(fc.constantFrom(...NAMES), fc.constantFrom("busy", "full", "unavailable", "stopping", "invalid") as fc.Arbitrary<"busy">), { maxLength: 3 })
     .map((e) => new Map(e.map(([n, reason], i) => [n, refusalOf({ ok: false, reason }, i)!]))),
   dismissed: fc.constant(new Set<string>()),
 });

@@ -70,9 +70,8 @@ export class BoxActions {
     }
     const plan = boxActionArgv(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
-    if (this.jobs.get(plan.name)?.job.state === "running" || this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) {
-      return { ok: false, reason: "busy" };
-    }
+    if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
+    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
     const job: BoxJob = {
       action: plan.action,
       name: plan.name,

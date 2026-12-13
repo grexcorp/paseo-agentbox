@@ -74,6 +74,7 @@ export const BOX_TEXTS = {
   /** A refused action call, one sentence. */
   refusals: {
     busy: (name: string) => `${quoted(name)} is busy with something else. Wait a moment, then try again.`,
+    full: () => "Too many boxes are changing right now. Wait a moment, then try again.",
     unavailable: () => "Boxes can't be changed on this computer right now.",
     stopping: () => "The plugin is stopping. Try again in a moment.",
     invalid: () => "That didn't work. Refresh and try again.",

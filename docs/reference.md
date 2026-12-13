@@ -186,19 +186,21 @@ ended, so the state never jumps back. While a job runs, or was just sent, the ta
 seconds, else every minute. How a job ended shows as one sentence under its row until it is closed or the box's
 next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure with its fixed
 reason behind *Details*; after *New Box*, a box no project uses yet says what to do next. A call the daemon
-refuses (busy, no box command, the plugin stopping) says so in one sentence on the row.
+refuses (the box busy, too many boxes changing at once, no box command, the plugin stopping) says so in one
+sentence on the row.
 
 ## Calls of the Boxes tab
 
 - `agent-vault.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
   call, and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
-  latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state` (`running`, `done`, `inUse`, `refused` or `failed`),
-  `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
+  latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state`
+  (`running`, `done`, `inUse`, `refused` or `failed`), `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
   `could not start`, `too much output` or `stopped with the plugin`), `startedAt` and `endedAt`.
 - `agent-vault.boxes.action`, input `{ action, name, data? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start` or `rm`, `name` a box name, `data` (`true` only with `rm`) also deletes the box's files and
   chats. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
   or `{ ok: false, reason }` with `unavailable` (no box command on this host), `invalid` (a request the plugin
-  does not run, such as `rm none`), `busy` (the box has a job under way, or 4 jobs run) or `stopping`.
+  does not run, such as `rm none`), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
+  `stopping`.
 
 What the box command is called with, and what its exit codes mean, is in [Setup](setup.md#actions).

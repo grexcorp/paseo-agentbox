@@ -73,8 +73,10 @@ export const BOX_ACTION_REFUSALS = [
   "unavailable",
   /** The request is not one `boxActionArgv` accepts. */
   "invalid",
-  /** The box has a job under way, or as many jobs as may run at once are under way. */
+  /** The box has a job under way. */
   "busy",
+  /** As many jobs as may run at once are under way, for other boxes. */
+  "full",
   /** The plugin's stop has begun. */
   "stopping",
 ] as const;

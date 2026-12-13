@@ -301,7 +301,7 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds the
   }
 });
 
-test("B15: a second action for a box with a job under way is refused and starts nothing; at most four run at once", async () => {
+test("B15: a second action for a box with a job under way is busy and starts nothing; past four at once, full", async () => {
   const dir = runDir();
   const { actions, command } = jobsWith(env(dir));
   try {
@@ -310,7 +310,9 @@ test("B15: a second action for a box with a job under way is refused and starts 
       assert.deepEqual(actions.start({ action, name: "hang-web-shop" }), { ok: false, reason: "busy" }, action);
     }
     for (const name of ["hang-a", "hang-b", "hang-c"]) assert.deepEqual(actions.start({ action: "start", name }), { ok: true });
-    assert.deepEqual(actions.start({ action: "start", name: "hang-d" }), { ok: false, reason: "busy" });
+    assert.deepEqual(actions.start({ action: "start", name: "hang-d" }), { ok: false, reason: "full" });
+    // A box with a job under way is busy, also when the cap is reached.
+    assert.deepEqual(actions.start({ action: "stop", name: "hang-a" }), { ok: false, reason: "busy" });
     await wait(400);
     assert.equal(runs(dir).length, 4);
     assert.deepEqual(
@@ -379,6 +381,8 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
       for (const s of steps) {
         if (s.op === "start") {
           const answer = actions.start({ action: "stop", name: s.name });
+          const expected = running.has(s.name) ? { ok: false, reason: "busy" } : running.size >= limit ? { ok: false, reason: "full" } : { ok: true };
+          assert.deepEqual(answer, expected, s.name);
           if (answer.ok) {
             running.set(s.name, command.held.at(-1)!);
             ended.delete(s.name);
