@@ -21,6 +21,7 @@ import { connectionsModel, type Inputs } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
+import { sourcesIn } from "./sources";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -682,7 +683,7 @@ test("the search field shows focus on its round edge, not as a square outline in
 
 test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
   const literals = (file: string) => [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
-  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`));
+  const files = sourcesIn(["client", "shared"]).map(([file]) => file);
   const writing = (pattern: RegExp) => files.filter((f) => literals(f).some((t) => pattern.test(t)));
   assert.deepEqual(writing(/^"Add an account"$/i), ["shared/claude-texts.ts"]);
   // The tile takes the tab's title from its one home, SETTINGS_TABS.

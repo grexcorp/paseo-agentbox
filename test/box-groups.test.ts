@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { doneCheck, moveCheck } from "../client/box-groups-view";
@@ -28,6 +28,7 @@ import {
   renameGroups,
   type BoxGroups,
 } from "../shared/box-groups";
+import { sourcesIn } from "./sources";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 400) };
 
@@ -497,10 +498,10 @@ test("a change of several steps is built with allOrNone: outside shared/box-grou
   // A step of allOrNone made of two changes is found too; allOrNone's steps of one change each pass.
   assert.equal(found("return allOrNone((d) => moveKey(addGroup(d, name, id), key, id))(latest);").length, 1);
   assert.deepEqual(found("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);"), []);
-  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(root, dir)).map((f) => `${dir}/${f}`));
-  assert.ok(files.includes("client/box-groups-view.ts") && files.includes("client/boxes-screen.tsx"));
-  for (const file of files.filter((f) => f !== "shared/box-groups.ts")) {
-    assert.deepEqual(severalChanges(file, readFileSync(join(root, file), "utf8"), changes), [], file);
+  const files = sourcesIn(["client", "shared"]);
+  assert.ok(files.some(([f]) => f === "client/box-groups-view.ts") && files.some(([f]) => f === "client/boxes-screen.tsx"));
+  for (const [file, source] of files.filter(([f]) => f !== "shared/box-groups.ts")) {
+    assert.deepEqual(severalChanges(file, source, changes), [], file);
   }
 });
 

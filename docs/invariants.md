@@ -265,6 +265,21 @@ contrast tests in `test/visuals.test.ts` run against every built-in theme of Pas
 | T2 | In every built-in theme the card lines and a button's outline are mixed from the border as it shows and read on a card at 1.4:1 and 2:1 or more, above the border and the line; the map's faint lines at 1.15:1 or more, below a line. Where a fixed share falls short (in themes whose border is faint, as some of 0.21.2's derived ones), the colour steps further toward the text colour until it reaches its floor; in the themes of 0.20.3 the shares alone reach it. | "T2: in each of Paseo 0.21.2's themes the card lines, a button's outline and the map's faint lines are mixed from the real border and reach their targets", "T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so the card lines and outlines look as before", "in every Paseo theme dividers and card edges stand out more than the border, and a button's outline more still", "the map's lines: faint ones faint but there, strong ones in the text colour or an account's mark, clearly apart in every Paseo theme" |
 | T3 | A filled button's label (primary, danger) reads at 4.5:1 or more on its fill in every built-in theme. The label is the theme's; where it does not read on the theme's fill (white on the orange accent of Paseo's Claude theme, 3.12:1), the fill moves toward black or white, whichever the label stands out from more, only as far as it takes (`filled` in `client/colors.ts`); a fill on which the label already reads stays the theme's colour as it is. | "T3: in every Paseo theme every button's label is readable on what is behind it (4.5:1 or more)", "T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only where it does not", "T3: a primary button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one" |
 
+## Messages settings document (`shared/switchboard/settings.ts`, `server/switchboard/texts.ts`)
+
+The settings document `messages` is Switchboard's settings document, moved into this plugin with its values,
+defaults and helpers unchanged, plus `activeIn` (which plugin does the job, `switchboard` by default) and
+`messagesService`. Nothing registers it yet. In `test/sb-settings.test.ts` and `test/sb-texts.test.ts`; the
+property tests run with their own seed (see below).
+
+| ID | Invariant | Test |
+|---|---|---|
+| SB1 | An empty document parses to Switchboard's defaults with `activeIn: "switchboard"` and no messages service, and a document Switchboard saved parses unchanged. Single values stay lenient as in Switchboard (a value that does not parse counts as off or nothing); `activeIn` and `messagesService` are strict, so a bad value refuses the document. The document holds no token, secret, hash or badge. | "an empty document gives Switchboard's defaults, Switchboard still doing the job and no messages service", "a document Switchboard saved parses unchanged, with Switchboard still doing the job", "single values stay lenient as in Switchboard: a value that does not parse counts as off or nothing", "activeIn takes only switchboard and agent-vault; messagesService a service name or null", "the messages document holds no secret: no token, no hash, no badge" |
+| SB2 | Past a cap the whole document is refused before any item is read: 500 schedules, pairs and schedules confirmed silent, 50 approved providers of a project, 1000 projects (`projectRecord`) in each record by project. A cap is never inside a `.catch`: Switchboard counted a project's rules with too many approved entries, and too many schedules confirmed silent, as off; here they refuse the document. | "a messages document past a cap is refused as a whole before any item of it is read", "a huge messages document is refused at the cost of listing its keys: 200k pairs, 200k projects, 200k confirmed", and in `test/caps.test.ts` "the settings documents cap their lists and records only with cappedArray and cappedRecord, which check the cap first" |
+| SB3 | `pairRule` fails closed: an empty project, two rules for one pair, a rule with an empty provider, model or mode or a provider with `/`, and a pair within one project whose switch is not exactly `true` allow nothing; otherwise the one rule of the pair allows it. | "pairRule fails closed: two rules for one pair, an empty field, a provider with / or one's own project without its switch allow nothing", "pairRule: the one complete rule of a pair allows it; within one project only with the project's switch on" |
+| SB4 | `agentOrigin` takes only a plain `http` or `https` origin (a host and a port at most; no user, password, path, query or fragment, not even an empty `?` or `#`) and gives its origin; anything else is null. | "agentOrigin takes only a plain http or https origin: no user, path, query or fragment", "agentOrigin refuses what is not an address" |
+| SB5 | A log line that describes an error carries its code, or else its class name, when that is a plain word, and nothing of its message. | "no log line carries anything of an error's message, whatever it throws" |
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
@@ -273,7 +288,8 @@ The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: se
 `test/boxes.test.ts`, seed 20261213 and 400 runs in `test/box-actions.test.ts`, seed 20261214 and 400 runs in
 `test/box-groups.test.ts`, seed 20261215 and 200 runs in `test/caps.test.ts`, seed 20261215 and 400 runs in
 `test/connections.model.test.ts`, `test/connections.list.test.ts`, `test/connections.map.test.ts` and
-`test/connections.choice.test.ts`, seed 20261216 and 400 runs in `test/visuals.test.ts`.
+`test/connections.choice.test.ts`, seed 20261216 and 400 runs in `test/visuals.test.ts`, seed 20261216 and 300 runs in
+`test/sb-settings.test.ts` and `test/sb-texts.test.ts`.
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
