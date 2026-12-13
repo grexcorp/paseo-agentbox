@@ -565,3 +565,20 @@ test("under More every jump sits at the right end of its line, beside the value,
   assert.equal(row.match(/<MoreLine\b/g)?.length, 3);
   assert.equal(row.match(/<JumpButton\b/g), null);
 });
+
+test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {
+  assert.match(component("Connections"), /marginBottom: BOTTOM_SPACE/);
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.ok(Number(screen.match(/^const BOTTOM_SPACE = (\d+);/m)?.[1]) >= 24);
+});
+
+test("the search field shows focus on its round edge, not as a square outline inside it", () => {
+  const search = component("Search");
+  // The input itself draws no outline on the web ...
+  assert.match(search, /<TextInput[^]*?style=\{\{[^}]*outlineWidth: 0[^}]*\}\}/);
+  // ... the round field does, while the input has focus.
+  assert.match(search, /onFocus=\{\(\) => setFocused\(true\)\}/);
+  assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
+  assert.match(search, /borderColor: focused \? theme\.colors\.foreground : theme\.colors\.border/);
+  assert.match(search, /outlineWidth: focused \? 1 : 0/);
+});

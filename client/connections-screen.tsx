@@ -44,6 +44,9 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
 
+/** Room below the last card, before what Paseo draws under the tab. */
+const BOTTOM_SPACE = 32;
+
 function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const nav = useNav();
   // The Boxes tab's query, so both tabs show one box list.
@@ -67,7 +70,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const jump = (target: Jump) => nav.openTab(target.tab);
 
   return (
-    <View style={{ gap: 14, marginTop: 8 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View style={{ gap: 14, marginTop: 8, marginBottom: BOTTOM_SPACE }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <View style={{ gap: 4, paddingHorizontal: 4 }}>
         <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: TITLE, lineHeight: TITLE_LINE, fontWeight: "700" }}>
           {TITLE_TEXT}
@@ -157,6 +160,7 @@ const SEARCH_WIDTH = 260;
 
 function Search({ value, compact, theme, onChange }: { value: string; compact: boolean; theme: PluginTheme; onChange(text: string): void }) {
   const quiet = strongerColors(theme.colors).quietText;
+  const [focused, setFocused] = useState(false);
   return (
     <View
       style={{
@@ -170,7 +174,11 @@ function Search({ value, compact, theme, onChange }: { value: string; compact: b
         paddingHorizontal: 12,
         borderRadius: 9999,
         borderWidth: 1,
-        borderColor: theme.colors.border,
+        borderColor: focused ? theme.colors.foreground : theme.colors.border,
+        // Focus shows on the round edge, a step stronger, without moving anything.
+        outlineWidth: focused ? 1 : 0,
+        outlineStyle: "solid",
+        outlineColor: theme.colors.foreground,
         backgroundColor: theme.colors.surface1,
       }}
     >
@@ -183,7 +191,10 @@ function Search({ value, compact, theme, onChange }: { value: string; compact: b
         accessibilityLabel={CONNECTION_TEXTS.search}
         autoCapitalize="none"
         autoCorrect={false}
-        style={{ flex: 1, color: theme.colors.foreground, fontSize: BASE }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        // No square outline inside the round field on the web; the field shows the focus.
+        style={{ flex: 1, color: theme.colors.foreground, fontSize: BASE, outlineWidth: 0 }}
       />
     </View>
   );
