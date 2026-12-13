@@ -289,7 +289,7 @@ test("an opened card's edge: the text colour in a light theme, a light grey in a
   }
 });
 
-test("the map's lines: faint ones faint but there, strong ones in the text colour, clearly apart in every Paseo theme", () => {
+test("the map's lines: faint ones faint but there, strong ones in the text colour or an account's mark, clearly apart in every Paseo theme", () => {
   for (const colors of PASEO_THEMES) {
     const { faint, strong } = mapLineColors(colors);
     assert.equal(strong, colors.foreground);
@@ -300,9 +300,11 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
     // Strong: reads like text on the card, and far from the faint ones beside it.
     assert.ok(ratio(strong, card) >= 4.5, `strong ${strong} on ${card}`);
     assert.ok(ratio(strong, faint) >= 4.5, `strong ${strong} against faint ${faint}: ${ratio(strong, faint).toFixed(2)}:1`);
-    // An account's strong line, in its mark's colour, stands out from the faint lines too.
+    // An account's strong line, in its mark's colour: 3:1 or more on the card (a graphic, not text), and apart from
+    // the faint lines.
     for (let slot = 0; slot < 6; slot++) {
       const { fill } = markColors(slot, colors);
+      assert.ok(ratio(fill, card) >= 3, `mark ${slot} ${fill} on ${card}: ${ratio(fill, card).toFixed(2)}:1`);
       assert.ok(ratio(fill, faint) >= 2.5, `mark ${slot} ${fill} against faint ${faint}: ${ratio(fill, faint).toFixed(2)}:1`);
     }
   }
