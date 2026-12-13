@@ -1246,6 +1246,32 @@ test("G5: no two rows share a group key, for any box list, jobs, projects and gr
   );
 });
 
+test("no two rows share a row key, also when the box list names a box twice", () => {
+  // Box lists with repeats: the answer's schema checks each name (the app parses the answer with it) but lets a
+  // name through twice; only the daemon's own read of the list drops such names.
+  const withRepeats = fc
+    .tuple(fc.array(anyBox.filter((b) => BOX_NAME_PATTERN.test(b.name)), { maxLength: 8 }), fc.array(fc.nat(), { maxLength: 4 }))
+    .map(([boxes, again]) => (boxes.length === 0 ? boxes : [...boxes, ...again.map((i) => ({ ...boxes[i % boxes.length]!, state: "exited" }))]));
+  fc.assert(
+    fc.property(anyProjects, withRepeats, fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const, "loading" as const]) {
+        const view = boxesView(projects, result, NOW, state, g);
+        const keys = [...view.projects, ...view.others].map((r) => r.key);
+        assert.ok(keys.every((k) => typeof k === "string"), JSON.stringify(keys));
+        assert.equal(new Set(keys).size, keys.length, JSON.stringify(keys));
+        // Every row is still shown, once.
+        assert.deepEqual(view.sections.flatMap((s) => s.rows.map((r) => r.key)).sort(), [...keys].sort());
+      }
+    }),
+    params,
+  );
+  // The example: two boxes named web-shop are two rows, each with its own key.
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-shop", { state: "exited" })]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  const twice = view.others.filter((r) => r.name === "web-shop");
+  assert.equal(twice.length, 2);
+  assert.notEqual(twice[0]!.key, twice[1]!.key);
+});
+
 test("G5: a box name the list has twice: the project is ambiguous and keyed by its ID, the boxes get no key and no Move", () => {
   const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-shop", { state: "exited" })]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
   assert.deepEqual(
