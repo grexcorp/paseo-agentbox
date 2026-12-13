@@ -164,12 +164,36 @@ are checked only by reading its source. That a dialog's button sends the request
 screen marks an action as sent until the next read, and that it keeps refusals and closed notices, are not
 tested.
 
+## Own groups (`shared/box-groups.ts`, `client/boxes-view.ts`, `client/box-groups-view.ts`)
+
+The owner's groups sort the *Boxes* tab's rows into sections, like folders. They are a host settings document of
+their own (`box-groups`); which sections are folded away is kept on the device (`client/nav.tsx`). Property tests
+of the document and its changes in `test/box-groups.test.ts`; the sections, the dialogs and what the tab may send
+with groups in `test/boxes.view.test.ts`. Group names show as plain text only, as every client file is held to
+by the last test of B9.
+
+| ID | Invariant | Test |
+|---|---|---|
+| G1 | Every change (add, rename, delete, move) applied to any document the schema accepts gives one it accepts, never past 50 groups or 1000 memberships, and either does what it says or leaves the document as it is (the same object): delete drops exactly its group's memberships, move changes only its key's membership and never fills a group that is gone, add and rename take the trimmed name, and a new group never takes an ID a membership still names. | "G1: every change on any valid document gives a valid document, and does what it says or nothing", plus the examples "refused changes leave the document as it is" and "a new group's ID is not used by a group or a membership" |
+| G2 | Changes decided on the document one app shows and applied, one after another with another app's, to the document saved by then keep it valid; from an empty document no run of changes passes a limit. | "G2: changes decided on the document shown and applied, one after another, to the document saved by then keep it valid", "G2: from an empty document, a long run of changes never passes a limit" |
+| G3 | The schema takes only documents within the limits, strictly: group IDs `g` and up to 15 small letters or digits, each once; names trimmed, 1 to 40 characters, no control characters, each once ignoring case; keys only `box:NAME` with a box name or `project:ID` with a project ID of its pattern; no other key anywhere. A membership to a group that is gone is valid and ignored. | "G3: the schema takes only documents within the limits, strictly", "group keys: box:NAME for a box name, project:ID for a project ID; nothing else is a key" |
+| G4 | The sections folded away are kept on the device, per host, at most 200: the oldest is dropped where one is added; a list that is not valid reads as none. | "G4: collapsed sections are kept per host on this device, at most 200, the oldest dropped first" |
+| G5 | A row's key is `box:NAME` for a row with a box name (a project whose folder name is a box name no other project has, also while the box list cannot be read; a box no project uses; a name only a job knows), else `project:ID`. With or without groups, every row is shown in exactly one section: its group's when that group exists, else "Other"; without groups the sections are "Projects" and "Other boxes" as before. | "G5: a row's group key: box:NAME for a row with a box name, project:ID for a project without one", "G5: with or without groups, every row the tab has is shown in exactly one section", plus the examples "without groups the tab has its two sections as before, and offers New Group and Move to Group" and "with groups: a section per group in the order made, with its count, then Other; an empty group says how to fill it" |
+| G6 | Saved groups that cannot be read show as no groups with one plain notice; then nothing offers to change them. | "G6: saved groups that cannot be read show as no groups with one plain notice, and cannot be changed" |
+| G7 | Groups are display only: for any box list, jobs, projects, tab state and groups, the requests the tab can send are exactly those it sends without groups. The groups' modules make no request; the action path (`shared/box-actions.ts`, `shared/rpc.ts`, `server/box-actions.ts`, `server/box-command.ts`, `server/box-source.ts`) imports nothing of them; the tab's maker and sender of requests read nothing of them; on the daemon only `server/plugin.ts` names them, to register their document. | "G7: groups are display only: every request the tab can send is the same with any groups, or none", "G7: nothing on the box action path reads the groups; the daemon only registers their document" |
+
+The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
+group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: names to change, Delete per
+group, a field to add one, Done checks every name"). That the screen writes the change of the dialog shown, and
+that a fold is saved on the device, are not tested.
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
 `test/assignment.properties.test.ts` and `test/session.model.test.ts`, seed 42 and 300 runs in
 `test/draft.test.ts`, seed 20261211 and 400 runs in `test/claude.model.test.ts`, seed 20261212 and 400 runs in
-`test/boxes.test.ts`, seed 20261213 and 400 runs in `test/box-actions.test.ts`.
+`test/boxes.test.ts`, seed 20261213 and 400 runs in `test/box-actions.test.ts`, seed 20261214 and 400 runs in
+`test/box-groups.test.ts`.
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
