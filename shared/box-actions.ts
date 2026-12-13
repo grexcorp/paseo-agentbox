@@ -25,6 +25,7 @@ export const boxActionInputSchema = z
   })
   .strict();
 export type BoxActionInput = z.output<typeof boxActionInputSchema>;
+const INPUT_KEYS: ReadonlySet<string> = new Set(Object.keys(boxActionInputSchema.shape));
 
 declare const builtHere: unique symbol;
 /** Arguments only `boxActionArgv` makes; the type keeps any other code from passing its own. */
@@ -37,12 +38,26 @@ export type BoxActionPlan =
   | { ok: false };
 
 /**
- * The arguments for a request, or a refusal. Accepts only an object with `action`, `name` and, for
- * `rm` alone, `data` (no other key), a name of the box name pattern, and never `rm` of `none`.
- * The argv is always `[action, name]` or `["rm", name, "--data"]`, frozen. Pure; never throws.
+ * The arguments for a request, or a refusal. Accepts only a plain object with `action`, `name` and,
+ * for `rm` alone, `data` (no other key), a name of the box name pattern, and never `rm` of `none`.
+ * Only the object's own properties count, each read once: an object with another prototype is
+ * refused, so nothing inherited (a `data` on the prototype) is read. The argv is always
+ * `[action, name]` or `["rm", name, "--data"]`, frozen. Pure; never throws.
  */
 export function boxActionArgv(input: unknown): BoxActionPlan {
-  const parsed = boxActionInputSchema.safeParse(input);
+  if (typeof input !== "object" || input === null) return { ok: false };
+  const proto: unknown = Object.getPrototypeOf(input);
+  if (proto !== Object.prototype && proto !== null) return { ok: false };
+  let fields: Record<string, unknown>;
+  try {
+    const entries = Object.entries(input);
+    // Checked here as well as by the schema, which passes over an own key named `__proto__`.
+    if (entries.some(([key]) => !INPUT_KEYS.has(key))) return { ok: false };
+    fields = Object.fromEntries(entries);
+  } catch {
+    return { ok: false };
+  }
+  const parsed = boxActionInputSchema.safeParse(fields);
   if (!parsed.success) return { ok: false };
   const { action, name } = parsed.data;
   const data = parsed.data.data === true;

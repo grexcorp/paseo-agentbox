@@ -31,26 +31,39 @@ const nameArb = fc.oneof(
 );
 const actionArb = fc.oneof(fc.constantFrom(...BOX_ACTIONS), fc.constantFrom("ls", "rm --data", "RM", "", "exec"), fc.string());
 const dataArb = fc.oneof(fc.boolean(), fc.constant(undefined), fc.constantFrom("--data", 1, 0, null, "true"));
-const inputArb = fc.oneof(
-  fc.record(
-    {
-      action: actionArb,
-      name: nameArb,
-      data: dataArb,
-      extra: fc.oneof(fc.string(), fc.constant(["--data"])),
-      program: fc.constantFrom("/bin/sh", "/usr/bin/env"),
-    },
-    { requiredKeys: ["action", "name"] },
-  ),
-  fc.anything(),
+const fieldsArb = fc.record(
+  {
+    action: actionArb,
+    name: nameArb,
+    data: dataArb,
+    extra: fc.oneof(fc.string(), fc.constant(["--data"])),
+    program: fc.constantFrom("/bin/sh", "/usr/bin/env"),
+  },
+  { requiredKeys: ["action", "name"] },
 );
+/** The same fields, some of them inherited from a prototype instead of the object's own. */
+const inheritedArb = fc
+  .tuple(
+    fc.oneof(
+      fc.record({ action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN), data: fc.boolean() }, { requiredKeys: [] }),
+      fieldsArb,
+    ),
+    fc.record({ action: actionArb, name: nameArb, data: fc.oneof(fc.constant(true), dataArb) }, { requiredKeys: [] }),
+  )
+  .map(([own, inherited]) => Object.assign(Object.create(inherited), own) as object);
+const inputArb = fc.oneof(fieldsArb, inheritedArb, fc.anything());
+
+/** A property of `input` only when it is its own. */
+const own = (input: unknown, key: string): unknown =>
+  typeof input === "object" && input !== null && Object.hasOwn(input, key) ? (input as Record<string, unknown>)[key] : undefined;
 
 test("B11: the argv is exactly [action, name] or [rm, name, --data], or the request is refused", () => {
   fc.assert(
     fc.property(inputArb, (input) => {
       const out = boxActionArgv(input);
       if (!out.ok) return;
-      const { action, name, data } = input as { action: string; name: string; data?: unknown };
+      // Read from the input's own properties: nothing inherited counts.
+      const [action, name, data] = [own(input, "action") as string, own(input, "name") as string, own(input, "data")];
       assert.ok((BOX_ACTIONS as readonly string[]).includes(action));
       assert.match(name, BOX_NAME_PATTERN);
       assert.deepEqual(out.argv, data === true ? ["rm", name, "--data"] : [action, name]);
@@ -102,6 +115,18 @@ test("B11: examples", () => {
   ]) {
     assert.equal(argv(refused), null, JSON.stringify(refused));
   }
+  // Nothing is read through the prototype: an inherited data never adds --data.
+  const inherited = (fields: object, proto: object) => Object.assign(Object.create(proto), fields) as object;
+  for (const input of [
+    inherited({ action: "rm", name: "web-shop" }, { data: true }),
+    inherited({ action: "stop", name: "web-shop" }, { data: true }),
+    inherited({ name: "web-shop" }, { action: "rm" }),
+    JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}'),
+  ]) {
+    assert.ok(argv(input)?.includes("--data") !== true, JSON.stringify(input));
+  }
+  // An own key named __proto__ is a key beyond the three, too.
+  assert.equal(argv(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
 });
 
 /** Every source file the plugin ships, with its text. */
