@@ -512,20 +512,25 @@ test("T1: a colour the parser cannot read stays as it is, and nothing throws", (
 });
 
 // Code that reads or builds a colour by hand: hex digits read or written, a hex digit class, a pattern for rgb() and
-// rgba(), an alpha byte put after a colour, a colour written out or a CSS colour function in a string, and a theme
-// colour compared, indexed or taken apart as text.
-const THEME_KEY = String.raw`colors\.(?:surface\d|border|foreground(?:Muted)?|accent(?:Foreground)?|status(?:Success|Warning|Danger))\b`;
+// rgba(), an alpha byte put after a colour, a colour written out or put together in a string, a CSS colour function in
+// a string, and a theme colour (`colors.border`, `colors?.border`, `colors["border"]`) compared, indexed, tested with a
+// pattern, taken apart as text or its parts read. A theme colour first put into a name of its own
+// (`const { border } = theme.colors`) is beyond a check by text; the destructured names are handed on as they are.
+const THEME_KEYS = String.raw`surface\d|border|foreground(?:Muted)?|accent(?:Foreground)?|status(?:Success|Warning|Danger)`;
+const THEME_KEY = String.raw`colors\s*(?:\??\.\s*(?:${THEME_KEYS})\b|\??\.?\[\s*["'${"`"}](?:${THEME_KEYS})["'${"`"}]\s*\])`;
 const BY_HAND: RegExp[] = [
   /parseInt\(.*,\s*16\s*\)/,
   /toString\(\s*16\s*\)/,
-  /0-9a-f/i,
+  /\[[^\]\n]*a-f[^\]\n]*\]/i,
+  /["'`]0x/i,
   /rgba?\??\\\(/,
   /\$\{[^}]*\}[0-9a-f]{2}(?![0-9a-z])/i,
   /\+\s*["'`][0-9a-f]{2}["'`]/i,
   /["'`]#[0-9a-f]{0,8}["'`]/i,
+  /#\$\{/,
   /["'`]\s*(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i,
-  new RegExp(String.raw`${THEME_KEY}\s*(?:\.\s*\w+\s*\(|\[|[!=]==?|\+)`),
-  new RegExp(String.raw`(?:[!=]==?|\+)\s*(?:\w+\.)*${THEME_KEY}`),
+  new RegExp(String.raw`${THEME_KEY}\s*(?:\??\.\s*\w+|\[|[!=]==?|\+|\}\s*\$\{)`),
+  new RegExp(String.raw`(?:[!=]==?|\+|\.(?:test|exec)\()\s*(?:\w+\s*\??\.\s*)*${THEME_KEY}`),
 ];
 const byHand = (code: string) => BY_HAND.some((pattern) => pattern.test(code));
 
@@ -549,6 +554,19 @@ test("T1: the source check knows every way a colour is read or built by hand, an
     "const first = colors.border[0];",
     "const same = line !== theme.colors.border;",
     'const edge = colors.border + "";',
+    // A hex-only test before reading, the other shape the class came from, and a colour's length or form tested.
+    "const isHex = /^#/.test(theme.colors.border);",
+    "const flat = theme.colors.border.length === 7;",
+    "const translucent = colors.border.length > 7;",
+    "const flat = colors?.border.slice(0, 7);",
+    "const flat = theme.colors?.border?.slice(0, 7);",
+    'const flat = theme.colors["border"].slice(0, 7);',
+    // A colour built from parts, an alpha byte from a constant, hex digits read another way.
+    "const css = `#${hex}`;",
+    "const fill = `${colors.accent}${TINT}`;",
+    "const HEX = /^#[\\da-f]{6}$/i;",
+    "const HEX = /^#[a-f\\d]{6}$/i;",
+    'const n = Number("0x" + pair);',
   ];
   const handedOn = [
     "<View style={{ borderColor: colors.border, backgroundColor: theme.colors.surface1 }} />",
@@ -556,6 +574,11 @@ test("T1: the source check knows every way a colour is read or built by hand, an
     "const edge = cardLineColor(theme.colors, strong);",
     "const { line } = strongerColors(theme.colors);",
     "const label = `${count} boxes`;",
+    "const edge = `1px solid ${colors.border}`;",
+    "const { foreground, surface0, border } = theme.colors;",
+    "<Line stroke={border} fill={colors?.surface1} />",
+    'const anchor = `/settings#section-${id}`;',
+    "const mixed = mix(colors.border, colors.foreground, 0.12);",
     'const key = `${project}:${box}`;',
   ];
   assert.deepEqual(caught.filter((code) => !byHand(code)), []);
@@ -720,7 +743,7 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
 test("T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so the card lines and outlines look as before", () => {
   for (const colors of PASEO_THEMES_0_20) {
     const { line, outline } = strongerColors(colors);
-    assert.equal(line, mix(colors.border, colors.foreground, 0.12), colors.surface0);
-    assert.equal(outline, mix(colors.border, colors.foreground, 0.25), colors.surface0);
+    assert.equal(line, mix(colors.border, colors.foreground, 0.12, colors.surface0), `line on ${colors.surface0}`);
+    assert.equal(outline, mix(colors.border, colors.foreground, 0.25, colors.surface0), `outline on ${colors.surface0}`);
   }
 });
