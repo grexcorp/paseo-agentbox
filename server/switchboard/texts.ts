@@ -145,6 +145,8 @@ export type PushResult =
   | { kind: "unknown-status" }
   /** A report run decided again after its run record is no longer a report of the same schedule. */
   | { kind: "not-sent"; reason: KeptReason }
+  /** Not sent: the plugin's stop had begun. */
+  | { kind: "stopped" }
   | { kind: "failed"; error: unknown };
 
 function pushResultText(result: PushResult): string {
@@ -163,6 +165,8 @@ function pushResultText(result: PushResult): string {
       return "push answered with a status this plugin does not know, not retried";
     case "not-sent":
       return `push not sent, the run decided again (${result.reason})`;
+    case "stopped":
+      return "push not sent, the plugin's stop has begun";
     case "failed":
       return `push failed, not retried: ${failureOf(result.error)}`;
   }
@@ -576,17 +580,27 @@ export const requestText = {
     `text ${subject.textBytes === null ? "none" : `${subject.textBytes} bytes`}: ${status}` +
     `${reason === null ? "" : ` (${reason})`}${detail === null ? "" : `; ${detail}`}`,
   failed: (time: string, error: unknown) => `${PREFIX} ${time} request failed, answered 404: ${failureOf(error)}`,
-  /** An agent whose creation outlasted the time limit, archived once it appeared. */
-  lateAgent: (agentId: string, error: unknown | null) =>
-    error === null
-      ? `${PREFIX} agent ${agentId} was created for a message after the time limit and was archived`
-      : `${PREFIX} agent ${agentId} was created for a message after the time limit and could not be archived: ${failureOf(error)}`,
-  /** A discarded message agent whose framing Paseo sent after the time limit, archived again. */
-  lateSend: (agentId: string, error: unknown | null) =>
-    error === null
-      ? `${PREFIX} agent ${agentId} got its message after the time limit and was archived again`
-      : `${PREFIX} agent ${agentId} got its message after the time limit and could not be archived again: ${failureOf(error)}`,
+  /** An agent whose creation outlasted the time limit, archived once it appeared (or left, once the stop has begun). */
+  lateAgent: (agentId: string, outcome: LateOutcome) =>
+    `${PREFIX} agent ${agentId} was created for a message after the time limit and ${lateOutcomeText(outcome, "")}`,
+  /** A discarded message agent whose framing Paseo sent after the time limit, archived again (or left, once the stop has begun). */
+  lateSend: (agentId: string, outcome: LateOutcome) =>
+    `${PREFIX} agent ${agentId} got its message after the time limit and ${lateOutcomeText(outcome, " again")}`,
 };
+
+/** What became of an agent a message made, found after a time limit: archived, left as the stop had begun, or not archived. */
+export type LateOutcome = { kind: "archived" } | { kind: "stopped" } | { kind: "failed"; error: unknown };
+
+function lateOutcomeText(outcome: LateOutcome, again: string): string {
+  switch (outcome.kind) {
+    case "archived":
+      return `was archived${again}`;
+    case "stopped":
+      return `is not archived${again}, the plugin's stop has begun`;
+    case "failed":
+      return `could not be archived${again}: ${failureOf(outcome.error)}`;
+  }
+}
 
 /** The writes of a request a decision may refuse (Switchboard's GLOSSARY "Write"). */
 export type WriteKind = "create-agent" | "write-record" | "send-message" | "count-reply" | "send-reply" | "create-schedule" | "delete-schedule";
@@ -612,6 +626,8 @@ export const detailText = {
   /** A request whose decision refused at a write: which write it did not reach. */
   refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
+  /** A discarded message agent left as it is: from the stop's begin the part changes nothing in Paseo. */
+  notArchivedAtStop: (agentId: string) => `agent ${agentId} not archived, the plugin's stop has begun`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) => `thread record of agent ${agentId} not removed: ${failureOf(error)}`,

@@ -7,6 +7,8 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { RequestContext } from "../server/switchboard/request-decision";
+import { tellOwnerOfSchedule } from "../server/switchboard/writes";
 import { createHost, type PartOptions } from "./switchboard/harness";
 import { inProcessPaseo, type FakePaseo } from "./switchboard/fake-paseo";
 import { archivedAgents, turnAfter } from "./switchboard/runs";
@@ -718,6 +720,20 @@ test("the owner gets one push: the project name as title, the fixed body, openin
   assert.deepEqual(host.notifications, [
     { title: "Alpha", body: "New schedule by an agent", key: "switchboard:schedule:a0000001", data: { kind: "agent-schedule" } },
   ]);
+});
+
+// From the moment the plugin's stop begins, the part sends no push (decision P1/P2): the owner's push about a new
+// agent schedule asks right before it is sent.
+test("once the stop has begun, the owner's push about a new agent schedule is not sent", async () => {
+  const sent: unknown[] = [];
+  const ctx = {
+    stopped: () => true,
+    host: { notify: async (push: unknown) => (sent.push(push), { status: "sent" }) },
+    sender: { agentId: "agent-1", projectId: ALPHA.projectId, projectName: ALPHA.name },
+    limits: { paseoCallMs: 1000 },
+  } as unknown as RequestContext;
+  assert.deepEqual(await tellOwnerOfSchedule(ctx, "en", "a0000001"), { kind: "stopped" });
+  assert.deepEqual(sent, []);
 });
 
 test("the push body follows the push language", async (t) => {

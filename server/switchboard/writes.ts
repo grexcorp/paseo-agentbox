@@ -47,6 +47,8 @@
 //   what this request did, and only makes the agent unable to act;
 // - the owner's push about a new agent schedule (`tellOwnerOfSchedule`). Premise: it reports a create that happened
 //   (the owner may have deleted the schedule since); no rule the owner can change makes it wrong to tell.
+// They still ask whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
+// change and sends no push (docs/invariants.md SX1), and an agent left so is one SX7 excuses.
 import type { PushLanguage, Settings } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
@@ -78,6 +80,7 @@ import {
   requestText,
   schedulePushText,
   type DecisionReason,
+  type LateOutcome,
   type PushResult,
   type WorkspaceResult,
 } from "./texts";
@@ -286,12 +289,16 @@ export async function createMessageAgent(
  * already refused: archives the agent and logs the outcome with `line`. Premise of archiving without a read: the
  * agent is one this request made and was refused.
  */
-async function archiveLate(ctx: RequestContext, agentId: string, line: (agentId: string, error: unknown | null) => string): Promise<void> {
+async function archiveLate(ctx: RequestContext, agentId: string, line: (agentId: string, outcome: LateOutcome) => string): Promise<void> {
+  if (ctx.stopped()) {
+    ctx.log(line(agentId, { kind: "stopped" }));
+    return;
+  }
   try {
     await timedWrite(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
-    ctx.log(line(agentId, null));
-  } catch (archiveError) {
-    ctx.log(line(agentId, archiveError));
+    ctx.log(line(agentId, { kind: "archived" }));
+  } catch (error) {
+    ctx.log(line(agentId, { kind: "failed", error }));
   }
 }
 
@@ -341,6 +348,7 @@ export async function sendMessage(ctx: RequestContext, to: unknown, made: MadeAg
  * time limit), and without the record it can never reply.
  */
 export async function discardMessageAgent(ctx: RequestContext, agentId: string, recorded: boolean): Promise<string | null> {
+  if (ctx.stopped()) return detailText.notArchivedAtStop(agentId);
   let removal: string | null = null;
   if (recorded) {
     try {
@@ -349,6 +357,7 @@ export async function discardMessageAgent(ctx: RequestContext, agentId: string, 
       // The archive below still runs.
       removal = detailText.recordNotRemoved(agentId, error);
     }
+    if (ctx.stopped()) return detailText.joined([removal, detailText.notArchivedAtStop(agentId)]);
   }
   try {
     await timedWrite(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
@@ -530,6 +539,7 @@ export async function deleteOwnerSchedule(
 
 /** The owner's push about the agent schedule `id`, without a decision (premise: the create happened); never retried, never throws. */
 export async function tellOwnerOfSchedule(ctx: RequestContext, language: PushLanguage, id: string): Promise<PushResult> {
+  if (ctx.stopped()) return { kind: "stopped" };
   try {
     const result = await timedWrite(
       ctx.host.notify({ ...schedulePushText(language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),

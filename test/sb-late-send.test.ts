@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { PartOptions } from "./switchboard/harness";
 import type { FakeProject, Host } from "./switchboard/harness";
-import { TOKEN, addAgent, badgeOf, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
+import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -20,7 +20,7 @@ const LIMIT_MS = 50;
 /** Stage 2 on and listening with A → B allowed, a token set, agent-1 in Alpha; a small time limit. */
 async function ready(t: TestContext, deps: PartOptions["deps"] = {}) {
   const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100 };
-  const { host } = await start(t, initial, { limits: { paseoCallMs: LIMIT_MS }, ...deps });
+  const { host, part } = await start(t, initial, { limits: { paseoCallMs: LIMIT_MS }, ...deps });
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
@@ -36,7 +36,7 @@ async function ready(t: TestContext, deps: PartOptions["deps"] = {}) {
   const message = () => send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }) });
   /** POST /reply as `agentId`. */
   const reply = (agentId: string) => send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "The invoice is fine." }) });
-  return { host, settings, message, reply };
+  return { host, part, settings, message, reply };
 }
 
 const archives = (host: Host) => host.ops("agent.archive").map((c) => c.id);
@@ -93,6 +93,41 @@ test("an agent create that completes after its time limit: the agent is archived
   assert.equal(lines.length, 1, lines.join("\n"));
   assert.match(lines[0]!, /^switchboard: agent created-1 was created for a message after the time limit and was archived$/);
   assert.deepEqual(host.ops("agent.send"), [], "nothing sent into it");
+});
+
+// From the moment the plugin's stop begins, the part makes no Paseo change: also not the clean-up of an agent its own
+// message created. The agent is left as it is (SX7 excuses a message cut by a stop).
+test("once the stop has begun, an agent created for a message is not archived, and the log says why", async (t) => {
+  const { host, part, message } = await ready(t);
+  let changesAtBegin = -1;
+  const changes = () => host.calls.filter((c) => c.op === "agent.archive" || c.op === "agent.setMetadata").length;
+  duringCreate(host, () => {
+    part.stop.begin();
+    changesAtBegin = changes();
+  });
+  const before = host.logs.length;
+  // The listener closes when the stop begins, so the connection may end without an answer; the request goes on.
+  await message().catch(() => undefined);
+  await waitFor(() => host.logs.slice(before).some((line) => line.includes("created-1")), "the request's log line");
+  assert.equal(changesAtBegin, 0);
+  assert.equal(changes(), 0, "a Paseo change after the stop had begun");
+  const line = host.logs.slice(before).find((l) => l.includes("created-1"))!;
+  assert.match(line, /\(plugin-stopped\)/);
+  assert.match(line, /agent created-1 not archived, the plugin's stop has begun/);
+});
+
+test("once the stop has begun, an agent create that completes after its time limit is not archived, and that is logged", async (t) => {
+  const { host, part, message } = await ready(t, { limits: { paseoCallMs: LIMIT_MS, paseoCreateMs: LIMIT_MS } });
+  host.late.create = true;
+  assert.equal((await message()).status, 404);
+  part.stop.begin();
+  const before = host.logs.length;
+  host.releaseCreates();
+  // The listener's own line about closing comes too; this one is about the agent.
+  const about = () => host.logs.slice(before).filter((line) => line.includes("created-1"));
+  await waitFor(() => about().length > 0, "the log line");
+  assert.deepEqual(about(), ["switchboard: agent created-1 was created for a message after the time limit and is not archived, the plugin's stop has begun"]);
+  assert.deepEqual(archives(host), []);
 });
 
 /** The ways a message is discarded after its thread record was written. */
