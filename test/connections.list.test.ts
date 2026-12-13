@@ -2,7 +2,7 @@
 // invariants N2 and N4-N7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import type { BoxesAnswer } from "../client/boxes-view";
@@ -420,15 +420,14 @@ test("N7: the Connections tab reads only: no RPC but the box list, nothing of th
     const imports = [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]!);
     assert.deepEqual(imports.filter((i) => /server/.test(i)), [], `${file} imports from the daemon`);
     // The one RPC contract: the box list.
-    assert.deepEqual([...new Set(code.match(/\b\w+Rpc\b/g) ?? [])].filter((n) => n !== "useRpc"), file.endsWith(".tsx") ? ["boxesRpc"] : [], file);
+    assert.deepEqual([...new Set(code.match(/\b\w+Rpc\b/g) ?? [])].filter((n) => n !== "useRpc"), [], file);
     assert.doesNotMatch(code, /claude-rpc|box-actions"|\bfetch\(|XMLHttpRequest|WebSocket|openExternalUrl|Linking/, file);
     // Nothing is written: no save, reset or update of a settings document, no action.
     assert.doesNotMatch(code, /\.save\(|\.reset\(|useSettingsUpdater|\bact\(|mutate|invalidateQueries|refetchQueries/, file);
   }
   const screen = files.find(([f]) => f === "connections-screen.tsx")![1];
-  assert.equal(screen.match(/useRpc\(/g)?.length, 1);
-  assert.match(screen, /useRpc\(boxesRpc\)/);
-  assert.match(screen, /queryKey: BOXES_KEY/);
+  assert.equal(screen.match(/useRpc\(/g), null);
+  assert.equal(screen.match(/useBoxList\(\)/g)?.length, 1);
   // The two settings documents of this plugin, read as the other tabs read them, and no other.
   assert.deepEqual([...screen.matchAll(/useSettings\((\w+)\)/g)].map((m) => m[1]), ["claudeSettingsDefinition"]);
   assert.equal(screen.match(/useVaultSettings\(\)/g)?.length, 1);
@@ -480,4 +479,13 @@ test("by projects, the header line and every row take their column widths from o
   // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
   assert.match(screen, /width: COLUMNS\.toggle, alignItems: "flex-end"/);
   assert.match(screen, /<Cell width=\{COLUMNS\.toggle\} \/>/);
+});
+
+test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+  const where = (pattern: RegExp) => files.filter(([, code]) => pattern.test(code)).map(([f]) => f).sort();
+  assert.deepEqual(where(/useRpc\(boxesRpc\)/), ["box-list.ts"]);
+  assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
+  assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
 });

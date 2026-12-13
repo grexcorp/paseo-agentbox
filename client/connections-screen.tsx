@@ -1,13 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
-import { boxesRpc } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
-import { NO_TAB_STATE, pollMs, type BoxesAnswer } from "./boxes-view";
+import { useBoxList } from "./box-list";
 import { markColors, strongerColors } from "./colors";
 import {
   connectionsView,
@@ -27,7 +25,6 @@ import {
 } from "./connections-list";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { BOXES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useVaultSettings } from "./settings-store";
 import { useTabProjects } from "./tab-projects";
@@ -73,20 +70,14 @@ const WIDE_MIN = 2 * (ROW_PADDING + 1) + COLUMNS.title + COLUMNS.box + COLUMNS.a
 
 function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const nav = useNav();
-  const getBoxes = useRpc(boxesRpc);
-  // The Boxes tab's query: the same key and the same pace, so both tabs show one box list.
-  const boxes = useQuery({
-    queryKey: BOXES_KEY,
-    queryFn: () => getBoxes({}),
-    refetchInterval: (query) => pollMs(query.state.data ?? "loading", NO_TAB_STATE),
-  });
+  // The Boxes tab's query, so both tabs show one box list.
+  const { answer } = useBoxList();
   const vaultSettings = useVaultSettings();
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const projects = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
   const [width, setWidth] = useState<number | null>(null);
 
-  const answer: BoxesAnswer = boxes.isPending ? "loading" : boxes.isError ? "failed" : boxes.data;
   const model = connectionsModel({
     projects,
     boxes: answer,

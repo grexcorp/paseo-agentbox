@@ -13,7 +13,8 @@ import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
 import { boxGroupsDefinition, deleteGroup, EMPTY_GROUPS, GROUP_NAME_MAX, type BoxGroups } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
-import { boxActionRpc, boxesRpc, statusRpc } from "../shared/rpc";
+import { boxActionRpc, statusRpc } from "../shared/rpc";
+import { useBoxList } from "./box-list";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
@@ -25,7 +26,6 @@ import {
   newBoxCheck,
   NO_TAB_STATE,
   openPreview,
-  pollMs,
   refusalOf,
   setUpDialog,
   vaultView,
@@ -93,18 +93,13 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
-  const getBoxes = useRpc(boxesRpc);
   const act = useRpc(boxActionRpc);
   const [tab, setTab] = useState<TabState>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
   const tabNow = useRef(tab);
   tabNow.current = tab;
   const calls = useRef(0);
-  const boxes = useQuery({
-    queryKey: BOXES_KEY,
-    queryFn: () => getBoxes({}),
-    refetchInterval: (query) => pollMs(query.state.data ?? "loading", tabNow.current),
-  });
+  const { query: boxes, answer } = useBoxList(tabNow);
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
@@ -114,7 +109,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const claudeStatus = useClaudeStatus();
   const projects = useTabProjects(host.id);
 
-  const answer: BoxesAnswer = boxes.isPending ? "loading" : boxes.isError ? "failed" : boxes.data;
   const now = Date.now();
   const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
   const groups: GroupsState = {
