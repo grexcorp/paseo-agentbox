@@ -5,8 +5,8 @@
 // archived and background ones only when asked), where a created agent lands, and workspace archive that
 // archives its agents. Where a blocker test relies on a behaviour, its doc comment names the Paseo 0.18.2
 // source (paths under `packages/server/src/server/` unless said otherwise). Notifications are recorded and
-// answer as `notify.result` says (sent, deduplicated, rate_limited, suppressed from Paseo 0.21.0 on, or a
-// thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
+// answer as `notify.result` says (sent, deduplicated, rate_limited, suppressed from Paseo 0.21.0 on, a
+// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
 // `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -270,7 +270,7 @@ export function createHost() {
    * that opens no agent is sent then (0.21.0 `S/plugins/notifications.ts:340-362`,
    * `public-docs/plugins/reference.md:1104-1111`).
    */
-  const notify: { result: "sent" | "deduplicated" | "rate_limited" | "suppressed" | "throw" } = { result: "sent" };
+  const notify: { result: "sent" | "deduplicated" | "rate_limited" | "suppressed" | "a-later-status" | "throw" } = { result: "sent" };
 
   function snapshot(a: FakeAgent) {
     return {
@@ -695,6 +695,8 @@ export function createHost() {
           return { status: "suppressed", reason: "focused" };
         }
         if (notify.result === "sent" || notify.result === "suppressed") return { status: "sent", notificationId: `n${notifications.length}` };
+        // A status a later Paseo may add, which the SDK's type does not know yet.
+        if (notify.result === "a-later-status") return { status: "queued" };
         return { status: notify.result };
       },
     },

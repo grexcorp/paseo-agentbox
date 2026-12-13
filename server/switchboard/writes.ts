@@ -95,6 +95,16 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
  * A marked report run's push, sent once when the run is still a report of `scheduleId` with push on;
  * never retried, never throws. Every answer of Paseo's counts as delivered, `suppressed` too.
  */
+/** The statuses a push answer has up to Paseo 0.21; a later Paseo may add one. */
+const PUSH_STATUSES = ["sent", "deduplicated", "rate_limited", "suppressed"] as const;
+
+const knownStatus = (status: unknown): status is (typeof PUSH_STATUSES)[number] => (PUSH_STATUSES as readonly unknown[]).includes(status);
+
+/** A push answer's status as a `PushResult`: one it knows as it is, any other as `unknown-status`. */
+function pushStatus(status: unknown): PushResult {
+  return knownStatus(status) ? { kind: status } : { kind: "unknown-status" };
+}
+
 export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<PushResult> {
   const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "report");
   if (typeof now === "string") return { kind: "not-sent", reason: now };
@@ -107,7 +117,7 @@ export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
       "late-push",
     );
     if (result === undefined) return { kind: "failed", error: paseoError.noNotifications() };
-    return { kind: result.status };
+    return pushStatus(result.status);
   } catch (error) {
     return { kind: "failed", error };
   }

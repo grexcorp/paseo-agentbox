@@ -138,8 +138,9 @@ Kept here; a run does not derive them anew.
   from the tail with its `assistant_message` items; the run record in the agent's metadata
   (`switchboard/handled`, shared with Switchboard, so a run either marked is handled once); an agent and a
   workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
-  `rate_limited`, `suppressed`), none of which is retried. A new outcome kind or label name, or a timeline page
-  that no longer holds a whole turn, is a question for the decision table.
+  `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
+  retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
+  for the decision table.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

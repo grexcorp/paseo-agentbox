@@ -204,6 +204,19 @@ test("a push Paseo 0.21.0 suppresses, as the owner is viewing the run, is logged
   );
 });
 
+test("a push status a later Paseo adds is logged with fixed words and not retried", async (t) => {
+  const host = await start(t);
+  const run = addRun(host, { says: "2" });
+  host.notify.result = "a-later-status";
+  await host.fire("agent.turn.after", turnAfter(run));
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.equal(host.notifications.length, 1, "sent once, not retried");
+  assert.deepEqual(
+    host.logs.filter((l) => l.includes("run-1")),
+    ["switchboard: run run-1 of schedule sched-1: reported; push answered with a status this plugin does not know, not retried"],
+  );
+});
+
 // The report line is the first non-empty line, trimmed: a number from 1 to 99 and up to three
 // distinct tags, single spaces, any case; the tags keep the order given.
 const MATCHING: Array<[string, string]> = [
