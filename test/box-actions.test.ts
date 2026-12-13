@@ -155,9 +155,11 @@ test("B13: one module starts the box command, with the program from the daemon's
   assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts"]);
   // The program is named only by the variable, read there from the daemon's environment.
   assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
-  // An action's argv is made only by the builder, and handed on only by the jobs.
+  // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
+  // builder too, only whether it accepts a request; no client file touches an argv.
   assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
-  assert.deepEqual(where(/\bboxActionArgv\(/), ["server/box-actions.ts", "shared/box-actions.ts"]);
+  assert.deepEqual(where(/\bboxActionArgv\(/), ["client/boxes-view.ts", "server/box-actions.ts", "shared/box-actions.ts"]);
+  assert.deepEqual(files.filter(([file, text]) => file.startsWith("client/") && /\.argv\b|BoxActionArgv/.test(text)).map(([file]) => file), []);
   // The command is run by the list (with ls --json) and the jobs (with the builder's argv), nothing else.
   assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|plan\.argv)/), ["server/box-actions.ts", "server/box-source.ts"]);
   assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);

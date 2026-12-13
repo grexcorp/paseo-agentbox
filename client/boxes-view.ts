@@ -1,5 +1,5 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
-import { NO_BOX, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
+import { boxActionArgv, NO_BOX, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, boxesForProjects, boxNameOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
@@ -23,11 +23,13 @@ declare const madeHere: unique symbol;
 /** A request for the action call; only this module makes one, and the screen sends nothing else. */
 export type TabRequest = Readonly<BoxActionInput> & { readonly [madeHere]: true };
 
-/** The one maker of requests: `{ action, name }`, or with `data: true` for a delete with its data. */
+/**
+ * The one maker of requests: `{ action, name }`, or with `data: true` for a delete with its data;
+ * null for any the daemon's builder (`boxActionArgv`) refuses, by its rules alone.
+ */
 function request(action: BoxAction, name: string, data = false): TabRequest | null {
-  if (!BOX_NAME_PATTERN.test(name)) return null;
-  if (action === "rm" && name === NO_BOX) return null;
-  return Object.freeze(data && action === "rm" ? { action, name, data: true } : { action, name }) as TabRequest;
+  const input = data ? { action, name, data: true } : { action, name };
+  return boxActionArgv(input).ok ? (Object.freeze(input) as TabRequest) : null;
 }
 
 /** A refused action call, kept by the screen per box name until the next action from that row. */
