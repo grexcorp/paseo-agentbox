@@ -2,12 +2,13 @@
 // `useSettingsUpdater`): invariant D4.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import { resetAndSay, resetDocument, SETTINGS_TEXTS, updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { nodesIn, parseSource, writesIn } from "./source-code";
+import { ROOT, sourcesIn } from "./sources";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
 
@@ -98,7 +99,6 @@ test("D4: a reset never rejects: it answers true exactly when the reset took, fa
   assert.equal(await resetDocument({ reset: () => { throw new Error("reset failed at once"); } }), false);
 });
 
-const ROOT = join(import.meta.dirname, "..");
 
 /**
  * The one named exception: the Claude screen hands its own `save` (`Shared["save"]` in
@@ -129,7 +129,7 @@ function isClaudeScreenSave(file: string, node: ts.Node): boolean {
  */
 function writesOutsideHelpers(override: ReadonlyMap<string, string> = new Map()): string[] {
   const files = new Map(
-    readdirSync(join(ROOT, "client")).map((f) => [`client/${f}`, override.get(`client/${f}`) ?? readFileSync(join(ROOT, "client", f), "utf8")]),
+    sourcesIn(["client"]).map(([file, code]) => [file, override.get(file) ?? code]),
   );
   return writesIn(files, { methods: ["save", "reset"], functions: [] })
     .filter(
@@ -269,10 +269,10 @@ test("D4: a screen's reset says a failed reset in one sentence and a reset that 
 });
 
 test("one home per text: the failed settings save and reset are each written once, in client/settings-update.ts", () => {
-  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`));
+  const files = sourcesIn(["client", "shared"]);
   for (const text of ["Could not save the settings", "Could not restore the default settings"]) {
-    const found = files.flatMap((file) =>
-      nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8")))
+    const found = files.flatMap(([file, code]) =>
+      nodesIn(parseSource(file, code))
         .filter((node) => ts.isStringLiteralLike(node) && node.text === text)
         .map(() => file),
     );
