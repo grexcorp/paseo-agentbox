@@ -437,7 +437,7 @@ export function FoldingSection({
   );
 }
 
-/** One choice of several, as a radio: a ring that is filled when chosen, the label, and what may follow it. */
+/** One choice of several, as a radio: a ring with a dot in it when chosen, the label, and what may follow it. */
 export function Choice({
   label,
   chosen,
@@ -462,7 +462,19 @@ export function Choice({
         hitSlop={4}
         style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
       >
-        <Icon name={chosen ? "CircleDot" : "Circle"} size={BASE + 2} color={chosen ? theme.colors.accent : theme.colors.foregroundMuted} />
+        <View
+          style={{
+            width: 16,
+            height: 16,
+            borderRadius: 8,
+            borderWidth: 1.5,
+            borderColor: chosen ? theme.colors.foreground : theme.colors.foregroundMuted,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {chosen ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.colors.foreground }} /> : null}
+        </View>
         <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{label}</Text>
       </Pressable>
       {children}
