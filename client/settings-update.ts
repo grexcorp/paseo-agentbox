@@ -35,8 +35,8 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
       // Wait until the reload shows up in a render.
       const started = Date.now();
       while (Date.now() - started < 2000) {
-        const next = latest();
-        if (next.status === "ready" && next.revision !== revision) break;
+        const shown = latest();
+        if (shown.status === "ready" && shown.revision !== revision) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
