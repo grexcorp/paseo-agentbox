@@ -37,7 +37,12 @@ this plugin; it changes something in Paseo only while the messages document says
 and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
 request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
 listener whose requests are identified by the service token and the badge; it starts an agent for a message
-between projects, sends its replies back and archives it when done.
+between projects, sends its replies back and archives it when done. Its stage 3 (server/switchboard/cron.ts,
+schedule-request.ts, request-decision.ts, agent-schedules.ts, writes.ts) creates, lists and deletes the schedules
+an agent asks for through that listener, each in the agent's own project and named with a mark signed for it; the
+settings screen lists them and deletes one. Its takeover (server/switchboard/takeover.ts and the takeover RPCs in
+index.ts) reads Switchboard's settings file and keys when the owner asks and takes them over; the listen port is
+the lock between the two plugins.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -92,6 +97,18 @@ Severity:
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
   while its pair is not allowed, also with an older record put back into the agent's metadata; or
   the turn handler's reads together run past `turnAfterMs`.
+  For the Switchboard part's stage 3: a schedule is created, listed or deleted in another project
+  than the requesting agent's own; a schedule without a mark that verifies for its project is counted,
+  listed or deleted (also from the settings screen); a create gets past the project's switch, the
+  rate limit, the cap, the minimum interval between runs, the maximum expiry or the approved
+  providers and modes; a prompt reaches the CLI other than as its last argument after `--`, or
+  reaches a list, a log line, an error, an answer or a push; or a schedule is created or deleted
+  while `activeIn` is not `agent-vault`.
+  For the takeover from Switchboard: a file of Switchboard's is written, renamed or deleted; a file
+  is read through a symlink, owned by another user, open to others or past its size limit; the
+  secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the
+  settings); the import replaces the keys while the document says `agent-vault`; or the part acts
+  while another server holds the listen port, as TK4 in docs/invariants.md states it.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
