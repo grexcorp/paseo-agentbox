@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { doneCheck, moveCheck } from "../client/box-groups-view";
 import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
 import {
   addGroup,
@@ -252,6 +253,68 @@ test("G2: changes decided on the document shown and applied, one after another, 
         }
       }
     }),
+    params,
+  );
+});
+
+/** A saved document: the one shown with another app's changes, at times filled to a limit. */
+const savedArb = (shown: BoxGroups) =>
+  fc.tuple(fc.array(opArb, { maxLength: 6 }), fc.boolean(), fc.boolean()).map(([theirs, fullGroups, fullMembers]) => {
+    let d = theirs.reduce(apply, shown);
+    for (let i = 0; fullGroups && canAddGroup(d); i++) d = addGroup(d, `Filler ${i}`, `gf${i}`);
+    const memberOf = { ...d.memberOf };
+    for (let i = 0; fullMembers && Object.keys(memberOf).length < MAX_MEMBERSHIPS; i++) memberOf[`box:f${i}`] = "g1";
+    return { ...d, memberOf };
+  });
+const NEW_NAMES = [...NAMES, "Home", "Work", "work"];
+
+test("G2: a change of several steps (Done with renames and an add, Move into a new group) does every step on the groups saved by then, or leaves them the same object", () => {
+  const step = fc.record({
+    drafts: fc.uniqueArray(fc.tuple(fc.constantFrom(...IDS), fc.constantFrom(...NEW_NAMES)), { maxLength: 3, selector: ([id]) => id }),
+    addText: fc.constantFrom(...NEW_NAMES),
+    key: fc.constantFrom(...KEYS.filter(isGroupKey)),
+    name: fc.constantFrom(...NEW_NAMES),
+  });
+  const named = (d: BoxGroups, name: string) => d.groups.filter((g) => g.name.toLowerCase() === name.trim().toLowerCase());
+  fc.assert(
+    fc.property(
+      docArb.chain((shown) => fc.tuple(fc.constant(shown), savedArb(shown), step)),
+      ([shown, saved, { drafts, addText, key, name }]) => {
+        assert.ok(valid(saved));
+        const done = doneCheck(shown, new Map(drafts), addText);
+        if (done.change !== null) {
+          const after = done.change(saved);
+          assert.ok(valid(after));
+          // Drafts of groups shown that change a name.
+          const renames = new Map(drafts.filter(([id, draft]) => shown.groups.some((g) => g.id === id && g.name !== draft.trim())));
+          const adding = addText.trim() !== "";
+          if (after !== saved) {
+            // Every rename of a group still there is made, and the add.
+            if (renames.size > 0) assert.ok(saved.groups.some((g) => renames.has(g.id)), "a rename of no group there");
+            for (const g of saved.groups) {
+              const draft = renames.get(g.id);
+              assert.equal(after.groups.find((x) => x.id === g.id)?.name, draft === undefined ? g.name : draft.trim());
+            }
+            assert.equal(after.groups.length, saved.groups.length + (adding ? 1 : 0));
+            if (adding) assert.equal(after.groups.at(-1)!.name, addText.trim());
+            assert.equal(after.memberOf, saved.memberOf);
+          }
+        }
+        const move = moveCheck(shown, key, { kind: "new", name });
+        if (move.change !== null) {
+          const after = move.change(saved);
+          assert.ok(valid(after));
+          if (after !== saved) {
+            // The row is in the group of that name: the one made meanwhile, or a new one at the end.
+            const [group] = named(after, name);
+            assert.equal(after.memberOf[key], group!.id);
+            const made = named(saved, name).length === 0;
+            assert.equal(after.groups.length, saved.groups.length + (made ? 1 : 0));
+            if (made) assert.deepEqual(after.groups.at(-1), { id: group!.id, name: name.trim() });
+          }
+        }
+      },
+    ),
     params,
   );
 });

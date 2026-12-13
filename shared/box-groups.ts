@@ -11,7 +11,8 @@ import { cappedArray, cappedRecord } from "./capped";
  *
  * Every change is a function applied to the latest saved document (see `setSingleService` in
  * `shared/assignment.ts`): each is safe on any valid document, keeps the limits, and leaves the
- * document as it is (the same object) when it cannot be made there.
+ * document as it is (the same object) when it cannot be made there. A change of several steps is
+ * built with `allOrNone`, so it is made whole or not at all.
  */
 
 /** Most groups a document holds. */
@@ -190,4 +191,21 @@ export function moveKey(doc: BoxGroups, key: string, id: string | null): BoxGrou
   if (!doc.groups.some((g) => g.id === id)) return doc;
   if (!canMoveKey(doc, key)) return doc;
   return { ...doc, memberOf: { ...rest, [key]: id } };
+}
+
+/**
+ * A change of several steps, each applied to what the one before gave: when any of them leaves the
+ * document as it is, the whole gives the document it got (the same object). Every change of more
+ * than one step is built with it, so none is made in part; a step with nothing to do is left out.
+ */
+export function allOrNone(...steps: ReadonlyArray<(doc: BoxGroups) => BoxGroups>): (doc: BoxGroups) => BoxGroups {
+  return (doc) => {
+    let next = doc;
+    for (const step of steps) {
+      const after = step(next);
+      if (after === next) return doc;
+      next = after;
+    }
+    return next;
+  };
 }

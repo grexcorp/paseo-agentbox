@@ -1,5 +1,6 @@
 import {
   addGroup,
+  allOrNone,
   canAddGroup,
   canMoveKey,
   groupNameProblem,
@@ -18,8 +19,9 @@ import { BOX_TEXTS } from "./boxes-texts";
  * change each sends. A change is a function the screen applies to the groups as saved when it
  * writes (`useSettingsUpdater`), never a document made from the one on screen; it is checked here
  * against the document shown, so the reader sees why it cannot be made, and `writeGroups` says
- * when the groups saved by then leave it nothing to do. Groups only sort the list: nothing here
- * makes a box action.
+ * when the groups saved by then leave it nothing to do. A change of several steps is built with
+ * `allOrNone`, so a step the groups saved by then refuse leaves them as they are and is said too.
+ * Groups only sort the list: nothing here makes a box action.
  */
 
 /** A change of the groups; it gives the document it got (the same object) when it changes nothing there. */
@@ -111,7 +113,7 @@ export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): Gr
       const made = groupNamed(latest, name);
       if (made !== null) return moveKey(latest, key, made.id);
       const id = newGroupId(latest);
-      return moveKey(addGroup(latest, name, id), key, id);
+      return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);
     },
   };
 }
@@ -174,14 +176,10 @@ export function doneCheck(saved: BoxGroups, drafts: ReadonlyMap<string, string>,
     const error = nameError(addText, final) ?? (canAddGroup(saved) ? null : BOX_TEXTS.groupsFull);
     if (error !== null) return { error, field: "add", change: null };
   }
-  return {
-    error: null,
-    field: null,
-    change: (latest) => {
-      const renamed = renames.size === 0 ? latest : renameGroups(latest, renames);
-      return adding ? addGroup(renamed, addText, newGroupId(renamed)) : renamed;
-    },
-  };
+  const steps: GroupsChange[] = [];
+  if (renames.size > 0) steps.push((d) => renameGroups(d, renames));
+  if (adding) steps.push((d) => addGroup(d, addText, newGroupId(d)));
+  return { error: null, field: null, change: allOrNone(...steps) };
 }
 
 export interface ClearGroupsDialog {
