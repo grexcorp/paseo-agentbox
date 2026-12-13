@@ -112,6 +112,8 @@ export interface Tile {
   label: string;
   /** Null while it is not known. */
   count: number | null;
+  /** Whether the count is known, still loading, or cannot be read: each looks different. */
+  state: Known;
   value: string;
   chosen: boolean;
 }
@@ -155,14 +157,19 @@ const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.initial, 
 
 export function connectionsView(model: ConnectionsModel, state: TabState): ConnectionsView {
   const { counts } = model;
-  const tile = (pivot: Pivot, n: number | null): Tile => ({
+  const tile = (pivot: Pivot, n: number | null, known: Known): Tile => ({
     pivot,
     label: CONNECTION_TEXTS.tiles[pivot],
     count: n,
-    value: n === null ? CONNECTION_TEXTS.unknown : String(n),
+    state: n === null ? known : "ready",
+    value: n !== null ? String(n) : known === "unreadable" ? CONNECTION_TEXTS.tileCantRead : CONNECTION_TEXTS.unknown,
     chosen: state.pivot === pivot,
   });
-  const tiles = [tile("projects", counts.projects), tile("accounts", counts.accounts), tile("services", counts.services)];
+  const tiles = [
+    tile("projects", counts.projects, "ready"),
+    tile("accounts", counts.accounts, model.claude),
+    tile("services", counts.services, model.vault),
+  ];
   const listed = model.accounts.length > 0;
   const columns: Columns = {
     box: model.boxes === "ready" || model.boxes === "loading" ? CONNECTION_TEXTS.box : null,

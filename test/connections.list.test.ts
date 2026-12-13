@@ -18,6 +18,7 @@ import {
   type TabState,
 } from "../client/connections-list";
 import { connectionsModel, type Inputs } from "../client/connections-model";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
 
@@ -39,12 +40,12 @@ const sectionsOf = (v: ConnectionsView) => v.sections.map((s) => [s.title, s.cou
 test("three tiles count the projects, the Claude accounts and the services; Projects is chosen at first", () => {
   const v = view();
   assert.deepEqual(
-    v.tiles.map((t) => [t.pivot, t.label, t.count, t.value, t.chosen]),
+    v.tiles.map((t) => [t.pivot, t.label, t.count, t.state, t.value, t.chosen]),
     [
-      ["projects", "Projects", 4, "4", true],
-      ["accounts", "Claude accounts", 3, "3", false],
+      ["projects", "Projects", 4, "ready", "4", true],
+      ["accounts", "Claude accounts", 3, "ready", "3", false],
       // A bundle counts once, like a service: github, stripe and the bundle observability.
-      ["services", "Services", 3, "3", false],
+      ["services", "Services", 3, "ready", "3", false],
     ],
   );
   assert.equal(START.pivot, "projects");
@@ -130,7 +131,7 @@ test("no Claude account listed: the account is left out of every row, the tile c
 
 test("Claude account settings still loading: Checking in the account column, no number on the tile, never no accounts", () => {
   const v = view({ claude: "loading" }, { opened: new Set(["p-shop"]) });
-  assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.value], [null, "…"]);
+  assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.state, v.tiles[1]!.value], [null, "loading", "…"]);
   assert.equal(v.columns.account, "Claude account");
   for (const r of projectRows(v)) assert.deepEqual(r.account, { mark: null, name: "Checking…" }, r.title);
   assert.deepEqual([row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how], [null, "Checking…"]);
@@ -149,7 +150,8 @@ test("Claude account settings that cannot be read: one sentence with where to lo
   for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
     const v = view({ claude: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
     assert.deepEqual(v.notices, [notice], pivot);
-    assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.value], [null, "…"]);
+    // Unlike loading (…), the tile says it cannot be read, instead of a number.
+    assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.state, v.tiles[1]!.value], [null, "unreadable", "Can't be read"]);
     assert.equal(v.columns.account, null);
     const all = stringsIn(v);
     for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
@@ -164,7 +166,7 @@ test("Claude account settings that cannot be read: one sentence with where to lo
 
 test("Agent Vault settings still loading: services say Checking, the tile has no number", () => {
   const v = view({ vault: "loading" }, { opened: new Set(["p-shop"]) });
-  assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.value], [null, "…"]);
+  assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.state, v.tiles[2]!.value], [null, "loading", "…"]);
   assert.equal(v.columns.services, "Services");
   assert.equal(row(v, "web-shop").services, "Checking…");
   assert.deepEqual(row(v, "web-shop").more?.services.chips, []);
@@ -184,7 +186,7 @@ test("Agent Vault settings that cannot be read: one sentence with where to look,
   for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
     const v = view({ vault: "unreadable" }, { pivot, opened: new Set(["p-shop"]) });
     assert.deepEqual(v.notices, [notice], pivot);
-    assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.value], [null, "…"]);
+    assert.deepEqual([v.tiles[2]!.count, v.tiles[2]!.state, v.tiles[2]!.value], [null, "unreadable", "Can't be read"]);
     assert.equal(v.columns.services, null);
     const all = stringsIn(v);
     for (const none of ["No services", "None", "Checking…"]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
@@ -555,6 +557,18 @@ test("on a phone: tile labels are never cut, the search spans the width, a title
   assert.doesNotMatch(component("TileButton"), /numberOfLines/);
   assert.match(component("Search"), /width: compact \? "100%" : SEARCH_WIDTH/);
   assert.match(component("ProjectLine"), /numberOfLines=\{compact \? 2 : 1\}/);
+});
+
+test("a tile whose settings cannot be read says so in small muted words where the number stands, so it never looks like loading", () => {
+  const tile = component("TileButton");
+  assert.match(tile, /const unreadable = tile\.state === "unreadable";/);
+  assert.match(tile, /accessibilityLabel=\{CONNECTION_TEXTS\.tileLabel\(tile\)\}/);
+  // Read aloud: the number before its label, a sentence after it.
+  const [, accounts] = view({ claude: "unreadable" }).tiles;
+  assert.equal(CONNECTION_TEXTS.tileLabel(view().tiles[1]!), "3 Claude accounts");
+  assert.equal(CONNECTION_TEXTS.tileLabel(accounts!), "Claude accounts: Can't be read");
+  assert.match(tile, /fontSize: unreadable \? SMALL \+ 1 : NUMBER, lineHeight: NUMBER_LINE/);
+  assert.match(tile, /color: tile\.chosen \? surface0 : unreadable \? quiet : foreground/);
 });
 
 test("under More every jump sits at the right end of its line, beside the value, the same in both layouts", () => {

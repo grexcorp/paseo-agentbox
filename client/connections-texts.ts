@@ -17,9 +17,13 @@ const SERVICES = "Services";
 export const CONNECTION_TEXTS = {
   intro: "What each project uses. Changes are made in the other tabs.",
   tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES },
-  tileLabel: (value: string, label: string) => `${value} ${label}`,
+  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it. */
+  tileLabel: ({ value, label, state }: { value: string; label: string; state: string }) =>
+    state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`,
   /** A tile's number while it is not known yet. */
   unknown: "…",
+  /** In place of a tile's number when its settings cannot be read. */
+  tileCantRead: "Can't be read",
   search: "Find a project",
 
   projects: BOX_TEXTS.projects,

@@ -139,10 +139,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
 function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
   const { theme, quiet } = look;
   const { foreground, surface0, surface1, surface2, border } = theme.colors;
+  const unreadable = tile.state === "unreadable";
   return (
     <Pressable
       accessibilityRole="tab"
-      accessibilityLabel={CONNECTION_TEXTS.tileLabel(tile.value, tile.label)}
+      accessibilityLabel={CONNECTION_TEXTS.tileLabel(tile)}
       accessibilityState={{ selected: tile.chosen }}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -156,7 +157,15 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
         backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
       })}
     >
-      <Text style={{ color: tile.chosen ? surface0 : foreground, fontSize: NUMBER, lineHeight: NUMBER_LINE, fontWeight: "700" }}>{tile.value}</Text>
+      <Text
+        style={{
+          color: tile.chosen ? surface0 : unreadable ? quiet : foreground,
+          fontSize: unreadable ? SMALL + 1 : NUMBER, lineHeight: NUMBER_LINE,
+          fontWeight: unreadable ? "400" : "700",
+        }}
+      >
+        {tile.value}
+      </Text>
       <Text style={{ color: tile.chosen ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
         {tile.label}
       </Text>
