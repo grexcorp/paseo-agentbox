@@ -34,8 +34,8 @@ import {
   type BoxesView,
   type BoxRow,
   type CallRefusal,
-  type ChangeDialog,
-  type SetUpDialog,
+  type ChoiceView,
+  type ConfirmDialog,
   type GroupsState,
   type Section,
   type TabProject,
@@ -57,6 +57,7 @@ import {
   FoldingSection,
   Meter,
   Notice,
+  QUIET_INSET,
   RowNotice,
   SMALL,
   SMALL_LINE,
@@ -80,7 +81,7 @@ type Dialog =
   | { kind: "setUp"; name: string }
   | { kind: "delete"; name: string }
   /** A profile or memory change, as the view model made it when the value was chosen. */
-  | { kind: "change"; dialog: ChangeDialog }
+  | { kind: "change"; dialog: ConfirmDialog }
   | { kind: "new" }
   | { kind: "move"; group: string; title: string }
   | { kind: "groups" }
@@ -321,7 +322,7 @@ function Row({
   const group = row.group;
   const choices = row.more.choices;
   /** A select's choice opens the view model's dialog for it; the current value, or one it refuses, opens none. */
-  const choose = (change: ChangeDialog | null) => (change === null ? undefined : ask({ kind: "change", dialog: change }));
+  const choose = (change: ConfirmDialog | null) => (change === null ? undefined : ask({ kind: "change", dialog: change }));
   return (
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
@@ -388,18 +389,10 @@ function Row({
           )}
           {choices !== null ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}>
-              <AttentionCard theme={theme} tone="neutral" strongLines>
-                <SettingsSelect
-                  label={choices.profile.label}
-                  hint={choices.profile.hint ?? undefined}
-                  value={choices.profile.value}
-                  options={choices.profile.options}
-                  disabled={choices.profile.disabled}
-                  onValueChange={(value) => choose(changeDialog(row, "profile", value))}
-                />
-              </AttentionCard>
+              <ChoiceCard choice={choices.profile} onChoose={(value) => choose(changeDialog(row, "profile", value))} theme={theme} />
               {choices.note !== null ? <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{choices.note}</Text> : null}
-              <View style={{ flexDirection: "row" }}>
+              {/* Pulled in so the toggle's text starts at the cards' edge. */}
+              <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
                 <Button
                   kind="plain"
                   label={BOX_TEXTS.advanced}
@@ -410,16 +403,7 @@ function Row({
                 />
               </View>
               {advanced ? (
-                <AttentionCard theme={theme} tone="neutral" strongLines>
-                  <SettingsSelect
-                    label={choices.memory.label}
-                    hint={choices.memory.hint ?? undefined}
-                    value={choices.memory.value}
-                    options={choices.memory.options}
-                    disabled={choices.memory.disabled}
-                    onValueChange={(value) => choose(changeDialog(row, "memory", value))}
-                  />
-                </AttentionCard>
+                <ChoiceCard choice={choices.memory} onChoose={(value) => choose(changeDialog(row, "memory", value))} theme={theme} />
               ) : null}
             </View>
           ) : null}
@@ -451,6 +435,22 @@ function Row({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** One of More's selects, in a card of its own, as the view model shows it. */
+function ChoiceCard({ choice, onChoose, theme }: { choice: ChoiceView; onChoose(value: string): void; theme: PluginTheme }) {
+  return (
+    <AttentionCard theme={theme} tone="neutral" strongLines>
+      <SettingsSelect
+        label={choice.label}
+        hint={choice.hint ?? undefined}
+        value={choice.value}
+        options={choice.options}
+        disabled={choice.disabled}
+        onValueChange={onChoose}
+      />
+    </AttentionCard>
   );
 }
 
@@ -506,7 +506,7 @@ function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
 }
 
 /** Set Up Again, or a profile or memory change: what happens, then Cancel or the verb; sends the request of the dialog shown. */
-function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: SetUpDialog | ChangeDialog }) {
+function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: ConfirmDialog }) {
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>

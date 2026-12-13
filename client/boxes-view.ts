@@ -1,5 +1,5 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
-import { boxActionArgv, NO_BOX, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
+import { boxActionArgv, NO_BOX, STANDARD_ARG, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
 import { boxKey, groupOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import type { BoxProfile } from "../shared/box-profiles";
 import {
@@ -266,14 +266,14 @@ function activityOf(name: string, answer: BoxesResult, tab: TabState, atProject:
 
 const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null, choices: null };
 
-/** The profile select's value for Standard: never a profile name (`PROFILE_NAME_PATTERN`); a request says null. */
-const STANDARD_PROFILE = "-";
-
-/** The selects for a box, with the box's values; a value no box list could hold reads as Standard. */
+/**
+ * The selects for a box, with the box's values; a value no box list could hold reads as Standard.
+ * The profile select's value for Standard is `STANDARD_ARG`, never a profile name; a request says null.
+ */
 function choicesOf(box: Box, profiles: readonly BoxProfile[], disabled: boolean): BoxChoices {
   const offered = new Map<string, BoxProfile>();
   for (const p of profiles) if (PROFILE_NAME_PATTERN.test(p.name) && !offered.has(p.name)) offered.set(p.name, p);
-  const options = [{ label: BOX_TEXTS.standard, value: STANDARD_PROFILE }, ...[...offered.values()].map((p) => ({ label: p.title, value: p.name }))];
+  const options = [{ label: BOX_TEXTS.standard, value: STANDARD_ARG }, ...[...offered.values()].map((p) => ({ label: p.title, value: p.name }))];
   const current = typeof box.profile === "string" && PROFILE_NAME_PATTERN.test(box.profile) ? box.profile : null;
   let hint: string | null = BOX_TEXTS.standardAbout;
   if (current !== null) {
@@ -285,7 +285,7 @@ function choicesOf(box: Box, profiles: readonly BoxProfile[], disabled: boolean)
   const memory = MEMORY_SIZES.find((size) => size === box.memory) ?? STANDARD_MEMORY;
   const locked = box.role !== null;
   return {
-    profile: { label: BOX_TEXTS.profile, value: current ?? STANDARD_PROFILE, options, hint, disabled: disabled || locked },
+    profile: { label: BOX_TEXTS.profile, value: current ?? STANDARD_ARG, options, hint, disabled: disabled || locked },
     memory: {
       label: BOX_TEXTS.memory,
       value: memory,
@@ -557,7 +557,8 @@ export function newBoxCheck(value: string, projects: readonly TabProject[], answ
   return { message, error: false, request: request({ action: "new", name: value }) };
 }
 
-export interface SetUpDialog {
+/** A dialog that asks to confirm one request: Set Up Again, a profile or memory change. */
+export interface ConfirmDialog {
   title: string;
   text: string;
   confirm: string;
@@ -565,7 +566,7 @@ export interface SetUpDialog {
 }
 
 /** The Set Up Again dialog; null for a name that is no box name. */
-export function setUpDialog(name: string): SetUpDialog | null {
+export function setUpDialog(name: string): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
   return { title: BOX_TEXTS.setUpTitle(called(name)), text: BOX_TEXTS.setUpWhat, confirm: BOX_TEXTS.setUpConfirm, request: renew };
@@ -594,21 +595,19 @@ export function deleteDialog(name: string, withData: boolean): DeleteDialog | nu
   };
 }
 
-export type ChangeDialog = SetUpDialog;
-
 /**
  * The dialog for choosing `value` in a row's Profile or Memory select; null for the value the box
  * has, a value the select does not offer, a disabled select or a row without the selects. Standard
  * asks for null.
  */
-export function changeDialog(row: BoxRow, which: "profile" | "memory", value: string): ChangeDialog | null {
+export function changeDialog(row: BoxRow, which: "profile" | "memory", value: string): ConfirmDialog | null {
   const choice = row.more.choices?.[which];
   if (row.name === null || !choice || choice.disabled || value === choice.value) return null;
   const option = choice.options.find((o) => o.value === value);
   if (!option) return null;
   const name = row.name;
   if (which === "profile") {
-    const made = request({ action: "profile", name, profile: value === STANDARD_PROFILE ? null : value });
+    const made = request({ action: "profile", name, profile: value === STANDARD_ARG ? null : value });
     if (made === null) return null;
     return { title: BOX_TEXTS.profileTitle(called(name)), text: BOX_TEXTS.profileWhat(option.label), confirm: BOX_TEXTS.profileConfirm, request: made };
   }

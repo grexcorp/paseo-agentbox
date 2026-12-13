@@ -756,12 +756,20 @@ test("B18: the screen sends an action only as a request the view model made, thr
   assert.deepEqual([...new Set(sent)].sort(), ["check.request", "dialog.request", "r", "row.main.request"]);
   assert.match(screen, /send: \(r: TabRequest\) => void send\(r\)/);
   // A select only opens the dialog the view model makes for the value chosen; it sends nothing itself.
+  // The one select is in ChoiceCard, which hands the value on; each of the two cards opens the change dialog.
   const selects = screen.match(/<SettingsSelect\b[^]*?\/>/g) ?? [];
-  assert.equal(selects.length, 2);
-  for (const select of selects) {
-    assert.doesNotMatch(select, /\bsend\(|\bact\(/);
-    assert.match(select, /changeDialog\(row, "(profile|memory)", value\)/);
-  }
+  assert.equal(selects.length, 1);
+  assert.doesNotMatch(selects[0]!, /\bsend\(|\bact\(/);
+  assert.match(selects[0]!, /onValueChange=\{onChoose\}/);
+  const card = screen.match(/\nfunction ChoiceCard\([^]*?\n\}/)?.[0] ?? "";
+  assert.ok(card.includes(selects[0]!));
+  assert.doesNotMatch(card, /\bsend\(|\bact\(/);
+  const cards = screen.match(/<ChoiceCard\b[^]*?\/>/g) ?? [];
+  assert.deepEqual(
+    cards.map((use) => use.match(/onChoose=\{\(value\) => choose\(changeDialog\(row, "(profile|memory)", value\)\)\}/)?.[1]),
+    ["profile", "memory"],
+  );
+  for (const use of cards) assert.doesNotMatch(use, /\bsend\(|\bact\(/);
 });
 
 const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({

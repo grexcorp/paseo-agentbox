@@ -69,10 +69,11 @@ export type BoxActionPlan =
  */
 export function boxActionArgv(input: unknown): BoxActionPlan {
   if (typeof input !== "object" || input === null) return { ok: false };
-  const proto: unknown = Object.getPrototypeOf(input);
-  if (proto !== Object.prototype && proto !== null) return { ok: false };
   let fields: Record<string, unknown>;
+  // A proxy can throw at any of these steps (revoked, or a trap that throws): that is a refusal.
   try {
+    const proto: unknown = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return { ok: false };
     const entries = Object.entries(input);
     // Checked here as well as by the schema, which passes over an own key named `__proto__`.
     if (entries.some(([key]) => !INPUT_KEYS.has(key))) return { ok: false };

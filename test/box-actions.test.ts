@@ -251,6 +251,20 @@ test("B11: examples", () => {
   }
   // A plain object without a prototype is taken like any plain object.
   assert.deepEqual(argv(Object.assign(Object.create(null), { action: "profile", name: "web-shop", profile: "lean" })), ["profile", "web-shop", "lean"]);
+  // A proxy that throws wherever it is looked at is refused, not a throw: a revoked one, one whose
+  // prototype cannot be read, one whose keys cannot be listed.
+  const fail = () => {
+    throw new Error("trap");
+  };
+  const revocable = Proxy.revocable({ action: "rm", name: "web-shop" }, {});
+  revocable.revoke();
+  for (const input of [
+    revocable.proxy,
+    new Proxy({ action: "rm", name: "web-shop" }, { getPrototypeOf: fail }),
+    new Proxy({ action: "rm", name: "web-shop" }, { ownKeys: fail }),
+  ]) {
+    assert.equal(argv(input), null);
+  }
 });
 
 /** Every source file the plugin ships, with its text. */

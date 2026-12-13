@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONTROL, PROFILE_NAME_PATTERN } from "./boxes";
+import { characterCount, CONTROL, PROFILE_NAME_PATTERN, readNamedList, type ListRefusal } from "./boxes";
 
 /*
  * The profiles a box can be given besides Standard: the list the box command prints for
@@ -14,11 +14,14 @@ export const PROFILE_TITLE_MAX = 40;
 /** The longest description of a profile, in characters. */
 export const PROFILE_ABOUT_MAX = 200;
 
+/** Text of `min` to `max` characters (code points, `characterCount`), without control or format characters. */
 const text = (min: number, max: number) =>
   z
     .string()
-    .min(min)
-    .max(max)
+    .refine((value) => {
+      const count = characterCount(value);
+      return count >= min && count <= max;
+    }, `${min} to ${max} characters`)
     .refine((value) => !CONTROL.test(value), "control character");
 
 /** One profile. Keys beyond these are dropped; every value is checked strictly. */
@@ -31,32 +34,14 @@ export const boxProfileSchema = z.object({
 });
 export type BoxProfile = z.output<typeof boxProfileSchema>;
 
-export type ProfileList =
-  | { ok: true; profiles: BoxProfile[]; skipped: number }
-  | { ok: false; reason: "output is not valid JSON" | "output is not a JSON array" | `output has more than ${typeof MAX_PROFILES} entries` };
+export type ProfileList = { ok: true; profiles: BoxProfile[]; skipped: number } | { ok: false; reason: ListRefusal<typeof MAX_PROFILES> };
 
 /**
- * Reads the output of `profiles --json`. An array of more than 50 entries is refused before any
- * entry is read, so a huge list costs no check per entry. Invalid entries are skipped and counted,
- * so are all entries of a name that more than one valid entry claims. Never throws, and the reason
- * names no part of the output.
+ * Reads the output of `profiles --json` (`readNamedList`). An array of more than 50 entries is
+ * refused before any entry is read, so a huge list costs no check per entry. Invalid entries and
+ * all entries of a name given twice are skipped and counted. Never throws.
  */
 export function parseProfiles(stdout: string): ProfileList {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    return { ok: false, reason: "output is not valid JSON" };
-  }
-  if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
-  if (parsed.length > MAX_PROFILES) return { ok: false, reason: `output has more than ${MAX_PROFILES} entries` };
-  const valid: BoxProfile[] = [];
-  for (const entry of parsed) {
-    const result = boxProfileSchema.safeParse(entry);
-    if (result.success) valid.push(result.data);
-  }
-  const claims = new Map<string, number>();
-  for (const profile of valid) claims.set(profile.name, (claims.get(profile.name) ?? 0) + 1);
-  const profiles = valid.filter((profile) => claims.get(profile.name) === 1);
-  return { ok: true, profiles, skipped: parsed.length - profiles.length };
+  const list = readNamedList(stdout, boxProfileSchema, { refuseOver: MAX_PROFILES });
+  return list.ok ? { ok: true, profiles: list.items, skipped: list.skipped } : list;
 }

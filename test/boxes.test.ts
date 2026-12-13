@@ -405,15 +405,17 @@ test("B6: examples of folder names", () => {
 
 const PROFILE_KEYS = ["about", "name", "title"];
 const CONTROL_CHARS = ["\u0000", "\n", "\r", "\t", "\u007f", "\u0085", "​", "‎", "‮", "⁦", "⁩", "­", "﻿", " ", " "];
-/** Text without control or format characters, in code units at most `max` long. */
+/** Characters as the profile list counts them: code points, so an emoji is one, not two code units. */
+const chars = (text: string) => [...text].length;
+/** Text without control or format characters, of `min` to `max` characters. */
 const textArb = (min: number, max: number) =>
   fc
     .oneof(fc.string({ minLength: min, maxLength: max }), fc.string({ unit: "binary", minLength: min, maxLength: max }))
-    .filter((t) => t.length >= min && t.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(t));
+    .filter((t) => chars(t) >= min && chars(t) <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(t));
 const validProfileArb = fc.record({
   name: fc.oneof(fc.stringMatching(PROFILE_NAME_PATTERN), fc.constantFrom("lean", "web", "data-science", "0", "a".repeat(32))),
-  title: fc.oneof(textArb(1, 40).filter((t) => t.trim() !== ""), fc.constantFrom("Lean", "Web", "T".repeat(40), "Été", "日本")),
-  about: fc.oneof(textArb(0, 200), fc.constantFrom("", "Fewer tools, faster start.", "a".repeat(200))),
+  title: fc.oneof(textArb(1, 40).filter((t) => t.trim() !== ""), fc.constantFrom("Lean", "Web", "T".repeat(40), "Été", "日本", "\u{1F600}".repeat(40))),
+  about: fc.oneof(textArb(0, 200), fc.constantFrom("", "Fewer tools, faster start.", "a".repeat(200), "\u{1D49C}".repeat(200))),
 });
 type ProfileEntry = Record<string, unknown>;
 const profileBreakers: Array<fc.Arbitrary<(e: ProfileEntry) => unknown>> = [
@@ -423,11 +425,11 @@ const profileBreakers: Array<fc.Arbitrary<(e: ProfileEntry) => unknown>> = [
   fc
     .tuple(fc.constantFrom(...CONTROL_CHARS), fc.nat(5))
     .map(([c, at]) => (e: ProfileEntry) => ({ ...e, title: `${String(e.title).slice(0, at)}${c}${String(e.title).slice(at)}`.slice(0, 40) })),
-  fc.constantFrom<unknown>("", " ", "\u00a0\u3000", "T".repeat(41), "\u{1F600}".repeat(21), 4, null, false, ["Lean"]).map((title) => (e: ProfileEntry) => ({ ...e, title })),
+  fc.constantFrom<unknown>("", " ", "\u00a0\u3000", "T".repeat(41), "\u{1F600}".repeat(41), 4, null, false, ["Lean"]).map((title) => (e: ProfileEntry) => ({ ...e, title })),
   fc
     .tuple(fc.constantFrom(...CONTROL_CHARS), fc.nat(5))
     .map(([c, at]) => (e: ProfileEntry) => ({ ...e, about: `${String(e.about).slice(0, at)}${c}${String(e.about).slice(at)}`.slice(0, 200) })),
-  fc.constantFrom<unknown>("a".repeat(201), 0, null, true, { text: "x" }).map((about) => (e: ProfileEntry) => ({ ...e, about })),
+  fc.constantFrom<unknown>("a".repeat(201), "\u{1D49C}".repeat(201), 0, null, true, { text: "x" }).map((about) => (e: ProfileEntry) => ({ ...e, about })),
   fc.constantFrom("name", "title", "about").map((key) => (e: ProfileEntry) => {
     const { [key]: _gone, ...rest } = e;
     return rest;
@@ -450,8 +452,8 @@ function assertKeptAreProfiles(profiles: readonly BoxProfile[]) {
   for (const profile of profiles) {
     assert.deepEqual(Object.keys(profile).sort(), PROFILE_KEYS);
     assert.match(profile.name, PROFILE_NAME_PATTERN);
-    assert.ok(profile.title.trim() !== "" && profile.title.length <= 40);
-    assert.ok(profile.about.length <= 200);
+    assert.ok(profile.title.trim() !== "" && chars(profile.title) <= 40);
+    assert.ok(chars(profile.about) <= 200);
     assert.doesNotMatch(profile.title + profile.about, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
   }
 }
@@ -522,6 +524,11 @@ test("B21: examples: names, titles and texts that could mislead are skipped; ext
   });
   const longest = { ...lean, title: "T".repeat(40), about: "a".repeat(200) };
   assert.deepEqual(read([longest]), { ok: true, profiles: [longest], skipped: 0 });
+  // Characters are code points: 40 emoji make a title (80 code units), 200 astral letters an about.
+  const astral = { ...lean, title: "\u{1F600}".repeat(40), about: "\u{1D49C}".repeat(200) };
+  assert.deepEqual(read([astral]), { ok: true, profiles: [astral], skipped: 0 });
+  assert.deepEqual(read([{ ...astral, title: "\u{1F600}".repeat(41) }]), { ok: true, profiles: [], skipped: 1 });
+  assert.deepEqual(read([{ ...astral, about: "\u{1D49C}".repeat(201) }]), { ok: true, profiles: [], skipped: 1 });
   const skipped: unknown[] = [
     ...["-", "--json", "-lean", "none ", "../x", "a/b", "Lean", "LEAN", "", "a".repeat(33), "le​an", "‮lean", "lean\n"].map((name) => ({ ...lean, name })),
     ...["", "T".repeat(41), "Le‮an", "Le⁦an⁩", "Le​an", "Lean\nRun this", "Lean ", "Lean\u0000", "­Lean", " ", "   "].map((title) => ({ ...lean, title })),
