@@ -328,6 +328,20 @@ test("with automatic switching off, a failed turn at the limit only tells which 
   await stop();
 });
 
+test("a notification Paseo does not show because its window is in front counts as delivered: no failure logged, not sent again", async () => {
+  const { h, stop, logs } = start();
+  h.answerNotifications({ status: "suppressed", reason: "focused" });
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429);
+  await h.runHook("agent.turn.after", failedTurn());
+  await until(() => h.notifications.length === 1, "the hint is sent");
+  await h.runHook("agent.turn.after", failedTurn());
+  await stop();
+  assert.equal(h.notifications.filter((n) => /Personal is at its limit/.test(n.title)).length, 1);
+  assert.deepEqual(logs.filter((line) => /notification/.test(line)), []);
+});
+
 test("a failed turn on an account with room changes nothing", async () => {
   const { h, stop } = start({ autoSwitch: true });
   await h.rpc("agent-vault.claude.check", {});

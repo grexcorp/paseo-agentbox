@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
+import type { PluginNotificationSendResult, PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { createPlugin } from "../server/plugin";
@@ -59,6 +59,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
   let claudeRevision = 1;
   let claudeState: any = { status: "ready", values: claudeSettingsSchema.parse(claudeInitial), revision: "1" };
   const notifications: Array<{ title: string; body: string; key?: string; open?: unknown }> = [];
+  /** Paseo's answer to a notification; `sent` unless a test sets another. */
+  let notificationAnswer: PluginNotificationSendResult | null = null;
   const sent: Array<{ id: string; text: string }> = [];
   /** Agents whose reload or send fails. */
   const failingAgents = new Set<string>();
@@ -119,7 +121,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     notifications: {
       send: async (input: { title: string; body: string; key?: string; open?: unknown }) => {
         notifications.push(input);
-        return { status: "sent", notificationId: String(notifications.length) };
+        return notificationAnswer ?? { status: "sent", notificationId: String(notifications.length) };
       },
     },
     registerUsageSource: (source: any) => {
@@ -149,6 +151,10 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     failingAgents,
     agentModels,
     notifications,
+    /** Paseo answers every later notification with `answer` (`suppressed` when its window is in front). */
+    answerNotifications(answer: PluginNotificationSendResult) {
+      notificationAnswer = answer;
+    },
     usageSource: () => usageSource,
     metadataWrites,
     claudeSettings: () => claudeState.values as ClaudeSettings,

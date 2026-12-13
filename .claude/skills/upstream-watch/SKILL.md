@@ -56,7 +56,7 @@ Kept here; a run does not derive them anew.
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
-  as of 0.20.3): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
+  as of 0.21.2): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
   the profile and memory changes take minutes; a limit below about 5 s would cut off the boxes list (its runs,
   `ls` and `profiles` at the same time, may take 5 s); `useProjects` with `groupBy`
   (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
@@ -88,10 +88,19 @@ Kept here; a run does not derive them anew.
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
-  `server.notifications.send` with `key` and `open`; `paseo.agents.ref(…).refresh()` and the snapshot's `model`
+  `server.notifications.send` with `key` and `open`, whose answer `host.notify` passes on unchanged: every answer
+  that is not a rejection counts as delivered, also `suppressed` (since 0.21: not shown because Paseo's window is
+  in front, the key left free), so the same notice is not sent again within the plugin's quiet time;
+  `paseo.agents.ref(…).refresh()` and the snapshot's `model`
   and `runtimeInfo.model` (the model an agent's account is checked with);
   `registerUsageSource` (global and session scope with the agent's `env`, `cacheTtlMs`, the report fields
-  `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`); the open hook seeing a reload as a new open.
+  `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`; since 0.21 Paseo keeps the account list of
+  `discover` for 60 s and clears it when a plugin setting, the plugin switch or the providers change); the open
+  hook seeing a reload as a new open.
+- **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
+  does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
+  as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
+  that stops unexpectedly stops the whole daemon; this plugin is not marked `required`.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model
