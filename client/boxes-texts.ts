@@ -132,6 +132,7 @@ export const BOX_TEXTS = {
   groupEmpty: "Empty. Pick this group for a box to put it here.",
   groupsUnreadable: "The saved groups can't be read, so the list shows no groups.",
   groupsNotSaved: "The groups weren't saved. Try again.",
+  groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
   showGroup: (name: string, count: number) => `${name}, ${count}`,
   /** More's button: where the row is, or "Move to Group…" when it is in none. */
   inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${name}…`),

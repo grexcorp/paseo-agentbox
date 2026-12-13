@@ -1,6 +1,7 @@
 import {
   addGroup,
   groupNameProblem,
+  groupNamed,
   groupOf,
   MAX_GROUPS,
   MAX_MEMBERSHIPS,
@@ -16,11 +17,35 @@ import { BOX_TEXTS } from "./boxes-texts";
  * The dialogs of the Boxes tab's own groups, worked out without React: what they show, and the
  * change each sends. A change is a function the screen applies to the groups as saved when it
  * writes (`useSettingsUpdater`), never a document made from the one on screen; it is checked here
- * against the document shown, so the reader sees why it cannot be made. Groups only sort the list:
- * nothing here makes a box action.
+ * against the document shown, so the reader sees why it cannot be made, and `writeGroups` says
+ * when the groups saved by then leave it nothing to do. Groups only sort the list: nothing here
+ * makes a box action.
  */
 
+/** A change of the groups; it gives the document it got (the same object) when it changes nothing there. */
 export type GroupsChange = (saved: BoxGroups) => BoxGroups;
+
+/**
+ * Writes a change with `update` (which applies it to the groups as saved by then) and gives the
+ * one sentence the screen shows, or null. A change that changes nothing on the groups shown writes
+ * nothing; one that changes nothing on the groups saved by then (a group deleted or a name taken
+ * meanwhile) says so, as does a write that fails.
+ */
+export async function writeGroups(
+  shown: BoxGroups,
+  change: GroupsChange,
+  update: (change: GroupsChange) => Promise<boolean>,
+): Promise<string | null> {
+  if (change(shown) === shown) return null;
+  let changed = false;
+  const ok = await update((latest) => {
+    const next = change(latest);
+    changed = next !== latest;
+    return next;
+  });
+  if (!ok) return BOX_TEXTS.groupsNotSaved;
+  return changed ? null : BOX_TEXTS.groupsChangedMeanwhile;
+}
 
 export interface GroupCheck {
   /** One sentence saying what is wrong; null when the change can be made. */
@@ -66,7 +91,10 @@ export function moveDialog(saved: BoxGroups, row: { title: string; group: string
 
 export type MoveChoice = { kind: "group"; id: string | null } | { kind: "new"; name: string };
 
-/** What Move does with the choice: into a group, into none, or into a new group of that name. */
+/**
+ * What Move does with the choice: into a group, into none, or into a new group of that name (into
+ * the group of that name when one was made meanwhile).
+ */
 export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): GroupCheck {
   if (choice.kind === "group") {
     if (choice.id === null) return { error: null, change: (latest) => moveKey(latest, key, null) };
@@ -82,6 +110,9 @@ export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): Gr
   return {
     error: null,
     change: (latest) => {
+      // A group of that name made meanwhile is the one the row goes to.
+      const made = groupNamed(latest, name);
+      if (made !== null) return moveKey(latest, key, made.id);
       const id = newGroupId(latest);
       return moveKey(addGroup(latest, name, id), key, id);
     },

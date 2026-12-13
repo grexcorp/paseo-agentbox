@@ -15,7 +15,7 @@ import { boxGroupsDefinition, collapsedIn, deleteGroup, EMPTY_GROUPS, GROUP_NAME
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, boxesRpc, statusRpc } from "../shared/rpc";
-import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog, type GroupsChange, type MoveChoice } from "./box-groups-view";
+import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import {
   boxesView,
@@ -146,9 +146,10 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
-  /** Writes a change of the groups to the groups as saved by then; says so when it could not. */
+  /** Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing. */
   const changeGroups = (change: GroupsChange) => {
-    void updateGroups(change).then((ok) => (ok ? undefined : toast.error(BOX_TEXTS.groupsNotSaved)));
+    if (saved === null) return;
+    void writeGroups(saved, change, updateGroups).then((message) => (message === null ? undefined : toast.error(message)));
   };
   const toggle = (section: Section) => {
     if (section.id === null) return;
@@ -620,7 +621,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
     const check = doneCheck(saved, drafts, addText);
     if (check.change === null) return setError({ text: check.error ?? "", field: check.field });
     close();
-    if (check.change(saved) !== saved) apply(check.change);
+    apply(check.change);
   };
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>

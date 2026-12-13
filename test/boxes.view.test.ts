@@ -22,7 +22,7 @@ import {
   type GroupsState,
   type TabState,
 } from "../client/boxes-view";
-import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog } from "../client/box-groups-view";
+import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange } from "../client/box-groups-view";
 import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups } from "../shared/box-groups";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
@@ -907,4 +907,37 @@ test("Edit Groups: names to change, Delete per group, a field to add one, Done c
   assert.equal(doneCheck(saved, new Map([["g1", "Lab"]]), "lab").field, "add");
   // Nothing changed: Done just closes.
   assert.equal(doneCheck(saved, new Map([["g1", "Clients"]]), " ").change!(saved), saved);
+});
+
+test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async () => {
+  const shown = groupDoc([["g1", "Clients"]]);
+  /** The groups another app saved meanwhile, with what the screen writes applied to them. */
+  const store = (saved: BoxGroups, ok = true) => {
+    const state = { saved, writes: 0 };
+    const update = async (change: GroupsChange) => {
+      state.writes++;
+      state.saved = change(state.saved);
+      return ok;
+    };
+    return { state, update };
+  };
+  const meanwhile = "The groups changed meanwhile. Check and try again.";
+  // The group was deleted meanwhile: the row is not moved, and the screen says why.
+  const gone = store(EMPTY_GROUPS);
+  assert.equal(await writeGroups(shown, moveCheck(shown, "box:web-shop", { kind: "group", id: "g1" }).change!, gone.update), meanwhile);
+  assert.deepEqual(gone.state.saved, EMPTY_GROUPS);
+  // A name taken meanwhile: the group is not added, and the screen says why.
+  const taken = store(groupDoc([["g1", "Clients"], ["g2", "Lab"]]));
+  assert.equal(await writeGroups(shown, addCheck(shown, "lab").change!, taken.update), meanwhile);
+  assert.equal(await writeGroups(shown, doneCheck(shown, new Map([["g1", "LAB"]]), "").change!, taken.update), meanwhile);
+  // Moving to a new group whose name was made meanwhile moves the row into that group.
+  const made = store(groupDoc([["g2", "Lab"]]));
+  assert.equal(await writeGroups(shown, moveCheck(shown, "box:web-shop", { kind: "new", name: " lab " }).change!, made.update), null);
+  assert.deepEqual(made.state.saved, groupDoc([["g2", "Lab"]], { "box:web-shop": "g2" }));
+  // Nothing to change on the groups shown: nothing is written, nothing said.
+  const same = store(shown);
+  assert.equal(await writeGroups(shown, moveCheck(shown, "box:web-shop", { kind: "group", id: null }).change!, same.update), null);
+  assert.equal(same.state.writes, 0);
+  // A write that fails says so.
+  assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update), "The groups weren't saved. Try again.");
 });

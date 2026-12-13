@@ -184,7 +184,10 @@ by the last test of B9.
 
 The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
 group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: names to change, Delete per
-group, a field to add one, Done checks every name"). That the screen writes the change of the dialog shown, and
+group, a field to add one, Done checks every name"); that a change the groups saved by then leave nothing to do
+is told in one sentence, and that a move to a new group whose name was made meanwhile goes into that group, in "a
+group change the groups saved by then make pointless says so in one sentence; one the shown groups make
+pointless writes nothing". That the screen writes the change of the dialog shown, and
 that a fold is saved on the device, are not tested.
 
 ## Other seeds and replaying a failure

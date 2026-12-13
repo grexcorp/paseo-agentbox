@@ -114,6 +114,12 @@ export function groupOf(doc: BoxGroups, key: string | null): BoxGroup | null {
   return doc.groups.find((g) => g.id === id) ?? null;
 }
 
+/** The group named `name` (trimmed, ignoring case); else null. */
+export function groupNamed(doc: BoxGroups, name: string): BoxGroup | null {
+  const trimmed = name.trim();
+  return doc.groups.find((g) => sameName(g.name, trimmed)) ?? null;
+}
+
 /** An ID no group and no membership of `doc` uses. */
 export function newGroupId(doc: BoxGroups, random: () => string = () => `g${Math.random().toString(36).slice(2, 12)}`): string {
   const used = new Set([...doc.groups.map((g) => g.id), ...Object.values(doc.memberOf)]);
