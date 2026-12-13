@@ -1,5 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { cappedArray } from "./capped";
 
 /**
  * Claude accounts: which account agents use, where the plugin checks each account's usage, and
@@ -36,13 +37,23 @@ export const claudeAccountSchema = z.object({
 });
 export type ClaudeAccount = z.output<typeof claudeAccountSchema>;
 
+/** Each account once; one pass, so its cost grows with the accounts alone. */
+function namedOnce(accounts: ReadonlyArray<{ name: string }>, ctx: z.RefinementCtx) {
+  const seen = new Set<string>();
+  accounts.forEach(({ name }, i) => {
+    if (seen.has(name)) ctx.addIssue({ code: "custom", path: [i, "name"], message: `${name} is listed twice` });
+    seen.add(name);
+  });
+}
+
+/** Past a cap, a list is refused before any of its items is read (`shared/capped.ts`). */
 export const claudeSettingsSchema = z
   .object({
     /** The gateway address of one account, with `{account}` where its name goes. Empty: no checks. */
     gatewayUrl: z.string().trim().max(512).default(""),
     /** Check every account's usage every ten minutes. */
     probe: z.boolean().default(true),
-    accounts: z.array(claudeAccountSchema).max(MAX_ACCOUNTS).default([]),
+    accounts: cappedArray(claudeAccountSchema, MAX_ACCOUNTS).superRefine(namedOnce).default([]),
     /** The account new agents get; empty: none is set, and the launcher's default applies. */
     activeAccount: z.union([accountNameSchema, z.literal("")]).default(""),
     /** Paseo project ID → account name, for projects that use another account than the active one. */
@@ -50,15 +61,7 @@ export const claudeSettingsSchema = z
     /** Move an agent off an account at its limit, and give new agents another account then. */
     autoSwitch: z.boolean().default(false),
     /** Providers whose agents get an account. */
-    providers: z.array(z.string().trim().min(1).max(64)).max(20).default(["claude"]),
-  })
-  .superRefine((value, ctx) => {
-    const names = value.accounts.map((a) => a.name);
-    names.forEach((name, i) => {
-      if (names.indexOf(name) !== i) {
-        ctx.addIssue({ code: "custom", path: ["accounts", i, "name"], message: `${name} is listed twice` });
-      }
-    });
+    providers: cappedArray(z.string().trim().min(1).max(64), 20).default(["claude"]),
   });
 
 export type ClaudeSettings = z.output<typeof claudeSettingsSchema>;

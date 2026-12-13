@@ -1,6 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { BOX_NAME_PATTERN, CONTROL } from "./boxes";
+import { cappedArray, cappedRecord } from "./capped";
 
 /*
  * Own groups of the Boxes tab: sections the owner makes to sort the list, like folders (a row is in
@@ -72,23 +73,27 @@ const groupSchema = z
   })
   .strict();
 
+/** Each group ID once, each name once ignoring case; one pass, so its cost grows with the groups alone. */
+function listedOnce(groups: ReadonlyArray<{ id: string; name: string }>, ctx: z.RefinementCtx) {
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  groups.forEach((group, i) => {
+    const name = group.name.toLowerCase();
+    if (ids.has(group.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: "Listed twice" });
+    if (names.has(name)) ctx.addIssue({ code: "custom", path: [i, "name"], message: "Listed twice" });
+    ids.add(group.id);
+    names.add(name);
+  });
+}
+
+/** Past a cap, a document is refused before any group or membership is read (`shared/capped.ts`). */
 export const boxGroupsSchema = z
   .object({
-    groups: z.array(groupSchema).max(MAX_GROUPS).default([]),
+    groups: cappedArray(groupSchema, MAX_GROUPS).superRefine(listedOnce).default([]),
     /** Row key → group ID. A membership to a group that is gone is ignored. */
-    memberOf: z.record(z.string().refine(isGroupKey, "Not a group key"), z.string().regex(GROUP_ID_PATTERN)).default({}),
+    memberOf: cappedRecord(z.string().refine(isGroupKey, "Not a group key"), z.string().regex(GROUP_ID_PATTERN), MAX_MEMBERSHIPS).default({}),
   })
-  .strict()
-  .superRefine((value, ctx) => {
-    value.groups.forEach((group, i) => {
-      const before = value.groups.slice(0, i);
-      if (before.some((g) => g.id === group.id)) ctx.addIssue({ code: "custom", path: ["groups", i, "id"], message: "Listed twice" });
-      if (before.some((g) => sameName(g.name, group.name))) ctx.addIssue({ code: "custom", path: ["groups", i, "name"], message: "Listed twice" });
-    });
-    if (Object.keys(value.memberOf).length > MAX_MEMBERSHIPS) {
-      ctx.addIssue({ code: "custom", path: ["memberOf"], message: `At most ${MAX_MEMBERSHIPS}` });
-    }
-  });
+  .strict();
 export type BoxGroups = z.output<typeof boxGroupsSchema>;
 
 export const boxGroupsDefinition = defineSettings({
@@ -160,13 +165,10 @@ const HOST_ID_MAX = 256;
 const isSection = (section: string) => section === OTHER_SECTION || GROUP_ID_PATTERN.test(section);
 
 /** The sections collapsed on this device, per host (group IDs are the host's own). Invalid: none. */
-export const collapsedSchema = z
-  .array(
-    z
-      .object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) })
-      .strict(),
-  )
-  .max(MAX_COLLAPSED)
+export const collapsedSchema = cappedArray(
+  z.object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) }).strict(),
+  MAX_COLLAPSED,
+)
   .catch([])
   .default([]);
 export type Collapsed = z.output<typeof collapsedSchema>;

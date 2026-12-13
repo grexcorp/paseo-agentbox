@@ -1,5 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { cappedArray } from "./capped";
 
 /** Service names as Infisical accepts them: lowercase letters, digits and hyphens. */
 export const serviceNameSchema = z
@@ -24,7 +25,8 @@ export const UNTRUSTED_KEY = "agent-vault.untrusted";
 
 /**
  * The host settings document. It is plain JSON on the daemon and is sent to every connected
- * client, so it holds file paths and choices only, never a secret.
+ * client, so it holds file paths and choices only, never a secret. Past a cap, a list is refused
+ * before any of its items is read (`shared/capped.ts`).
  */
 export const settingsSchema = z.object({
   infisicalUrl: trimmed.max(512).default("https://app.infisical.com"),
@@ -34,14 +36,14 @@ export const settingsSchema = z.object({
   proxyUrl: trimmed.max(512).default(""),
   caFile: trimmed.max(1024).default(""),
   sessionTtlHours: z.number().int().min(1).max(24 * 30).default(24),
-  gitUrls: z.array(trimmed.max(512)).max(50).default([]),
+  gitUrls: cappedArray(trimmed.max(512), 50).default([]),
   generalProxy: z.boolean().default(false),
   includeProjectName: z.boolean().default(true),
   onFailure: z.enum(["start-without", "block"]).default("start-without"),
   /** Entries for projects without their own list: service names and `bundle:<name>`. */
-  defaultServices: z.array(assignmentEntrySchema).max(MAX_ENTRIES).default([]),
+  defaultServices: cappedArray(assignmentEntrySchema, MAX_ENTRIES).default([]),
   /** Paseo project id → entries (service names and `bundle:<name>`). Missing: defaults. Empty: none. */
-  assignments: z.record(z.string().min(1).max(128), z.array(assignmentEntrySchema).max(MAX_ENTRIES)).default({}),
+  assignments: z.record(z.string().min(1).max(128), cappedArray(assignmentEntrySchema, MAX_ENTRIES)).default({}),
 });
 
 export type Settings = z.output<typeof settingsSchema>;
