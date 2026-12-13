@@ -55,8 +55,8 @@ class PluginError extends Error {
 }
 
 /**
- * The store's refusals of the private folder or one of its files. Their messages name paths and a
- * uid, never a file's content; a log line carries only their code.
+ * The keys' refusals of the private folder, one of its files or a value to store. Their messages name
+ * paths and a uid, never a file's content or a value; a log line carries only their code.
  */
 export const storeError = {
   notAFolder: (dir: string) => new PluginError("STORE_NOT_A_FOLDER", `${dir} is a symlink or not a folder`),
@@ -64,6 +64,9 @@ export const storeError = {
   notAFile: (path: string) => new PluginError("STORE_NOT_A_FILE", `${path} is not a file`),
   otherUser: (path: string, uid: number) => new PluginError("STORE_OTHER_USER", `${path} belongs to another user (uid ${uid})`),
   malformed: (path: string) => new PluginError("STORE_MALFORMED", `${path} is malformed`),
+  openToOthers: (path: string) => new PluginError("STORE_OPEN_TO_OTHERS", `${path} can be opened by other users than its owner`),
+  mismatch: (dir: string) => new PluginError("STORE_MISMATCH", `the secret and the token hash in ${dir} were not stored together`),
+  notStorable: (what: string) => new PluginError("STORE_NOT_STORABLE", `the ${what} to store is malformed`),
 };
 
 /** The agent list reader's error: the list did not end within its page limit. */

@@ -124,6 +124,13 @@ Paseo does not remove it when you uninstall the plugin.
   when, model); no text.
 - `claude-model-checks.json`: the usage checks made with the models agents use, per Claude account and model
   (shares, reset times, error kinds); no text and no token.
+- `switchboard/secret` (mode 600, in a folder of mode 700): 32 random bytes, created on the first start; the key
+  for the badges, thread records and schedule marks of the Switchboard part. Never logged, shown or sent.
+- `switchboard/token-sha256` (mode 600): the SHA-256 hash of the Switchboard part's service token, once one is set;
+  never the token.
+- `switchboard/fingerprint` (mode 600): a SHA-256 hash of the secret and the token hash, so a set whose change was
+  cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
+  can open and a value that is not 64 hex digits are refused too.
 
 **Who can read the credentials.** The files belong to the daemon user. Every process of that user can read them,
 and that includes every agent Paseo starts as that user. So storing the credentials here only protects them from
