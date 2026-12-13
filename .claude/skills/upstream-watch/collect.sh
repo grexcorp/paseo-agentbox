@@ -91,7 +91,7 @@ notes() {
 }
 
 # What the plugin uses from Paseo (server/plugin.ts, index.*, shared/, client/; see SKILL.md step 2).
-PASEO_ANY='addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|defineSettings|defineRpc|setMetadata|reload\(|untrusted|purpose|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|useProjects?\b|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginHostProps|compact\b|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result)|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|addSettingsScreen|openSettings|SettingsSelect|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|ProjectRef|prj_|projectId|hostId|host\.id|reset\('
+PASEO_ANY='addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|defineSettings|defineRpc|setMetadata|reload\(|untrusted|purpose|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|useProjects?\b|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginHostProps|compact\b|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result)|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|addSettingsScreen|openSettings|SettingsSelect|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|ProjectRef|prj_|projectId|hostId|host\.id|reset\(|onLayout|PixelRatio|aria-|role=|react-native(-web)?"|external'
 PASEO_REMOVED='export |handle|workspaces|agents|env|stop'
 
 # --- Paseo ---------------------------------------------------------------------------------------
@@ -108,6 +108,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-protocol.diff packages/protocol/src || return 1
   diff_to paseo "$from" "$newest" paseo-host.diff packages/server/src/server/plugins || return 1
   diff_to paseo "$from" "$newest" paseo-ids.diff packages/server/src/server/workspace-registry-model.ts || return 1
+  diff_to paseo "$from" "$newest" paseo-app.diff packages/app/package.json || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
   notes getpaseo/paseo "$run/paseo-new.txt" paseo-notes
