@@ -1019,7 +1019,9 @@ export class World {
    * such sessions may stay active until they expire; at a stop, a session of the connection then in
    * use is excused when the stop's log says the next start revokes it (the model then starts the
    * plugin anew and checks again), or says that the sessions of the connection in use at the stop
-   * may stay active until they expire (the stop could not read the settings, P5).
+   * may stay active until they expire (logged when the stop leaves nothing to the next start: the
+   * settings could not be read in time, they make another connection, or the stop's time was up
+   * before its turn decided; P5).
    */
   checkLost(atStop = false): Violation[] {
     const mayStay = this.logs.some((l) => /may stay active until they expire/.test(l));
