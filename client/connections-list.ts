@@ -141,10 +141,14 @@ export interface ConnectionsView {
   empty: { label: string; hint: string | null } | null;
 }
 
+/** Every jump of the list: to see the box, to change the account or the services, to add an account, to see why a document cannot be read. */
 const JUMPS = {
   boxes: { label: CONNECTION_TEXTS.openIn("boxes"), tab: "boxes" },
   claude: { label: CONNECTION_TEXTS.change, tab: "claude" },
   vault: { label: CONNECTION_TEXTS.change, tab: "vault" },
+  addAccount: { label: CONNECTION_TEXTS.addAccount, tab: "claude" },
+  claudeTab: { label: CONNECTION_TEXTS.openIn("claude"), tab: "claude" },
+  vaultTab: { label: CONNECTION_TEXTS.openIn("vault"), tab: "vault" },
 } as const satisfies Record<string, Jump>;
 
 const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
@@ -167,8 +171,12 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
   };
   const notices: Notice[] = [];
   if (model.boxes === "failed") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
-  if (model.claude === "unreadable") notices.push(unreadable("claude", CONNECTION_TEXTS.claudeUnreadable));
-  if (model.vault === "unreadable") notices.push(unreadable("vault", CONNECTION_TEXTS.vaultUnreadable));
+  if (model.claude === "unreadable") {
+    notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claudeTab });
+  }
+  if (model.vault === "unreadable") {
+    notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vaultTab });
+  }
   if (model.projects.length === 0) {
     return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } };
   }
@@ -226,7 +234,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
       "no-account",
       CONNECTION_TEXTS.noAccount,
       shown.filter((p) => p.account === null).map((p) => pick(p, "accounts")),
-      listed ? {} : { notice: { text: CONNECTION_TEXTS.noAccounts, jump: { label: CONNECTION_TEXTS.addAccount, tab: "claude" } } },
+      listed ? {} : { notice: { text: CONNECTION_TEXTS.noAccounts, jump: JUMPS.addAccount } },
     );
     if (!listed) return finish([none]);
     const sections = model.accounts.map((a) => {
@@ -248,10 +256,6 @@ export function connectionsView(model: ConnectionsModel, state: TabState): Conne
   return finish(none.rows.length > 0 ? [...sections, none] : sections);
 }
 
-function unreadable(key: "claude" | "vault", text: string): Notice {
-  return { key, text, hint: CONNECTION_TEXTS.saysWhy(key), jump: { label: CONNECTION_TEXTS.openIn(key), tab: key } };
-}
-
 function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, open: boolean, vault: Known): ProjectRow {
   const toggle = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
   const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, open, toggle };
@@ -260,7 +264,7 @@ function projectRow(p: ModelProject, account: AccountPart | null, services: stri
     ...base,
     more: {
       box: p.box === null ? null : { label: CONNECTION_TEXTS.box, value: p.box, jump: JUMPS.boxes },
-      account: { label: CONNECTION_TEXTS.claude, value: account?.mark ? account : null, how: p.how, jump: JUMPS.claude },
+      account: { label: CONNECTION_TEXTS.claude, value: p.account === null ? null : markOf(p.account), how: p.how, jump: JUMPS.claude },
       services: {
         label: CONNECTION_TEXTS.services,
         chips: (p.entries ?? []).map((e) => e.label),

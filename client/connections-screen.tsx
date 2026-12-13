@@ -42,6 +42,12 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
 }
 
+/** The theme, and the quiet text a step stronger than the theme's (`strongerColors`), for every piece of the tab. */
+interface Look {
+  theme: PluginTheme;
+  quiet: string;
+}
+
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
 
 /** Room below the last card, before what Paseo draws under the tab. */
@@ -66,7 +72,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   });
   const view = connectionsView(model, state);
   const compact = layout.compact || (width !== null && width < WIDE_MIN);
-  const quiet = strongerColors(theme.colors).quietText;
+  // The stronger colours, worked out once per drawing and handed down with the theme.
+  const look: Look = { theme, quiet: strongerColors(theme.colors).quietText };
+  const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
 
   return (
@@ -79,10 +87,10 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
       </View>
       <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 10 }}>
         {view.tiles.map((tile) => (
-          <TileButton key={tile.pivot} tile={tile} theme={theme} onPress={() => setState((s) => ({ ...s, pivot: tile.pivot }))} />
+          <TileButton key={tile.pivot} tile={tile} look={look} onPress={() => setState((s) => ({ ...s, pivot: tile.pivot }))} />
         ))}
       </View>
-      <Search value={state.search} compact={compact} theme={theme} onChange={(search) => setState((s) => ({ ...s, search }))} />
+      <Search value={state.search} compact={compact} look={look} onChange={(search) => setState((s) => ({ ...s, search }))} />
       {view.notices.map((notice) => (
         <AttentionCard key={notice.key} theme={theme} tone="warning">
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
@@ -103,8 +111,8 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         <ListSection
           key={section.key}
           section={section}
-          header={section.key === "projects" && !compact ? <ColumnHeader columns={view.columns} theme={theme} /> : null}
-          theme={theme}
+          header={section.key === "projects" && !compact ? <ColumnHeader columns={view.columns} look={look} /> : null}
+          look={look}
           onJump={jump}
         >
           {section.rows.map((row) =>
@@ -113,12 +121,12 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 key={row.id}
                 row={row}
                 compact={compact}
-                theme={theme}
+                look={look}
                 onToggle={() => setState((s) => toggleProject(s, row.id))}
                 onJump={jump}
               />
             ) : (
-              <PickLine key={row.id} row={row} theme={theme} onPress={() => setState((s) => showProject(s, row.id))} />
+              <PickLine key={row.id} row={row} look={look} onPress={() => setState((s) => showProject(s, row.id))} />
             ),
           )}
         </ListSection>
@@ -128,7 +136,8 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
 }
 
 /** A big number that also chooses what the list is sorted by: the chosen one filled, the others as cards. */
-function TileButton({ tile, theme, onPress }: { tile: Tile; theme: PluginTheme; onPress(): void }) {
+function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
+  const { theme, quiet } = look;
   const { foreground, surface0, surface1, surface2, border } = theme.colors;
   return (
     <Pressable
@@ -148,7 +157,7 @@ function TileButton({ tile, theme, onPress }: { tile: Tile; theme: PluginTheme; 
       })}
     >
       <Text style={{ color: tile.chosen ? surface0 : foreground, fontSize: NUMBER, lineHeight: NUMBER_LINE, fontWeight: "700" }}>{tile.value}</Text>
-      <Text style={{ color: tile.chosen ? surface0 : strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+      <Text style={{ color: tile.chosen ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
         {tile.label}
       </Text>
     </Pressable>
@@ -158,8 +167,8 @@ function TileButton({ tile, theme, onPress }: { tile: Tile; theme: PluginTheme; 
 /** The search field's width in the wide layout; on a phone it spans the width. */
 const SEARCH_WIDTH = 260;
 
-function Search({ value, compact, theme, onChange }: { value: string; compact: boolean; theme: PluginTheme; onChange(text: string): void }) {
-  const quiet = strongerColors(theme.colors).quietText;
+function Search({ value, compact, look, onChange }: { value: string; compact: boolean; look: Look; onChange(text: string): void }) {
+  const { theme, quiet } = look;
   const [focused, setFocused] = useState(false);
   return (
     <View
@@ -201,7 +210,8 @@ function Search({ value, compact, theme, onChange }: { value: string; compact: b
 }
 
 /** An account: its mark (initial on its colour) and its name, which is always written, so colour is never the only signal. */
-function AccountTag({ part, theme, strong = false }: { part: AccountPart; theme: PluginTheme; strong?: boolean }) {
+function AccountTag({ part, look, strong = false }: { part: AccountPart; look: Look; strong?: boolean }) {
+  const { theme, quiet } = look;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
       {part.mark !== null ? <AccountMark mark={part.mark} theme={theme} /> : null}
@@ -209,7 +219,7 @@ function AccountTag({ part, theme, strong = false }: { part: AccountPart; theme:
         numberOfLines={1}
         style={{
           flexShrink: 1,
-          color: part.mark === null ? strongerColors(theme.colors).quietText : theme.colors.foreground,
+          color: part.mark === null ? quiet : theme.colors.foreground,
           fontSize: strong ? BASE : SMALL + 1,
           fontWeight: strong ? "600" : "400",
         }}
@@ -234,10 +244,11 @@ function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme }) {
 }
 
 /** A box's state word with its dot, as the Boxes tab draws it; without a dot, quiet words (cut to one line in a column). */
-function BoxTag({ box, theme, oneLine = false }: { box: BoxPart; theme: PluginTheme; oneLine?: boolean }) {
+function BoxTag({ box, look, oneLine = false }: { box: BoxPart; look: Look; oneLine?: boolean }) {
+  const { theme, quiet } = look;
   if (box.dot !== null) return <StateLine word={box.word} dot={box.dot} theme={theme} />;
   return (
-    <Text numberOfLines={oneLine ? 1 : undefined} style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+    <Text numberOfLines={oneLine ? 1 : undefined} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
       {box.word}
     </Text>
   );
@@ -249,8 +260,9 @@ function Cell({ width, children }: { width: number; children?: ReactNode }) {
 }
 
 /** The quiet line naming the columns above the rows, wide layout only; a column left out is left out here too. */
-function ColumnHeader({ columns, theme }: { columns: Columns; theme: PluginTheme }) {
-  const label = (text: string) => <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL, fontWeight: "600" }}>{text}</Text>;
+function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
+  const { theme, quiet } = look;
+  const label = (text: string) => <Text style={{ color: quiet, fontSize: SMALL, fontWeight: "600" }}>{text}</Text>;
   return (
     <View
       accessibilityElementsHidden
@@ -270,23 +282,23 @@ function ColumnHeader({ columns, theme }: { columns: Columns; theme: PluginTheme
 function ListSection({
   section,
   header,
-  theme,
+  look,
   onJump,
   children,
 }: {
   section: Section;
   header: ReactNode;
-  theme: PluginTheme;
+  look: Look;
   onJump(jump: Jump): void;
   children: ReactNode;
 }) {
-  const quiet = strongerColors(theme.colors).quietText;
+  const { theme, quiet } = look;
   const count = section.extra === null ? section.count : `${section.count} · ${section.extra}`;
   return (
     <View style={{ gap: 10, marginTop: 6 }}>
       <View accessibilityRole="header" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, paddingHorizontal: 4 }}>
         {section.mark !== null ? (
-          <AccountTag part={{ mark: section.mark, name: section.title }} theme={theme} strong />
+          <AccountTag part={{ mark: section.mark, name: section.title }} look={look} strong />
         ) : (
           <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{section.title}</Text>
         )}
@@ -326,17 +338,17 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
 function ProjectLine({
   row,
   compact,
-  theme,
+  look,
   onToggle,
   onJump,
 }: {
   row: ProjectRow;
   compact: boolean;
-  theme: PluginTheme;
+  look: Look;
   onToggle(): void;
   onJump(jump: Jump): void;
 }) {
-  const quiet = strongerColors(theme.colors).quietText;
+  const { theme, quiet } = look;
   const more = row.more;
   const cols = COLUMNS[compact ? "compact" : "wide"];
   const title = (
@@ -348,12 +360,12 @@ function ProjectLine({
     <>
       {row.box !== null ? (
         <Cell width={cols.box}>
-          <BoxTag box={row.box} theme={theme} oneLine />
+          <BoxTag box={row.box} look={look} oneLine />
         </Cell>
       ) : null}
       {row.account !== null ? (
         <Cell width={cols.account}>
-          <AccountTag part={row.account} theme={theme} />
+          <AccountTag part={row.account} look={look} />
         </Cell>
       ) : null}
       {row.services !== null ? (
@@ -398,15 +410,15 @@ function ProjectLine({
       {more !== null ? (
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0, paddingHorizontal: ROW_PADDING, paddingVertical: 4 }}>
           {more.box !== null ? (
-            <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} theme={theme} onJump={onJump}>
-              <BoxTag box={more.box.value} theme={theme} />
+            <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} look={look} onJump={onJump}>
+              <BoxTag box={more.box.value} look={look} />
             </MoreLine>
           ) : null}
-          <MoreLine label={more.account.label} jump={more.account.jump} compact={compact} theme={theme} onJump={onJump}>
-            {more.account.value !== null ? <AccountTag part={more.account.value} theme={theme} /> : null}
+          <MoreLine label={more.account.label} jump={more.account.jump} compact={compact} look={look} onJump={onJump}>
+            {more.account.value !== null ? <AccountTag part={more.account.value} look={look} /> : null}
             <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{more.account.how}</Text>
           </MoreLine>
-          <MoreLine label={more.services.label} jump={more.services.jump} compact={compact} theme={theme} onJump={onJump}>
+          <MoreLine label={more.services.label} jump={more.services.jump} compact={compact} look={look} onJump={onJump}>
             {more.services.chips.map((chip) => (
               <Chip key={chip} text={chip} theme={theme} />
             ))}
@@ -426,20 +438,21 @@ function MoreLine({
   label,
   jump,
   compact,
-  theme,
+  look,
   onJump,
   children,
 }: {
   label: string;
   jump: Jump;
   compact: boolean;
-  theme: PluginTheme;
+  look: Look;
   onJump(jump: Jump): void;
   children: ReactNode;
 }) {
+  const { theme, quiet } = look;
   return (
     <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 2 : 16, paddingVertical: 8 }}>
-      <Text style={{ width: compact ? undefined : MORE_LABEL, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
+      <Text style={{ width: compact ? undefined : MORE_LABEL, color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
       <View style={{ flex: compact ? undefined : 1, flexDirection: "row", alignItems: "center", gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
         <JumpButton jump={jump} theme={theme} onJump={onJump} />
@@ -458,8 +471,8 @@ function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
 }
 
 /** A project in the lists by account and by service: pressing it shows the project opened in the list by projects. */
-function PickLine({ row, theme, onPress }: { row: PickRow; theme: PluginTheme; onPress(): void }) {
-  const quiet = strongerColors(theme.colors).quietText;
+function PickLine({ row, look, onPress }: { row: PickRow; look: Look; onPress(): void }) {
+  const { theme, quiet } = look;
   return (
     <Pressable
       accessibilityRole="button"
@@ -477,7 +490,7 @@ function PickLine({ row, theme, onPress }: { row: PickRow; theme: PluginTheme; o
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: theme.colors.foreground, fontSize: BASE }}>{row.title}</Text>
         {row.services !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{row.services}</Text> : null}
-        {row.account !== null ? <AccountTag part={row.account} theme={theme} /> : null}
+        {row.account !== null ? <AccountTag part={row.account} look={look} /> : null}
       </View>
       <Icon name="ChevronRight" size={BASE} color={quiet} />
     </Pressable>

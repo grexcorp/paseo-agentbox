@@ -594,3 +594,13 @@ test("one home per text: Add an account, the Claude accounts title and Services 
   assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
   assert.equal(view().tiles[1]!.label, "Claude accounts");
 });
+
+test("the list names every jump in one place, and the screen works out the stronger colours once per drawing", () => {
+  const list = readFileSync(join(ROOT, "client/connections-list.ts"), "utf8");
+  const jumps = list.slice(list.indexOf("const JUMPS = {"), list.indexOf("} as const satisfies Record<string, Jump>;"));
+  assert.ok(jumps.length > 0);
+  assert.equal(list.match(/\btab: "/g)?.length, jumps.match(/\btab: "/g)?.length);
+  assert.doesNotMatch(list, /\?\.mark \?/);
+  const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
+  assert.equal(screen.match(/strongerColors\(/g)?.length, 1);
+});
