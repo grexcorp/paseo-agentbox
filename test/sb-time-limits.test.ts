@@ -224,3 +224,34 @@ test("the schedule list over many pages, each just inside the limit for one call
   assert.equal(answer.runsRead, false);
   assert.ok(took < RPC_MS + 150, `answered after ${took} ms`);
 });
+
+// The turn handler's one time limit (IT manager, 2026-12-13): stage 1 and archive when done together never hold
+// Paseo's other `agent.turn.after` handlers longer than `turnAfterMs`, whatever the limit for one call.
+test("the turn handler ends within its own time limit, even when every Paseo call may take far longer", async (t) => {
+  const TURN_MS = 150;
+  const host = await start(t, undefined, { limits: { paseoCallMs: 5_000, turnAfterMs: TURN_MS } });
+  const run = addRun(host, { says: "silent" });
+  host.hang.refresh = true;
+  const started = Date.now();
+  await fireSettles(host, turnAfter(run));
+  const took = Date.now() - started;
+  assert.ok(took < TURN_MS + 300, `the handler took ${took} ms`);
+  assert.deepEqual(archivedAgents(host), []);
+  runLines(host);
+});
+
+test("reads that each answer within the limit for one call, but together run over the turn's limit, archive nothing", async (t) => {
+  const TURN_MS = 200;
+  const host = await start(t, undefined, { limits: { paseoCallMs: 5_000, turnAfterMs: TURN_MS } });
+  const run = addRun(host, { says: "silent" });
+  // Every Paseo call answers 120 ms late: the run's decision alone takes three reads.
+  host.paced.by = () => new Promise((resolve) => setTimeout(resolve, 120));
+  const started = Date.now();
+  await fireSettles(host, turnAfter(run));
+  const took = Date.now() - started;
+  assert.ok(took < TURN_MS + 300, `the handler took ${took} ms`);
+  host.paced.by = null;
+  // Anything still under way when the limit passed gets no time left for its reads.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual(archivedAgents(host), []);
+});

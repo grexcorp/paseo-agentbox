@@ -20,6 +20,7 @@ import { createReads, type Reads, type ReadTime } from "./reads";
 import { readScheduleList } from "./schedule-list";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
+import type { TurnAfter } from "./run-decision";
 import {
   carriesScreenText,
   listenerStatusText,
@@ -105,18 +106,35 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // Stage 2: the badge and the instructions at an agent's open, and the listener; off while the part does not do the job.
   const stage2 = createStage2({ keys, document, reads, active: doesTheJob, stop: deps.stop, now, limits, log });
 
-  // Stage 1 handles scheduled runs once the part does the job. It never throws, so Paseo calls the Claude
-  // accounts' handler of this hook whatever stage 1 meets, and the other way round.
-  host.addHook("agent.turn.after", async (event, { paseo }) => {
-    stage2.keepPaseo(paseo);
+  /**
+   * The reads of one turn's end under the turn handler's one time limit, started when the handler begins: each read
+   * gets what is left of it (no more than its own limit), so the reads together never exceed it.
+   */
+  const turnTime = (): ReadTime => {
+    const end = Date.now() + limits.turnAfterMs;
+    // At least 1 ms: a CLI time limit of 0 would mean none.
+    const left = () => Math.max(1, Math.min(limits.paseoCallMs, end - Date.now()));
+    return { paseoMs: left, cliMs: left };
+  };
+
+  /** Stage 1 for a scheduled run, once the part does the job; never rejects. */
+  async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
     try {
-      const settings = await reads.settings();
+      const settings = await reads.on(paseo, time).settings();
       if (settings.state !== "ready" || !doesTheJob(settings.values)) return;
       await keys;
-      await stage1.turnAfter(event, paseo);
+      await stage1.turnAfter(event, paseo, (api) => reads.on(api, time));
     } catch (error) {
       log(stage1Text.unexpected(String(event?.agent?.id), error));
     }
+  }
+
+  // The part's turn handler never throws, so Paseo calls the Claude accounts' handler of this hook whatever the part
+  // meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed, so
+  // the handler ends within that limit and the one write that may be under way then.
+  host.addHook("agent.turn.after", async (event, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    await turnAfter(event, paseo, turnTime());
   });
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler

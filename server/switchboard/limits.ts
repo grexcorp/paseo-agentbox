@@ -26,6 +26,13 @@ export interface Limits {
   /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
   rpcMs: number;
   /**
+   * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done):
+   * Paseo runs the plugin's turn handlers one after another, so this is the longest the part holds the next. A
+   * read started after it fails closed, so the handler ends within this and the limit of the one write that may be
+   * under way then.
+   */
+  turnAfterMs: number;
+  /**
    * Time limit for the reads of the agent instructions, all together, in `agent.open.before`: an agent's
    * start waits at most this long for them, and gets no text when they take longer.
    */
@@ -42,5 +49,6 @@ export const DEFAULT_LIMITS: Limits = {
   cliMs: CLI_LIMITS.cliMs,
   cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes,
   rpcMs: 20_000,
+  turnAfterMs: 20_000,
   instructionsMs: 2_000,
 };
