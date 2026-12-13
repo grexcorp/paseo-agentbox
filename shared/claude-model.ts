@@ -313,15 +313,25 @@ export function modelOfAgent(agent: { model?: string | null; runtimeInfo?: { mod
 }
 
 /**
- * An account as the checks show it for an agent's model: the general check, unless a check made
- * with that model finds the account at its limit, or found a limit that has ended since (then it
- * counts as unchecked for that model until checked with it again, see `limitEnded`). Without a
- * model, the general check alone.
+ * The checks made with a model that tell its limit: those that answered with numbers or a refusal.
+ * A check that failed otherwise (no answer, an overloaded or broken service) tells nothing of the
+ * model's limit, so a limit found before it still stands; the general check says whether the
+ * account answers at all.
+ */
+export function modelLimitChecks(history: readonly Reading[]): readonly Reading[] {
+  return history.filter((r) => r.kind === "ok" || r.error === "limited");
+}
+
+/**
+ * An account as the checks show it for an agent's model: the general check, unless the newest
+ * check made with that model that told its limit (`modelLimitChecks`) finds the account at its
+ * limit, or found a limit that has ended since (then it counts as unchecked for that model until
+ * checked with it again, see `limitEnded`). Without a model, the general check alone.
  */
 export function stateFor(histories: Histories, name: string, now: number, view?: ModelView | null): AccountState {
   const general = accountState(histories[name] ?? [], now);
   if (!view || general.kind !== "ok") return general;
-  const checks = view.checks[name]?.[view.model] ?? [];
+  const checks = modelLimitChecks(view.checks[name]?.[view.model] ?? []);
   const own = accountState(checks, now);
   if (own.kind === "limited") return own;
   return limitEnded(checks, now) ? { kind: "unknown" } : general;

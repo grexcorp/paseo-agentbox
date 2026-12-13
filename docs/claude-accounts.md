@@ -63,7 +63,9 @@ plugin therefore checks the accounts once more, the same way but with that model
 Paseo's view of the agent (the model it runs with, else the one it was set to) when the agent opens and when a
 turn fails, and only for a Claude model id: an alias such as `opus`, or no model set, gets the general check
 alone. An account at a model's own limit counts as full for that model only, and once that limit's reset has
-passed it counts as not checked for that model until a check with the model finds room. A waiting agent keeps its
+passed it counts as not checked for that model until a check with the model finds room. A check with the model
+that fails (no answer, Anthropic overloaded) tells nothing of that limit: a limit found before it still holds, and
+the account is checked with the model again just after its reset. A waiting agent keeps its
 model on disk and a move made at a model's own limit names it, so after a restart the accounts are still checked
 with that model and judged for it. Further windows show as meters on the tab and in Paseo's usage list, and a
 model at its own limit as a line on the account's card.
@@ -103,7 +105,8 @@ automatically* off is never chosen, neither recommended nor switched to.
   model first, 5 seconds at most.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
-  account with room for that model: it sets the new account, opens the agent again and sends it `Continue.`.
+  account with room for that model: the accounts it may move to are checked with its model first (Paseo may
+  name the model only now), then it sets the new account, opens the agent again and sends it `Continue.`.
   The conversation stays.
 - **Once per limit event:** an agent is moved at most once in 30 minutes. It keeps the new account until the one
   it left has room again by a check (for the model whose limit it was), at the latest until the reset that limit

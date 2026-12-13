@@ -21,6 +21,7 @@ import {
   SWITCH_COOLDOWN_MS,
   stateFor,
   tokenExpiry,
+  type CheckAnswer,
   type ModelChecks,
   type Reading,
 } from "../shared/claude-model";
@@ -558,4 +559,83 @@ test("C8: a model's limit that ended since its check is no longer known: no room
   assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: checked }), "a");
   const pick = recommend(accounts, histories, NOW, [], { model: FABLE, checks: checked });
   assert.equal(pick.kind === "pick" && pick.name, "a");
+});
+
+test("C10: a check with an agent's model that failed tells nothing of its limit: a refusal before it still holds for that model", () => {
+  const accounts = [account("a"), account("b")];
+  // The general check finds room on both accounts.
+  const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW - MINUTE, 0.2, 0.3)] };
+  const refused = classify({ status: 429, headers: modelRefused(NOW - 10 * MINUTE) }, NOW - 10 * MINUTE);
+  // The next checks with the model failed: Anthropic overloaded, or no answer in time.
+  const overloaded = classify({ status: 529, headers: { "request-id": "req_1" } }, NOW);
+  const slow = classify({ failure: "timeout" }, NOW);
+  const failed: ModelChecks = { a: { [FABLE]: [refused, overloaded] }, b: { [FABLE]: [refused, slow] } };
+  const fable = { model: FABLE, checks: failed };
+  assert.equal(stateFor(histories, "a", NOW, fable).kind, "limited");
+  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - 10 * MINUTE };
+  const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: failed }), null, "a waiting agent does not go on");
+  assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none", "no account is picked for the model");
+  const move = { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW - 10 * MINUTE, model: FABLE };
+  assert.equal(
+    accountAtOpen({ ...base, override: move, model: FABLE, modelChecks: failed }).account,
+    "b",
+    "a move made at the model's limit holds",
+  );
+  assert.equal(resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: failed }), "a", "other models are judged by the general check");
+});
+
+test("C10: for an agent's model, an account has room only when the newest check with that model that answered found room (or none did), whatever failed after it", () => {
+  type Told = "room" | "refused" | "limited" | "failed";
+  const failures: CheckAnswer[] = [
+    { failure: "timeout" },
+    { failure: "unreachable" },
+    { status: 529, headers: { "request-id": "req_1" } },
+    { status: 502, headers: {} },
+  ];
+  const check = fc.record({
+    minutesAgo: fc.integer({ min: 0, max: (3 * DAY) / MINUTE }),
+    told: fc.constantFrom<Told>("room", "refused", "limited", "failed"),
+    // How long after the check its limit ends, in minutes.
+    lasts: fc.integer({ min: 1, max: (5 * DAY) / MINUTE }),
+    failure: fc.integer({ min: 0, max: failures.length - 1 }),
+  });
+  fc.assert(
+    fc.property(fc.array(check, { maxLength: 6 }), (generated) => {
+      const checks = [...generated].sort((x, y) => y.minutesAgo - x.minutesAgo);
+      const readings = checks.map(({ minutesAgo, told, lasts, failure }) => {
+        const at = NOW - minutesAgo * MINUTE;
+        if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
+        if (told === "refused") {
+          const headers = { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) };
+          return classify({ status: 429, headers }, at);
+        }
+        if (told === "limited") return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
+        return classify(failures[failure]!, at);
+      });
+      const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
+      const state = stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: readings } } });
+      const newest = checks.filter((c) => c.told !== "failed").at(-1);
+      if (!newest || newest.told === "room") assert.equal(state.kind, "ok");
+      else if (NOW - newest.minutesAgo * MINUTE + newest.lasts * MINUTE > NOW) assert.equal(state.kind, "limited");
+      else assert.equal(state.kind, "unknown", "a limit that ended since: unchecked for the model");
+    }),
+    params,
+  );
+});
+
+test("C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads agentModels", () => {
+  const files = sourcesIn(["server", "shared"]);
+  const accounts = files.find(([file]) => file === join("server", "claude-accounts.ts"));
+  assert.ok(accounts, "server/claude-accounts.ts is read");
+  const modelFor = /\n( *)function modelFor\([^)]*\)[^{]*\{\n[\s\S]*?\n\1\}\n/.exec(accounts[1]);
+  assert.ok(modelFor && /agentModels\.get\(/.test(modelFor[0]), "modelFor reads agentModels");
+  for (const [file, text] of files) {
+    const rest = file === accounts[0] ? text.replace(modelFor[0], "\n") : text;
+    // Code only: comments may name it.
+    const code = rest.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    // Writing it (what Paseo said), and making it, are no judgment.
+    const reads = code.replace(/\bconst agentModels = new Map<[^>]*>\(\)/g, "").replace(/\bagentModels\.(set|delete)\(/g, "");
+    assert.doesNotMatch(reads, /\bagentModels\b/, `${file} reads agentModels for a judgment; use modelFor`);
+  }
 });

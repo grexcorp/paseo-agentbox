@@ -10,6 +10,7 @@ import {
   limitEnded,
   limitModel,
   MINUTE,
+  modelLimitChecks,
   modelOfAgent,
   overrideHolds,
   recommend,
@@ -150,6 +151,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return model ? (store.modelChecks()[account]?.[model] ?? []) : store.history(account);
   }
 
+  /** The checks of `account` that tell its limit: the general ones, or those with `model` that told it (`modelLimitChecks`). */
+  function limitHistory(account: string, model: string | null = null): readonly Reading[] {
+    return model ? modelLimitChecks(historyOf(account, model)) : historyOf(account);
+  }
+
   /** Whether a move still holds by the checks now (`overrideHolds`), judged for the model of the move. */
   function moveHolds(override: Override): boolean {
     return overrideHolds(override, { accounts: settings.accounts, histories: store.histories(), modelChecks: store.modelChecks(), now: now() });
@@ -207,7 +213,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /** How old a check may be before a round makes it again: not at all once the limit it found has ended. */
   const roundAge = (account: string, model: string | null, maxAgeMs: number) =>
-    limitEnded(historyOf(account, model), now()) ? 0 : maxAgeMs;
+    limitEnded(limitHistory(account, model), now()) ? 0 : maxAgeMs;
 
   /** One round: every account, one after another, unless its last check is recent. */
   function runRound(maxAgeMs = CHECK_EVERY_MS - MINUTE): Promise<void> {
@@ -247,7 +253,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * while an agent waits for an account.
    */
   function planResetCheck(account: string, model: string | null = null): void {
-    const until = limitedUntil(historyOf(account, model).at(-1), now());
+    const until = limitedUntil(limitHistory(account, model).at(-1), now());
     const key = model ? `${account} ${model}` : account;
     const planned = resetChecks.get(key);
     if (planned && planned.at === until) return;
@@ -464,7 +470,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * switching on, the agent gets the account that lasts longest, is opened again with it and told
    * to go on; at most once per cooldown. With every account full it waits for one with room.
    * Otherwise a notification says when an account is free. Reads nothing of the turn but whether
-   * it failed.
+   * it failed. For an agent whose model has limits of its own, the accounts it may move to are
+   * checked with that model first, as at an open: Paseo may name the model only now.
    */
   async function onTurnFailed(agentId: string, background: boolean, paseo: PaseoCalls): Promise<void> {
     const record = agents.get(agentId);
@@ -475,6 +482,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // A check of its own after the failure, and one with its model, whose own limit the general
     // check does not show; agents that stop at once share them.
     await Promise.all([check(from, 0), model ? check(from, 0, model) : null]);
+    if (settings.autoSwitch && model && stateFor(store.histories(), from, now(), { model, checks: store.modelChecks() }).kind === "limited") {
+      // Only a check with its model shows whether another account has room for it.
+      const others = settings.accounts.filter((a) => a.autoSelect && a.name !== from).map((a) => a.name);
+      await Promise.all(
+        others.map((name) =>
+          check(name, roundAge(name, model, CHECK_EVERY_MS - MINUTE), model).catch((error: Error) =>
+            log(`could not check Claude account ${name} with ${model} after agent ${agentId} stopped: ${error.message}`),
+          ),
+        ),
+      );
+    }
     // Someone wrote to it meanwhile: the new turn is theirs, and the agent is left alone.
     if ((turns.get(agentId) ?? 0) !== turn) return;
     const at = now();

@@ -67,7 +67,10 @@
   room) keeps its model across a restart: it is no longer opened again and told to go on while only the general
   check finds room, the accounts are still checked with its model, and it goes on once such a check finds room. A
   move made at a model's own limit ends after a restart, too, once a round's check with that model finds room. Once
-  a model's limit has reset, the account counts as not checked for that model until a check with it finds room.
+  a model's limit has reset, the account counts as not checked for that model until a check with it finds room,
+  and a check with the model that fails (no answer, Anthropic overloaded) no longer counts as room for it. When a
+  turn fails at a model's limit, the accounts the agent may move to are checked with its model first, so it is no
+  longer moved to an account full for that model when Paseo named its model only then.
   Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 
 ## 1.5.0
