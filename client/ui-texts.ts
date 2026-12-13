@@ -1,7 +1,9 @@
+import type { Fact } from "./visuals";
+
 /*
  * The casing of the client's labels (CONTRIBUTING.md, "UI texts"): a button, a toggle and a jump say what they do
  * in Title Case, as Apple writes it; titles, pills, hints, notices and sentences stay in sentence case.
- * `test/ui-texts.test.ts` checks every label against `titleCase`.
+ * `test/ui-texts.test.ts` checks every label against `titleCase`. Also what a More line says to a screen reader.
  */
 
 /** The words Title Case keeps small inside a label: articles, short conjunctions and short prepositions. */
@@ -24,4 +26,17 @@ export function titleCase(text: string): string {
  */
 export function asWritten(name: string): string {
   return name;
+}
+
+/**
+ * What a line of a More panel says to a screen reader, in this order: its label, its value, and the tab it leads to
+ * ("Claude account: Studio, the active account. Open in Claude Accounts"). The value is the text shown, or the words a
+ * piece carries (`spoken`); a value that ends a sentence by itself ("Checking…") gets no second stop. `Facts` reads
+ * every line it draws as a button through this, wide and stacked alike.
+ */
+export function spokenLine(fact: Fact): string {
+  const value = fact.spoken ?? (typeof fact.value === "string" ? fact.value : null);
+  const said = value === null ? fact.label : `${fact.label}: ${value}`;
+  if (fact.jump === undefined) return said;
+  return `${/[.…!?]$/.test(said) ? said : `${said}.`} ${fact.jump.label}`;
 }

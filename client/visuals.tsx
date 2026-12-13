@@ -5,6 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
 import { BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, SMALL_RADIUS } from "./shapes";
+import { spokenLine } from "./ui-texts";
 
 export type { ButtonKind, CardLines, Tone };
 
@@ -205,31 +206,43 @@ export function RowNotice({
 
 /** Where a line of a More panel leads: another tab, named for a screen reader. */
 export interface FactJump {
-  /** What the line says to a screen reader, naming the tab in Title Case ("Open in Claude Accounts", `openIn`). */
+  /** The tab it opens, in Title Case ("Open in Claude Accounts", `openIn`); the line says it after its label and value (`spokenLine`). */
   label: string;
   onPress(): void;
 }
 
-/** One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill and an action or a jump. */
-export interface Fact {
+/** What every line of a More panel has besides its value. */
+interface FactParts {
   label: string;
-  value: string | ReactNode;
   /** A pill after the value, in a slot of its own. */
   pill?: ReactNode;
   /** A button that does something here ("Change…", "Copy"), with its words, at the line's right end. */
   action?: ReactNode;
-  /** The tab this line leads to: the whole line is pressed to go there, and it shows only a chevron at its right end. */
-  jump?: FactJump;
 }
+
+/**
+ * One line of a More panel: its label, its value (a text, or a piece such as an account's), a pill, and an action or a
+ * jump to the tab this line leads to (the whole line is pressed to go there, and it shows only a chevron at its right
+ * end). A line with a jump is read as its label, its value and the tab (`spokenLine`), so a value drawn as a piece
+ * carries its words in `spoken`: the type needs them wherever a piece has a jump, and no line is read as the tab alone.
+ */
+export type Fact = FactParts &
+  (
+    | { value: string; spoken?: undefined; jump?: FactJump }
+    | { value: ReactNode; spoken: string; jump?: FactJump }
+    | { value: ReactNode; spoken?: undefined; jump?: undefined }
+  );
 
 /**
  * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
  * fill. Each fact is a line at least `MORE_LINE` high, a hairline in the theme's border between lines: the label in
  * quiet text in a column of `MORE_LABEL`, then the value, its pill and its action, which ends at the line's right
  * end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a chevron there, in a column
- * of `MORE_CHEVRON`. A card whose row has columns gives `columns` (`moreColumns` in `client/connections-layout.ts`):
- * the values take the width from the row's column they line up with to its end, so they stand under the row's, and
- * the label takes the rest; a line without an action or a jump gives its value all of that width. On a phone (or
+ * of `MORE_CHEVRON`, and is read as its label, its value and the tab it opens (`spokenLine`), wide and stacked
+ * alike. A card whose row has columns gives `columns` (`moreColumns` in `client/connections-layout.ts`):
+ * the values take the width from where they start to the row's end (at the row's account column, so they stand under
+ * the row's, or without one, where a full row's first column stands), and the label takes the rest; a line without an
+ * action or a jump gives its value all of that width. On a phone (or
  * `narrow`) the label, then the value across the width, then one line with the pill at the left and the action at the
  * right; a jump's chevron stays at the line's right end.
  */
@@ -259,6 +272,7 @@ export function Facts({
   return (
     <View style={{ marginHorizontal: inset, borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, lines), paddingVertical: 2 }}>
       {facts.map((fact, index) => {
+        const spoken = spokenLine(fact);
         const divider = index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {};
         const value = (
           <View style={{ flex: stacked ? undefined : 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -275,7 +289,7 @@ export function Facts({
         if (stacked) {
           return (
             <View key={fact.label} style={divider}>
-              <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", gap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 8 }}>
+              <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", gap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 8 }} spoken={spoken}>
                 <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                   <Text style={label}>{fact.label}</Text>
                   {value}
@@ -293,7 +307,7 @@ export function Facts({
         }
         return (
           <View key={fact.label} style={divider}>
-            <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }}>
+            <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }} spoken={spoken}>
               <Text style={{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
               <View style={{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }}>
                 {value}
@@ -311,16 +325,16 @@ export function Facts({
 
 /**
  * A line of a More panel, its fill reaching `MORE_BLEED` past its text at each side. One that leads to another tab is a
- * button as a whole, read as the tab it opens ("Open in Boxes"), with the raised surface while pressed, on which every
- * text of the line still reads at 4.5:1.
+ * button as a whole, read as `spoken`: its label, its value and the tab it opens ("Box: Running. Open in Boxes"), with
+ * the raised surface while pressed, on which every text of the line still reads at 4.5:1.
  */
-function FactLine({ jump, theme, style, children }: { jump: FactJump | undefined; theme: PluginTheme; style: ViewStyle; children: ReactNode }) {
+function FactLine({ jump, spoken, theme, style, children }: { jump: FactJump | undefined; spoken: string; theme: PluginTheme; style: ViewStyle; children: ReactNode }) {
   const frame: ViewStyle = { ...style, marginHorizontal: -MORE_BLEED, paddingHorizontal: MORE_BLEED };
   if (jump === undefined) return <View style={frame}>{children}</View>;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={jump.label}
+      accessibilityLabel={spoken}
       onPress={jump.onPress}
       style={({ pressed }) => ({ ...frame, backgroundColor: pressed ? theme.colors.surface2 : "transparent" })}
     >

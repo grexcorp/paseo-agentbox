@@ -27,7 +27,7 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL } from "../client/shapes";
 import { MAX_ENTRIES } from "../shared/settings";
 import { component, INPUTS } from "./connections.fixtures";
-import { nodesIn, parseSource } from "./source-code";
+import { nodesIn, parseSource, propertyName } from "./source-code";
 import { ROOT } from "./sources";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
@@ -79,6 +79,8 @@ type Column = (typeof ORDER)[number];
 type Shown = Record<Column, boolean>;
 /** Every row: with and without a box, an account and a services column. */
 const ALL_SHOWN: Shown[] = [true, false].flatMap((box) => [true, false].flatMap((account) => [true, false].map((services) => ({ box, account, services }))));
+/** A row with every column. */
+const EVERY: Shown = { box: true, account: true, services: true };
 /** The pages the list is seen at: the narrowest wide one, then common widths. */
 const PAGES = [WIDE_MIN, 800, 1000, 1200, 1440];
 
@@ -113,21 +115,23 @@ function moreAt(page: number, columns: MoreColumns | null, jump: boolean) {
   return { label: valuesAt - MORE_GAP - line.left, valuesAt, value: line.right - valuesAt - (jump ? MORE_GAP + MORE_CHEVRON : 0), end: line.right };
 }
 
-test("N8: in every row, More's values start at the row's account column, without one at the row's first column, without any at MORE_LABEL", () => {
+/** Where More's values start in a wide row with columns: under its account column; without one where the box column stands in a row with every column. */
+const valuesStart = (page: number, shown: Shown): number | undefined => (shown.account ? rowAt(page, shown).account : rowAt(page, EVERY).box);
+
+test("N8: in every row, More's values start at the row's account column, without one where a full row's box column stands, without any at MORE_LABEL", () => {
   for (const shown of ALL_SHOWN) {
     const columns = moreColumns(shown);
-    const first = shown.account ? "account" : ORDER.find((column) => shown[column]);
-    if (first === undefined) {
+    if (!ORDER.some((column) => shown[column])) {
       assert.equal(columns, null, "a row without columns keeps the label column of MORE_LABEL");
       continue;
     }
     assert.ok(columns !== null, JSON.stringify(shown));
     for (const page of PAGES) {
-      const row = rowAt(page, shown);
       for (const jump of [true, false]) {
         const more = moreAt(page, columns, jump);
-        // The value's first piece (the account's mark and name, else the box word) stands under the row's column.
-        assert.equal(more.valuesAt, row[first], `${page} ${JSON.stringify(shown)}`);
+        // The value's first piece (the account's mark and name) stands under the row's account column; without one
+        // the values take the room of the columns the row leaves out, from where the box column of a full row stands.
+        assert.equal(more.valuesAt, valuesStart(page, shown), `${page} ${JSON.stringify(shown)}`);
         // The label gets what is before it, at the narrowest wide row too: at least MORE_LABEL.
         assert.ok(more.label >= MORE_LABEL, `${page} ${JSON.stringify(shown)}: ${more.label}`);
       }
@@ -152,34 +156,86 @@ test("N8: a More line without an action runs its value to the panel's right edge
 });
 
 /** The widest piece of a More fact that never wraps: a box word with its dot, an account's mark and name, a service chip. */
-function widestPieces(): { piece: string; width: number }[] {
+function widestPieces(): { piece: string; width: number; chip: boolean }[] {
   const model = connectionsModel(INPUTS);
   const view = connectionsView(model, { ...START, opened: new Set(model.projects.map((p) => p.id)) });
-  const pieces: { piece: string; width: number }[] = [];
+  const pieces: { piece: string; width: number; chip: boolean }[] = [];
   for (const row of view.sections.flatMap((s) => s.rows)) {
     if (row.kind !== "project" || row.more === null) continue;
     const { box, account, services } = row.more;
-    if (box !== null) pieces.push({ piece: box.value.word, width: (box.value.dot === null ? 0 : 14) + box.value.word.length * GLYPH });
+    if (box !== null) pieces.push({ piece: box.value.word, width: (box.value.dot === null ? 0 : 14) + box.value.word.length * GLYPH, chip: false });
     // The mark (18 px) and the gap after it, then the name, cut to one line; how it is used wraps under it.
-    if (account.value !== null) pieces.push({ piece: account.value.name, width: 18 + 6 + account.value.name.length * GLYPH });
+    if (account.value !== null) pieces.push({ piece: account.value.name, width: 18 + 6 + account.value.name.length * GLYPH, chip: false });
     // A chip: its words, its padding (8 px each side) and its edge.
-    for (const chip of services.chips) pieces.push({ piece: chip, width: chip.length * GLYPH + 2 * 8 + 2 });
+    for (const chip of services.chips) pieces.push({ piece: chip, width: chip.length * GLYPH + 2 * 8 + 2, chip: true });
   }
   return pieces;
 }
 
-test("N8: with and without a box or services column, at 800 to 1440 px, More's account mark stands at the row's and every value gets the width of the fixtures' widest fact", () => {
+test("N8: with and without a box, an account or a services column, at 800 to 1440 px, More's account mark stands at the row's and every jump line's value holds the fixtures' widest chip and widest fact", () => {
   const pieces = widestPieces();
-  assert.ok(pieces.some((p) => p.piece === "bundle observability"), JSON.stringify(pieces));
+  const chip = Math.max(...pieces.filter((p) => p.chip).map((p) => p.width));
   const widest = Math.max(...pieces.map((p) => p.width));
-  for (const shown of ALL_SHOWN.filter((s) => s.account)) {
+  // The widest chip of the fixtures, "bundle observability", is wider than a services column with its gap and More.
+  assert.equal(pieces.find((p) => p.chip && p.width === chip)?.piece, "bundle observability", JSON.stringify(pieces));
+  assert.ok(chip > COLUMNS.wide.services + COLUMNS.wide.gap + COLUMNS.wide.toggle - MORE_GAP - MORE_CHEVRON, String(chip));
+  for (const shown of ALL_SHOWN) {
     const columns = moreColumns(shown);
     for (const page of [800, 1000, 1200, 1440]) {
+      // A jump line's value: the values less the gap before the chevron and the chevron's column, as the screen lays it out.
       const more = moreAt(page, columns, true);
-      assert.equal(more.valuesAt, rowAt(page, shown).account, `${page} ${JSON.stringify(shown)}`);
-      assert.ok(more.value >= widest, `${page} ${JSON.stringify(shown)}: ${more.value} < ${widest}`);
+      const where = `${page} ${JSON.stringify(shown)}`;
+      if (columns !== null) assert.equal(more.valuesAt, valuesStart(page, shown), where);
+      if (shown.account) assert.equal(more.valuesAt, rowAt(page, shown).account, where);
+      assert.ok(more.value >= chip, `${where}: ${more.value} < ${chip}`);
+      assert.ok(more.value >= widest, `${where}: ${more.value} < ${widest}`);
     }
   }
+});
+
+/**
+ * What lets the service chip of `code` (client/connections-screen.tsx) shrink or wrap inside itself: the view `Chip`
+ * returns, with its style written in place, has to set `flexShrink: 0`, and nothing inside it may set `flex`,
+ * `flexShrink`, `flexBasis`, `width` or `maxWidth`. Names are read as the compiler reads them, however they are quoted.
+ */
+function chipShrinks(code: string): string[] {
+  const source = parseSource("connections-screen.tsx", code);
+  const chip = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === "Chip");
+  if (chip === undefined) return ["no Chip"];
+  // The view the chip returns, its outermost element.
+  const statement = nodesIn(chip).find(ts.isReturnStatement)?.expression;
+  const returned = statement !== undefined && ts.isParenthesizedExpression(statement) ? statement.expression : statement;
+  if (returned === undefined || !ts.isJsxElement(returned) || returned.openingElement.tagName.getText() !== "View") return ["Chip returns no single View"];
+  const style = returned.openingElement.attributes.properties.find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "style");
+  const object = style?.initializer !== undefined && ts.isJsxExpression(style.initializer) ? style.initializer.expression : undefined;
+  if (object === undefined || !ts.isObjectLiteralExpression(object)) return ["the chip's style is no object written in place"];
+  const found: string[] = [];
+  const shrink = object.properties.filter((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyName(p.name) === "flexShrink");
+  if (shrink.map((p) => p.initializer.getText()).join() !== "0") found.push(`the chip's flexShrink: ${shrink.map((p) => p.initializer.getText()).join() || "none"}`);
+  // Nothing in the chip lets its words wrap or shrink back: no other flexShrink, flex or width set inside it.
+  const inside = nodesIn(returned).filter((n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && /^(flex|flexShrink|flexBasis|width|maxWidth)$/.test(propertyName(n.name) ?? ""));
+  for (const p of inside) if (!shrink.includes(p)) found.push(`inside the chip: ${p.getText()}`);
+  return found;
+}
+
+const SCREEN = readFileSync(join(ROOT, "client", "connections-screen.tsx"), "utf8");
+
+test("N8: a service chip never shrinks or wraps inside itself: its view does not shrink, and nothing inside it shrinks or sizes it", () => {
+  assert.deepEqual(chipShrinks(SCREEN), []);
+});
+
+test("N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink on it", () => {
+  const chipView = "<View style={{ flexShrink: 0,";
+  const chipText = "<Text style={{ color: theme.colors.foreground, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>";
+  // Each is the chip's alone, so a change below is made inside the chip.
+  for (const shape of [chipView, chipText]) assert.equal(SCREEN.split(shape).length, 2, shape);
+  const inText = (style: string) => SCREEN.replace(chipText, chipText.replace("{{ ", `{{ ${style}, `));
+  assert.deepEqual(chipShrinks(inText('"flex": 1')), ['inside the chip: "flex": 1']);
+  assert.deepEqual(chipShrinks(inText("'maxWidth': 40")), ["inside the chip: 'maxWidth': 40"]);
+  assert.deepEqual(chipShrinks(inText('["width"]: 40')), ['inside the chip: ["width"]: 40']);
+  assert.deepEqual(chipShrinks(inText("flexShrink: 1")), ["inside the chip: flexShrink: 1"]);
+  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, '<View style={{ "flexShrink": 0,')), []);
+  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, "<View style={{ flexShrink: 1,")), ["the chip's flexShrink: 1"]);
 });
 
 const HORIZONTAL = /^(padding|margin)(Horizontal|Left|Right|Start|End)?$/;

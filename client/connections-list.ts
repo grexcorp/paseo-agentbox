@@ -52,11 +52,14 @@ export interface AccountPart {
 
 export type { BoxPart };
 
+/** What More shows of a project; each line with what its value says to a screen reader (`spoken`, see `spokenLine`). */
 export interface MoreView {
   /** Null without a box overview on the host. */
-  box: { label: string; value: BoxPart; jump: Jump } | null;
-  account: { label: string; value: AccountPart | null; how: string; jump: Jump };
-  services: { label: string; chips: string[]; none: string | null; jump: Jump };
+  box: { label: string; value: BoxPart; spoken: string; jump: Jump } | null;
+  /** Spoken: the account's name, then how it is used ("Studio, the active account"); without one, how it gets none. */
+  account: { label: string; value: AccountPart | null; how: string; spoken: string; jump: Jump };
+  /** Spoken: the chips, or what it says without them ("None"). */
+  services: { label: string; chips: string[]; none: string | null; spoken: string; jump: Jump };
 }
 
 export interface ProjectRow {
@@ -281,21 +284,27 @@ function projectRow(p: ModelProject, account: AccountPart | null, services: stri
 
 /** What More shows of a project: its box, its account and its services, each with the jump to where it is changed. The map shows the same. */
 export function moreView(p: ModelProject, vault: Known): MoreView {
+  const account = p.account === null ? null : markOf(p.account);
+  const chips = (p.entries ?? []).map((e) => e.label);
+  const none =
+    vault === "unreadable"
+      ? CONNECTION_TEXTS.cantRead
+      : p.entries === null
+        ? CONNECTION_TEXTS.checking
+        : p.entries.length === 0
+          ? CONNECTION_TEXTS.none
+          : null;
   return {
-    box: p.box === null ? null : { label: CONNECTION_TEXTS.box, value: p.box, jump: JUMPS.boxes },
-    account: { label: CONNECTION_TEXTS.claude, value: p.account === null ? null : markOf(p.account), how: p.how, jump: JUMPS.claude },
-    services: {
-      label: CONNECTION_TEXTS.services,
-      chips: (p.entries ?? []).map((e) => e.label),
-      none:
-        vault === "unreadable"
-          ? CONNECTION_TEXTS.cantRead
-          : p.entries === null
-            ? CONNECTION_TEXTS.checking
-            : p.entries.length === 0
-              ? CONNECTION_TEXTS.none
-              : null,
-      jump: JUMPS.vault,
+    box: p.box === null ? null : { label: CONNECTION_TEXTS.box, value: p.box, spoken: p.box.word, jump: JUMPS.boxes },
+    account: {
+      label: CONNECTION_TEXTS.claude,
+      value: account,
+      how: p.how,
+      // The how after the name reads on in the same sentence: its first letter in lower case.
+      spoken: account === null ? p.how : `${account.name}, ${p.how.charAt(0).toLowerCase()}${p.how.slice(1)}`,
+      jump: JUMPS.claude,
     },
+    // As the screen shows them: the chips, then what it says without them.
+    services: { label: CONNECTION_TEXTS.services, chips, none, spoken: [...chips, ...(none === null ? [] : [none])].join(", "), jump: JUMPS.vault },
   };
 }

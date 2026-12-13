@@ -61,6 +61,12 @@ The Claude accounts have a settings document of their own (`claude-accounts`), d
 [Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
 [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab with the state of both parts.
 
+Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
+(`SettingsRow`, such as the *Error* pill when the Claude account settings cannot be read) stands where Paseo puts it,
+also on a phone: the plugin moves a pill under its line's text on a phone only in its own rows, tiles, *More* lines
+and Claude account cards. And the project picker on the *Claude accounts* tab (`SettingsSelect`) takes plain text
+only, so it shows no account mark beside an account's name.
+
 The settings document is plain JSON on the daemon and is sent to every connected client. It holds paths and
 choices, never a secret.
 
@@ -319,11 +325,13 @@ without a match says so in one sentence.
   *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box, the
   Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
   Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
-  only a chevron (›) at its right end; a screen reader reads it as the tab it opens (*Open in Boxes*, *Open in Claude
-  Accounts*, *Open in Agent Vault*). On a wide screen the values start where the row's account column starts, so the
-  account's mark and name stand under the row's; without an account column they start at the row's first column,
-  and without any column the labels take a column of their own. A value runs to the line's right end, less the
-  chevron. A jump only opens the tab; it does not preselect the project there.
+  only a chevron (›) at its right end; a screen reader reads its label, its value and the tab it opens (*Claude
+  account: Studio, the active account. Open in Claude Accounts*; *Services: github, stripe. Open in Agent Vault*).
+  On a wide screen the values start where the row's account column starts, so the account's mark and name stand
+  under the row's; without an account column they start where the box column stands in a card with every column,
+  taking the room of the columns the card leaves out, and without any column the labels take a column of their own.
+  A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
+  opens the tab; it does not preselect the project there.
 - **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
   account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
   always written beside it.
