@@ -97,21 +97,22 @@ export const WIDE_MIN =
 export const MORE_LABEL = 150;
 
 /**
- * The map's shapes: pill nodes (the radius half the height, as round as a project card), the gap
- * before each column where the lines run, the lanes in it, the lines' thickness, how far an
- * unrelated node fades, and how the width is shared by the three columns.
+ * The map's shapes: pill nodes (the radius half the height, as round as a project card), the lanes
+ * in the gaps between the columns, the lines' thickness, how far an unrelated node fades, how the
+ * width is shared by the three columns and the least width of each.
  */
 export const MAP = {
   node: { minHeight: 36, radius: 18, paddingX: 14 },
   /** Between the nodes of a column. */
   nodeGap: 8,
-  /** Wide enough for a lane per account (between accounts and projects) and per service (between projects and services). */
-  gapBefore: { accounts: 0, projects: 96, services: 152 },
+  /** The least gap before the projects and before the services; `mapGaps` widens it for more lanes. */
+  gapMin: { projects: 96, services: 152 },
   /**
-   * A lane keeps `margin` from the nodes on each side; the services' lanes take the part of their
-   * gap from `serviceFrom` (a share of it) on, near the services; a line turns with a `radius`.
+   * A lane keeps `margin` from the nodes on each side, and the services' lanes `lead` more from the
+   * projects, so they lie near the services; lanes stand at least `spacing` apart (a corner and a
+   * stroke, with room to spare); a line turns with a `radius`.
    */
-  lanes: { margin: 16, serviceFrom: 0.2, radius: 6 },
+  lanes: { margin: 16, lead: 24, spacing: 12, radius: 6 },
   /**
    * Where lines leave and reach a node: near its middle, on rows `step` apart, lines leaving on even
    * rows and lines arriving on odd ones, so where rows of two columns line up a line leaving one
@@ -121,4 +122,22 @@ export const MAP = {
   line: { faint: 1.5, strong: 2.5 },
   dimmed: 0.35,
   share: { accounts: 1, projects: 1.3, services: 1 },
+  /** The least width of a column; a map that cannot give each this shows as the list. */
+  columnMin: 140,
 } as const;
+
+/** The gap before each column: wide enough for a lane per account before the projects and per service before the services. */
+export function mapGaps(accounts: number, services: number): { accounts: number; projects: number; services: number } {
+  const { margin, lead, spacing } = MAP.lanes;
+  return {
+    accounts: 0,
+    projects: Math.max(MAP.gapMin.projects, 2 * margin + accounts * spacing),
+    services: Math.max(MAP.gapMin.services, 2 * margin + lead + services * spacing),
+  };
+}
+
+/** The least width the map needs: the card's padding and edge, three columns of their least width, and the gaps. */
+export function mapWidth(accounts: number, services: number): number {
+  const gaps = mapGaps(accounts, services);
+  return 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + 3 * MAP.columnMin + gaps.projects + gaps.services;
+}

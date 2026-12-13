@@ -55,6 +55,8 @@ export const CONNECTION_TEXTS = {
 
   /** The switch at the right of the title line, wide screens only. */
   looks: { list: "List", map: "Map" },
+  /** Instead of a map that does not fit the tab. */
+  tooMany: "Too many to draw here; this is the list.",
   /** The map: its legend, what to do, and how to see everything again. */
   boxRunning: "Box running",
   uses: "Uses",

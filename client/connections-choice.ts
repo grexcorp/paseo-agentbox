@@ -13,9 +13,9 @@ export type ConnectionsLook = (typeof LOOKS)[number];
 /** The choice in the device settings; an older document without it, or with a value it does not know, reads as the list. */
 export const viewChoiceSchema = z.enum(LOOKS).catch("list").default("list");
 
-/** What the tab shows: the list on a narrow screen, else the choice. */
-export function shownView(chosen: ConnectionsLook, compact: boolean): ConnectionsLook {
-  return compact ? "list" : chosen;
+/** What the tab shows: the list on a narrow screen, or where the map does not fit; else the choice. */
+export function shownView(chosen: ConnectionsLook, compact: boolean, fits = true): ConnectionsLook {
+  return compact || !fits ? "list" : chosen;
 }
 
 /** The device settings with the view chosen, and nothing else changed. */

@@ -1,6 +1,6 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Dot } from "./boxes-view";
-import { MAP } from "./connections-layout";
+import { MAP, mapGaps } from "./connections-layout";
 import { JUMPS, markOf, moreView, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
 import type { ConnectionsModel, ModelProject } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -99,6 +99,8 @@ export interface MapView {
   empty: { label: string; hint: string | null } | null;
   /** What is selected, below the map; null without a selection. */
   card: MapCard | null;
+  /** The gap before each column, wide enough for its lanes. */
+  gaps: ReturnType<typeof mapGaps>;
 }
 
 const idOf = (kind: MapKind, key: string) => `${kind}:${key}`;
@@ -216,6 +218,7 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
     clear: selection === null ? null : CONNECTION_TEXTS.showAll,
     notices: noticesOf(model).filter((n) => n.key === "boxes"),
     empty: model.projects.length === 0 ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } : null,
+    gaps: mapGaps(model.accounts.length, model.entries?.length ?? 0),
     card: selection === null ? null : cardOf(model, selection, users(selection.kind === "account" ? "account" : "service", selection.key)),
   };
 }
@@ -321,8 +324,7 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
     const [before, after] = kind === "account" ? (["accounts", "projects"] as const) : (["projects", "services"] as const);
     const left = edgeOf(before, "right");
     const right = edgeOf(after, "left");
-    const band = right - left - 2 * MAP.lanes.margin;
-    const from = left + MAP.lanes.margin + (kind === "service" ? MAP.lanes.serviceFrom * band : 0);
+    const from = left + MAP.lanes.margin + (kind === "service" ? MAP.lanes.lead : 0);
     return { left, right, from, to: right - MAP.lanes.margin, owner: (e) => (kind === "account" ? e.from : e.to) };
   };
   const lanes = new Map<string, number>();

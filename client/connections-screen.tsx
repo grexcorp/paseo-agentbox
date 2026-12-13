@@ -24,7 +24,7 @@ import {
   type Tile,
 } from "./connections-list";
 import { LOOKS, shownView, type ConnectionsLook } from "./connections-choice";
-import { COLUMNS, MAP, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
+import { COLUMNS, MAP, mapWidth, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
 import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -79,7 +79,8 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   });
   const view = connectionsView(model, state);
   const compact = layout.compact || (width !== null && width < WIDE_MIN);
-  const shown = shownView(views.chosen, compact);
+  const fits = width === null || width >= mapWidth(model.accounts.length, model.entries?.length ?? 0);
+  const shown = shownView(views.chosen, compact, fits);
   const map = shown === "map" ? mapView(model, selection) : null;
   // A selection whose item has gone is cleared, so it does not come back with the item.
   const gone = map !== null && selection !== null && map.selection === null;
@@ -105,6 +106,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         </View>
         {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
       </View>
+      {!compact && views.chosen === "map" && shown === "list" ? (
+        <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, paddingHorizontal: 4 }}>{CONNECTION_TEXTS.tooMany}</Text>
+      ) : null}
       {shown === "list" ? (
         <>
           <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 10 }}>
@@ -633,6 +637,7 @@ function MapPanel({
   const { theme, quiet } = look;
   const card = PROJECT_CARD.wide;
   const [measured, setMeasured] = useState<Measured>({ columns: {}, nodes: {} });
+  const gaps = map.gaps;
   const columnAt = (key: ColumnKey, at: Point) =>
     setMeasured((m) => (same(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
   const nodeAt = (id: string, rect: Rect) => setMeasured((m) => (same(m.nodes[id], rect) ? m : { ...m, nodes: { ...m.nodes, [id]: rect } }));
@@ -643,7 +648,7 @@ function MapPanel({
           <Text
             key={column.key}
             accessibilityRole="header"
-            style={{ flex: MAP.share[column.key], marginLeft: MAP.gapBefore[column.key], color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
+            style={{ flex: MAP.share[column.key], marginLeft: gaps[column.key], color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
           >
             {column.title}
           </Text>
@@ -656,7 +661,7 @@ function MapPanel({
             <View
               key={column.key}
               onLayout={(event) => columnAt(column.key, { x: event.nativeEvent.layout.x, y: event.nativeEvent.layout.y })}
-              style={{ flex: MAP.share[column.key], marginLeft: MAP.gapBefore[column.key], minWidth: 0, gap: MAP.nodeGap }}
+              style={{ flex: MAP.share[column.key], marginLeft: gaps[column.key], minWidth: 0, gap: MAP.nodeGap }}
             >
               {column.note !== null ? <ColumnNote column={column} look={look} onJump={onJump} /> : null}
               {column.nodes.map((node) => (

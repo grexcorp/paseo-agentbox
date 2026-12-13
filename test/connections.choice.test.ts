@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { shownView, withView, type ConnectionsLook } from "../client/connections-choice";
 import { deviceSettings } from "../client/nav";
-import { params } from "./connections.fixtures";
+import { mapWidth } from "../client/connections-layout";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { component, params } from "./connections.fixtures";
 
 const parse = (values: unknown) => deviceSettings.schema.parse(values);
 
@@ -13,6 +15,20 @@ test("N12: compact always shows the list, whatever was chosen; wide shows the ch
   for (const chosen of ["list", "map"] as ConnectionsLook[]) assert.equal(shownView(chosen, true), "list");
   assert.equal(shownView("list", false), "list");
   assert.equal(shownView("map", false), "map");
+});
+
+test("N12: a map wider than the tab shows the list, and says so in one plain sentence", () => {
+  assert.equal(shownView("map", false, false), "list");
+  assert.equal(shownView("map", false, true), "map");
+  assert.equal(CONNECTION_TEXTS.tooMany, "Too many to draw here; this is the list.");
+  // Twenty accounts and forty services do not fit a usual settings page (about 1000 px); a few do.
+  assert.ok(mapWidth(20, 40) > 1100, String(mapWidth(20, 40)));
+  assert.ok(mapWidth(4, 8) <= 900, String(mapWidth(4, 8)));
+  const tab = component("Connections");
+  assert.match(tab, /const fits = width === null \|\| width >= mapWidth\(model\.accounts\.length, model\.entries\?\.length \?\? 0\);/);
+  assert.match(tab, /const shown = shownView\(views\.chosen, compact, fits\);/);
+  assert.match(tab, /\{!compact && views\.chosen === "map" && shown === "list" \? \(/);
+  assert.match(tab, /CONNECTION_TEXTS\.tooMany/);
 });
 
 test("N12: the choice is kept on this device only, and an older document (no field, a wrong value) reads as the list", () => {

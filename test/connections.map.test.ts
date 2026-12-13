@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { connectionsView, START } from "../client/connections-list";
-import { MAP, PROJECT_CARD } from "../client/connections-layout";
+import { MAP, mapGaps, mapWidth, PROJECT_CARD } from "../client/connections-layout";
 import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { claudeSettingsSchema } from "../shared/claude-settings";
@@ -381,6 +381,7 @@ const middleLeft = (r: Rect) => ({ x: r.x, y: r.y + r.height / 2 });
 const ACCOUNTS = ["account:a", "account:b", "account:c"];
 const PROJECTS = ["project:p", "project:q", "project:r", "project:s"];
 const SERVICES = ["service:x", "service:y", "service:z", "service:bundle:w"];
+const GAPS = mapGaps(ACCOUNTS.length, SERVICES.length);
 const columnOf = (id: string): ColumnKey => (id.startsWith("account:") ? "accounts" : id.startsWith("project:") ? "projects" : "services");
 const ID = fc.double({ min: -500, max: 1500, noNaN: true });
 /** A map as the screen lays it out: three columns, the given gaps apart, each node as wide as its column, anywhere down it. */
@@ -392,8 +393,8 @@ const anyLayout = fc
     measured: fc.subarray([...ACCOUNTS, ...PROJECTS, ...SERVICES], { minLength: 8 }),
   })
   .map(({ x, widths: [wa, wp, ws], ys, measured }) => {
-    const xp = x + wa + MAP.gapBefore.projects;
-    const xs = xp + wp + MAP.gapBefore.services;
+    const xp = x + wa + GAPS.projects;
+    const xs = xp + wp + GAPS.services;
     const columns: [string[], number, number][] = [[ACCOUNTS, x, wa], [PROJECTS, xp, wp], [SERVICES, xs, ws]];
     const all = columns.flatMap(([ids, left, width]) => ids.map((id) => [id, left, width] as const));
     const rects = new Map<string, Placed>();
@@ -440,7 +441,7 @@ test("N11: every line runs only across and down: from its source's right edge, o
         lanes.set(owner, d.lane);
         // ... and lies inside its gap, a margin from each side; a service's lane near the services.
         const [left, right] = gaps[d.kind === "account" ? "accounts" : "services"];
-        const from = d.kind === "account" ? left + MAP.lanes.margin : left + MAP.lanes.margin + MAP.lanes.serviceFrom * (right - left - 2 * MAP.lanes.margin);
+        const from = left + MAP.lanes.margin + (d.kind === "account" ? 0 : MAP.lanes.lead);
         assert.ok(d.lane > from - 1e-9 && d.lane < right - MAP.lanes.margin + 1e-9, `${d.lane} in ${from} to ${right - MAP.lanes.margin}`);
         assert.equal(d.thickness, d.strong ? MAP.line.strong : MAP.line.faint);
         // Drawn as straight bars along the line and rounded corner pieces where it turns, at one stroke width, each
@@ -483,8 +484,8 @@ const anyStack = fc
     widths: fc.tuple(fc.integer({ min: 60, max: 300 }), fc.integer({ min: 60, max: 300 }), fc.integer({ min: 60, max: 300 })),
   })
   .map(({ aligned, tops, heights, widths: [wa, wp, ws] }) => {
-    const xp = wa + MAP.gapBefore.projects;
-    const xs = xp + wp + MAP.gapBefore.services;
+    const xp = wa + GAPS.projects;
+    const xs = xp + wp + GAPS.services;
     const nodes = new Map<string, Placed>();
     let i = 0;
     for (const [ids, left, width, c] of [[ACCOUNTS, 0, wa, 0], [PROJECTS, xp, wp, 1], [SERVICES, xs, ws, 2]] as const) {
@@ -559,7 +560,7 @@ test("the lanes are ordered so that fewer lines cross: here the top account's la
   // Account a (top) uses the lowest project, account b the two above it. With a's lane left of b's, only b's line
   // from its node crosses a's lane; with a's lane right of b's, both of b's lines into its projects would.
   const rect = (x: number, y: number): Rect => ({ x, y, width: 100, height: 36 });
-  const px = 100 + MAP.gapBefore.projects;
+  const px = 100 + GAPS.projects;
   const rects = new Map<string, Placed>(
     [
       ["account:a", rect(0, 0)],
@@ -612,6 +613,45 @@ test("N11: on any screen density every piece lies on whole device pixels, at one
   );
 });
 
+test("N11: lanes never come closer than MAP.lanes.spacing, however many accounts and services: the gaps grow with them", () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 1, max: 25 }), fc.integer({ min: 1, max: 45 }), fc.integer({ min: 60, max: 300 }), (accounts, services, width) => {
+      const gaps = mapGaps(accounts, services);
+      const projects = Math.max(accounts, services);
+      const nodes = new Map<string, Placed>();
+      const put = (kind: string, column: ColumnKey, n: number, x: number) => {
+        for (let i = 0; i < n; i++) nodes.set(`${kind}:${i}`, { column, rect: { x, y: i * (MAP.node.minHeight + MAP.nodeGap), width, height: MAP.node.minHeight } });
+      };
+      put("account", "accounts", accounts, 0);
+      put("project", "projects", projects, width + gaps.projects);
+      put("service", "services", services, 2 * width + gaps.projects + gaps.services);
+      const lines: MapEdge[] = Array.from({ length: projects }, (_, i) => [
+        { from: `account:${i % accounts}`, to: `project:${i}`, kind: "account" as const, slot: 0, strong: true },
+        { from: `project:${i}`, to: `service:${i % services}`, kind: "service" as const, slot: null, strong: true },
+      ]).flat();
+      const drawn = routes(lines, nodes);
+      for (const kind of ["account", "service"] as const) {
+        const lanes = [...new Set(drawn.filter((d) => d.kind === kind).map((d) => d.lane))].sort((a, b) => a - b);
+        assert.equal(lanes.length, kind === "account" ? accounts : services);
+        for (let i = 1; i < lanes.length; i++) assert.ok(lanes[i]! - lanes[i - 1]! >= MAP.lanes.spacing - 1e-9, `${kind}: ${lanes[i]! - lanes[i - 1]!}`);
+      }
+    }),
+    params,
+  );
+});
+
+test("the gaps: at least their least width, wider by a lane's spacing for each account or service beyond what fits", () => {
+  assert.deepEqual(mapGaps(0, 0), { accounts: 0, projects: 96, services: 152 });
+  assert.deepEqual(mapGaps(3, 7), { accounts: 0, projects: 96, services: 152 });
+  assert.equal(mapGaps(20, 0).projects, 2 * MAP.lanes.margin + 20 * MAP.lanes.spacing);
+  assert.equal(mapGaps(0, 40).services, 2 * MAP.lanes.margin + MAP.lanes.lead + 40 * MAP.lanes.spacing);
+  // The map's width: the card's padding and edge, three columns of their least width and the gaps.
+  const card = 2 * (PROJECT_CARD.wide.paddingX + 1);
+  assert.equal(mapWidth(3, 7), card + 3 * MAP.columnMin + 96 + 152);
+  assert.equal(mapWidth(20, 40), card + 3 * MAP.columnMin + mapGaps(20, 40).projects + mapGaps(20, 40).services);
+  assert.deepEqual(map().gaps, mapGaps(3, 3));
+});
+
 test("lines leave and reach a node on rows at least a strong line apart", () => {
   assert.ok(MAP.ports.step >= MAP.line.strong, String(MAP.ports.step));
   // Near the middle: a row is never further from it than a quarter of the lowest node.
@@ -624,12 +664,10 @@ test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint an
   assert.equal(MAP.node.radius * 2, MAP.node.minHeight);
   assert.ok(MAP.node.radius <= PROJECT_CARD.wide.radius);
   assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
-  // Eight accounts and twelve services still get lanes 8 px apart or more, inside the margins.
-  const band = (gap: number) => gap - 2 * MAP.lanes.margin;
-  assert.ok(band(MAP.gapBefore.projects) / 8 >= 8, String(MAP.gapBefore.projects));
-  assert.ok((band(MAP.gapBefore.services) * (1 - MAP.lanes.serviceFrom)) / 12 >= 8, String(MAP.gapBefore.services));
-  // A corner is rounded, but never wider than the margin a lane keeps from the nodes.
+  // A corner is rounded, but never wider than the margin a lane keeps from the nodes; lanes stand at least a
+  // corner and a stroke apart, with room to spare.
   assert.ok(MAP.lanes.radius > 0 && MAP.lanes.radius + MAP.line.strong <= MAP.lanes.margin);
+  assert.ok(MAP.lanes.spacing >= MAP.lanes.radius + MAP.line.strong + 2, String(MAP.lanes.spacing));
 });
 
 test("a node's place in the map is its column's place plus its place in the column; one not measured yet, or no longer in the map, has none", () => {
@@ -680,7 +718,7 @@ test("a node gone from the map does not move the lanes: they stay inside the gap
 test("the switch: List or Map, wide only, at the right of the title line; a phone shows the list", () => {
   const tab = component("Connections");
   assert.match(tab, /const views = useViewChoice\(\);/);
-  assert.match(tab, /const shown = shownView\(views\.chosen, compact\);/);
+  assert.match(tab, /const shown = shownView\(views\.chosen, compact, fits\);/);
   assert.match(tab, /\{compact \? null : <ViewSwitch chosen=\{views\.chosen\}/);
   // The tiles and the search belong to the list.
   assert.match(tab, /\{shown === "list" \? \(\s*<>\s*<View accessibilityRole="tablist"/);
@@ -710,7 +748,8 @@ test("the lines are plain views, no SVG: bars and rounded corners along lanes, b
   const panel = component("MapPanel");
   assert.ok(panel.indexOf("<MapLines") < panel.indexOf("<MapNodeButton"));
   // The columns stand the gaps apart that the lanes are made for, in the header line too.
-  assert.equal(panel.match(/marginLeft: MAP\.gapBefore\[column\.key\]/g)?.length, 2);
+  assert.match(panel, /const gaps = map\.gaps;/);
+  assert.equal(panel.match(/marginLeft: gaps\[column\.key\]/g)?.length, 2);
   const dir = join(import.meta.dirname, "..", "client");
   for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
 });
