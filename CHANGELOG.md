@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Each box can get a profile and a memory size from the Boxes tab. Under a row's *More*, *Profile* offers
+  *Standard* and the profiles the box command lists (`profiles --json`), each with one line about it; *Advanced*
+  holds *Memory* (4, 6 (Standard), 8 or 10 GB). A change asks first, then sets the box up again (files and chats
+  stay); while a chat or terminal runs in the box it says so, as *Set Up Again* does. A box with a role shows both
+  locked with *Set by your admin.* The box command gets only `profiles --json`, `profile NAME PROFILE` or
+  `profile NAME -`, and `memory NAME SIZE` or `memory NAME -`, built in the one argument builder; a profile list of
+  more than 50 entries is refused unread. Without a profile list (older box commands) nothing changes in the tab.
 - A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
   its Agent Vault services. Three big numbers (projects, Claude accounts, services) choose whether the list is
   sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
