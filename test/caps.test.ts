@@ -62,40 +62,41 @@ test("a settings document past a cap is refused before any item of it is read", 
   }
 });
 
-test("a huge groups document is refused in well under 100 ms: 20k groups, 100k memberships, 200k collapsed sections", () => {
-  const timed = (parse: () => boolean) => {
+/**
+ * Asserts that `refuse` turns `value` down at about the cost of listing its keys once, the least
+ * a record's cap can cost: at most twice that plus 10 ms. A parse of every entry costs four to seven
+ * times as much. Both are timed in turn and at their best of five, so a busy machine slows both alike.
+ */
+function refusedAtKeyCost(name: string, value: object, refuse: () => boolean) {
+  assert.equal(refuse(), false, name);
+  const timed = (run: () => unknown) => {
     const started = performance.now();
-    const ok = parse();
-    return { ok, ms: performance.now() - started };
+    run();
+    return performance.now() - started;
   };
+  let [keys, ms] = [Infinity, Infinity];
+  for (let i = 0; i < 5; i++) {
+    keys = Math.min(keys, timed(() => Object.keys(value).length));
+    ms = Math.min(ms, timed(refuse));
+  }
+  assert.ok(ms <= 2 * keys + 10, `${name}: ${ms.toFixed(0)} ms, listing its keys ${keys.toFixed(0)} ms`);
+}
+
+test("a huge groups document is refused at the cost of listing its keys: 20k groups, 100k memberships, 200k collapsed sections", () => {
   const groups = Array.from({ length: 20_000 }, (_, i) => ({ id: `g${i.toString(36)}`, name: `n${i}` }));
   const memberOf = Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [`box:b${i}`, "ga"]));
   const collapsed = Array.from({ length: 200_000 }, (_, i) => ({ host: `h${i}`, section: "other" }));
-  for (const [name, run] of [
-    ["20k groups", () => boxGroupsSchema.safeParse({ groups, memberOf: {} }).success],
-    ["100k memberships", () => boxGroupsSchema.safeParse({ groups: [], memberOf }).success],
-    ["200k collapsed sections", () => collapsedSchema.parse(collapsed).length > 0],
-  ] as const) {
-    const { ok, ms } = timed(run);
-    assert.equal(ok, false, name);
-    assert.ok(ms < 100, `${name}: ${ms.toFixed(0)} ms`);
-  }
+  refusedAtKeyCost("20k groups", groups, () => boxGroupsSchema.safeParse({ groups, memberOf: {} }).success);
+  refusedAtKeyCost("100k memberships", memberOf, () => boxGroupsSchema.safeParse({ groups: [], memberOf }).success);
+  refusedAtKeyCost("200k collapsed sections", collapsed, () => collapsedSchema.parse(collapsed).length > 0);
 });
 
-test("a huge record of projects is refused in well under 100 ms: 200k with own services, 200k with own account", () => {
+test("a huge record of projects is refused at the cost of listing its keys: 200k with own services, 200k with own account", () => {
   const projects = <T>(value: T) => Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [`p${i}`, value]));
   const assignments = projects(["github"]);
   const projectAccounts = projects("work");
-  for (const [name, run] of [
-    ["200k with own services", () => settingsSchema.safeParse({ assignments }).success],
-    ["200k with own account", () => claudeSettingsSchema.safeParse({ projectAccounts }).success],
-  ] as const) {
-    const started = performance.now();
-    const ok = run();
-    const ms = performance.now() - started;
-    assert.equal(ok, false, name);
-    assert.ok(ms < 100, `${name}: ${ms.toFixed(0)} ms`);
-  }
+  refusedAtKeyCost("200k with own services", assignments, () => settingsSchema.safeParse({ assignments }).success);
+  refusedAtKeyCost("200k with own account", projectAccounts, () => claudeSettingsSchema.safeParse({ projectAccounts }).success);
 });
 
 test("the settings documents cap their lists and records only with cappedArray and cappedRecord, which check the cap first", () => {
