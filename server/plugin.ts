@@ -46,7 +46,9 @@ import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
+import { PaseoCli } from "./paseo-cli";
 import { PluginStop, PluginStoppedError, type PaseoCalls } from "./stop";
+import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
@@ -86,6 +88,8 @@ export interface PluginDeps {
   later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
+  /** Replaces the Switchboard part, for tests. */
+  switchboard?: typeof createSwitchboard;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -603,6 +607,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     manager.untrackAgent(agent.id);
     claude.forget(agent.id);
   });
+  // The Switchboard part, after the vault's hooks: Paseo chains one plugin's handlers in the order they
+  // were registered, so the part's handlers get the request the vault's made and only add to it.
+  const switchboard = (deps.switchboard ?? createSwitchboard)(host, {
+    data,
+    stop,
+    cli: new PaseoCli({ stop, env: daemonEnv }),
+    now: () => new Date(now()),
+    log,
+    env: daemonEnv,
+  });
 
   host.handle(catalogRpc, async ({ refresh }) => {
     const vault = connection?.vault;
@@ -900,10 +914,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     });
     const r = await untilAborted(revoking, limit.signal, "timeout").catch(() => null);
     // RPCs and hooks under way end first, then the writes they handed in (the proxy CA, untrusted
-    // workspaces, Claude account checks), so the next start reads them. What is still under way
-    // when the time is up writes nothing and changes nothing in Paseo once the stop is over.
+    // workspaces, Claude account checks), so the next start reads them; the Switchboard part closes
+    // meanwhile. What is still under way when the time is up writes nothing and changes nothing in
+    // Paseo once the stop is over.
     const written = stop.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
-    await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
+    await untilAborted(Promise.all([written, claude.stop(), switchboard.close()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
       // The report never waits for the settings: the turn's decision if it is made, otherwise

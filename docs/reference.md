@@ -187,8 +187,8 @@ up: it does not wait for them, and revokes with the connection in use in the res
 its own once that is up. Once the plugin stops, every
 call from the app answers *The plugin stopped*; a call made before ends before the stop does, or changes
 nothing after it: once the stop is over, the plugin writes or deletes no file (credentials, CA, untrusted
-workspaces, Claude account checks), and makes no call that changes anything in Paseo (workspace metadata,
-agent reloads and messages, notifications).
+workspaces, Claude account checks, the Switchboard part's keys), and makes no call that changes anything in
+Paseo (workspace metadata or archive; an agent's create, reload, messages, metadata or archive; notifications).
 
 Sessions and the Infisical access token live only in the plugin's memory; tokens and the client secret are never
 logged or shown, and the panel shows only "valid until". The connection test's session carries the label

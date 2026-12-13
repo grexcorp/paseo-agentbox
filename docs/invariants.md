@@ -270,8 +270,8 @@ contrast tests in `test/visuals.test.ts` run against every built-in theme of Pas
 
 The settings document `messages` is Switchboard's settings document, moved into this plugin with its values,
 defaults and helpers unchanged, plus `activeIn` (which plugin does the job, `switchboard` by default) and
-`messagesService`. Nothing registers it yet. In `test/sb-settings.test.ts` and `test/sb-texts.test.ts`; the
-property tests run with their own seed (see below).
+`messagesService`. The Switchboard part registers it (`createSwitchboard`, see "Switchboard part" below). In
+`test/sb-settings.test.ts` and `test/sb-texts.test.ts`; the property tests run with their own seed (see below).
 
 | ID | Invariant | Test |
 |---|---|---|
@@ -311,6 +311,23 @@ compatibility contract, never changed to match the code.
 | SK4 | An open refuses, and creates nothing: a symlinked data folder, folder or file; a folder or file of another user than the uid given (default the process's); a `switchboard` folder or file other users can open; anything but a plain file (a FIFO without waiting on it); content that is not 64 lower-case hex digits. | "symlinks are refused: the folder, the data folder, and each of the three files", "folders of another user are refused (checked against the uid given), and nothing is created in them", "a key file of another user is refused, also in folders of the right user", "malformed files are refused: wrong length, upper case, a line break, a folder instead of a file, a file others can read", "a secret file that is a FIFO is refused without hanging" |
 | SK5 | Changes (`setTokenHash`, `importFrom`) run one after another, and the values held change only once their files landed: after any changes at once, the files and the values held agree. A refused change (a malformed value) leaves both as they were; a failed one leaves the values held as they were, and files it left half changed are refused at the next open (SK3). Once the stop is over, nothing is created or changed (P3). | "changes run one after another: after several at once the files and the values held agree", "a change that fails leaves the values held as they were, and the next change runs", "a token hash that is not 32 bytes is refused and nothing changes", "importFrom refuses malformed values and changes nothing", "importFrom writes both values with their fingerprint; the next open returns them", "P3: once the stop is over, the keys create or change no file, and the values they hold stay" |
 | SK6 | Neither value shows when the keys are logged, inspected or turned into JSON, nor in a refusal's message; what the keys hand out is a copy. | "the keys show neither the secret nor the token hash when logged, inspected or turned into JSON", "the values held cannot be changed through what the keys hand out" |
+
+## Switchboard part (`server/switchboard/index.ts`, `server/switchboard/reads.ts`)
+
+The seam of the Switchboard part and the read layer every stage uses. `createPlugin` starts the part through
+the plugin's `PluginHost`, data folder and one `PaseoCli`. Tests in `test/sb-core.test.ts` and
+`test/sb-rules.test.ts`; the part's own tests start it through `test/switchboard/harness.ts` (Switchboard's fake
+Paseo host, whose behaviours `test/sb-fake-host.test.ts` pins) and fake the CLI with
+`test/switchboard/fake-paseo.ts` (pinned in `test/sb-fake-paseo.test.ts`), either on the PATH the runner hands
+on or through its `exec` option.
+
+| ID | Invariant | Test |
+|---|---|---|
+| SC1 | `createPlugin` starts the part once, after the vault's own hooks, with the plugin's stop, data folder and log; its stop awaits the part's `close()` within the stop's time and returns only once it ended. The part registers the `messages` document and opens its keys, so a first start's secret lands before the stop is over. | "createPlugin starts the part once, after the vault's hooks, with the plugin's stop, data folder and log", "a stop runs the part's close() and returns only once it has ended", "the plugin's part registers the messages document and opens its keys in the plugin's data folder" |
+| SC2 | While Switchboard does the job (`activeIn` is not `agent-vault`), the part starts no listener, makes no Paseo call that changes something, sends no notification and runs no CLI call, whatever the document switches on; an agent's start is left as it is. | "while Switchboard does the job, the part starts no listener, changes nothing in Paseo and runs no CLI call" |
+| SC3 | Keys the part cannot open (see SK4) are logged once, with the error's code and no path, and keep the part off until the next start; nothing is changed. | "a key folder the part cannot use is logged once, without a path, and keeps the part off" |
+| SC4 | Every read of Paseo, of the settings and of the CLI's schedule list has a time limit; a read past it fails closed (not read, unreadable, timed out) and the CLI call is killed. | "a read over its time limit fails closed: Paseo or the CLI that never answers counts as not read" |
+| SC5 | In `server/switchboard/`, read as the compiler parses it: Paseo changes (the calls `PASEO_CALLS` marks `"change"`, notifications, the CLI's create and delete) only in `writes.ts`; Paseo reads (the calls marked `"read"`, a timeline, a settings read, the CLI's list) only in `reads.ts`; log lines and errors built only in `texts.ts`, and nowhere a read of an error's message or stack or a throw of a literal; the CLI's runner named only in `reads.ts`, `writes.ts` and `index.ts`; `within(` only in `reads.ts` and `timedWrite`. A rule about a file not there yet passes. | "the part keeps its module rules" and the rules' own tests in `test/sb-rules.test.ts` |
 
 ## Other seeds and replaying a failure
 

@@ -1,0 +1,243 @@
+// The Switchboard part's module rules (Switchboard's `scripts/check-rules.mjs` and its test, here as a source
+// check over `server/switchboard/`), read as the compiler parses the code (`test/source-code.ts`):
+// - Paseo changes only in `writes.ts`: the calls `PASEO_CALLS` marks `"change"`, a notification (`notify`) and the
+//   CLI's create and delete (their argv builders), however they are reached.
+// - Paseo reads only in `reads.ts`, which gives each its time limit: the calls `PASEO_CALLS` marks `"read"`, an
+//   agent's `timeline`, a settings `read` and the CLI's schedule list (its argv builder).
+// - Log lines and errors are built only in `texts.ts`, and none carries an error's own text: elsewhere, no `log`
+//   with a literal, no error built, called, defined or `super()`, no console; everywhere, no read of `message` or
+//   `stack` and no throw of a literal.
+// - The CLI's runner (`PaseoCli`) is named only in `reads.ts` and `writes.ts`, and in `index.ts`, which hands it on.
+// - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
+// A rule about a file that does not exist yet passes.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+import { PASEO_CALLS } from "../server/stop";
+import { nodesIn, parseSource, writesIn } from "./source-code";
+
+const PART = join(import.meta.dirname, "..", "server", "switchboard");
+
+const TEXTS = "texts.ts";
+const WRITES = "writes.ts";
+const READS = "reads.ts";
+const INDEX = "index.ts";
+
+const callsOfKind = (kind: "read" | "change") =>
+  [...new Set(Object.values(PASEO_CALLS).flatMap((calls) => Object.entries(calls).filter(([, k]) => k === kind).map(([name]) => name)))];
+
+/** The calls that change Paseo or reach the owner, and the CLI's changes. */
+const CHANGES = { methods: [...callsOfKind("change"), "notify"], functions: ["scheduleCreateArgv", "scheduleDeleteArgv"] };
+/** The reads of Paseo, of the settings and of the CLI's schedule list. */
+const READ_CALLS = { methods: [...callsOfKind("read"), "timeline", "read"], functions: ["scheduleListArgv"] };
+
+const ERROR_NAME = /(?:Error|Refused)$/;
+
+/** The name a call or `new` names: `f` of `f(…)`, `g` of `a.g(…)`; null for any other form. */
+function calleeName(expression: ts.Expression): string | null {
+  if (ts.isIdentifier(expression)) return expression.text;
+  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+  return null;
+}
+
+const isLiteralText = (node: ts.Node | undefined) =>
+  node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node));
+
+/** Whether `node` lies in the body of a function declaration named `name`. */
+function insideFunction(node: ts.Node, name: string): boolean {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (ts.isFunctionDeclaration(at) && at.name?.text === name) return true;
+  }
+  return false;
+}
+
+/** Every break of the rules in `files` (name in the part's folder to code), as `file:line: why`. */
+function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
+  const breaks: string[] = [];
+  const add = (file: string, line: number, why: string) => breaks.push(`${file}:${line}: ${why}`);
+  for (const write of writesIn(files, CHANGES)) {
+    if (write.file !== WRITES) add(write.file, write.line, `${write.write} changes Paseo or reaches the owner; make it in ${WRITES}`);
+  }
+  for (const read of writesIn(files, READ_CALLS)) {
+    if (read.file !== READS) add(read.file, read.line, `${read.write} reads Paseo; make it in ${READS}, where it gets its time limit`);
+  }
+  for (const [file, code] of files) {
+    const source = parseSource(file, code);
+    const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+    for (const node of nodesIn(source)) {
+      const parent = node.parent;
+      if (file !== TEXTS) {
+        if (ts.isCallExpression(node) && calleeName(node.expression) === "log" && isLiteralText(node.arguments[0])) {
+          add(file, lineOf(node), `log() with a literal; build the line in ${TEXTS}`);
+        }
+        if (ts.isNewExpression(node) && ERROR_NAME.test(calleeName(node.expression) ?? "")) {
+          add(file, lineOf(node), `builds an error; build it through a factory in ${TEXTS}`);
+        }
+        if (ts.isCallExpression(node) && ERROR_NAME.test(calleeName(node.expression) ?? "")) {
+          add(file, lineOf(node), `calls an error class; build the error through a factory in ${TEXTS}`);
+        }
+        if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ExtendsKeyword && node.types.some((t) => ERROR_NAME.test(calleeName(t.expression) ?? ""))) {
+          add(file, lineOf(node), `defines an error class; define it in ${TEXTS}`);
+        }
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword) {
+          add(file, lineOf(node), `super() builds an error of any class; define the class in ${TEXTS}`);
+        }
+        if (ts.isIdentifier(node) && node.text === "console" && !(parent && ts.isPropertyAccessExpression(parent) && parent.name === node)) {
+          add(file, lineOf(node), `writes to the console; log through the part's log with a line from ${TEXTS}`);
+        }
+      }
+      const key = ts.isPropertyAccessExpression(node)
+        ? node.name.text
+        : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+          ? node.argumentExpression.text
+          : ts.isBindingElement(node) && parent && ts.isObjectBindingPattern(parent)
+            ? (node.propertyName ?? node.name).getText(source)
+            : null;
+      if (key === "message" || key === "stack") {
+        add(file, lineOf(node), "reads an error's message or stack; a text names the failure, not the error's own text");
+      }
+      if (ts.isThrowStatement(node) && isLiteralText(node.expression)) {
+        add(file, lineOf(node), `throws a literal; throw an error built in ${TEXTS}`);
+      }
+      if (ts.isIdentifier(node) && node.text === "PaseoCli" && ![READS, WRITES, INDEX].includes(file)) {
+        add(file, lineOf(node), `names the CLI's runner; run the CLI in ${READS} or ${WRITES}`);
+      }
+      if (ts.isCallExpression(node) && calleeName(node.expression) === "within" && file !== READS && !(file === WRITES && insideFunction(node, "timedWrite"))) {
+        add(file, lineOf(node), `sets a Paseo call's time limit; a read goes in ${READS}, a write through timedWrite in ${WRITES}`);
+      }
+    }
+  }
+  return breaks.sort();
+}
+
+/** The part's source files as they are now. */
+function partFiles(): Map<string, string> {
+  return new Map(
+    readdirSync(PART)
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => [name, readFileSync(join(PART, name), "utf8")]),
+  );
+}
+
+/** The breaks in a tree of the given files, beside a `texts.ts` that builds everything. */
+const check = (files: Record<string, string>) => ruleBreaks(new Map(Object.entries({ [TEXTS]: "export const text = 1;\n", ...files })));
+
+test("the part keeps its module rules", () => {
+  const files = partFiles();
+  assert.ok(files.has(READS) && files.has(INDEX) && files.has(TEXTS), "the part's modules are read");
+  assert.deepEqual(ruleBreaks(files), []);
+});
+
+test("the rules take every call of PASEO_CALLS, by its kind", () => {
+  assert.deepEqual(CHANGES.methods.sort(), ["archive", "create", "notify", "reload", "send", "setMetadata"]);
+  assert.deepEqual(READ_CALLS.methods.sort(), ["list", "read", "refetch", "refresh", "snapshot", "timeline"]);
+});
+
+test("a rule about a file that does not exist yet passes", () => {
+  assert.deepEqual(check({ "agent-schedules.ts": "export const rows = 1;\n" }), []);
+});
+
+for (const [what, line] of [
+  ["an agent archive", "await paseo.agents.ref(id).archive();"],
+  ["a send", 'await paseo.agents.ref(id).send(text, { activeTurnBehavior: "queue" });'],
+  ["a metadata write", "await paseo.agents.ref(id).setMetadata(patch);"],
+  ["an agent create", "await paseo.agents.create(options);"],
+  ["a workspace archive by element access", 'await paseo.workspaces.ref(id)["archive"]();'],
+  ["a write reached by destructuring", "const { setMetadata } = paseo.agents.ref(id);"],
+  ["a notification", "await host.notify(input);"],
+  ["a CLI create", "const argv = scheduleCreateArgv(input);"],
+  ["a CLI delete under another name", 'import { scheduleDeleteArgv as remove } from "../paseo-cli";\nconst argv = remove(id);'],
+] as const) {
+  test(`outside ${WRITES}, ${what} is refused; in it, allowed`, () => {
+    const code = `export const x = 1;\n${line}\n`;
+    const breaks = check({ "stage1.ts": code });
+    assert.ok(breaks.length > 0 && breaks.every((b) => b.startsWith("stage1.ts:")), breaks.join("\n"));
+    assert.deepEqual(check({ [WRITES]: code }), []);
+  });
+}
+
+for (const [what, line] of [
+  ["an agent refresh", "await paseo.agents.ref(id).refresh();"],
+  ["the agent list", "await paseo.agents.list({});"],
+  ["the project list", "await paseo.projects.list();"],
+  ["the provider snapshot", "await paseo.providers.snapshot();"],
+  ["a timeline page", 'await paseo.agents.ref(id).timeline.refetch({ direction: "tail" });'],
+  ["a settings read", "await settings.read();"],
+  ["the CLI's schedule list", "const argv = scheduleListArgv();"],
+] as const) {
+  test(`outside ${READS}, ${what} is refused; in it, allowed`, () => {
+    const code = `export const x = 1;\n${line}\n`;
+    const breaks = check({ "stage2.ts": code });
+    assert.ok(breaks.length > 0 && breaks.every((b) => b.startsWith("stage2.ts:2:")), breaks.join("\n"));
+    assert.deepEqual(check({ [READS]: code }), []);
+  });
+}
+
+test("a comment or a string that names a read, a write or the runner is no code", () => {
+  const code = [
+    "// paseo.agents.ref(id).archive() and settings.read() are made elsewhere; PaseoCli runs there.",
+    "/* within(promise, 1) */",
+    'export const note = "agents.list() and .setMetadata( and console.log and error.message";',
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ "stage1.ts": code }), []);
+});
+
+for (const [what, line] of [
+  ["log() with a literal", 'deps.log("switchboard: started");'],
+  ["log() with a template literal on the next line", "log(\n  `switchboard: ${id}`,\n);"],
+  ["a new error", 'throw new Error("no folder");'],
+  ["an error class called without new", "throw TypeError(`no folder ${1}`);"],
+  ["an error class", "export class IncompleteListError extends Error {}"],
+  ["super()", "export class Other extends Base { constructor() { super(); } }"],
+  ["a write to the console", "console.error(failure);"],
+] as const) {
+  test(`outside ${TEXTS}, ${what} is refused`, () => {
+    const breaks = check({ "stage1.ts": `export const x = 1;\n${line}\n` });
+    assert.ok(breaks.length > 0 && breaks.every((b) => b.startsWith("stage1.ts:2:")), breaks.join("\n"));
+  });
+}
+
+test(`in ${TEXTS}, error classes, literal texts and log lines are allowed, and a factory's error may be thrown elsewhere`, () => {
+  const texts = [
+    "class PluginError extends Error { constructor(readonly code: string, message: string) { super(message); } }",
+    'export const listError = { incomplete: () => new PluginError("LIST", "The list did not end") };',
+    'export const line = () => log("switchboard: started");',
+    "",
+  ].join("\n");
+  const elsewhere = 'import { listError } from "./texts";\nexport function f(error: unknown) {\n  if (error instanceof TypeError) throw listError.incomplete();\n  throw error;\n}\n';
+  assert.deepEqual(ruleBreaks(new Map([[TEXTS, texts], ["stage1.ts", elsewhere]])), []);
+});
+
+for (const [what, line] of [
+  ["a read of an error's message", "const text = (error as Error).message;"],
+  ["a read of a stack by element access", 'const text = (error as Error)["stack"];'],
+  ["a message reached by destructuring", "const { message } = error as Error;"],
+  ["a throw of a literal", 'throw "no folder";'],
+] as const) {
+  test(`everywhere, ${TEXTS} included, ${what} is refused`, () => {
+    for (const file of ["stage1.ts", TEXTS]) {
+      const breaks = check({ [file]: `export const x = 1;\n${line}\n` });
+      assert.ok(breaks.some((b) => b.startsWith(`${file}:2:`)), `${file}: ${breaks.join("\n")}`);
+    }
+  });
+}
+
+test(`the CLI's runner is named only in ${READS}, ${WRITES} and ${INDEX}`, () => {
+  const code = 'import type { PaseoCli } from "../paseo-cli";\nexport type Runner = PaseoCli;\n';
+  const breaks = check({ "stage3.ts": code });
+  assert.deepEqual(breaks.map((b) => b.split(":").slice(0, 2).join(":")), ["stage3.ts:1", "stage3.ts:2"]);
+  for (const file of [READS, WRITES, INDEX]) assert.deepEqual(check({ [file]: code }), [], file);
+});
+
+test(`within( is called only in ${READS} and in the body of timedWrite in ${WRITES}; its definition is not a call`, () => {
+  const definition = "export function within<T>(promise: Promise<T>, ms: number): Promise<T> {\n  return promise;\n}\n";
+  assert.deepEqual(check({ "within.ts": definition, [READS]: "within(read(), 10);\n" }), []);
+  const writes = "export function timedWrite<T>(write: Promise<T>, ms: number) {\n  return within(write, ms);\n}\nwithin(other(), 10);\n";
+  assert.deepEqual(check({ [WRITES]: writes }), [
+    `${WRITES}:4: sets a Paseo call's time limit; a read goes in ${READS}, a write through timedWrite in ${WRITES}`,
+  ]);
+  assert.equal(check({ "stage2.ts": "within(read(), 10);\n" }).length, 1);
+});

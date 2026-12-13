@@ -5,7 +5,7 @@
 // a request's text, a token or a path in its message. Nothing in this file reads an error's message.
 // Each stage adds its own section with the types it needs.
 
-import type { PairNoteKind } from "../../shared/switchboard/rpc";
+import type { AgentScheduleRow, PairNoteKind } from "../../shared/switchboard/rpc";
 
 const PREFIX = "switchboard:";
 
@@ -68,6 +68,27 @@ export const storeError = {
   mismatch: (dir: string) => new PluginError("STORE_MISMATCH", `the secret and the token hash in ${dir} were not stored together`),
   notStorable: (what: string) => new PluginError("STORE_NOT_STORABLE", `the ${what} to store is malformed`),
 };
+
+/** The part's own log lines, of no stage. */
+export const partText = {
+  /** The keys could not be opened (see `storeError`): the part does nothing until the next start. */
+  keysUnusable: (error: unknown) =>
+    `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
+};
+
+/** A schedule as agents and the settings screen see it listed: never its prompt. */
+export type ListedForAgent = Pick<AgentScheduleRow, "id" | "name" | "cron" | "timezone" | "nextRunAt" | "expiresAt">;
+
+/** Control characters, line and paragraph separators, and bidi controls. */
+const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
+
+/**
+ * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text: each run of control characters, line
+ * breaks or bidi controls becomes one space, so the name cannot start a line of its own.
+ */
+export function oneLine(name: string): string {
+  return name.replace(NOT_ON_ONE_LINE, " ").trim();
+}
 
 /** The agent list reader's error: the list did not end within its page limit. */
 export const agentListError = {
