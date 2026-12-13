@@ -22,7 +22,7 @@ import {
   type GroupsState,
   type TabState,
 } from "../client/boxes-view";
-import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange } from "../client/box-groups-view";
+import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange } from "../client/box-groups-view";
 import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups } from "../shared/box-groups";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
@@ -747,12 +747,23 @@ test("with groups: a section per group in the order made, with its count, then O
   assert.deepEqual(sectionsOf(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(all))).map((s) => s[0]), ["Clients"]);
 });
 
-test("G6: saved groups that cannot be read show as no groups with one plain notice, and cannot be changed", () => {
+test("G6: saved groups that cannot be read show as no groups with one plain notice; the one way out is to clear them", () => {
   const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("unreadable", ["g1"]));
   assert.deepEqual(sectionsOf(view).map((s) => s[0]), ["Projects", "Other boxes"]);
-  assert.equal(view.groupsNotice, "The saved groups can't be read, so the list shows no groups.");
+  assert.deepEqual(view.groupsNotice, { text: "The saved groups can't be read, so the list shows no groups.", clear: "Clear Groups…" });
   assert.equal(view.groupsButton, null);
   assert.deepEqual([...view.projects, ...view.others].map((r) => r.move), [null, null, null]);
+  // Also without a box overview.
+  assert.deepEqual(boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups("unreadable")).groupsNotice, view.groupsNotice);
+  // Clearing asks first, in one sentence; the screen then resets the document, which reads as no groups.
+  assert.deepEqual(clearGroupsDialog(), {
+    title: "Clear groups",
+    text: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
+    confirm: "Clear Groups",
+  });
+  assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
+  // Readable groups: no notice.
+  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS)).groupsNotice, null);
 });
 
 const anyGroups: fc.Arbitrary<GroupsState> = fc

@@ -177,3 +177,17 @@ export function doneCheck(saved: BoxGroups, drafts: ReadonlyMap<string, string>,
     },
   };
 }
+
+export interface ClearGroupsDialog {
+  title: string;
+  text: string;
+  confirm: string;
+}
+
+/**
+ * The way out of saved groups that cannot be read: after this confirm the screen resets the
+ * document (Paseo's `reset`), which then reads as no groups. The boxes do not change.
+ */
+export function clearGroupsDialog(): ClearGroupsDialog {
+  return { title: BOX_TEXTS.clearGroupsTitle, text: BOX_TEXTS.clearGroupsWhat, confirm: BOX_TEXTS.clearGroupsConfirm };
+}

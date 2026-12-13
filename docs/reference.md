@@ -213,7 +213,8 @@ nor rewrite: `{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>
 1000 memberships. A membership whose row is gone is kept, since the box may come back, and counts against the
 limit; one to a group that is gone is ignored. Like every settings document it is sent to every connected app;
 it holds names only. A document that does not match (for example one a newer plugin version wrote) shows as no
-groups, with one notice, and the tab offers no way to change it.
+groups, with one notice; its *Clear Groups…* asks once and then starts again with no groups (the boxes do not
+change).
 
 ## Calls of the Boxes tab
 

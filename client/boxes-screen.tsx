@@ -15,7 +15,7 @@ import { boxGroupsDefinition, collapsedIn, deleteGroup, EMPTY_GROUPS, GROUP_NAME
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, boxesRpc, statusRpc } from "../shared/rpc";
-import { addCheck, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange, type MoveChoice } from "./box-groups-view";
+import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type GroupsChange, type MoveChoice } from "./box-groups-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import {
   boxesView,
@@ -77,6 +77,7 @@ type Dialog =
   | { kind: "new" }
   | { kind: "move"; group: string; title: string }
   | { kind: "groups" }
+  | { kind: "clearGroups" }
   | null;
 
 const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.hideDetails, dismiss: BOX_TEXTS.dismiss };
@@ -172,6 +173,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         onNew={() => setDialog({ kind: "new" })}
         onGroups={() => setDialog({ kind: "groups" })}
       />
+      {view.groupsNotice !== null ? <GroupsNotice notice={view.groupsNotice} theme={theme} onClear={() => setDialog({ kind: "clearGroups" })} /> : null}
       {view.sections.map((section) => (
         <ListSection key={section.id ?? section.title} section={section} theme={theme} onToggle={() => toggle(section)}>
           {section.rows.map((row) => (
@@ -186,6 +188,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {dialog?.kind === "move" && saved !== null ? (
         <MoveModal key={dialog.group} saved={saved} group={dialog.group} title={dialog.title} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
+      ) : null}
+      {dialog?.kind === "clearGroups" ? (
+        <ClearGroupsModal
+          theme={theme}
+          close={() => setDialog(null)}
+          clear={() => void groupSettings.reset().then((ok) => (ok ? undefined : toast.error(BOX_TEXTS.groupsNotSaved)))}
+        />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
@@ -226,7 +235,6 @@ function TopLine({
         <SettingsCard>
           <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
         </SettingsCard>
-        {view.groupsNotice !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.groupsNotice}</Text> : null}
       </SettingsSection>
     );
   }
@@ -244,7 +252,16 @@ function TopLine({
         </View>
       </View>
       {view.skipped !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
-      {view.groupsNotice !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.groupsNotice}</Text> : null}
+    </View>
+  );
+}
+
+/** Saved groups that cannot be read: one quiet sentence, and the one way out, Clear Groups. */
+function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesView["groupsNotice"]>; theme: PluginTheme; onClear(): void }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4, marginBottom: 10 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{notice.text}</Text>
+      <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
     </View>
   );
 }
@@ -542,6 +559,30 @@ function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps &
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button kind="primary" label={BOX_TEXTS.create} disabled={check.request === null} onPress={create} theme={theme} />
+        </Actions>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+/** Asks before the saved groups that cannot be read are cleared; the boxes do not change. */
+function ClearGroupsModal({ theme, close, clear }: { theme: PluginTheme; close(): void; clear(): void }) {
+  const dialog = clearGroupsDialog();
+  return (
+    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
+      <Modal.Content>
+        <Body text={dialog.text} theme={theme} />
+        <Actions>
+          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+          <Button
+            kind="danger"
+            label={dialog.confirm}
+            onPress={() => {
+              close();
+              clear();
+            }}
+            theme={theme}
+          />
         </Actions>
       </Modal.Content>
     </Modal>

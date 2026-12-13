@@ -169,8 +169,8 @@ export interface BoxesView {
   sections: Section[];
   /** "New Group…" or "Edit Groups…"; null while the groups cannot be changed. */
   groupsButton: string | null;
-  /** One plain notice when the saved groups cannot be read; else null. */
-  groupsNotice: string | null;
+  /** One plain notice when the saved groups cannot be read, with the button that clears them; else null. */
+  groupsNotice: { text: string; clear: string } | null;
   pollMs: number;
 }
 
@@ -378,7 +378,7 @@ export function boxesView(
       others,
       sections: sectionsOf(rows, others, saved, groups.collapsed),
       groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
-      groupsNotice: groups.saved === "unreadable" ? BOX_TEXTS.groupsUnreadable : null,
+      groupsNotice: groups.saved === "unreadable" ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups } : null,
     };
   };
   if (answer === "loading" || answer === "failed" || !answer.available) {
