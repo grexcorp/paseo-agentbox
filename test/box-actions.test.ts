@@ -280,8 +280,8 @@ function sources(): Array<[string, string]> {
 test("B13: one module starts the box command, with the program from the daemon's environment and the builder's argv", () => {
   const files = sources();
   const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
-  // Only this module can start a program at all.
-  assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts"]);
+  // Only this module can start a program at all, besides the runner of Paseo's CLI, which starts only `paseo` (PC7).
+  assert.deepEqual(where(/child_process|\bspawn(Sync)?\(|\bexecFile(Sync)?\(|\bexecSync\(/), ["server/box-command.ts", "server/paseo-cli.ts"]);
   // The program is named only by the variable, read there from the daemon's environment.
   assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
   // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the

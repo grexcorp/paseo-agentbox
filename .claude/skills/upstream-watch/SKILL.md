@@ -57,7 +57,17 @@ Kept here; a run does not derive them anew.
   contracts): `ready` may come without `values`, and the plugin then writes nothing and says so; `save` against
   the revision shown answers false rather than throwing (a rejection is still caught and said); `reset` answers
   whether it took and is not promised never to throw (a rejection is caught and said). A new state, or a change
-  of what `save` and `reset` answer, is a question for both functions. No `paseo` CLI.
+  of what `save` and `reset` answer, is a question for both functions.
+- **Paseo CLI** (`server/paseo-cli.ts`, docs/setup.md "Paseo CLI"): the program `paseo` on the daemon's `PATH`
+  (`packages/cli/bin/paseo`, which runs `node`); `schedule ls --json`, `schedule delete <id> --json` and
+  `schedule create --cwd --cron [--timezone] --provider --mode --expires-in <n>s --no-archive-on-finish --name
+  --json -- <prompt>` (`packages/cli/src/commands/schedule`): the prompt after `--` is the prompt whatever it
+  starts with; the `--json` output and the error shape `{"error":{"code":…}}`. How the CLI picks its daemon
+  (`packages/cli/src/utils/daemon-target.ts`: `PASEO_HOST` before the instance at `PASEO_HOME`, both set
+  refused; `PASEO_AGENT_ID` only for `--target self`) and signs in to a local one with the local credential the
+  daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
+  relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
+  commands is a finding.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
@@ -132,7 +142,8 @@ Kept here; a run does not derive them anew.
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
   gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the
   daemon's environment, so only whoever starts the daemon names the box command, and an RPC can choose only
-  the action, the checked box name, `--data`, a checked profile name and a memory size of the fixed list.
+  the action, the checked box name, `--data`, a checked profile name and a memory size of the fixed list; the
+  Paseo CLI reads nothing after `--` as an option, so an agent's prompt cannot become one.
 
 ## A run
 
