@@ -10,16 +10,19 @@ import {
   DAY,
   decideSwitch,
   HOUR,
+  keepModelChecks,
   limitedUntil,
   limitEnded,
   MINUTE,
   modelOfAgent,
   PROBE_MODEL,
   recommend,
+  resumeAccount,
   runsOutAt,
   SWITCH_COOLDOWN_MS,
   stateFor,
   tokenExpiry,
+  type CheckAnswer,
   type ModelChecks,
   type Reading,
 } from "../shared/claude-model";
@@ -536,4 +539,156 @@ test("C11: a move ends once the account it left has room again by a check, not o
   );
   const fableFree: ModelChecks = { a: { [FABLE]: [ok(NOW - MINUTE, 0.15, 0.54)] } };
   assert.equal(accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFree }).account, "a");
+});
+
+test("C8: a model's limit that ended since its check is no longer known: no room for that model until it is checked with it again", () => {
+  const accounts = [account("a"), account("b")];
+  // The general check finds room on a; b is full for every model.
+  const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW - MINUTE, 1)] };
+  // An hour ago a refused the agent's model; that window's reset has passed since, a minute ago.
+  const refused = classify({ status: 429, headers: { ...modelRefused(), "anthropic-ratelimit-unified-7d_oi-reset": sec(NOW - MINUTE) } }, NOW - HOUR);
+  const ended: ModelChecks = { a: { [FABLE]: [refused] } };
+  const fable = { model: FABLE, checks: ended };
+  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - HOUR };
+  const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+  assert.notEqual(stateFor(histories, "a", NOW, fable).kind, "ok", "a reset that passed is no check");
+  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: ended }), null);
+  assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none");
+  assert.equal(resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: ended }), "a", "other models are judged by the general check");
+  // Checked with the model again, with room: a has room for it.
+  const checked: ModelChecks = { a: { [FABLE]: [refused, classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, NOW)] } };
+  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: checked }), "a");
+  const pick = recommend(accounts, histories, NOW, [], { model: FABLE, checks: checked });
+  assert.equal(pick.kind === "pick" && pick.name, "a");
+});
+
+test("C10: a check with an agent's model that failed tells nothing of its limit: a refusal before it still holds for that model", () => {
+  const accounts = [account("a"), account("b")];
+  // The general check finds room on both accounts.
+  const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW - MINUTE, 0.2, 0.3)] };
+  const refused = classify({ status: 429, headers: modelRefused(NOW - 10 * MINUTE) }, NOW - 10 * MINUTE);
+  // The next checks with the model failed: Anthropic overloaded, or no answer in time.
+  const overloaded = classify({ status: 529, headers: { "request-id": "req_1" } }, NOW);
+  const slow = classify({ failure: "timeout" }, NOW);
+  const failed: ModelChecks = { a: { [FABLE]: [refused, overloaded] }, b: { [FABLE]: [refused, slow] } };
+  const fable = { model: FABLE, checks: failed };
+  assert.equal(stateFor(histories, "a", NOW, fable).kind, "limited");
+  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - 10 * MINUTE };
+  const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: failed }), null, "a waiting agent does not go on");
+  assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none", "no account is picked for the model");
+  const move = { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW - 10 * MINUTE, model: FABLE };
+  assert.equal(
+    accountAtOpen({ ...base, override: move, model: FABLE, modelChecks: failed }).account,
+    "b",
+    "a move made at the model's limit holds",
+  );
+  assert.equal(resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: failed }), "a", "other models are judged by the general check");
+});
+
+test("C10: for an agent's model, an account has room only when the newest check with that model that answered found room (or none did), whatever failed after it", () => {
+  type Told = "room" | "refused" | "limited" | "failed";
+  const failures: CheckAnswer[] = [
+    { failure: "timeout" },
+    { failure: "unreachable" },
+    { status: 529, headers: { "request-id": "req_1" } },
+    { status: 502, headers: {} },
+  ];
+  const check = fc.record({
+    minutesAgo: fc.integer({ min: 0, max: (3 * DAY) / MINUTE }),
+    told: fc.constantFrom<Told>("room", "refused", "limited", "failed"),
+    // How long after the check its limit ends, in minutes.
+    lasts: fc.integer({ min: 1, max: (5 * DAY) / MINUTE }),
+    failure: fc.integer({ min: 0, max: failures.length - 1 }),
+  });
+  fc.assert(
+    fc.property(fc.array(check, { maxLength: 6 }), (generated) => {
+      const checks = [...generated].sort((x, y) => y.minutesAgo - x.minutesAgo);
+      const readings = checks.map(({ minutesAgo, told, lasts, failure }) => {
+        const at = NOW - minutesAgo * MINUTE;
+        if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
+        if (told === "refused") {
+          const headers = { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) };
+          return classify({ status: 429, headers }, at);
+        }
+        if (told === "limited") return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
+        return classify(failures[failure]!, at);
+      });
+      const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
+      const state = stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: readings } } });
+      const newest = checks.filter((c) => c.told !== "failed").at(-1);
+      if (!newest || newest.told === "room") assert.equal(state.kind, "ok");
+      else if (NOW - newest.minutesAgo * MINUTE + newest.lasts * MINUTE > NOW) assert.equal(state.kind, "limited");
+      else assert.equal(state.kind, "unknown", "a limit that ended since: unchecked for the model");
+    }),
+    params,
+  );
+});
+
+test("C10: a limit found with an agent's model holds until its reset, also while the general check is stale or failed", () => {
+  const accounts = [account("a"), account("b")];
+  const refused = classify({ status: 429, headers: modelRefused(NOW - MINUTE) }, NOW - MINUTE);
+  const models: ModelChecks = { a: { [FABLE]: [refused] } };
+  const fable = { model: FABLE, checks: models };
+  const b = [ok(NOW - MINUTE, 0.2, 0.3)];
+  // The general check of a is older than half an hour, or its newest one failed.
+  const stale = { a: [ok(NOW - 40 * MINUTE, 0.15, 0.54)], b };
+  const failed = { a: [ok(NOW - 40 * MINUTE, 0.15, 0.54), classify({ status: 529, headers: { "request-id": "req_1" } }, NOW - MINUTE)], b };
+  for (const histories of [stale, failed]) {
+    const state = stateFor(histories, "a", NOW, fable);
+    assert.equal(state.kind, "limited");
+    assert.equal(state.kind === "limited" && state.until, NOW - MINUTE + 4 * DAY);
+    const base = { chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+    assert.equal(accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account, "b", "an agent with the model opens elsewhere");
+    assert.equal(accountAtOpen({ ...base, model: "claude-opus-5-5", modelChecks: models }).account, "a", "other models: the general check");
+    assert.notEqual(stateFor(histories, "a", NOW).kind, "limited", "without a model: the general check alone");
+  }
+});
+
+test("C8: keeping only the newest checks with a model never changes what they tell, however many failed after a limit", () => {
+  const failures: CheckAnswer[] = [{ failure: "timeout" }, { status: 529, headers: { "request-id": "req_1" } }];
+  const check = fc.record({
+    minutesAgo: fc.integer({ min: 0, max: (3 * DAY) / MINUTE }),
+    told: fc.constantFrom("room", "refused", "failed", "failed", "failed"),
+    lasts: fc.integer({ min: 1, max: (5 * DAY) / MINUTE }),
+    failure: fc.integer({ min: 0, max: failures.length - 1 }),
+  });
+  fc.assert(
+    fc.property(fc.array(check, { maxLength: 40 }), fc.integer({ min: 2, max: 12 }), (generated, length) => {
+      const readings = [...generated]
+        .sort((x, y) => y.minutesAgo - x.minutesAgo)
+        .map(({ minutesAgo, told, lasts, failure }) => {
+          const at = NOW - minutesAgo * MINUTE;
+          if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
+          if (told === "refused") {
+            return classify({ status: 429, headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) } }, at);
+          }
+          return classify(failures[failure]!, at);
+        });
+      const kept = keepModelChecks(readings, length);
+      assert.ok(kept.length <= length, "no more than the length");
+      assert.deepEqual(kept, readings.filter((r) => kept.includes(r)), "in the order made");
+      assert.deepEqual(kept.slice(-1), readings.slice(-1), "the newest check stays");
+      const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
+      const judged = (list: readonly Reading[]) => stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: list } } });
+      assert.deepEqual(judged(kept), judged(readings));
+    }),
+    params,
+  );
+});
+
+test("C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads agentModels", () => {
+  const files = sourcesIn(["server", "shared"]);
+  const accounts = files.find(([file]) => file === join("server", "claude-accounts.ts"));
+  assert.ok(accounts, "server/claude-accounts.ts is read");
+  const modelFor = /\n( *)function modelFor\([^)]*\)[^{]*\{\n[\s\S]*?\n\1\}\n/.exec(accounts[1]);
+  assert.ok(modelFor && /agentModels\.get\(/.test(modelFor[0]), "modelFor reads agentModels");
+  for (const [file, text] of files) {
+    const rest = file === accounts[0] ? text.replace(modelFor[0], "\n") : text;
+    // Code only: comments may name it.
+    const code = rest.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    // Writing it (what Paseo said), and making it, are no judgment.
+    const reads = code.replace(/\bconst agentModels = new Map<[^>]*>\(\)/g, "").replace(/\bagentModels\.(set|delete)\(/g, "");
+    assert.doesNotMatch(reads, /\bagentModels\b/, `${file} reads agentModels for a judgment; use modelFor`);
+  }
 });

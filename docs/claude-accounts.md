@@ -62,8 +62,15 @@ a further window counts for, so only a request for that model shows it. For each
 plugin therefore checks the accounts once more, the same way but with that model. It learns the model from
 Paseo's view of the agent (the model it runs with, else the one it was set to) when the agent opens and when a
 turn fails, and only for a Claude model id: an alias such as `opus`, or no model set, gets the general check
-alone. An account at a model's own limit counts as full for that model only. Further windows show as meters on
-the tab and in Paseo's usage list, and a model at its own limit as a line on the account's card.
+alone. An account at a model's own limit counts as full for that model only, and once that limit's reset has
+passed it counts as not checked for that model until a check with the model finds room. A check with the model
+that fails (no answer, Anthropic overloaded) tells nothing of that limit: a limit found before it still holds,
+however many such checks follow, and the account is checked with the model again just after its reset. Like a
+general limit, a model's limit holds until its reset also while the general check is older than half an hour or
+failed. A waiting agent keeps its
+model on disk and a move made at a model's own limit names it, so after a restart the accounts are still checked
+with that model and judged for it. Further windows show as meters on the tab and in Paseo's usage list, and a
+model at its own limit as a line on the account's card.
 
 The checks run one account after the other, every 10 minutes while *Check the usage every 10 minutes* is on and
 a gateway address is set, and once at start; each round checks every account, also one at its limit, as it may
@@ -100,7 +107,8 @@ automatically* off is never chosen, neither recommended nor switched to.
   model first, 5 seconds at most.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
-  account with room for that model: it sets the new account, opens the agent again and sends it `Continue.`.
+  account with room for that model: the accounts it may move to are checked with its model first (Paseo may
+  name the model only now), then it sets the new account, opens the agent again and sends it `Continue.`.
   The conversation stays.
 - **Once per limit event:** an agent is moved at most once in 30 minutes. It keeps the new account until the one
   it left has room again by a check (for the model whose limit it was), at the latest until the reset that limit
@@ -108,7 +116,9 @@ automatically* off is never chosen, neither recommended nor switched to.
   one round.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until
   then. The agent **waits**: as soon as a check shows that the account it would get at its next open has room
-  (mostly the check just after a reset), the plugin opens it again and sends `Continue.`, and a notification
+  (mostly the check just after a reset; for an agent whose model has limits of its own, a check with that model
+  made in the last half hour, which the plugin makes first when there is none), the plugin opens it again and
+  sends `Continue.`, and a notification
   says so; when the agent cannot be opened again, a notification says to open it and send a message. Waiting
   agents are kept in a file, so a restart of the plugin or the daemon does not lose them; after a restart they
   go on once Paseo has called the plugin for anything (an agent, a terminal, a command, the tab), as timers get
@@ -132,8 +142,10 @@ automatically* off is never chosen, neither recommended nor switched to.
 `claude-accounts.json` in the plugin's folder (see [Reference](reference.md#files-the-plugin-keeps)): per account
 the last 48 checks (time, shares, resets, or the kind of error and the status), the agents moved automatically
 until their account is free, and the switch log; `claude-model-checks.json` the last 12 checks per account and
-model made with agents' models (dropped a week after a model's last check); `claude-waiting.json` the agents
-waiting for an account with room (agent ID, project, the account they stopped on, since when). Never a question,
+model made with agents' models, among them the newest one that told the model's limit when only failed checks
+came after it (dropped a week after a model's last check); `claude-waiting.json` the agents
+waiting for an account with room (agent ID, project, the account they stopped on, since when, and the agent's
+model when it has limits of its own). Never a question,
 an answer, a request ID or a token. The settings document `claude-accounts` holds the list, the gateway address and the choices; it is
 plain JSON sent to every client.
 
@@ -164,6 +176,10 @@ on). Delete the file before going up again if they should not.
 
 Going back from 1.3.1 to 1.3.0 keeps the accounts and their checks; 1.3.0 reads the 5-hour and weekly windows
 of them and leaves `claude-model-checks.json` unread, so it judges accounts by the general check alone again.
+
+Going back to a version from 1.3.0 to 1.5.0 while an agent waits with its model in `claude-waiting.json` drops
+every waiting agent: the file of those versions holds no model, and they set aside a file that holds anything
+else. Agents waiting then stay until someone writes to them.
 
 Since 1.3.0 account names hold no hyphen, as the gateway takes none. A list saved with such a name no longer
 passes the settings check, and the plugin sets no account until it is fixed: restoring the defaults on the tab

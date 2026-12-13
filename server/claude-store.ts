@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { HISTORY_LENGTH, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
+import { HISTORY_LENGTH, keepModelChecks, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
 import type { DataFolder } from "./data-dir";
@@ -46,6 +46,7 @@ const waitingSchema = z.record(
       projectName: z.string().max(200).nullable(),
       from: name,
       since: z.number(),
+      model: modelIdSchema.optional(),
     })
     .strict(),
 );
@@ -119,8 +120,9 @@ export class ClaudeStore {
   }
 
   /**
-   * Keeps a check made with `model`; drops the checks of models whose newest check is a week old,
-   * as no agent has used them since.
+   * Keeps a check made with `model` (the newest few, and the newest that told its limit, see
+   * `keepModelChecks`); drops the checks of models whose newest check is a week old, as no agent
+   * has used them since.
    */
   addModelReading(account: string, model: string, reading: Reading): Promise<void> {
     const next: Record<string, Record<string, Reading[]>> = {};
@@ -129,7 +131,7 @@ export class ClaudeStore {
       for (const [m, list] of Object.entries(models)) {
         if (reading.at - (list.at(-1)?.at ?? 0) < MODEL_CHECKS_KEPT_MS) kept[m] = list;
       }
-      if (name === account) kept[model] = [...(models[model] ?? []), reading].slice(-MODEL_HISTORY_LENGTH);
+      if (name === account) kept[model] = keepModelChecks([...(models[model] ?? []), reading], MODEL_HISTORY_LENGTH);
       if (Object.keys(kept).length > 0) next[name] = kept;
     }
     this.modelReadings = next;
@@ -155,6 +157,11 @@ export class ClaudeStore {
 
   override(agentId: string): Override | null {
     return this.record.overrides[agentId] ?? null;
+  }
+
+  /** The agents moved to another account, by agent ID. */
+  overrides(): Readonly<Record<string, Override>> {
+    return this.record.overrides;
   }
 
   setOverride(agentId: string, override: Override | null): Promise<void> {

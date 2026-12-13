@@ -121,7 +121,7 @@ Paseo does not remove it when you uninstall the plugin.
   agents moved to another account and the switch log; no text and no token (see
   [Claude accounts](claude-accounts.md#what-is-kept)).
 - `claude-waiting.json`: the agents waiting for a Claude account with room (agent ID, project, account, since
-  when); no text.
+  when, model); no text.
 - `claude-model-checks.json`: the usage checks made with the models agents use, per Claude account and model
   (shares, reset times, error kinds); no text and no token.
 

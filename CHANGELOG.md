@@ -63,6 +63,12 @@
 - Adding a Claude account checks the limit of 20 accounts and the name against the list as saved by then: when
   another device added an account meanwhile, the add says why in one sentence and changes nothing, where the save
   failed with a general error before.
+- An account whose window for one model is full (it refuses that model while its 5-hour and weekly limits have
+  room) counts as full for agents with that model when they move, open or wait, also after a restart: a waiting
+  agent keeps its model and goes on only once a recent check with that model finds room, early resets included.
+  A model's limit counts as unchecked once its reset passed, and a failed check with the model no longer counts as
+  room. Before a move, the accounts the agent may get are checked with its model.
+  Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 
 ## 1.5.0
 

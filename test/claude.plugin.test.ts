@@ -130,8 +130,8 @@ interface StartOptions {
   dataDir?: string;
   /** The plugin's clock; real time by default. */
   now?: () => number;
-  /** Collects the one-off timers the plugin sets instead of running them. */
-  timers?: Array<{ ms: number; run: () => void }>;
+  /** Collects the one-off timers the plugin sets instead of running them; a cancelled one is marked. */
+  timers?: Array<{ ms: number; run: () => void; cancelled?: true }>;
   /** Collects the timed rounds of checks instead of running them every 10 minutes. */
   rounds?: Array<() => void>;
 }
@@ -166,8 +166,11 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
     },
     ...(options.now ? { now: options.now } : {}),
     later: (ms, run) => {
-      options.timers?.push({ ms, run });
-      return () => undefined;
+      const timer: { ms: number; run: () => void; cancelled?: true } = { ms, run };
+      options.timers?.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
     },
   });
   return { h, stop, logs, dataDir: options.dataDir ?? join(h.dir, "data") };
@@ -774,5 +777,202 @@ test("C10: a Paseo that cannot say an agent's model still gives the agent its ac
   await h.rpc("agent-vault.claude.check", {});
   const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await stop();
+});
+
+test("C7: an agent waiting at its model's own limit stays waiting after a restart while only the general check finds room, and goes on once a round's check with its model does", async () => {
+  // a has room by the general check but refuses the agent's model; b is full for every model.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  const first = start({ autoSwitch: true });
+  first.h.agentModels.set("agent-1", FABLE);
+  await first.h.rpc("agent-vault.claude.check", {});
+  const opened = await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await first.h.runHook("agent.turn.after", failedTurn());
+  assert.deepEqual((await first.h.rpc("agent-vault.claude.status", {})).waiting.map((w: any) => w.agentId), ["agent-1"]);
+  await first.stop();
+
+  let clock = Date.now();
+  const rounds: Array<() => void> = [];
+  const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, now: () => clock, rounds });
+  second.h.agentModels.set("agent-1", FABLE);
+  gateway.seen = [];
+  // Checks every account now, and returns once the waiting agents have been judged.
+  await second.h.rpc("agent-vault.claude.check", {});
+  assert.deepEqual(second.h.reloaded, [], "the general check's room is not room for its model");
+  assert.ok(modelsAsked().includes(`a ${FABLE}`), "checked with the waiting agent's model");
+  await until(async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking, "the round at start has ended");
+  // The model's window is reset early, long before the reset the refusal named.
+  gateway.modelAnswers[`a ${FABLE}`] = usage(0.15, 0.54);
+  clock += 11 * MINUTE;
+  rounds[0]!();
+  await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again after the round");
+  assert.deepEqual(second.h.reloaded, ["agent-1"]);
+  assert.deepEqual(second.h.sent, [{ id: "agent-1", text: "Continue." }]);
+  await second.stop();
+});
+
+test("C11: after a restart, a move made at a model's own limit ends once a round's check with that model finds room on the account left", async () => {
+  const first = start({ autoSwitch: true });
+  first.h.agentModels.set("agent-1", FABLE);
+  await first.h.rpc("agent-vault.claude.check", {});
+  await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  await first.h.runHook("agent.turn.after", failedTurn());
+  assert.deepEqual((await first.h.rpc("agent-vault.claude.status", {})).switches.map((s: any) => [s.from, s.to]), [["a", "b"]]);
+  await first.stop();
+
+  let clock = Date.now();
+  const rounds: Array<() => void> = [];
+  const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, now: () => clock, rounds });
+  second.h.agentModels.set("agent-1", FABLE);
+  await until(async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking, "the round at start has ended");
+  // The model's window on a is reset early; the agent has not opened since the restart.
+  gateway.modelAnswers[`a ${FABLE}`] = usage(0.15, 0.54);
+  gateway.seen = [];
+  clock += 11 * MINUTE;
+  rounds[0]!();
+  await until(async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking, "the round has ended");
+  assert.ok(modelsAsked().includes(`a ${FABLE}`), "the round checks the account left with the model of the move");
+  gateway.seen = [];
+  const reopened = await second.h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(reopened.env.CLAUDE_GATEWAY_ACCOUNT, "a", "back on its usual account");
+  assert.ok(!modelsAsked().includes(`a ${FABLE}`), "the round's check decided, not one at the open");
+  await second.stop();
+});
+
+test("C10: a turn that fails at a model's own limit, the model known only then, has the other accounts checked with it before a move", async () => {
+  // Both accounts have room by the general check, and both refuse the agent's model.
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  gateway.modelAnswers[`b ${FABLE}`] = modelRefused();
+  const { h, stop } = start({ autoSwitch: true });
+  // At the open Paseo names an alias, which names no model to check with.
+  h.agentModels.set("agent-1", "opus");
+  await h.rpc("agent-vault.claude.check", {});
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  h.agentModels.set("agent-1", FABLE);
+  gateway.seen = [];
+  await h.runHook("agent.turn.after", failedTurn());
+  assert.ok(modelsAsked().includes(`b ${FABLE}`), "the account it could move to is checked with its model");
+  const status = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(status.switches, [], "not moved to an account full for its model");
+  assert.deepEqual(status.waiting.map((w: any) => w.agentId), ["agent-1"]);
+  assert.deepEqual(h.reloaded, []);
+  await stop();
+});
+
+test("C8: a turn that fails at a model's own limit moves the agent to an account whose limit for that model ended since its check, once a check with the model finds room", async () => {
+  let t = Date.now();
+  const { h, stop } = start({ autoSwitch: true }, { now: () => t });
+  h.agentModels.set("agent-1", FABLE);
+  // b refuses the agent's model at its open, until a reset five minutes later.
+  const refused = modelRefused();
+  refused.headers = { ...refused.headers, "anthropic-ratelimit-unified-7d_oi-reset": String(Math.round((t + 5 * MINUTE) / 1000)) };
+  gateway.modelAnswers[`b ${FABLE}`] = refused;
+  await h.rpc("agent-vault.claude.check", {});
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  assert.ok(modelsAsked().includes(`b ${FABLE}`));
+  // b's reset has passed and it has room for the model now; a refuses it.
+  t += 10 * MINUTE;
+  gateway.modelAnswers[`b ${FABLE}`] = usage(0.2, 0.3);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  gateway.seen = [];
+  await h.runHook("agent.turn.after", failedTurn());
+  assert.ok(modelsAsked().includes(`b ${FABLE}`), "b is checked with the model again");
+  const status = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(status.switches.map((s: any) => [s.from, s.to]), [["a", "b"]]);
+  assert.deepEqual(status.waiting, []);
+  assert.deepEqual(h.reloaded, ["agent-1"]);
+  await stop();
+});
+
+test("C8: a failed check with a waiting agent's model leaves its model's limit standing: the agent waits, and the account is checked with the model just after the reset the refusal named", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  let t = Date.now();
+  const { h, stop } = start({ autoSwitch: true }, { now: () => t, timers });
+  // a has room by the general check but refuses the agent's model; b is full for every model.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  await h.runHook("agent.turn.after", failedTurn());
+  const waiting = async () => (await h.rpc("agent-vault.claude.status", {})).waiting.map((w: any) => w.agentId);
+  assert.deepEqual(await waiting(), ["agent-1"]);
+  // The next check with the model fails: Anthropic is overloaded.
+  gateway.modelAnswers[`a ${FABLE}`] = { status: 529, headers: { "request-id": "req_0123456789" } };
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  assert.deepEqual(h.reloaded, [], "a failed check is no room for the model");
+  assert.deepEqual(await waiting(), ["agent-1"]);
+  const resetIn = 96 * HOUR;
+  const atReset = timers.filter((x) => !x.cancelled && Math.abs(x.ms - (resetIn + 30_000)) < 5_000);
+  assert.ok(atReset.length >= 1, `a check with the model 30 s after the reset: ${timers.filter((x) => !x.cancelled).map((x) => x.ms).join(", ")}`);
+  t += resetIn + 30_000;
+  gateway.modelAnswers[`a ${FABLE}`] = usage(0.15, 0.54);
+  gateway.seen = [];
+  for (const timer of atReset) timer.run();
+  await until(() => modelsAsked().includes(`a ${FABLE}`), "a is checked with the model at the reset");
+  await stop();
+});
+
+test("C8: a run of failed checks with a waiting agent's model, longer than the checks kept, leaves its model's limit standing and the check just after its reset planned", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  let t = Date.now();
+  const { h, stop } = start({ autoSwitch: true }, { now: () => t, timers });
+  // a has room by the general check but refuses the agent's model; b is full for every model.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  await h.runHook("agent.turn.after", failedTurn());
+  // Anthropic is overloaded for the model for a while: every check with it fails.
+  gateway.modelAnswers[`a ${FABLE}`] = { status: 529, headers: { "request-id": "req_0123456789" } };
+  for (let i = 0; i < 13; i++) {
+    t += 10 * MINUTE;
+    await h.rpc("agent-vault.claude.check", { account: "a" });
+  }
+  const status = await h.rpc("agent-vault.claude.status", {});
+  assert.equal(status.models.a[FABLE].at(-1).error, "anthropic", "the failed checks are kept");
+  assert.deepEqual(status.waiting.map((w: any) => w.agentId), ["agent-1"]);
+  assert.deepEqual(h.reloaded, []);
+  const report = await h.usageSource().fetch({ account: "a" });
+  assert.ok(report.details.some((d: any) => d.label === FABLE && d.value === "Limit reached"), "the card still shows the model's limit");
+  const resetIn = 96 * HOUR;
+  const atReset = timers.filter((x) => !x.cancelled && Math.abs(x.ms - (resetIn + 30_000)) < 5_000);
+  assert.ok(atReset.length >= 1, `a check with the model 30 s after the reset: ${timers.filter((x) => !x.cancelled).map((x) => x.ms).join(", ")}`);
+  await stop();
+});
+
+test("C7: a waiting agent goes on with an account only once a check with its model finds room there, not by the general check alone", async () => {
+  // a refuses the agent's model; b is full, and its check with the model fails.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  gateway.modelAnswers[`b ${FABLE}`] = { status: 529, headers: { "request-id": "req_0123456789" } };
+  const { h, stop } = start({ autoSwitch: true });
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await h.runHook("agent.turn.after", failedTurn());
+  const waiting = async () => (await h.rpc("agent-vault.claude.status", {})).waiting.map((w: any) => w.agentId);
+  assert.deepEqual(await waiting(), ["agent-1"]);
+  // b is reset early: the general check finds room, the check with the model still fails.
+  gateway.answers.b = usage(0.2, 0.3);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.deepEqual(h.reloaded, [], "the general check's room is not room for its model");
+  assert.deepEqual(await waiting(), ["agent-1"]);
+  // A check with the model finds room on b: the agent goes on.
+  gateway.modelAnswers[`b ${FABLE}`] = usage(0.2, 0.3);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.deepEqual(h.reloaded, ["agent-1"]);
+  assert.deepEqual(h.sent, [{ id: "agent-1", text: "Continue." }]);
   await stop();
 });
