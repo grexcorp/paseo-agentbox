@@ -359,7 +359,7 @@ meaning: `test/sb-stage1.test.ts`, `test/sb-stage1-last-check.test.ts`, `test/sb
 |---|---|---|
 | SR1 | Only a silent run of an enabled schedule is archived, with its workspace when no other open agent is in it: a run whose first answer's first non-empty line is `silent` (ASCII case, ASCII whitespace, one trailing full stop) and nothing else. Background agents, subagents, runs of schedules not enabled, runs already marked, runs that failed, were canceled, wait on a permission, are archived or have more than one turn are never archived; settings or Paseo that cannot be read allow nothing. Your files on disk are never touched. | "a silent run of an enabled schedule is archived with its workspace", the "row 1" to "row 6 (blocker)" cases, the workspace protection cases and "archiving a run and its workspace never touches the files on disk" in `test/sb-stage1.test.ts`; "property: a run is archived exactly when its first answer is silent, and its push holds only fixed texts, the project name, the count and the tags" |
 | SR2 | Each run is handled at most once, also one Switchboard marked: the run record is written before any action, a run that carries one (on the event or in Paseo's snapshot) is left alone, and a write that fails or runs over its time limit is logged and never retried. | "row 3: a run that already carries the run record is left alone", the four cases "a run Switchboard already marked (on the event, or on Paseo's snapshot) is never handled again", "the run record is written before any action", the "never settles" cases of `test/sb-time-limits.test.ts` |
-| SR3 | Right before each write (push, archive of the run, archive of its workspace), the run is decided again in full; anything that changed keeps the run, with one log line naming the reason. A switch back to Switchboard in that window keeps it too (`inactive`). | every case of `test/sb-stage1-last-check.test.ts`, "a switch back to Switchboard while a run is handled keeps the run: the last check sees it (inactive)" |
+| SR3 | Right before each write (push, archive of the run, archive of its workspace), the run is decided again in full; anything that changed keeps the run, with one log line naming the reason. A switch back to Switchboard in that window keeps it too (`inactive`). | every case of `test/sb-stage1-last-check.test.ts`, "a switch back to Switchboard while a run is handled keeps the run: the last check sees it (inactive)", the stage 1 cases of `test/sb-fresh-decision.test.ts` |
 | SR4 | A push carries fixed texts, the project name, the count and the tags only, at most once per run; whatever Paseo answers (sent, deduplicated, rate limited, suppressed, no notifications, a status a later Paseo adds) is logged with fixed words and never retried, and `suppressed` is never logged as a failure. | `test/sb-push.test.ts`; "a push status a later Paseo adds is logged with fixed words and not retried"; "a push Paseo answers suppressed is logged with fixed words, never as a failure, and never retried" and its rate limited and deduplicated cases, "a Paseo without notifications: the push is logged as not sent, with fixed words, and not retried" |
 | SR5 | While Switchboard does the job (`activeIn` is not `agent-vault`), stage 1 makes no Paseo call, no CLI call, no push and logs nothing, whatever the run; it takes runs once the document says `agent-vault`. | "property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is logged", "a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again" |
 | SR6 | Stage 1's `agent.turn.after` handler and the Claude accounts' one never reject, so each runs whatever the other's work meets, in either order, even under a dispatcher that stops at a rejection. | "the Claude accounts' agent.turn.after still runs when stage 1's work throws, also with stage 1 first", "stage 1 still runs when the Claude accounts' work fails, with the Claude accounts first" |
@@ -439,6 +439,28 @@ instead of a formatted clock time (C9). Tests in `test/sb-schedules.test.ts`, `t
 | SS6 | Fail closed: without Paseo's list no create, list or delete; without the settings no delete on the settings screen; while Switchboard does the job the settings screen still lists agent schedules, and its delete refuses with one sentence and no CLI delete. | "fail closed: a list that cannot be read refuses the create: 404 and no create call", "fail closed: when Paseo's list cannot be read, GET /schedules gets the identity refusal's 404", "fail closed: when Paseo's list cannot be read, a create and a delete are refused and stage 1 leaves an agent schedule's run alone", "when the settings cannot be read, the settings screen's list and delete both fail, without a CLI delete", "while Switchboard does the job, the settings screen lists agent schedules but its delete refuses, without a CLI delete" |
 | SS7 | Each new agent schedule sends the owner one push, the project name as title and a fixed body; a push that fails or is rate limited leaves the schedule as created. The settings screen's two RPCs keep within their one time limit, the list and the delete together. | "the owner gets one push: the project name as title, the fixed body, opening the settings screen", "a push that fails or is rate limited does not undo the schedule: still 202, kept, logged", "the settings screen's delete: the ls before it and the delete together stay within the RPC's one time limit", "when Paseo's list cannot be read, the settings screen lists nothing and says so, within its own CLI time limit" |
 
+## Across stages 2 and 3 (`server/switchboard/writes.ts`, `request-decision.ts`, `requests.ts`)
+
+Switchboard's tests that check the stages together, ported unchanged in meaning: every write decides again right
+before it happens (`test/sb-decided-before-write.test.ts`, `test/sb-fresh-decision.test.ts`), and the request
+model (`test/sb-request.model.test.ts`, its world and checks in `test/switchboard/request-model.ts`): random
+sequences of messages, replies, schedule requests, settings changes, owner actions, renamed and removed projects,
+archived agents, turns, restarts and time, with Paseo and CLI calls that answer in any order, run over their time
+limit or fail, against the real part on the fake host. The model checks SX1 to SX6 after every step and SX7 at the
+end of a run. Its assumptions, as Paseo behaves: a call made after the part stopped fails, calls already made
+complete; a `schedule create` the CLI gave up on is carried out, if at all, within one CLI time limit. A restart
+forgets the creates with an unclear outcome, so SX3 checks the cap at each create, not the count Paseo holds later.
+
+| ID | Invariant | Test |
+|---|---|---|
+| SX1 | Every write of stages 2 and 3 (an agent created or archived, a text sent, metadata written or removed, a schedule created or deleted, a push) is decided immediately before its call, on new reads of everything its flow's rules rest on: the sender (it exists, is not archived, is placed in the project it was identified in), the recipient of a send and of a thread record (a message's agent open in the target project; a reply's origin agent open in the sending project, or not open, when its count is written), and the settings, read last, whose rules allow the write. Each of these reads answered, the last of each kind allows the write, and the flow made no other Paseo or CLI call between the first of them and the write. The owner's delete on the settings screen rests on Paseo's schedule list and the settings, read last (the part does the job). Writes that need no read: archiving an agent the same message created (its record removed first) and the owner's push about the schedule the same request created. A part that stopped makes no write. | the request model's I1; every case of `test/sb-decided-before-write.test.ts`; the stage 2 and 3 cases of `test/sb-fresh-decision.test.ts` |
+| SX2 | A thread takes at most 5 replies, only from its holder, into its origin agent. | the request model's I2 |
+| SX3 | At every schedule create, the project's agent schedules in Paseo are fewer than the cap of the settings read before it. | the request model's I3 |
+| SX4 | Every 404 has the identity refusal's body; 400 only for a malformed body, 413 only for a body or text over its size, 429 only for a schedule at the cap or a project over the rate limit. | the request model's I4 |
+| SX5 | No send into a running turn, onto an open permission or into an archived agent. *Narrowed:* Paseo has no compare-and-set, so an agent archived after the request last looked at it, while only the send's settings read lay between, is not counted. | the request model's I5 |
+| SX6 | No secret (the service token, the secret, a badge, a message text or schedule prompt) in any response or log line. | the request model's I6 |
+| SX7 | At the end of a run, every message agent the part created is archived, or placed in its target project with a thread record that verifies for it. *Narrowed:* an agent of a message under way when the part stopped, and one whose archive Paseo refused when the log says so. | the request model's I7 |
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
@@ -449,13 +471,15 @@ The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: se
 `test/connections.model.test.ts`, `test/connections.list.test.ts`, `test/connections.map.test.ts` and
 `test/connections.choice.test.ts`, seed 20261216 and 400 runs in `test/visuals.test.ts`, seed 20261216 and 300 runs in
 `test/sb-settings.test.ts` and `test/sb-texts.test.ts`, seed 45 and 100 runs in `test/sb-stage1-property.test.ts`,
-`test/sb-runs.test.ts` and `test/sb-message-parts.test.ts` (Switchboard's `test/switchboard/property.ts`).
+`test/sb-runs.test.ts`, `test/sb-message-parts.test.ts` and `test/sb-request.model.test.ts` (Switchboard's
+`test/switchboard/property.ts`).
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
 ```
 
 A failure prints the seed and the counterexample; the session model also prints the events and what
-happened. To replay it, run the same file alone with the same `FC_SEED` and `FC_RUNS`. Run the session model
-alone, not within `npm test`: next to other busy processes, file access can end at another point and change
-the interleaving, so the same seed may take another path.
+happened, and so does the request model. To replay it, run the same file alone with the same `FC_SEED` and
+`FC_RUNS`. Run the session model and the request model alone, not within `npm test`: next to other busy
+processes, file access can end at another point and change the interleaving, so the same seed may take another
+path.
