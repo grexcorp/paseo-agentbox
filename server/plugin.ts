@@ -809,6 +809,19 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     leftovers.tick();
   });
 
+  /**
+   * The vault the next start's check for leftovers uses: the one of `c`, unless the settings as
+   * saved make another connection (a connection or credential change the stop overtook) or cannot
+   * be read; the next start then connects otherwise or not at all, so its check cannot see what
+   * `c`'s identity left.
+   */
+  async function nextStartVault(c: Connection | null): Promise<Vault | null> {
+    if (!c?.vault) return null;
+    const state = await settingsHandle.read().catch(() => null);
+    if (state?.status !== "ready") return null;
+    return connectionKey(state.values as Settings, credentialGeneration) === c.key ? c.vault : null;
+  }
+
   async function stopping(): Promise<void> {
     // From now on no RPC or hook starts and no launch decides on a session (see `forLaunches`);
     // fetches under way end in their project's turn, and changes waiting for the lock still see the
@@ -820,15 +833,19 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
-    let last: Vault | null = null;
+    let last: Connection | null = null;
     const revoking = lock.exclusive(async () => {
-      last = connection?.vault ?? null;
+      last = connection;
       connection = null;
+      const next = await nextStartVault(last);
+      // A connection or credential change this stop overtook: as in that change, the old client
+      // never logs in again, as its credential files may hold the next identity by now.
+      if (last?.vault && last.vault !== next) last.vault.api.retire?.();
       // Its own time from when it can run: when launches held it up past the stop's time and the
       // process still runs, the revocations still get their chance.
       const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
       // The checks still noted (a session request without an answer, the start's own) run now too.
-      const [r] = await Promise.all([manager.revokeAll("the plugin stopped", signal), leftovers.finish(signal, last)]);
+      const [r] = await Promise.all([manager.revokeAll("the plugin stopped", signal), leftovers.finish(signal, next)]);
       return r;
     });
     const r = await untilAborted(revoking, limit.signal, "timeout").catch(() => null);
@@ -839,11 +856,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
+      const next = await nextStartVault(connection ?? last);
       log(
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
-          "which the next start's check for leftovers revokes",
+          (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),
       );
-      leftovers.report(connection?.vault ?? last);
+      leftovers.report(next);
     } else if (r.revoked > 0) {
       log(`revoked ${r.revoked} session(s) on stop`);
     }

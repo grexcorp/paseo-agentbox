@@ -71,8 +71,8 @@ export class LeftoverChecks {
 
   /**
    * At stop: runs every check still noted at once, due or not, within `signal`, then drops them.
-   * When one could not finish, the log says so: for `current`, the vault of the connection in use,
-   * the next start's check finds what is left; for a replaced connection, its sessions may stay.
+   * When one could not finish, the log says so: for `current`, the vault the next start's check
+   * uses, that check finds what is left; for any other vault, its sessions may stay.
    */
   async finish(signal: AbortSignal, current: Vault | null): Promise<void> {
     const runs = [...this.checks].map(async ([vault, check]) => {
