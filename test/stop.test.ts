@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
@@ -15,7 +15,18 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle } from "./harness";
+import {
+  createHarness,
+  mockClient,
+  noAnswer,
+  openRequest,
+  replaceSettingsRead,
+  settle,
+  until,
+  waitAsLongAgain,
+  type PluginApi,
+  type SettingsState,
+} from "./harness";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
@@ -342,16 +353,22 @@ test("P2: a hook under way when the stop begins ends before the stop does", asyn
   assert.deepEqual(files(h.dir), atStop.files, "nothing written after the stop ended");
 });
 
-/** A stop whose time limit the test ends by hand. */
-function handLimit() {
-  const controller = new AbortController();
+/** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass on a timer. */
+function handLimit(...purposes: TimeLimitPurpose[]) {
+  const byHand = new Map(purposes.map((purpose) => [purpose, new AbortController()]));
   const timeLimit: NonNullable<Parameters<typeof createPlugin>[1]>["timeLimit"] = (ms, purpose) => {
-    if (purpose === "stop") return { signal: controller.signal, clear: () => undefined };
+    const controller = byHand.get(purpose);
+    if (controller) return { signal: controller.signal, clear: () => undefined };
     const own = new AbortController();
     const timer = setTimeout(() => own.abort(), ms);
     return { signal: own.signal, clear: () => clearTimeout(timer) };
   };
-  return { controller, timeLimit };
+  const end = (purpose: TimeLimitPurpose) => {
+    const controller = byHand.get(purpose);
+    assert.ok(controller, `the time limit of "${purpose}" is not ended by hand`);
+    controller.abort();
+  };
+  return { end, timeLimit };
 }
 
 const ticks = async (n: number) => {
@@ -374,7 +391,7 @@ function holdMetadata(h: ReturnType<typeof createHarness>): () => void {
 }
 
 test("P3: a credential save under way when the stop ran out of time stores nothing after it", async () => {
-  const { controller, timeLimit } = handLimit();
+  const { end, timeLimit } = handLimit("stop");
   const { h, stop } = start({ timeLimit });
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
@@ -391,7 +408,7 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   await settle(50);
   const stopping = stop();
   await settle(50);
-  controller.abort();
+  end("stop");
   await stopping;
   const atStop = files(h.dir);
   const answer = await saving;
@@ -461,7 +478,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   const ca = await fetchProxyCa(mock.url);
   let fetched!: () => void;
   const answered = new Promise<void>((resolve) => (fetched = resolve));
-  const { controller, timeLimit } = handLimit();
+  const { end, timeLimit } = handLimit("stop");
   const { h, stop } = start({
     timeLimit,
     // The fetch in the background answers when the test says.
@@ -480,7 +497,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   await settle(50);
   fetched();
   await ticks(30);
-  controller.abort();
+  end("stop");
   await stopping;
   const atStop = files(h.dir);
   await settle(200);
@@ -493,7 +510,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
 test("P3: allowing a workspace whose write was handed in before the stop ran out of time does not land after it", async () => {
   // The stop's time ends at different points of the write.
   for (const n of [2, 6, 12, 24]) {
-    const { controller, timeLimit } = handLimit();
+    const { end, timeLimit } = handLimit("stop");
     const { h, stop } = start({ timeLimit });
     await settle(200);
     await h.runHook("workspace.create.after", untrustedFork);
@@ -505,7 +522,7 @@ test("P3: allowing a workspace whose write was handed in before the stop ran out
     await settle(50);
     releaseTrust();
     await ticks(n);
-    controller.abort();
+    end("stop");
     await stopping;
     const atStop = files(h.dir);
     await trusting;
@@ -590,22 +607,17 @@ test("P1: once the stop has begun, the plugin's settings listeners do nothing", 
   assert.deepEqual(heard, ["settings", "claude"], "Paseo's write of a document starts no work of the plugin");
 });
 
-for (const failure of ["fails", "says invalid"] as const) {
+for (const failure of ["fails", "says invalid", "throws at once"] as const) {
   test(`a stop whose read of the settings ${failure} still revokes with the connection in use, logging in again`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
     let broken = false;
-    const register = h.server.registerSettings.bind(h.server);
-    (h.server as any).registerSettings = (definition: any) => {
-      const handle = register(definition);
-      if (definition.id !== settingsDefinition.id) return handle;
-      const read = async () => {
-        if (!broken) return handle.read();
-        if (failure === "fails") throw new Error("EACCES");
-        return { status: "invalid", revision: "x", error: "bad" };
-      };
-      return { ...handle, read };
-    };
+    replaceSettingsRead(h, (real) => {
+      if (!broken) return real();
+      if (failure === "throws at once") throw new Error("settings store closed");
+      if (failure === "fails") return Promise.reject(new Error("EACCES"));
+      return Promise.resolve({ status: "invalid", revision: "x", error: "bad" });
+    });
     const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
     await settle();
     await h.runHook("agent.open.before", { request: openRequest() });
@@ -617,3 +629,895 @@ for (const failure of ["fails", "says invalid"] as const) {
     assert.equal(mock.activeSessions().length, 0, "the stop revoked the session");
   });
 }
+
+/** What the stop's report says when it could not look for every session the connection in use may have left. */
+const IN_USE_MAY_STAY =
+  "not every session the Infisical connection in use at the stop may have left active was looked for before the stop; " +
+  "they may stay active until they expire";
+
+/** What replaces the plugin's read of its settings in a test: it gets the real read to make. */
+type SettingsRead = (real: () => Promise<SettingsState>) => Promise<SettingsState>;
+
+/**
+ * The plugin of the P5 tests, with workspace ws-a of prj-a: with the time limits, the log, the read
+ * of its settings and the changes to its Infisical calls given.
+ */
+function startP5(options: {
+  timeLimit: ReturnType<typeof handLimit>["timeLimit"];
+  log?: (message: string) => void;
+  read?: SettingsRead;
+  api?: (real: PluginApi) => Partial<PluginApi>;
+}) {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  if (options.read) replaceSettingsRead(h, options.read);
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: options.log ?? (() => undefined),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+    timeLimit: options.timeLimit,
+    createApi: (s) => mockClient(s, options.api),
+  });
+  return { h, stop };
+}
+
+for (const reading of ["answers only after its share of the stop's time", "never answers"] as const) {
+  test(`P5: a stop whose read of the settings ${reading} revokes with the connection in use before it returns`, async () => {
+    let holding = false;
+    let readBegan!: () => void;
+    const began = new Promise<void>((resolve) => (readBegan = resolve));
+    let answer!: (state: SettingsState) => void;
+    const answered = new Promise<SettingsState>((resolve) => (answer = resolve));
+    let realRead!: () => Promise<SettingsState>;
+    const read: SettingsRead = (real) => {
+      realRead = real;
+      if (!holding) return real();
+      readBegan();
+      return answered;
+    };
+    // Both by hand: the read's share passes when the test says, the stop's time never does.
+    const { end, timeLimit } = handLimit("stop", "stop read");
+    let requests = 0;
+    const logs: string[] = [];
+    const { h, stop } = startP5({
+      timeLimit,
+      log: (m) => logs.push(m),
+      read,
+      api: (real) => ({
+        // The first session request gets no answer: a check for leftovers is noted for the connection.
+        createSession: (input, signal) => (++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal)),
+        // Once the read holds, that check cannot read its list, so the stop's report says what is left.
+        listOwnActiveSessions: (metadata, signal) =>
+          holding ? Promise.reject(new Error("list refused")) : real.listOwnActiveSessions(metadata, signal),
+      }),
+    });
+    assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+    await h.runHook("agent.open.before", { request: openRequest() });
+    assert.equal(mock.activeSessions().length, 1);
+    // The client's access token no longer counts, so revoking needs a new login: a retired client cannot.
+    mock.expireAccessTokens();
+    holding = true;
+    let returned = false;
+    let activeAtReturn = -1;
+    const started = Date.now();
+    let tookMs = 0;
+    const stopped = stop().then(() => {
+      returned = true;
+      activeAtReturn = mock.activeSessions().length;
+      tookMs = Date.now() - started;
+    });
+    await began;
+    end("stop read");
+    await until(() => returned, "the stop returned");
+    await stopped;
+    assert.equal(activeAtReturn, 0, "the session was revoked by the client in use, logging in again, before the stop returned");
+    if (reading === "answers only after its share of the stop's time") {
+      // Settings that make another connection, too late: the stop takes none of them. Asserted once
+      // the plugin had the answer and as long again as the stop took, so what it does with it shows.
+      const state = await realRead();
+      assert.equal(state.status, "ready");
+      if (state.status === "ready") answer({ ...state, values: { ...state.values, projectId: "prj-other" } });
+      await answered;
+      await waitAsLongAgain(tookMs);
+    }
+    assert.ok(logs.includes("revoked 1 session(s) on stop"), `the log says the stop revoked the session: ${logs.join(" | ")}`);
+    assert.ok(!logs.some((m) => m.includes("ran out of time")), "the stop did not run out of time");
+    // The settings could not be read: what the connection in use at the stop left may stay.
+    assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
+    assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
+    assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  });
+}
+
+test("P5: a stop that overtook a connection change says what the connection in use at the stop left may stay", async () => {
+  let requests = 0;
+  let listing = true;
+  let retired = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  const logs: string[] = [];
+  const { timeLimit } = handLimit("stop");
+  const { h, stop } = startP5({
+    timeLimit,
+    log: (m) => logs.push(m),
+    api: (real) => ({
+      createSession: async (input, signal) => {
+        // The first session request gets no answer: a check for leftovers is noted for the connection.
+        if (++requests === 1) throw noAnswer();
+        // The second holds the stop's turn up until the test lets it end.
+        const created = await real.createSession(input, signal);
+        reached();
+        await gate;
+        return created;
+      },
+      // At the stop, that check cannot read its list, so the stop's report says what is left.
+      listOwnActiveSessions: (metadata, signal) =>
+        listing ? real.listOwnActiveSessions(metadata, signal) : Promise.reject(new Error("list refused")),
+      retire: () => {
+        retired++;
+        real.retire?.();
+      },
+    }),
+  });
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  listing = false;
+  const stopped = stop();
+  // Saved once the stop has begun and before its turn, so only the stop's read of the settings sees
+  // it: a connection change the stop overtook.
+  h.setSettings({ projectId: "prj-other" });
+  open();
+  await launch;
+  await stopped;
+  assert.equal(retired, 1, "the stop retired the client the saved settings replaced");
+  assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use at the stop: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+});
+
+test("P5: the stop's time cuts off its read of the settings when the read's own share has not passed, which counts as unreadable, and the revocations then get a time of their own", async () => {
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  const read: SettingsRead = (real) => {
+    if (!holding) return real();
+    readBegan();
+    return new Promise(() => undefined);
+  };
+  // Both by hand: the stop's time runs out during the read, the read's share never passes.
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  let requests = 0;
+  let revocations = 0;
+  const logs: string[] = [];
+  const { h, stop } = startP5({
+    timeLimit,
+    log: (m) => logs.push(m),
+    read,
+    api: (real) => ({
+      // The first session request gets no answer: a check for leftovers is noted for the connection.
+      createSession: (input, signal) => (++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal)),
+      // Once the read holds, that check cannot read its list, so the log says what is left.
+      listOwnActiveSessions: (metadata, signal) =>
+        holding ? Promise.reject(new Error("list refused")) : real.listOwnActiveSessions(metadata, signal),
+      revokeSession: (id, signal) => {
+        revocations++;
+        return real.revokeSession(id, signal);
+      },
+    }),
+  });
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  await h.runHook("agent.open.before", { request: openRequest() });
+  assert.equal(mock.activeSessions().length, 1);
+  holding = true;
+  const stopped = stop();
+  await began;
+  end("stop");
+  await stopped;
+  // The read's share never passes: only the stop's time lets the stop's turn go on to revoke.
+  await until(() => revocations > 0, "the stop's time cut the read off and the stop's turn asked to revoke with a time of its own");
+  await until(() => mock.activeSessions().length === 0, "the session was revoked after the stop's time was up");
+  // Unreadable: nothing is left to the next start, and what the connection in use at the stop left may stay.
+  assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+});
+
+test("P5: a stop whose time runs out during its read of the settings still revokes with a time of its own", async () => {
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  const read: SettingsRead = (real) => {
+    if (!holding) return real();
+    readBegan();
+    return new Promise(() => undefined);
+  };
+  // Both by hand: the stop's time runs out while the read is under way, then the read's share passes.
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  let revocationsDone = 0;
+  const { h, stop } = startP5({
+    timeLimit,
+    read,
+    api: (real) => ({
+      revokeSession: (id, signal) => real.revokeSession(id, signal).finally(() => revocationsDone++),
+    }),
+  });
+  await h.runHook("agent.open.before", { request: openRequest() });
+  assert.equal(mock.activeSessions().length, 1);
+  holding = true;
+  // The stop's turn comes before its time is up and begins the read.
+  const stopped = stop();
+  await began;
+  end("stop");
+  await stopped;
+  end("stop read");
+  await until(() => revocationsDone > 0, "the stop's turn asked to revoke the session");
+  assert.equal(mock.activeSessions().length, 0, "the session was revoked after the stop's time ran out during the read");
+});
+
+test("P5: a stop whose turn a launch holds until just before its time is up asks to revoke once its time is up, also when its read then hangs", async () => {
+  let gated = false;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  const read: SettingsRead = (real) => {
+    if (!holding) return real();
+    readBegan();
+    return new Promise(() => undefined);
+  };
+  // Both by hand: the stop's time runs out once the turn's read has begun, the read's share never
+  // passes, so only the stop's time can let the turn go on to revoke before Paseo ends the process.
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  let revocations = 0;
+  const { h, stop } = startP5({
+    timeLimit,
+    read,
+    api: (real) => ({
+      createSession: async (input, signal) => {
+        const created = await real.createSession(input, signal);
+        if (gated) {
+          reached();
+          await gate;
+        }
+        return created;
+      },
+      revokeSession: (id, signal) => {
+        revocations++;
+        return real.revokeSession(id, signal);
+      },
+    }),
+  });
+  gated = true;
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  holding = true;
+  const stopped = stop();
+  // The launch ends just before the stop's time is up: the stop's turn comes and begins its read.
+  open();
+  await launch;
+  await began;
+  end("stop");
+  await stopped;
+  await until(() => revocations > 0, "the stop's turn asked to revoke the launch's session once the stop's time was up");
+  await until(() => mock.activeSessions().length === 0, "the launch's session was revoked");
+});
+
+test("P5: a stop's turn whose read begins just before the stop's time is up has the read cut off by it, retires no client a change it overtook replaced and still revokes", async () => {
+  let requests = 0;
+  let gated = false;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const read: SettingsRead = async (real) => {
+    if (!holding) return real();
+    readBegan();
+    await answered;
+    return real();
+  };
+  let retired = 0;
+  // Both by hand: the stop's time runs out while the read is under way, the read's share never does.
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  const logs: string[] = [];
+  const { h, stop } = startP5({
+    timeLimit,
+    log: (m) => logs.push(m),
+    read,
+    api: (real) => ({
+      createSession: async (input, signal) => {
+        // The first session request gets no answer: a check for leftovers is noted for the connection.
+        if (++requests === 1) throw noAnswer();
+        const created = await real.createSession(input, signal);
+        if (gated) {
+          reached();
+          await gate;
+        }
+        return created;
+      },
+      // Once the read holds, that check cannot read its list, so the log says what is left.
+      listOwnActiveSessions: (metadata, signal) =>
+        holding ? Promise.reject(new Error("list refused")) : real.listOwnActiveSessions(metadata, signal),
+      retire: () => {
+        retired++;
+        real.retire?.();
+      },
+    }),
+  });
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  gated = true;
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  holding = true;
+  const stopped = stop();
+  // Saved once the stop has begun and before its turn, so only the stop's read of the settings would
+  // see it: a connection change the stop overtook.
+  h.setSettings({ projectId: "prj-other" });
+  open();
+  await launch;
+  // The stop's turn has begun its read; then the stop's time is up and the stop returns.
+  await began;
+  const timeUp = Date.now();
+  end("stop");
+  await stopped;
+  // The stop's time cut the read off: unreadable, so the client stays able to log in for the
+  // revocations, which get a time of their own.
+  await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session with a time of its own");
+  // The read answers after the stop's time, with the settings of the overtaken change. Asserted as
+  // long again as the stop took to return once its time was up, so a turn deciding from it would show.
+  answer();
+  await answered;
+  await waitAsLongAgain(Date.now() - timeUp);
+  assert.equal(retired, 0, "the stop's turn did not decide from the settings it could not read in time and retired no client");
+  assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+});
+
+test("P5: once the stop's time is up, its report does not wait for the settings and its turn's read keeps to its share, also when a launch ends just after", async () => {
+  const late: number[] = [];
+  // The launch holding the stop up ends k microtasks before the stop's time is up.
+  for (let k = 0; k <= 15; k++) {
+    // What an earlier round could not revoke is not this round's start's to revoke.
+    mock.sessions = [];
+    let timeUp = false;
+    let readsAfterTime = 0;
+    // A read begun once the stop's time is up never answers.
+    const read: SettingsRead = (real) => {
+      if (!timeUp) return real();
+      readsAfterTime++;
+      return new Promise(() => undefined);
+    };
+    let gated = false;
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => (reached = resolve));
+    let revocations = 0;
+    // The read's share passes when the test says, never on its own.
+    const { end, timeLimit } = handLimit("stop", "stop read");
+    const { h, stop } = startP5({
+      timeLimit,
+      read,
+      api: (real) => ({
+        createSession: async (input, signal) => {
+          const created = await real.createSession(input, signal);
+          if (gated) {
+            reached();
+            await gate;
+          }
+          return created;
+        },
+        revokeSession: (id, signal) => {
+          revocations++;
+          return real.revokeSession(id, signal);
+        },
+      }),
+    });
+    gated = true;
+    const launch = h.runHook("agent.open.before", { request: openRequest() });
+    await atGate;
+    let returned = false;
+    const stopped = stop().then(() => (returned = true));
+    open();
+    await ticks(k);
+    timeUp = true;
+    end("stop");
+    await until(() => returned, `the stop returned without waiting for a read of the settings (launch ended ${k} microtasks before)`);
+    await stopped;
+    await launch;
+    // The stop's turn reads before it asks to revoke the launch's session; a read it begins after
+    // the stop's time never answers, so only the read's share lets the turn go on.
+    await until(() => revocations > 0 || readsAfterTime > 0, "the stop's turn read the settings or asked to revoke");
+    if (readsAfterTime > 0) {
+      late.push(k);
+      assert.equal(revocations, 0, "the turn waits for its read within the read's share");
+      end("stop read");
+    }
+    await until(() => revocations > 0, `the stop's turn asked to revoke the launch's session (launch ended ${k} microtasks before)`);
+  }
+  assert.ok(late.length > 0, "in some rounds the stop's turn read the settings after the stop's time was up");
+});
+
+test("P5: a stop a launch holds up past its time says what may stay active, naming the connection in use", async () => {
+  let requests = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  const { end, timeLimit } = handLimit("stop");
+  const logs: string[] = [];
+  const { h, stop } = startP5({
+    timeLimit,
+    log: (m) => logs.push(m),
+    api: (real) => ({
+      createSession: async (input, signal) => {
+        // The first request gets no answer: a check for leftovers is noted for the connection in use.
+        if (++requests === 1) throw noAnswer();
+        const created = await real.createSession(input, signal);
+        reached();
+        await gate;
+        return created;
+      },
+    }),
+  });
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  const stopped = stop();
+  end("stop");
+  await stopped;
+  // The report does not wait for the settings once the stop's time is up, so nothing is left to
+  // the next start: conservative, as the next start looks for what this host left anyway.
+  assert.ok(
+    logs.includes(
+      "the stop ran out of time before every session was revoked; starts under way may still get a session, which may stay active until it expires",
+    ),
+    `the log says the launch's session may stay: ${logs.join(" | ")}`,
+  );
+  assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  open();
+  await launch;
+  await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session");
+});
+
+test("P5: a stop's turn that launches hold up past its time still reads the settings and retires a client they replaced", async () => {
+  let gated = false;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  let retired = 0;
+  // The stop's time by hand; the read's share passes on its timer, and the read answers at once.
+  const { end, timeLimit } = handLimit("stop");
+  const { h, stop } = startP5({
+    timeLimit,
+    api: (real) => ({
+      createSession: async (input, signal) => {
+        const created = await real.createSession(input, signal);
+        if (gated) {
+          reached();
+          await gate;
+        }
+        return created;
+      },
+      retire: () => {
+        retired++;
+        real.retire?.();
+      },
+    }),
+  });
+  gated = true;
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  const stopped = stop();
+  // Saved once the stop has begun, so only the stop's read of the settings sees it: a connection
+  // change the stop overtook.
+  h.setSettings({ projectId: "prj-other" });
+  end("stop");
+  await stopped;
+  assert.equal(retired, 0, "the stop's turn has not come yet");
+  open();
+  await launch;
+  await until(() => retired > 0, "the stop's turn read the settings and retired the client they replaced");
+  await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session");
+});
+
+/** Where a wait on the stop path may wait, in one function of the stop path. */
+interface StopPathFunction {
+  /**
+   * The expressions that hold the stop's signal, or one derived from it: one that ends no later than
+   * the stop's time, or the time of its own a stop's turn gets once the stop's time is up.
+   */
+  signals: readonly string[];
+  /**
+   * The one binding (a parameter or a `const`) of each name those expressions use, and of each name
+   * those bindings use in turn, as it reads in the source. The check fails when a name has another
+   * binding there or is assigned elsewhere, so a variable of the same name holds nothing else.
+   */
+  bindings: Readonly<Record<string, string>>;
+  /** Waits named as they read in the source that end without a deadline (see P5). */
+  exceptions: readonly string[];
+}
+
+/**
+ * The functions of `server/plugin.ts` the stop runs through: every wait in them ends by the stop's
+ * time, or, in a stop's turn once that is up, by the time of its own the turn gets then.
+ */
+const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
+  nextStart: {
+    // The read's share of the stop's time, or the stop's time when it ends first.
+    signals: ["deadline.signal"],
+    bindings: {
+      signal: "signal: AbortSignal | undefined",
+      readLimit: 'const readLimit = timeLimit(STOP_READ_MS, "stop read")',
+      deadline: "const deadline = anySignal([signal, readLimit.signal])",
+    },
+    exceptions: [],
+  },
+  stopping: {
+    signals: ["limit.signal", "signal"],
+    bindings: {
+      limit: 'const limit = timeLimit(STOP_BUDGET_MS, "stop")',
+      signal: "const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal",
+    },
+    exceptions: [],
+  },
+  // The stop function Paseo calls. Its last step waits for the writes under way without a deadline
+  // (each a few file operations): P3, and "Narrowed" in P5.
+  stopPlugin: { signals: [], bindings: {}, exceptions: ["stop.end()"] },
+};
+
+/**
+ * The names the check takes by name: the helpers that bound a wait or make the stop's signal, and the
+ * stop path's functions. A stop-path function that binds one of them itself fails the check, as the
+ * check could not tell what it calls.
+ */
+const OWN_NAMES: readonly string[] = ["untilAborted", "timeoutSignal", "anySignal", "timeLimit", ...Object.keys(STOP_PATH)];
+
+/**
+ * `code` without its comments. Strings, template literals and regular expressions stay as they are
+ * (a template literal is read up to its next backtick, which the stop path never nests).
+ */
+function withoutComments(code: string): string {
+  let out = "";
+  // Where a `/` begins a regular expression rather than a division.
+  const beforeRegExp = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$/;
+  for (let i = 0; i < code.length; ) {
+    const c = code[i]!;
+    const literal =
+      c === '"' || c === "'" || c === "`" ? c : c === "/" && !"/*".includes(code[i + 1] ?? "") && beforeRegExp.test(out) ? "/" : null;
+    if (literal) {
+      let j = i + 1;
+      for (let inClass = false; j < code.length && (code[j] !== literal || inClass); j++) {
+        if (code[j] === "\\") j++;
+        else if (literal === "/" && code[j] === "[") inClass = true;
+        else if (literal === "/" && code[j] === "]") inClass = false;
+      }
+      out += code.slice(i, j + 1);
+      i = j + 1;
+    } else if (code.startsWith("//", i)) {
+      const end = code.indexOf("\n", i);
+      i = end < 0 ? code.length : end;
+    } else if (code.startsWith("/*", i)) {
+      const end = code.indexOf("*/", i + 2);
+      i = end < 0 ? code.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/**
+ * The one scanner of the check: from `from`, the index of the first character of `stops` outside any
+ * brackets, or of the bracket that closes the one `from` is in. Brackets, commas and semicolons in
+ * strings are not told apart; on the stop path that only makes an expression fail the check.
+ */
+function scan(code: string, from: number, stops = ""): number {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    const c = code[i]!;
+    if (depth === 0 && stops.includes(c)) return i;
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c) && --depth < 0) return i;
+  }
+  return code.length;
+}
+
+/** The items of a list (call arguments or array elements), split at its top-level commas. */
+function items(list: string): string[] {
+  const out: string[] = [];
+  for (let from = 0; from < list.length; ) {
+    const end = scan(list, from, ",");
+    out.push(list.slice(from, end).trim());
+    from = end + 1;
+  }
+  return out.filter(Boolean);
+}
+
+/** The parameters and the body of `function name` in `source`, without comments. */
+function functionParts(source: string, name: string): { params: string; body: string } {
+  const code = withoutComments(source);
+  const at = code.indexOf(`function ${name}(`);
+  assert.ok(at >= 0, `the source has no function ${name}`);
+  const params = code.indexOf("(", at) + 1;
+  const close = scan(code, params);
+  const open = code.indexOf("{", close);
+  return { params: code.slice(params, close), body: code.slice(open + 1, scan(code, open + 1)) };
+}
+
+/** The expressions awaited in `body`, each up to the end of its statement or the bracket it is in. */
+function awaited(body: string): string[] {
+  return [...body.matchAll(/(?<![\w$.])await\s+/g)].map((match) => {
+    const from = match.index + match[0].length;
+    return body.slice(from, scan(body, from, ";,")).trim();
+  });
+}
+
+/**
+ * The expressions returned in `body` that call something: what an async function returns is
+ * waited for as an await is.
+ */
+function returnedCalls(body: string): string[] {
+  return [...body.matchAll(/(?<![\w$.])return\s+/g)]
+    .map((match) => {
+      const from = match.index + match[0].length;
+      return body.slice(from, scan(body, from, ";")).trim();
+    })
+    .filter((expression) => /[\w$)\]>]\s*\(/.test(expression));
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Every binding of `name` in a function: among its parameters, a `const`, `let` or `var` (with the
+ * whole declaration), and the parameters of functions, arrows and `catch` clauses inside it.
+ */
+function bindingsOf(name: string, params: string, body: string): string[] {
+  const id = new RegExp(`(?<![\\w$.])${name}(?![\\w$])`);
+  const found = items(params).filter((item) => id.test(item));
+  for (const match of body.matchAll(/(?<![\w$.])(?:const|let|var)\s+/g)) {
+    const from = match.index + match[0].length;
+    const pattern = "{[".includes(body[from] ?? "") ? body.slice(from, scan(body, from + 1) + 1) : (/^[\w$]+/.exec(body.slice(from))?.[0] ?? "");
+    if (id.test(pattern)) found.push(body.slice(match.index, scan(body, from, ";")));
+  }
+  // Parameter lists in brackets, read to the bracket that closes them: after `function` or `catch`,
+  // or before an arrow.
+  for (let open = body.indexOf("("); open >= 0; open = body.indexOf("(", open + 1)) {
+    const close = scan(body, open + 1);
+    const list = body.slice(open + 1, close);
+    const isParams =
+      /(?<![\w$.])(?:function\s*\*?\s*[\w$]*|catch)\s*$/.test(body.slice(0, open)) ||
+      /^\s*(?::\s*[^=;{}()]+)?=>/.test(body.slice(close + 1));
+    if (isParams && id.test(list)) found.push(list);
+  }
+  // An arrow's one parameter without brackets.
+  for (const match of body.matchAll(/(?<![\w$.])([\w$]+)\s*=>/g)) if (id.test(match[1]!)) found.push(match[1]!);
+  return found;
+}
+
+/** How often `name` is assigned in `body`, its declaration's `=` included. */
+function assignments(name: string, body: string): number {
+  const assigned = new RegExp(
+    `(?<![\\w$.])${name}\\s*(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?![=>])|(?:\\+\\+|--)\\s*${name}(?![\\w$])|(?<![\\w$.])${name}\\s*(?:\\+\\+|--)`,
+    "g",
+  );
+  return body.match(assigned)?.length ?? 0;
+}
+
+/** Where the names `at` gives the stop's signal through are bound otherwise than `at.bindings` says. */
+function bindingProblems(name: string, params: string, body: string, at: StopPathFunction): string[] {
+  const problems: string[] = [];
+  for (const signal of at.signals) {
+    const base = /^[\w$]+/.exec(signal)?.[0] ?? signal;
+    if (!Object.hasOwn(at.bindings, base)) problems.push(`${name}: ${signal} has no binding to check`);
+  }
+  for (const [binding, expected] of Object.entries(at.bindings)) {
+    const found = bindingsOf(binding, params, body).map(oneLine);
+    if (found.length !== 1 || found[0] !== expected) {
+      problems.push(`${name} binds ${binding} as ${found.join(" and ") || "nothing"}, not only as ${expected}`);
+    }
+    if (assignments(binding, body) !== (expected.startsWith("const ") ? 1 : 0)) problems.push(`${name} assigns ${binding} elsewhere`);
+  }
+  return problems;
+}
+
+/** The names of `OWN_NAMES` that function `name` binds itself: as a parameter, variable or function, or by assigning it. */
+function ownNameProblems(name: string, params: string, body: string): string[] {
+  return OWN_NAMES.filter(
+    (own) =>
+      bindingsOf(own, params, body).length > 0 ||
+      new RegExp(`(?<![\\w$.])function\\s*\\*?\\s*${own}\\s*\\(`).test(body) ||
+      assignments(own, body) > 0,
+  ).map((own) => `${name} binds ${own} itself`);
+}
+
+/**
+ * Ends by the stop's deadline, failing closed: `untilAborted(work, <the stop's signal>, …)`, which may
+ * go on with `.catch(() => null)` or `.catch(() => undefined)` and `.finally(() => { … })` that
+ * waits for nothing; a call that passes the stop's signal as an argument; `Promise.all` or
+ * `Promise.allSettled` of a list whose every item is bounded; a function on the stop path, which
+ * this check covers itself; or a named exception. Anything else is not.
+ */
+function bounded(expression: string, at: StopPathFunction): boolean {
+  if (at.exceptions.includes(expression)) return true;
+  const callee = /^[\w.]+(?=\()/.exec(expression)?.[0];
+  if (!callee) return false;
+  const close = scan(expression, callee.length + 1);
+  const args = items(expression.slice(callee.length + 1, close));
+  const then = expression.slice(close + 1).trim();
+  if (callee === "untilAborted") return at.signals.includes(args[1] ?? "") && waitsForNothingMore(then);
+  if (then !== "") return false;
+  if (callee === "Promise.all" || callee === "Promise.allSettled") {
+    const list = args.length === 1 && /^\[[\s\S]*\]$/.test(args[0]!) ? items(args[0]!.slice(1, -1)) : [];
+    return list.length > 0 && list.every((item) => bounded(item, at));
+  }
+  return Object.hasOwn(STOP_PATH, callee) || args.some((arg) => at.signals.includes(arg));
+}
+
+/** `then` is only `.catch` handlers that give a value and `.finally` handlers whose body returns nothing. */
+function waitsForNothingMore(then: string): boolean {
+  for (let rest = then; rest !== ""; ) {
+    const step = /^\.(catch|finally)\(/.exec(rest);
+    if (!step) return false;
+    const close = scan(rest, step[0].length);
+    const handler = rest.slice(step[0].length, close).trim();
+    const ok = step[1] === "catch" ? /^\(\) => (?:null|undefined)$/.test(handler) : /^\(\) => \{(?![\s\S]*\breturn\b)[\s\S]*\}$/.test(handler);
+    if (!ok) return false;
+    rest = rest.slice(close + 1).trim();
+  }
+  return true;
+}
+
+test("P5: no await or returned call in the stop path's functions waits without the stop's deadline, except stop.end()", () => {
+  const stopping = STOP_PATH.stopping!;
+  const bad = [
+    // A read without a deadline, and a list with one such item.
+    "settingsHandle.read().catch(() => null)",
+    'Promise.all([manager.revokeAll("x", signal), claude.stop()])',
+    'Promise.allSettled([manager.revokeAll("x", signal), claude.stop()])',
+    // Shapes the counter-check found passing: a list that goes on after it, the signal in a callback.
+    'Promise.all([written, claude.stop(), untilAborted(stop.idle(), limit.signal, "timeout")]).catch(() => undefined)',
+    "settingsHandle.read().then((s) => keep(s, signal))",
+    // Another signal than the stop's, or more waiting after the deadline.
+    "slow(limit.signal.aborted)",
+    'untilAborted(slow(), timeoutSignal(60_000), "t")',
+    'untilAborted(slow(), limit.signal, "t").then(() => slower())',
+    'untilAborted(slow(), limit.signal, "t").catch(() => slower())',
+    'untilAborted(slow(), limit.signal, "t").finally(() => slower())',
+    "revoking",
+    // The stop function's exception holds only there.
+    "stop.end()",
+  ];
+  for (const expression of bad) assert.equal(bounded(expression, stopping), false, `the check finds: ${expression}`);
+  const good = [
+    'untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined)',
+    'Promise.allSettled([manager.revokeAll("x", signal), leftovers.finish(signal, next)])',
+    "nextStart(connection, limit.signal.aborted ? undefined : limit.signal)",
+  ];
+  for (const expression of good) assert.equal(bounded(expression, stopping), true, `the check lets pass: ${expression}`);
+  const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
+  for (const [name, at] of Object.entries(STOP_PATH)) {
+    assert.ok(awaited(functionParts(source, name).body).length > 0, `${name} awaits something`);
+    assert.deepEqual(unbounded(source, name, at), [], `the stop path in server/plugin.ts`);
+  }
+});
+
+/**
+ * What the check finds in function `name` of `source`: a name the stop's signal goes through that is
+ * bound otherwise, and each await or returned call that is not bounded.
+ */
+function unbounded(source: string, name: string, at: StopPathFunction): string[] {
+  const { params, body } = functionParts(source, name);
+  return [
+    ...ownNameProblems(name, params, body),
+    ...bindingProblems(name, params, body, at),
+    ...[...awaited(body), ...returnedCalls(body)]
+      .filter((expression) => !bounded(expression, at))
+      .map((expression) => `${name} waits without the stop's deadline: ${expression}`),
+  ];
+}
+
+test("P5: the stop path's source check finds a signal variable that does not hold the stop's signal", () => {
+  const source = [
+    "async function stopping() {",
+    '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+    "  const signal = timeoutSignal(60_000);",
+    '  await manager.revokeAll("the plugin stopped", signal);',
+    "}",
+  ].join("\n");
+  assert.ok(
+    unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) => problem.startsWith("stopping binds signal as const signal = timeoutSignal(60_000)")),
+    "a `signal` of its own is not the stop's",
+  );
+});
+
+test("P5: the stop path's source check finds a promise a stop-path function returns without the stop's deadline", () => {
+  const source = ["async function nextStart(c) {", "  return settingsHandle.read();", "}"].join("\n");
+  assert.ok(
+    unbounded(source, "nextStart", STOP_PATH.nextStart!).some((problem) => problem.includes("settingsHandle.read()")),
+    "the returned read is found",
+  );
+});
+
+test("P5: the stop path's source check takes only its own functions for stop-path functions", () => {
+  for (const expression of ["toString(slow())", "constructor(slow())", "hasOwnProperty(slow())"]) {
+    assert.equal(bounded(expression, STOP_PATH.stopping!), false, `the check finds: ${expression}`);
+  }
+});
+
+test("P5: the stop path's source check finds a helper or a stop-path function that a stop-path function binds itself", () => {
+  const forms = (name: string) => [
+    `const ${name} = (p, s, m) => p;`,
+    `let ${name} = (p, s, m) => p;`,
+    `function ${name}(p, s, m) { return p; }`,
+    `${name} = (p, s, m) => p;`,
+    `const { ${name} } = helpers;`,
+    `[0].map((${name}) => ${name});`,
+  ];
+  for (const name of OWN_NAMES) {
+    for (const form of forms(name)) {
+      const source = [
+        "async function stopping() {",
+        '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+        "  const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;",
+        `  ${form}`,
+        '  await untilAborted(slow(), limit.signal, "t");',
+        "}",
+      ].join("\n");
+      assert.ok(
+        unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) => problem === `stopping binds ${name} itself`),
+        `the check finds: ${form}`,
+      );
+    }
+    const asParameter = ["async function stopPlugin(" + name + ") {", "  await stopping();", "}"].join("\n");
+    assert.deepEqual(unbounded(asParameter, "stopPlugin", STOP_PATH.stopPlugin!), [`stopPlugin binds ${name} itself`], `a parameter ${name}`);
+  }
+});
+
+test("P5: the stop path's source check reads a parameter list with a call in it to its end", () => {
+  const forms = [
+    // The shape of the callback the stop's turn runs in `stopping`.
+    "const revoking = lock.exclusive(async (x = f(), { untilAborted } = fakes) => {",
+    "const revoking = lock.exclusive(async function (x = f(), untilAborted) {",
+    "const revoking = lock.exclusive(async (x = f()): Promise<void> => { try { g(); } catch ({ e = f(), untilAborted }) {",
+  ];
+  for (const form of forms) {
+    const closing = form.includes("catch") ? "} });" : "});";
+    const source = [
+      "async function stopping() {",
+      '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+      "  const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;",
+      `  ${form}`,
+      '    await untilAborted(settingsHandle.read(), limit.signal, "t");',
+      `  ${closing}`,
+      '  await untilAborted(revoking, limit.signal, "timeout").catch(() => null);',
+      "}",
+    ].join("\n");
+    assert.deepEqual(unbounded(source, "stopping", STOP_PATH.stopping!), ["stopping binds untilAborted itself"], `the check finds: ${form}`);
+  }
+});
+
+test("P5: the stop path's source check reads code after a string with // in it", () => {
+  const source = ["async function stopPlugin() {", '  log("see https://example.com"); await settingsHandle.read();', "}"].join("\n");
+  assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), ["stopPlugin waits without the stop's deadline: settingsHandle.read()"]);
+  assert.equal(
+    withoutComments('a("//x", \'/*\', `//`); // note\nb(/\\/\\/[/]/, 4 / 2); /* note */ c'),
+    'a("//x", \'/*\', `//`); \nb(/\\/\\/[/]/, 4 / 2);  c',
+    "comments go, strings and regular expressions stay",
+  );
+});

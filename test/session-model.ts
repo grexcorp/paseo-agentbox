@@ -1,14 +1,14 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type fc from "fast-check";
-import { createPlugin, type TimeLimit } from "../server/plugin";
+import { createPlugin, type TimeLimit, type TimeLimitPurpose } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
 import { buildEnv } from "../server/env";
 import { expandEntries } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, must, nth, openRequest } from "./harness";
+import { createHarness, must, nth, openRequest, replaceSettingsRead } from "./harness";
 
 /*
  * A model of the session lifecycle, used by test/session.model.test.ts to check these invariants
@@ -30,7 +30,8 @@ import { createHarness, must, nth, openRequest } from "./harness";
  *   once the checks for leftovers had their turn. Excused only for a session of a connection that
  *   was replaced, when the log says such sessions may stay active until they expire. In a run with
  *   a stop, it is checked at the stop (excused for the connection in use when the stop's log says
- *   the next start revokes it) and again after the plugin was started anew on the same data.
+ *   the next start revokes it, or that the sessions of the connection in use at the stop may stay
+ *   active until they expire) and again after the plugin was started anew on the same data.
  * - S1-over: a session is not revoked while it fits the assignment and nothing else ends it.
  * - S5-renew: a session past half its lifetime is renewed (or the panel says why not); a launch
  *   that ran out of time mid-way never stops its project from renewing.
@@ -42,7 +43,9 @@ import { createHarness, must, nth, openRequest } from "./harness";
  *
  * The plugin runs on the model's clock (`time` events move it and run the plugin's upkeep), with
  * time limits the model decides: a launch or stop marked short runs out of time when the pacer
- * opens its gate. Workspace lookups pass a gate too, so a launch can run out of time during one.
+ * opens its gate. Workspace lookups pass a gate too, so a launch can run out of time during one;
+ * so do the settings read of a stop marked `readShort` and that read's share of the stop's time,
+ * so the read can run out of its share.
  *
  * Every request the plugin sends to Infisical passes two gates: one before the mock sees it and
  * one before the plugin sees the answer. A pacer decides when a gate opens: in the random tests
@@ -74,7 +77,8 @@ export type ModelEvent =
   | { t: "glitch"; mock: MockName; n: number; lost?: boolean }
   | { t: "status"; project: string }
   | { t: "time"; minutes: number }
-  | { t: "stop"; short?: boolean };
+  /** `readShort`: its read of the settings runs out of its share of the stop's time when the pacer says. */
+  | { t: "stop"; short?: boolean; readShort?: boolean };
 
 export interface ModelConfig {
   onFailure: "start-without" | "block";
@@ -227,7 +231,9 @@ export function describeEvent(e: ModelEvent): string {
     case "time":
       return `${e.minutes} minutes pass`;
     case "stop":
-      return `stop the plugin${e.short ? " (runs out of time when the pacer says)" : ""}`;
+      return `stop the plugin${e.short ? " (runs out of time when the pacer says)" : ""}${
+        e.readShort ? " (its read of the settings runs out of its share when the pacer says)" : ""
+      }`;
   }
 }
 
@@ -359,6 +365,8 @@ export class World {
   /** The launch whose hook is being called, for its time limit. */
   private launching: LaunchRec | null = null;
   private stopOp: OpRec | null = null;
+  /** The stop under way was marked `readShort`: its settings read and that read's share pass gates. */
+  private stopRead = false;
   private readonly lost: Record<MockName, number> = { A: 0, B: 0 };
   private inflight = 0;
   private idleWaiters: Array<() => void> = [];
@@ -397,6 +405,12 @@ export class World {
       if (CREATED_WS.includes(id)) continue;
       this.h.workspaces.set(id, { id, projectId, projectDisplayName: projectId.toUpperCase() });
     }
+    // At a stop marked `readShort`, the settings read passes a gate, so its share of the stop's
+    // time can run out first.
+    replaceSettingsRead(this.h, async (real) => {
+      if (this.stopRead) await this.pacer.gate("-> settings read at the stop");
+      return real();
+    });
     // Workspace lookups pass a gate, so a launch can run out of time during one.
     const ref = this.h.paseo.workspaces.ref;
     this.h.paseo.workspaces.ref = (id: string) => {
@@ -456,16 +470,26 @@ export class World {
   restart(): void {
     if (!this.stopped) throw new Error("restart() needs a stop first");
     this.stopped = false;
+    this.stopRead = false;
     this.start();
   }
 
-  /** A time limit that passes only when the pacer opens its gate, for launches and stops marked short. */
-  private timeLimit(purpose: "start" | "stop"): TimeLimit {
+  /**
+   * A time limit that passes only when the pacer opens its gate, for launches and stops marked
+   * short and for the settings read of a stop marked `readShort`.
+   */
+  private timeLimit(purpose: TimeLimitPurpose): TimeLimit {
     const controller = new AbortController();
     const launch = purpose === "start" ? this.launching : null;
     if (purpose === "start") this.launching = null;
     const op = purpose === "stop" ? this.stopOp : null;
-    const label = launch?.short ? `budget of launch #${launch.n} passes` : op?.short ? "budget of the stop passes" : null;
+    const label = launch?.short
+      ? `budget of launch #${launch.n} passes`
+      : op?.short
+        ? "budget of the stop passes"
+        : purpose === "stop read" && this.stopRead
+          ? "share of the stop's read of the settings passes"
+          : null;
     if (label) {
       void this.pacer.gate(label).then(() => {
         if (op) op.budgetPassed ??= this.tick();
@@ -841,6 +865,7 @@ export class World {
         this.apiAtStop = this.apis.at(-1)?.k ?? null;
         const op = this.op(tag, "stop", (x) => x.asked < (op.end ?? Infinity));
         op.short = e.short ?? false;
+        this.stopRead = e.readShort ?? false;
         this.stopOp = op;
         const stopping = this.stopPlugin();
         this.stopOp = null;
@@ -993,15 +1018,25 @@ export class World {
    * a stop (`atStop`). A session of a connection that was replaced is excused when the log says
    * such sessions may stay active until they expire; at a stop, a session of the connection then in
    * use is excused when the stop's log says the next start revokes it (the model then starts the
-   * plugin anew and checks again).
+   * plugin anew and checks again), or says that the sessions of the connection in use at the stop
+   * may stay active until they expire (logged when the stop leaves nothing to the next start: the
+   * settings could not be read in time, they make another connection, or the stop's time was up
+   * before its turn decided; P5).
    */
   checkLost(atStop = false): Violation[] {
     const mayStay = this.logs.some((l) => /may stay active until they expire/.test(l));
     const nextStart = atStop && this.logs.some((l) => /the next start's check for leftovers revokes them/.test(l));
+    const currentMayStay =
+      atStop &&
+      this.logs.some((l) =>
+        /the Infisical connection in use at the stop may have left active was looked for before the stop; they may stay active until they expire/.test(
+          l,
+        ),
+      );
     return this.sessions
       .filter((s) => s.lost && !this.endedBy(s, Infinity))
       .filter((s) => !(mayStay && this.api(s.conn).retired !== null))
-      .filter((s) => !(nextStart && s.conn === this.apiAtStop))
+      .filter((s) => !((nextStart || currentMayStay) && s.conn === this.apiAtStop))
       .map((s) => ({
         inv: "S1-lost" as const,
         message:

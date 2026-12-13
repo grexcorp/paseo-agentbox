@@ -72,20 +72,21 @@ export class LeftoverChecks {
   /**
    * At stop: runs every check still noted at once, due or not, within `signal`, then drops them.
    * When one could not finish, the log says so: for `next`, the vault the next start's check uses,
-   * that check finds what is left; for any other vault, its sessions may stay.
+   * that check finds what is left; for any other vault, its sessions may stay. `current` is the
+   * vault of the connection in use at the stop, which the log names as such.
    */
-  async finish(signal: AbortSignal, next: Vault | null): Promise<void> {
+  async finish(signal: AbortSignal, next: Vault | null, current: Vault | null): Promise<void> {
     const runs = [...this.checks].map(async ([vault, check]) => {
       if (check.running) await check.running;
       if (this.checks.get(vault) === check) await this.run(vault, signal);
     });
     await untilAborted(Promise.all(runs), signal);
-    this.report(next);
+    this.report(next, current);
     this.checks.clear();
   }
 
   /** Says once what checks are still noted, as `finish` does; for a stop that ran out of time. */
-  report(next: Vault | null): void {
+  report(next: Vault | null, current: Vault | null): void {
     const left = [...this.checks.keys()];
     const say = (key: string, message: string) => {
       if (this.reported.has(key)) return;
@@ -99,7 +100,14 @@ export class LeftoverChecks {
           "looked for before the stop; the next start's check for leftovers revokes them",
       );
     }
-    if (left.some((v) => v !== next)) {
+    if (current && current !== next && left.includes(current)) {
+      say(
+        "current",
+        "not every session the Infisical connection in use at the stop may have left active was looked for before " +
+          "the stop; they may stay active until they expire",
+      );
+    }
+    if (left.some((v) => v !== next && v !== current)) {
       say(
         "previous",
         "not every session the previous Infisical connection may have left active was looked for before the stop; " +

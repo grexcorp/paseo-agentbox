@@ -170,6 +170,8 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
     arbitrary: fc.record({
       t: fc.constant("stop" as const),
       short: fc.oneof({ weight: 2, arbitrary: fc.constant(false) }, { weight: 1, arbitrary: fc.constant(true) }),
+      // Some stops' reads of the settings run out of their share of the stop's time.
+      readShort: fc.oneof({ weight: 2, arbitrary: fc.constant(false) }, { weight: 1, arbitrary: fc.constant(true) }),
     }),
   },
 );
@@ -585,5 +587,35 @@ test("example: a session request without an answer at a stop that overtakes a co
     const claims = w.logs.filter((l) => /next start's check for leftovers revokes/.test(l));
     assert.deepEqual(claims, [], "the log leaves nothing to the next start, which uses the new connection");
   });
+  assert.deepEqual(found, []);
+});
+
+test("example: a session request without an answer before a stop that cannot read the settings in its share may stay, and the log says so", async () => {
+  // A launch's session request goes through, its answer is lost; then the plugin stops with too
+  // little time, and its read of the settings runs out of its share. The stop cannot tell whether
+  // the next start uses this connection, so it leaves nothing to it and the log says the sessions
+  // of the connection in use at the stop may stay active until they expire (P5). Before the model
+  // knew this case, S1-lost excused only a replaced connection and failed here.
+  let line: string[] = [];
+  const found = await example(["S1-lost"], async (w, pacer) => {
+    pacer.hold(CREATE_REQUEST);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    w.run({ t: "glitch", mock: "A", n: 1, lost: true }, 1);
+    pacer.release(CREATE_REQUEST);
+    await settleManual(w);
+    assert.equal(w.sessions.filter((s) => s.lost).length, 1, "Infisical created the session");
+    pacer.hold(STOP_BUDGET);
+    pacer.hold(LIST_SESSIONS_ANSWER);
+    w.run({ t: "stop", short: true, readShort: true }, 2);
+    const op = lastOp(w);
+    await waitUntil(w, () => pacer.waiting(LIST_SESSIONS_ANSWER) > 0 && pacer.waiting(STOP_BUDGET) > 0);
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(LIST_SESSIONS_ANSWER);
+    await settleManual(w);
+    line = w.logs.filter((l) => /connection in use at the stop .*may stay active until they expire/.test(l));
+  });
+  assert.equal(line.length, 1, "the stop's log says the sessions of the connection in use may stay");
   assert.deepEqual(found, []);
 });

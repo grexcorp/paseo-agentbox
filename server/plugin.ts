@@ -1,4 +1,4 @@
-import { timeoutSignal } from "./signal";
+import { anySignal, timeoutSignal } from "./signal";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -51,6 +51,13 @@ import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
 const STOP_BUDGET_MS = 1_800;
+/**
+ * The share of the stop's time its read of the settings may take (reads take a few tens of
+ * milliseconds), counted from when the read begins; the stop's time ends the read too, so a slow
+ * one leaves the rest to the revocations. A stop's turn that launches held up past the stop's time
+ * reads within this share alone.
+ */
+const STOP_READ_MS = 300;
 /** How long a launch waits for a CA fetch that is under way. */
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
@@ -71,8 +78,8 @@ export interface PluginDeps {
   /** The plugin's own folder; defaults to `$PASEO_HOME/plugin-data/agent-vault`. */
   dataDir?: string;
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
-  /** Makes the time limit of a start or a stop; replaceable for tests. Defaults to a timer. */
-  timeLimit?: (ms: number, purpose: "start" | "stop") => TimeLimit;
+  /** Makes the time limit of a start, a stop or the stop's read of the settings; replaceable for tests. Defaults to a timer. */
+  timeLimit?: (ms: number, purpose: TimeLimitPurpose) => TimeLimit;
   /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. */
   every?: (ms: number, upkeep: () => void) => () => void;
   /** Runs `run` once after `ms` and returns what cancels it; replaceable for tests. */
@@ -80,6 +87,9 @@ export interface PluginDeps {
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
 }
+
+/** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
+export type TimeLimitPurpose = "start" | "stop" | "stop read";
 
 /** A time limit as a signal, for work that should stop waiting once it has passed. */
 export interface TimeLimit {
@@ -165,6 +175,19 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal, message: stri
   });
   return Promise.race([promise, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
 }
+
+/** What the stop leaves to the next start (see `nextStart` in `createPlugin`). */
+interface NextStart {
+  next: Vault | null;
+  replaced: boolean;
+}
+
+/**
+ * Nothing is left to the next start, and no client is retired: when there is no connection, when the
+ * settings cannot be read in time (see `STOP_READ_MS`), and in the report after the stop's time is up
+ * when the stop's turn has not decided yet.
+ */
+const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: false });
 
 interface WorkspaceInfo {
   projectId: string;
@@ -814,12 +837,24 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * vault the next start's check for leftovers uses (the one of `c`, unless the saved settings make
    * another connection or cannot be read, when the next start connects otherwise or not at all and
    * its check cannot see what `c`'s identity left), and `replaced`, whether the saved settings make
-   * another connection (a connection or credential change the stop overtook).
+   * another connection (a connection or credential change the stop overtook). The read gets
+   * `STOP_READ_MS` from when it begins, and less when `signal`, the stop's time, aborts first
+   * (`undefined` for a turn that launches held up past the stop's time); one that does not answer
+   * in it counts as one that cannot be read.
    */
-  async function nextStart(c: Connection | null): Promise<{ next: Vault | null; replaced: boolean }> {
-    if (!c?.vault) return { next: null, replaced: false };
-    const state = await settingsHandle.read().catch(() => null);
-    if (state?.status !== "ready") return { next: null, replaced: false };
+  async function nextStart(c: Connection | null, signal: AbortSignal | undefined): Promise<NextStart> {
+    if (!c?.vault) return NOTHING_FOR_NEXT_START;
+    const readLimit = timeLimit(STOP_READ_MS, "stop read");
+    const deadline = anySignal([signal, readLimit.signal]);
+    // A read that throws at once counts as one that fails.
+    const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) => resolve(settingsHandle.read()));
+    const state = await untilAborted(reading, deadline.signal, "settings not read in time")
+      .catch(() => null)
+      .finally(() => {
+        deadline.release();
+        readLimit.clear();
+      });
+    if (state?.status !== "ready") return NOTHING_FOR_NEXT_START;
     const same = connectionKey(state.values as Settings, credentialGeneration) === c.key;
     return { next: same ? c.vault : null, replaced: !same };
   }
@@ -835,22 +870,32 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
-    // Decided once, by the stop's turn or, when launches held it up past the stop's time, by the
-    // report after it; either way with the connection in use then.
-    let decided: ReturnType<typeof nextStart> | null = null;
-    const decide = () => (decided ??= nextStart(connection));
+    // What the report after the time is up says: the first decision made, by the stop's turn or,
+    // when the time was up before the turn decided, by the report itself (nothing for the next
+    // start). A turn that decides after the report acts on its own decision.
+    let reported: NextStart | null = null;
+    // The connection in use when the stop's turn came; until then, `connection`.
+    let last: Connection | null = null;
     const revoking = lock.exclusive(async () => {
-      const last = connection;
-      const { next, replaced } = await decide();
+      last = connection;
+      // The stop's time ends the read too, so the revocations begin before Paseo ends the process;
+      // a turn that launches held up past it reads within the read's own share.
+      const turnDecision = await nextStart(connection, limit.signal.aborted ? undefined : limit.signal);
+      reported ??= turnDecision;
+      const { next, replaced } = turnDecision;
+      // Picked after the read: the rest of the stop's time, or a time of its own from now once that
+      // is up (launches held the turn up past it, or it ran out during the read) and the process
+      // still runs, so the revocations still get their chance.
+      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
       connection = null;
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.
       if (replaced) last?.vault?.api.retire?.();
-      // Its own time from when it can run: when launches held it up past the stop's time and the
-      // process still runs, the revocations still get their chance.
-      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
       // The checks still noted (a session request without an answer, the start's own) run now too.
-      const [r] = await Promise.all([manager.revokeAll("the plugin stopped", signal), leftovers.finish(signal, next)]);
+      const [r] = await Promise.all([
+        manager.revokeAll("the plugin stopped", signal),
+        leftovers.finish(signal, next, last?.vault ?? null),
+      ]);
       return r;
     });
     const r = await untilAborted(revoking, limit.signal, "timeout").catch(() => null);
@@ -861,18 +906,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
-      const { next } = await decide();
+      // The report never waits for the settings: the turn's decision if it is made, otherwise
+      // nothing for the next start.
+      const { next } = (reported ??= NOTHING_FOR_NEXT_START);
       log(
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
           (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),
       );
-      leftovers.report(next);
+      leftovers.report(next, (last ?? connection)?.vault ?? null);
     } else if (r.revoked > 0) {
       log(`revoked ${r.revoked} session(s) on stop`);
     }
   }
 
-  return async () => {
+  // The stop function Paseo calls; named so the source check of P5 finds it.
+  return async function stopPlugin() {
     try {
       await stopping();
     } finally {

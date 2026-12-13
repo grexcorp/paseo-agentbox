@@ -36,6 +36,16 @@
 - A stop that comes before a connection change was applied no longer tells the log that the next start revokes a
   session it could not look for: the next start uses the new connection, which cannot see it, so the log says that
   such sessions may stay active until they expire, and the old client no longer logs in again
+- A stop whose read of the settings is slow, never answers or throws at once no longer holds up the revocations or
+  keeps the stop from returning: the read gets a small share of the stop's time and the revocations the rest, and a
+  read that does not answer in its share counts as unreadable (the revocations use the connection in use). When
+  launches hold a stop up past its time, its report no longer waits for the settings; the stop's revocations once
+  the launches end still read them, within a small share of a time of their own
+- When a stop could not look for every session a request without an answer may have left, the log names the
+  Infisical connection in use at the stop and says such sessions may stay active until they expire: when the
+  settings could not be read and when they make another connection (a change the stop overtook), where it said
+  "the previous Infisical connection" before, and in the report of a stop that ran out of time, which no longer
+  waits for the settings to learn which connection the next start uses
 
 ## 1.5.0
 

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
+import type { Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, nth, openRequest, settle, until, waitAsLongAgain } from "./harness";
+import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain } from "./harness";
 
 let mock: MockInfisical;
 
@@ -729,11 +730,11 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
 test("review 2: a change during the first settings read is not undone by that read", async () => {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
-  const register = h.server.registerSettings.bind(h.server);
-  (h.server as any).registerSettings = (definition: any) => {
-    const handle = register(definition);
-    return { ...handle, read: async () => { const s = await handle.read(); await settle(100); return s; } };
-  };
+  replaceSettingsRead(h, async (real) => {
+    const s = await real();
+    await settle(100);
+    return s;
+  });
   const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
   await settle(20);
   h.setSettings({ defaultServices: [] });
@@ -776,21 +777,14 @@ test("review 3: waiting for the first settings load counts toward the start's ti
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
   // The first settings read and the workspace lookup take 300 ms each; the limit is 400 ms.
-  const register = h.server.registerSettings.bind(h.server);
-  (h.server as any).registerSettings = (definition: any) => {
-    const handle = register(definition);
-    let first = true;
-    return {
-      ...handle,
-      read: async () => {
-        if (first) {
-          first = false;
-          await settle(300);
-        }
-        return handle.read();
-      },
-    };
-  };
+  let first = true;
+  replaceSettingsRead(h, async (real) => {
+    if (first) {
+      first = false;
+      await settle(300);
+    }
+    return real();
+  });
   const ref = h.paseo.workspaces.ref;
   (h.paseo.workspaces as any).ref = (id: string) => {
     const r = ref(id);
@@ -959,23 +953,19 @@ test("review 3: a stop that runs out of time says so", async () => {
 });
 
 /** A client whose session requests reach Infisical but whose answers are lost when `lossy` says so. */
-function lossyApi(s: any, options: { lossy: () => boolean; listDelayMs?: number }) {
-  const real = new InfisicalClient({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
-  return {
-    listServices: (signal?: AbortSignal) => real.listServices(signal),
-    revokeSession: (id: string, signal?: AbortSignal) => real.revokeSession(id, signal),
-    retire: () => real.retire(),
-    listOwnActiveSessions: async (metadata: Record<string, string>, signal?: AbortSignal) => {
+function lossyApi(s: Settings, options: { lossy: () => boolean; listDelayMs?: number }) {
+  return mockClient(s, (real) => ({
+    listOwnActiveSessions: async (metadata, signal) => {
       const list = await real.listOwnActiveSessions(metadata, signal);
       await settle(options.listDelayMs ?? 0);
       return list;
     },
-    createSession: async (input: any, signal?: AbortSignal) => {
+    createSession: async (input, signal) => {
       const created = await real.createSession(input, signal);
-      if (options.lossy()) throw new InfisicalError("Infisical did not answer in time", null, null);
+      if (options.lossy()) throw noAnswer();
       return created;
     },
-  };
+  }));
 }
 
 test("review 3: a session request without an answer during a check for leftovers is looked for later", async () => {
