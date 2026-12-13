@@ -1,9 +1,32 @@
 # Reviewing this repository
 
-An outside review (a person or a review tool) gets the prompt below. The rules after it decide what happens
-with the findings, so that review rounds end.
+Every change is reviewed before it is merged, as the next section says. Before a release, an outside review
+(a person or a review tool) gets the prompt below; the rules after it decide what happens with its findings.
+Both have rules that make review rounds end.
 
-## Prompt
+## Review of every change
+
+Every pull request gets two reviews, which may run while its CI runs: the code-review skill
+`mattpocock-skills:code-review`, and a counter-check by a fresh agent that does not see that review's findings.
+
+Their findings are fixed in rounds:
+
+- Only blockers and should-fix findings are fixed in the rounds. The rest goes on a list in the pull request,
+  and so does every finding the rounds leave open.
+- At most two fix rounds; three for the security-critical parts: the key handling (the Switchboard part's
+  secret, token hash and signatures, `server/switchboard/keys.ts`), the listener (the Switchboard part's
+  listener and its check of every request) and the takeover from Switchboard (importing its settings and keys,
+  switching which plugin does the job, and switching back).
+- Each fix starts with a test that fails ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- The review of a fix round checks only the fix's diff and its direct surroundings, not the whole change again.
+  A new finding outside it goes on the list.
+- When the same area brings new findings in two rounds, stop: name the class or design fault behind them and
+  solve it once at its root, as CONTRIBUTING.md describes for a class, instead of patching places.
+- A fix that brings a new failure is reverted, not patched on top; then start that fix again.
+
+## Outside review before a release
+
+### Prompt
 
 ```
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
@@ -89,7 +112,7 @@ For each finding say which known class it belongs to, or that it is a new class,
 existing structure did not prevent it. Order by severity. Keep it short.
 ```
 
-## What happens with the findings
+### What happens with the findings
 
 - Run every reproduction before acting on it. A finding without one is not fixed; at most it becomes an issue.
 - Blockers are fixed before the release, each with its reproduction as a regression test.
