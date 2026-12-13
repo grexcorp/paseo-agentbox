@@ -8,7 +8,16 @@
 // writes the keys (docs/invariants.md, SC2).
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
-import { instructionsRpc, listenerStatusRpc, schedulesRpc, setTokenRpc, tokenStatusRpc } from "../../shared/switchboard/rpc";
+import {
+  instructionsRpc,
+  listenerStatusRpc,
+  listsRpc,
+  pairNotesRpc,
+  schedulesRpc,
+  setTokenRpc,
+  threadsRpc,
+  tokenStatusRpc,
+} from "../../shared/switchboard/rpc";
 import { settingsDefinition, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import type { PaseoCli } from "../paseo-cli";
@@ -17,9 +26,12 @@ import { instructionsFor } from "./instructions";
 import { SwitchboardKeys, sha256 } from "./keys";
 import { DEFAULT_LIMITS, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
+import { pairNotes } from "./pair-notes";
 import { readScheduleList } from "./schedule-list";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
+import { ThreadState } from "./thread-state";
+import { readThreads } from "./threads";
 import type { TurnAfter } from "./run-decision";
 import {
   carriesScreenText,
@@ -91,6 +103,17 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     },
   );
 
+  // The part's count of thread replies, opened in the same folder once the keys are: without it no reply could be
+  // decided, so stage 2 stays off as without the keys (whose failure is logged once, above).
+  const threads: Promise<ThreadState | null> = keys.then((opened) =>
+    opened === null
+      ? null
+      : ThreadState.open(deps.data).catch((error: unknown) => {
+          log(partText.threadsUnusable(error));
+          return null;
+        }),
+  );
+
   // Stage 1 reads Paseo's schedule list under the time limit for one Paseo call, as its other reads.
   const runTime: ReadTime = { paseoMs: () => limits.paseoCallMs, cliMs: () => limits.paseoCallMs };
   const stage1 = createStage1({
@@ -104,7 +127,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   // Stage 2: the badge and the instructions at an agent's open, and the listener; off while the part does not do the job.
-  const stage2 = createStage2({ keys, document, reads, active: doesTheJob, stop: deps.stop, now, limits, log });
+  const stage2 = createStage2({ keys, threads, document, reads, active: doesTheJob, stop: deps.stop, now, limits, log });
 
   /**
    * The reads of one turn's end under the turn handler's one time limit, started when the handler begins: each read
@@ -117,13 +140,15 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return { paseoMs: left, cliMs: left };
   };
 
-  /** Stage 1 for a scheduled run, once the part does the job; never rejects. */
+  /** Stage 1 for a scheduled run and archive when done for a message agent, once the part does the job; never rejects. */
   async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
     try {
       const settings = await reads.on(paseo, time).settings();
       if (settings.state !== "ready" || !doesTheJob(settings.values)) return;
-      await keys;
-      await stage1.turnAfter(event, paseo, (api) => reads.on(api, time));
+      await Promise.all([keys, threads]);
+      const timed = (api: PaseoCalls) => reads.on(api, time);
+      // Neither rejects.
+      await Promise.all([stage1.turnAfter(event, paseo, timed), stage2.turnAfter(event, paseo, timed)]);
     } catch (error) {
       log(stage1Text.unexpected(String(event?.agent?.id), error));
     }
@@ -178,7 +203,28 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     });
   }
 
-  // A read only, so it answers also while Switchboard does the job.
+  // Reads only, so they answer also while Switchboard does the job.
+  rpc(listsRpc, "listsUnread", async (_input, { reads }) => {
+    const lists = await reads.lists();
+    if (!lists.ok) throw lists.error;
+    return lists.value;
+  });
+
+  rpc(pairNotesRpc, "rulesUnchecked", async (_input, { reads }) => {
+    const [lists, settings] = await Promise.all([reads.lists(), reads.settings()]);
+    if (!lists.ok) throw lists.error;
+    if (settings.state === "unread") throw settings.error;
+    // An invalid document has no rules the part can tell; the screen shows that the check failed.
+    if (settings.state === "invalid") throw rpcError.rulesUnchecked();
+    return { rules: pairNotes(settings.values.pairs, lists.value) };
+  });
+
+  rpc(threadsRpc, "agentsUnlisted", async (_input, { reads }) => {
+    const [opened, counts] = await Promise.all([keys, threads]);
+    if (opened === null || counts === null) throw rpcError.storeUnusable();
+    return { threads: await readThreads(reads, opened.secret, counts, now()) };
+  });
+
   rpc(schedulesRpc, "notAnswered", async (_input, { reads }) => {
     const { lsFailed, runsError, ...answer } = await readScheduleList(reads, (await keys)?.secret ?? null, now());
     if (lsFailed !== null) log(rpcText.cliFailed(schedulesRpc.name, "ls", lsFailed));
@@ -222,7 +268,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     async close() {
       // A first start writes the secret; it lands before the stop is over, or not at all. The listener closes when
       // the stop begins; this waits until it has.
-      await keys;
+      await Promise.all([keys, threads]);
       await stage2.close();
     },
   };

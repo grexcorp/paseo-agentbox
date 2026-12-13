@@ -35,8 +35,9 @@ this plugin; it changes something in Paseo only while the messages document says
 `activeIn: "agent-vault"`; what it does before that is listed in docs/invariants.md, SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
 and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
-request-decision.ts) gives agents a badge at their open and runs an HTTP listener whose requests are
-identified by the service token and the badge.
+request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
+listener whose requests are identified by the service token and the badge; it starts an agent for a message
+between projects, sends its replies back and archives it when done.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -86,7 +87,11 @@ Severity:
   settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
   of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
   or text the request already held (the vault's session variables too), or makes a start wait longer
-  than the instructions' time limit.
+  than the instructions' time limit; a message's text reaches its agent other than framed as data
+  between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
+  thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
+  while its pair is not allowed, also with an older record put back into the agent's metadata; or
+  the turn handler's reads together run past `turnAfterMs`.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a

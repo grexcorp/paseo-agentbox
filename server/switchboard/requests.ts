@@ -1,23 +1,29 @@
 // The listener's requests, ported from Switchboard's `server/requests.ts`: first authenticate (the service token, the
 // agent ID and its badge, and the agent as Paseo has it), then, in the sending project's queue, the rate count and the
-// route. Every request is answered from `RESPONSES` and logged in one line from `requestText`; an exception anywhere
-// is a 404. The route table is empty: tasks 08b (`/message`, `/reply`) and 09a (the schedules) add their routes, and
-// until then an identified request is refused like any other, after its project's rate limit.
+// route. `/message` and `/reply` sequence their writes (`writes.ts`), and every write decides the request again
+// (`request-decision.ts`). Every request is answered from `RESPONSES` and logged in one line from `requestText`; a
+// route sets the fields of the line's subject. An exception anywhere is a 404. Task 09a adds the schedules' routes;
+// until then such a request is refused like any other, after its project's rate limit.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
 import type { PaseoCalls } from "../stop";
-import { readBody } from "./body";
+import { bodyFields, readBody } from "./body";
 import { badgeMatches, tokenMatches, type SwitchboardKeys } from "./keys";
 import { createRateWindow, type Counted } from "./rate";
 import type { Reads, ReadsModule } from "./reads";
-import { isRefusal, refuse, settingsNow, type Refusal, type RequestContext, type Sender } from "./request-decision";
+import { isRefusal, refuse, settingsNow, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
 import { createSerialQueue } from "./serial";
+import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
-import { RESPONSES, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
+import { RESPONSES, detailText, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
+import { countReply, createMessageAgent, discardMessageAgent, sendMessage, sendReply, writeThreadRecord } from "./writes";
 
 interface RequestDeps {
   /** The part's keys, or null while they are not open (then nothing is identified). */
   keys(): SwitchboardKeys | null;
+  /** The part's count of thread replies; open whenever `keys` gives keys. */
+  threads(): ThreadState | null;
+  limits: RequestLimits;
   reads: ReadsModule;
   /** The Paseo API a hook or RPC of the part handed over, or null while there is none. */
   paseo(): PaseoCalls | null;
@@ -38,8 +44,73 @@ export type Answered = Refusal | { ok: true; response: Response; detail: string 
 /** A route: decides a request of an identified sender, counted in its project's rate window, in its project's queue. */
 export type RouteHandler = (ctx: RequestContext, subject: RequestSubject, bytes: Buffer) => Promise<Answered>;
 
+const answered = (response: Response, detail: string | null = null): Answered => ({ ok: true, response, detail });
+
+/**
+ * Checks 6 to 8 of `/message` and `/reply`: the body and the text, then the settings and the sending project's rate
+ * limit, before the target or the thread is looked up; then the route.
+ */
+const messageRoute =
+  (route: "message" | "reply"): RouteHandler =>
+  async (ctx, subject, bytes) => {
+    const body = bodyFields(route, bytes);
+    subject.textBytes = body.textBytes;
+    if (!body.ok) return refuse(body.reason, body.status === 400 ? RESPONSES.badRequest : RESPONSES.tooLarge);
+    const settings = await settingsRead(ctx);
+    if (isRefusal(settings)) return settings;
+    if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
+    return route === "reply" ? reply(ctx, subject, body.text, body.done) : message(ctx, subject, body.to, body.text, body.subject);
+  };
+
 /** The routes built so far. A route not in it is refused by `notBuilt`. */
-const ROUTES: { readonly [R in Route]?: RouteHandler } = {};
+const ROUTES: { readonly [R in Route]?: RouteHandler } = { message: messageRoute("message"), reply: messageRoute("reply") };
+
+/**
+ * POST /message: start a fresh, idle agent in the target project's root with the pair rule's provider, model and
+ * mode, write the thread record sealed for that agent once Paseo placed it in the target project, and only then send
+ * it the framed text. An agent the request created and must not keep is archived. Nothing in the request affects the
+ * agent's configuration.
+ */
+async function message(ctx: RequestContext, subject: RequestSubject, to: unknown, text: string, messageSubject: string | null): Promise<Answered> {
+  const created = await createMessageAgent(ctx, to, messageSubject);
+  subject.targetProject = created.targetProject;
+  if (!created.ok) return created;
+  const { made } = created;
+  const discarded = async (refusal: Refusal, recorded: boolean): Promise<Refusal> => {
+    const discard = await discardMessageAgent(ctx, made.agentId, recorded);
+    return { ...refusal, detail: detailText.joined([refusal.detail, discard]) };
+  };
+  // Without its record the agent could never reply; an agent Paseo placed elsewhere never gets one. A record write
+  // that failed or ran over its limit counts as written. Premise of removing it then: Paseo runs one agent's
+  // changes in order, so the removal is applied after a late write.
+  const unrecorded = await writeThreadRecord(ctx, to, made);
+  if (unrecorded !== null) return discarded(unrecorded, unrecorded.reason === "record-failed");
+  // Only now does the text leave the part: into the agent that is placed in the target project, holds its record
+  // and is still open, while the pair rule it was created under is still the one saved.
+  const unsent = await sendMessage(ctx, to, made, text);
+  if (unsent !== null) return discarded(unsent, true);
+  return answered(RESPONSES.accepted(made.agentId));
+}
+
+/**
+ * POST /reply: the thread comes from the replying agent's own metadata, never from the body, so only the agent a
+ * message started can reply on its thread. The reply is counted before anything is sent, then goes into the thread's
+ * origin agent. Runs inside the sending project's queue: the record is read there, and only a holder placed in the
+ * record's target project gets past its decision, so every reply on one thread runs in that one project's queue, one
+ * after another. `done` marks the holder's work done in the same count.
+ */
+async function reply(ctx: RequestContext, subject: RequestSubject, text: string, done: boolean): Promise<Answered> {
+  const counted = await countReply(ctx, done);
+  subject.thread = counted.thread;
+  if (!counted.ok) return counted;
+  const record = counted.counted;
+  // The origin agent was archived or is gone: the reply is counted and dropped.
+  if (counted.origin.state !== "open") return answered(RESPONSES.replied, detailText.discarded(record.fromAgent, counted.origin.state));
+  // Refused here, the reply stays counted, as after a failed send.
+  const sent = await sendReply(ctx, record, text);
+  if (!sent.ok) return sent;
+  return answered(RESPONSES.replied, sent.dropped === null ? null : detailText.discarded(record.fromAgent, sent.dropped));
+}
 
 /** `DELETE /schedules/<id>`: one path segment, a schedule ID as Paseo makes them. */
 const DELETE_PATH = /^\/schedules\/([^/?#]+)$/;
@@ -76,7 +147,7 @@ function bearer(req: IncomingMessage): string | null {
   return match?.[1] ?? null;
 }
 
-type Identified = { sender: Sender; keys: SwitchboardKeys } | { refused: RefusalReason };
+type Identified = { sender: Sender; keys: SwitchboardKeys; threads: ThreadState } | { refused: RefusalReason };
 
 interface Decision {
   response: Response;
@@ -96,7 +167,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
 
   /** The service token, the badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, reads: Reads): Promise<Identified> {
-    const keys = deps.keys();
+    const keys = deps.threads() === null ? null : deps.keys();
     const token = bearer(req);
     if (keys === null || token === null || !tokenMatches(keys.tokenHash(), token)) return { refused: "service-token" };
     const agentId = header(req, "x-switchboard-agent");
@@ -108,7 +179,9 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (now.state === "unknown") return { refused: "unknown-agent" };
     if (now.state === "archived") return { refused: "archived-agent" };
     if (now.project === null) return { refused: "no-project" };
-    return { sender: { agentId, projectId: now.project.id, projectName: now.project.name }, keys };
+    const threads = deps.threads();
+    if (threads === null) return { refused: "service-token" };
+    return { sender: { agentId, projectId: now.project.id, projectName: now.project.name }, keys, threads };
   }
 
   /** Decides one request: the response and its log line. */
@@ -126,13 +199,13 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     const reads = deps.reads.on(paseo);
     const identified = await identify(req, reads);
     if ("refused" in identified) return refuseEarly(RESPONSES.notFound, identified.refused);
-    const { sender, keys } = identified;
+    const { sender, keys, threads } = identified;
     // The rest, one request at a time per sending project: the rate limit depends on it.
     return queue.run(sender.projectId, async () => {
       // Every request that passed the checks above counts, refused or not.
       const counted = rate.count(sender.projectId, deps.now().getTime());
       const subject: RequestSubject = { route: routed.route, targetProject: null, thread: null, schedule: routed.schedule, textBytes: null, listed: null };
-      const ctx = contextFor(paseo, reads, sender, counted, keys.secret);
+      const ctx = contextFor(paseo, reads, sender, counted, keys.secret, threads);
       const answer = await (ROUTES[routed.route] ?? notBuilt)(ctx, subject, body.bytes);
       return {
         response: answer.response,
@@ -142,8 +215,8 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   }
 
   /** What every decision and write of the request needs. */
-  function contextFor(paseo: PaseoCalls, reads: Reads, sender: Sender, counted: Counted, secret: Buffer): RequestContext {
-    return { sender, paseo, reads, stopped: deps.stopped, active: deps.active, counted, clock: deps.now, secret };
+  function contextFor(paseo: PaseoCalls, reads: Reads, sender: Sender, counted: Counted, secret: Buffer, threads: ThreadState): RequestContext {
+    return { sender, paseo, reads, stopped: deps.stopped, active: deps.active, counted, clock: deps.now, secret, threads, limits: deps.limits, log: deps.log };
   }
 
   function answer(res: ServerResponse, response: Response): void {

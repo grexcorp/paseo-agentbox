@@ -142,14 +142,21 @@ Kept here; a run does not derive them anew.
   retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
   for the decision table.
 - **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`,
-  `listener.ts`, `requests.ts`, `request-decision.ts`): the part's own `agent.open.before`, registered after the
+  `listener.ts`, `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered after the
   vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order added)
   and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
   reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies
   no appended text, absent counts as true) without returning it changed; a sender is identified by
   `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is
   not the exact ID asked for (Paseo resolves prefixes and titles there) counts as unknown. The listener is the part's own `node:http` server, bound only while the part does the
-  job; Paseo knows nothing of it.
+  job; Paseo knows nothing of it. A message (`writes.ts`) creates its agent with `agents.create({ cwd, config:
+  { provider: "<provider>/<model>", modeId }, title, labels })` and relies on Paseo placing it in the project whose
+  root path is `cwd`; it writes the thread record with `setMetadata({ "switchboard/thread": … })` (a key set to
+  `null` is removed) and relies on Paseo applying one agent's changes in the order they come; it sends a message or
+  a reply with `send(text, { activeTurnBehavior: "queue" })` and no sending agent ID, which waits behind a running
+  turn and leaves an open permission as it is. The threads screen lists agents with `filter.includeArchived` sorted
+  by `created_at` descending; the pair notes read `providers.snapshot`. A change to any of these is a question for
+  the message path.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

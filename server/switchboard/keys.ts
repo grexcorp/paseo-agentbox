@@ -10,11 +10,10 @@
 // its files is refused rather than used. They are written only through `DataFolder` (folder 0700, files
 // 0600). They are read once at the start, so the hooks can compute badges without waiting.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { REPLY_LIMIT, THREAD_DAYS } from "../../shared/switchboard/rpc";
 import type { DataFolder, FileWrite } from "../data-dir";
+import { checkFolder, readPrivateFile } from "./private-file";
 import { storeError } from "./texts";
 
 const FOLDER = "switchboard";
@@ -24,6 +23,13 @@ const FINGERPRINT_FILE = "fingerprint";
 const HEX_32 = /^[0-9a-f]{64}$/;
 /** What a key file may hold at most; anything larger is malformed and not read further. */
 const MAX_FILE_BYTES = 64;
+
+/** A key file of `uid` (`readPrivateFile`), null when it does not exist; content that is not 64 lower-case hex digits is refused. */
+async function readKeyFile(path: string, uid: number | undefined): Promise<string | null> {
+  const content = await readPrivateFile(path, uid, MAX_FILE_BYTES);
+  if (content !== null && !HEX_32.test(content)) throw storeError.malformed(path);
+  return content;
+}
 
 // ---- Badges and the service token ----
 
@@ -200,53 +206,6 @@ export function agentScheduleOf<Listed extends { readonly name: string | null }>
 /** The fingerprint of a set: a SHA-256 of the secret and the token hash, or the word `none` while no hash is set. */
 function fingerprintOf(secretHex: string, tokenHashHex: string | null): string {
   return createHash("sha256").update(`${secretHex}\n${tokenHashHex ?? "none"}`, "utf8").digest("hex");
-}
-
-/**
- * Checks that `dir` is a real folder of `uid`, or does not exist (false). Refuses a symlink, anything
- * but a folder, a folder of another user and, with `strict`, one others can open.
- */
-async function checkFolder(dir: string, uid: number | undefined, strict: boolean): Promise<boolean> {
-  let st;
-  try {
-    st = await lstat(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-  if (st.isSymbolicLink() || !st.isDirectory()) throw storeError.notAFolder(dir);
-  if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(dir, st.uid);
-  if (strict && (st.mode & 0o077) !== 0) throw storeError.openToOthers(dir);
-  return true;
-}
-
-/**
- * Reads a key file of `uid`, null when it does not exist. Refuses a symlink, anything but a plain file
- * (opened without blocking, so a FIFO is refused rather than waited on), a file of another user, one others
- * can open, and content that is not 64 lower-case hex digits.
- */
-async function readKeyFile(path: string, uid: number | undefined): Promise<string | null> {
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return null;
-    if (code === "ELOOP") throw storeError.symlink(path);
-    throw error;
-  }
-  try {
-    const st = await handle.stat();
-    if (!st.isFile()) throw storeError.notAFile(path);
-    if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(path, st.uid);
-    if ((st.mode & 0o077) !== 0) throw storeError.openToOthers(path);
-    if (st.size > MAX_FILE_BYTES) throw storeError.malformed(path);
-    const content = await handle.readFile("utf8");
-    if (!HEX_32.test(content)) throw storeError.malformed(path);
-    return content;
-  } finally {
-    await handle.close();
-  }
 }
 
 /**

@@ -1,7 +1,6 @@
 // Identifying the sender, ported from Switchboard's `test/identity.test.ts`: the listener's checks of the service
 // token, the agent ID and the badge, and the lookup of the agent. The sender is the agent whose ID and badge passed,
-// its project the project ID from its placement. Every refusal gets the same 404 body. Until 08b and 09a build the
-// routes, an identified request is answered 404 too, after its project's rate limit. Real HTTP requests to 127.0.0.1.
+// its project the project ID from its placement. Every refusal gets the same 404 body. Real HTTP requests to 127.0.0.1.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
@@ -38,7 +37,7 @@ async function ready(t: TestContext, deps: PartOptions["deps"] = {}, over: Recor
 
 const identifiedLines = (host: { logs: string[] }) => host.logs.filter((line) => line.includes("request from agent"));
 
-test("an identified request is logged with time, sender agent and project, and refused with 404 until its route is built", async (t) => {
+test("an identified request is logged with time, sender agent and project, and refused with 404", async (t) => {
   const { host, post } = await ready(t);
   const reply = await post();
   assert.equal(reply.status, 404);
@@ -47,7 +46,7 @@ test("an identified request is logged with time, sender agent and project, and r
   assert.ok(lines[0]!.includes(NOW), "the time");
   assert.ok(lines[0]!.includes("agent-1"), "the sending agent");
   assert.ok(lines[0]!.includes(ALPHA.id), "the sending project's ID");
-  assert.ok(lines[0]!.includes("404 (not-built)"), "the response code and why");
+  assert.ok(lines[0]!.includes("404"), "the response code");
 });
 
 test("a `from` field in the body is ignored: the sender is the agent whose ID and badge passed", async (t) => {

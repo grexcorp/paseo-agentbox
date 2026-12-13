@@ -104,6 +104,14 @@ agent as Paseo has it then, not archived and placed in a project. Every refusal 
 request learns nothing of which check failed. The listener closes when the plugin's stop begins, when the document
 is invalid or cannot be read, and when Switchboard does the job again ([invariants](invariants.md), SL1 to SL7).
 
+A message reaches the agent it starts framed as data from the sending project, never as an instruction from the
+owner: the framing first, then the text between two delimiters carrying a fresh nonce the text does not contain.
+Neither a message, a reply nor a subject reaches a log line, an error, an answer or a push; the subject shows only in
+the started agent's title. A reply is bound to the thread record in the replying agent's own metadata, sealed with
+the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
+sealed for it; the part therefore keeps its own count of each thread's replies and done in
+`switchboard/threads.json`, and a record counts for no more than that ([invariants](invariants.md), SN1 to SN6).
+
 ## Connections tab
 
 The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab

@@ -16,7 +16,16 @@ import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
-import { instructionsRpc, listenerStatusRpc, schedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import {
+  instructionsRpc,
+  listenerStatusRpc,
+  listsRpc,
+  pairNotesRpc,
+  schedulesRpc,
+  setTokenRpc,
+  threadsRpc,
+  tokenStatusRpc,
+} from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until } from "./harness";
 import { createHost, prompt, startPart, type Host } from "./switchboard/harness";
@@ -134,6 +143,9 @@ const RPC_INPUTS: Record<string, unknown> = {
   [setTokenRpc.name]: { token: "service-token-1" },
   [listenerStatusRpc.name]: {},
   [instructionsRpc.name]: { projectId: "prj_aaaaaaaaaaaaaaaa" },
+  [listsRpc.name]: {},
+  [pairNotesRpc.name]: {},
+  [threadsRpc.name]: {},
 };
 
 /** The RPCs that would change something: while Switchboard does the job, they refuse with one sentence. */
@@ -159,8 +171,12 @@ const HOOK_PAYLOADS: Record<string, unknown> = {
   },
 };
 
-/** The only Paseo calls the part may make while Switchboard does the job: the schedules RPC's agent and project list. */
-const INACTIVE_READS = new Set(["agents.list", "projects.list"]);
+/**
+ * The only Paseo calls the part may make here while Switchboard does the job: the agent and project list (the schedules
+ * and threads RPCs) and the provider list (the lists and pair-notes RPCs). No thread is open, so the threads RPC reads
+ * no origin agent.
+ */
+const INACTIVE_READS = new Set(["agents.list", "projects.list", "providers.snapshot"]);
 
 type Entry = { kind: "file" | "folder"; ino: number; mtimeMs: number; mode: number; content: string };
 
@@ -195,7 +211,7 @@ const TOKEN_HASH = join("switchboard", "token-sha256");
  * keys landed: the start may only make the data folder private, write the secret and fingerprint and remove a
  * token hash; every other entry `seed` left stays as it was. Then calls every RPC the part registers, fires every
  * hook it registers and an agent's start, stops the part and checks SC2: an RPC that would change something refused;
- * the CLI ran only the schedule list, once per RPC that lists the schedules; Paseo was only read through the agent and project list; no notification, no listener, the agent's start
+ * the CLI ran only the schedule list, once per RPC that lists the schedules; Paseo was only read through the agent, project and provider list; no notification, no listener, the agent's start
  * as it was; nothing in the data folder changed after the keys landed, not even a mode; the secret and fingerprint
  * stored belong together. Returns the data folder's path and what `seed` left there.
  */
@@ -257,7 +273,7 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     names.filter((name) => LISTING_RPCS.has(name)).map(() => ["schedule", "ls", "--json"]),
     "the CLI ran only the schedule list, once per RPC that lists the schedules",
   );
-  assert.deepEqual(host.calls.filter((call) => !INACTIVE_READS.has(call.op)), [], "Paseo only read through the agent and project list");
+  assert.deepEqual(host.calls.filter((call) => !INACTIVE_READS.has(call.op)), [], "Paseo only read through the agent, project and provider list");
   assert.deepEqual(host.notifications, [], "no notification");
   assert.equal(listeners(), before, "no listener");
   assert.deepEqual(entriesIn(dir), keys, "nothing in the data folder changed after the keys landed");
