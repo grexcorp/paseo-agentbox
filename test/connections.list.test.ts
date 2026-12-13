@@ -27,7 +27,7 @@ import type { Fact } from "../client/visuals";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
-import { functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
+import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -643,15 +643,13 @@ test("N6: an account's mark is placed by its position in the settings, the same 
   );
 });
 
-test("the Connections tab's texts write an ellipsis as one character, and its screen takes type sizes from the visuals", () => {
+test("the Connections tab's texts write an ellipsis as one character", () => {
   const dir = join(import.meta.dirname, "..", "client");
   for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
   }
-  const screen = readFileSync(join(dir, "connections-screen.tsx"), "utf8");
-  assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
 });
 
 test("a count and what follows it are joined in the texts module, for a section of the list and a card of the map alike", () => {
@@ -661,19 +659,117 @@ test("a count and what follows it are joined in the texts module, for a section 
   assert.deepEqual(screen.match(/·/g) ?? [], []);
 });
 
-test("by projects, the header line and every row take their column widths from one constant, More and Less too", () => {
-  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
-  assert.doesNotMatch(screen, /^const (COLUMNS|GLYPH|WIDE_MIN)\b/m);
-  const cells = [...screen.matchAll(/<Cell width=\{([^}]+)\}/g)].map((m) => m[1]);
-  assert.ok(cells.length >= 7, String(cells.length));
+/**
+ * The Connections screen's code, which the checks below read as the compiler parses it (CONTRIBUTING.md, "Known
+ * classes"): a comment or a string is no code to them, a style key counts however it is quoted and a value as the
+ * compiler prints it. Each takes other code too, for the mutations that show it.
+ */
+const SCREEN_FILE = "client/connections-screen.tsx";
+const SCREEN = () => readFileSync(join(ROOT, SCREEN_FILE), "utf8");
+const screenFunction = (screen: string, name: string) => functionIn(SCREEN_FILE, name, screen);
+/** A style written in place, or returned in place by a function of the press state. */
+const styleOf = (value: ts.Expression | undefined) => objectOf(value !== undefined && ts.isArrowFunction(value) ? value.body : value);
+/** The elements under `node` whose children, as `Jsx.children` reads them, are `children`. */
+const holding = (node: ts.Node, tag: string, children: readonly string[]) => jsxIn(node, tag).filter((e) => JSON.stringify(e.children) === JSON.stringify(children));
+
+/** The header line and every row take their column widths from `columns`, worked out once per drawing at the scale, the tab's width and the columns shown. */
+function headerCheck(screen: string): void {
+  const source = parseSource(SCREEN_FILE, screen);
+  // No widths of the screen's own.
+  const declared = source.statements.flatMap((s) =>
+    ts.isVariableStatement(s) ? s.declarationList.declarations.map((d) => d.name.getText()) : ts.isFunctionDeclaration(s) && s.name !== undefined ? [s.name.text] : [],
+  );
+  assert.deepEqual(declared.filter((name) => ["COLUMNS", "GLYPH", "WIDE_MIN", "columns", "wideMin"].includes(name)), []);
+  // Worked out once per drawing, at Paseo's Interface size, the tab's measured width and the columns the list shows, and handed down with the look.
+  const tab = screenFunction(screen, "Connections");
+  const looks = nodesIn(tab).filter((n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.name.getText() === "look");
+  assert.deepEqual(
+    looks.map((d) => [d.type === undefined ? null : printed(d.type), d.initializer === undefined ? null : printed(d.initializer)]),
+    [["Look", "{ theme, quiet: strongerColors(theme.colors).quietText, scale, widths: columns(scale, width, columnsShown(view.columns)) }"]],
+  );
+  assert.deepEqual(returnedJsx(tab).map((root) => root.attributes.get("onLayout")), ["(event) => setWidth(event.nativeEvent.layout.width)"]);
+  assert.equal(nodesIn(source).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "columns").length, 1);
   // The header line is drawn only in the wide layout; a row takes the set of its layout.
-  for (const width of cells) assert.match(width!, /^(COLUMNS\.wide|cols)\.(box|account|services|toggle)$/);
+  const widths = jsxIn(source, "Cell").map((cell) => cell.attributes.get("width"));
+  assert.ok(widths.length >= 7, String(widths.length));
+  const named = ["wide", "cols"].flatMap((set) => ["box", "account", "services", "toggle"].map((column) => `${set}.${column}`));
+  assert.deepEqual(widths.filter((width) => width === undefined || !named.includes(width)), []);
+  const header = screenFunction(screen, "ColumnHeader");
+  assert.deepEqual(initializers(header, "wide").map(printed), ["look.widths.wide"]);
+  const line = screenFunction(screen, "ProjectLine");
+  assert.deepEqual(initializers(line, "cols").map(printed), ['look.widths[compact ? "compact" : "wide"]']);
   // Compact, the services column (the last) takes the rest of its line, from the same start in every row.
-  assert.match(component("ProjectLine"), /<Cell width=\{cols\.services\} grow=\{compact\}>/);
-  assert.match(screen, /const cols = COLUMNS\[compact \? "compact" : "wide"\];/);
+  assert.deepEqual(jsxIn(line, "Cell").filter((c) => c.attributes.get("width") === "cols.services").map((c) => c.attributes.get("grow")), ["compact"]);
   // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
-  assert.match(screen, /width: cols\.toggle, alignItems: "flex-end"/);
-  assert.match(screen, /<Cell width=\{COLUMNS\.wide\.toggle\} \/>/);
+  const slots = jsxIn(line, "View").filter((v) => v.values.has("style") && styleOf(v.values.get("style")).get("width") === "cols.toggle");
+  assert.deepEqual(slots.map((v) => [...styleOf(v.values.get("style"))]), [[["width", "cols.toggle"], ["alignItems", '"flex-end"']]]);
+  assert.deepEqual(holding(header, "Cell", []).map((c) => [...c.attributes]), [[["width", "wide.toggle"]]]);
+}
+
+/** N8: a compact row's services take a third line exactly where the layout says so, and only below a box or an account. */
+function thirdLineCheck(screen: string): void {
+  const line = screenFunction(screen, "ProjectLine");
+  // The layout's rule, read once; the services stay on the second line without a box or an account to stand under.
+  assert.deepEqual(initializers(line, "below").map(printed), ["cols.servicesBelow && (row.box !== null || row.account !== null)"]);
+  // On the second line without it, on a line of their own under it with it.
+  const cells = initializers(line, "cells");
+  assert.equal(cells.length, 1);
+  assert.equal(childrenOf(cells[0]!).children.at(-1), "{below ? null : services}");
+  const third = '{below && services !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View> : null}';
+  const stacked = holding(line, "View", ["<View>", "<View>", third]);
+  assert.deepEqual(stacked.map((v) => v.elements[1]!.children), [["{cells}"]]);
+  // Drawn there and nowhere else.
+  const reads = nodesIn(line).filter((n) => ts.isIdentifier(n) && n.text === "services" && !(ts.isPropertyAccessExpression(n.parent) || ts.isVariableDeclaration(n.parent)));
+  assert.deepEqual(reads.map((n) => printed(n.parent)), ["below ? null : services", "services !== null", "{services}"]);
+}
+
+/** On a phone: tile labels are never cut, the search spans the width, a title may take two lines. */
+function phoneCheck(screen: string): void {
+  assert.deepEqual(jsxIn(screenFunction(screen, "TileButton")).filter((e) => e.attributes.has("numberOfLines")).map((e) => e.tag), []);
+  const search = returnedJsx(screenFunction(screen, "Search"));
+  assert.deepEqual(search.map((root) => styleOf(root.values.get("style")).get("width")), ['compact ? "100%" : scale.px(SEARCH_WIDTH)']);
+  assert.deepEqual(holding(screenFunction(screen, "ProjectLine"), "Text", ["{row.title}"]).map((t) => t.attributes.get("numberOfLines")), ["compact ? 2 : 1"]);
+}
+
+/** A tile whose settings cannot be read says so in small muted words where the number stands. */
+function unreadableTileCheck(screen: string): void {
+  const tile = screenFunction(screen, "TileButton");
+  assert.deepEqual(initializers(tile, "unreadable").map(printed), ['tile.state === "unreadable"']);
+  assert.deepEqual(returnedJsx(tile).map((root) => root.attributes.get("accessibilityLabel")), ["CONNECTION_TEXTS.tileLabel(tile)"]);
+  const value = holding(tile, "Text", ["{tile.value}"]).map((t) => styleOf(t.values.get("style")));
+  assert.deepEqual(
+    value.map((style) => ["color", "fontSize", "lineHeight"].map((key) => style.get(key))),
+    [["tile.chosen ? surface0 : unreadable ? quiet : foreground", "unreadable ? scale.smallPlus : scale.number", "scale.numberLine"]],
+  );
+}
+
+test("the Connections screen's layout checks read code, not text: a rule kept only in a comment and replaced fails each", () => {
+  const screen = SCREEN();
+  const cases: [string, (code: string) => void, string, string][] = [
+    ["header", headerCheck, 'const cols = look.widths[compact ? "compact" : "wide"];', "const cols = look.widths.wide;"],
+    ["third line", thirdLineCheck, "const below = cols.servicesBelow && (row.box !== null || row.account !== null);", "const below = false;"],
+    ["phone", phoneCheck, 'width: compact ? "100%" : scale.px(SEARCH_WIDTH),', "width: scale.px(SEARCH_WIDTH),"],
+    ["tile", unreadableTileCheck, 'const unreadable = tile.state === "unreadable";', "const unreadable = false;"],
+  ];
+  for (const [, check] of cases) check(screen);
+  const missed = cases.filter(([, check, line, instead]) => {
+    try {
+      check(commentedOut(screen, line, instead));
+      return true;
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError)) throw error;
+      return false;
+    }
+  });
+  assert.deepEqual(missed.map(([name]) => name), []);
+});
+
+test("by projects, the header line and every row take their column widths from one function of the type scale, More and Less too", () => {
+  headerCheck(SCREEN());
+});
+
+test("N8: on a phone with large text, a row's services take a third line where the layout says so, below its box and account", () => {
+  thirdLineCheck(SCREEN());
 });
 
 test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
@@ -686,9 +782,7 @@ test("both tabs read the box list through one hook: one query, one key, one pace
 });
 
 test("on a phone: tile labels are never cut, the search spans the width, a title may take two lines (one when wide)", () => {
-  assert.doesNotMatch(component("TileButton"), /numberOfLines/);
-  assert.match(component("Search"), /width: compact \? "100%" : SEARCH_WIDTH/);
-  assert.match(component("ProjectLine"), /numberOfLines=\{compact \? 2 : 1\}/);
+  phoneCheck(SCREEN());
 });
 
 test("in a notice the jump sits at the right end, also when it wraps under the sentence on a phone", () => {
@@ -699,15 +793,11 @@ test("in a notice the jump sits at the right end, also when it wraps under the s
 });
 
 test("a tile whose settings cannot be read says so in small muted words where the number stands, so it never looks like loading", () => {
-  const tile = component("TileButton");
-  assert.match(tile, /const unreadable = tile\.state === "unreadable";/);
-  assert.match(tile, /accessibilityLabel=\{CONNECTION_TEXTS\.tileLabel\(tile\)\}/);
+  unreadableTileCheck(SCREEN());
   // Read aloud: the number before its label, a sentence after it.
   const [, accounts] = view({ claude: "unreadable" }).tiles;
   assert.equal(CONNECTION_TEXTS.tileLabel(view().tiles[1]!), "3 Claude accounts");
   assert.equal(CONNECTION_TEXTS.tileLabel(accounts!), "Claude accounts: Can't be read");
-  assert.match(tile, /fontSize: unreadable \? SMALL \+ 1 : NUMBER, lineHeight: NUMBER_LINE/);
-  assert.match(tile, /color: tile\.chosen \? surface0 : unreadable \? quiet : foreground/);
 });
 
 test("L1: a More line that leads to another tab is pressed as a whole, read with its label, its value and the tab it opens, and shows only a chevron at its right end", () => {
@@ -721,6 +811,8 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   );
   const lined = initializers(details, "lined");
   assert.ok(lined.length === 1 && ts.isCallExpression(lined[0]!) && printed(lined[0].expression) === "moreColumns", lined.map(printed).join());
+  // At the tab's type scale, as the rows' columns.
+  assert.equal(printed((lined[0] as ts.CallExpression).arguments[1]!), "scale");
   // Every line of More, the box's too, leads to its tab as a whole line, whose jump names the tab ("Open in Boxes");
   // none has a jump button with words beside its value.
   assert.deepEqual(initializers(details, "open").map(printed), ["(target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) })"]);
@@ -736,7 +828,7 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   assert.deepEqual([...jsxIn(details, "JumpButton"), ...jsxIn(details, "Button")].map((b) => b.tag), []);
   const screen = parseSource("connections-screen.tsx", readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"));
   const drawsOwn = nodesIn(screen).filter(
-    (n) => (ts.isIdentifier(n) && n.text === "MORE_LABEL") || ((ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name?.getText() === "MoreLine"),
+    (n) => (ts.isIdentifier(n) && (n.text === "MORE_LABEL" || n.text === "moreLabel")) || ((ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name?.getText() === "MoreLine"),
   );
   assert.deepEqual(drawsOwn.map(printed), []);
   // The list's More and the map's card of a project draw the same component.
@@ -756,7 +848,7 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
       ["fact.jump", "theme", true],
     ],
   );
-  assert.deepEqual(initializers(facts, "chevron").map(printed), ["fact.jump !== undefined ? <JumpChevron color={quiet}/> : null"]);
+  assert.deepEqual(initializers(facts, "chevron").map(printed), ["fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale}/> : null"]);
   const jumpLabel = nodesIn(facts).filter(
     (n) =>
       (ts.isPropertyAccessExpression(n) && n.name.text === "label" && /\bjump$/.test(printed(n.expression))) ||
@@ -785,7 +877,7 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   const column = returnedJsx(chevron);
   assert.deepEqual(
     column.map((c) => [c.tag, objectOf(c.values.get("style")), c.elements.map((e) => [e.tag, e.attributes])]),
-    [["View", new Map([["width", "MORE_CHEVRON"], ["alignItems", '"flex-end"']]), [["Icon", new Map([["name", '"ChevronRight"'], ["size", "BASE"], ["color", "color"]])]]]],
+    [["View", new Map([["width", "scale.px(MORE_CHEVRON)"], ["alignItems", '"flex-end"']]), [["Icon", new Map([["name", '"ChevronRight"'], ["size", "scale.base"], ["color", "color"]])]]]],
   );
   assert.equal(column[0]!.children.length, 1);
   assert.deepEqual(jsxIn(chevron, "Text").length, 0);
@@ -816,7 +908,7 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   const [labelText, valuesBox] = wideLine.elements;
   assert.deepEqual(valuesBox!.children, ["{value}", "{fact.pill}", "{fact.action}", "{chevron}"]);
   // The values take the width from the row's column they line up with to the right end; the label the rest.
-  assert.equal(labelText!.attributes.get("style"), "{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }");
+  assert.equal(labelText!.attributes.get("style"), "{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }");
   assert.equal(
     valuesBox!.attributes.get("style"),
     '{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }',

@@ -23,7 +23,7 @@ import {
   type Tile,
 } from "./connections-list";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
-import { COLUMNS, MAP, mapWidth, moreColumns, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
+import { columns, columnsShown, MAP, mapWidth, moreColumns, PROJECT_CARD, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
 import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -31,7 +31,8 @@ import { SETTINGS_TABS, useNav } from "./nav";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { CARD_RADIUS, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
-import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, type FactJump, NUMBER, NUMBER_LINE, ProjectMark, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
+import { typeScale, type TypeScale } from "./type-scale";
+import { AccountMark, AccountPiece, AttentionCard, Button, CountPill, Facts, type FactJump, ProjectMark, StateDot, StateLine } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
@@ -46,10 +47,15 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
 }
 
-/** The theme, and the quiet text a step stronger than the theme's (`strongerColors`), for every piece of the tab. */
+/**
+ * The theme, the quiet text a step stronger than the theme's (`strongerColors`), the type scale of Paseo's Interface
+ * size (`typeScale`) and the columns' widths at it (`columns`), for every piece of the tab.
+ */
 interface Look {
   theme: PluginTheme;
   quiet: string;
+  scale: TypeScale;
+  widths: ColumnSets;
 }
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
@@ -77,8 +83,10 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     now: Date.now(),
   });
   const view = connectionsView(model, state);
-  const compact = layout.compact || (width !== null && width < WIDE_MIN);
-  const fits = width === null || width >= mapWidth(model.accounts.length, model.entries?.length ?? 0);
+  // Paseo's Interface size, worked out once per drawing: the text and every width that holds text follow it.
+  const scale = typeScale(theme.fontSize);
+  const compact = layout.compact || (width !== null && width < wideMin(scale));
+  const fits = width === null || width >= mapWidth(model.accounts.length, model.entries?.length ?? 0, scale);
   const shown = shownView(views.chosen, compact, fits);
   const map = shown === "map" ? mapView(model, selection) : null;
   // A selection whose item has gone is cleared, so it does not come back with the item.
@@ -86,8 +94,8 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   useEffect(() => {
     if (gone) setSelection(null);
   }, [gone]);
-  // The stronger colours, worked out once per drawing and handed down with the theme.
-  const look: Look = { theme, quiet: strongerColors(theme.colors).quietText };
+  // The stronger colours and the widths (at the tab's measured width, for the columns the list shows), worked out once per drawing and handed down with the theme.
+  const look: Look = { theme, quiet: strongerColors(theme.colors).quietText, scale, widths: columns(scale, width, columnsShown(view.columns)) };
   const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
   const notices = map?.notices ?? view.notices;
@@ -97,10 +105,10 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     <View style={{ gap: 14, marginTop: 8, marginBottom: BOTTOM_SPACE }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingHorizontal: 4 }}>
         <View style={{ flex: 1, gap: 4 }}>
-          <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: TITLE, lineHeight: TITLE_LINE, fontWeight: "700" }}>
+          <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: scale.title, lineHeight: scale.titleLine, fontWeight: "700" }}>
             {TITLE_TEXT}
           </Text>
-          <Text style={{ color: quiet, fontSize: BASE, lineHeight: BASE_LINE }}>{CONNECTION_TEXTS.intro}</Text>
+          <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{CONNECTION_TEXTS.intro}</Text>
         </View>
         {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
       </View>
@@ -172,7 +180,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
 
 /** A big number that also chooses what the list is sorted by: the chosen one filled, the others as cards. */
 function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const { foreground, surface0, surface1, surface2 } = theme.colors;
   const unreadable = tile.state === "unreadable";
   return (
@@ -195,24 +203,24 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
       <Text
         style={{
           color: tile.chosen ? surface0 : unreadable ? quiet : foreground,
-          fontSize: unreadable ? SMALL + 1 : NUMBER, lineHeight: NUMBER_LINE,
+          fontSize: unreadable ? scale.smallPlus : scale.number, lineHeight: scale.numberLine,
           fontWeight: unreadable ? "400" : "700",
         }}
       >
         {tile.value}
       </Text>
-      <Text style={{ color: tile.chosen ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+      <Text style={{ color: tile.chosen ? surface0 : quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
         {tile.label}
       </Text>
     </Pressable>
   );
 }
 
-/** The search field's width in the wide layout; on a phone it spans the width. */
+/** The search field's width in the wide layout at scale 1; on a phone it spans the width. */
 const SEARCH_WIDTH = 260;
 
 function Search({ value, compact, look, onChange }: { value: string; compact: boolean; look: Look; onChange(text: string): void }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const [focused, setFocused] = useState(false);
   return (
     <View
@@ -221,9 +229,9 @@ function Search({ value, compact, look, onChange }: { value: string; compact: bo
         alignItems: "center",
         gap: 6,
         alignSelf: "flex-end",
-        width: compact ? "100%" : SEARCH_WIDTH,
+        width: compact ? "100%" : scale.px(SEARCH_WIDTH),
         maxWidth: "100%",
-        height: 34,
+        height: scale.px(34),
         paddingHorizontal: 12,
         borderRadius: 9999,
         borderWidth: 1,
@@ -235,7 +243,7 @@ function Search({ value, compact, look, onChange }: { value: string; compact: bo
         backgroundColor: theme.colors.surface1,
       }}
     >
-      <Icon name="Search" size={SMALL + 2} color={quiet} />
+      <Icon name="Search" size={scale.px(14)} color={quiet} />
       <TextInput
         value={value}
         onChangeText={onChange}
@@ -247,7 +255,7 @@ function Search({ value, compact, look, onChange }: { value: string; compact: bo
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         // No square outline inside the round field on the web; the field shows the focus.
-        style={{ flex: 1, color: theme.colors.foreground, fontSize: BASE, outlineWidth: 0 }}
+        style={{ flex: 1, color: theme.colors.foreground, fontSize: scale.base, outlineWidth: 0 }}
       />
     </View>
   );
@@ -260,10 +268,10 @@ function AccountTag({ part, look, strong = false }: { part: AccountPart; look: L
 
 /** A box's state word with its dot, as the Boxes tab draws it; without a dot, quiet words (cut to one line in a column). */
 function BoxTag({ box, look, oneLine = false }: { box: BoxPart; look: Look; oneLine?: boolean }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   if (box.dot !== null) return <StateLine word={box.word} dot={box.dot} theme={theme} />;
   return (
-    <Text numberOfLines={oneLine ? 1 : undefined} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+    <Text numberOfLines={oneLine ? 1 : undefined} style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
       {box.word}
     </Text>
   );
@@ -277,19 +285,20 @@ function Cell({ width, grow = false, children }: { width: number; grow?: boolean
 
 /** The quiet line naming the columns above the rows, wide layout only; a column left out is left out here too. */
 function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
-  const { theme, quiet } = look;
-  const label = (text: string) => <Text style={{ color: quiet, fontSize: SMALL, fontWeight: "600" }}>{text}</Text>;
+  const { quiet, scale } = look;
+  const wide = look.widths.wide;
+  const label = (text: string) => <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{text}</Text>;
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.wide.gap, paddingHorizontal: PROJECT_CARD.wide.paddingX + 1 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: wide.gap, paddingHorizontal: PROJECT_CARD.wide.paddingX + 1 }}
     >
       <View style={{ flex: 1 }} />
-      {columns.box !== null ? <Cell width={COLUMNS.wide.box}>{label(columns.box)}</Cell> : null}
-      {columns.account !== null ? <Cell width={COLUMNS.wide.account}>{label(columns.account)}</Cell> : null}
-      {columns.services !== null ? <Cell width={COLUMNS.wide.services}>{label(columns.services)}</Cell> : null}
-      <Cell width={COLUMNS.wide.toggle} />
+      {columns.box !== null ? <Cell width={wide.box}>{label(columns.box)}</Cell> : null}
+      {columns.account !== null ? <Cell width={wide.account}>{label(columns.account)}</Cell> : null}
+      {columns.services !== null ? <Cell width={wide.services}>{label(columns.services)}</Cell> : null}
+      <Cell width={wide.toggle} />
     </View>
   );
 }
@@ -308,7 +317,7 @@ function ListSection({
   onJump(jump: Jump): void;
   children: ReactNode;
 }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const count = CONNECTION_TEXTS.countLine(section.count, section.extra);
   return (
     <View style={{ gap: 10, marginTop: 6 }}>
@@ -316,13 +325,13 @@ function ListSection({
         {section.mark !== null ? (
           <AccountTag part={{ mark: section.mark, name: section.title }} look={look} strong />
         ) : (
-          <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{section.title}</Text>
+          <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{section.title}</Text>
         )}
-        <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{count}</Text>
+        <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{count}</Text>
       </View>
       {section.notice !== null ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4 }}>
-          <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, flexShrink: 1 }}>{section.notice.text}</Text>
+          <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine, flexShrink: 1 }}>{section.notice.text}</Text>
           <View style={{ marginLeft: "auto" }}>
             <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
           </View>
@@ -355,7 +364,8 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
 /**
  * A project by projects, in fixed columns that line up from row to row: wide, one line (the project's
  * mark and title, box, account, services, More); compact, the mark, title and More on the first line
- * and the columns, at the same widths, on the second. More opens the three lines in place.
+ * and the columns, at the same widths, on the second, the services on a third where large text leaves
+ * the account too little beside them (`servicesBelow`). More opens the three lines in place.
  */
 function ProjectLine({
   row,
@@ -374,18 +384,28 @@ function ProjectLine({
   onToggle(): void;
   onJump(jump: Jump): void;
 }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const more = row.more;
-  const cols = COLUMNS[compact ? "compact" : "wide"];
+  const cols = look.widths[compact ? "compact" : "wide"];
   const card = PROJECT_CARD[compact ? "compact" : "wide"];
+  // The services on a line of their own when the layout says so, and only below a box or an account.
+  const below = cols.servicesBelow && (row.box !== null || row.account !== null);
   const title = (
     <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
-      <ProjectMark id={row.id} refs={refs} />
-      <Text numberOfLines={compact ? 2 : 1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
+      <ProjectMark id={row.id} refs={refs} theme={theme} />
+      <Text numberOfLines={compact ? 2 : 1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
         {row.title}
       </Text>
     </View>
   );
+  const services =
+    row.services !== null ? (
+      <Cell width={cols.services} grow={compact}>
+        <Text numberOfLines={1} style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
+          {row.services}
+        </Text>
+      </Cell>
+    ) : null;
   const cells = (
     <>
       {row.box !== null ? (
@@ -398,13 +418,7 @@ function ProjectLine({
           <AccountTag part={row.account} look={look} />
         </Cell>
       ) : null}
-      {row.services !== null ? (
-        <Cell width={cols.services} grow={compact}>
-          <Text numberOfLines={1} style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
-            {row.services}
-          </Text>
-        </Cell>
-      ) : null}
+      {below ? null : services}
     </>
   );
   const toggle = (
@@ -437,6 +451,7 @@ function ProjectLine({
             {toggle}
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: cols.gap, rowGap: 4 }}>{cells}</View>
+          {below && services !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View> : null}
         </View>
       ) : (
         <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap, paddingHorizontal: card.paddingX, paddingVertical: card.paddingY, minHeight: card.minHeight }}>
@@ -473,9 +488,9 @@ function MoreDetails({
   look: Look;
   onJump(jump: Jump): void;
 }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const open = (target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) });
-  const lined = moreColumns({ box: columns.box !== null, account: columns.account !== null, services: columns.services !== null });
+  const lined = moreColumns(columnsShown(columns), scale);
   return (
     <Facts
       lines="strong"
@@ -503,7 +518,7 @@ function MoreDetails({
               {more.services.chips.map((chip) => (
                 <Chip key={chip} text={chip} theme={theme} />
               ))}
-              {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
+              {more.services.none !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{more.services.none}</Text> : null}
             </>
           ),
           spoken: more.services.spoken,
@@ -516,16 +531,17 @@ function MoreDetails({
 
 /** A service or bundle name as a small tag, on one line: it never shrinks, so its words never wrap inside it. */
 function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexShrink: 0, borderRadius: SMALL_RADIUS.chip, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface2, paddingHorizontal: 8, paddingVertical: 2 }}>
-      <Text style={{ color: theme.colors.foreground, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>
+      <Text style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>
     </View>
   );
 }
 
 /** A project in the lists by account and by service: pressing it shows the project opened in the list by projects. */
 function PickLine({ row, refs, look, onPress }: { row: PickRow; refs: ProjectRefs; look: Look; onPress(): void }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   return (
     <Pressable
       accessibilityRole="button"
@@ -542,20 +558,20 @@ function PickLine({ row, refs, look, onPress }: { row: PickRow; refs: ProjectRef
     >
       <View style={{ flex: 1, gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
-          <ProjectMark id={row.id} refs={refs} />
-          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: BASE }}>{row.title}</Text>
+          <ProjectMark id={row.id} refs={refs} theme={theme} />
+          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base }}>{row.title}</Text>
         </View>
-        {row.services !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{row.services}</Text> : null}
+        {row.services !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{row.services}</Text> : null}
         {row.account !== null ? <AccountTag part={row.account} look={look} /> : null}
       </View>
-      <Icon name="ChevronRight" size={BASE} color={quiet} />
+      <Icon name="ChevronRight" size={scale.base} color={quiet} />
     </Pressable>
   );
 }
 
 /** List or Map, at the right of the title line on a wide screen: the chosen one filled, as a chosen tile. */
 function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsView; look: Look; onChoose(view: ConnectionsView): void }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const { foreground, surface0, surface1, border } = theme.colors;
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: "row", padding: 2, gap: 2, borderRadius: 9999, borderWidth: 1, borderColor: border, backgroundColor: surface1 }}>
@@ -569,7 +585,7 @@ function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsView; look:
           onPress={() => onChoose(view)}
           style={{ paddingHorizontal: 14, paddingVertical: 4, borderRadius: 9999, backgroundColor: chosen === view ? foreground : "transparent" }}
         >
-          <Text style={{ color: chosen === view ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, fontWeight: chosen === view ? "600" : "400" }}>
+          <Text style={{ color: chosen === view ? surface0 : quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine, fontWeight: chosen === view ? "600" : "400" }}>
             {CONNECTION_TEXTS.views[view]}
           </Text>
         </Pressable>
@@ -605,7 +621,7 @@ function MapPanel({
   onClear(): void;
   onJump(jump: Jump): void;
 }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const card = PROJECT_CARD.wide;
   const [measured, setMeasured] = useState<Measured>({ columns: {}, nodes: {} });
   const gaps = map.gaps;
@@ -619,7 +635,7 @@ function MapPanel({
           <Text
             key={column.key}
             accessibilityRole="header"
-            style={{ flex: MAP.share[column.key], marginLeft: gaps[column.key], color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
+            style={{ flex: MAP.share[column.key], marginLeft: gaps[column.key], color: quiet, fontSize: scale.small, lineHeight: scale.smallLine, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
           >
             {column.title}
           </Text>
@@ -654,18 +670,18 @@ function MapPanel({
         {map.legend.box !== null ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <StateDot dot="on" theme={theme} />
-            <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{map.legend.box}</Text>
+            <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{map.legend.box}</Text>
           </View>
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ width: 18, height: MAP.line.strong, borderRadius: MAP.line.strong, backgroundColor: quiet }} />
-          <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{map.legend.uses}</Text>
+          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{map.legend.uses}</Text>
         </View>
         <View style={{ marginLeft: "auto" }}>
           {map.clear !== null ? (
             <Button kind="plain" label={map.clear} onPress={onClear} theme={theme} />
           ) : (
-            <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{map.hint}</Text>
+            <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{map.hint}</Text>
           )}
         </View>
       </View>
@@ -741,7 +757,7 @@ function MapNodeButton({
   onPress(): void;
   onPlaced(rect: Rect): void;
 }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   return (
     <Pressable
       role="radio"
@@ -754,9 +770,9 @@ function MapNodeButton({
         flexDirection: "row",
         alignItems: "center",
         gap: MAP.node.gap,
-        minHeight: MAP.node.minHeight,
+        minHeight: scale.px(MAP.node.minHeight),
         paddingHorizontal: MAP.node.paddingX,
-        borderRadius: MAP.node.radius,
+        borderRadius: scale.px(MAP.node.radius),
         borderWidth: 1,
         borderColor: node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong"),
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
@@ -765,23 +781,23 @@ function MapNodeButton({
     >
       {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
       {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
-      {node.kind === "project" ? <ProjectMark id={node.key} refs={refs} /> : null}
-      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: node.kind === "service" ? "400" : "600" }}>
+      {node.kind === "project" ? <ProjectMark id={node.key} refs={refs} theme={theme} /> : null}
+      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: scale.base, fontWeight: node.kind === "service" ? "400" : "600" }}>
         {node.label}
       </Text>
-      {node.count !== null ? <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{node.count}</Text> : null}
+      {node.count !== null ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{node.count}</Text> : null}
     </Pressable>
   );
 }
 
 /** What a column says instead of its nodes: still loading, the list's sentence with its jump, or that there is none. */
 function ColumnNote({ column, look, onJump }: { column: MapColumn; look: Look; onJump(jump: Jump): void }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const note = column.note!;
   return (
     <View style={{ gap: 4, alignItems: "flex-start" }}>
-      <Text style={{ color: note.jump === null ? quiet : theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{note.text}</Text>
-      {note.hint !== null ? <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{note.hint}</Text> : null}
+      <Text style={{ color: note.jump === null ? quiet : theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{note.text}</Text>
+      {note.hint !== null ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{note.hint}</Text> : null}
       {note.jump !== null ? <JumpButton jump={note.jump} theme={theme} onJump={onJump} /> : null}
     </View>
   );
@@ -797,9 +813,9 @@ function NoticeCard({ text, hint, jump, theme, look, onJump }: { text: string; h
   return (
     <AttentionCard theme={theme} lines="strong" tone="warning">
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 2 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{text}</Text>
-          {hint !== undefined ? <Text style={{ color: look.quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{hint}</Text> : null}
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: look.scale.px(220), gap: 2 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: look.scale.base, lineHeight: look.scale.baseLine }}>{text}</Text>
+          {hint !== undefined ? <Text style={{ color: look.quiet, fontSize: look.scale.smallPlus, lineHeight: look.scale.smallLine }}>{hint}</Text> : null}
         </View>
         {jump !== undefined && onJump !== undefined ? (
           <View style={{ marginLeft: "auto" }}>
@@ -812,14 +828,14 @@ function NoticeCard({ text, hint, jump, theme, look, onJump }: { text: string; h
 }
 
 function MapCardView({ card, columns, look, onPick, onJump }: { card: MapCard; columns: Columns; look: Look; onPick(id: string): void; onJump(jump: Jump): void }) {
-  const { theme, quiet } = look;
+  const { theme, quiet, scale } = look;
   const shape = PROJECT_CARD.wide;
   const head = (children: ReactNode) => (
     <View accessibilityRole="header" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 4, paddingHorizontal: shape.paddingX, paddingVertical: shape.paddingY }}>
       {children}
     </View>
   );
-  const title = <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>;
+  const title = <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{card.title}</Text>;
   const frame = { borderWidth: 1, borderRadius: CARD_RADIUS, borderColor: openCardEdge(theme.colors), backgroundColor: theme.colors.surface1, overflow: "hidden" as const };
   if (card.kind === "project") {
     return (
@@ -839,7 +855,7 @@ function MapCardView({ card, columns, look, onPick, onJump }: { card: MapCard; c
             title
           )}
           <CountPill count={card.chips.length} accessibilityLabel={card.count} theme={theme} />
-          {card.extra !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{card.extra}</Text> : null}
+          {card.extra !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{card.extra}</Text> : null}
           <View style={{ marginLeft: "auto" }}>
             <JumpButton jump={card.jump} theme={theme} onJump={onJump} />
           </View>
@@ -851,7 +867,7 @@ function MapCardView({ card, columns, look, onPick, onJump }: { card: MapCard; c
             <Chip text={chip.title} theme={theme} />
           </Pressable>
         ))}
-        {card.empty !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{card.empty}</Text> : null}
+        {card.empty !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{card.empty}</Text> : null}
       </View>
     </View>
   );

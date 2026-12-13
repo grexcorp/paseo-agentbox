@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own text does, in every tab:
+  small and body text, titles and big numbers, and what holds text with them (buttons, account and project marks,
+  radios, icons, the search field and the dialogs' text fields, the Connections tab's columns and the map's least
+  width). A Connections row on a narrow screen gives its account all the width its other columns leave, and puts its
+  services on a third line only where the tab's measured width leaves the account too little room for its name
+  (large text on a phone). At Paseo's default size everything is drawn as before, except that a Connections row on a
+  narrow screen keeps its old widths only on a 360 px phone with every column shown: a narrow web tab gives the
+  account all the width the other columns leave. On a phone, where Paseo's default is a step larger (15 instead of
+  14), the text is a step larger too.
 - Needs Paseo 0.21.0 or later (was 0.18.2). A project's icon from Paseo, as its sidebar shows it (or the coloured
   initial while it has none), stands before its name in every list of the Boxes and Connections tabs: Connections'
   list by projects, its lists by account and by service, the map's projects and the Boxes tab's rows. A screen reader skips it and reads the name; a

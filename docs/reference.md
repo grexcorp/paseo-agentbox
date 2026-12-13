@@ -213,6 +213,10 @@ when the list was read, with *Refresh* (a quiet button) right after it; the grou
 *Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
 *Shared box*, used by projects without a box of their own).
 
+The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
+buttons, marks, icons, the dialogs' text fields and the title's least width grow with it, its paddings and gaps stay.
+Paseo before 0.21 gives no size, and the plugin draws its text at Paseo's default (14 px).
+
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
 name, after an empty space of the icon's size, so the names line up), the box's state in a word (*Running*, *Stopped*, *Not
 working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
@@ -317,13 +321,17 @@ At the top, three big numbers: *Projects* (of this host), *Claude accounts* (in 
 *Services* (the services and bundles assigned to any project of this host, a bundle counting once). The chosen one
 is drawn filled and decides how the list is sorted; *Projects* is chosen when the tab opens. *Find a project*
 filters every list to the projects whose title holds what is typed, ignoring case and spaces around it; a list
-without a match says so in one sentence.
+without a match says so in one sentence. The text follows Paseo's Interface size, and so do the columns, the marks
+and the search field: with larger text a narrower tab shows the rows on two lines, and a smaller map shows
+as the list.
 
 - **By projects:** one card per project, shaped like a tall pill, sorted by title, its [icon](#project-icons) before
   its title, in fixed columns that line up from card to card: the box state with its dot, in the Boxes tab's words
   (left out without a box overview), the Claude account its new agents get with its mark (left out when no account
   is listed; *No account* when the project's account is not in the list), and the number of services. On a narrow
-  screen the icon, the title (up to two lines) and *More* take the first line and the columns the second.
+  screen the icon, the title (up to two lines) and *More* take the first line and the columns the second, where the
+  account gets all the width the others leave; where the tab's measured width leaves the account too little room for
+  its name on that line (large text on a phone), the services take a third line.
   *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box, the
   Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
   Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
@@ -362,7 +370,8 @@ not a call of the plugin.
 On a wide screen, *List | Map* at the right of the title switches between the list and a map; the choice is kept on
 this device. A narrow screen (a phone, or a tab narrower than the list's columns) shows the list without the switch,
 and a map wider than the tab shows as the list, with *Too many to draw here; this is the list.* above it; the map
-widens by a lane for each Claude account or service past what the gaps between its columns hold. The map takes the
+widens by a lane for each Claude account or service past what the gaps between its columns hold, and its columns and
+nodes grow with Paseo's Interface size (never below their width at the default size). The map takes the
 place of the big numbers, the search and the list:
 three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
 projects), *Projects* (by title, each with its box dot, left out without a box overview, and its icon) and
