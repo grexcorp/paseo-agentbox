@@ -4,7 +4,6 @@ import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   openExternalUrl,
-  useProjects,
   useRpc,
   useSettings,
   type PluginSurfaceProps,
@@ -44,6 +43,7 @@ import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { deviceSettings, type DeviceSettings } from "./nav";
 import { useSettingsUpdater } from "./settings-store";
+import { useTabProjects } from "./tab-projects";
 import {
   AttentionCard,
   BASE,
@@ -112,13 +112,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateDevice = useSettingsUpdater<DeviceSettings>(device);
   const toast = useToast();
   const claudeStatus = useClaudeStatus();
-  const refs = useProjects({ hosts: [host.id], orderBy: "displayName" });
-  const byFolder = useProjects({ hosts: [host.id], groupBy: (p) => p.rootPath });
-  const byName = useProjects({ hosts: [host.id], groupBy: (p) => p.displayName });
+  const projects = useTabProjects(host.id);
 
-  const folders = new Map(byFolder.flatMap((group) => group.items.map((ref) => [ref.id, group.key] as const)));
-  const names = new Map(byName.flatMap((group) => group.items.map((ref) => [ref.id, group.key] as const)));
-  const projects: TabProject[] = refs.map((ref) => ({ id: ref.id, rootPath: folders.get(ref.id) ?? "", title: names.get(ref.id) ?? ref.id }));
   const answer: BoxesAnswer = boxes.isPending ? "loading" : boxes.isError ? "failed" : boxes.data;
   const now = Date.now();
   const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
