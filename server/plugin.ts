@@ -903,7 +903,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
-      // No read of the settings once the time is up: the decision if it is made, otherwise unreadable.
+      // No read of the settings once the time is up: the decision if it is made, otherwise nothing
+      // for the next start.
       const { next } = (decision ??= NOTHING_FOR_NEXT_START);
       log(
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
@@ -915,6 +916,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   }
 
+  // The stop function Paseo calls; named so the source check of P5 finds it.
   return async function stopPlugin() {
     try {
       await stopping();

@@ -174,8 +174,8 @@ uses: the log says that what is left, and a session the launch still gets, may s
 though the next start's check still finds it when that start uses the same connection. A change of the
 connection or the credentials the stop came before is applied only by the next start, whose check cannot see
 the sessions of the identity before; the log then says that they may stay active until they expire. The log
-says the same when the stop cannot read the settings within a small share of its time (300 ms): it does not
-wait for them, and revokes with the connection in use in the rest of its time. Once the plugin stops, every
+says the same when the stop cannot read the settings within a small share of its time: it does not wait for
+them, and revokes with the connection in use in the rest of its time. Once the plugin stops, every
 call from the app answers *The plugin stopped*; a call made before ends before the stop does, or changes
 nothing after it: once the stop is over, the plugin writes or deletes no file (credentials, CA, untrusted
 workspaces, Claude account checks), and makes no call that changes anything in Paseo (workspace metadata,
