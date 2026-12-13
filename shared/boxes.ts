@@ -57,8 +57,9 @@ export function safePreview(value: unknown): string | null {
 export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
 
 /**
- * How many characters `text` has, as a limit "in characters" counts them: code points, so an emoji
- * is one character, not the two UTF-16 code units `length` counts.
+ * How many characters `text` has, as a limit "in characters" counts them: code points, not the
+ * UTF-16 code units `length` counts. An emoji of one code point (such as U+1F600) is one; one made
+ * of several (a flag, a skin tone, a ZWJ sequence) counts each of them.
  */
 export function characterCount(text: string): number {
   return [...text].length;
