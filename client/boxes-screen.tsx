@@ -532,7 +532,7 @@ function fieldStyle(theme: PluginTheme, error: boolean) {
 
 /** A sentence under a field: what is wrong in the danger color, else a quiet hint. */
 function FieldLine({ text, error, theme }: { text: string; error: boolean; theme: PluginTheme }) {
-  return <Text style={{ color: error ? theme.colors.statusDanger : theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>;
+  return <Text style={{ color: error ? theme.colors.statusDanger : strongerColors(theme.colors).quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>;
 }
 
 function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps & { projects: readonly TabProject[]; answer: BoxesAnswer; tab: TabState }) {

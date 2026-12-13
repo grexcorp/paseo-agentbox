@@ -149,7 +149,7 @@ export function RowNotice({
       </View>
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: colors.text, fontSize: SMALL + 1, lineHeight: SMALL_LINE + 1 }}>{text}</Text>
-        {open && details !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, fontFamily: "monospace" }}>{details}</Text> : null}
+        {open && details !== null ? <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: SMALL, fontFamily: "monospace" }}>{details}</Text> : null}
         {details === null ? null : (
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
             <Text style={{ color: colors.text, fontSize: SMALL, textDecorationLine: "underline" }}>{open ? labels.hide : labels.details}</Text>
