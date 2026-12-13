@@ -1212,6 +1212,19 @@ test("a group change of several steps is made all or none: a step the groups sav
   const fullWithHome = groupDoc([["ga", "Alpha"], ["gh", "Home"]], full.memberOf);
   const into = await write(moveCheck(shown, "box:web", { kind: "new", name: "home" }).change!, fullWithHome);
   assert.deepEqual(into, { saved: fullWithHome, message: meanwhile });
+  // Done with renames; a renamed group was deleted meanwhile: no other rename and no add is made.
+  const two = groupDoc([["ga", "Alpha"], ["gb", "Beta"]]);
+  const gaGone = groupDoc([["gb", "Beta"]]);
+  for (const [drafts, addText] of [
+    [[["ga", "Work"], ["gb", "Home"]], "Lab"],
+    [[["ga", "Work"], ["gb", "Home"]], ""],
+    [[["ga", "Work"]], "Lab"],
+  ] as const) {
+    let saved = gaGone;
+    const message = await writeGroups(two, doneCheck(two, new Map(drafts), addText).change!, async (c) => ((saved = c(saved)), true));
+    assert.equal(saved, gaGone, `the same object: ${JSON.stringify([drafts, addText])}`);
+    assert.equal(message, meanwhile);
+  }
 });
 
 test("G5: no two rows share a group key, for any box list, jobs, projects and groups", () => {

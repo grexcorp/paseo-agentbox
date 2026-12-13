@@ -160,12 +160,12 @@ export function renameGroup(doc: BoxGroups, id: string, name: string): BoxGroups
 
 /**
  * Gives groups new names (trimmed), all at once: each is checked against the names the groups end
- * with, so two groups can swap names. A rename of a group that is gone is left out; when any other
- * name cannot be taken there, nothing changes.
+ * with, so two groups can swap names. All or none: when a group to rename is gone, or any name
+ * cannot be taken there, nothing changes.
  */
 export function renameGroups(doc: BoxGroups, names: ReadonlyMap<string, string>): BoxGroups {
   const renamed = doc.groups.filter((g) => names.has(g.id));
-  if (renamed.length === 0) return doc;
+  if (renamed.length === 0 || renamed.length < names.size) return doc;
   const groups = doc.groups.map((g) => (names.has(g.id) ? { id: g.id, name: names.get(g.id)!.trim() } : g));
   if (renamed.some((g) => groupNameProblem(names.get(g.id)!, groups, g.id) !== null)) return doc;
   return { ...doc, groups };

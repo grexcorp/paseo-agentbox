@@ -126,8 +126,8 @@ test("renames are made as a whole, checked against the names they end with", () 
   assert.equal(renameGroups(d, new Map([["g1", "Lab"]])), d);
   assert.equal(renameGroups(d, new Map([["g1", "New"], ["g2", "new"]])), d);
   assert.equal(renameGroups(d, new Map([["g1", "a\tb"], ["g2", "Clients"]])), d);
-  // A group that is gone is left out; the rest are made.
-  assert.deepEqual(renameGroups(d, new Map([["g9", "Lab"], ["g1", "Work"]])).groups.map((g) => g.name), ["Work", "Personal", "Lab"]);
+  // A group that is gone leaves the document as it is: the renames of the others are not made either.
+  assert.equal(renameGroups(d, new Map([["g9", "Lab"], ["g1", "Work"]])), d);
   assert.equal(renameGroups(d, new Map([["g9", "Work"]])), d);
 });
 
@@ -224,7 +224,8 @@ test("G1: every change on any valid document gives a valid document, and does wh
       if (op.op === "add" && after !== before) assert.deepEqual(after.groups.at(-1), { id: op.id, name: op.name.trim() });
       if (op.op === "rename" && after !== before) assert.equal(after.groups.find((g) => g.id === op.id)?.name, op.name.trim());
       if (op.op === "renameAll" && after !== before) {
-        // Every rename of a group there is made; nothing else changes.
+        // Made only when every group it renames is there; every rename is made; nothing else changes.
+        for (const [id] of op.names) assert.ok(ids(before).includes(id), `${id} is gone`);
         for (const g of before.groups) {
           const name = new Map(op.names).get(g.id);
           assert.equal(after.groups.find((x) => x.id === g.id)?.name, name === undefined ? g.name : name.trim());
