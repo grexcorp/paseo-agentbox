@@ -19,6 +19,7 @@ import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until } from "./harness";
 import { createHost, prompt, startPart, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
+import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 
 /** The Paseo calls of the fake host that change something, and a notification. */
 const CHANGES = new Set(["agent.setMetadata", "agent.archive", "agent.send", "agent.create", "workspace.archive", "notifications.send"]);
@@ -152,8 +153,9 @@ test("while Switchboard does the job, the part starts no listener, changes nothi
   assert.equal(listeners(), before, "no listener");
 });
 
-test("a key folder the part cannot use is logged once, without a path, and keeps the part off", async (t: TestContext) => {
+test("a key folder the part cannot use is logged once, without a path, and changes nothing there; stage 1 runs on without it", async (t: TestContext) => {
   const host = createHost();
+  await host.setSettings({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: false }] });
   const dir = join(host.dir, "data");
   mkdirSync(dir, { recursive: true });
   // A file where the part's folder belongs.
@@ -164,15 +166,19 @@ test("a key folder the part cannot use is logged once, without a path, and keeps
     stop,
     cli: new PaseoCli({ stop, env: {} }),
     env: {},
-    now: () => new Date(),
+    now: () => new Date(NOW),
     log: (line) => host.logs.push(line),
   });
   t.after(() => stop.end());
+  // As Switchboard without its store: messages and agent schedules stay off, scheduled runs are still tidied up.
+  const run = addRun(host);
+  await host.fire("agent.turn.after", turnAfter(run));
   await part.close();
-  assert.equal(host.logs.length, 1, host.logs.join("\n"));
-  assert.match(host.logs[0] ?? "", /^switchboard: the private folder cannot be used.*error \(STORE_NOT_A_FOLDER\)$/);
-  assert.ok(!(host.logs[0] ?? "").includes(host.dir), "the line names no path");
+  assert.equal(host.logs.filter((line) => line.includes("private folder")).length, 1, host.logs.join("\n"));
+  assert.match(host.logs[0] ?? "", /^switchboard: the private folder cannot be used, so messages and schedules set by agents stay off until the next start: error \(STORE_NOT_A_FOLDER\)$/);
+  assert.ok(!host.logs.some((line) => line.includes(host.dir)), "no line names a path");
   assert.equal(readFileSync(join(dir, "switchboard"), "utf8"), "not a folder", "nothing changed");
+  assert.deepEqual(archivedAgents(host), [run.id], "stage 1 archived the silent run");
 });
 
 /** Paseo as the part's handlers get it from the fake host: through `PluginStop.host`. */

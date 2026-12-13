@@ -76,7 +76,7 @@ export const storeError = {
 
 /** The part's own log lines, of no stage. */
 export const partText = {
-  /** The keys could not be opened (see `storeError`): the part does nothing until the next start. */
+  /** The keys could not be opened (see `storeError`): messages and agent schedules stay off until the next start. */
   keysUnusable: (error: unknown) =>
     `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
 };
