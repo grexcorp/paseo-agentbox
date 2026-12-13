@@ -1,5 +1,7 @@
 import {
+  BAD_ARGUMENTS,
   boxActionArgv,
+  STOPPED_WITH_PLUGIN,
   type BoxAction,
   type BoxActionAnswer,
   type BoxJob,
@@ -147,7 +149,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   timeout: "timed out",
   signal: "ended by a signal",
   tooMuchOutput: "too much output",
-  stopped: "stopped with the plugin",
+  stopped: STOPPED_WITH_PLUGIN,
 };
 
 /**
@@ -164,7 +166,7 @@ function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["r
       return { state: inUse ? "inUse" : "refused", reason: null, detail: null };
     }
     case 2:
-      return { state: "failed", reason: "bad arguments", detail: "bad arguments, exit 2" };
+      return { state: "failed", reason: BAD_ARGUMENTS, detail: `${BAD_ARGUMENTS}, exit 2` };
     default:
       return { state: "failed", reason: "unexpected exit code", detail: `exit ${result.code}` };
   }

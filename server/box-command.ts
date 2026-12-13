@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { isAbsolute } from "node:path";
-import type { BoxActionArgv } from "../shared/box-actions";
+import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -52,9 +52,6 @@ export type RunResult =
   | { ok: true; code: number; stdout: string; stderr: string }
   | { ok: false; kind: RunFailure; reason: string };
 
-/** The reason of a run ended by a stop, and of every run asked for after it. */
-export const STOPPED_REASON = "stopped with the plugin";
-
 export interface BoxCommandOptions {
   daemonEnv: NodeJS.ProcessEnv;
   /** The plugin's stop: once it aborts, runs under way are killed and no run starts. */
@@ -103,7 +100,7 @@ export class BoxCommand {
     return new Promise((resolve) => {
       // Checked where the program starts: a run detached from the daemon must not begin once it stops.
       if (this.stopped) {
-        resolve({ ok: false, kind: "stopped", reason: STOPPED_REASON });
+        resolve({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN });
         return;
       }
       const program = this.program();
@@ -144,7 +141,7 @@ export class BoxCommand {
         child.stderr?.destroy();
         resolve(result);
       };
-      const end = () => finish({ ok: false, kind: "stopped", reason: STOPPED_REASON }, true);
+      const end = () => finish({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN }, true);
       this.running.add(end);
       // The deadline holds even when the program has ended but something it started keeps its
       // output open. The timer keeps the daemon up for at most that long; the child never does.

@@ -7,7 +7,7 @@ import fc from "fast-check";
 import { BoxActions } from "../server/box-actions";
 import { BoxCommand, type RunResult } from "../server/box-command";
 import { createPlugin } from "../server/plugin";
-import { BOX_ACTIONS, boxActionArgv, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
+import { BAD_ARGUMENTS, BOX_ACTIONS, BOX_JOB_FAILURES, boxActionArgv, NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
@@ -163,6 +163,15 @@ test("B13: one module starts the box command, with the program from the daemon's
   // The command is run by the list (with ls --json) and the jobs (with the builder's argv), nothing else.
   assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|plan\.argv)/), ["server/box-actions.ts", "server/box-source.ts"]);
   assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);
+});
+
+test("the fixed reasons also used as log text are each written once in the sources", () => {
+  const files = sources();
+  for (const reason of [STOPPED_WITH_PLUGIN, BAD_ARGUMENTS]) {
+    assert.ok((BOX_JOB_FAILURES as readonly string[]).includes(reason), reason);
+    const uses = files.flatMap(([file, text]) => (text.match(new RegExp(`["\`]${reason}`, "g")) ?? []).map(() => file));
+    assert.deepEqual(uses, ["shared/box-actions.ts"], reason);
+  }
 });
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "box-act.mjs");

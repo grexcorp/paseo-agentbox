@@ -97,17 +97,21 @@ export type BoxActionAnswer = z.output<typeof boxActionAnswerSchema>;
  */
 export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] as const;
 
+/** Exit 2: the box command did not take the arguments, a bug of the plugin or the command. */
+export const BAD_ARGUMENTS = "bad arguments";
+/** A run the plugin's stop ended, or that was asked for after it began; also the runner's reason. */
+export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
+
 /** Why a job failed: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
-  /** Exit 2: the box command did not take the arguments, a bug of the plugin or the command. */
-  "bad arguments",
+  BAD_ARGUMENTS,
   /** An exit code other than 0, 1 or 2. */
   "unexpected exit code",
   "timed out",
   "ended by a signal",
   "could not start",
   "too much output",
-  "stopped with the plugin",
+  STOPPED_WITH_PLUGIN,
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
