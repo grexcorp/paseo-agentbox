@@ -1,0 +1,43 @@
+import { BOX_TEXTS } from "./boxes-texts";
+import { count } from "./count";
+
+/*
+ * Every text of the Connections tab, in one place: the view model (`client/connections-view.ts`)
+ * and the screen (`client/connections-screen.tsx`) take their words from here. Where the Boxes
+ * tab already says the same thing, the words come from `BOX_TEXTS`, so the two tabs never word
+ * one fact differently. The tab's title is its entry in `SETTINGS_TABS` (`client/nav.tsx`).
+ */
+
+export const CONNECTION_TEXTS = {
+  intro: "What each project uses. Changes are made in the other tabs.",
+  tiles: { projects: BOX_TEXTS.projects, accounts: "Claude accounts", services: "Services" },
+  tileLabel: (value: string, label: string) => `${value} ${label}`,
+  /** A tile's number while it is not known yet. */
+  unknown: "…",
+  search: "Find a project",
+
+  projects: BOX_TEXTS.projects,
+  more: BOX_TEXTS.more,
+  less: "Less",
+  moreLabel: BOX_TEXTS.moreLabel,
+  box: "Box",
+  claude: BOX_TEXTS.facts.claude,
+  services: "Services",
+  serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
+  projectCount: (n: number) => count(n, "project"),
+  none: "None",
+  checking: BOX_TEXTS.checking,
+  noBox: BOX_TEXTS.noBox,
+
+  noAccount: "No account",
+  noAccounts: "No Claude accounts are listed yet.",
+  accountUnused: "No project uses this account.",
+  noServices: BOX_TEXTS.noServices,
+  noProjects: BOX_TEXTS.noProjects,
+  noProjectsHint: BOX_TEXTS.noProjectsHint,
+  noMatch: "No project matches.",
+
+  openInBoxes: "Open in Boxes",
+  change: "Change",
+  addAccount: "Add an Account",
+} as const;
