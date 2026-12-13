@@ -105,6 +105,8 @@
 - A 5-hour or weekly limit holds until its reset also when later checks of the account fail (no answer, an error),
   however many, so a move no longer ends early; the card, Paseo's usage card and the warning at an agent's open still
   tell a recent failure, beside the limit.
+- The box command gets only its allowed variables also when the daemon has `NODE_V8_COVERAGE` set, which Node used
+  to hand on to it.
 
 ## 1.5.0
 
