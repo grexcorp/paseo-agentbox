@@ -32,7 +32,11 @@ output and hits files first, open a diff only around a hit, never whole.
 
 Kept here; a run does not derive them anew.
 
-- **Paseo** (`@getpaseo/plugin`): the imports in `index.*`, `server/`, `shared/`, `client/`; in
+- **Paseo** (`@getpaseo/plugin`): the imports in `index.*`, `server/`, `shared/`, `client/`, values only from the
+  root, `client` and `client/ui` entries, the server entries only for their types (`SHIPPED_PACKAGES` in
+  `test/plugin.test.ts`, LG3), since `spawnProcess`, `execCommand` and `runAcpProvider` there start a program with
+  the daemon's output and environment: a helper that starts a program in an entry the plugin imports values from
+  is a finding; in
   `server/plugin.ts` the hooks `agent.open.before`, `terminal.create.before`, `command.run.before` (return the
   request with a changed `env`), `workspace.create.after` (and its `untrusted` flag), `agent.close.after`,
   `agent.archive.after`; `registerSettings` (also the host-scope documents `claude-accounts` and `box-groups`,

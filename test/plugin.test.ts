@@ -563,6 +563,13 @@ function reachesOutput(file: string, node: ts.Node): boolean {
  * `require`. `child_process` is allowed only in `CHILD_RUN`.
  */
 const SHIPPED_BUILTINS = new Set(["crypto", "fs", "fs/promises", "http", "os", "path"]);
+/**
+ * The packages (a module name that is neither the plugin's own, `./` or `../`, nor a built-in) the shipped code may
+ * import values from, by their exact name: those it uses. Any other only by `import type` or `export type`: so not
+ * Paseo's server SDK (`@getpaseo/plugin/server` and the entries under it), whose `spawnProcess`, `execCommand` and
+ * `runAcpProvider` start a program with Node's defaults, so with the daemon's output and its whole environment.
+ */
+const SHIPPED_PACKAGES = new Set(["@getpaseo/plugin", "@getpaseo/plugin/client", "@getpaseo/plugin/client/ui", "@tanstack/react-query", "react", "react-native", "zod"]);
 /** The one module that starts a program: the only one that imports `child_process`, as a named `spawn` and nothing else. */
 const CHILD_RUN = "server/child-run.ts";
 /** The only modules that use `CHILD_RUN`: the box command's runner (B13) and the runner of Paseo's CLI (PC7). */
@@ -631,6 +638,46 @@ function isChildOptions(options: ts.Expression | undefined): boolean {
   );
 }
 
+/** Whether `node`, a module name, is that of an `import type` or an `export type`, which loads nothing. */
+function importsTypesOnly(node: ts.StringLiteralLike): boolean {
+  const p = node.parent;
+  if (ts.isImportDeclaration(p)) return p.importClause?.isTypeOnly === true;
+  if (ts.isExportDeclaration(p)) return p.isTypeOnly;
+  return false;
+}
+
+/**
+ * Whether `node`, the module name of an import of `CHILD_RUN` in one of `CHILD_RUN_USERS`, imports by name only (no
+ * namespace, no default, no re-export, no `require` or `import()`, each of which hands the whole module on), and
+ * `runInGroup` under its own name.
+ */
+function importsChildRunByName(node: ts.StringLiteralLike): boolean {
+  const p = node.parent;
+  if (!ts.isImportDeclaration(p)) return false;
+  const clause = p.importClause;
+  if (clause === undefined || clause.name !== undefined || clause.namedBindings === undefined || !ts.isNamedImports(clause.namedBindings)) return false;
+  return clause.namedBindings.elements.every((e) => e.propertyName === undefined || e.propertyName.text !== "runInGroup");
+}
+
+/** Whether `node` is a name in an import from or an export from `CHILD_RUN`: judged at the module's name. */
+function isChildRunImportName(node: ts.Identifier): boolean {
+  const p = node.parent;
+  const from = ts.isImportSpecifier(p) ? p.parent.parent.parent.moduleSpecifier : ts.isExportSpecifier(p) ? p.parent.parent.moduleSpecifier : undefined;
+  return from !== undefined && ts.isStringLiteral(from) && CHILD_RUN_MODULE.test(from.text);
+}
+
+/**
+ * Whether `node`, a `runInGroup` outside `CHILD_RUN`, breaks the rule: anywhere but in one of `CHILD_RUN_USERS`, and
+ * there anything but a direct call (so no re-export, no other name, no value handed on); its name in an import or
+ * export from `CHILD_RUN` is judged at the module's name, and a member of an object, a type or a class named so is
+ * none of it.
+ */
+function runInGroupBreaks(file: string, node: ts.Identifier): boolean {
+  if (isMemberName(node) || isChildRunImportName(node)) return false;
+  const p = node.parent;
+  return !(CHILD_RUN_USERS.has(file) && ts.isCallExpression(p) && p.expression === node);
+}
+
 /** Whether `node` is a name in an import or in an export from a module: judged at the module's name. */
 function isImportedName(node: ts.Identifier): boolean {
   const p = node.parent;
@@ -650,18 +697,22 @@ function isDynamicCode(node: ts.Identifier): boolean {
 /**
  * What in `code`, a file the plugin ships, breaks the rule of the shipped code: a Node built-in imported other than
  * from `SHIPPED_BUILTINS` (so `child_process` anywhere but in `CHILD_RUN`, and there other than as a named `spawn`),
- * a module loaded by a name made at run time, `CHILD_RUN` used outside `CHILD_RUN_USERS` (by its module's name or by
- * `runInGroup`), in `CHILD_RUN` a `spawn` other than one called directly with the options `isChildOptions` takes, or
- * a second one, and code made from a text (`isDynamicCode`). An allowlist: Node's defaults (`fork` without `silent`,
- * `execSync` without `stdio`) hand a child the daemon's error output, and its `env` the daemon's NODE_V8_COVERAGE.
+ * a package imported for more than its types other than from `SHIPPED_PACKAGES`, a module loaded by a name made at
+ * run time, `CHILD_RUN` used outside `CHILD_RUN_USERS` (by its module's name or by `runInGroup`) or in them other
+ * than by named imports (`importsChildRunByName`) and direct calls of `runInGroup` (`runInGroupBreaks`), in
+ * `CHILD_RUN` a `spawn` other than one called directly with the options `isChildOptions` takes, or a second one, and
+ * code made from a text (`isDynamicCode`). An allowlist, so no starter of children is within reach outside
+ * `CHILD_RUN`: Node's defaults (`fork` without `silent`, `execSync` without `stdio`) hand a child the daemon's error
+ * output, and its `env` the daemon's NODE_V8_COVERAGE.
  */
 function shippedCodeBreaks(file: string, code: string): string[] {
   const source = parseSource(file, code);
   let spawns = 0;
   const breaks = (node: ts.Node): boolean => {
     if (ts.isStringLiteralLike(node) && isModuleName(node)) {
-      if (CHILD_RUN_MODULE.test(node.text)) return !CHILD_RUN_USERS.has(file);
-      if (!isBuiltin(node.text)) return false;
+      if (CHILD_RUN_MODULE.test(node.text)) return !CHILD_RUN_USERS.has(file) || !importsChildRunByName(node);
+      if (node.text.startsWith("./") || node.text.startsWith("../")) return false;
+      if (!isBuiltin(node.text)) return !SHIPPED_PACKAGES.has(node.text) && !importsTypesOnly(node);
       const name = node.text.replace(/^node:/, "");
       if (name === "child_process") return file !== CHILD_RUN || !importsOnlySpawn(node);
       return !SHIPPED_BUILTINS.has(name);
@@ -669,7 +720,7 @@ function shippedCodeBreaks(file: string, code: string): string[] {
     if (ts.isCallExpression(node) && isModuleLoad(node)) return !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!));
     if (!ts.isIdentifier(node)) return false;
     if (isDynamicCode(node)) return true;
-    if (node.text === "runInGroup") return file !== CHILD_RUN && !CHILD_RUN_USERS.has(file) && !isMemberName(node) && !isImportedName(node);
+    if (node.text === "runInGroup") return file !== CHILD_RUN && runInGroupBreaks(file, node);
     if (file !== CHILD_RUN || node.text !== "spawn" || isMemberName(node) || isImportedName(node)) return false;
     const p = node.parent;
     // A member named spawn is none of the module's; a name declared by its use, or a type, starts nothing.
@@ -719,7 +770,7 @@ test("source check: in the daemon's code only the log sink reaches the console o
   );
 });
 
-test("source check: the shipped code imports only the allowed built-ins, starts a program only by the one spawn in server/child-run.ts, and runs no code made from a text", () => {
+test("source check: the shipped code imports only the allowed built-ins and packages, starts a program only by the one spawn in server/child-run.ts, and runs no code made from a text", () => {
   const shipped = shippedSources();
   assert.ok(shipped.some(([file]) => file === "index.server.ts") && shipped.some(([file]) => file === "index.client.tsx"));
   assert.deepEqual(
@@ -902,6 +953,76 @@ test("source check of the shipped code: one spawn, in server/child-run.ts, with 
     assert.equal(breaks('export { runInGroup as run } from "./child-run";', file), 1, file);
     assert.equal(breaks("runInGroup(spec);", file), 1, file);
     assert.equal(breaks('import * as c from "./child-run"; c.runInGroup(spec);', file), 2, file);
+  }
+});
+
+test("source check of the shipped code: the two runners call runInGroup directly and hand it to no other module", () => {
+  const named = 'import { runInGroup } from "./child-run"; ';
+  for (const file of ["server/box-command.ts", "server/paseo-cli.ts"]) {
+    const breaks = (code: string) => shippedCodeBreaks(file, code).length;
+    // As they do: the module by named imports, runInGroup under its own name, called directly.
+    assert.equal(breaks(`${named}const run = runInGroup(spec);`), 0, file);
+    assert.equal(breaks('import { runInGroup, allowedVariables, type GroupRunEnd } from "../server/child-run.ts"; runInGroup(spec);'), 0, file);
+    // Handed on: re-exported, renamed, or a value under a name of its own.
+    assert.equal(breaks('export { runInGroup } from "./child-run";'), 1, file);
+    assert.equal(breaks('export { runInGroup as start } from "./child-run";'), 1, file);
+    assert.equal(breaks('import { runInGroup as start } from "./child-run"; start(spec);'), 1, file);
+    assert.equal(breaks(`${named}export { runInGroup };`), 1, file);
+    assert.equal(breaks(`${named}export { runInGroup as start };`), 1, file);
+    assert.equal(breaks(`${named}export const start = runInGroup;`), 1, file);
+    assert.equal(breaks(`${named}export default runInGroup;`), 1, file);
+    assert.equal(breaks(`${named}const start = runInGroup; start(spec);`), 1, file);
+    assert.equal(breaks(`${named}const o = { runInGroup };`), 1, file);
+    assert.equal(breaks(`${named}go(runInGroup);`), 1, file);
+    assert.equal(breaks(`${named}runInGroup.call(null, spec);`), 1, file);
+    // The module by named imports only: a namespace, a default, a run-time import or a re-export hands on all of it.
+    assert.equal(breaks('import * as c from "./child-run"; export { c };'), 1, file);
+    assert.equal(breaks('import * as c from "./child-run"; c.runInGroup(spec);'), 2, file);
+    assert.equal(breaks('import c from "./child-run";'), 1, file);
+    assert.equal(breaks('const c = await import("./child-run");'), 1, file);
+    assert.equal(breaks('import c = require("./child-run");'), 1, file);
+    assert.equal(breaks('export * from "./child-run";'), 1, file);
+  }
+  // Any other module, also through a runner.
+  for (const file of SHIPPED_FILES.filter((f) => !["server/box-command.ts", "server/paseo-cli.ts", "server/child-run.ts"].includes(f))) {
+    const breaks = (code: string) => shippedCodeBreaks(file, code).length;
+    assert.equal(breaks('import { runInGroup as start } from "./box-command"; start(spec);'), 1, file);
+    assert.equal(breaks('import { runInGroup } from "./paseo-cli";'), 1, file);
+    assert.equal(breaks('export { runInGroup } from "./box-command";'), 1, file);
+    assert.equal(breaks('import runInGroup from "./paseo-cli";'), 1, file);
+  }
+});
+
+test("source check of the shipped code: a package only from the allowlist, any other only for its types, so no starter of Paseo's server SDK", () => {
+  for (const file of SHIPPED_FILES) {
+    const breaks = (code: string) => shippedCodeBreaks(file, code).length;
+    // The packages the plugin uses, the plugin's own modules, and any module for its types alone.
+    assert.equal(
+      breaks('import { defineRpc } from "@getpaseo/plugin"; import { usePaseo } from "@getpaseo/plugin/client"; import { Modal } from "@getpaseo/plugin/client/ui"; import { useQuery } from "@tanstack/react-query"; import { useState } from "react"; import { View } from "react-native"; import { z } from "zod";'),
+      0,
+      file,
+    );
+    assert.equal(breaks('import type { PluginServerContext } from "@getpaseo/plugin/server"; import type { UsageReport } from "@getpaseo/plugin/server/usage"; export type { X } from "@getpaseo/plugin/server";'), 0, file);
+    assert.equal(breaks('import { a } from "./a"; import { b } from "../shared/b"; export * from "./c";'), 0, file);
+    // Paseo's server SDK starts programs with Node's defaults (spawnProcess, execCommand, runAcpProvider): none of its
+    // values, in any form; and no package off the list.
+    for (const form of [
+      'import { spawnProcess, execCommand } from "@getpaseo/plugin/server";',
+      'import { execCommand, type PluginServerContext } from "@getpaseo/plugin/server";',
+      'import * as sdk from "@getpaseo/plugin/server";',
+      'import { runAcpProvider } from "@getpaseo/plugin/server/acp";',
+      'export { spawnProcess } from "@getpaseo/plugin/server";',
+      'export * from "@getpaseo/plugin/server";',
+      'const { execCommand } = await import("@getpaseo/plugin/server");',
+      'const sdk = require("@getpaseo/plugin/server");',
+      'import sdk = require("@getpaseo/plugin/server");',
+      'import "@getpaseo/plugin/internal/windows-command";',
+      'import { execa } from "execa";',
+      'import spawn from "cross-spawn";',
+      'import { z } from "zod/v4";',
+    ]) {
+      assert.equal(breaks(form), 1, `${form} in ${file}`);
+    }
   }
 });
 
