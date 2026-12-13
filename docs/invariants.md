@@ -80,6 +80,18 @@ makes no such call once the stop is over. Requests to Infisical are not refused 
 revocations go on after it ran out of time, while the process lives, so that fewer sessions stay active, and a
 connection test under way may still fetch its one-minute test session, which it revokes itself.
 
+## Projects in the settings documents (`shared/settings.ts`, `shared/claude-settings.ts`, `shared/capped.ts`)
+
+Both settings documents keep something per Paseo project: the own lists (`assignments`) and the own Claude
+accounts (`projectAccounts`). In `test/caps.test.ts`; the property tests run with their own seed (see below).
+
+| ID | Invariant | Test |
+|---|---|---|
+| R1 | Each record by project takes at most `MAX_PROJECTS` (1000) projects; a larger one is refused before any key or value is read, so 200k projects cost no work per project. Both records use the one schema `projectRecord`, and no settings document has a record or list that is not capped this way. | "a settings document past a cap is refused before any item of it is read", "a huge record of projects is refused in well under 100 ms: 200k with own services, 200k with own account", "the settings documents cap their lists and records only with cappedArray and cappedRecord, which check the cap first" |
+| R2 | A change of a project's own list (`setAssignment`) or own account (`setProjectAccount`), applied to any valid document near or at the cap, gives a document the schema takes: one that would add a project past `MAX_PROJECTS` (or a list past `MAX_ENTRIES`) leaves the document as it is (the same object) and says why in one sentence; otherwise it sets or removes exactly that project's entry. Changing or removing a project's entry works at the cap, and frees a place for another project. Whether a project can be added is checked in one place, `canAddProject`. | "a change of a project's services keeps the settings valid: past a cap it changes nothing and says why", "a change of a project's account keeps the settings valid: past the cap it changes nothing and says why", "at the cap, a project's own entry can still change or go, and then another project can take its place" |
+
+That the app shows the sentence as a toast is not tested.
+
 ## Settings drafts and saves (`client/draft.ts`)
 
 In `test/draft.test.ts`, over random sequences of edits, section saves, discards, saves made elsewhere and
@@ -196,7 +208,7 @@ The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: se
 `test/assignment.properties.test.ts` and `test/session.model.test.ts`, seed 42 and 300 runs in
 `test/draft.test.ts`, seed 20261211 and 400 runs in `test/claude.model.test.ts`, seed 20261212 and 400 runs in
 `test/boxes.test.ts`, seed 20261213 and 400 runs in `test/box-actions.test.ts`, seed 20261214 and 400 runs in
-`test/box-groups.test.ts`.
+`test/box-groups.test.ts`, seed 20261215 and 200 runs in `test/caps.test.ts`.
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts

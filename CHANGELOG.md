@@ -13,6 +13,8 @@
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
   titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
   colours are mixed from Paseo's theme, so they follow any theme; the other tabs keep Paseo's card border
+- At most 1000 projects can have their own services and at most 1000 their own Claude account; a change past
+  that says so and changes nothing, and a settings document past it is refused as invalid without being read
 
 ## 1.5.0
 
