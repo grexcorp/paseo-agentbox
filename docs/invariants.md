@@ -347,6 +347,21 @@ meaning: `test/sb-stage1.test.ts`, `test/sb-stage1-last-check.test.ts`, `test/sb
 | SR6 | Stage 1's `agent.turn.after` handler and the Claude accounts' one never reject, so each runs whatever the other's work meets, in either order, even under a dispatcher that stops at a rejection. | "the Claude accounts' agent.turn.after still runs when stage 1's work throws, also with stage 1 first", "stage 1 still runs when the Claude accounts' work fails, with the Claude accounts first" |
 | SR7 | Log lines carry IDs and fixed words only: no answer text, no error message. | "one log line per decision (archived): agent ID, schedule ID and outcome, no answer text" and its sibling cases in `test/sb-stage1.test.ts`, "a failed refresh is logged in one line with fixed words, without the error's message" and its siblings in `test/sb-time-limits.test.ts` |
 
+## Messages, the parts that decide (stage 2: `server/switchboard/body.ts`, `rate.ts`, `instructions.ts`, `done-decision.ts`)
+
+Switchboard's body caps, rate window, agent instructions and decision of archive when done (its `docs/stage-2.md`),
+moved into the part unchanged but for one more reason to keep an agent (`inactive`, while Switchboard does the job).
+They do no I/O of their own; the listener and the hooks that use them come later. Tests in
+`test/sb-message-parts.test.ts`.
+
+| ID | Invariant | Test |
+|---|---|---|
+| SM1 | A body over 16 KB is refused without being read further: a declared length over the cap or one that is not a number before a byte is read, an undeclared or understated one at the chunk that passes the cap, also when it arrives slowly. A message's or a reply's text over 4096 UTF-8 bytes is a `413`; a body that is not a JSON object with a string `text`, a message's `subject` that is not a string, or a reply's `done` other than `true` or `false` is a `400`. | "a declared length over the cap, or one that is not a number, is refused before a byte is read", "an undeclared or understated body stops being read once it passes the cap", "a body that arrives slowly is read whole once it ends, and refused at the chunk that passes the cap", the "body fields:" cases, "a text of up to 4096 UTF-8 bytes passes; one byte more is a 413 that names its size" |
+| SM2 | Never more than the limit of a sending project's requests pass within any hour; every request counts, refused ones too; the count is in memory only, so a restart starts it anew. | "property: never more than the limit of a project's requests pass within any hour, whatever the limit when each came", "every request counts, refused ones too, until it leaves the hour", "projects are counted apart, and a restart starts the count anew" |
+| SM3 | The agent instructions name only the projects of allowed rules, by a name Paseo lists once and that fits on one line; they name the header variables, never a badge, the token or the secret. No text while stage 2 is off, the address for agents does not count, no rule or schedule setting applies to the project, or the settings or Paseo cannot be read. | "only allowed rules count: doubled, incomplete and own-project rules with the switch off name nothing", "a name Paseo lists twice, a name not on one line, a blank one, one over 100 characters and an unlisted project are left out", "no text while stage 2 is off or while the address does not count", "property: the text names the header variables, never a badge, the token or the secret", "readInstructions reads the settings, the workspace's project and Paseo's projects, and gives null when any of them is not read" |
+| SM4 | Archive when done archives only an agent whose turn completed and that, read again, is open, idle and holds a thread record that verifies for it, is done and names the project it is placed in; then the settings, read last, must be valid, say the part does the job, have stage 2 on and allow the pair by its one rule with its switch on. An agent whose event holds no such record is not read; a stop under way keeps it. | "decideDone on every combination of its inputs: one reason each, the agent read only after the snapshot, the settings last" |
+| SM5 | Archive when done's log lines carry the agent's ID and fixed words only, never a message's text or an error's message. | "archive when done's log lines carry the agent's ID and fixed words, nothing of an error's message" |
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
@@ -356,8 +371,8 @@ The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: se
 `test/box-groups.test.ts`, seed 20261215 and 200 runs in `test/caps.test.ts`, seed 20261215 and 400 runs in
 `test/connections.model.test.ts`, `test/connections.list.test.ts`, `test/connections.map.test.ts` and
 `test/connections.choice.test.ts`, seed 20261216 and 400 runs in `test/visuals.test.ts`, seed 20261216 and 300 runs in
-`test/sb-settings.test.ts` and `test/sb-texts.test.ts`, seed 45 and 100 runs in `test/sb-stage1-property.test.ts` and
-`test/sb-runs.test.ts` (Switchboard's `test/switchboard/property.ts`).
+`test/sb-settings.test.ts` and `test/sb-texts.test.ts`, seed 45 and 100 runs in `test/sb-stage1-property.test.ts`,
+`test/sb-runs.test.ts` and `test/sb-message-parts.test.ts` (Switchboard's `test/switchboard/property.ts`).
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
