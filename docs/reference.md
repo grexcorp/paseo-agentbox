@@ -186,8 +186,9 @@ ended, so the state never jumps back. While a job runs, or was just sent, the ta
 seconds, else every minute. How a job ended shows as one sentence under its row until it is closed or the box's
 next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure with its fixed
 reason behind *Details*; after *New Box*, a box no project uses yet says what to do next. A call the daemon
-refuses (the box busy, too many boxes changing at once, no box command, the plugin stopping) says so in one
-sentence on the row.
+refuses (the box busy, too many boxes changing at once, no box command) says so in one sentence on the row. A
+call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
+not work, with the error ("The plugin stopped") behind *Details*.
 
 ## Calls of the Boxes tab
 
@@ -201,6 +202,7 @@ sentence on the row.
   chats. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
   or `{ ok: false, reason }` with `unavailable` (no box command on this host), `invalid` (a request the plugin
   does not run, such as `rm none`), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
-  `stopping`.
+  `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has
+  begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
 
 What the box command is called with, and what its exit codes mean, is in [Setup](setup.md#actions).

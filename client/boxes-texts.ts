@@ -8,6 +8,9 @@ import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
 
 const quoted = (name: string) => `“${name}”`;
 
+/** A call that did not work, for a reason the reader can do nothing about but try again. */
+const TRY_AGAIN = "That didn't work. Refresh and try again.";
+
 /** A refused action call, by the daemon's reason, or `error` when the call itself failed. */
 export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
 
@@ -76,9 +79,11 @@ export const BOX_TEXTS = {
     busy: (name: string) => `${quoted(name)} is busy with something else. Wait a moment, then try again.`,
     full: () => "Too many boxes are changing right now. Wait a moment, then try again.",
     unavailable: () => "Boxes can't be changed on this computer right now.",
-    stopping: () => "The plugin is stopping. Try again in a moment.",
-    invalid: () => "That didn't work. Refresh and try again.",
-    error: () => "That didn't work. Refresh and try again.",
+    // Not seen through the call: once the plugin's stop has begun, its wrapper rejects the call
+    // ("The plugin stopped") before the handler runs, which the tab shows as `error`.
+    stopping: () => TRY_AGAIN,
+    invalid: () => TRY_AGAIN,
+    error: () => TRY_AGAIN,
   } satisfies Record<CallRefusalReason, (name: string) => string>,
   inUse: (name: string) => `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
   couldNot: (verb: string, name: string) => `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,

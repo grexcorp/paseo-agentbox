@@ -10,6 +10,7 @@ import { createPlugin } from "../server/plugin";
 import { BOX_ACTIONS, boxActionArgv, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
+import { refusalOf } from "../client/boxes-view";
 import { createHarness } from "./harness";
 
 /*
@@ -510,6 +511,21 @@ test("B16: once the stop has begun no action starts a program; a job under way i
   assert.deepEqual(actions.start({ action: "start", name: "web-shop" }), { ok: false, reason: "stopping" });
   await wait(300);
   assert.equal(runs(dir).length, 1);
+});
+
+test("B16: while the plugin's stop runs, the action call is rejected before it reaches the jobs, and the tab says it did not work", async () => {
+  const dir = runDir();
+  const { h, stop } = startPlugin(env(dir));
+  const stopping = stop();
+  const error = await h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" }).then(
+    () => assert.fail("the call was answered"),
+    (e: Error) => e,
+  );
+  assert.equal(error.message, "The plugin stopped");
+  assert.deepEqual(refusalOf(error, 1), { id: 1, reason: "error", details: "The plugin stopped" });
+  await stopping;
+  await wait(300);
+  assert.deepEqual(runs(dir), []);
 });
 
 test("B16: a stop of the plugin kills a job under way, and the action call starts nothing after it", async () => {

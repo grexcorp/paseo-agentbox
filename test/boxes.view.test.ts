@@ -340,7 +340,9 @@ test("a refused call says in one sentence why, on its row, until closed", () => 
     [{ ok: false, reason: "busy" }, "“web-shop” is busy with something else. Wait a moment, then try again.", null],
     [{ ok: false, reason: "full" }, "Too many boxes are changing right now. Wait a moment, then try again.", null],
     [{ ok: false, reason: "unavailable" }, "Boxes can't be changed on this computer right now.", null],
-    [{ ok: false, reason: "stopping" }, "The plugin is stopping. Try again in a moment.", null],
+    // Not seen through the call: once the stop has begun the call is rejected before the handler runs.
+    [{ ok: false, reason: "stopping" }, "That didn't work. Refresh and try again.", null],
+    [new Error("The plugin stopped"), "That didn't work. Refresh and try again.", "The plugin stopped"],
     [{ ok: false, reason: "invalid" }, "That didn't work. Refresh and try again.", null],
     [new Error("socket closed"), "That didn't work. Refresh and try again.", "socket closed"],
   ];

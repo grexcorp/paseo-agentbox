@@ -77,7 +77,10 @@ export const BOX_ACTION_REFUSALS = [
   "busy",
   /** As many jobs as may run at once are under way, for other boxes. */
   "full",
-  /** The plugin's stop has begun. */
+  /**
+   * The plugin's stop has begun. Defensive: through the RPC it is not seen, since the stop rejects
+   * every call before its handler runs (`PluginStop.host`).
+   */
   "stopping",
 ] as const;
 
