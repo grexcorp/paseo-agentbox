@@ -23,7 +23,7 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
-import { nodesIn, parseSource } from "./source-code";
+import { nodesIn, parseSource, writesIn } from "./source-code";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -461,50 +461,11 @@ function moduleNames(file: string, code: string): string[] {
   return names;
 }
 
-/** The names of what writes a settings document: the updater's hook and function, the reset, and a document's own writes. */
-const WRITERS = ["useSettingsUpdater", "updateDocument", "resetDocument"];
-const DOCUMENT_WRITES = ["save", "reset", "reload"];
-
 /**
- * Every settings write of a source, read by the compiler, with the top-level declaration it lies in
- * by name (null at the top level, or in one without a name): a use of `WRITERS` (but where it is
- * declared, imported or exported), and a document's `save`, `reset` or `reload` however it is
- * reached (`.save`, `["save"]`, `const { save } = …`), called or not.
+ * What writes a settings document (`writesIn` in test/source-code.ts): the updater's hook and function, the
+ * reset, and a document's own writes.
  */
-function settingsWrites(file: string, code: string): Array<{ write: string; inside: string | null }> {
-  const source = parseSource(file, code);
-  const called = (node: ts.Node) => ts.isCallExpression(node.parent) && node.parent.expression === node;
-  const writeOf = (node: ts.Node): string | null => {
-    const parent = node.parent;
-    if (ts.isIdentifier(node) && WRITERS.includes(node.text)) {
-      const naming =
-        ts.isImportSpecifier(parent) ||
-        ts.isExportSpecifier(parent) ||
-        ((ts.isFunctionDeclaration(parent) || ts.isVariableDeclaration(parent)) && parent.name === node);
-      return naming ? null : `${node.text}${called(node) ? "(" : ""}`;
-    }
-    const key = ts.isPropertyAccessExpression(node)
-      ? node.name.text
-      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
-        ? node.argumentExpression.text
-        : ts.isBindingElement(node) && ts.isObjectBindingPattern(parent)
-          ? (node.propertyName ?? node.name).getText()
-          : null;
-    return key !== null && DOCUMENT_WRITES.includes(key) ? `.${key}${called(node) ? "(" : ""}` : null;
-  };
-  const topLevel = (node: ts.Node): string | null => {
-    let statement = node;
-    while (statement.parent !== source) statement = statement.parent;
-    if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) return statement.name?.text ?? null;
-    if (!ts.isVariableStatement(statement)) return null;
-    const declaration = statement.declarationList.declarations.find((d) => d.pos <= node.pos && node.end <= d.end);
-    return declaration && ts.isIdentifier(declaration.name) ? declaration.name.text : null;
-  };
-  return nodesIn(source).flatMap((node) => {
-    const write = node === source ? null : writeOf(node);
-    return write === null ? [] : [{ write, inside: topLevel(node) }];
-  });
-}
+const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "resetDocument"], methods: ["save", "reset", "reload"] };
 
 /**
  * What would let the Connections tab do more than read: a module of its import graph that is part of
@@ -532,18 +493,18 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
     if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
       problems.push(`${file} writes or reloads`);
     }
-    // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
-    // itself (the hook, and the function it calls, which writes), the reset (D4), and the helper of the device
-    // settings, which writes one value at a time.
-    for (const { write, inside } of settingsWrites(file, code)) {
-      const allowed =
-        (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
-        (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument"));
-      if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
-    }
     for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
       if (key !== "connectionsView") problems.push(`${file}: ${call} writes ${key} of the device settings`);
     }
+  }
+  // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
+  // itself (the hook, and the function it calls, which writes), the reset (D4), and the helper of the device
+  // settings, which writes one value at a time.
+  for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS)) {
+    const allowed =
+      (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
+      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument"));
+    if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   }
   for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
@@ -628,6 +589,27 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     const problems = readOnlyProblems(new Map([[update, `${read(update)}\n${helper}\n`], [projects, helperCaller]]));
     assert.ok(problems.some((p) => p.startsWith(`${update} writes settings in stampDefaults`)), `${helper}\n${problems.join("\n")}`);
   }
+  // A writer imported under another name, and one exported under another name and imported by that one.
+  for (const added of [
+    'import { useVaultSettings } from "./settings-store";\nimport { updateDocument as stamp } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void stamp(() => s as never, (v: { defaultServices: string[] }) => ({ ...v, defaultServices: [] })); }',
+    'import { useVaultSettings, useSettingsUpdater as useWriter } from "./settings-store";\nexport function useStamp() { const w = useWriter(useVaultSettings()); return () => void w((v) => ({ ...v, defaultServices: [] })); }',
+  ]) {
+    const problems = readOnlyProblems(new Map([[projects, edit(projects, 'import type { TabProject } from "./boxes-view";', `import type { TabProject } from "./boxes-view";\n${added}`)]]));
+    assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings in useStamp`)), `${added}\n${problems.join("\n")}`);
+  }
+  const reexported = new Map([
+    [projects, edit(projects, 'import type { TabProject } from "./boxes-view";', 'import type { TabProject } from "./boxes-view";\nexport { updateDocument as stamp } from "./settings-update";')],
+    [store, `${read(store)}\nexport { useSettingsUpdater as useWriter };\n`],
+    [
+      screen,
+      edit(screen, "const views = useViewChoice();", "const views = useViewChoice();\n  void put; void useWriter;").replace(
+        'import { useBoxList } from "./box-list";',
+        'import { useBoxList } from "./box-list";\nimport { stamp as put } from "./tab-projects";\nimport { useWriter } from "./settings-store";',
+      ),
+    ],
+  ]);
+  const passedOn = readOnlyProblems(reexported);
+  for (const name of ["put", "useWriter"]) assert.ok(passedOn.some((p) => p.startsWith(`${screen} writes settings`) && p.endsWith(`: ${name}`)), `${name}\n${passedOn.join("\n")}`);
   // A second write of the device settings in the settings store, beside the one helper.
   const second = edit(
     store,

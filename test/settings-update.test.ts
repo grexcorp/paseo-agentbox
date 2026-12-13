@@ -5,9 +5,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import ts from "typescript";
 import { resetDocument, updateChanged, updateDocument, type Updatable } from "../client/settings-update";
-import { nodesIn, parseSource } from "./source-code";
+import { writesIn } from "./source-code";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
 
@@ -98,25 +97,38 @@ test("D4: a reset never rejects: it answers true exactly when the reset took, fa
   assert.equal(await resetDocument({ reset: () => { throw new Error("reset failed at once"); } }), false);
 });
 
+const ROOT = join(import.meta.dirname, "..");
+
+/**
+ * Each reset of a settings document in client/ outside `resetDocument`, however it is reached (`writesIn`
+ * in test/source-code.ts), by file and line; `override` replaces a file's code.
+ */
+function resetsOutsideHelper(override: ReadonlyMap<string, string> = new Map()): string[] {
+  const files = new Map(
+    readdirSync(join(ROOT, "client")).map((f) => [`client/${f}`, override.get(`client/${f}`) ?? readFileSync(join(ROOT, "client", f), "utf8")]),
+  );
+  return writesIn(files, { methods: ["reset"], functions: [] })
+    .filter(({ file, inside }) => !(file === "client/settings-update.ts" && inside === "resetDocument"))
+    .map(({ file, line, write }) => `${file}:${line}: ${write}`);
+}
+
 test("D4: every reset of a settings document in client/ goes through resetDocument", () => {
-  const root = join(import.meta.dirname, "..");
-  const files = readdirSync(join(root, "client")).map((f) => `client/${f}`);
-  const resets = files.flatMap((file) => {
-    const code = parseSource(file, readFileSync(join(root, file), "utf8"));
-    return nodesIn(code)
-      .filter(
-        (node) =>
-          (ts.isPropertyAccessExpression(node) && node.name.text === "reset") ||
-          (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === "reset"),
-      )
-      .filter((node) => {
-        let at: ts.Node = node;
-        while (!(ts.isFunctionDeclaration(at) && at.name?.text === "resetDocument") && !ts.isSourceFile(at)) at = at.parent;
-        return !(file === "client/settings-update.ts" && ts.isFunctionDeclaration(at));
-      })
-      .map((node) => `${file}:${code.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
-  });
-  assert.deepEqual(resets, []);
+  assert.deepEqual(resetsOutsideHelper(), []);
+});
+
+test("D4: the reset check finds a reset however it is reached", () => {
+  const file = "client/claude-screen.tsx";
+  const real = readFileSync(join(ROOT, file), "utf8");
+  assert.ok(real.includes("resetDocument(settings)"));
+  for (const reset of [
+    "settings.reset()",
+    'settings["reset"]()',
+    "(({ reset }: typeof settings) => reset())(settings)",
+    "(({ reset: r }: typeof settings) => r())(settings)",
+    "(() => { const { reset } = settings; return reset(); })()",
+  ]) {
+    assert.ok(resetsOutsideHelper(new Map([[file, real.replace("resetDocument(settings)", reset)]])).some((r) => r.startsWith(`${file}:`)), reset);
+  }
 });
 
 test("D4: a write or reset that fails by an error answers false and leaves one log line with the error's message, never a value of the document", async (t) => {
