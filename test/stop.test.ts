@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
-import { InfisicalClient, forgetRefusedLogins } from "../server/infisical";
+import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
 import { PluginStop, type PaseoCalls } from "../server/stop";
@@ -621,6 +621,9 @@ function client(s: Settings, change: (real: Api) => Partial<Api> = () => ({})): 
   return { ...api, ...change(api) };
 }
 
+/** What a session request that gets no answer throws. */
+const noAnswer = () => new InfisicalError("Infisical did not answer in time", null, null);
+
 for (const failure of ["fails", "says invalid", "throws at once"] as const) {
   test(`a stop whose read of the settings ${failure} still revokes with the connection in use, logging in again`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
@@ -643,6 +646,11 @@ for (const failure of ["fails", "says invalid", "throws at once"] as const) {
     assert.equal(mock.activeSessions().length, 0, "the stop revoked the session");
   });
 }
+
+/** What the stop's report says when it could not look for every session the connection in use may have left. */
+const IN_USE_MAY_STAY =
+  "not every session the Infisical connection in use at the stop may have left active was looked for before the stop; " +
+  "they may stay active until they expire";
 
 for (const read of ["answers only after the stop's time", "never answers"] as const) {
   test(`P5: a stop whose read of the settings ${read} revokes with the connection in use before it returns`, async () => {
@@ -767,6 +775,57 @@ test("P5: once the stop's time is up, the stop does not read the settings, also 
     if (readsAfterTime > 0) hits.push(k);
   }
   assert.deepEqual(hits, [], `the settings were read after the stop's time was up when the launch ended ${hits.join(", ")} microtasks before`);
+});
+
+test("P5: a stop a launch holds up past its time says what may stay active, naming the connection in use", async () => {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  let requests = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  const { end, timeLimit } = handLimit("stop");
+  const logs: string[] = [];
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: (m) => logs.push(m),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+    timeLimit,
+    createApi: (s) =>
+      client(s, (real) => ({
+        createSession: async (input, signal) => {
+          // The first request gets no answer: a check for leftovers is noted for the connection in use.
+          if (++requests === 1) throw noAnswer();
+          const created = await real.createSession(input, signal);
+          reached();
+          await gate;
+          return created;
+        },
+      })),
+  });
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  const stopped = stop();
+  end("stop");
+  await stopped;
+  // The settings are not read once the stop's time is up, so nothing is left to the next start:
+  // conservative, as the next start looks for what this host left anyway.
+  assert.ok(
+    logs.includes(
+      "the stop ran out of time before every session was revoked; starts under way may still get a session, which may stay active until it expires",
+    ),
+    `the log says the launch's session may stay: ${logs.join(" | ")}`,
+  );
+  assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
+  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  open();
+  await launch;
+  await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session");
 });
 
 /** The functions of `server/plugin.ts` the stop runs through: every await in them ends by the stop's deadline. */

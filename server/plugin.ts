@@ -871,8 +871,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // the next start once the stop's time is up before the turn decided. The first decision wins
     // (`decision ??=`): the report after the time is up may decide while the turn's read runs.
     let decision: NextStart | null = null;
+    // The connection in use when the stop's turn came; until then, `connection`.
+    let last: Connection | null = null;
     const revoking = lock.exclusive(async () => {
-      const last = connection;
+      last = connection;
       // Once the stop's time is up the settings are not read any more: launches that held the
       // turn up past it leave nothing to the next start.
       if (limit.signal.aborted) decision ??= NOTHING_FOR_NEXT_START;
@@ -887,7 +889,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // never logs in again, as its credential files may hold the next identity by now.
       if (replaced) last?.vault?.api.retire?.();
       // The checks still noted (a session request without an answer, the start's own) run now too.
-      const [r] = await Promise.all([manager.revokeAll("the plugin stopped", signal), leftovers.finish(signal, next)]);
+      const [r] = await Promise.all([
+        manager.revokeAll("the plugin stopped", signal),
+        leftovers.finish(signal, next, last?.vault ?? null),
+      ]);
       return r;
     });
     const r = await untilAborted(revoking, limit.signal, "timeout").catch(() => null);
@@ -904,7 +909,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
           (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),
       );
-      leftovers.report(next);
+      leftovers.report(next, (last ?? connection)?.vault ?? null);
     } else if (r.revoked > 0) {
       log(`revoked ${r.revoked} session(s) on stop`);
     }
