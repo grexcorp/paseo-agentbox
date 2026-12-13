@@ -12,11 +12,14 @@ export const MAX_COLLAPSED = 200;
 const HOST_ID_MAX = 256;
 const isSection = (section: string) => section === OTHER_SECTION || GROUP_ID_PATTERN.test(section);
 
-/** The sections collapsed on this device, per host (group IDs are the host's own). Invalid: none. */
-export const collapsedSchema = cappedArray(
-  z.object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) }).strict(),
-  MAX_COLLAPSED,
-)
+const sectionSchema = z.object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) }).strict();
+
+/**
+ * The sections collapsed on this device, per host (group IDs are the host's own). An entry that is
+ * not valid is left out, the others kept; a list past the cap, or no list, reads as none.
+ */
+export const collapsedSchema = cappedArray(z.union([sectionSchema, z.unknown().transform(() => null)]), MAX_COLLAPSED)
+  .transform((list) => list.filter((entry): entry is z.output<typeof sectionSchema> => entry !== null))
   .catch([])
   .default([]);
 export type Collapsed = z.output<typeof collapsedSchema>;

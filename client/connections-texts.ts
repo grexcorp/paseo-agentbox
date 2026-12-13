@@ -53,6 +53,22 @@ export const CONNECTION_TEXTS = {
   vaultUnreadable: "The Agent Vault settings can't be read.",
   saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
 
+  /** The switch at the right of the title line, wide screens only. */
+  views: { list: "List", map: "Map" },
+  /** Instead of a map that does not fit the tab. */
+  tooMany: "Too many to draw here; this is the list.",
+  /** The map: its legend, what to do, and how to see everything again. */
+  boxRunning: "Box running",
+  uses: "Uses",
+  pick: "Pick anything to see what belongs to it.",
+  showAll: "Show all",
+  /** A node of the map read aloud: what it is (an account or a service; a project is said by its title), its name, then what it relates to. */
+  nodeLabel: (kind: string | null, name: string, parts: readonly string[]) => {
+    const said = kind === null ? name : `${kind} ${name}`;
+    return parts.length === 0 ? said : `${said}: ${parts.join(", ")}`;
+  },
+  service: "Service",
+
   /** A jump to the tab where something is changed or explained. */
   openIn: (id: TabId) => `Open in ${tabTitle(id)}`,
   change: "Change",

@@ -1,7 +1,9 @@
 import { createContext, useContext } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { cappedRecord } from "../shared/capped";
 import { collapsedSchema } from "./collapsed";
+import { viewChoiceSchema } from "./connections-choice";
 
 /** The plugin's settings tabs, in their order; the first opens when the plugin's settings open. */
 export const SETTINGS_TABS = [
@@ -32,14 +34,58 @@ export function useNav(): Nav {
   return nav;
 }
 
+/** Most values the device settings hold, of this version and others; a document with more cannot be read. */
+export const MAX_DEVICE_KEYS = 64;
+
 /**
- * This device's own settings for the page: whether the welcome was hidden, and the sections of the
- * Boxes tab folded away. Never on the host.
+ * This device's own settings for the page: whether the welcome was hidden, the sections of the
+ * Boxes tab folded away, and whether the Connections tab shows the list or the map. Never on the
+ * host. The document is kept as stored, every value as it is, also those this version does not know
+ * (another version of the plugin may have written them): each value is read on its own, as its
+ * default when it does not fit (`deviceValue`), and written on its own, leaving the rest as stored
+ * (`withDeviceValue`, through `useDeviceSetting` in `client/settings-store.ts`).
  */
 export const deviceSettings = defineSettings({
   id: "device",
   scope: "device",
   version: 1,
-  schema: z.object({ introDone: z.boolean().catch(false).default(false), collapsedGroups: collapsedSchema }),
+  schema: cappedRecord(z.string(), z.unknown(), MAX_DEVICE_KEYS),
 });
-export type DeviceSettings = z.output<typeof deviceSettings.schema>;
+export type DeviceDocument = z.output<typeof deviceSettings.schema>;
+
+/** Each value of the device settings this version reads, with its default. */
+const DEVICE_FIELDS = {
+  introDone: z.boolean().catch(false).default(false),
+  collapsedGroups: collapsedSchema,
+  connectionsView: viewChoiceSchema,
+};
+export type DeviceKey = keyof typeof DEVICE_FIELDS;
+export type DeviceValue<K extends DeviceKey> = z.output<(typeof DEVICE_FIELDS)[K]>;
+
+/** One value of the stored document, as this version reads it: its default when it is missing or does not fit. */
+export function deviceValue<K extends DeviceKey>(stored: DeviceDocument, key: K): DeviceValue<K> {
+  return DEVICE_FIELDS[key].parse(stored[key]) as DeviceValue<K>;
+}
+
+/** The stored document with one value set, everything else as stored. */
+export function withDeviceValue<K extends DeviceKey>(stored: DeviceDocument, key: K, value: DeviceValue<K>): DeviceDocument {
+  return { ...stored, [key]: value };
+}
+
+/**
+ * What a change of a device setting does by the state of the document: written now when it is
+ * ready, held while it loads (written once it is), not saved when it cannot be read.
+ */
+export function deviceWriteStep(status: "loading" | "ready" | "error" | "invalid"): "write" | "hold" | "unsaved" {
+  return status === "ready" ? "write" : status === "loading" ? "hold" : "unsaved";
+}
+
+/** The changes held while the document loads, as one: each applied after the one before, so none is lost. */
+export function heldChange<V>(held: ((current: V) => V) | null, change: (current: V) => V): (current: V) => V {
+  return held === null ? change : (current) => change(held(current));
+}
+
+export const DEVICE_TEXTS = {
+  /** Once per page, when a change of this device's settings could not be saved. */
+  unsaved: "This change holds on this page only: this device's settings can't be saved right now.",
+} as const;

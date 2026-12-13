@@ -7,8 +7,12 @@
   sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
   with a jump to the tab where each thing is changed. The rows by project line up in fixed columns, also on a phone.
   A source that is still being read says *Checking…*, and one that cannot be read is named in one sentence, never
-  shown as empty. The tab only reads what the client already has (no new call, nothing on the daemon), changes
-  nothing and shows names only, never an address, a token or a path.
+  shown as empty. On a wide screen, *List | Map* at the top switches to a map: Claude accounts, projects and
+  services in three columns, each project joined by a line to its account and to each of its services. Pressing one
+  lights up what belongs to it and shows it below (for a project the same details as *More*); *Show all* clears it.
+  The choice is kept on this device; a phone always shows the list, and so does a screen too narrow for the map. The tab only reads what the client already has
+  (no new call, nothing on the daemon), changes nothing but which view this device shows and shows names only, never
+  an address, a token or a path.
 - The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,
   renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
   Each group is a section with its count that can be folded away on this device; the rest shows under

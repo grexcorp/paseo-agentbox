@@ -31,8 +31,8 @@
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
 - **Connections:** a *Connections* tab that shows what each project uses (box, Claude account, Agent Vault
-  services), sorted by project, by account or by service, and changes nothing ([The Connections
-  tab](#the-connections-tab)).
+  services), as a list sorted by project, by account or by service, or as a map, and changes nothing ([The
+  Connections tab](#the-connections-tab)).
 - **Boxes:** an optional *Boxes* tab with each project's box and the boxes no project uses, read from a program
   the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
   same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
@@ -253,7 +253,9 @@ What the box command is called with, and what its exit codes mean, is in [Setup]
 
 The tab only reads: Paseo's project list, the box list through the Boxes tab's call (`agent-vault.boxes`, read as
 often as the Boxes tab reads it, and shared with it), and the plugin's settings documents `agent-vault` and
-`claude-accounts`. It makes no other call and changes nothing; every change is made in the other tabs.
+`claude-accounts`. It makes no other call and changes nothing; every change is made in the other tabs. The one thing
+it keeps is whether this device shows the list or the map, in the plugin's device settings (`device`), never on
+the host.
 
 At the top, three big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings) and
 *Services* (the services and bundles assigned to any project of this host, a bundle counting once). The chosen one
@@ -284,4 +286,28 @@ gives way to *Can't be read*, their column is left out, their list shows nothing
 to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no services". The tab
 shows names only (project titles, box state words, account names, service and bundle names), never an address, a
 token, a folder path or a credential, not even behind *More*.
+
+### The map
+
+On a wide screen, *List | Map* at the right of the title switches between the list and a map; the choice is kept on
+this device, and a phone always shows the list. When there are too many accounts or services to draw them side by
+side, the tab says *Too many to draw here; this is the list.* and shows the list. The map takes the place of the big numbers, the search and the list:
+three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
+projects), *Projects* (by title, each with its box dot, left out without a box overview) and *Services* (by name,
+each with the number of its projects). A line joins each project to its Claude account, in the account's colour, and
+to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
+which its lines branch to its projects, and each service one in the gap before it, where its projects' lines meet.
+Lines that share no node never run on top of each other. Lines are faint until something is picked. A screen reader
+reads each item as one choice of the map, with what it is: *Claude account Work: 2 projects*, *Service github: 5
+projects*, a project by its title and what it uses.
+
+Pressing an account, a project or a service picks it: what belongs to it stays lit and its lines are drawn strong,
+the rest fades. For a project that is its account and services; for an account its projects and their services; for
+a service its projects and their accounts. Pressing it again, or *Show all*, shows everything again. Below the map,
+a picked project shows the same lines as *More*, with the same jumps; a picked account or service shows its name,
+how many projects use it, those projects (pressing one picks it) and a jump to the tab where it is changed.
+
+While a source is being read its column says *Checking…*; when it cannot be read, the column gives the list's
+sentence with its jump; a missing box overview is said once above the map. The map is never the only way to see a
+fact: the list shows the same.
 

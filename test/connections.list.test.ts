@@ -12,7 +12,7 @@ import {
   showProject,
   START,
   toggleProject,
-  type ConnectionsView,
+  type ListView,
   type Pivot,
   type ProjectRow,
   type TabState,
@@ -20,20 +20,20 @@ import {
 import { connectionsModel, type Inputs } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
-import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
 
-const projectRows = (v: ConnectionsView): ProjectRow[] =>
+const projectRows = (v: ListView): ProjectRow[] =>
   v.sections.flatMap((s) => s.rows).filter((r): r is ProjectRow => r.kind === "project");
-const row = (v: ConnectionsView, title: string): ProjectRow => {
+const row = (v: ListView, title: string): ProjectRow => {
   const found = projectRows(v).find((r) => r.title === title);
   assert.ok(found, `no row ${title}`);
   return found;
 };
 /** Each section: title, its count, the extra after it, and the titles of its rows. */
-const sectionsOf = (v: ConnectionsView) => v.sections.map((s) => [s.title, s.count, s.extra, s.rows.map((r) => r.title)]);
+const sectionsOf = (v: ListView) => v.sections.map((s) => [s.title, s.count, s.extra, s.rows.map((r) => r.title)]);
 
 // ---- By projects -------------------------------------------------------------------------------
 
@@ -302,7 +302,7 @@ const anyState = (ids: string[]) =>
 const anyCase = anyHost.chain(({ s, inputs: given }) => anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })));
 const list = (given: Inputs, tab: TabState) => connectionsView(connectionsModel(given), tab);
 
-const ids = (v: ConnectionsView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
+const ids = (v: ListView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
 const sorted = (list: string[]) => [...list].sort();
 
 test("N4: every project is shown once by projects, in exactly one section by Claude accounts, and by services once per entry or once under No services", () => {
@@ -437,6 +437,16 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
   return graph;
 }
 
+/** The top-level function a place of a source lies in, by name; null outside any. */
+function functionAt(code: string, index: number): string | null {
+  let name: string | null = null;
+  for (const m of code.matchAll(/^(?:export )?function (\w+)/gm)) {
+    if (m.index! > index) break;
+    name = m[1]!;
+  }
+  return name;
+}
+
 /**
  * What would let the Connections tab do more than read: a module of its import graph that is part of
  * the daemon, makes a request other than the box list, opens a link, reads another settings
@@ -455,14 +465,26 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
     }
     for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
-      const allowed = (file === "client/settings-store.ts" && definition === "settingsDefinition") || (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
+      const allowed =
+        (file === "client/settings-store.ts" && (definition === "settingsDefinition" || definition === "deviceSettings")) ||
+        (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
     if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
       problems.push(`${file} writes or reloads`);
     }
+    // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
+    // itself, and the helper of the device settings, which writes one value at a time.
+    for (const write of code.matchAll(/\buseSettingsUpdater\s*(?:<[^>]*>)?\(|\.save\(|\.reset\(|\.reload\(/g)) {
+      const inside = functionAt(code, write.index!);
+      const allowed = file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting");
+      if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write[0]}`);
+    }
+    for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
+      if (key !== "connectionsView") problems.push(`${file}: ${call} writes ${key} of the device settings`);
+    }
   }
-  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts"]) {
+  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
   }
   return problems;
@@ -484,6 +506,60 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
   // A write in the screen itself, too.
   assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
+});
+
+test("N7: the read-only check fails on a settings write anywhere in the tab's graph, not only in its own modules", () => {
+  const screen = "client/connections-screen.tsx";
+  const projects = "client/tab-projects.ts";
+  const store = "client/settings-store.ts";
+  const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+  const edit = (file: string, from: string, to: string) => {
+    const code = read(file);
+    assert.ok(code.includes(from), `${file}: ${from}`);
+    return code.replace(from, to);
+  };
+  // A helper in another module of the graph that writes the Agent Vault settings, and the screen calling it.
+  const stamp = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useSettingsUpdater, useVaultSettings } from "./settings-store";\nexport function useStamp() { const up = useSettingsUpdater(useVaultSettings()); return () => void up((v) => ({ ...v, defaultServices: [] })); }',
+  );
+  const caller = edit(screen, "const views = useViewChoice();", "const views = useViewChoice();\n  const stamp = useStamp(); void stamp;").replace(
+    'import { useBoxList } from "./box-list";',
+    'import { useBoxList } from "./box-list";\nimport { useStamp } from "./tab-projects";',
+  );
+  for (const override of [new Map([[projects, stamp]]), new Map([[projects, stamp], [screen, caller]])]) {
+    const problems = readOnlyProblems(override);
+    assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings`)), problems.join("\n"));
+  }
+  // A second write of the device settings in the settings store, beside the one helper.
+  const second = edit(
+    store,
+    "export function useViewChoice(",
+    "export function useIntroReset() { const d = useSettingsUpdater<DeviceDocument>(useSettings(deviceSettings)); return () => void d((v) => ({ ...v, introDone: false })); }\n\nexport function useViewChoice(",
+  );
+  const problems = readOnlyProblems(new Map([[store, second]]));
+  assert.ok(problems.some((p) => p.startsWith(`${store} writes settings in useIntroReset`)), problems.join("\n"));
+  // And the one helper taken for another value of the device settings.
+  const other = edit(store, 'useDeviceSetting("connectionsView")', 'useDeviceSetting("introDone")');
+  assert.ok(readOnlyProblems(new Map([[store, other]])).some((p) => p.includes("introDone")));
+});
+
+test("N7, N12: the tab's one write is which view it shows, on this device: one hook reads the device settings and changes only that value", () => {
+  const store = readFileSync(join(ROOT, "client/settings-store.ts"), "utf8");
+  const start = store.indexOf("export function useViewChoice(");
+  assert.ok(start >= 0);
+  const next = store.indexOf("\nexport ", start + 1);
+  const hook = next < 0 ? store.slice(start) : store.slice(start, next);
+  // Its one change: the view, through the one helper for the device settings, which keeps every other value (N12).
+  assert.match(hook, /const setting = useDeviceSetting\("connectionsView"\);/);
+  assert.doesNotMatch(hook, /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater/);
+  // Only the settings store reads the device settings in the tab's graph, and only there does the tab take this hook.
+  const graph = importGraph("client/connections-screen.tsx");
+  for (const [file, code] of graph) {
+    if (file !== "client/settings-store.ts") assert.doesNotMatch(code, /useSettings\(deviceSettings\)/, file);
+    if (/^client\/connections-/.test(file)) assert.equal(code.match(/\buseViewChoice\(\)/g)?.length ?? 0, file === "client/connections-screen.tsx" ? 1 : 0, file);
+  }
 });
 
 test("N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it", () => {
@@ -513,7 +589,7 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 
 test("the Connections tab's texts write an ellipsis as one character, and its screen takes type sizes from the visuals", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-screen.tsx"]) {
+  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
@@ -546,15 +622,6 @@ test("both tabs read the box list through one hook: one query, one key, one pace
   assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
 });
 
-/** The source of one component of the screen, from its `function` line to the next top-level one. */
-function component(name: string): string {
-  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
-  const start = screen.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, name);
-  const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
-  return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
-}
-
 test("on a phone: tile labels are never cut, the search spans the width, a title may take two lines (one when wide)", () => {
   assert.doesNotMatch(component("TileButton"), /numberOfLines/);
   assert.match(component("Search"), /width: compact \? "100%" : SEARCH_WIDTH/);
@@ -563,7 +630,8 @@ test("on a phone: tile labels are never cut, the search spans the width, a title
 
 test("in a notice the jump sits at the right end, also when it wraps under the sentence on a phone", () => {
   const right = /<View style=\{\{ marginLeft: "auto" \}\}>\s*<JumpButton/;
-  assert.match(component("Connections"), right);
+  // The tab's notices are drawn by one component (the tab hands each to it: N12's test).
+  assert.match(component("NoticeCard"), right);
   assert.match(component("ListSection"), right);
 });
 
@@ -585,9 +653,14 @@ test("under More every jump sits at the right end of its line, beside the value,
   assert.match(line, /<View style=\{\{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"[^}]*\}\}>\{children\}<\/View>\s*<JumpButton/);
   assert.equal(line.match(/flexWrap/g)?.length, 1);
   // Every line of More is a MoreLine, the box's too.
-  const row = component("ProjectLine");
-  assert.equal(row.match(/<MoreLine\b/g)?.length, 3);
-  assert.equal(row.match(/<JumpButton\b/g), null);
+  const details = component("MoreDetails");
+  assert.equal(details.match(/<MoreLine\b/g)?.length, 3);
+  assert.equal(details.match(/<JumpButton\b/g), null);
+  // The list's More and the map's card of a project draw the same component.
+  for (const name of ["ProjectLine", "MapCardView"]) {
+    assert.equal(component(name).match(/<MoreDetails\b/g)?.length, 1, name);
+    assert.equal(component(name).match(/<MoreLine\b/g), null, name);
+  }
 });
 
 test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {
@@ -635,7 +708,7 @@ test("by projects each project is its own pill card: the opened one with a stron
   assert.match(line, /borderRadius: card\.radius/);
   assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
   assert.match(line, /minHeight: card\.minHeight/);
-  assert.match(line, /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
+  assert.match(component("MoreDetails"), /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
   assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
   assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);
