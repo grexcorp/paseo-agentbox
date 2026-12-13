@@ -22,7 +22,7 @@ import {
   type TabState,
   type Tile,
 } from "./connections-list";
-import { COLUMNS, MORE_LABEL, MORE_VALUE_MIN, ROW_PADDING, WIDE_MIN } from "./connections-layout";
+import { COLUMNS, MORE_LABEL, ROW_PADDING, WIDE_MIN } from "./connections-layout";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -79,7 +79,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
           <TileButton key={tile.pivot} tile={tile} theme={theme} onPress={() => setState((s) => ({ ...s, pivot: tile.pivot }))} />
         ))}
       </View>
-      <Search value={state.search} theme={theme} onChange={(search) => setState((s) => ({ ...s, search }))} />
+      <Search value={state.search} compact={compact} theme={theme} onChange={(search) => setState((s) => ({ ...s, search }))} />
       {view.notices.map((notice) => (
         <AttentionCard key={notice.key} theme={theme} tone="warning">
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
@@ -145,14 +145,17 @@ function TileButton({ tile, theme, onPress }: { tile: Tile; theme: PluginTheme; 
       })}
     >
       <Text style={{ color: tile.chosen ? surface0 : foreground, fontSize: NUMBER, lineHeight: NUMBER_LINE, fontWeight: "700" }}>{tile.value}</Text>
-      <Text numberOfLines={1} style={{ color: tile.chosen ? surface0 : strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
+      <Text style={{ color: tile.chosen ? surface0 : strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
         {tile.label}
       </Text>
     </Pressable>
   );
 }
 
-function Search({ value, theme, onChange }: { value: string; theme: PluginTheme; onChange(text: string): void }) {
+/** The search field's width in the wide layout; on a phone it spans the width. */
+const SEARCH_WIDTH = 260;
+
+function Search({ value, compact, theme, onChange }: { value: string; compact: boolean; theme: PluginTheme; onChange(text: string): void }) {
   const quiet = strongerColors(theme.colors).quietText;
   return (
     <View
@@ -161,7 +164,7 @@ function Search({ value, theme, onChange }: { value: string; theme: PluginTheme;
         alignItems: "center",
         gap: 6,
         alignSelf: "flex-end",
-        width: 260,
+        width: compact ? "100%" : SEARCH_WIDTH,
         maxWidth: "100%",
         height: 34,
         paddingHorizontal: 12,
@@ -326,7 +329,7 @@ function ProjectLine({
   const more = row.more;
   const cols = COLUMNS[compact ? "compact" : "wide"];
   const title = (
-    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
+    <Text numberOfLines={compact ? 2 : 1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
       {row.title}
     </Text>
   );
@@ -384,15 +387,15 @@ function ProjectLine({
       {more !== null ? (
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0, paddingHorizontal: ROW_PADDING, paddingVertical: 4 }}>
           {more.box !== null ? (
-            <MoreLine label={more.box.label} jump={more.box.jump} theme={theme} onJump={onJump}>
+            <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} theme={theme} onJump={onJump}>
               <BoxTag box={more.box.value} theme={theme} />
             </MoreLine>
           ) : null}
-          <MoreLine label={more.account.label} jump={more.account.jump} theme={theme} onJump={onJump}>
+          <MoreLine label={more.account.label} jump={more.account.jump} compact={compact} theme={theme} onJump={onJump}>
             {more.account.value !== null ? <AccountTag part={more.account.value} theme={theme} /> : null}
             <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{more.account.how}</Text>
           </MoreLine>
-          <MoreLine label={more.services.label} jump={more.services.jump} theme={theme} onJump={onJump}>
+          <MoreLine label={more.services.label} jump={more.services.jump} compact={compact} theme={theme} onJump={onJump}>
             {more.services.chips.map((chip) => (
               <Chip key={chip} text={chip} theme={theme} />
             ))}
@@ -404,13 +407,32 @@ function ProjectLine({
   );
 }
 
-/** One line of More: the label, the value, and the jump to the tab where it is changed on the right. */
-function MoreLine({ label, jump, theme, onJump, children }: { label: string; jump: Jump; theme: PluginTheme; onJump(jump: Jump): void; children: ReactNode }) {
+/**
+ * One line of More: the label, then the value and the jump to the tab where it is changed, at the
+ * right end in both layouts. Wide, the label has a column of its own; on a phone it takes a line.
+ */
+function MoreLine({
+  label,
+  jump,
+  compact,
+  theme,
+  onJump,
+  children,
+}: {
+  label: string;
+  jump: Jump;
+  compact: boolean;
+  theme: PluginTheme;
+  onJump(jump: Jump): void;
+  children: ReactNode;
+}) {
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 4, paddingVertical: 8 }}>
-      <Text style={{ width: MORE_LABEL, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: MORE_VALUE_MIN, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
-      <JumpButton jump={jump} theme={theme} onJump={onJump} />
+    <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 2 : 16, paddingVertical: 8 }}>
+      <Text style={{ width: compact ? undefined : MORE_LABEL, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{label}</Text>
+      <View style={{ flex: compact ? undefined : 1, flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
+        <JumpButton jump={jump} theme={theme} onJump={onJump} />
+      </View>
     </View>
   );
 }

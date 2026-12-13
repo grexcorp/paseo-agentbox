@@ -61,6 +61,5 @@ export const COMPACT_BUDGET = PHONE_CONTENT - 2 * (ROW_PADDING + 1) - 8;
 export const WIDE_MIN =
   2 * (ROW_PADDING + 1) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
 
-/** The lines under More: the label's width in the wide layout, and the least width of the value before it wraps. */
+/** The width of a label under More in the wide layout. */
 export const MORE_LABEL = 150;
-export const MORE_VALUE_MIN = 180;

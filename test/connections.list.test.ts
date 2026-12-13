@@ -539,3 +539,29 @@ test("both tabs read the box list through one hook: one query, one key, one pace
   assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
   assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
 });
+
+/** The source of one component of the screen, from its `function` line to the next top-level one. */
+function component(name: string): string {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  const start = screen.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, name);
+  const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
+  return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
+}
+
+test("on a phone: tile labels are never cut, the search spans the width, a title may take two lines (one when wide)", () => {
+  assert.doesNotMatch(component("TileButton"), /numberOfLines/);
+  assert.match(component("Search"), /width: compact \? "100%" : SEARCH_WIDTH/);
+  assert.match(component("ProjectLine"), /numberOfLines=\{compact \? 2 : 1\}/);
+});
+
+test("under More every jump sits at the right end of its line, beside the value, the same in both layouts", () => {
+  const line = component("MoreLine");
+  // The value wraps inside its own box; the jump follows it in a row that does not wrap.
+  assert.match(line, /<View style=\{\{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"[^}]*\}\}>\{children\}<\/View>\s*<JumpButton/);
+  assert.equal(line.match(/flexWrap/g)?.length, 1);
+  // Every line of More is a MoreLine, the box's too.
+  const row = component("ProjectLine");
+  assert.equal(row.match(/<MoreLine\b/g)?.length, 3);
+  assert.equal(row.match(/<JumpButton\b/g), null);
+});
