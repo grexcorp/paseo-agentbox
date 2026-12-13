@@ -290,13 +290,16 @@ token, a folder path or a credential, not even behind *More*.
 ### The map
 
 On a wide screen, *List | Map* at the right of the title switches between the list and a map; the choice is kept on
-this device, and a phone always shows the list. The map takes the place of the big numbers, the search and the list:
+this device, and a phone always shows the list. When there are too many accounts or services to draw them side by
+side, the tab says *Too many to draw here; this is the list.* and shows the list. The map takes the place of the big numbers, the search and the list:
 three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
 projects), *Projects* (by title, each with its box dot, left out without a box overview) and *Services* (by name,
 each with the number of its projects). A line joins each project to its Claude account, in the account's colour, and
 to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
 which its lines branch to its projects, and each service one in the gap before it, where its projects' lines meet.
-Lines are faint until something is picked.
+Lines that share no node never run on top of each other. Lines are faint until something is picked. A screen reader
+reads each item as one choice of the map, with what it is: *Claude account Work: 2 projects*, *Service github: 5
+projects*, a project by its title and what it uses.
 
 Pressing an account, a project or a service picks it: what belongs to it stays lit and its lines are drawn strong,
 the rest fades. For a project that is its account and services; for an account its projects and their services; for

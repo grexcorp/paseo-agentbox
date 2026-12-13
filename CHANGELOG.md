@@ -10,7 +10,7 @@
   shown as empty. On a wide screen, *List | Map* at the top switches to a map: Claude accounts, projects and
   services in three columns, each project joined by a line to its account and to each of its services. Pressing one
   lights up what belongs to it and shows it below (for a project the same details as *More*); *Show all* clears it.
-  The choice is kept on this device; a phone always shows the list. The tab only reads what the client already has
+  The choice is kept on this device; a phone always shows the list, and so does a screen too narrow for the map. The tab only reads what the client already has
   (no new call, nothing on the daemon), changes nothing but which view this device shows and shows names only, never
   an address, a token or a path.
 - The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,

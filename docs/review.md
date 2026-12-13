@@ -23,7 +23,10 @@ client/connections-map.ts, client/connections-layout.ts, client/connections-choi
 client/connections-screen.tsx, and client/box-list.ts, the one place the box list is requested,
 shared with the Boxes tab) only reads what the client already has and shows names, as a list or a
 map; it changes nothing but which of the two this device shows (useViewChoice in
-client/settings-store.ts, device settings only).
+client/settings-store.ts, device settings only). Every device setting (that view, the Overview's
+intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
+client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
+as stored and keeps the rest as it is.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
