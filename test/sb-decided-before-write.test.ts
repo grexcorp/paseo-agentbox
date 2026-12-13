@@ -14,6 +14,11 @@ const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", r
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
 const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
 
+/** The part's request log lines so far: each request writes one, once its decisions and writes are over. */
+const requestLines = (host: Host) => host.logs.filter((line) => / request (?:from agent|refused|failed)/.test(line)).length;
+/** The lookups of `agentId` so far: a request is identified, and waits in its project's queue, once its sender's answered. */
+const lookups = (host: Host, agentId: string) => host.ops("agent.refresh").filter((c) => c.id === agentId).length;
+
 // Regression test from the issue body: a message queued behind a slow one must not be delivered once
 // stage 2 is turned off.
 test("no message is delivered once the owner turned stage 2 off", async (t) => {
@@ -33,15 +38,16 @@ test("no message is delivered once the owner turned stage 2 off", async (t) => {
   host.hang.create = true;
   const first = post("first");
   await waitFor(() => host.ops("agent.create").length === 1, "first create");
+  const looked = lookups(host, "agent-1");
   const second = post("second, queued");
-  await new Promise((r) => setTimeout(r, 100));
+  await waitFor(() => lookups(host, "agent-1") > looked, "second message identified");
   // The owner turns stage 2 off; the pair rule stays saved.
   await host.setSettings({ ...settings, stage2Enabled: false });
   await waitFor(async () => !(await listening(port)), "listener closed");
   host.hang.create = false;
   await first;
   await second;
-  await new Promise((r) => setTimeout(r, 1500));
+  await waitFor(() => requestLines(host) === 2, "both messages ended");
   const sent = host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
   assert.deepEqual(sent.filter((s) => s.includes("second, queued")), [], `delivered after stage 2 off: ${sent.length} send(s)`);
 });
@@ -136,18 +142,20 @@ test("stage 2 turned off before a queued reply's turn: the reply is not sent", a
   const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
   assert.equal(opened?.status, 202);
   const holder = JSON.parse(opened!.body).thread as string;
+  const ended = requestLines(host);
   // The first reply hangs in its send; the second waits behind it in Beta's queue.
   host.hang.send = true;
   const first = post({ text: "first reply, hangs" }, "/reply", holder);
   await waitFor(() => host.ops("agent.send").some((c) => c.id === "agent-1"), "first reply send");
+  const looked = lookups(host, holder);
   const second = post({ text: "second reply, queued" }, "/reply", holder);
-  await new Promise((r) => setTimeout(r, 100));
+  await waitFor(() => lookups(host, holder) > looked, "second reply identified");
   await host.setSettings({ ...settings, stage2Enabled: false });
   await waitFor(async () => !(await listening(port)), "listener closed");
   host.hang.send = false;
   await first;
   await second;
-  await new Promise((r) => setTimeout(r, 1000));
+  await waitFor(() => requestLines(host) === ended + 2, "both replies ended");
   assert.deepEqual(sentTexts(host).filter((s) => s.includes("second reply, queued")), [], "reply sent after stage 2 off");
 });
 
@@ -298,10 +306,11 @@ test("a request under way when the plugin stops makes no write", async (t) => {
     const answer = create().catch(() => null);
     await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
     await stop();
+    const ended = requestLines(host);
     host.hang.settingsRead = false;
     host.releaseSettingsReads();
     await answer;
-    await new Promise((r) => setTimeout(r, 200));
+    await waitFor(() => requestLines(host) > ended, "the request ended");
     assert.deepEqual(creates(cli), [], "no CLI create after the stop");
   });
   await t.test("no agent create", async (t) => {
@@ -311,10 +320,11 @@ test("a request under way when the plugin stops makes no write", async (t) => {
     const answer = send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello across a stop" }) }).catch(() => null);
     await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
     await stop();
+    const ended = requestLines(host);
     host.hang.settingsRead = false;
     host.releaseSettingsReads();
     await answer;
-    await new Promise((r) => setTimeout(r, 200));
+    await waitFor(() => requestLines(host) > ended, "the request ended");
     assert.deepEqual(host.ops("agent.create"), [], "no agent created after the stop");
   });
 });
