@@ -204,7 +204,7 @@ moves the row to a group, to none, or to a new group named there.
 
 A row's place is kept by its key: `box:NAME` for a row with a box name (a project whose folder name is a box
 name no other project has, or a box no project uses, the shared box too), so a box deleted and made again keeps
-its group, and a project and its box are one row; `project:ID` for a project without one. A group name is 1 to
+its group, and a project and its box are one row; `project:ID` for a project without one, or whose box is ambiguous. A group name is 1 to
 40 characters without control or format characters (tabs, line breaks, zero-width and direction marks),
 trimmed, and unique ignoring case.
 

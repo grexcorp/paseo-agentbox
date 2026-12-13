@@ -299,10 +299,11 @@ function updatedOf(checkedAt: string, now: number): string | null {
 
 /**
  * Each project's key in the groups: `box:NAME` when its folder name is a box name no other project
- * has (then it is the key of its box too), else `project:ID`. Taken from the projects alone, so a
- * project keeps its group while the box list cannot be read.
+ * has and the box list does not have twice (then it is the key of its box too), else `project:ID`,
+ * as for every project whose box is ambiguous. Taken from the projects and the names the list has
+ * twice alone, so a project keeps its group while the box list cannot be read.
  */
-function projectKeys(projects: readonly TabProject[]): Map<string, string | null> {
+function projectKeys(projects: readonly TabProject[], twice: ReadonlySet<string>): Map<string, string | null> {
   const folders = new Map<string, number>();
   for (const p of projects) {
     const name = boxNameOf(p.rootPath);
@@ -311,9 +312,17 @@ function projectKeys(projects: readonly TabProject[]): Map<string, string | null
   return new Map(
     projects.map((p) => {
       const name = boxNameOf(p.rootPath);
-      return [p.id, name !== null && folders.get(name) === 1 ? boxKey(name) : projectKey(p.id)];
+      return [p.id, name !== null && folders.get(name) === 1 && !twice.has(name) ? boxKey(name) : projectKey(p.id)];
     }),
   );
+}
+
+/** The box names the list has more than once (only an answer that bypassed the schema has any). */
+function namesTwice(boxes: readonly Box[]): Set<string> {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const box of boxes) (seen.has(box.name) ? twice : seen).add(box.name);
+  return twice;
 }
 
 /** The rows in sections: without (readable) groups "Projects" and "Other boxes"; with groups one each, then "Other". */
@@ -351,7 +360,9 @@ export function boxesView(
   tab: TabState = NO_TAB_STATE,
   groups: GroupsState = NO_GROUPS_STATE,
 ): BoxesView {
-  const keys = projectKeys(projects);
+  // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
+  const twice = typeof answer === "string" || !answer.available ? new Set<string>() : namesTwice(answer.boxes);
+  const keys = projectKeys(projects, twice);
   const saved = groups.saved === "unreadable" ? null : groups.saved;
   /** The rows with their group keys and More's Move button, then the sections. */
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => {
@@ -360,7 +371,7 @@ export function boxesView(
       return { ...row, group, move };
     };
     const rows = view.projects.map((r) => withGroup(r, keys.get(r.key) ?? null));
-    const others = view.others.map((r) => withGroup(r, r.group));
+    const others = view.others.map((r) => withGroup(r, r.name !== null && twice.has(r.name) ? null : r.group));
     return {
       ...view,
       projects: rows,

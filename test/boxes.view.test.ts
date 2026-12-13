@@ -941,3 +941,29 @@ test("a group change the groups saved by then make pointless says so in one sent
   // A write that fails says so.
   assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update), "The groups weren't saved. Try again.");
 });
+
+test("G5: no two rows share a group key, for any box list, jobs, projects and groups", () => {
+  fc.assert(
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        const view = boxesView(projects, result, NOW, state, g);
+        const keys = [...view.projects, ...view.others].map((r) => r.group).filter((k) => k !== null);
+        assert.equal(new Set(keys).size, keys.length, JSON.stringify(keys));
+      }
+    }),
+    params,
+  );
+});
+
+test("G5: a box name the list has twice: the project is ambiguous and keyed by its ID, the boxes get no key and no Move", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-shop", { state: "exited" })]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.deepEqual(
+    [...view.projects, ...view.others].map((r) => [r.title, r.group, r.move]),
+    [
+      ["Web shop", "project:p-shop", "Move to Group…"],
+      ["Research notes", "box:research-notes", "Move to Group…"],
+      ["web-shop", null, null],
+      ["web-shop", null, null],
+    ],
+  );
+});
