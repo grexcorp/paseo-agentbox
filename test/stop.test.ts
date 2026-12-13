@@ -4,18 +4,18 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createPlugin } from "../server/plugin";
-import { forgetRefusedLogins } from "../server/infisical";
+import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
+import { InfisicalClient, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
 import { PluginStop, type PaseoCalls } from "../server/stop";
 import { statusRpc } from "../shared/rpc";
-import { settingsDefinition } from "../shared/settings";
+import { settingsDefinition, type Settings } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle } from "./harness";
+import { createHarness, openRequest, settle, until } from "./harness";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
@@ -342,16 +342,22 @@ test("P2: a hook under way when the stop begins ends before the stop does", asyn
   assert.deepEqual(files(h.dir), atStop.files, "nothing written after the stop ended");
 });
 
-/** A stop whose time limit the test ends by hand. */
-function handLimit() {
-  const controller = new AbortController();
+/** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass on a timer. */
+function handLimit(...purposes: TimeLimitPurpose[]) {
+  const byHand = new Map(purposes.map((purpose) => [purpose, new AbortController()]));
   const timeLimit: NonNullable<Parameters<typeof createPlugin>[1]>["timeLimit"] = (ms, purpose) => {
-    if (purpose === "stop") return { signal: controller.signal, clear: () => undefined };
+    const controller = byHand.get(purpose);
+    if (controller) return { signal: controller.signal, clear: () => undefined };
     const own = new AbortController();
     const timer = setTimeout(() => own.abort(), ms);
     return { signal: own.signal, clear: () => clearTimeout(timer) };
   };
-  return { controller, timeLimit };
+  const end = (purpose: TimeLimitPurpose) => {
+    const controller = byHand.get(purpose);
+    assert.ok(controller, `the time limit of "${purpose}" is not ended by hand`);
+    controller.abort();
+  };
+  return { end, timeLimit };
 }
 
 const ticks = async (n: number) => {
@@ -374,7 +380,7 @@ function holdMetadata(h: ReturnType<typeof createHarness>): () => void {
 }
 
 test("P3: a credential save under way when the stop ran out of time stores nothing after it", async () => {
-  const { controller, timeLimit } = handLimit();
+  const { end, timeLimit } = handLimit("stop");
   const { h, stop } = start({ timeLimit });
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
@@ -391,7 +397,7 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   await settle(50);
   const stopping = stop();
   await settle(50);
-  controller.abort();
+  end("stop");
   await stopping;
   const atStop = files(h.dir);
   const answer = await saving;
@@ -461,7 +467,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   const ca = await fetchProxyCa(mock.url);
   let fetched!: () => void;
   const answered = new Promise<void>((resolve) => (fetched = resolve));
-  const { controller, timeLimit } = handLimit();
+  const { end, timeLimit } = handLimit("stop");
   const { h, stop } = start({
     timeLimit,
     // The fetch in the background answers when the test says.
@@ -480,7 +486,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   await settle(50);
   fetched();
   await ticks(30);
-  controller.abort();
+  end("stop");
   await stopping;
   const atStop = files(h.dir);
   await settle(200);
@@ -493,7 +499,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
 test("P3: allowing a workspace whose write was handed in before the stop ran out of time does not land after it", async () => {
   // The stop's time ends at different points of the write.
   for (const n of [2, 6, 12, 24]) {
-    const { controller, timeLimit } = handLimit();
+    const { end, timeLimit } = handLimit("stop");
     const { h, stop } = start({ timeLimit });
     await settle(200);
     await h.runHook("workspace.create.after", untrustedFork);
@@ -505,7 +511,7 @@ test("P3: allowing a workspace whose write was handed in before the stop ran out
     await settle(50);
     releaseTrust();
     await ticks(n);
-    controller.abort();
+    end("stop");
     await stopping;
     const atStop = files(h.dir);
     await trusting;
@@ -590,22 +596,41 @@ test("P1: once the stop has begun, the plugin's settings listeners do nothing", 
   assert.deepEqual(heard, ["settings", "claude"], "Paseo's write of a document starts no work of the plugin");
 });
 
+/** Replaces the plugin's read of its settings with `read`, which gets the real read to make. */
+function replaceSettingsRead(h: ReturnType<typeof createHarness>, read: (real: () => Promise<any>) => Promise<any>): void {
+  const register = h.server.registerSettings.bind(h.server);
+  (h.server as any).registerSettings = (definition: any) => {
+    const handle = register(definition);
+    if (definition.id !== settingsDefinition.id) return handle;
+    return { ...handle, read: () => read(() => handle.read()) };
+  };
+}
+
+type Api = ReturnType<NonNullable<NonNullable<Parameters<typeof createPlugin>[1]>["createApi"]>>;
+
+/** The Infisical client of the mock, with the calls `change` gives in place of the real ones it gets. */
+function client(s: Settings, change: (real: Api) => Partial<Api> = () => ({})): Api {
+  const real = new InfisicalClient({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
+  const api: Api = {
+    listServices: (signal) => real.listServices(signal),
+    createSession: (input, signal) => real.createSession(input, signal),
+    revokeSession: (id, signal) => real.revokeSession(id, signal),
+    listOwnActiveSessions: (metadata, signal) => real.listOwnActiveSessions(metadata, signal),
+    retire: () => real.retire(),
+  };
+  return { ...api, ...change(api) };
+}
+
 for (const failure of ["fails", "says invalid"] as const) {
   test(`a stop whose read of the settings ${failure} still revokes with the connection in use, logging in again`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
     let broken = false;
-    const register = h.server.registerSettings.bind(h.server);
-    (h.server as any).registerSettings = (definition: any) => {
-      const handle = register(definition);
-      if (definition.id !== settingsDefinition.id) return handle;
-      const read = async () => {
-        if (!broken) return handle.read();
-        if (failure === "fails") throw new Error("EACCES");
-        return { status: "invalid", revision: "x", error: "bad" };
-      };
-      return { ...handle, read };
-    };
+    replaceSettingsRead(h, (real) => {
+      if (!broken) return real();
+      if (failure === "fails") return Promise.reject(new Error("EACCES"));
+      return Promise.resolve({ status: "invalid", revision: "x", error: "bad" });
+    });
     const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
     await settle();
     await h.runHook("agent.open.before", { request: openRequest() });
@@ -680,6 +705,68 @@ for (const read of ["answers only after the stop's time", "never answers"] as co
     assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
   });
 }
+
+test("P5: once the stop's time is up, the stop does not read the settings, also when a launch ends just after", async () => {
+  const hits: number[] = [];
+  // The launch holding the stop up ends k microtasks before the stop's time is up.
+  for (let k = 0; k <= 15; k++) {
+    // What an earlier round could not revoke is not this round's start's to revoke.
+    mock.sessions = [];
+    const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+    h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+    let timeUp = false;
+    let readsAfterTime = 0;
+    replaceSettingsRead(h, (real) => {
+      if (timeUp) readsAfterTime++;
+      return real();
+    });
+    let gated = false;
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => (reached = resolve));
+    let revocations = 0;
+    const { end, timeLimit } = handLimit("stop");
+    const stop = createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv: {},
+      log: () => undefined,
+      pruneIntervalMs: 60_000,
+      dataDir: join(h.dir, "data"),
+      timeLimit,
+      createApi: (s) =>
+        client(s, (real) => ({
+          createSession: async (input, signal) => {
+            const created = await real.createSession(input, signal);
+            if (gated) {
+              reached();
+              await gate;
+            }
+            return created;
+          },
+          revokeSession: (id, signal) => {
+            revocations++;
+            return real.revokeSession(id, signal);
+          },
+        })),
+    });
+    gated = true;
+    const launch = h.runHook("agent.open.before", { request: openRequest() });
+    await atGate;
+    const stopped = stop();
+    open();
+    await ticks(k);
+    timeUp = true;
+    end("stop");
+    await stopped;
+    await launch;
+    // The stop's turn reads (or not) before it asks to revoke the launch's session, which it may
+    // no longer get through when the time ran out during the turn.
+    await until(() => revocations > 0, "the stop's turn asked to revoke the launch's session");
+    if (readsAfterTime > 0) hits.push(k);
+  }
+  assert.deepEqual(hits, [], `the settings were read after the stop's time was up when the launch ended ${hits.join(", ")} microtasks before`);
+});
 
 /** The functions of `server/plugin.ts` the stop runs through: every await in them ends by the stop's deadline. */
 const STOP_PATH = ["nextStart", "stopping"];

@@ -865,11 +865,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
-    // Decided once, with the connection in use then: by the stop's turn, or as unreadable by the
-    // report after the time is up when the turn has not decided by then.
+    // Decided once, with the connection in use then: by the stop's turn, or as leaving nothing to
+    // the next start once the stop's time is up before the turn decided. The first decision wins
+    // (`decision ??=`): the report after the time is up may decide while the turn's read runs.
     let decision: NextStart | null = null;
     const revoking = lock.exclusive(async () => {
       const last = connection;
+      // Once the stop's time is up the settings are not read any more: launches that held the
+      // turn up past it leave nothing to the next start.
+      if (limit.signal.aborted) decision ??= NOTHING_FOR_NEXT_START;
       // Its own time from when it can run: when launches held it up past the stop's time and the
       // process still runs, the revocations still get their chance. The read takes only a small
       // share of it, so the revocations have the rest.
