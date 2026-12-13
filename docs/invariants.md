@@ -251,6 +251,18 @@ its round edge, that each project is its own card with More inside it, and that 
 a project are one component. That it draws these views, that the columns line up on screen, that the map's lines meet
 their nodes once laid out and that a jump opens the right tab are checked only by reading its source and in the app.
 
+## Theme colours (`client/colors.ts`)
+
+Paseo hands a plugin its theme as CSS colour strings, whose form changes between versions (0.21 derives the
+built-in themes' `border` as an `rgba()` colour). `client/colors.ts` mixes the plugin's own colours from them. The
+contrast tests in `test/visuals.test.ts` run against every built-in theme of Paseo 0.20.3 and of
+0.21.2, with their real borders.
+
+| ID | Invariant | Test |
+|---|---|---|
+| T1 | One reader of theme colours (`solid`): it reads `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`; a colour with alpha is painted over the surface it sits on (`surface0` unless the caller names another), and each result is six-digit hex. A colour it cannot read, or one with alpha over a surface it cannot read, is returned as it is (luminance: NaN; dark theme: no), never an error. No other file of the app parses or builds a colour. | "T1: the colour parser reads #rgb, #rgba, #rrggbb, #rrggbbaa, rgb() and rgba(), and paints a colour with alpha over the surface below", "T1: a colour the parser cannot read stays as it is, and nothing throws", "T1: random colours with alpha over random surfaces: painted channel by channel, the same in every form, and measured and mixed as painted", "T1: any text given as a colour comes back unchanged or as a six-digit hex colour, never an error", "T1: one reader of theme colours: no file of the app but client/colors.ts parses or builds a colour by hand" |
+| T2 | In every built-in theme the card lines and a button's outline are mixed from the border as it shows and read on a card at 1.4:1 and 2:1 or more, above the border and the line; the map's faint lines at 1.15:1 or more, below a line. Where a fixed share falls short (0.21.2's light theme), the colour steps further toward the text colour until it reaches its floor; in the themes of 0.20.3 the shares alone reach it. | "T2: in each of Paseo 0.21.2's themes the card lines, a button's outline and the map's faint lines are mixed from the real border and reach their targets", "in every Paseo theme dividers and card edges stand out more than the border, and a button's outline more still", "the map's lines: faint ones faint but there, strong ones in the text colour or an account's mark, clearly apart in every Paseo theme" |
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
@@ -259,7 +271,7 @@ The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: se
 `test/boxes.test.ts`, seed 20261213 and 400 runs in `test/box-actions.test.ts`, seed 20261214 and 400 runs in
 `test/box-groups.test.ts`, seed 20261215 and 200 runs in `test/caps.test.ts`, seed 20261215 and 400 runs in
 `test/connections.model.test.ts`, `test/connections.list.test.ts`, `test/connections.map.test.ts` and
-`test/connections.choice.test.ts`.
+`test/connections.choice.test.ts`, seed 20261216 and 400 runs in `test/visuals.test.ts`.
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts

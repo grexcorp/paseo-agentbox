@@ -85,6 +85,14 @@ Kept here; a run does not derive them anew.
   `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
+- **Paseo, theme colours** (`client/colors.ts`): the theme a plugin gets (`toPluginTheme` in
+  `packages/app/src/plugins/theme.ts`) and the values behind it (`packages/app/src/styles/theme.ts`,
+  `packages/app/src/styles/derive-colors.ts`, `packages/app/src/utils/color.ts`): colours as CSS strings in a form
+  `client/colors.ts` reads (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`; as of 0.21.2 the built-in
+  themes' `border` is a translucent `rgba()` derived on `surface0`, the rest six-digit hex). A colour in another
+  form (`hsl()`, `oklch()`, a CSS variable) is left as it is, so the plugin's card lines fall back to Paseo's border
+  and its status pills lose their tint. `test/visuals.test.ts` holds the built-in themes' values: new or changed
+  themes go in there, so their contrast is tested.
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
