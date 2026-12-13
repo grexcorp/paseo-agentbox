@@ -3,7 +3,7 @@ import { useSettings, type SettingsState } from "@getpaseo/plugin/client";
 import { settingsDefinition, type Settings } from "../shared/settings";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { ConnectionsView } from "./connections-choice";
-import { DEVICE_TEXTS, deviceSettings, deviceValue, withDeviceValue, type DeviceDocument, type DeviceKey, type DeviceValue } from "./nav";
+import { DEVICE_TEXTS, deviceSettings, deviceValue, deviceWriteStep, heldChange, withDeviceValue, type DeviceDocument, type DeviceKey, type DeviceValue } from "./nav";
 
 export type SettingsHandle = SettingsState<typeof settingsDefinition.schema>;
 
@@ -63,24 +63,46 @@ export function useDeviceSetting<K extends DeviceKey>(
   const toast = useToast();
   const [kept, setKept] = useState<{ value: DeviceValue<K> } | null>(null);
   const told = useRef(false);
+  const pending = useRef<((current: DeviceValue<K>) => DeviceValue<K>) | null>(null);
   const stored = device.status === "ready" && device.values ? deviceValue(device.values, key) : null;
+  const step = deviceWriteStep(device.status);
   // Once the stored document says the same, it holds again.
   const settled = kept !== null && stored !== null && JSON.stringify(stored) === JSON.stringify(kept.value);
   useEffect(() => {
     if (settled) setKept(null);
   }, [settled]);
   const value = kept !== null ? kept.value : (stored ?? deviceValue({}, key));
-  const apply = (change: (current: DeviceValue<K>) => DeviceValue<K>) => {
-    const next = change(value);
-    setKept({ value: next });
+  const unsaved = () => {
+    if (told.current) return;
+    told.current = true;
+    toast.error(DEVICE_TEXTS.unsaved);
+  };
+  const write = (change: (current: DeviceValue<K>) => DeviceValue<K>) => {
     void update((stored) => withDeviceValue(stored, key, change(deviceValue(stored, key))))
       .catch(() => false)
       .then((saved) => {
-        if (!saved && !told.current) {
-          told.current = true;
-          toast.error(DEVICE_TEXTS.unsaved);
-        }
+        if (!saved) unsaved();
       });
+  };
+  // The changes made while the document loaded: once it is read, written on it as stored, in one write.
+  useEffect(() => {
+    const held = pending.current;
+    if (step === "hold" || held === null) return;
+    pending.current = null;
+    if (step === "write" && stored !== null) {
+      setKept({ value: held(stored) });
+      write(held);
+    } else unsaved();
+    // Only a change of the document's state lets a held change go.
+  }, [step]);
+  const apply = (change: (current: DeviceValue<K>) => DeviceValue<K>) => {
+    setKept({ value: change(value) });
+    if (step === "hold") {
+      pending.current = heldChange(pending.current, change);
+      return;
+    }
+    if (step === "write") write(change);
+    else unsaved();
   };
   return { value, ready: stored !== null, change: apply };
 }

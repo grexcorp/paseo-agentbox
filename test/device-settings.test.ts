@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import { deviceSettings, deviceValue, MAX_DEVICE_KEYS, withDeviceValue, type DeviceDocument, type DeviceKey } from "../client/nav";
+import { deviceSettings, deviceValue, deviceWriteStep, heldChange, MAX_DEVICE_KEYS, withDeviceValue, type DeviceDocument, type DeviceKey } from "../client/nav";
+import { setCollapsed } from "../client/collapsed";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 400) };
 const ROOT = join(import.meta.dirname, "..");
@@ -74,6 +75,30 @@ test("one helper writes the device settings: every tab goes through it, it says 
   // Only its own key, on the latest stored document.
   assert.match(hook, /update\(\(stored\) => withDeviceValue\(stored, key, change\(deviceValue\(stored, key\)\)\)\)/);
   // Kept for this page at once; said once, in one sentence, when it could not be saved.
-  assert.match(hook, /setKept\(\{ value: next \}\)/);
-  assert.match(hook, /if \(!saved && !told\.current\) \{\s*told\.current = true;\s*toast\.error\(DEVICE_TEXTS\.unsaved\);/);
+  assert.match(hook, /setKept\(\{ value: change\(value\) \}\)/);
+  assert.match(hook, /const unsaved = \(\) => \{\s*if \(told\.current\) return;\s*told\.current = true;\s*toast\.error\(DEVICE_TEXTS\.unsaved\);/);
+  assert.match(hook, /\.then\(\(saved\) => \{\s*if \(!saved\) unsaved\(\);/);
+  // While the document loads a change is held, never said to be lost; once it is ready the held change is written.
+  assert.match(hook, /const step = deviceWriteStep\(device\.status\);/);
+  assert.match(hook, /if \(step === "hold"\) \{\s*pending\.current = heldChange\(pending\.current, change\);\s*return;/);
+  assert.match(hook, /if \(step === "write" && stored !== null\) \{\s*setKept\(\{ value: held\(stored\) \}\);\s*write\(held\);/);
+});
+
+test("a change made while the device settings load is held, then written once on the document as stored; only a document that cannot be read or a failed save is said", () => {
+  assert.equal(deviceWriteStep("loading"), "hold");
+  assert.equal(deviceWriteStep("ready"), "write");
+  assert.equal(deviceWriteStep("error"), "unsaved");
+  assert.equal(deviceWriteStep("invalid"), "unsaved");
+  // Two sections folded while it loads: both stay folded, on top of what was stored, in one write.
+  const stored = { collapsedGroups: [{ host: "h1", section: "g0" }], connectionsView: "map", futureField: 1 };
+  let held = heldChange(null, (list: ReturnType<typeof deviceValue<"collapsedGroups">>) => setCollapsed(list, "h1", "g1", true));
+  held = heldChange(held, (list) => setCollapsed(list, "h1", "g2", true));
+  const written = withDeviceValue(stored, "collapsedGroups", held(deviceValue(stored, "collapsedGroups")));
+  assert.deepEqual(written, {
+    ...stored,
+    collapsedGroups: [{ host: "h1", section: "g0" }, { host: "h1", section: "g1" }, { host: "h1", section: "g2" }],
+  });
+  // The view picked twice while it loads: the last pick is the one written.
+  const view = heldChange<"list" | "map">(heldChange<"list" | "map">(null, () => "map"), () => "list");
+  assert.equal(view("map"), "list");
 });

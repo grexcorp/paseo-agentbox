@@ -72,6 +72,19 @@ export function withDeviceValue<K extends DeviceKey>(stored: DeviceDocument, key
   return { ...stored, [key]: value };
 }
 
+/**
+ * What a change of a device setting does by the state of the document: written now when it is
+ * ready, held while it loads (written once it is), not saved when it cannot be read.
+ */
+export function deviceWriteStep(status: "loading" | "ready" | "error" | "invalid"): "write" | "hold" | "unsaved" {
+  return status === "ready" ? "write" : status === "loading" ? "hold" : "unsaved";
+}
+
+/** The changes held while the document loads, as one: each applied after the one before, so none is lost. */
+export function heldChange<V>(held: ((current: V) => V) | null, change: (current: V) => V): (current: V) => V {
+  return held === null ? change : (current) => change(held(current));
+}
+
 export const DEVICE_TEXTS = {
   /** Once per page, when a change of this device's settings could not be saved. */
   unsaved: "This change holds on this page only: this device's settings can't be saved right now.",
