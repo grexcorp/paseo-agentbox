@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import type { PluginFontSizes } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { COLUMNS, GLYPH, MAP } from "../client/connections-layout";
+import { glyph, MAP, mapColumnMin, wideColumns } from "../client/connections-layout";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { PROJECT_MARK } from "../client/shapes";
 import { tabProjectsOf } from "../client/tab-projects";
-import { functionIn, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import { typeScale, UI_BASE } from "../client/type-scale";
+import { functionIn, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 const UI = "@getpaseo/plugin/client/ui";
@@ -76,6 +78,8 @@ test("L9: the icon check finds ProjectIcon however it is reached: another file, 
 test("L9: ProjectMark is the project icon at its size, hidden from screen readers, in a slot of the same size with or without a reference", () => {
   assert.deepEqual(PROJECT_MARK, { size: 16, gap: 8 });
   const mark = functionIn(VISUALS, "ProjectMark");
+  // Its size: PROJECT_MARK.size at the type scale of Paseo's Interface size, so it grows with the name beside it.
+  assert.deepEqual(initializers(mark, "size").map(printed), ["typeScale(theme.fontSize).px(PROJECT_MARK.size)"]);
   // One element whatever it is given: no early return, so the slot is always there.
   const returned = returnedJsx(mark);
   assert.equal(returned.length, 1);
@@ -88,12 +92,12 @@ test("L9: ProjectMark is the project icon at its size, hidden from screen reader
     ["true", '"no-hide-descendants"', "true"],
   );
   const style = objectOf(slot.values.get("style"));
-  assert.deepEqual([style.get("width"), style.get("height"), style.get("flexShrink")], ["PROJECT_MARK.size", "PROJECT_MARK.size", "0"]);
+  assert.deepEqual([style.get("width"), style.get("height"), style.get("flexShrink")], ["size", "size", "0"]);
   // The slot's size does not depend on the reference: it holds only the icon, drawn when a reference is known.
   assert.equal(slot.children.length, 1);
   const icons = jsxIn(mark, "ProjectIcon");
   assert.equal(icons.length, 1);
-  assert.equal(icons[0]!.attributes.get("size"), "PROJECT_MARK.size");
+  assert.equal(icons[0]!.attributes.get("size"), "size");
   const shown = icons[0]!.node.parent;
   assert.ok(ts.isConditionalExpression(shown), printed(shown));
   assert.equal(printed(shown.whenFalse), "null");
@@ -121,7 +125,7 @@ test("L9: ProjectMark stands before a project's name in the four lists: Connecti
     const marks = jsxIn(fn, "ProjectMark");
     assert.equal(marks.length, 1, place.fn);
     const mark = marks[0]!;
-    assert.deepEqual([...mark.attributes], [["id", place.id], ["refs", "refs"]], place.fn);
+    assert.deepEqual([...mark.attributes], [["id", place.id], ["refs", "refs"], ["theme", "theme"]], place.fn);
     // Before the name, beside it in one row.
     const names = jsxIn(fn, "Text").filter((t) => t.children.includes(place.name));
     assert.equal(names.length, 1, place.fn);
@@ -173,21 +177,29 @@ test("L9: useTabProjects keeps each project's reference by its ID, outside the p
 
 /** How many characters of a project's name stay beside its mark before the name is cut, at the least width. */
 const LEAST_NAME = 10;
-const markRoom = PROJECT_MARK.size + PROJECT_MARK.gap;
 
 test("L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node and Boxes' title it and a name", () => {
-  // Wide, More's labels stand under the title column; the title keeps the mark and room for the longest of them.
-  const labels = [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services];
-  assert.ok(COLUMNS.wide.title >= markRoom + Math.max(...labels.map((l) => l.length)) * GLYPH, String(COLUMNS.wide.title));
-  // The map at its least width (mapWidth): three columns of columnMin shared by MAP.share; the projects' node keeps its
-  // padding and edge, the slot of its box dot (a busy box's spinner, at most 20 px), the mark and a name.
-  const shares = Object.values(MAP.share).reduce((sum, s) => sum + s, 0);
-  const column = (3 * MAP.columnMin * MAP.share.projects) / shares;
-  const name = column - 2 * (MAP.node.paddingX + 1) - (20 + MAP.node.gap) - (PROJECT_MARK.size + MAP.node.gap);
-  assert.ok(name >= LEAST_NAME * GLYPH, String(name));
-  // Boxes: the title's least width (its flex basis) holds the mark and a name.
+  // Boxes: the title's least width (its flex basis), a size at scale 1 drawn at the Interface size.
   const row = functionIn("client/boxes-screen.tsx", "Row");
   const bases = nodesIn(row).filter(ts.isObjectLiteralExpression).map((o) => objectOf(o).get("flexBasis")).filter((b) => b !== undefined);
   assert.equal(bases.length, 1, bases.join());
-  assert.ok(Number(bases[0]) >= markRoom + LEAST_NAME * GLYPH, bases[0]);
+  const basis = /^scale\.px\((\d+)\)$/.exec(bases[0]!);
+  assert.ok(basis !== null, bases[0]);
+  for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
+    const s = typeScale({ base } as PluginFontSizes);
+    const markRoom = s.px(PROJECT_MARK.size) + PROJECT_MARK.gap;
+    // Wide, More's labels stand under the title column; the title keeps the mark and room for the longest of them.
+    const labels = [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services];
+    const title = wideColumns(s).title;
+    assert.ok(title >= markRoom + Math.max(...labels.map((l) => l.length)) * glyph(s), `${base}: ${title}`);
+    // The map at its least width (mapWidth): three columns of their least width (mapColumnMin) shared by MAP.share; the
+    // projects' node keeps its padding and edge, the slot of its box dot (a busy box's spinner, at most 20 px), the mark
+    // and a name.
+    const shares = Object.values(MAP.share).reduce((sum, share) => sum + share, 0);
+    const column = (3 * mapColumnMin(s) * MAP.share.projects) / shares;
+    const name = column - 2 * (MAP.node.paddingX + 1) - (20 + MAP.node.gap) - (s.px(PROJECT_MARK.size) + MAP.node.gap);
+    assert.ok(name >= LEAST_NAME * glyph(s), `${base}: ${name}`);
+    // Boxes: the title's least width holds the mark and a name.
+    assert.ok(s.px(Number(basis[1])) >= markRoom + LEAST_NAME * glyph(s), `${base}: ${bases[0]}`);
+  }
 });

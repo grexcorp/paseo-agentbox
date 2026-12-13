@@ -5,12 +5,17 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
+import type { PluginFontSizes } from "@getpaseo/plugin";
 import { connectionsView, START } from "../client/connections-list";
-import { MAP, mapGaps, mapWidth, PROJECT_CARD } from "../client/connections-layout";
+import { MAP, mapColumnMin, mapGaps, mapWidth, PROJECT_CARD } from "../client/connections-layout";
 import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
+import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
+import { commentedOut, functionIn, jsxIn, objectOf, printed, returnedJsx } from "./source-code";
+import { ROOT } from "./sources";
 
 const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) => mapView(connectionsModel(inputs(patch)), selection);
 const column = (v: MapView, key: "accounts" | "projects" | "services") => v.columns.find((c) => c.key === key)!;
@@ -645,10 +650,13 @@ test("the gaps: at least their least width, wider by a lane's spacing for each a
   assert.deepEqual(mapGaps(3, 7), { accounts: 0, projects: 96, services: 152 });
   assert.equal(mapGaps(20, 0).projects, 2 * MAP.lanes.margin + 20 * MAP.lanes.spacing);
   assert.equal(mapGaps(0, 40).services, 2 * MAP.lanes.margin + MAP.lanes.lead + 40 * MAP.lanes.spacing);
-  // The map's width: the card's padding and edge, three columns of their least width and the gaps.
+  // The map's width: the card's padding and edge, three columns of their least width (which grows with the text) and the gaps.
   const card = 2 * (PROJECT_CARD.wide.paddingX + 1);
-  assert.equal(mapWidth(3, 7), card + 3 * MAP.columnMin + 96 + 152);
-  assert.equal(mapWidth(20, 40), card + 3 * MAP.columnMin + mapGaps(20, 40).projects + mapGaps(20, 40).services);
+  for (const scale of [typeScale(undefined), typeScale({ base: 15 } as PluginFontSizes), typeScale({ base: 21 } as PluginFontSizes)]) {
+    assert.equal(mapWidth(3, 7, scale), card + 3 * mapColumnMin(scale) + 96 + 152);
+    assert.equal(mapWidth(20, 40, scale), card + 3 * mapColumnMin(scale) + mapGaps(20, 40).projects + mapGaps(20, 40).services);
+  }
+  assert.equal(mapWidth(3, 7, typeScale(undefined)), card + 3 * MAP.columnMin + 96 + 152);
   assert.deepEqual(map().gaps, mapGaps(3, 3));
 });
 
@@ -755,22 +763,51 @@ test("the lines are plain views, no SVG: bars and rounded corners along lanes, b
   for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
 });
 
-test("every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's, a radio in a radio group", () => {
-  const node = component("MapNodeButton");
+/**
+ * The map node's check, on the screen's code or other code (the mutations), read as the compiler parses it
+ * (CONTRIBUTING.md, "Known classes"): a comment or a string is no code to it, an attribute or a style key counts by its
+ * name and a value as the compiler prints it.
+ */
+function nodeCheck(screen: string): void {
+  const file = "client/connections-screen.tsx";
+  const node = functionIn(file, "MapNodeButton", screen);
+  const [button, ...others] = returnedJsx(node);
+  assert.ok(button !== undefined && others.length === 0);
   // A radio can be checked or not, on the web (aria-checked) and natively (accessibilityState), without any cast.
-  assert.match(node, /role="radio"/);
-  assert.match(node, /aria-checked=\{node\.selected\}/);
-  assert.match(node, /accessibilityState=\{\{ checked: node\.selected \}\}/);
-  assert.doesNotMatch(node, /aria-selected|accessibilityRole="button"/);
-  assert.match(node, /accessibilityLabel=\{node\.accessibilityLabel\}/);
-  assert.match(component("MapPanel"), /role="radiogroup"/);
-  assert.match(node, /borderRadius: MAP\.node\.radius/);
-  assert.match(node, /opacity: node\.dimmed \? MAP\.dimmed : 1/);
-  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors, "strong"\)/);
-  // A project's name is 14/600 here as in the rows; a service's stays regular.
-  assert.match(node, /fontSize: BASE, fontWeight: node\.kind === "service" \? "400" : "600"/);
-  // The title on one line, cut with an ellipsis.
-  assert.match(node, /<Text numberOfLines=\{1\}/);
+  assert.deepEqual(
+    ["role", "aria-checked", "accessibilityState", "accessibilityLabel"].map((name) => button.attributes.get(name)),
+    ['"radio"', "node.selected", "{ checked: node.selected }", "node.accessibilityLabel"],
+  );
+  assert.deepEqual(
+    jsxIn(node).flatMap((e) => [...e.attributes].filter(([name, value]) => name === "aria-selected" || (name === "accessibilityRole" && value === '"button"'))),
+    [],
+  );
+  assert.deepEqual(jsxIn(functionIn(file, "MapPanel", screen)).filter((e) => e.attributes.get("role") === '"radiogroup"').length, 1);
+  // A pill whose height and radius grow with its text.
+  const style = button.values.get("style");
+  assert.ok(style !== undefined && ts.isArrowFunction(style), printed(style ?? button.node));
+  const pill = objectOf(style.body);
+  assert.deepEqual(
+    ["minHeight", "borderRadius", "opacity", "borderColor"].map((key) => pill.get(key)),
+    ["scale.px(MAP.node.minHeight)", "scale.px(MAP.node.radius)", "node.dimmed ? MAP.dimmed : 1", 'node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong")'],
+  );
+  // A project's name is the base size (14 at Paseo's default)/600 here as in the rows; a service's stays regular. The
+  // title on one line, cut with an ellipsis.
+  const name = jsxIn(node, "Text").filter((t) => JSON.stringify(t.children) === '["{node.label}"]');
+  assert.deepEqual(
+    name.map((t) => [t.attributes.get("numberOfLines"), objectOf(t.values.get("style")).get("fontSize"), objectOf(t.values.get("style")).get("fontWeight")]),
+    [["1", "scale.base", 'node.kind === "service" ? "400" : "600"']],
+  );
+}
+
+test("the map node's check reads code, not text: a rule kept only in a comment and replaced fails it", () => {
+  const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
+  nodeCheck(screen);
+  assert.throws(() => nodeCheck(commentedOut(screen, "minHeight: scale.px(MAP.node.minHeight),", "minHeight: MAP.node.minHeight,")), assert.AssertionError);
+});
+
+test("every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's, a radio in a radio group", () => {
+  nodeCheck(readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"));
 });
 
 test("the web announces what is selected: the List or Map switch sets aria-selected, as native gets accessibilityState", () => {

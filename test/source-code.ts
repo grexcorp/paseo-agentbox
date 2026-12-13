@@ -182,12 +182,21 @@ function moduleNames(file: string, code: string): string[] {
   return names;
 }
 
-/** The top-level function `name` of `file` (a path from the root), as the compiler parses it. */
-export function functionIn(file: string, name: string): ts.FunctionDeclaration {
-  const source = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
+/** The top-level function `name` of `file` (a path from the root), or of `code` read as that file, as the compiler parses it. */
+export function functionIn(file: string, name: string, code = readFileSync(join(ROOT, file), "utf8")): ts.FunctionDeclaration {
+  const source = parseSource(file, code);
   const found = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name);
   assert.ok(found, `${file}: function ${name}`);
   return found;
+}
+
+/**
+ * `code` with `line` kept only in a comment and `instead` written after it: what a check that reads code must
+ * tell from the code it checks, and a check that reads text does not.
+ */
+export function commentedOut(code: string, line: string, instead: string): string {
+  assert.ok(code.includes(line), `not in the code: ${line}`);
+  return code.replace(line, `// ${line}\n${instead}`);
 }
 
 const printer = ts.createPrinter({ removeComments: true });
@@ -255,7 +264,19 @@ export function jsx(node: ts.Node | undefined): Jsx {
     attributes.set(name, init === undefined ? "true" : value === undefined ? printed(init) : printed(value));
     if (value !== undefined) values.set(name, value);
   }
-  const kids = ts.isJsxElement(element) ? [...element.children] : [];
+  const { children, elements } = childrenOf(ts.isJsxElement(element) ? element : null);
+  return { tag: opening.tagName.getText(), node: element, attributes, values, children, elements };
+}
+
+/**
+ * The children of an element or a fragment (`<>…</>`, in parentheses or not) as `Jsx.children` reads them, and those
+ * that are elements; none for null.
+ */
+export function childrenOf(node: ts.Node | null): { children: string[]; elements: Jsx[] } {
+  let parent = node;
+  while (parent !== null && ts.isParenthesizedExpression(parent)) parent = parent.expression;
+  assert.ok(parent === null || ts.isJsxElement(parent) || ts.isJsxFragment(parent), `no JSX element or fragment: ${parent === null ? "nothing" : printed(parent)}`);
+  const kids = parent === null ? [] : [...parent.children];
   const children: string[] = [];
   const elements: Jsx[] = [];
   for (const child of kids) {
@@ -271,7 +292,7 @@ export function jsx(node: ts.Node | undefined): Jsx {
       elements.push(inner);
     }
   }
-  return { tag: opening.tagName.getText(), node: element, attributes, values, children, elements };
+  return { children, elements };
 }
 
 /** Every JSX element under `node`, itself included, in source order; only those named `tag` when given. */

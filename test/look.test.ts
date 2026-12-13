@@ -1,5 +1,6 @@
 // The one look of every tab (docs/invariants.md, "Look"): the More panel, the summary line, the card radius, the
-// account piece, the pill on a phone and the map's count and names, read from the source as the other source checks.
+// account piece, the pill on a phone, the map's count and names and the type scale, read from the source as the other
+// source checks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,13 +8,14 @@ import { join } from "node:path";
 import ts from "typescript";
 import { MAP, PROJECT_CARD } from "../client/connections-layout";
 import { CARD_RADIUS, MORE_LABEL, MORE_LINE, SMALL_RADIUS } from "../client/shapes";
+import { typeScale } from "../client/type-scale";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
-import { functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
-/** The text size of a row (`BASE` in client/visuals.tsx, which needs React Native and so is read, not imported). */
-const BASE = Number(readFileSync(join(ROOT, "client/visuals.tsx"), "utf8").match(/^export const BASE = (\d+);$/m)?.[1]);
+/** The type scale at Paseo's default Interface size on the web, where a row's text is 14 px. */
+const ONE = typeScale(undefined);
 
 test("L1: every More is the one panel: inset by the card's padding, on the card's fill, the label in a MORE_LABEL column, lines MORE_LINE high with a hairline between", () => {
   assert.deepEqual([MORE_LABEL, MORE_LINE], [150, 44]);
@@ -30,7 +32,8 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   assert.deepEqual(initializers(facts, "quiet").map(printed), ["strongerColors(theme.colors).quietText"]);
   assert.equal(objectOf(initializers(facts, "label")[0]).get("color"), "quiet");
   const labels = jsxIn(facts, "Text").filter((t) => t.children.join() === "{fact.label}");
-  assert.ok(labels.some((t) => t.attributes.get("style") === "{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }"), labels.map((t) => t.attributes.get("style")).join("; "));
+  assert.ok(labels.some((t) => t.attributes.get("style") === "{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }"), labels.map((t) => t.attributes.get("style")).join("; "));
+  assert.deepEqual(initializers(facts, "scale").map(printed), ["typeScale(theme.fontSize)"]);
   // A hairline in the theme's border between lines, not above the first; every line, wide or stacked, MORE_LINE high.
   assert.deepEqual(initializers(facts, "divider").map(printed), ["index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {}"]);
   const lines = jsxIn(facts, "FactLine");
@@ -54,11 +57,12 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
 
 /** The style keys that size a view. */
 const SIZE = /^(minHeight|height|maxHeight|width|minWidth|maxWidth|flexBasis)$/;
-const MORE_SHAPES = ["MORE_LINE", "MORE_LABEL"];
+const MORE_SHAPES = ["MORE_LINE", "MORE_LABEL", "moreLabel"];
 
 /**
- * Where a file sizes a view by `MORE_LINE` or `MORE_LABEL`, the shape of a More line: a size style or prop whose value
- * names one, as imported under any name, through a namespace import, or through a const that holds it.
+ * Where a file sizes a view by `MORE_LINE`, `MORE_LABEL` or `moreLabel` (that width at the type scale), the shape of a
+ * More line: a size style or prop whose value names one, as imported under any name, through a namespace import, or
+ * through a const that holds it.
  */
 function moreSizes(file: string, code: string): string[] {
   const source = parseSource(file, code);
@@ -170,6 +174,8 @@ test("L1: the More check finds a hand-drawn More line: a view sized as one, a Mo
   assert.deepEqual(moreSizes("x.tsx", 'import { MORE_LABEL as w } from "./shapes";\nconst a = { width: w };').length, 1);
   assert.deepEqual(moreSizes("x.tsx", 'import * as shapes from "./shapes";\nconst a = { width: shapes.MORE_LABEL - 4 };').length, 1);
   assert.deepEqual(moreSizes("x.tsx", 'import { MORE_LINE } from "./shapes";\nconst tall = MORE_LINE;\nconst minHeight = tall;\nconst a = { minHeight };').length, 1);
+  assert.deepEqual(moreSizes("x.tsx", 'import { moreLabel as w } from "./shapes";\nconst a = { width: w(scale) };').length, 1);
+  assert.deepEqual(moreSizes("x.tsx", 'import * as shapes from "./shapes";\nconst a = { width: shapes.moreLabel(scale) };').length, 1);
   assert.deepEqual(moreSizes("x.tsx", 'import { MORE_GAP } from "./shapes";\nconst a = { width: MORE_GAP };').length, 0);
   // A More's lines drawn by hand in Boxes, or read outside the panel in Connections.
   const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
@@ -201,22 +207,60 @@ test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view a
   assert.equal(component("MoreDetails").match(/<Facts\b/g)?.length, 1);
 });
 
-test("L2: Boxes' summary line: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
-  const top = component("TopLine", "boxes-screen.tsx");
-  assert.match(
-    top,
-    /\{view\.updated !== null \? <Text style=\{quiet\}>\{view\.updated\}<\/Text> : null\}\s*<Button kind="plain" label=\{refreshing \? BOX_TEXTS\.refreshing : BOX_TEXTS\.refresh\} disabled=\{refreshing\} onPress=\{onRefresh\} theme=\{theme\} \/>/,
+/** Every style key named `key` under `node`, however quoted. */
+const styleKeys = (node: ts.Node, key: string) => nodesIn(node).filter((n) => (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && propertyName(n.name) === key);
+
+/**
+ * L2's check, on the code of the Boxes screen and the visuals, or other code (the mutations), read as the compiler
+ * parses it (CONTRIBUTING.md, "Known classes"): a comment or a string is no code to it, an attribute or a style key
+ * counts by its name and a value as the compiler prints it.
+ */
+function summaryCheck(boxes: string, visuals: string): void {
+  const top = functionIn("client/boxes-screen.tsx", "TopLine", boxes);
+  // The counts, Updated, then Refresh as the quiet plain button, in one piece without a note.
+  const counts = nodesIn(top).filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.condition) === "view.note === null");
+  assert.equal(counts.length, 1);
+  const piece = childrenOf(counts[0]!.whenTrue);
+  assert.deepEqual(piece.children, ["<Text>", "{view.updated !== null ? <Text style={quiet}>{view.updated}</Text> : null}", "<Button>"]);
+  assert.deepEqual(piece.elements[0]!.children, ["{loading ? BOX_TEXTS.loading : view.counts}"]);
+  assert.deepEqual(
+    [...piece.elements[1]!.attributes],
+    [["kind", '"plain"'], ["label", "refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh"], ["disabled", "refreshing"], ["onPress", "onRefresh"], ["theme", "theme"]],
   );
-  const at = ["view.counts", "view.updated", "BOX_TEXTS.refresh", 'marginLeft: "auto"'].map((s) => top.indexOf(s));
-  assert.ok(at[0]! >= 0 && at.every((place, i) => i === 0 || at[i - 1]! < place), String(at));
-  assert.doesNotMatch(top, /textDecorationLine|<Pressable\b|onPress=\{onRefresh\}[^/]*<\/Text>/);
-  assert.equal(top.match(/BOX_TEXTS\.refresh\b/g)?.length, 1);
-  // The plain button: 14 px, 32 px high, no underline.
-  const button = component("Button", "visuals.tsx");
-  assert.equal(BASE, 14);
-  assert.match(button, /height: 32,/);
-  assert.match(button, /<Text numberOfLines=\{1\} style=\{\{ color: colors\.text, fontSize: BASE, lineHeight: BASE_LINE \}\}>/);
-  assert.doesNotMatch(button, /textDecorationLine/);
+  // The tab's own buttons after them, at the end of the line.
+  const line = jsxIn(top, "View").filter((v) => v.children[0] === `{${printed(counts[0]!)}}`);
+  assert.deepEqual(line.map((v) => v.children.slice(1)), [["<View>"]]);
+  assert.equal(objectOf(line[0]!.elements[0]!.values.get("style")).get("marginLeft"), '"auto"');
+  // Never a text link: nothing underlined, nothing pressed but the button, Refresh said once.
+  assert.deepEqual(styleKeys(top, "textDecorationLine").map(printed), []);
+  assert.deepEqual(jsxIn(top).filter((e) => e.tag === "Pressable" || (e.tag === "Text" && e.attributes.has("onPress"))).map((e) => e.tag), []);
+  assert.equal(nodesIn(top).filter((n) => ts.isPropertyAccessExpression(n) && printed(n) === "BOX_TEXTS.refresh").length, 1);
+  // The plain button: 14 px, 32 px high at Paseo's default size, growing with its text; no underline.
+  assert.deepEqual([ONE.base, ONE.px(32)], [14, 32]);
+  const button = functionIn("client/visuals.tsx", "Button", visuals);
+  assert.deepEqual(initializers(button, "scale").map(printed), ["typeScale(theme.fontSize)"]);
+  const pressable = returnedJsx(button);
+  const style = pressable[0]?.values.get("style");
+  assert.ok(pressable.length === 1 && style !== undefined && ts.isArrowFunction(style), pressable.map((p) => printed(p.node)).join());
+  assert.equal(objectOf(style.body).get("height"), "scale.px(32)");
+  const label = jsxIn(button, "Text").filter((t) => JSON.stringify(t.children) === '["{label}"]');
+  assert.deepEqual(
+    label.map((t) => [t.attributes.get("numberOfLines"), [...objectOf(t.values.get("style"))]]),
+    [["1", [["color", "colors.text"], ["fontSize", "scale.base"], ["lineHeight", "scale.baseLine"]]]],
+  );
+  assert.deepEqual(styleKeys(button, "textDecorationLine").map(printed), []);
+}
+
+const L2_FILES = () => ["client/boxes-screen.tsx", "client/visuals.tsx"].map((file) => readFileSync(join(ROOT, file), "utf8")) as [string, string];
+
+test("L2's check reads code, not text: a rule kept only in a comment and replaced fails it", () => {
+  const [boxes, visuals] = L2_FILES();
+  summaryCheck(boxes, visuals);
+  assert.throws(() => summaryCheck(boxes, commentedOut(visuals, "height: scale.px(32),", "height: 32,")), assert.AssertionError);
+});
+
+test("L2: Boxes' summary line: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
+  summaryCheck(...L2_FILES());
 });
 
 /**
@@ -227,10 +271,19 @@ test("L2: Boxes' summary line: the counts, Updated, then Refresh as the quiet pl
 const RADII = new Set(["shapes.ts:CARD_RADIUS", "connections-layout.ts:MAP.node.radius", "connections-layout.ts:MAP.line.strong", "connections-map.ts:Piece.size"]);
 const NAMED_SMALL = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
+/** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
+function isScalePx(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
+  const callee = call.expression;
+  const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(callee) ? callee.name : callee));
+  const declaration = symbol?.declarations?.[0];
+  return call.arguments.length === 1 && declaration !== undefined && declaredAt(declaration) === "type-scale.ts:TypeScale.px";
+}
+
 /**
  * Where a file writes a radius by hand: a `…Radius` style (also under a computed name, as a shorthand, or a prop) whose
  * value does not stand for one of `RADII`, followed with the type checker through imports under any name, consts and
- * the properties of objects that hold a radius, and both sides of a choice.
+ * the properties of objects that hold a radius, both sides of a choice, and the type scale's `px` of one (a small
+ * shape that grows with the text).
  */
 function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
   const checker = program.getTypeChecker();
@@ -266,6 +319,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
     const x = unwrap(e);
     if (ts.isNumericLiteral(x)) return x.text === "9999";
     if (ts.isConditionalExpression(x)) return named(x.whenTrue, depth) && named(x.whenFalse, depth);
+    if (ts.isCallExpression(x)) return isScalePx(checker, x) && named(x.arguments[0]!, depth);
     if (ts.isIdentifier(x) || ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) return fromSymbol(symbolOf(x), x, depth);
     return false;
   };
@@ -314,6 +368,12 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
     ["const fake: CardShape = { radius: 12, paddingX: 0, paddingY: 0, minHeight: 0 };\nconst a = { borderRadius: fake.radius };", 1],
     ["declare function Image(props: { borderRadius: number }): null;\nconst a = <Image borderRadius={12} />;", 1],
     ['import { CARD_RADIUS as R } from "./shapes";\nconst a = { borderRadius: R, b: { borderRadius: true ? R : 6 } };', 1],
+    // A small shape that grows with the text: the type scale's px of a named radius, and nothing else through px.
+    ['import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(SMALL_RADIUS.mark), b: { borderRadius: typeScale(undefined).px(MAP.node.radius) } };', 0],
+    ['import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(9) };', 1],
+    ['import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(SMALL_RADIUS.mark) + 1 };', 1],
+    ["const fake = { px: (n: number) => n };\nconst a = { borderRadius: fake.px(SMALL_RADIUS.mark) };", 1],
+    ["declare function px(n: number): number;\nconst a = { borderRadius: px(CARD_RADIUS) };", 1],
   ];
   assert.deepEqual(radiiIn(cases.map(([body]) => body)), cases.map(([, n]) => n));
 });
@@ -387,13 +447,14 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
   assert.doesNotMatch(head, /marginLeft|flex-end|space-between|row-reverse/);
 });
 
-test("L8: the map card's count is the count pill, and a project's name on a map node is exactly 14/600", () => {
+test("L8: the map card's count is the count pill, and a project's name on a map node is exactly the base size (14 at Paseo's default)/600", () => {
   const card = component("MapCardView");
   assert.match(card, /<CountPill count=\{card\.chips\.length\} accessibilityLabel=\{card\.count\} theme=\{theme\} \/>/);
   assert.doesNotMatch(card, />\s*\{card\.count\}\s*</);
   // A group's count after its title is the same pill.
   assert.match(component("FoldingSection", "visuals.tsx"), /<CountPill count=\{count\} theme=\{theme\} \/>/);
-  // The node's name: one fontSize (BASE, 14), weight 600 but for a service, and nothing spread in to change it.
+  // The node's name: one fontSize (the scale's base, 14 at Paseo's default), weight 600 but for a service, and nothing
+  // spread in to change it.
   const screen = parseSource("connections-screen.tsx", component("MapNodeButton"));
   const named = nodesIn(screen).filter((n): n is ts.JsxElement => ts.isJsxElement(n) && n.openingElement.tagName.getText() === "Text" && n.children.some((c) => c.getText() === "{node.label}"));
   assert.equal(named.length, 1);
@@ -401,6 +462,195 @@ test("L8: the map card's count is the count pill, and a project's name on a map 
   const value = style?.initializer !== undefined && ts.isJsxExpression(style.initializer) ? style.initializer.expression : undefined;
   assert.ok(value !== undefined && ts.isObjectLiteralExpression(value), "the name's style is one object");
   const props = value.properties.map((p) => (ts.isPropertyAssignment(p) ? `${p.name.getText()}: ${p.initializer.getText()}` : p.getText()));
-  assert.deepEqual(props.filter((p) => /^(fontSize|fontWeight|\.\.\.)/.test(p)), ["fontSize: BASE", 'fontWeight: node.kind === "service" ? "400" : "600"']);
-  assert.equal(BASE, 14);
+  assert.deepEqual(props.filter((p) => /^(fontSize|fontWeight|\.\.\.)/.test(p)), ["fontSize: scale.base", 'fontWeight: node.kind === "service" ? "400" : "600"']);
+  assert.equal(ONE.base, 14);
+});
+
+/** The text sizes `client/visuals.tsx` exported before the type scale; no client file declares or imports one again. */
+const REMOVED = ["SMALL", "BASE", "SMALL_LINE", "BASE_LINE", "TITLE", "TITLE_LINE", "NUMBER", "NUMBER_LINE"];
+
+/**
+ * Where a client file writes a text size or a line height by hand: a `fontSize` or `lineHeight` (a style key however
+ * quoted or computed, a shorthand, a JSX attribute) whose value holds a number other than as the one argument of the
+ * type scale's `px` (`TypeScale.px`, found with the type checker by the declaration it stands for), or names one of the
+ * removed sizes, followed through the variables it names, in any file, as far as they are written. And where a client
+ * file declares one of the removed sizes in `client/visuals.tsx` or imports one from it.
+ */
+function handTypeSizes(program: ts.Program, file: ts.SourceFile): string[] {
+  const checker = program.getTypeChecker();
+  const at = (node: ts.Node) => `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
+  // A name that is not read here: a property's name, a declaration's or an attribute's.
+  const naming = (n: ts.Identifier) => {
+    const p = n.parent;
+    return (
+      (ts.isPropertyAccessExpression(p) && p.name === n) ||
+      ((ts.isPropertyAssignment(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p) || ts.isFunctionDeclaration(p) || ts.isJsxAttribute(p)) && p.name === n) ||
+      (ts.isBindingElement(p) && p.propertyName === n)
+    );
+  };
+  const byHand = (value: ts.Node, depth: number): boolean =>
+    depth <= 12 &&
+    nodesIn(value).some((n) => {
+      if (ts.isNumericLiteral(n)) {
+        let arg: ts.Node = n;
+        while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent;
+        return !(ts.isCallExpression(arg.parent) && arg.parent.arguments[0] === arg && isScalePx(checker, arg.parent));
+      }
+      if (!ts.isIdentifier(n) || naming(n)) return false;
+      if (REMOVED.includes(n.text)) return true;
+      const symbol = ts.isShorthandPropertyAssignment(n.parent) ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n);
+      // A removed size imported under another name.
+      const imported = symbol?.declarations?.[0];
+      if (imported !== undefined && ts.isImportSpecifier(imported) && REMOVED.includes((imported.propertyName ?? imported.name).text)) return true;
+      const declaration = resolved(checker, symbol)?.declarations?.[0];
+      return declaration !== undefined && ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined && byHand(declaration.initializer, depth + 1);
+    });
+  const found: string[] = [];
+  for (const node of nodesIn(file)) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && /\/visuals$/.test(node.moduleSpecifier.text)) {
+      const bindings = node.importClause?.namedBindings;
+      if (bindings !== undefined && ts.isNamedImports(bindings)) for (const s of bindings.elements) if (REMOVED.includes((s.propertyName ?? s.name).text)) found.push(at(s));
+    }
+    if (file.fileName.endsWith("/visuals.tsx") && ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && REMOVED.includes(node.name.text)) found.push(at(node));
+    let key: string | null = null;
+    let value: ts.Node | undefined;
+    if (ts.isPropertyAssignment(node)) [key, value] = [propertyName(node.name), node.initializer];
+    else if (ts.isShorthandPropertyAssignment(node)) [key, value] = [node.name.text, node.name];
+    else if (ts.isJsxAttribute(node)) [key, value] = [propertyName(node.name), node.initializer];
+    if (key !== null && /^(fontSize|lineHeight)$/.test(key) && value !== undefined && byHand(value, 0)) found.push(at(node));
+  }
+  return found;
+}
+
+/** Each source held as a file of its own beside the client's, in one program, and what the type size check finds in each. */
+function typeSizesIn(bodies: readonly string[]): string[][] {
+  const imports = 'import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\n';
+  const files = bodies.map((body, i) => [join(CLIENT, `l10-case-${i}.tsx`), imports + body] as const);
+  const program = clientProgram(new Map(files));
+  return files.map(([path]) => handTypeSizes(program, program.getSourceFile(path)!).map((f) => f.replace(/^[^:]*:\d+: /, "")));
+}
+
+test("L10: the type size check finds a text size or line height written by hand, however it is written", () => {
+  const cases: [string, string[]][] = [
+    ["const a = { fontSize: 12 };", ["fontSize: 12"]],
+    ['const a = { "lineHeight": 18, ["fontSize"]: 12 };', ['"lineHeight": 18', '["fontSize"]: 12']],
+    ["const a = { fontSize: scale.small + 1, lineHeight: scale.px(19) + 1 };", ["fontSize: scale.small + 1", "lineHeight: scale.px(19) + 1"]],
+    ["declare const odd: boolean;\nconst a = { fontSize: odd ? scale.small : 12 };", ["fontSize: odd ? scale.small : 12"]],
+    ["const fontSize = 13;\nconst big = 28;\nconst a = { fontSize, b: { fontSize: big } };", ["fontSize", "fontSize: big"]],
+    ["const a = { ...{ lineHeight: 18 } };", ["lineHeight: 18"]],
+    ["declare function Label(props: { fontSize: number }): null;\nconst a = <Label fontSize={12} />;", ["fontSize={12}"]],
+    ["const a = { fontSize: scale.px(10 + 1) };", ["fontSize: scale.px(10 + 1)"]],
+    // A px that is not the type scale's, and a removed size by its name.
+    ["const fake = { px: (n: number) => n };\nconst a = { fontSize: fake.px(12) };", ["fontSize: fake.px(12)"]],
+    ["declare function px(n: number): number;\nconst a = { fontSize: px(12) };", ["fontSize: px(12)"]],
+    ['import { SMALL as S } from "./visuals";\nconst a = { fontSize: S };', ["SMALL as S", "fontSize: S"]],
+    ["declare const BASE: number;\nconst a = { fontSize: BASE };", ["fontSize: BASE"]],
+    // The scale's sizes, and px of a size at scale 1, through a const or a new scale; a comment or a string is no code.
+    [
+      'declare const theme: { fontSize?: import("@getpaseo/plugin").PluginFontSizes };\nconst label = { fontSize: scale.smallPlus, lineHeight: scale.smallLine };\nconst a = { ...label, fontSize: scale.px(10), lineHeight: typeScale(theme.fontSize).px((16)) };\n// fontSize: 12\nconst b = "fontSize: 12";',
+      [],
+    ],
+  ];
+  assert.deepEqual(typeSizesIn(cases.map(([body]) => body)), cases.map(([, found]) => found));
+});
+
+test("L10: every text size and line height in client/ comes from the type scale of Paseo's Interface size, and the old fixed sizes are gone", () => {
+  const program = clientProgram();
+  const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
+  assert.ok(files.length > 20, String(files.length));
+  assert.deepEqual(files.flatMap((file) => handTypeSizes(program, file)), []);
+  // The pieces and screens that draw text read the scale from the theme they are given, so they redraw at a new size.
+  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx"]) {
+    const code = readFileSync(join(CLIENT, file), "utf8");
+    assert.ok(code.includes("typeScale(theme.fontSize)"), file);
+    assert.ok(nodesIn(parseSource(file, code)).some((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "fontSize"), file);
+  }
+});
+
+/**
+ * Where a client file gives a text field a height that does not grow with its text: a `height` or `minHeight` of a
+ * `TextInput`'s style or of the style of the element that holds it, that holds a number or a name of a fixed one
+ * outside the type scale's `px` (`TypeScale.px`, by the declaration it stands for). A style is followed with the type
+ * checker through spreads, both sides of a choice, a style returned by a function of the press state, a const and a
+ * function that returns one (`fieldStyle`); a name of a number through the variables it names. Anything inside `px`
+ * grows.
+ */
+function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
+  const checker = program.getTypeChecker();
+  const at = (node: ts.Node) => `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
+  const declarationOf = (n: ts.Node) => resolved(checker, checker.getSymbolAtLocation(n))?.declarations?.[0];
+  const fixed = (value: ts.Node, depth: number): boolean => {
+    if (depth > 12) return false;
+    if (ts.isCallExpression(value) && isScalePx(checker, value)) return false;
+    if (ts.isNumericLiteral(value)) return true;
+    if (ts.isIdentifier(value) && !(ts.isPropertyAccessExpression(value.parent) && value.parent.name === value)) {
+      const declaration = declarationOf(value);
+      if (declaration !== undefined && ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined) return fixed(declaration.initializer, depth + 1);
+    }
+    return ts.forEachChild(value, (child) => fixed(child, depth) || undefined) ?? false;
+  };
+  const styles = (value: ts.Node | undefined, depth: number): ts.ObjectLiteralExpression[] => {
+    if (value === undefined || depth > 12) return [];
+    if (ts.isParenthesizedExpression(value) || ts.isJsxExpression(value)) return styles(value.expression, depth);
+    if (ts.isObjectLiteralExpression(value)) return [value, ...value.properties.flatMap((p) => (ts.isSpreadAssignment(p) ? styles(p.expression, depth + 1) : []))];
+    if (ts.isConditionalExpression(value)) return [...styles(value.whenTrue, depth + 1), ...styles(value.whenFalse, depth + 1)];
+    if (ts.isArrayLiteralExpression(value)) return value.elements.flatMap((e) => styles(e, depth + 1));
+    if (ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isFunctionDeclaration(value)) {
+      const body = value.body;
+      if (body === undefined) return [];
+      if (!ts.isBlock(body)) return styles(body, depth + 1);
+      return nodesIn(body).flatMap((n) => (ts.isReturnStatement(n) ? styles(n.expression, depth + 1) : []));
+    }
+    if (ts.isIdentifier(value) || ts.isCallExpression(value)) {
+      const declaration = declarationOf(ts.isCallExpression(value) ? value.expression : value);
+      if (declaration === undefined) return [];
+      if (ts.isVariableDeclaration(declaration)) return styles(declaration.initializer, depth + 1);
+      if (ts.isFunctionDeclaration(declaration)) return styles(declaration, depth + 1);
+    }
+    return [];
+  };
+  const found: string[] = [];
+  for (const field of jsxIn(file, "TextInput")) {
+    const holder = field.node.parent;
+    const held = ts.isJsxElement(holder) ? jsx(holder).values.get("style") : undefined;
+    for (const style of [...styles(field.values.get("style"), 0), ...styles(held, 0)]) {
+      for (const p of style.properties) {
+        const key = p.name === undefined ? null : propertyName(p.name);
+        const value = ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? p.name : undefined;
+        if ((key === "height" || key === "minHeight") && value !== undefined && fixed(value, 0) && !found.includes(at(p))) found.push(at(p));
+      }
+    }
+  }
+  return found;
+}
+
+/** Each source held as a file of its own beside the client's, in one program, and what the field height check finds in each. */
+function fieldHeightsIn(bodies: readonly string[]): string[][] {
+  const imports = 'import { View } from "react-native";\nimport { TextInput } from "@getpaseo/plugin/client/ui";\nimport { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\n';
+  const files = bodies.map((body, i) => [join(CLIENT, `l10-field-${i}.tsx`), imports + body] as const);
+  const program = clientProgram(new Map(files));
+  return files.map(([path]) => fixedFieldHeights(program, program.getSourceFile(path)!).map((f) => f.replace(/^[^:]*:\d+: /, "")));
+}
+
+test("L10: the field height check finds a text field whose height does not grow with its text, however its style is written", () => {
+  const cases: [string, string[]][] = [
+    ["const a = <View style={{ height: 34 }}><TextInput style={{ fontSize: scale.base }} /></View>;", ["height: 34"]],
+    ['const a = <TextInput style={{ "minHeight": 36 }} />;', ['"minHeight": 36']],
+    ["function field() {\n  return { height: 36, fontSize: scale.base };\n}\nconst a = <TextInput style={{ ...field(), flex: 1 }} />;", ["height: 36"]],
+    ["const H = 36;\nconst style = { height: H };\nconst a = <TextInput style={style} />;", ["height: H"]],
+    ["declare const odd: boolean;\nconst a = <TextInput style={odd ? { height: scale.px(36) } : { height: 36 + 0 }} />;", ["height: 36 + 0"]],
+    ["const a = <View style={({ pressed }: { pressed: boolean }) => ({ height: pressed ? 34 : 35 })}><TextInput /></View>;", ["height: pressed ? 34 : 35"]],
+    // Through the type scale's px, also of a name; a px that is not the scale's does not grow; a comment is no code.
+    ["const H = 36;\nconst a = <View style={{ height: scale.px(34) }}><TextInput style={{ height: scale.px(H), minHeight: typeScale(undefined).px(H + 2) }} /></View>;\n// height: 34", []],
+    ["const fake = { px: (n: number) => n };\nconst a = <TextInput style={{ height: fake.px(36) }} />;", ["height: fake.px(36)"]],
+  ];
+  assert.deepEqual(fieldHeightsIn(cases.map(([body]) => body)), cases.map(([, found]) => found));
+});
+
+test("L10: every text field in client/ grows with its text: its height and its holder's come from the type scale", () => {
+  const program = clientProgram();
+  const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
+  assert.deepEqual(files.flatMap((file) => fixedFieldHeights(program, file)), []);
+  // The fields the check read (their parents set by the checker): the search and the Boxes dialogs'.
+  assert.ok(files.reduce((sum, file) => sum + jsxIn(file, "TextInput").length, 0) >= 5);
 });
