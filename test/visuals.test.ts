@@ -719,6 +719,32 @@ test("T3: a primary button's label reads at 4.5:1 or more on its fill for any ac
   );
 });
 
+test("T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the theme's fill, so a danger button stays red", () => {
+  // A contributed theme's accentForeground is its background, and a dark theme's danger label is its surface0; both
+  // may carry alpha. Painted over black or white, #1e1e2e80 reads at most 3.25:1 and #1e1e2e40 at most 1.69:1.
+  for (const label of ["#1e1e2e80", "#1e1e2e40", "#80808080"]) {
+    const colors: Colors = { ...PASEO_DARK, surface0: label, accentForeground: label, accent: "#cba6f7", statusDanger: "#d8847b" };
+    assert.ok(Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) < 4.5, label);
+    assert.deepEqual(buttonColors("primary", colors), { text: label, fill: colors.accent, border: colors.accent });
+    assert.deepEqual(buttonColors("danger", colors), { text: label, fill: colors.statusDanger, border: colors.statusDanger });
+  }
+});
+
+test("T3: for any label with alpha, the fill is moved only when that makes the label read at 4.5:1, else it stays the theme's", () => {
+  const label = fc.tuple(surface, channel).map(([rgb, a]) => `${hexOf(rgb)}${a.toString(16).padStart(2, "0")}`);
+  fc.assert(
+    fc.property(surface.map(hexOf), label, surface.map(hexOf), (accent, label, under) => {
+      const colors = { ...PASEO_DARK, surface0: under, accent, accentForeground: label };
+      const { text, fill } = buttonColors("primary", colors);
+      assert.equal(text, label);
+      const reachable = Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) >= 4.5;
+      if (ratio(label, accent) >= 4.5 || !reachable) assert.equal(fill, accent, `${label} on ${accent}: ${fill}`);
+      else assert.ok(ratio(label, fill) >= 4.5, `${label} on ${accent}: ${fill} ${ratio(label, fill).toFixed(2)}:1`);
+    }),
+    params,
+  );
+});
+
 // T2: the plugin's own lines in Paseo 0.21.2's themes, whose borders are rgba() colours.
 test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline and the map's faint lines are mixed from the real border and reach their targets", () => {
   assert.deepEqual(PASEO_THEMES_0_21.map(darkTheme), [false, true, true, true, true, true, true, true]);

@@ -164,7 +164,9 @@ const LABEL_FLOOR = 4.5;
  * A filled button: the theme's label on the theme's fill, where the label reads at `LABEL_FLOOR`:1 on it. Where it
  * does not (white on the orange accent of Paseo's Claude theme reads 3.12:1), the label stays and the fill moves
  * toward black or white, whichever the label stands out from more, a hundredth at a time, only as far as it takes.
- * A fill or label that cannot be read stays as it is.
+ * An opaque label always gets there. A label with alpha (a contributed theme may give one) may read below the floor
+ * even on black and white; the fill then stays the theme's, since moving it would cost the button its colour (a
+ * danger button its red) and still not make the label read. A fill or label that cannot be read stays as it is.
  */
 function filled(label: string, fill: string, colors: Colors): { text: string; fill: string; border: string } {
   const theirs = solid(fill, ground(colors));
@@ -175,6 +177,7 @@ function filled(label: string, fill: string, colors: Colors): { text: string; fi
   };
   if (!theirs || !(reads(theirs) < LABEL_FLOOR)) return { text: label, fill, border: fill };
   const away = reads([0, 0, 0]) >= reads([255, 255, 255]) ? [0, 0, 0] : [255, 255, 255];
+  if (!(reads(away) >= LABEL_FLOOR)) return { text: label, fill, border: fill };
   let step = 0;
   let rgb = theirs;
   while (step < 1 && reads(rgb) < LABEL_FLOOR) {
