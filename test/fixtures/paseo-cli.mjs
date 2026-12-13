@@ -37,6 +37,18 @@ switch (behavior) {
     process.exit(0);
     break;
   }
+  case "orphan-ok":
+  case "orphan-exit":
+  case "orphan-not-json": {
+    // Starts a program that lets go of the output and sleeps, notes its pid, then answers and ends.
+    const orphan = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], { stdio: "ignore" });
+    writeFileSync(join(home, "grandchild.pid"), String(orphan.pid));
+    orphan.unref();
+    if (behavior === "orphan-ok") process.stdout.write("[]");
+    else if (behavior === "orphan-exit") process.exitCode = 1;
+    else process.stdout.write("not json");
+    break;
+  }
   case "big-stdout":
   case "big-stderr": {
     // More than 1 MiB on one stream, then waits, with a program of its own holding the output.

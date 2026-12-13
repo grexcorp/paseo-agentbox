@@ -211,8 +211,8 @@ another program. Each call runs:
   <name> --json -- <prompt>`, where no value but the prompt may start with `-`, and the prompt comes last, after
   `--`;
 - without a shell, in the folder `/`, as the daemon user, in a process group of its own;
-- for at most 30 seconds: then it and everything it started are killed; reading at most 1 MiB of each output
-  (more counts as a failure);
+- for at most 30 seconds; when the call ends, also earlier, everything it started is killed; reading at most
+  1 MiB of each output (more counts as a failure);
 - with only these variables of the daemon's environment, those that are set:
 
 | Variable | Why |

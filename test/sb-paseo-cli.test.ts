@@ -325,6 +325,18 @@ test("PC3: a program that never ends is killed at the time limit", async () => {
   await until(() => !alive(pid), `the program ${pid} is killed`);
 });
 
+test("PC3: what the program started is killed with its group also when the program ends first: with an answer, an exit, output that is not JSON", async () => {
+  for (const [behavior, kind] of [["orphan-ok", "ok"], ["orphan-exit", "exit"], ["orphan-not-json", "not-json"]] as const) {
+    const { home, env } = host(behavior);
+    const { cli: runner } = cli(env);
+    const result = await runner.run(scheduleListArgv(), limits({ cliMs: 60_000 }));
+    assert.equal(result.ok ? "ok" : result.why.kind, kind, behavior);
+    const pid = Number(readFileSync(join(home, "grandchild.pid"), "utf8"));
+    assert.ok(pid > 0);
+    await until(() => !alive(pid), `${behavior}: the program ${pid} it started is killed`);
+  }
+});
+
 // --- PC4: the output cap ---------------------------------------------------------------------------
 
 test("PC4: more output than the cap on either stream fails the run at once and kills its group", async () => {

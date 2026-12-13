@@ -6,9 +6,9 @@ import type { StopState } from "./stop";
  * Paseo's CLI, the only way a plugin reaches Paseo's schedules, and the one place that starts it.
  * The program is `paseo` as the daemon's PATH finds it; no setting names another. It runs without a
  * shell, in `/`, with only the variables `paseoCliEnv` keeps, in a process group of its own, with an
- * argv only the three builders below make. A run ends by its time limit whatever the program does:
- * then the whole group is killed, also what it started and left holding its output. Once the
- * plugin's stop has begun, no run starts and the runs under way are killed.
+ * argv only the three builders below make. A run ends by its time limit whatever the program does.
+ * However a run ends, its whole group is killed, also what the program started and left running.
+ * Once the plugin's stop has begun, no run starts and the runs under way are killed.
  */
 
 /** The program, always this one, found on the PATH of `paseoCliEnv`. */
@@ -266,36 +266,34 @@ export class PaseoCli {
       let child: ExecChild | undefined;
       let done = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const finish = (result: CliResult, kill: boolean) => {
+      // However the run ends, its process group is killed: what the program started and left running
+      // (holding the output or not) never outlives the run. A group without members fails with ESRCH.
+      const finish = (result: CliResult) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         this.running.delete(end);
-        if (kill) killGroup(child);
+        killGroup(child);
         resolve(result);
       };
-      const end = () => finish({ ok: false, why: { kind: "stopped" } }, true);
+      const end = () => finish({ ok: false, why: { kind: "stopped" } });
       const exec = this.options.exec ?? execInGroup;
       try {
         child = exec(
           PASEO_PROGRAM,
           argv,
           { cwd: "/", env: paseoCliEnv(this.options.env), maxBuffer: limits.cliMaxBufferBytes, timeout: limits.cliMs },
-          (error, stdout, stderr) => {
-            const result = outcome(error, stdout, stderr, limits);
-            // A run that failed may have left something it started; an exit of its own leaves the group be.
-            finish(result, !result.ok && result.why.kind !== "exit" && result.why.kind !== "not-json");
-          },
+          (error, stdout, stderr) => finish(outcome(error, stdout, stderr, limits)),
         );
       } catch (error) {
         // Arguments it cannot pass at all, such as one with a NUL byte, throw.
-        finish({ ok: false, why: { kind: "not-started", code: errorCode((error as NodeJS.ErrnoException | null)?.code) } }, false);
+        finish({ ok: false, why: { kind: "not-started", code: errorCode((error as NodeJS.ErrnoException | null)?.code) } });
         return;
       }
       if (done) return;
       this.running.add(end);
       // The limit holds even when the program has ended but something it started keeps its output open.
-      timer = setTimeout(() => finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } }, true), limits.cliMs);
+      timer = setTimeout(() => finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } }), limits.cliMs);
     });
   }
 }
