@@ -70,7 +70,11 @@
   a model's limit has reset, the account counts as not checked for that model until a check with it finds room,
   and a check with the model that fails (no answer, Anthropic overloaded) no longer counts as room for it. When a
   turn fails at a model's limit, the accounts the agent may move to are checked with its model first, so it is no
-  longer moved to an account full for that model when Paseo named its model only then.
+  longer moved to an account full for that model when Paseo named its model only then. A model's limit holds
+  however many checks with the model fail after it, and also while the general check is older than half an hour
+  or failed, so an agent no longer opens on an account full for its model then. A waiting agent goes on with an
+  account only once a recent check with its model finds room there, not by the general check alone; the account
+  is checked with the model first when there is no such check.
   Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 
 ## 1.5.0

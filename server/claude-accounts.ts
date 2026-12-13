@@ -156,6 +156,14 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return model ? modelLimitChecks(historyOf(account, model)) : historyOf(account);
   }
 
+  /**
+   * Whether a fresh check of `account` with `model` that told its limit found room: a check of
+   * another request, or one that failed, tells nothing of the model's limit.
+   */
+  function modelRoom(account: string, model: string): boolean {
+    return accountState(limitHistory(account, model), now()).kind === "ok";
+  }
+
   /** Whether a move still holds by the checks now (`overrideHolds`), judged for the model of the move. */
   function moveHolds(override: Override): boolean {
     return overrideHolds(override, { accounts: settings.accounts, histories: store.histories(), modelChecks: store.modelChecks(), now: now() });
@@ -318,18 +326,30 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         // been written to or archived meanwhile.
         const waiting = store.waiting()[agentId];
         if (!waiting || deps.stop.begun) continue;
-        const at = now();
-        const account = resumeAccount({
-          waiting,
-          chosen: chosenAccount(settings, waiting.projectId),
-          override: store.override(agentId),
-          autoSwitch: settings.autoSwitch,
-          accounts: settings.accounts,
-          histories: store.histories(),
-          model: modelFor(agentId),
-          modelChecks: store.modelChecks(),
-          now: at,
-        });
+        const model = modelFor(agentId);
+        const judge = () =>
+          resumeAccount({
+            waiting,
+            chosen: chosenAccount(settings, waiting.projectId),
+            override: store.override(agentId),
+            autoSwitch: settings.autoSwitch,
+            accounts: settings.accounts,
+            histories: store.histories(),
+            model,
+            modelChecks: store.modelChecks(),
+            now: now(),
+          });
+        let account = judge();
+        if (account && model && !modelRoom(account, model)) {
+          // Only a check with its model shows whether the account has room for it, as at an open.
+          const name = account;
+          await check(name, CHECK_EVERY_MS - MINUTE, model).catch((error: Error) =>
+            log(`could not check Claude account ${name} with ${model} before agent ${agentId} goes on: ${error.message}`),
+          );
+          if (!store.waiting()[agentId] || deps.stop.begun) continue;
+          account = judge();
+          if (account && !modelRoom(account, model)) account = null;
+        }
         if (!account) continue;
         // Off the list first, so the turn the message starts is not taken for someone writing.
         await store.setWaiting(agentId, null);

@@ -10,6 +10,7 @@ import {
   DAY,
   decideSwitch,
   HOUR,
+  keepModelChecks,
   limitedUntil,
   limitEnded,
   MINUTE,
@@ -619,6 +620,58 @@ test("C10: for an agent's model, an account has room only when the newest check 
       if (!newest || newest.told === "room") assert.equal(state.kind, "ok");
       else if (NOW - newest.minutesAgo * MINUTE + newest.lasts * MINUTE > NOW) assert.equal(state.kind, "limited");
       else assert.equal(state.kind, "unknown", "a limit that ended since: unchecked for the model");
+    }),
+    params,
+  );
+});
+
+test("C10: a limit found with an agent's model holds until its reset, also while the general check is stale or failed", () => {
+  const accounts = [account("a"), account("b")];
+  const refused = classify({ status: 429, headers: modelRefused(NOW - MINUTE) }, NOW - MINUTE);
+  const models: ModelChecks = { a: { [FABLE]: [refused] } };
+  const fable = { model: FABLE, checks: models };
+  const b = [ok(NOW - MINUTE, 0.2, 0.3)];
+  // The general check of a is older than half an hour, or its newest one failed.
+  const stale = { a: [ok(NOW - 40 * MINUTE, 0.15, 0.54)], b };
+  const failed = { a: [ok(NOW - 40 * MINUTE, 0.15, 0.54), classify({ status: 529, headers: { "request-id": "req_1" } }, NOW - MINUTE)], b };
+  for (const histories of [stale, failed]) {
+    const state = stateFor(histories, "a", NOW, fable);
+    assert.equal(state.kind, "limited");
+    assert.equal(state.kind === "limited" && state.until, NOW - MINUTE + 4 * DAY);
+    const base = { chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+    assert.equal(accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account, "b", "an agent with the model opens elsewhere");
+    assert.equal(accountAtOpen({ ...base, model: "claude-opus-5-5", modelChecks: models }).account, "a", "other models: the general check");
+    assert.notEqual(stateFor(histories, "a", NOW).kind, "limited", "without a model: the general check alone");
+  }
+});
+
+test("C8: keeping only the newest checks with a model never changes what they tell, however many failed after a limit", () => {
+  const failures: CheckAnswer[] = [{ failure: "timeout" }, { status: 529, headers: { "request-id": "req_1" } }];
+  const check = fc.record({
+    minutesAgo: fc.integer({ min: 0, max: (3 * DAY) / MINUTE }),
+    told: fc.constantFrom("room", "refused", "failed", "failed", "failed"),
+    lasts: fc.integer({ min: 1, max: (5 * DAY) / MINUTE }),
+    failure: fc.integer({ min: 0, max: failures.length - 1 }),
+  });
+  fc.assert(
+    fc.property(fc.array(check, { maxLength: 40 }), fc.integer({ min: 2, max: 12 }), (generated, length) => {
+      const readings = [...generated]
+        .sort((x, y) => y.minutesAgo - x.minutesAgo)
+        .map(({ minutesAgo, told, lasts, failure }) => {
+          const at = NOW - minutesAgo * MINUTE;
+          if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
+          if (told === "refused") {
+            return classify({ status: 429, headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) } }, at);
+          }
+          return classify(failures[failure]!, at);
+        });
+      const kept = keepModelChecks(readings, length);
+      assert.ok(kept.length <= length, "no more than the length");
+      assert.deepEqual(kept, readings.filter((r) => kept.includes(r)), "in the order made");
+      assert.deepEqual(kept.slice(-1), readings.slice(-1), "the newest check stays");
+      const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
+      const judged = (list: readonly Reading[]) => stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: list } } });
+      assert.deepEqual(judged(kept), judged(readings));
     }),
     params,
   );

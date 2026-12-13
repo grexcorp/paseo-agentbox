@@ -919,3 +919,60 @@ test("C8: a failed check with a waiting agent's model leaves its model's limit s
   await until(() => modelsAsked().includes(`a ${FABLE}`), "a is checked with the model at the reset");
   await stop();
 });
+
+test("C8: a run of failed checks with a waiting agent's model, longer than the checks kept, leaves its model's limit standing and the check just after its reset planned", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  let t = Date.now();
+  const { h, stop } = start({ autoSwitch: true }, { now: () => t, timers });
+  // a has room by the general check but refuses the agent's model; b is full for every model.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  await h.runHook("agent.turn.after", failedTurn());
+  // Anthropic is overloaded for the model for a while: every check with it fails.
+  gateway.modelAnswers[`a ${FABLE}`] = { status: 529, headers: { "request-id": "req_0123456789" } };
+  for (let i = 0; i < 13; i++) {
+    t += 10 * MINUTE;
+    await h.rpc("agent-vault.claude.check", { account: "a" });
+  }
+  const status = await h.rpc("agent-vault.claude.status", {});
+  assert.equal(status.models.a[FABLE].at(-1).error, "anthropic", "the failed checks are kept");
+  assert.deepEqual(status.waiting.map((w: any) => w.agentId), ["agent-1"]);
+  assert.deepEqual(h.reloaded, []);
+  const report = await h.usageSource().fetch({ account: "a" });
+  assert.ok(report.details.some((d: any) => d.label === FABLE && d.value === "Limit reached"), "the card still shows the model's limit");
+  const resetIn = 96 * HOUR;
+  const atReset = timers.filter((x) => !x.cancelled && Math.abs(x.ms - (resetIn + 30_000)) < 5_000);
+  assert.ok(atReset.length >= 1, `a check with the model 30 s after the reset: ${timers.filter((x) => !x.cancelled).map((x) => x.ms).join(", ")}`);
+  await stop();
+});
+
+test("C7: a waiting agent goes on with an account only once a check with its model finds room there, not by the general check alone", async () => {
+  // a refuses the agent's model; b is full, and its check with the model fails.
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  gateway.modelAnswers[`b ${FABLE}`] = { status: 529, headers: { "request-id": "req_0123456789" } };
+  const { h, stop } = start({ autoSwitch: true });
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await h.runHook("agent.turn.after", failedTurn());
+  const waiting = async () => (await h.rpc("agent-vault.claude.status", {})).waiting.map((w: any) => w.agentId);
+  assert.deepEqual(await waiting(), ["agent-1"]);
+  // b is reset early: the general check finds room, the check with the model still fails.
+  gateway.answers.b = usage(0.2, 0.3);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.deepEqual(h.reloaded, [], "the general check's room is not room for its model");
+  assert.deepEqual(await waiting(), ["agent-1"]);
+  // A check with the model finds room on b: the agent goes on.
+  gateway.modelAnswers[`b ${FABLE}`] = usage(0.2, 0.3);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.deepEqual(h.reloaded, ["agent-1"]);
+  assert.deepEqual(h.sent, [{ id: "agent-1", text: "Continue." }]);
+  await stop();
+});

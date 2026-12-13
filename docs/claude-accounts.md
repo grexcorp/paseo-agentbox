@@ -64,8 +64,10 @@ Paseo's view of the agent (the model it runs with, else the one it was set to) w
 turn fails, and only for a Claude model id: an alias such as `opus`, or no model set, gets the general check
 alone. An account at a model's own limit counts as full for that model only, and once that limit's reset has
 passed it counts as not checked for that model until a check with the model finds room. A check with the model
-that fails (no answer, Anthropic overloaded) tells nothing of that limit: a limit found before it still holds, and
-the account is checked with the model again just after its reset. A waiting agent keeps its
+that fails (no answer, Anthropic overloaded) tells nothing of that limit: a limit found before it still holds,
+however many such checks follow, and the account is checked with the model again just after its reset. Like a
+general limit, a model's limit holds until its reset also while the general check is older than half an hour or
+failed. A waiting agent keeps its
 model on disk and a move made at a model's own limit names it, so after a restart the accounts are still checked
 with that model and judged for it. Further windows show as meters on the tab and in Paseo's usage list, and a
 model at its own limit as a line on the account's card.
@@ -114,7 +116,9 @@ automatically* off is never chosen, neither recommended nor switched to.
   one round.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until
   then. The agent **waits**: as soon as a check shows that the account it would get at its next open has room
-  (mostly the check just after a reset), the plugin opens it again and sends `Continue.`, and a notification
+  (mostly the check just after a reset; for an agent whose model has limits of its own, a check with that model
+  made in the last half hour, which the plugin makes first when there is none), the plugin opens it again and
+  sends `Continue.`, and a notification
   says so; when the agent cannot be opened again, a notification says to open it and send a message. Waiting
   agents are kept in a file, so a restart of the plugin or the daemon does not lose them; after a restart they
   go on once Paseo has called the plugin for anything (an agent, a terminal, a command, the tab), as timers get
@@ -138,7 +142,8 @@ automatically* off is never chosen, neither recommended nor switched to.
 `claude-accounts.json` in the plugin's folder (see [Reference](reference.md#files-the-plugin-keeps)): per account
 the last 48 checks (time, shares, resets, or the kind of error and the status), the agents moved automatically
 until their account is free, and the switch log; `claude-model-checks.json` the last 12 checks per account and
-model made with agents' models (dropped a week after a model's last check); `claude-waiting.json` the agents
+model made with agents' models, among them the newest one that told the model's limit when only failed checks
+came after it (dropped a week after a model's last check); `claude-waiting.json` the agents
 waiting for an account with room (agent ID, project, the account they stopped on, since when, and the agent's
 model when it has limits of its own). Never a question,
 an answer, a request ID or a token. The settings document `claude-accounts` holds the list, the gateway address and the choices; it is
