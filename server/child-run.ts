@@ -13,7 +13,10 @@ import { spawn } from "node:child_process";
 /**
  * The variables Node adds to a child's environment from the daemon's own, even when the env object handed to
  * `spawn` leaves them out (`copyProcessEnvToEnv` in Node's `child_process`). Set to `undefined` as an own
- * property, Node leaves each out. On z/OS, Node adds a few more of its own; the plugin does not run there.
+ * property, Node leaves each out. On z/OS, Node adds a few more of its own; the plugin does not run there. One
+ * more it adds cannot be left out: a daemon run under Node's permission model (`--permission`) has its permission
+ * flags added to the child's `NODE_OPTIONS` (`copyPermissionModelFlagsToEnv`), whatever the env object holds, so
+ * that a Node child runs under them too; that is a narrowing of B4 and PC2.
  */
 export const NODE_IMPLICIT_ENV = Object.freeze(["NODE_V8_COVERAGE"] as const);
 
@@ -30,7 +33,7 @@ export function allowedVariables(daemonEnv: NodeJS.ProcessEnv, allowed: readonly
 /**
  * A child's environment: the allowed variables (`allowedVariables`), and each name Node would add
  * (`NODE_IMPLICIT_ENV`) that is not one of them as an own property set to `undefined`, so the child gets
- * exactly the allowed ones.
+ * exactly the allowed ones (under Node's permission model, also its `NODE_OPTIONS`: `NODE_IMPLICIT_ENV`).
  */
 export function childEnv(daemonEnv: NodeJS.ProcessEnv, allowed: readonly string[]): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = allowedVariables(daemonEnv, allowed);
