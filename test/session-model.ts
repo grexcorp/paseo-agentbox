@@ -30,7 +30,8 @@ import { createHarness, must, nth, openRequest, replaceSettingsRead } from "./ha
  *   once the checks for leftovers had their turn. Excused only for a session of a connection that
  *   was replaced, when the log says such sessions may stay active until they expire. In a run with
  *   a stop, it is checked at the stop (excused for the connection in use when the stop's log says
- *   the next start revokes it) and again after the plugin was started anew on the same data.
+ *   the next start revokes it, or that the sessions of the connection in use at the stop may stay
+ *   active until they expire) and again after the plugin was started anew on the same data.
  * - S1-over: a session is not revoked while it fits the assignment and nothing else ends it.
  * - S5-renew: a session past half its lifetime is renewed (or the panel says why not); a launch
  *   that ran out of time mid-way never stops its project from renewing.
@@ -1017,15 +1018,23 @@ export class World {
    * a stop (`atStop`). A session of a connection that was replaced is excused when the log says
    * such sessions may stay active until they expire; at a stop, a session of the connection then in
    * use is excused when the stop's log says the next start revokes it (the model then starts the
-   * plugin anew and checks again).
+   * plugin anew and checks again), or says that the sessions of the connection in use at the stop
+   * may stay active until they expire (the stop could not read the settings, P5).
    */
   checkLost(atStop = false): Violation[] {
     const mayStay = this.logs.some((l) => /may stay active until they expire/.test(l));
     const nextStart = atStop && this.logs.some((l) => /the next start's check for leftovers revokes them/.test(l));
+    const currentMayStay =
+      atStop &&
+      this.logs.some((l) =>
+        /the Infisical connection in use at the stop may have left active was looked for before the stop; they may stay active until they expire/.test(
+          l,
+        ),
+      );
     return this.sessions
       .filter((s) => s.lost && !this.endedBy(s, Infinity))
       .filter((s) => !(mayStay && this.api(s.conn).retired !== null))
-      .filter((s) => !(nextStart && s.conn === this.apiAtStop))
+      .filter((s) => !((nextStart || currentMayStay) && s.conn === this.apiAtStop))
       .map((s) => ({
         inv: "S1-lost" as const,
         message:
