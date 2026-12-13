@@ -30,8 +30,9 @@
   reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
-- **Boxes:** an optional, read-only *Boxes* tab with each project's box (state, whether its image is current,
-  preview and role) next to its services and Claude account, read from a program the daemon's environment names.
+- **Boxes:** an optional *Boxes* tab with each project's box (state, whether its image is current, preview and
+  role) next to its services and Claude account, read from a program the daemon's environment names. The same
+  program creates, rebuilds, stops, starts and deletes boxes ([Calls of the Boxes tab](#calls-of-the-boxes-tab)).
   See [Setup](setup.md#box-overview-optional).
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
@@ -162,3 +163,18 @@ anything in Paseo (workspace metadata, agent reloads and messages, notifications
 Sessions and the Infisical access token live only in the plugin's memory; tokens and the client secret are never
 logged or shown, and the panel shows only "valid until". The connection test's session carries the label
 `paseo connection test` and the metadata `paseo-probe`, lives one minute and is revoked right away.
+
+## Calls of the Boxes tab
+
+- `agent-vault.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
+  call, and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
+  latest). A job has `action`, `name`, `data`, `state` (`running`, `done`, `inUse`, `refused` or `failed`),
+  `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
+  `could not start`, `too much output` or `stopped with the plugin`), `startedAt` and `endedAt`.
+- `agent-vault.boxes.action`, input `{ action, name, data? }` and no other key: `action` is `new`, `renew`,
+  `stop`, `start` or `rm`, `name` a box name, `data` (`true` only with `rm`) also deletes the box's files and
+  chats. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
+  or `{ ok: false, reason }` with `unavailable` (no box command on this host), `invalid` (a request the plugin
+  does not run, such as `rm none`), `busy` (the box has a job under way, or 4 jobs run) or `stopping`.
+
+What the box command is called with, and what its exit codes mean, is in [Setup](setup.md#actions).

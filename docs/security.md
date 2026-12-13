@@ -38,14 +38,28 @@ account names and the switch log, never a question, an answer or a token. `CLAUD
 account, it grants nothing: whoever reaches the gateway reaches every account on it, and an agent can set the
 variable itself. Separate accounts at the gateway, not in the plugin.
 
-## Box overview
+## Box overview and actions
 
 The program behind the *Boxes* tab is named only by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never
 by a plugin setting: settings can be changed from every connected app, and a setting would let whoever changes
-them make the daemon run a program of their choice. The program runs as the daemon user, without a shell and with
-a fixed set of arguments, and gets only the few variables of the daemon's environment that
-[Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can still read whatever the
-daemon user can, the plugin's credential files too, so name only a program you trust. Its output is checked strictly
-([Setup](setup.md#box-overview-optional)): an entry with one invalid value is dropped whole, and its text never
-reaches the log. The app shows the values as plain text, never as markup, and opens a preview only as an
-`https://` address, checked again right before it is opened.
+them make the daemon run a program of their choice. The program runs as the daemon user, without a shell, in the
+folder `/`, and gets only the few variables of the daemon's environment that
+[Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can
+still read whatever the daemon user can, the plugin's credential files too, so name only a program you trust.
+
+The list always runs as `ls --json`. An action from the tab runs with exactly two arguments, the action and the
+box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three for `rm NAME --data`. One function
+builds these arguments; the request can bring nothing else: no path, no further argument, no setting. The name
+has to match the box name pattern, `--data` comes only with `rm`, and `rm none` is never run, with or without
+`--data`.
+
+Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
+password can create, rebuild, stop and delete boxes, and with *Also delete files and chats* delete a box's
+project folder and home for good. The box command itself refuses `renew`, `stop` and `rm` while a chat or
+terminal runs in the box.
+
+The program's output never reaches the log, an answer or an error. The list's output is checked strictly
+([Setup](setup.md#box-overview-optional)): an entry with one invalid value is dropped whole. An action's output
+(at most 64 KiB of each of its two outputs) is read only to tell "is in use" from another refusal; the app gets
+only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
+markup, and opens a preview only as an `https://` address, checked again right before it is opened.
