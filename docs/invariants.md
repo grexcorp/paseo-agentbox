@@ -374,6 +374,12 @@ meaning: `test/sb-stage1.test.ts`, `test/sb-stage1-last-check.test.ts`, `test/sb
 `test/sb-push.test.ts`, `test/sb-time-limits.test.ts` and `test/sb-settings-plugin.test.ts`, on the helpers of
 `test/switchboard/runs.ts`; the cases new here are in `test/sb-runs.test.ts`.
 
+Not covered, a boundary of Paseo ([security](security.md), "Scheduled runs"): a run is known by its label
+`paseo.schedule-id`, and for a schedule the owner listed nothing binds the run to that schedule's project. Paseo
+0.21.2 refuses `paseo.` labels only from callers that name a calling agent (`callerAgentId`); a client's create
+without it (the owner's rights on the daemon) can set the label. A run of an agent schedule is bound to its project
+by the mark (SS2).
+
 | ID | Invariant | Test |
 |---|---|---|
 | SR1 | Only a silent run of an enabled schedule is archived, with its workspace when no other open agent is in it: a run whose first answer's first non-empty line is `silent` (ASCII case, ASCII whitespace, one trailing full stop) and nothing else. Background agents, subagents, runs of schedules not enabled, runs already marked, runs that failed, were canceled, wait on a permission, are archived or have more than one turn are never archived; settings or Paseo that cannot be read allow nothing. Your files on disk are never touched. | "a silent run of an enabled schedule is archived with its workspace", the "row 1" to "row 6 (blocker)" cases, the workspace protection cases and "archiving a run and its workspace never touches the files on disk" in `test/sb-stage1.test.ts`; "property: a run is archived exactly when its first answer is silent, and its push holds only fixed texts, the project name, the count and the tags" |

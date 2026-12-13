@@ -93,6 +93,25 @@ The CLI's output never reaches a log, an error or an answer: a run hands its par
 with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
 has to match `^[A-Z][A-Z0-9_]{0,63}$`.
 
+## Scheduled runs
+
+Stage 1 of the Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label
+`paseo.schedule-id`, which Paseo's scheduler sets on the agent it starts, and archives a silent run with its
+workspace. A run of an agent schedule is bound to its project by the schedule's signed mark (SS2); a run of a
+schedule the owner listed is taken as its label names it, since the part cannot check it against the schedule's own
+runs. Paseo reserves labels starting with `paseo.` only against callers that are agents: its caller policy refuses
+them when the request names a calling agent through `callerAgentId` (Paseo 0.21.2,
+`server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used by the agent tools in
+`server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets the owner's policy,
+which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent (`server/session.js` lines
+3891-3899, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the client sends itself.
+Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's rights on the
+daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. Agents do not
+reach the daemon: its socket is not in the box, Paseo's agent tools are off and the host's address is blocked, and
+stage 1 does not mount the socket either. This is a boundary of Paseo, not a check of the plugin; the upstream watch
+checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
+([invariants](invariants.md), stage 1).
+
 ## Messages listener
 
 Once the messages document says `activeIn: "agent-vault"` and stage 2 is on, the Switchboard part listens on the

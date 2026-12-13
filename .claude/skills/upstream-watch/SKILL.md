@@ -141,6 +141,13 @@ Kept here; a run does not derive them anew.
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
   for the decision table.
+- **Paseo, labels a client sets** (a premise of stage 1, docs/security.md "Scheduled runs"): Paseo refuses labels
+  starting with `paseo.` only from callers that name a calling agent (`callerAgentId`; `agent-caller-policy.ts`,
+  used by the agent tools), while an agent create without `callerAgentId` gets the owner's policy and keeps its
+  labels as sent (`resolveSessionCreateAgentIntent` in `session.ts`, `create-agent/intent.ts`); `callerAgentId` is
+  a field the client sends itself. So faking a scheduled run takes the owner's rights on the daemon. Does Paseo
+  still reserve `paseo.` labels against agent callers, and does the client still set `callerAgentId` itself? A
+  change is a question for stage 1, which takes `paseo.schedule-id` as it is for a schedule the owner listed.
 - **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`,
   `listener.ts`, `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered after the
   vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order added)
