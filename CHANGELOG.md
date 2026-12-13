@@ -39,9 +39,10 @@
 - A stop whose read of the settings is slow, never answers or throws at once no longer holds up the revocations or
   keeps the stop from returning: the read gets a small share of the stop's time and the revocations the rest; a read
   that does not answer in its share counts as unreadable (the revocations use the connection in use, and the log
-  says the sessions it could not look for may stay active until they expire). A stop that launches held up past its
-  time no longer reads the settings afterwards; the log then says that what is left may stay active until it
-  expires, naming the connection in use at the stop
+  says the sessions it could not look for may stay active until they expire). When launches hold a stop up past its
+  time, its report no longer waits for the settings: the log then says that what is left may stay active until
+  it expires, naming the connection in use at the stop; the stop's revocations once the launches end still read
+  the settings, within a small share of their own time
 
 ## 1.5.0
 

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { settingsSchema, type Settings } from "../shared/settings";
+import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
+import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 
@@ -195,6 +195,26 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       if (!handler) throw new Error(`no rpc ${name}`);
       return handler(input, { paseo });
     },
+  };
+}
+
+/** What a read of the plugin's settings answers. */
+export type SettingsState = PluginSettingsState<typeof settingsSchema>;
+
+/**
+ * Replaces the read of the plugin's settings (not of its Claude accounts) with `read`, which gets
+ * the real read to make; for plugins created afterwards.
+ */
+export function replaceSettingsRead(
+  h: { server: PluginServerContext },
+  read: (real: () => Promise<SettingsState>) => Promise<SettingsState>,
+): void {
+  const register = h.server.registerSettings.bind(h.server);
+  h.server.registerSettings = (definition) => {
+    const handle = register(definition);
+    if (definition.id !== settingsDefinition.id) return handle;
+    const real = () => handle.read() as Promise<SettingsState>;
+    return { ...handle, read: (() => read(real)) as typeof handle.read };
   };
 }
 

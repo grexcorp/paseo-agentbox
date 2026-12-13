@@ -170,6 +170,8 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
     arbitrary: fc.record({
       t: fc.constant("stop" as const),
       short: fc.oneof({ weight: 2, arbitrary: fc.constant(false) }, { weight: 1, arbitrary: fc.constant(true) }),
+      // Some stops' reads of the settings run out of their share of the stop's time.
+      readShort: fc.oneof({ weight: 2, arbitrary: fc.constant(false) }, { weight: 1, arbitrary: fc.constant(true) }),
     }),
   },
 );

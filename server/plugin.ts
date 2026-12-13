@@ -53,7 +53,8 @@ const HOOK_BUDGET_MS = 10_000;
 const STOP_BUDGET_MS = 1_800;
 /**
  * The share of the stop's time its read of the settings may take (reads take a few tens of
- * milliseconds), so a slow one leaves the rest to the revocations.
+ * milliseconds), so a slow one leaves the rest to the revocations; also of the time of its own a
+ * stop's turn gets when launches held it up past the stop's time.
  */
 const STOP_READ_MS = 300;
 /** How long a launch waits for a CA fetch that is under way. */
@@ -182,8 +183,8 @@ interface NextStart {
 
 /**
  * Nothing is left to the next start, and no client is retired: when there is no connection, when the
- * settings cannot be read (also not within the read's share of the stop's time), and when the stop's
- * time is up before a decision was made.
+ * settings cannot be read in time (see `STOP_READ_MS`), and in the report after the stop's time is up
+ * when the stop's turn has not decided yet.
  */
 const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: false });
 
@@ -836,8 +837,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * another connection or cannot be read, when the next start connects otherwise or not at all and
    * its check cannot see what `c`'s identity left), and `replaced`, whether the saved settings make
    * another connection (a connection or credential change the stop overtook). The read gets
-   * `STOP_READ_MS` of the stop's time, and less when `signal` aborts first; one that does not answer
-   * in it counts as one that cannot be read.
+   * `STOP_READ_MS`, and less when `signal`, the time the stop's turn runs under, aborts first; one
+   * that does not answer in it counts as one that cannot be read.
    */
   async function nextStart(c: Connection | null, signal: AbortSignal): Promise<NextStart> {
     if (!c?.vault) return NOTHING_FOR_NEXT_START;
@@ -867,24 +868,23 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
-    // Decided once, with the connection in use then: by the stop's turn, or as leaving nothing to
-    // the next start once the stop's time is up before the turn decided. The first decision wins
-    // (`decision ??=`): the report after the time is up may decide while the turn's read runs.
-    let decision: NextStart | null = null;
+    // What the report after the time is up says: the first decision made, by the stop's turn or,
+    // when the time was up before the turn decided, by the report itself (nothing for the next
+    // start). A turn that decides after the report acts on its own decision.
+    let reported: NextStart | null = null;
     // The connection in use when the stop's turn came; until then, `connection`.
     let last: Connection | null = null;
     const revoking = lock.exclusive(async () => {
       last = connection;
-      // Once the stop's time is up the settings are not read any more: launches that held the
-      // turn up past it leave nothing to the next start.
-      if (limit.signal.aborted) decision ??= NOTHING_FOR_NEXT_START;
-      // The read takes only a small share of the stop's time, so the revocations have the rest.
-      const read = decision ?? (await nextStart(connection, limit.signal));
-      const { next, replaced } = (decision ??= read);
-      // Picked after the read, with its own time from then when the stop's time is up by now: when
-      // launches held the turn up past it, or it ran out during the read, and the process still
-      // runs, the revocations still get their chance.
-      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
+      // The time the turn runs under: the stop's, or a time of its own from now when launches held
+      // the turn up past it and the process still runs.
+      const turnSignal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
+      const turnDecision = await nextStart(connection, turnSignal);
+      reported ??= turnDecision;
+      const { next, replaced } = turnDecision;
+      // Picked after the read: when the stop's time ran out during it, the revocations get a time
+      // of their own from then, so they still get their chance.
+      const signal = turnSignal.aborted ? timeoutSignal(STOP_BUDGET_MS) : turnSignal;
       connection = null;
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.
@@ -904,9 +904,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     await untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined);
     limit.clear();
     if (!r) {
-      // No read of the settings once the time is up: the decision if it is made, otherwise nothing
-      // for the next start.
-      const { next } = (decision ??= NOTHING_FOR_NEXT_START);
+      // The report never waits for the settings: the turn's decision if it is made, otherwise
+      // nothing for the next start.
+      const { next } = (reported ??= NOTHING_FOR_NEXT_START);
       log(
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
           (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),

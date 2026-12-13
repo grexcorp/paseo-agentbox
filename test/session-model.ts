@@ -8,7 +8,7 @@ import { expandEntries } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, must, nth, openRequest } from "./harness";
+import { createHarness, must, nth, openRequest, replaceSettingsRead } from "./harness";
 
 /*
  * A model of the session lifecycle, used by test/session.model.test.ts to check these invariants
@@ -42,7 +42,9 @@ import { createHarness, must, nth, openRequest } from "./harness";
  *
  * The plugin runs on the model's clock (`time` events move it and run the plugin's upkeep), with
  * time limits the model decides: a launch or stop marked short runs out of time when the pacer
- * opens its gate. Workspace lookups pass a gate too, so a launch can run out of time during one.
+ * opens its gate. Workspace lookups pass a gate too, so a launch can run out of time during one;
+ * so do the settings read of a stop marked `readShort` and that read's share of the stop's time,
+ * so the read can run out of its share.
  *
  * Every request the plugin sends to Infisical passes two gates: one before the mock sees it and
  * one before the plugin sees the answer. A pacer decides when a gate opens: in the random tests
@@ -74,7 +76,8 @@ export type ModelEvent =
   | { t: "glitch"; mock: MockName; n: number; lost?: boolean }
   | { t: "status"; project: string }
   | { t: "time"; minutes: number }
-  | { t: "stop"; short?: boolean };
+  /** `readShort`: its read of the settings runs out of its share of the stop's time when the pacer says. */
+  | { t: "stop"; short?: boolean; readShort?: boolean };
 
 export interface ModelConfig {
   onFailure: "start-without" | "block";
@@ -227,7 +230,9 @@ export function describeEvent(e: ModelEvent): string {
     case "time":
       return `${e.minutes} minutes pass`;
     case "stop":
-      return `stop the plugin${e.short ? " (runs out of time when the pacer says)" : ""}`;
+      return `stop the plugin${e.short ? " (runs out of time when the pacer says)" : ""}${
+        e.readShort ? " (its read of the settings runs out of its share when the pacer says)" : ""
+      }`;
   }
 }
 
@@ -359,6 +364,8 @@ export class World {
   /** The launch whose hook is being called, for its time limit. */
   private launching: LaunchRec | null = null;
   private stopOp: OpRec | null = null;
+  /** The stop under way was marked `readShort`: its settings read and that read's share pass gates. */
+  private stopRead = false;
   private readonly lost: Record<MockName, number> = { A: 0, B: 0 };
   private inflight = 0;
   private idleWaiters: Array<() => void> = [];
@@ -397,6 +404,12 @@ export class World {
       if (CREATED_WS.includes(id)) continue;
       this.h.workspaces.set(id, { id, projectId, projectDisplayName: projectId.toUpperCase() });
     }
+    // At a stop marked `readShort`, the settings read passes a gate, so its share of the stop's
+    // time can run out first.
+    replaceSettingsRead(this.h, async (real) => {
+      if (this.stopRead) await this.pacer.gate("-> settings read at the stop");
+      return real();
+    });
     // Workspace lookups pass a gate, so a launch can run out of time during one.
     const ref = this.h.paseo.workspaces.ref;
     this.h.paseo.workspaces.ref = (id: string) => {
@@ -456,16 +469,26 @@ export class World {
   restart(): void {
     if (!this.stopped) throw new Error("restart() needs a stop first");
     this.stopped = false;
+    this.stopRead = false;
     this.start();
   }
 
-  /** A time limit that passes only when the pacer opens its gate, for launches and stops marked short. */
+  /**
+   * A time limit that passes only when the pacer opens its gate, for launches and stops marked
+   * short and for the settings read of a stop marked `readShort`.
+   */
   private timeLimit(purpose: TimeLimitPurpose): TimeLimit {
     const controller = new AbortController();
     const launch = purpose === "start" ? this.launching : null;
     if (purpose === "start") this.launching = null;
     const op = purpose === "stop" ? this.stopOp : null;
-    const label = launch?.short ? `budget of launch #${launch.n} passes` : op?.short ? "budget of the stop passes" : null;
+    const label = launch?.short
+      ? `budget of launch #${launch.n} passes`
+      : op?.short
+        ? "budget of the stop passes"
+        : purpose === "stop read" && this.stopRead
+          ? "share of the stop's read of the settings passes"
+          : null;
     if (label) {
       void this.pacer.gate(label).then(() => {
         if (op) op.budgetPassed ??= this.tick();
@@ -841,6 +864,7 @@ export class World {
         this.apiAtStop = this.apis.at(-1)?.k ?? null;
         const op = this.op(tag, "stop", (x) => x.asked < (op.end ?? Infinity));
         op.short = e.short ?? false;
+        this.stopRead = e.readShort ?? false;
         this.stopOp = op;
         const stopping = this.stopPlugin();
         this.stopOp = null;

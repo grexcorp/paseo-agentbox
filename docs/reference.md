@@ -169,9 +169,10 @@ Revocation reaches the proxy within its poll interval (60 seconds by default). R
 effort: Paseo terminates a stopping plugin after two seconds. At stop the plugin also looks for sessions a
 request without an answer may have left. When it cannot look, the log says so, and the next start's check
 revokes what is left. That is why the plugin also cleans up at start. When the stop runs out of its time (a
-launch under way holds it up), it does not read the settings again to learn which connection the next start
-uses: the log says that what is left, and a session the launch still gets, may stay active until it expires,
-though the next start's check still finds it when that start uses the same connection. A change of the
+launch under way holds it up), its report does not wait for the settings to learn which connection the next
+start uses: the log says that what is left, and a session the launch still gets, may stay active until it
+expires, though the next start's check still finds it when that start uses the same connection. Once the launch
+ends, the stop still revokes, with a short read of the settings and a time of its own. A change of the
 connection or the credentials the stop came before is applied only by the next start, whose check cannot see
 the sessions of the identity before; the log then says that they may stay active until they expire. The log
 says the same when the stop cannot read the settings within a small share of its time: it does not wait for
