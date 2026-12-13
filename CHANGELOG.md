@@ -37,9 +37,9 @@
   session it could not look for: the next start uses the new connection, which cannot see it, so the log says that
   such sessions may stay active until they expire, and the old client no longer logs in again
 - A stop whose read of the settings is slow or never answers no longer holds up the revocations or keeps the stop
-  from returning: the read gets the stop's time, and one that does not answer in it counts as unreadable (the
-  revocations use the connection in use, and the log says the sessions it could not look for may stay active until
-  they expire)
+  from returning: the read gets a small share of the stop's time (300 ms) and the revocations the rest, so they end
+  before the stop returns; a read that does not answer in its share counts as unreadable (the revocations use the
+  connection in use, and the log says the sessions it could not look for may stay active until they expire)
 
 ## 1.5.0
 

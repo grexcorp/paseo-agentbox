@@ -15,7 +15,7 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until } from "./harness";
+import { createHarness, openRequest, settle } from "./harness";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
@@ -619,7 +619,7 @@ for (const failure of ["fails", "says invalid"] as const) {
 }
 
 for (const read of ["answers only after the stop's time", "never answers"] as const) {
-  test(`P5: a stop whose read of the settings ${read} returns in its time and revokes with the connection in use`, async () => {
+  test(`P5: a stop whose read of the settings ${read} revokes with the connection in use before it returns`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
     let holding = false;
@@ -640,7 +640,9 @@ for (const read of ["answers only after the stop's time", "never answers"] as co
       };
       return { ...handle, read };
     };
-    const { controller, timeLimit } = handLimit();
+    // The stop's time is the real one (1.8 s, as Paseo's SIGTERM comes 2 s after asking); the deadline
+    // of its read passes when the test says.
+    const readDeadline = new AbortController();
     const logs: string[] = [];
     const stop = createPlugin(h.server, {
       hostId: "testhost-1234",
@@ -648,31 +650,33 @@ for (const read of ["answers only after the stop's time", "never answers"] as co
       log: (m) => logs.push(m),
       pruneIntervalMs: 60_000,
       dataDir: join(h.dir, "data"),
-      timeLimit,
+      timeLimit: (ms, purpose) => {
+        if (purpose === "stop read") return { signal: readDeadline.signal, clear: () => undefined };
+        const own = new AbortController();
+        const timer = setTimeout(() => own.abort(), ms);
+        return { signal: own.signal, clear: () => clearTimeout(timer) };
+      },
     });
     await h.runHook("agent.open.before", { request: openRequest() });
     assert.equal(mock.activeSessions().length, 1);
     // The client's access token no longer counts, so revoking needs a new login: a retired client cannot.
     mock.expireAccessTokens();
     holding = true;
-    let returned = false;
+    let activeAtReturn = -1;
     const stopped = stop().then(() => {
-      returned = true;
+      activeAtReturn = mock.activeSessions().length;
     });
     await began;
-    controller.abort();
-    await until(() => returned, "the stop returned once its time was up, its read of the settings still under way");
+    readDeadline.abort();
+    await stopped;
+    assert.equal(activeAtReturn, 0, "the session was revoked by the client in use, logging in again, before the stop returned");
     if (read === "answers only after the stop's time") {
-      // Settings that make another connection: a stop that still took them would retire the client.
+      // Settings that make another connection, too late: the stop took none of them.
       const state = await realRead();
       answer({ ...state, values: { ...state.values, projectId: "prj-other" } });
     }
-    await until(() => mock.activeSessions().length === 0, "the session revoked by the client in use, logging in again");
-    await stopped;
-    assert.ok(
-      logs.some((m) => m.includes("ran out of time") && m.includes("which may stay active until it expires")),
-      `the log says the sessions may stay active: ${logs.join(" | ")}`,
-    );
+    assert.ok(logs.includes("revoked 1 session(s) on stop"), `the log says the stop revoked the session: ${logs.join(" | ")}`);
+    assert.ok(!logs.some((m) => m.includes("ran out of time")), "the stop did not run out of time");
     assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
   });
 }

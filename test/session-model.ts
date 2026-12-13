@@ -460,7 +460,7 @@ export class World {
   }
 
   /** A time limit that passes only when the pacer opens its gate, for launches and stops marked short. */
-  private timeLimit(purpose: "start" | "stop"): TimeLimit {
+  private timeLimit(purpose: "start" | "stop" | "stop read"): TimeLimit {
     const controller = new AbortController();
     const launch = purpose === "start" ? this.launching : null;
     if (purpose === "start") this.launching = null;

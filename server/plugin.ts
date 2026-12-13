@@ -1,4 +1,4 @@
-import { timeoutSignal } from "./signal";
+import { anySignal, timeoutSignal } from "./signal";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -51,6 +51,11 @@ import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
 const STOP_BUDGET_MS = 1_800;
+/**
+ * The share of the stop's time its read of the settings may take (reads take a few tens of
+ * milliseconds), so a slow one leaves the rest to the revocations.
+ */
+const STOP_READ_MS = 300;
 /** How long a launch waits for a CA fetch that is under way. */
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
@@ -71,8 +76,8 @@ export interface PluginDeps {
   /** The plugin's own folder; defaults to `$PASEO_HOME/plugin-data/agent-vault`. */
   dataDir?: string;
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
-  /** Makes the time limit of a start or a stop; replaceable for tests. Defaults to a timer. */
-  timeLimit?: (ms: number, purpose: "start" | "stop") => TimeLimit;
+  /** Makes the time limit of a start, a stop or the stop's read of the settings; replaceable for tests. Defaults to a timer. */
+  timeLimit?: (ms: number, purpose: "start" | "stop" | "stop read") => TimeLimit;
   /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. */
   every?: (ms: number, upkeep: () => void) => () => void;
   /** Runs `run` once after `ms` and returns what cancels it; replaceable for tests. */
@@ -823,12 +828,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * vault the next start's check for leftovers uses (the one of `c`, unless the saved settings make
    * another connection or cannot be read, when the next start connects otherwise or not at all and
    * its check cannot see what `c`'s identity left), and `replaced`, whether the saved settings make
-   * another connection (a connection or credential change the stop overtook). A read that does not
-   * answer before `signal` aborts counts as one that cannot be read.
+   * another connection (a connection or credential change the stop overtook). The read gets
+   * `STOP_READ_MS` of the stop's time, and less when `signal` aborts first; one that does not answer
+   * in it counts as one that cannot be read.
    */
   async function nextStart(c: Connection | null, signal: AbortSignal): Promise<NextStart> {
     if (!c?.vault) return UNREADABLE;
-    const state = await untilAborted(settingsHandle.read(), signal, "settings not read in time").catch(() => null);
+    const readLimit = timeLimit(STOP_READ_MS, "stop read");
+    const deadline = anySignal([signal, readLimit.signal]);
+    const state = await untilAborted(settingsHandle.read(), deadline.signal, "settings not read in time")
+      .catch(() => null)
+      .finally(() => {
+        deadline.release();
+        readLimit.clear();
+      });
     if (state?.status !== "ready") return UNREADABLE;
     const same = connectionKey(state.values as Settings, credentialGeneration) === c.key;
     return { next: same ? c.vault : null, replaced: !same };
@@ -845,24 +858,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
     const limit = timeLimit(STOP_BUDGET_MS, "stop");
-    // `signal`, or once it has aborted a time of its own from now: when launches or the settings
-    // read held the stop up past its time and the process still runs, the revocations still get
-    // their chance.
-    const ownTime = (signal: AbortSignal) => (signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : signal);
     // Decided once, with the connection in use then: by the stop's turn, or as unreadable by the
     // report after the time is up when the turn has not decided by then.
     let decision: NextStart | null = null;
     const revoking = lock.exclusive(async () => {
       const last = connection;
-      // The stop's time bounds the read, as it bounds the revocations.
-      let signal = ownTime(limit.signal);
+      // Its own time from when it can run: when launches held it up past the stop's time and the
+      // process still runs, the revocations still get their chance. The read takes only a small
+      // share of it, so the revocations have the rest.
+      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
       const read = decision ?? (await nextStart(connection, signal));
       const { next, replaced } = (decision ??= read);
       connection = null;
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.
       if (replaced) last?.vault?.api.retire?.();
-      signal = ownTime(signal);
       // The checks still noted (a session request without an answer, the start's own) run now too.
       const [r] = await Promise.all([manager.revokeAll("the plugin stopped", signal), leftovers.finish(signal, next)]);
       return r;
