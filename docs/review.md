@@ -127,3 +127,5 @@ existing structure did not prevent it. Order by severity. Keep it short.
 - Classify every fix as described in [CONTRIBUTING.md](../CONTRIBUTING.md). A finding in a known class means
   the structure has a gap: find the gap, not only the instance.
 - A round with no blockers ends the review.
+- The root fix of a bug class is a pull request of its own with its own review (a review and a counter-check,
+  at most two rounds of fixes); it does not count as a round of the pull request in which the class showed up.
