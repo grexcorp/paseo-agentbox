@@ -13,10 +13,11 @@ export type { ButtonKind, Tone };
  */
 const ROW_PADDING = 16;
 const NOTICE_PADDING = 12;
-const SMALL = 12;
-const BASE = 14;
-const SMALL_LINE = 18;
-const BASE_LINE = 20;
+/** The type scale, for screens that draw text of their own beside these pieces. */
+export const SMALL = 12;
+export const BASE = 14;
+export const SMALL_LINE = 18;
+export const BASE_LINE = 20;
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the

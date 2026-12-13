@@ -36,7 +36,7 @@ import {
 } from "./boxes-view";
 import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
-import { AttentionCard, Button, Facts, Meter, Notice, RowNotice, StateLine, StatusPill } from "./visuals";
+import { AttentionCard, BASE, BASE_LINE, Button, Facts, Meter, Notice, RowNotice, SMALL, SMALL_LINE, StateLine, StatusPill } from "./visuals";
 
 /**
  * The Boxes tab: each project of this host with its box (found by the project's folder name) and
@@ -176,7 +176,7 @@ function TopLine({
   onRefresh(): void;
   onNew(): void;
 }) {
-  const quiet = { color: theme.colors.foregroundMuted, fontSize: 13 };
+  const quiet = { color: theme.colors.foregroundMuted, fontSize: SMALL + 1 };
   if (view.note !== null) {
     return (
       <SettingsSection title={BOX_TEXTS.tab}>
@@ -196,7 +196,7 @@ function TopLine({
         </Pressable>
         <View style={{ marginLeft: "auto" }}>{view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}</View>
       </View>
-      {view.skipped !== null ? <Text style={{ ...quiet, fontSize: 12, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
+      {view.skipped !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
     </View>
   );
 }
@@ -224,11 +224,11 @@ function Row({
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 3 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>{row.title}</Text>
+          <Text style={{ color: theme.colors.foreground, fontSize: BASE }}>{row.title}</Text>
           {row.state !== null || row.hint !== null ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
               {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
-              {row.hint !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{row.hint}</Text> : null}
+              {row.hint !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.hint}</Text> : null}
             </View>
           ) : null}
         </View>
@@ -299,10 +299,10 @@ function Row({
                     theme={theme}
                   />
                 ) : null}
-                {row.more.sharedNote !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{row.more.sharedNote}</Text> : null}
+                {row.more.sharedNote !== null ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL }}>{row.more.sharedNote}</Text> : null}
               </View>
               {row.more.setUpLine !== null ? (
-                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{row.more.setUpLine}</Text>
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{row.more.setUpLine}</Text>
               ) : null}
             </View>
           ) : null}
@@ -349,7 +349,7 @@ function Actions({ children }: { children: ReactNode }) {
 }
 
 function Body({ text, theme }: { text: string; theme: PluginTheme }) {
-  return <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>{text}</Text>;
+  return <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{text}</Text>;
 }
 
 interface ModalProps {
@@ -441,10 +441,10 @@ function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps &
               backgroundColor: theme.colors.surface1,
               color: theme.colors.foreground,
               paddingHorizontal: 12,
-              fontSize: 14,
+              fontSize: BASE,
             }}
           />
-          <Text style={{ color: check.error ? theme.colors.statusDanger : theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
+          <Text style={{ color: check.error ? theme.colors.statusDanger : theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>
             {check.message}
           </Text>
         </View>

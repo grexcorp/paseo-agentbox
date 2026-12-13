@@ -433,6 +433,11 @@ test("the Boxes tab's texts write an ellipsis as one character, never three dots
   }
 });
 
+test("the Boxes tab takes its type sizes from the visuals, not numbers of its own", () => {
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
+});
+
 /** Everything the tab can send from a view: main buttons, the dialogs behind More, New Box. */
 function requestsOf(view: BoxesView, names: readonly string[], projects: typeof PROJECTS, result: BoxesResult, state: TabState) {
   const out: Array<{ request: object; from: string }> = [];
