@@ -29,6 +29,7 @@ import {
   type BoxGroups,
 } from "../shared/box-groups";
 import { sourcesIn } from "./sources";
+import { parseSource } from "./source-code";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 400) };
 
@@ -445,8 +446,7 @@ test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which
  * way (functions of one change each, applied by `reduce`) are not found.
  */
 function severalChanges(file: string, source: string, changes: readonly string[]): string[] {
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const code = parseSource(file, source);
   const scopes: ts.Node[] = [code];
   const helpers = new Map<string, ts.Node>();
   const collect = (node: ts.Node): void => {

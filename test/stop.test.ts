@@ -1,5 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ import {
   type PluginApi,
   type SettingsState,
 } from "./harness";
+import { isRunnableFunction, nodesIn, parseSource } from "./source-code";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
@@ -1187,169 +1189,115 @@ const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
  */
 const OWN_NAMES: readonly string[] = ["untilAborted", "timeoutSignal", "anySignal", "timeLimit", ...Object.keys(STOP_PATH)];
 
-/**
- * `code` without its comments. Strings, template literals and regular expressions stay as they are
- * (a template literal is read up to its next backtick, which the stop path never nests).
- */
-function withoutComments(code: string): string {
-  let out = "";
-  // Where a `/` begins a regular expression rather than a division.
-  const beforeRegExp = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$/;
-  for (let i = 0; i < code.length; ) {
-    const c = code[i]!;
-    const literal =
-      c === '"' || c === "'" || c === "`" ? c : c === "/" && !"/*".includes(code[i + 1] ?? "") && beforeRegExp.test(out) ? "/" : null;
-    if (literal) {
-      let j = i + 1;
-      for (let inClass = false; j < code.length && (code[j] !== literal || inClass); j++) {
-        if (code[j] === "\\") j++;
-        else if (literal === "/" && code[j] === "[") inClass = true;
-        else if (literal === "/" && code[j] === "]") inClass = false;
-      }
-      out += code.slice(i, j + 1);
-      i = j + 1;
-    } else if (code.startsWith("//", i)) {
-      const end = code.indexOf("\n", i);
-      i = end < 0 ? code.length : end;
-    } else if (code.startsWith("/*", i)) {
-      const end = code.indexOf("*/", i + 2);
-      i = end < 0 ? code.length : end + 2;
-    } else {
-      out += c;
-      i++;
-    }
-  }
-  return out;
+/** The first function `name` of `source`, read by the compiler: a function declaration or a named function expression. */
+function stopPathFunction(source: string, name: string): ts.FunctionDeclaration | ts.FunctionExpression {
+  const found = nodesIn(parseSource("server/plugin.ts", source)).filter(
+    (node): node is ts.FunctionDeclaration | ts.FunctionExpression =>
+      (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) && node.name?.text === name,
+  );
+  // The first, so one of that name inside it is a binding of its own.
+  assert.ok(found[0], `the source has no function ${name}`);
+  return found[0];
 }
 
-/**
- * The one scanner of the check: from `from`, the index of the first character of `stops` outside any
- * brackets, or of the bracket that closes the one `from` is in. Brackets, commas and semicolons in
- * strings are not told apart; on the stop path that only makes an expression fail the check.
- */
-function scan(code: string, from: number, stops = ""): number {
-  let depth = 0;
-  for (let i = from; i < code.length; i++) {
-    const c = code[i]!;
-    if (depth === 0 && stops.includes(c)) return i;
-    if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c) && --depth < 0) return i;
-  }
-  return code.length;
+/** The nodes of a function's parameters and body, the functions inside them included. */
+const partsOf = (fn: ts.FunctionLikeDeclaration): ts.Node[] => [...fn.parameters.flatMap(nodesIn), ...(fn.body ? nodesIn(fn.body) : [])];
+
+/** The expressions awaited in a function, `for await` included. */
+function awaited(fn: ts.FunctionLikeDeclaration): ts.Expression[] {
+  return partsOf(fn).flatMap((node) =>
+    ts.isAwaitExpression(node) ? [node.expression] : ts.isForOfStatement(node) && node.awaitModifier ? [node.expression] : [],
+  );
 }
 
-/** The items of a list (call arguments or array elements), split at its top-level commas. */
-function items(list: string): string[] {
-  const out: string[] = [];
-  for (let from = 0; from < list.length; ) {
-    const end = scan(list, from, ",");
-    out.push(list.slice(from, end).trim());
-    from = end + 1;
-  }
-  return out.filter(Boolean);
-}
-
-/** The parameters and the body of `function name` in `source`, without comments. */
-function functionParts(source: string, name: string): { params: string; body: string } {
-  const code = withoutComments(source);
-  const at = code.indexOf(`function ${name}(`);
-  assert.ok(at >= 0, `the source has no function ${name}`);
-  const params = code.indexOf("(", at) + 1;
-  const close = scan(code, params);
-  const open = code.indexOf("{", close);
-  return { params: code.slice(params, close), body: code.slice(open + 1, scan(code, open + 1)) };
-}
-
-/** The expressions awaited in `body`, each up to the end of its statement or the bracket it is in. */
-function awaited(body: string): string[] {
-  return [...body.matchAll(/(?<![\w$.])await\s+/g)].map((match) => {
-    const from = match.index + match[0].length;
-    return body.slice(from, scan(body, from, ";,")).trim();
-  });
-}
-
-/**
- * The expressions returned in `body` that call something: what an async function returns is
- * waited for as an await is.
- */
-function returnedCalls(body: string): string[] {
-  return [...body.matchAll(/(?<![\w$.])return\s+/g)]
-    .map((match) => {
-      const from = match.index + match[0].length;
-      return body.slice(from, scan(body, from, ";")).trim();
-    })
-    .filter((expression) => /[\w$)\]>]\s*\(/.test(expression));
+/** The expressions returned in a function that call something: what an async function returns is waited for as an await is. */
+function returnedCalls(fn: ts.FunctionLikeDeclaration): ts.Expression[] {
+  return partsOf(fn).flatMap((node) =>
+    ts.isReturnStatement(node) && node.expression && nodesIn(node.expression).some((n) => ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n))
+      ? [node.expression]
+      : [],
+  );
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** Whether a binding name (a name or a destructuring pattern) binds `name`. */
+function binds(binding: ts.BindingName, name: string): boolean {
+  return ts.isIdentifier(binding) ? binding.text === name : binding.elements.some((e) => !ts.isOmittedExpression(e) && binds(e.name, name));
+}
+
 /**
- * Every binding of `name` in a function: among its parameters, a `const`, `let` or `var` (with the
- * whole declaration), and the parameters of functions, arrows, methods (accessors and constructors
- * too) and `catch` clauses inside it.
+ * Every binding of `name` in a function, as it reads in the source: among its own parameters (the
+ * parameter), a `const`, `let` or `var` (the whole declaration), the parameters of every function
+ * inside it (the parameter list: functions, arrows, methods, accessors, constructors), a `catch`
+ * clause's variable, and a function or class of that name.
  */
-function bindingsOf(name: string, params: string, body: string): string[] {
-  const id = new RegExp(`(?<![\\w$.])${name}(?![\\w$])`);
-  const found = items(params).filter((item) => id.test(item));
-  for (const match of body.matchAll(/(?<![\w$.])(?:const|let|var)\s+/g)) {
-    const from = match.index + match[0].length;
-    const pattern = "{[".includes(body[from] ?? "") ? body.slice(from, scan(body, from + 1) + 1) : (/^[\w$]+/.exec(body.slice(from))?.[0] ?? "");
-    if (id.test(pattern)) found.push(body.slice(match.index, scan(body, from, ";")));
+function bindingsOf(name: string, fn: ts.FunctionLikeDeclaration): string[] {
+  const found = fn.parameters.filter((p) => binds(p.name, name)).map((p) => p.getText());
+  for (const node of partsOf(fn)) {
+    if (ts.isVariableDeclarationList(node) && node.declarations.some((d) => binds(d.name, name))) found.push(node.getText());
+    if (isRunnableFunction(node) && node.parameters.some((p) => binds(p.name, name))) {
+      found.push(node.getSourceFile().text.slice(node.parameters.pos, node.parameters.end).trim());
+    }
+    if (ts.isCatchClause(node) && node.variableDeclaration && binds(node.variableDeclaration.name, name)) found.push(node.variableDeclaration.getText());
+    if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isClassLike(node)) && node.name?.text === name) {
+      found.push(`${ts.isClassLike(node) ? "class" : "function"} ${name}`);
+    }
   }
-  // Parameter lists in brackets, read to the bracket that closes them: after `function` or `catch`,
-  // before an arrow, or after a name (not a keyword) and before a block, as a method's, an accessor's
-  // or a constructor's.
-  for (let open = body.indexOf("("); open >= 0; open = body.indexOf("(", open + 1)) {
-    const close = scan(body, open + 1);
-    const list = body.slice(open + 1, close);
-    const before = body.slice(0, open);
-    const after = body.slice(close + 1);
-    const isParams =
-      /(?<![\w$.])(?:function\s*\*?\s*[\w$]*|catch)\s*$/.test(before) ||
-      /^\s*(?::\s*[^=;{}()]+)?=>/.test(after) ||
-      (/(?<![\w$.])(?!(?:if|for|while|switch|with|await)(?![\w$]))[\w$]+\s*(?:<[^()]*>)?\s*$/.test(before) &&
-        /^\s*(?::\s*[^=;{}()]+)?\{/.test(after));
-    if (isParams && id.test(list)) found.push(list);
-  }
-  // An arrow's one parameter without brackets.
-  for (const match of body.matchAll(/(?<![\w$.])([\w$]+)\s*=>/g)) if (id.test(match[1]!)) found.push(match[1]!);
   return found;
 }
 
-/** How often `name` is assigned in `body`, its declaration's `=` included. */
-function assignments(name: string, body: string): number {
-  const assigned = new RegExp(
-    `(?<![\\w$.])${name}\\s*(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?![=>])|(?:\\+\\+|--)\\s*${name}(?![\\w$])|(?<![\\w$.])${name}\\s*(?:\\+\\+|--)`,
-    "g",
-  );
-  return body.match(assigned)?.length ?? 0;
+/** How often `name` is assigned in a function: assignments, `++` and `--`, and a binding's value or default. */
+function assignments(name: string, fn: ts.FunctionLikeDeclaration): number {
+  const is = (node: ts.Node) => ts.isIdentifier(node) && node.text === name;
+  // An assignment's target, destructuring included.
+  const targets = (node: ts.Expression): boolean =>
+    is(node) ||
+    (ts.isParenthesizedExpression(node) && targets(node.expression)) ||
+    (ts.isArrayLiteralExpression(node) && node.elements.some((e) => targets(ts.isSpreadElement(e) ? e.expression : e))) ||
+    (ts.isObjectLiteralExpression(node) &&
+      node.properties.some((p) =>
+        ts.isShorthandPropertyAssignment(p) ? is(p.name) : ts.isPropertyAssignment(p) ? targets(p.initializer) : ts.isSpreadAssignment(p) && targets(p.expression),
+      )) ||
+    (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && targets(node.left));
+  const increments = [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken];
+  return partsOf(fn).filter(
+    (node) =>
+      (ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+        targets(node.left)) ||
+      ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && increments.includes(node.operator) && is(node.operand)) ||
+      ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && !ts.isVariableDeclarationList(node.initializer) && targets(node.initializer)) ||
+      ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) && node.initializer !== undefined && is(node.name)),
+  ).length;
 }
 
 /** Where the names `at` gives the stop's signal through are bound otherwise than `at.bindings` says. */
-function bindingProblems(name: string, params: string, body: string, at: StopPathFunction): string[] {
+function bindingProblems(name: string, fn: ts.FunctionLikeDeclaration, at: StopPathFunction): string[] {
   const problems: string[] = [];
   for (const signal of at.signals) {
     const base = /^[\w$]+/.exec(signal)?.[0] ?? signal;
     if (!Object.hasOwn(at.bindings, base)) problems.push(`${name}: ${signal} has no binding to check`);
   }
   for (const [binding, expected] of Object.entries(at.bindings)) {
-    const found = bindingsOf(binding, params, body).map(oneLine);
+    const found = bindingsOf(binding, fn).map(oneLine);
     if (found.length !== 1 || found[0] !== expected) {
       problems.push(`${name} binds ${binding} as ${found.join(" and ") || "nothing"}, not only as ${expected}`);
     }
-    if (assignments(binding, body) !== (expected.startsWith("const ") ? 1 : 0)) problems.push(`${name} assigns ${binding} elsewhere`);
+    if (assignments(binding, fn) !== (expected.startsWith("const ") ? 1 : 0)) problems.push(`${name} assigns ${binding} elsewhere`);
   }
   return problems;
 }
 
-/** The names of `OWN_NAMES` that function `name` binds itself: as a parameter, variable or function, or by assigning it. */
-function ownNameProblems(name: string, params: string, body: string): string[] {
-  return OWN_NAMES.filter(
-    (own) =>
-      bindingsOf(own, params, body).length > 0 ||
-      new RegExp(`(?<![\\w$.])function\\s*\\*?\\s*${own}\\s*\\(`).test(body) ||
-      assignments(own, body) > 0,
-  ).map((own) => `${name} binds ${own} itself`);
+/** The names of `OWN_NAMES` that function `name` binds itself: as a parameter, variable, function or class, or by assigning it. */
+function ownNameProblems(name: string, fn: ts.FunctionLikeDeclaration): string[] {
+  return OWN_NAMES.filter((own) => bindingsOf(own, fn).length > 0 || assignments(own, fn) > 0).map((own) => `${name} binds ${own} itself`);
+}
+
+/** A name or a chain of names (`a.b.c`), without optional chaining. */
+function isDottedName(node: ts.Expression): boolean {
+  return ts.isIdentifier(node) || (ts.isPropertyAccessExpression(node) && !node.questionDotToken && isDottedName(node.expression));
 }
 
 /**
@@ -1359,34 +1307,57 @@ function ownNameProblems(name: string, params: string, body: string): string[] {
  * `Promise.allSettled` of a list whose every item is bounded; a function on the stop path, which
  * this check covers itself; or a named exception. Anything else is not.
  */
-function bounded(expression: string, at: StopPathFunction): boolean {
-  if (at.exceptions.includes(expression)) return true;
-  const callee = /^[\w.]+(?=\()/.exec(expression)?.[0];
-  if (!callee) return false;
-  const close = scan(expression, callee.length + 1);
-  const args = items(expression.slice(callee.length + 1, close));
-  const then = expression.slice(close + 1).trim();
-  if (callee === "untilAborted") return at.signals.includes(args[1] ?? "") && waitsForNothingMore(then);
-  if (then !== "") return false;
+function bounded(expression: ts.Expression, at: StopPathFunction): boolean {
+  if (at.exceptions.includes(oneLine(expression.getText()))) return true;
+  // The `.catch` and `.finally` steps the call goes on with, the last one first.
+  const steps: ts.CallExpression[] = [];
+  let call: ts.Expression = expression;
+  while (ts.isParenthesizedExpression(call)) call = call.expression;
+  while (
+    ts.isCallExpression(call) &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    !call.expression.questionDotToken &&
+    ["catch", "finally"].includes(call.expression.name.text) &&
+    ts.isCallExpression(call.expression.expression)
+  ) {
+    steps.push(call);
+    call = call.expression.expression;
+  }
+  if (!ts.isCallExpression(call) || call.questionDotToken || !isDottedName(call.expression)) return false;
+  const callee = call.expression.getText();
+  const args = call.arguments.map((arg) => oneLine(arg.getText()));
+  if (callee === "untilAborted") return at.signals.includes(args[1] ?? "") && steps.every(waitsForNothingMore);
+  if (steps.length > 0) return false;
   if (callee === "Promise.all" || callee === "Promise.allSettled") {
-    const list = args.length === 1 && /^\[[\s\S]*\]$/.test(args[0]!) ? items(args[0]!.slice(1, -1)) : [];
-    return list.length > 0 && list.every((item) => bounded(item, at));
+    const [list] = call.arguments;
+    return (
+      call.arguments.length === 1 &&
+      list !== undefined &&
+      ts.isArrayLiteralExpression(list) &&
+      list.elements.length > 0 &&
+      list.elements.every((item) => !ts.isSpreadElement(item) && bounded(item, at))
+    );
   }
   return Object.hasOwn(STOP_PATH, callee) || args.some((arg) => at.signals.includes(arg));
 }
 
-/** `then` is only `.catch` handlers that give a value and `.finally` handlers whose body returns nothing. */
-function waitsForNothingMore(then: string): boolean {
-  for (let rest = then; rest !== ""; ) {
-    const step = /^\.(catch|finally)\(/.exec(rest);
-    if (!step) return false;
-    const close = scan(rest, step[0].length);
-    const handler = rest.slice(step[0].length, close).trim();
-    const ok = step[1] === "catch" ? /^\(\) => (?:null|undefined)$/.test(handler) : /^\(\) => \{(?![\s\S]*\breturn\b)[\s\S]*\}$/.test(handler);
-    if (!ok) return false;
-    rest = rest.slice(close + 1).trim();
+/** A `.catch` step whose handler gives a value, or a `.finally` step whose handler is a block that returns nothing. */
+function waitsForNothingMore(step: ts.CallExpression): boolean {
+  const kind = (step.expression as ts.PropertyAccessExpression).name.text;
+  const [handler] = step.arguments;
+  if (step.arguments.length !== 1 || handler === undefined || !ts.isArrowFunction(handler) || handler.parameters.length > 0 || handler.modifiers?.length) {
+    return false;
   }
-  return true;
+  const body = handler.body;
+  if (kind === "catch") return body.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(body) && body.text === "undefined");
+  return ts.isBlock(body) && !nodesIn(body).some(ts.isReturnStatement);
+}
+
+/** `text` read as one expression, for the check's own tests. */
+function expressionOf(text: string): ts.Expression {
+  const [statement] = parseSource("expression.ts", `${text};`).statements;
+  assert.ok(statement !== undefined && ts.isExpressionStatement(statement), text);
+  return statement.expression;
 }
 
 test("P5: no await or returned call in the stop path's functions waits without the stop's deadline, except stop.end()", () => {
@@ -1409,16 +1380,16 @@ test("P5: no await or returned call in the stop path's functions waits without t
     // The stop function's exception holds only there.
     "stop.end()",
   ];
-  for (const expression of bad) assert.equal(bounded(expression, stopping), false, `the check finds: ${expression}`);
+  for (const expression of bad) assert.equal(bounded(expressionOf(expression), stopping), false, `the check finds: ${expression}`);
   const good = [
     'untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined)',
     'Promise.allSettled([manager.revokeAll("x", signal), leftovers.finish(signal, next)])',
     "nextStart(connection, limit.signal.aborted ? undefined : limit.signal)",
   ];
-  for (const expression of good) assert.equal(bounded(expression, stopping), true, `the check lets pass: ${expression}`);
+  for (const expression of good) assert.equal(bounded(expressionOf(expression), stopping), true, `the check lets pass: ${expression}`);
   const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
   for (const [name, at] of Object.entries(STOP_PATH)) {
-    assert.ok(awaited(functionParts(source, name).body).length > 0, `${name} awaits something`);
+    assert.ok(awaited(stopPathFunction(source, name)).length > 0, `${name} awaits something`);
     assert.deepEqual(unbounded(source, name, at), [], `the stop path in server/plugin.ts`);
   }
 });
@@ -1428,13 +1399,13 @@ test("P5: no await or returned call in the stop path's functions waits without t
  * bound otherwise, and each await or returned call that is not bounded.
  */
 function unbounded(source: string, name: string, at: StopPathFunction): string[] {
-  const { params, body } = functionParts(source, name);
+  const fn = stopPathFunction(source, name);
   return [
-    ...ownNameProblems(name, params, body),
-    ...bindingProblems(name, params, body, at),
-    ...[...awaited(body), ...returnedCalls(body)]
+    ...ownNameProblems(name, fn),
+    ...bindingProblems(name, fn, at),
+    ...[...awaited(fn), ...returnedCalls(fn)]
       .filter((expression) => !bounded(expression, at))
-      .map((expression) => `${name} waits without the stop's deadline: ${expression}`),
+      .map((expression) => `${name} waits without the stop's deadline: ${expression.getText()}`),
   ];
 }
 
@@ -1462,7 +1433,7 @@ test("P5: the stop path's source check finds a promise a stop-path function retu
 
 test("P5: the stop path's source check takes only its own functions for stop-path functions", () => {
   for (const expression of ["toString(slow())", "constructor(slow())", "hasOwnProperty(slow())"]) {
-    assert.equal(bounded(expression, STOP_PATH.stopping!), false, `the check finds: ${expression}`);
+    assert.equal(bounded(expressionOf(expression), STOP_PATH.stopping!), false, `the check finds: ${expression}`);
   }
 });
 
@@ -1521,11 +1492,9 @@ test("P5: the stop path's source check reads a parameter list with a call in it 
 test("P5: the stop path's source check reads code after a string with // in it", () => {
   const source = ["async function stopPlugin() {", '  log("see https://example.com"); await settingsHandle.read();', "}"].join("\n");
   assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), ["stopPlugin waits without the stop's deadline: settingsHandle.read()"]);
-  assert.equal(
-    withoutComments('a("//x", \'/*\', `//`); // note\nb(/\\/\\/[/]/, 4 / 2); /* note */ c'),
-    'a("//x", \'/*\', `//`); \nb(/\\/\\/[/]/, 4 / 2);  c',
-    "comments go, strings and regular expressions stay",
-  );
+  // Comments are no code, and strings and regular expressions that look like comments hide none.
+  const tricky = ["async function stopPlugin() {", '  a("//x", \'/*\', `//`); // await note()', "  b(/\\/\\/[/]/, 4 / 2); /* await note() */ await c();", "}"].join("\n");
+  assert.deepEqual(unbounded(tricky, "stopPlugin", STOP_PATH.stopPlugin!), ["stopPlugin waits without the stop's deadline: c()"], "comments go, strings and regular expressions stay");
 });
 
 test("a notification Paseo does not show because its agent is open on screen is passed on as Paseo answered it", async () => {
@@ -1548,6 +1517,13 @@ test("P5: the stop path's source check finds a parameter of a method, accessor o
     ["const helper = { set run(signal) { void settingsHandle.read(signal); } };", "signal"],
     ["class Helper { constructor(signal) { void settingsHandle.read(signal); } }", "signal"],
     ["class Helper { async run(signal) { await settingsHandle.read(signal); } }", "signal"],
+    // Shapes a pattern missed: names that are keywords, strings or computed, brackets in a return type or generic.
+    ["const helper = { with(signal) { return settingsHandle.read(signal); } };", "signal"],
+    ["const helper = { for(signal) { return settingsHandle.read(signal); } };", "signal"],
+    ["const helper = { 'run'(signal) { return settingsHandle.read(signal); } };", "signal"],
+    ["const helper = { ['run'](signal) { return settingsHandle.read(signal); } };", "signal"],
+    ["const helper = { run(signal): Promise<(x: number) => void> { return settingsHandle.read(signal); } };", "signal"],
+    ["const helper = { run<T extends () => void>(signal) { return settingsHandle.read(signal); } };", "signal"],
   ];
   for (const [form, list] of forms) {
     const source = [

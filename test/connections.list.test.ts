@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
 import type { BoxesAnswer } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import {
@@ -22,6 +23,7 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
+import { nodesIn, parseSource } from "./source-code";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -427,8 +429,8 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
     if (graph.has(file)) return;
     const code = override.get(file) ?? readFileSync(join(ROOT, file), "utf8");
     graph.set(file, code);
-    for (const [, spec] of code.matchAll(/(?:from|import)\s+"(\.{1,2}\/[^"]+)"/g)) {
-      const base = join(dirname(file), spec!);
+    for (const spec of moduleNames(file, code).filter((name) => /^\.{1,2}\//.test(name))) {
+      const base = join(dirname(file), spec);
       const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => existsSync(join(ROOT, f)));
       assert.ok(found, `${file} imports ${spec}, which is not found`);
       visit(found);
@@ -438,14 +440,70 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
   return graph;
 }
 
-/** The top-level function a place of a source lies in, by name; null outside any. */
-function functionAt(code: string, index: number): string | null {
-  let name: string | null = null;
-  for (const m of code.matchAll(/^(?:export )?(?:async )?function (\w+)/gm)) {
-    if (m.index! > index) break;
-    name = m[1]!;
+/**
+ * The modules a source names, read by the compiler: in an import or export, an `import x = require`,
+ * a dynamic `import()` or a `require()`. One named by anything but a string fails, as the graph
+ * could not follow it.
+ */
+function moduleNames(file: string, code: string): string[] {
+  const names: string[] = [];
+  const named = (spec: ts.Node | undefined, at: ts.Node) => {
+    assert.ok(spec !== undefined && ts.isStringLiteralLike(spec), `${file} names a module by more than a string: ${at.getText()}`);
+    names.push(spec.text);
+  };
+  for (const node of nodesIn(parseSource(file, code))) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) named(node.moduleSpecifier, node);
+    if (ts.isExternalModuleReference(node)) named(node.expression, node);
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      named(node.arguments[0], node);
+    }
   }
-  return name;
+  return names;
+}
+
+/** The names of what writes a settings document: the updater's hook and function, and a document's own writes. */
+const WRITERS = ["useSettingsUpdater", "updateDocument"];
+const DOCUMENT_WRITES = ["save", "reset", "reload"];
+
+/**
+ * Every settings write of a source, read by the compiler, with the top-level declaration it lies in
+ * by name (null at the top level, or in one without a name): a use of `WRITERS` (but where it is
+ * declared, imported or exported), and a document's `save`, `reset` or `reload` however it is
+ * reached (`.save`, `["save"]`, `const { save } = …`), called or not.
+ */
+function settingsWrites(file: string, code: string): Array<{ write: string; inside: string | null }> {
+  const source = parseSource(file, code);
+  const called = (node: ts.Node) => ts.isCallExpression(node.parent) && node.parent.expression === node;
+  const writeOf = (node: ts.Node): string | null => {
+    const parent = node.parent;
+    if (ts.isIdentifier(node) && WRITERS.includes(node.text)) {
+      const naming =
+        ts.isImportSpecifier(parent) ||
+        ts.isExportSpecifier(parent) ||
+        ((ts.isFunctionDeclaration(parent) || ts.isVariableDeclaration(parent)) && parent.name === node);
+      return naming ? null : `${node.text}${called(node) ? "(" : ""}`;
+    }
+    const key = ts.isPropertyAccessExpression(node)
+      ? node.name.text
+      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+        ? node.argumentExpression.text
+        : ts.isBindingElement(node) && ts.isObjectBindingPattern(parent)
+          ? (node.propertyName ?? node.name).getText()
+          : null;
+    return key !== null && DOCUMENT_WRITES.includes(key) ? `.${key}${called(node) ? "(" : ""}` : null;
+  };
+  const topLevel = (node: ts.Node): string | null => {
+    let statement = node;
+    while (statement.parent !== source) statement = statement.parent;
+    if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) return statement.name?.text ?? null;
+    if (!ts.isVariableStatement(statement)) return null;
+    const declaration = statement.declarationList.declarations.find((d) => d.pos <= node.pos && node.end <= d.end);
+    return declaration && ts.isIdentifier(declaration.name) ? declaration.name.text : null;
+  };
+  return nodesIn(source).flatMap((node) => {
+    const write = node === source ? null : writeOf(node);
+    return write === null ? [] : [{ write, inside: topLevel(node) }];
+  });
 }
 
 /**
@@ -477,12 +535,11 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
     // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
     // itself (the hook, and the function it calls, which writes), and the helper of the device settings, which
     // writes one value at a time.
-    for (const write of code.matchAll(/\buseSettingsUpdater\s*(?:<[^>]*>)?\(|\bupdateDocument\s*(?:<[^>]*>)?\(|\.save\(|\.reset\(|\.reload\(/g)) {
-      const inside = functionAt(code, write.index!);
+    for (const { write, inside } of settingsWrites(file, code)) {
       const allowed =
         (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
         (file === "client/settings-update.ts" && inside === "updateDocument");
-      if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write[0]}`);
+      if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
     }
     for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
       if (key !== "connectionsView") problems.push(`${file}: ${call} writes ${key} of the device settings`);
@@ -508,6 +565,11 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   const problems = readOnlyProblems(new Map([[file, mutated]]));
   assert.ok(problems.some((p) => p.startsWith("client/credentials.tsx")), problems.join("\n"));
   assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
+  // An import in single quotes, and one at run time, are followed too.
+  for (const line of ["import { useCredentialStatus } from './credentials';", 'void import("./credentials");']) {
+    const found = readOnlyProblems(new Map([[file, `${real}\n${line}\n`]]));
+    assert.ok(found.some((p) => p.startsWith("client/credentials.tsx")), `${line}\n${found.join("\n")}`);
+  }
   // A write in the screen itself, too.
   assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
 });
@@ -543,6 +605,22 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { updateDocument } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void updateDocument(() => s, (v) => ({ ...v, defaultServices: [] })); }',
   );
   assert.ok(readOnlyProblems(new Map([[projects, direct]])).some((p) => p.startsWith(`${projects} writes settings in useStamp: updateDocument(`)));
+  // A write helper beside updateDocument, as an arrow or a function, and a save named by a string: each is a
+  // write of its own, not the updater's.
+  const update = "client/settings-update.ts";
+  const helperCaller = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { stampDefaults } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void stampDefaults(s as never); }',
+  );
+  for (const helper of [
+    "export const stampDefaults = (doc: Updatable<{ defaultServices: string[] }>) => doc.save({ defaultServices: [] }, doc.revision!);",
+    "export function stampDefaults(doc: Updatable<{ defaultServices: string[] }>) { return doc.save({ defaultServices: [] }, doc.revision!); }",
+    'export const stampDefaults = (doc: Updatable<{ defaultServices: string[] }>) => doc["save"]({ defaultServices: [] }, doc.revision!);',
+  ]) {
+    const problems = readOnlyProblems(new Map([[update, `${read(update)}\n${helper}\n`], [projects, helperCaller]]));
+    assert.ok(problems.some((p) => p.startsWith(`${update} writes settings in stampDefaults`)), `${helper}\n${problems.join("\n")}`);
+  }
   // A second write of the device settings in the settings store, beside the one helper.
   const second = edit(
     store,

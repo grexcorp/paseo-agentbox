@@ -22,6 +22,7 @@ import {
   type Colors,
   type Tone,
 } from "../client/colors";
+import { parseSource } from "./source-code";
 
 const LIGHT: Colors = {
   surface0: "#ffffff",
@@ -283,7 +284,7 @@ type Bound = "theme" | "colors" | "border" | "other";
  * colours, even in a file where another function binds `colors` to them.
  */
 function themeBorders(file: string, source: string): number[] {
-  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const code = parseSource(file, source);
   const step = (bound: Bound, key: string | null): Bound =>
     bound === "other" && key === "theme" ? "theme" : bound === "theme" && key === "colors" ? "colors" : bound === "colors" && key === "border" ? "border" : "other";
   const names = (name: ts.BindingName, owner: ts.Declaration): [string, ts.Declaration][] =>
