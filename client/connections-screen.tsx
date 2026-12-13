@@ -105,7 +105,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
       </View>
       {!compact && views.chosen === "map" && shown === "list" ? (
-        <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, paddingHorizontal: 4 }}>{CONNECTION_TEXTS.tooMany}</Text>
+        <NoticeCard text={CONNECTION_TEXTS.tooMany} theme={theme} look={look} />
       ) : null}
       {shown === "list" ? (
         <>
@@ -118,17 +118,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         </>
       ) : null}
       {notices.map((notice) => (
-        <AttentionCard key={notice.key} theme={theme} tone="warning">
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
-            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 2 }}>
-              <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{notice.text}</Text>
-              <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{notice.hint}</Text>
-            </View>
-            <View style={{ marginLeft: "auto" }}>
-              <JumpButton jump={notice.jump} theme={theme} onJump={jump} />
-            </View>
-          </View>
-        </AttentionCard>
+        <NoticeCard key={notice.key} text={notice.text} hint={notice.hint} jump={notice.jump} theme={theme} look={look} onJump={jump} />
       ))}
       {empty !== null ? (
         <AttentionCard theme={theme} tone="neutral">
@@ -815,6 +805,25 @@ function ColumnNote({ column, look, onJump }: { column: MapColumn; look: Look; o
  * More; for an account or a service its name, its projects (pressing one selects it) and the jump
  * to the tab where it is changed.
  */
+/** One sentence the tab says above what it shows, with where to look and a jump when it has them. */
+function NoticeCard({ text, hint, jump, theme, look, onJump }: { text: string; hint?: string; jump?: Jump; theme: PluginTheme; look: Look; onJump?(jump: Jump): void }) {
+  return (
+    <AttentionCard theme={theme} tone="warning">
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 2 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{text}</Text>
+          {hint !== undefined ? <Text style={{ color: look.quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{hint}</Text> : null}
+        </View>
+        {jump !== undefined && onJump !== undefined ? (
+          <View style={{ marginLeft: "auto" }}>
+            <JumpButton jump={jump} theme={theme} onJump={onJump} />
+          </View>
+        ) : null}
+      </View>
+    </AttentionCard>
+  );
+}
+
 function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look; onPick(id: string): void; onJump(jump: Jump): void }) {
   const { theme, quiet } = look;
   const shape = PROJECT_CARD.wide;

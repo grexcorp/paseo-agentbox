@@ -25,7 +25,13 @@ test("N12: a map wider than the tab shows the list, and says so in one plain sen
   assert.match(tab, /const fits = width === null \|\| width >= mapWidth\(model\.accounts\.length, model\.entries\?\.length \?\? 0\);/);
   assert.match(tab, /const shown = shownView\(views\.chosen, compact, fits\);/);
   assert.match(tab, /\{!compact && views\.chosen === "map" && shown === "list" \? \(/);
-  assert.match(tab, /CONNECTION_TEXTS\.tooMany/);
+  // Said as the tab's other one-sentence notices are, above the list, not as a quiet line.
+  assert.match(tab, /<NoticeCard text=\{CONNECTION_TEXTS\.tooMany\} theme=\{theme\} look=\{look\} \/>/);
+  assert.ok(tab.indexOf("CONNECTION_TEXTS.tooMany") < tab.indexOf('accessibilityRole="tablist"'), "the sentence comes before the list");
+  assert.match(tab, /<NoticeCard key=\{notice\.key\} text=\{notice\.text\} hint=\{notice\.hint\} jump=\{notice\.jump\}/);
+  const card = component("NoticeCard");
+  assert.match(card, /<AttentionCard theme=\{theme\} tone="warning">/);
+  assert.match(card, /<Text style=\{\{ color: theme\.colors\.foreground, fontSize: BASE, lineHeight: BASE_LINE \}\}>\{text\}<\/Text>/);
 });
 
 test("N12: the choice is kept on this device only, and an older document (no field, a wrong value) reads as the list", () => {

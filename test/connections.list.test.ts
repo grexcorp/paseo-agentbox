@@ -630,7 +630,8 @@ test("on a phone: tile labels are never cut, the search spans the width, a title
 
 test("in a notice the jump sits at the right end, also when it wraps under the sentence on a phone", () => {
   const right = /<View style=\{\{ marginLeft: "auto" \}\}>\s*<JumpButton/;
-  assert.match(component("Connections"), right);
+  // The tab's notices are drawn by one component (the tab hands each to it: N12's test).
+  assert.match(component("NoticeCard"), right);
   assert.match(component("ListSection"), right);
 });
 
