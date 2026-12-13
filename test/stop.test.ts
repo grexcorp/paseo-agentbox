@@ -780,7 +780,7 @@ test("P5: a stop that overtook a connection change says what the connection in u
   assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
 });
 
-test("P5: the stop's time also ends its read of the settings when the read's own share has not passed", async () => {
+test("P5: a stop's read of the settings keeps its whole share when the stop's time runs out during it, and the revocations then get a time of their own", async () => {
   let holding = false;
   let readBegan!: () => void;
   const began = new Promise<void>((resolve) => (readBegan = resolve));
@@ -806,10 +806,16 @@ test("P5: the stop's time also ends its read of the settings when the read's own
   holding = true;
   const stopped = stop();
   await began;
+  const timeUp = Date.now();
   end("stop");
   await stopped;
-  // The read's own share never passes: only the stop's time lets the stop's turn go on to revoke.
-  await until(() => revocations > 0, "the stop's turn went on past the read");
+  // Asserted as long again as the stop took to return once its time was up, so a turn the stop's
+  // time let go on past the read would show.
+  await waitAsLongAgain(Date.now() - timeUp);
+  assert.equal(revocations, 0, "the stop's time does not cut the read off: the turn waits for the read's share");
+  end("stop read");
+  await until(() => revocations > 0, "once the read's share passed, the stop's turn asked to revoke with a time of its own");
+  await until(() => mock.activeSessions().length === 0, "the session was revoked after the stop's time was up");
 });
 
 test("P5: a stop whose time runs out during its read of the settings still revokes with a time of its own", async () => {
@@ -821,7 +827,7 @@ test("P5: a stop whose time runs out during its read of the settings still revok
     readBegan();
     return new Promise(() => undefined);
   };
-  // Both by hand: the stop's time runs out while the read is under way, the read's own share never does.
+  // Both by hand: the stop's time runs out while the read is under way, then the read's share passes.
   const { end, timeLimit } = handLimit("stop", "stop read");
   let revocationsDone = 0;
   const { h, stop } = startP5({
@@ -839,8 +845,67 @@ test("P5: a stop whose time runs out during its read of the settings still revok
   await began;
   end("stop");
   await stopped;
+  end("stop read");
   await until(() => revocationsDone > 0, "the stop's turn asked to revoke the session");
   assert.equal(mock.activeSessions().length, 0, "the session was revoked after the stop's time ran out during the read");
+});
+
+test("P5: a stop's turn whose read begins just before the stop's time is up gets the read's whole share and retires a client a change it overtook replaced", async () => {
+  let gated = false;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const read: SettingsRead = async (real) => {
+    if (!holding) return real();
+    readBegan();
+    await answered;
+    return real();
+  };
+  let retired = 0;
+  // Both by hand: the stop's time runs out while the read is under way, the read's share never does.
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  const { h, stop } = startP5({
+    timeLimit,
+    read,
+    api: (real) => ({
+      createSession: async (input, signal) => {
+        const created = await real.createSession(input, signal);
+        if (gated) {
+          reached();
+          await gate;
+        }
+        return created;
+      },
+      retire: () => {
+        retired++;
+        real.retire?.();
+      },
+    }),
+  });
+  gated = true;
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await atGate;
+  holding = true;
+  const stopped = stop();
+  // Saved once the stop has begun and before its turn, so only the stop's read of the settings sees
+  // it: a connection change the stop overtook.
+  h.setSettings({ projectId: "prj-other" });
+  open();
+  await launch;
+  // The stop's turn has begun its read; then the stop's time is up and the stop returns.
+  await began;
+  end("stop");
+  await stopped;
+  // The read answers within its share, after the stop's time: the turn still decides from it.
+  answer();
+  await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session with a time of its own");
+  assert.equal(retired, 1, "the stop's turn retired the client the saved settings replaced");
 });
 
 test("P5: once the stop's time is up, its report does not wait for the settings and its turn's read keeps to its share, also when a launch ends just after", async () => {
@@ -1011,20 +1076,18 @@ interface StopPathFunction {
 /** The functions of `server/plugin.ts` the stop runs through: every wait in them ends by the stop's deadline. */
 const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
   nextStart: {
-    signals: ["deadline.signal"],
+    // The read's share of the stop's time.
+    signals: ["readLimit.signal"],
     bindings: {
-      signal: "signal: AbortSignal",
       readLimit: 'const readLimit = timeLimit(STOP_READ_MS, "stop read")',
-      deadline: "const deadline = anySignal([signal, readLimit.signal])",
     },
     exceptions: [],
   },
   stopping: {
-    signals: ["limit.signal", "turnSignal", "signal"],
+    signals: ["limit.signal", "signal"],
     bindings: {
       limit: 'const limit = timeLimit(STOP_BUDGET_MS, "stop")',
-      turnSignal: "const turnSignal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal",
-      signal: "const signal = turnSignal.aborted ? timeoutSignal(STOP_BUDGET_MS) : turnSignal",
+      signal: "const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal",
     },
     exceptions: [],
   },
@@ -1238,7 +1301,7 @@ test("P5: no await or returned call in the stop path's functions waits without t
   const good = [
     'untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined)',
     'Promise.allSettled([manager.revokeAll("x", signal), leftovers.finish(signal, next)])',
-    "nextStart(connection, signal)",
+    "nextStart(connection)",
   ];
   for (const expression of good) assert.equal(bounded(expression, stopping), true, `the check lets pass: ${expression}`);
   const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
@@ -1277,7 +1340,7 @@ test("P5: the stop path's source check finds a signal variable that does not hol
 });
 
 test("P5: the stop path's source check finds a promise a stop-path function returns without the stop's deadline", () => {
-  const source = ["async function nextStart(c, signal) {", "  return settingsHandle.read();", "}"].join("\n");
+  const source = ["async function nextStart(c) {", "  return settingsHandle.read();", "}"].join("\n");
   assert.ok(
     unbounded(source, "nextStart", STOP_PATH.nextStart!).some((problem) => problem.includes("settingsHandle.read()")),
     "the returned read is found",

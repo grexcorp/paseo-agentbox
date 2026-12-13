@@ -1,4 +1,4 @@
-import { anySignal, timeoutSignal } from "./signal";
+import { timeoutSignal } from "./signal";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -53,8 +53,8 @@ const HOOK_BUDGET_MS = 10_000;
 const STOP_BUDGET_MS = 1_800;
 /**
  * The share of the stop's time its read of the settings may take (reads take a few tens of
- * milliseconds), so a slow one leaves the rest to the revocations; also of the time of its own a
- * stop's turn gets when launches held it up past the stop's time.
+ * milliseconds), so a slow one leaves the rest to the revocations; counted from when the read
+ * begins, also when the stop's time is up before or during it.
  */
 const STOP_READ_MS = 300;
 /** How long a launch waits for a CA fetch that is under way. */
@@ -837,19 +837,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * another connection or cannot be read, when the next start connects otherwise or not at all and
    * its check cannot see what `c`'s identity left), and `replaced`, whether the saved settings make
    * another connection (a connection or credential change the stop overtook). The read gets
-   * `STOP_READ_MS`, and less when `signal`, the time the stop's turn runs under, aborts first; one
-   * that does not answer in it counts as one that cannot be read.
+   * `STOP_READ_MS` from when it begins, whatever is left of the stop's time; one that does not
+   * answer in it counts as one that cannot be read.
    */
-  async function nextStart(c: Connection | null, signal: AbortSignal): Promise<NextStart> {
+  async function nextStart(c: Connection | null): Promise<NextStart> {
     if (!c?.vault) return NOTHING_FOR_NEXT_START;
     const readLimit = timeLimit(STOP_READ_MS, "stop read");
-    const deadline = anySignal([signal, readLimit.signal]);
     // A read that throws at once counts as one that fails.
     const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) => resolve(settingsHandle.read()));
-    const state = await untilAborted(reading, deadline.signal, "settings not read in time")
+    const state = await untilAborted(reading, readLimit.signal, "settings not read in time")
       .catch(() => null)
       .finally(() => {
-        deadline.release();
         readLimit.clear();
       });
     if (state?.status !== "ready") return NOTHING_FOR_NEXT_START;
@@ -876,15 +874,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     let last: Connection | null = null;
     const revoking = lock.exclusive(async () => {
       last = connection;
-      // The time the turn runs under: the stop's, or a time of its own from now when launches held
-      // the turn up past it and the process still runs.
-      const turnSignal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
-      const turnDecision = await nextStart(connection, turnSignal);
+      // The read keeps to its own share, also when the stop's time is up before or during it.
+      const turnDecision = await nextStart(connection);
       reported ??= turnDecision;
       const { next, replaced } = turnDecision;
-      // Picked after the read: when the stop's time ran out during it, the revocations get a time
-      // of their own from then, so they still get their chance.
-      const signal = turnSignal.aborted ? timeoutSignal(STOP_BUDGET_MS) : turnSignal;
+      // Picked after the read: the rest of the stop's time, or a time of its own from now once that
+      // is up (launches held the turn up past it, or it ran out during the read) and the process
+      // still runs, so the revocations still get their chance.
+      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
       connection = null;
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.
