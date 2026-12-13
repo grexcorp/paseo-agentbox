@@ -20,6 +20,8 @@ export const BOX_ACTION_OUTPUT_BYTES = 64 * 1024;
 export const BOX_JOB_LIMIT = 4;
 /** How long a finished job stays in the boxes answer, unless the box's next job replaces it. */
 export const BOX_JOB_KEPT_MS = 10 * 60_000;
+/** The most finished jobs kept, whatever names the requests bring; the oldest go first. */
+export const BOX_JOBS_KEPT = 50;
 
 /** What the box command prints when it refuses because a chat or terminal runs in the box. */
 const IN_USE = "is in use";
@@ -35,17 +37,21 @@ export interface BoxActionsOptions {
   limit?: number;
   /** Replaces `BOX_JOB_KEPT_MS`, for tests. */
   keptMs?: number;
+  /** Replaces `BOX_JOBS_KEPT`, for tests. */
+  kept?: number;
 }
 
 /**
  * The box actions as jobs. A request is answered at once (Paseo gives up on a plugin call after
  * 30 s, and creating a box takes minutes); the job runs on and shows in the boxes answer. At most
- * one job per box at a time and `BOX_JOB_LIMIT` over all boxes. The argv comes only from
+ * one job per box at a time and `BOX_JOB_LIMIT` over all boxes. Of the finished jobs, those that
+ * ended within `BOX_JOB_KEPT_MS` are kept, at most `BOX_JOBS_KEPT`: the bound holds wherever a job is
+ * added or ends, so no run of requests grows memory or the boxes answer. The argv comes only from
  * `boxActionArgv`. The program's output is read, capped, only to tell "is in use" from another
  * refusal; it never reaches the log, an answer or a job. One log line per finished job.
  */
 export class BoxActions {
-  /** The latest job of each box, under way or finished. */
+  /** The latest job of each box, under way or finished; finished ones in the order they ended. */
   private readonly jobs = new Map<string, { job: BoxJob; done: Promise<void> }>();
   private readonly now: () => number;
 
@@ -86,24 +92,46 @@ export class BoxActions {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
       log(`box action: ${plan.argv.join(" ")}: ${state === "inUse" ? "in use" : state}${detail ? ` (${detail})` : ""}`);
+      // Moved to the end, so the finished jobs stay in the order they ended.
+      this.jobs.delete(plan.name);
+      this.jobs.set(plan.name, entry);
+      this.trim();
     });
-    this.jobs.set(plan.name, { job, done });
+    const entry = { job, done };
+    this.jobs.delete(plan.name);
+    this.jobs.set(plan.name, entry);
+    this.trim();
     return { ok: true };
   }
 
-  /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, as copies. */
+  /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies. */
   list(): BoxJob[] {
-    const keptMs = this.options.keptMs ?? BOX_JOB_KEPT_MS;
-    const now = this.now();
-    for (const [name, { job }] of this.jobs) {
-      if (job.endedAt !== null && now - Date.parse(job.endedAt) > keptMs) this.jobs.delete(name);
-    }
+    this.trim();
     return [...this.jobs.values()].map(({ job }) => ({ ...job }));
+  }
+
+  /** How many jobs are kept, under way and finished. */
+  get size(): number {
+    return this.jobs.size;
   }
 
   /** Resolves once no job is under way. */
   async settled(): Promise<void> {
     await Promise.all([...this.jobs.values()].map(({ done }) => done));
+  }
+
+  /** Drops the finished jobs older than `BOX_JOB_KEPT_MS`, then the oldest finished past `BOX_JOBS_KEPT`. */
+  private trim(): void {
+    const keptMs = this.options.keptMs ?? BOX_JOB_KEPT_MS;
+    const now = this.now();
+    const finished: string[] = [];
+    for (const [name, { job }] of this.jobs) {
+      if (job.endedAt === null) continue;
+      if (now - Date.parse(job.endedAt) > keptMs) this.jobs.delete(name);
+      else finished.push(name);
+    }
+    const over = finished.length - (this.options.kept ?? BOX_JOBS_KEPT);
+    for (const name of finished.slice(0, Math.max(0, over))) this.jobs.delete(name);
   }
 
   private running(): number {

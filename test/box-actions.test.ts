@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import fc from "fast-check";
 import { BoxActions } from "../server/box-actions";
-import { BoxCommand } from "../server/box-command";
+import { BoxCommand, type RunResult } from "../server/box-command";
 import { createPlugin } from "../server/plugin";
 import { BOX_ACTIONS, boxActionArgv, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
@@ -13,7 +13,7 @@ import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
 
 /*
- * Invariants B11 to B16 of the box actions: the one argv builder, the one module that starts the box
+ * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
  * command, how an action's outcome is told without passing its output on, the jobs, and the stop.
  * See docs/invariants.md. The seed is fixed so a run is reproducible; set FC_SEED and FC_RUNS to
  * explore further.
@@ -316,6 +316,91 @@ test("B15: a finished job stays visible for a while, or until the next job for i
   await actions.settled();
   clock += 60_001;
   assert.deepEqual(actions.list(), []);
+});
+
+/** A box command whose runs end only when the test ends them; it starts no program. */
+class HeldCommand extends BoxCommand {
+  readonly held: Array<(result: RunResult) => void> = [];
+
+  constructor() {
+    super({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: "/bin/false" } });
+  }
+
+  override run(): Promise<RunResult> {
+    return new Promise((resolve) => this.held.push(resolve));
+  }
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("B20: however many actions come, the finished jobs kept never exceed the cap, and the oldest go first", async () => {
+  const kept = 5;
+  const limit = 3;
+  const keptMs = 60_000;
+  const step = fc.oneof(
+    { arbitrary: fc.record({ op: fc.constant("start" as const), name: fc.oneof(fc.integer({ min: 0, max: 4 }).map((i) => `box-${i}`), fc.nat().map((i) => `n-${i}`)) }), weight: 4 },
+    { arbitrary: fc.record({ op: fc.constant("end" as const), which: fc.nat(), code: fc.constantFrom(0, 1, 2) }), weight: 3 },
+    { arbitrary: fc.record({ op: fc.constant("wait" as const), ms: fc.integer({ min: 0, max: 30_000 }) }), weight: 1 },
+  );
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { maxLength: 200 }), async (steps) => {
+      let clock = Date.UTC(2026, 11, 13, 12, 0);
+      const command = new HeldCommand();
+      const actions = new BoxActions({ command, log: () => undefined, now: () => clock, limit, kept, keptMs });
+      // The model: the names with a job under way, and for each finished latest job its end, in order.
+      const running = new Map<string, (result: RunResult) => void>();
+      const ended = new Map<string, { seq: number; at: number }>();
+      let seq = 0;
+      for (const s of steps) {
+        if (s.op === "start") {
+          const answer = actions.start({ action: "stop", name: s.name });
+          if (answer.ok) {
+            running.set(s.name, command.held.at(-1)!);
+            ended.delete(s.name);
+          }
+        } else if (s.op === "end" && running.size > 0) {
+          const [name, end] = [...running][s.which % running.size]!;
+          running.delete(name);
+          end({ ok: true, code: s.code, stdout: "", stderr: "" });
+          await tick();
+          ended.set(name, { seq: ++seq, at: clock });
+        } else if (s.op === "wait") {
+          clock += s.ms;
+        }
+        // Bounded where jobs are added and end, not only when the list is read.
+        assert.ok(actions.size <= kept + limit, `${actions.size} jobs kept`);
+        const list = actions.list();
+        const finished = list.filter((j) => j.state !== "running");
+        assert.ok(finished.length <= kept, `${finished.length} finished jobs listed`);
+        assert.deepEqual(list.filter((j) => j.state === "running").map((j) => j.name).sort(), [...running.keys()].sort());
+        // A finished job listed is the latest of its box and ended within keptMs.
+        for (const job of finished) {
+          const end = ended.get(job.name);
+          assert.ok(end && clock - end.at <= keptMs, job.name);
+        }
+        // Dropped for the cap: only jobs that ended before every one kept.
+        const listed = new Set(finished.map((j) => j.name));
+        const candidates = [...ended].filter(([, e]) => clock - e.at <= keptMs);
+        const keptSeqs = candidates.filter(([n]) => listed.has(n)).map(([, e]) => e.seq);
+        const droppedSeqs = candidates.filter(([n]) => !listed.has(n)).map(([, e]) => e.seq);
+        if (keptSeqs.length > 0 && droppedSeqs.length > 0) assert.ok(Math.max(...droppedSeqs) < Math.min(...keptSeqs));
+        if (droppedSeqs.length > 0) assert.equal(finished.length, kept);
+      }
+    }),
+    { ...params, numRuns: Math.min(params.numRuns, 200) },
+  );
+});
+
+test("B20: a flood of actions for new names keeps at most 50 finished jobs", async () => {
+  const command = new HeldCommand();
+  const actions = new BoxActions({ command, log: () => undefined });
+  for (let i = 0; i < 2000; i++) {
+    assert.deepEqual(actions.start({ action: "stop", name: `b${i}` }), { ok: true });
+    command.held.at(-1)!({ ok: true, code: 1, stdout: "", stderr: "" });
+    await tick();
+  }
+  assert.equal(actions.size, 50);
+  assert.deepEqual(actions.list().map((j) => j.name), Array.from({ length: 50 }, (_, i) => `b${1950 + i}`));
 });
 
 /** The plugin without a vault (no project set), so nothing reaches out to Infisical. */

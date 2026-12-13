@@ -192,7 +192,7 @@ refuses (busy, no box command, the plugin stopping) says so in one sentence on t
 
 - `agent-vault.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
   call, and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
-  latest). A job has `action`, `name`, `data`, `state` (`running`, `done`, `inUse`, `refused` or `failed`),
+  latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state` (`running`, `done`, `inUse`, `refused` or `failed`),
   `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
   `could not start`, `too much output` or `stopped with the plugin`), `startedAt` and `endedAt`.
 - `agent-vault.boxes.action`, input `{ action, name, data? }` and no other key: `action` is `new`, `renew`,

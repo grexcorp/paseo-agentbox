@@ -160,5 +160,6 @@ plugin reads at most 64 KiB, only to look for `is in use`, and drops the rest; n
 
 Each action runs as a job, since Paseo gives up on a plugin call after 30 seconds: the button gets its answer at
 once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at
-once. A finished job shows for 10 minutes, or until the next job for that box. The daemon log gets one line per
+once. A finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are
+kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
