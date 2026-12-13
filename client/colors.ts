@@ -148,12 +148,41 @@ export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
 /** A button's colours of `kind`, from the theme only. Pure, for the tests. */
 export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
   const none = "transparent";
-  if (kind === "primary") return { text: colors.accentForeground, fill: colors.accent, border: colors.accent };
+  if (kind === "primary") return filled(colors.accentForeground, colors.accent, colors);
   if (kind === "default") return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
   if (kind === "plain") return { text: strongerColors(colors).quietText, fill: none, border: none };
   if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
   // The danger colour is light in a dark theme, so the label takes the base surface there.
-  return { text: darkTheme(colors) ? colors.surface0 : colors.accentForeground, fill: colors.statusDanger, border: colors.statusDanger };
+  return filled(darkTheme(colors) ? colors.surface0 : colors.accentForeground, colors.statusDanger, colors);
+}
+
+// The least contrast of a button's label on its fill (WCAG AA for text); test/visuals.test.ts checks it in every
+// built-in theme.
+const LABEL_FLOOR = 4.5;
+
+/**
+ * A filled button: the theme's label on the theme's fill, where the label reads at `LABEL_FLOOR`:1 on it. Where it
+ * does not (white on the orange accent of Paseo's Claude theme reads 3.12:1), the label stays and the fill moves
+ * toward black or white, whichever the label stands out from more, a hundredth at a time, only as far as it takes.
+ * A fill or label that cannot be read stays as it is.
+ */
+function filled(label: string, fill: string, colors: Colors): { text: string; fill: string; border: string } {
+  const theirs = solid(fill, ground(colors));
+  // The label as it shows on `rgb`: painted over it when the label has alpha.
+  const reads = (rgb: number[]) => {
+    const text = solid(label, hexOf(rgb));
+    return text ? contrast(text, rgb) : NaN;
+  };
+  if (!theirs || !(reads(theirs) < LABEL_FLOOR)) return { text: label, fill, border: fill };
+  const away = reads([0, 0, 0]) >= reads([255, 255, 255]) ? [0, 0, 0] : [255, 255, 255];
+  let step = 0;
+  let rgb = theirs;
+  while (step < 1 && reads(rgb) < LABEL_FLOOR) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(theirs, away, step);
+  }
+  const moved = hexOf(rgb);
+  return { text: label, fill: moved, border: moved };
 }
 
 /** The dot before a box's state word: running, stopped or not working. */

@@ -67,23 +67,19 @@ const PASEO_LIGHT: Colors = {
   statusDanger: "#9d433b",
 };
 
-// Paseo 0.20.3's built-in themes (light and the six dark ones), as its web app defines them, all in hex.
+// Paseo 0.20.3's built-in themes (light and the six dark ones), as its web app defines them, all in hex. A dark theme
+// without an accent label of its own gets white (`accentForeground ?? "#ffffff"` in the web app).
 const LIGHT_STATUS = { statusSuccess: "#3e704a", statusDanger: "#9d433b", statusWarning: "#7b5d39" };
 const DARK_STATUS = { statusSuccess: "#6cb17b", statusDanger: "#d8847b", statusWarning: "#c09664" };
-const theme = (status: typeof LIGHT_STATUS, colors: Omit<Colors, keyof typeof LIGHT_STATUS | "accent" | "accentForeground">): Colors => ({
-  ...colors,
-  ...status,
-  accent: "#20744a",
-  accentForeground: "#ffffff",
-});
+const WHITE_LABEL = { accentForeground: "#ffffff" };
 const PASEO_THEMES_0_20: Colors[] = [
-  theme(LIGHT_STATUS, { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", foreground: "#1a1a1e", foregroundMuted: "#71717a", border: "#e4e4e7" }),
-  theme(DARK_STATUS, { surface0: "#181b1a", surface1: "#1e2120", surface2: "#272a29", foreground: "#fafafa", foregroundMuted: "#a1a5a4", border: "#252b2a" }),
-  theme(DARK_STATUS, { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#27272a" }),
-  theme(DARK_STATUS, { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", foreground: "#fafafa", foregroundMuted: "#9a9db0", border: "#242636" }),
-  theme(DARK_STATUS, { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", foreground: "#fafafa", foregroundMuted: "#ada9a5", border: "#2c2a27" }),
-  theme(DARK_STATUS, { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", foreground: "#fafafa", foregroundMuted: "#c8ccd8", border: "#353a47" }),
-  theme(DARK_STATUS, { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#1c1c1c" }),
+  { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", foreground: "#1a1a1e", foregroundMuted: "#71717a", border: "#e4e4e7", accent: "#20744A", ...WHITE_LABEL, ...LIGHT_STATUS },
+  { surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", foreground: "#fafafa", foregroundMuted: "#A1A5A4", border: "#252B2A", accent: "#20744A", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#27272a", accent: "#e4e4e7", accentForeground: "#18181b", ...DARK_STATUS },
+  { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", foreground: "#fafafa", foregroundMuted: "#9a9db0", border: "#242636", accent: "#3b6fcf", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", foreground: "#fafafa", foregroundMuted: "#ada9a5", border: "#2c2a27", accent: "#d97757", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", foreground: "#fafafa", foregroundMuted: "#c8ccd8", border: "#353a47", accent: "#3570e0", ...WHITE_LABEL, ...DARK_STATUS },
+  { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#1c1c1c", accent: "#20744A", ...WHITE_LABEL, ...DARK_STATUS },
 ];
 
 // Paseo 0.21.2's eight built-in themes as a plugin gets them (`toPluginTheme` in `packages/app/src/plugins/theme.ts`).
@@ -183,16 +179,33 @@ test("buttons take their colours from the theme only: primary in the accent, red
   assert.deepEqual(buttonColors("danger", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
 });
 
-test("in Paseo's light and dark themes every button's label is readable on what is behind it (4.5:1 or more)", () => {
+test("T3: in every Paseo theme every button's label is readable on what is behind it (4.5:1 or more)", () => {
   const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
-  for (const colors of LIGHT_AND_DARK) {
+  for (const colors of PASEO_THEMES) {
     for (const kind of kinds) {
       const { text, fill } = buttonColors(kind, colors);
       // A button without a fill sits on a card.
       const contrast = ratio(text, fill === "transparent" ? colors.surface1 : fill);
-      assert.ok(contrast >= 4.5, `${kind} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+      assert.ok(contrast >= 4.5, `${kind} on ${colors.surface0}: ${text} on ${fill} ${contrast.toFixed(2)}:1`);
     }
   }
+});
+
+test("T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only where it does not", () => {
+  for (const colors of PASEO_THEMES) {
+    for (const kind of ["primary", "danger"] as const) {
+      const { text, fill, border } = buttonColors(kind, colors);
+      const theirs = kind === "primary" ? colors.accent : colors.statusDanger;
+      assert.equal(border, fill);
+      if (ratio(text, opaque(theirs, colors.surface0)) >= 4.5) assert.equal(fill, theirs, `${kind} on ${colors.surface0}`);
+      else assert.ok(luminance(fill) < luminance(theirs, colors.surface0) === ratio(text, "#000000") > ratio(text, "#ffffff"), `${kind} on ${colors.surface0}: ${fill} moved the wrong way from ${theirs}`);
+    }
+  }
+  // Paseo's Claude theme: white on its orange accent reads 3.12:1, so the orange is darkened, as little as it takes.
+  const claude = PASEO_THEMES_0_21[4]!;
+  const { fill } = buttonColors("primary", claude);
+  assert.notEqual(fill, claude.accent);
+  assert.ok(ratio("#ffffff", fill) >= 4.5 && ratio("#ffffff", mix(claude.accent, fill, 0.9)) < 4.5, fill);
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
@@ -657,6 +670,27 @@ test("T1: any text given as a colour comes back unchanged or as a six-digit hex 
       }
       darkTheme(theme);
       luminance(color, under);
+    }),
+    params,
+  );
+});
+
+test("T3: a primary button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one", () => {
+  // The accent with or without alpha, as a contributed theme may give it; the label opaque.
+  const accent = fc.oneof(
+    surface.map(hexOf),
+    fc.tuple(surface, channel).map(([rgb, a]) => `${hexOf(rgb)}${a.toString(16).padStart(2, "0")}`),
+  );
+  fc.assert(
+    fc.property(accent, surface.map(hexOf), surface, (accent, label, under) => {
+      const colors = { ...PASEO_DARK, surface0: hexOf(under), accent, accentForeground: label };
+      const { text, fill } = buttonColors("primary", colors);
+      assert.equal(text, label);
+      const before = ratio(label, opaque(accent, colors.surface0));
+      const after = ratio(label, opaque(fill, colors.surface0));
+      assert.ok(after >= 4.5, `${label} on ${accent} over ${colors.surface0}: ${fill} ${after.toFixed(2)}:1`);
+      if (before >= 4.5) assert.equal(fill, accent);
+      else assert.equal(luminance(label) > luminance(fill), ratio(label, "#000000") > ratio(label, "#ffffff"), `${label} on ${fill}`);
     }),
     params,
   );
