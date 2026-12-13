@@ -1219,6 +1219,16 @@ function returnedCalls(fn: ts.FunctionLikeDeclaration): ts.Expression[] {
   );
 }
 
+/**
+ * The `await using` declarations in a function, `for (await using …)` included: each waits for its
+ * resources' asyncDispose when its block ends, and nothing bounds that wait.
+ */
+function disposals(fn: ts.FunctionLikeDeclaration): ts.VariableDeclarationList[] {
+  return partsOf(fn).filter(
+    (node): node is ts.VariableDeclarationList => ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.AwaitUsing,
+  );
+}
+
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** Whether a binding name (a name or a destructuring pattern) binds `name`. */
@@ -1250,10 +1260,15 @@ function bindingsOf(name: string, fn: ts.FunctionLikeDeclaration): string[] {
 /** How often `name` is assigned in a function: assignments, `++` and `--`, and a binding's value or default. */
 function assignments(name: string, fn: ts.FunctionLikeDeclaration): number {
   const is = (node: ts.Node) => ts.isIdentifier(node) && node.text === name;
-  // An assignment's target, destructuring included.
+  // An assignment's target, destructuring included, also through a type assertion or a non-null assertion.
   const targets = (node: ts.Expression): boolean =>
     is(node) ||
-    (ts.isParenthesizedExpression(node) && targets(node.expression)) ||
+    ((ts.isParenthesizedExpression(node) ||
+      ts.isNonNullExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isTypeAssertionExpression(node) ||
+      ts.isSatisfiesExpression(node)) &&
+      targets(node.expression)) ||
     (ts.isArrayLiteralExpression(node) && node.elements.some((e) => targets(ts.isSpreadElement(e) ? e.expression : e))) ||
     (ts.isObjectLiteralExpression(node) &&
       node.properties.some((p) =>
@@ -1267,7 +1282,7 @@ function assignments(name: string, fn: ts.FunctionLikeDeclaration): number {
         node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
         node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
         targets(node.left)) ||
-      ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && increments.includes(node.operator) && is(node.operand)) ||
+      ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && increments.includes(node.operator) && targets(node.operand)) ||
       ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && !ts.isVariableDeclarationList(node.initializer) && targets(node.initializer)) ||
       ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) && node.initializer !== undefined && is(node.name)),
   ).length;
@@ -1396,7 +1411,7 @@ test("P5: no await or returned call in the stop path's functions waits without t
 
 /**
  * What the check finds in function `name` of `source`: a name the stop's signal goes through that is
- * bound otherwise, and each await or returned call that is not bounded.
+ * bound otherwise, each await or returned call that is not bounded, and each `await using`.
  */
 function unbounded(source: string, name: string, at: StopPathFunction): string[] {
   const fn = stopPathFunction(source, name);
@@ -1406,6 +1421,7 @@ function unbounded(source: string, name: string, at: StopPathFunction): string[]
     ...[...awaited(fn), ...returnedCalls(fn)]
       .filter((expression) => !bounded(expression, at))
       .map((expression) => `${name} waits without the stop's deadline: ${expression.getText()}`),
+    ...disposals(fn).map((declaration) => `${name} waits without the stop's deadline: ${oneLine(declaration.getText())}`),
   ];
 }
 
@@ -1553,4 +1569,37 @@ test("P5: the stop path's source check finds a parameter of a method, accessor o
     "}",
   ].join("\n");
   assert.deepEqual(unbounded(source, "stopping", STOP_PATH.stopping!), []);
+});
+
+test("P5: the stop path's source check counts an await using as a wait without a deadline", () => {
+  // The resource's asyncDispose is waited for when the block ends, with no deadline. The check parses strings,
+  // so the declaration is source text here, not code of this test.
+  for (const form of ["await using held = openHeld();", "for (await using held of openAll()) log(held);"]) {
+    const source = ["async function stopPlugin() {", `  ${form}`, "  await stopping();", "}"].join("\n");
+    assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), [`stopPlugin waits without the stop's deadline: ${form.includes("for") ? "await using held" : "await using held = openHeld()"}`], form);
+  }
+  // A plain using waits for nothing.
+  const plain = ["async function stopPlugin() {", "  using held = openHeld();", "  await stopping();", "}"].join("\n");
+  assert.deepEqual(unbounded(plain, "stopPlugin", STOP_PATH.stopPlugin!), []);
+});
+
+test("P5: the stop path's source check finds the stop's signal assigned through a type assertion or a non-null assertion", () => {
+  for (const line of [
+    "signal! = timeoutSignal(60_000);",
+    "(signal as AbortSignal | undefined) = timeoutSignal(60_000);",
+    "(<AbortSignal>signal) = timeoutSignal(60_000);",
+    "(signal satisfies AbortSignal | undefined) = timeoutSignal(60_000);",
+    "[signal!] = [timeoutSignal(60_000)];",
+    "({ s: signal as AbortSignal } = { s: timeoutSignal(60_000) });",
+  ]) {
+    const source = [
+      "async function nextStart(connection, signal: AbortSignal | undefined) {",
+      `  ${line}`,
+      '  const readLimit = timeLimit(STOP_READ_MS, "stop read");',
+      "  const deadline = anySignal([signal, readLimit.signal]);",
+      '  return untilAborted(settingsHandle.read(), deadline.signal, "t");',
+      "}",
+    ].join("\n");
+    assert.ok(unbounded(source, "nextStart", STOP_PATH.nextStart!).includes("nextStart assigns signal elsewhere"), line);
+  }
 });
