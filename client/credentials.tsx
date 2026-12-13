@@ -163,6 +163,7 @@ export function CredentialsCard({
             onPress={() =>
               void setPaths({ clientIdFile: s.clientIdFile, clientSecretFile: s.clientSecretFile }).then((ok) => {
                 if (ok) afterStore();
+                else toast.error("Could not save the settings");
               })
             }
           />

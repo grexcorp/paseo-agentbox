@@ -31,6 +31,7 @@ import {
 import { accountOptions, accountViews, recommendationView, switchLine, waitingLine, type AccountView } from "./claude-view";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
+import { resetDocument } from "./settings-update";
 import { AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill } from "./visuals";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -92,7 +93,11 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
               label="Restore the default settings"
               hint="Clears the list of Claude accounts on this host; the Agent Vault settings stay"
               actionLabel="Reset"
-              onPress={() => void settings.reset()}
+              onPress={() =>
+                void resetDocument(settings).then((ok) => {
+                  if (!ok) toast.error("Could not restore the default settings");
+                })
+              }
             />
           ) : null}
         </SettingsCard>

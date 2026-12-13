@@ -38,3 +38,17 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
     return false;
   }
 }
+
+/**
+ * Resets a whole settings document to its defaults (the one way the screens reset one). It never
+ * rejects: it answers true once the reset took, false otherwise, also for a reset that throws or
+ * rejects (Paseo's types promise a save never throws, not a reset). So a caller that says false in
+ * one sentence says every failed reset.
+ */
+export async function resetDocument(document: { reset(): Promise<boolean> }): Promise<boolean> {
+  try {
+    return (await document.reset()) === true;
+  } catch {
+    return false;
+  }
+}

@@ -461,8 +461,8 @@ function moduleNames(file: string, code: string): string[] {
   return names;
 }
 
-/** The names of what writes a settings document: the updater's hook and function, and a document's own writes. */
-const WRITERS = ["useSettingsUpdater", "updateDocument"];
+/** The names of what writes a settings document: the updater's hook and function, the reset, and a document's own writes. */
+const WRITERS = ["useSettingsUpdater", "updateDocument", "resetDocument"];
 const DOCUMENT_WRITES = ["save", "reset", "reload"];
 
 /**
@@ -533,12 +533,12 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       problems.push(`${file} writes or reloads`);
     }
     // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
-    // itself (the hook, and the function it calls, which writes), and the helper of the device settings, which
-    // writes one value at a time.
+    // itself (the hook, and the function it calls, which writes), the reset (D4), and the helper of the device
+    // settings, which writes one value at a time.
     for (const { write, inside } of settingsWrites(file, code)) {
       const allowed =
         (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
-        (file === "client/settings-update.ts" && inside === "updateDocument");
+        (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument"));
       if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
     }
     for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
@@ -605,6 +605,13 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { updateDocument } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void updateDocument(() => s, (v) => ({ ...v, defaultServices: [] })); }',
   );
   assert.ok(readOnlyProblems(new Map([[projects, direct]])).some((p) => p.startsWith(`${projects} writes settings in useStamp: updateDocument(`)));
+  // And through the reset.
+  const reset = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetDocument } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetDocument(s); }',
+  );
+  assert.ok(readOnlyProblems(new Map([[projects, reset]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetDocument(`)));
   // A write helper beside updateDocument, as an arrow or a function, and a save named by a string: each is a
   // write of its own, not the updater's.
   const update = "client/settings-update.ts";

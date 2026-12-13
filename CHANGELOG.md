@@ -57,7 +57,8 @@
   groups changed meanwhile.
 - A settings change that cannot be written is always said: a document Paseo reports ready without its values is
   no longer written (the change failed unseen, and on the Boxes tab nothing was said), and a write that fails in
-  any other way answers like one that was refused, so a screen never stays busy after it.
+  any other way answers like one that was refused, so a screen never stays busy after it. *Use the stored
+  credentials* and *Reset* of settings that cannot be read now say in one sentence when they fail, too.
 - Two boxes of the same name in the box list no longer share one key on the Boxes tab, so each is drawn as its own row.
 
 ## 1.5.0

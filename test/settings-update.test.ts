@@ -2,8 +2,12 @@
 // `useSettingsUpdater`): invariant D4.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
-import { updateDocument, type Updatable } from "../client/settings-update";
+import ts from "typescript";
+import { resetDocument, updateDocument, type Updatable } from "../client/settings-update";
+import { nodesIn, parseSource } from "./source-code";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
 
@@ -82,4 +86,32 @@ test("D4: a write never rejects and never hands its change a document without va
     ),
     params,
   );
+});
+
+test("D4: a reset never rejects: it answers true exactly when the reset took, false when it answers false or rejects", async () => {
+  assert.equal(await resetDocument({ reset: async () => true }), true);
+  assert.equal(await resetDocument({ reset: async () => false }), false);
+  assert.equal(await resetDocument({ reset: async () => Promise.reject(new Error("reset failed")) }), false);
+  assert.equal(await resetDocument({ reset: () => { throw new Error("reset failed at once"); } }), false);
+});
+
+test("D4: every reset of a settings document in client/ goes through resetDocument", () => {
+  const root = join(import.meta.dirname, "..");
+  const files = readdirSync(join(root, "client")).map((f) => `client/${f}`);
+  const resets = files.flatMap((file) => {
+    const code = parseSource(file, readFileSync(join(root, file), "utf8"));
+    return nodesIn(code)
+      .filter(
+        (node) =>
+          (ts.isPropertyAccessExpression(node) && node.name.text === "reset") ||
+          (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === "reset"),
+      )
+      .filter((node) => {
+        let at: ts.Node = node;
+        while (!(ts.isFunctionDeclaration(at) && at.name?.text === "resetDocument") && !ts.isSourceFile(at)) at = at.parent;
+        return !(file === "client/settings-update.ts" && ts.isFunctionDeclaration(at));
+      })
+      .map((node) => `${file}:${code.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
+  });
+  assert.deepEqual(resets, []);
 });

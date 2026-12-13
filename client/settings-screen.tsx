@@ -37,6 +37,7 @@ import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
+import { resetDocument } from "./settings-update";
 import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 
@@ -310,7 +311,11 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Restore the default settings"
               hint="Clears every value of this plugin on this host"
               actionLabel="Reset"
-              onPress={() => void settings.reset()}
+              onPress={() =>
+                void resetDocument(settings).then((ok) => {
+                  if (!ok) toast.error("Could not restore the default settings");
+                })
+              }
             />
           ) : null}
         </SettingsCard>
