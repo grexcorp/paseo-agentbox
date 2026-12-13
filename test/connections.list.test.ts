@@ -2,8 +2,8 @@
 // invariants N2 and N4-N7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import fc from "fast-check";
 import type { BoxesAnswer } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
@@ -413,25 +413,73 @@ test("N9: an unknown state never reads as none: while a document loads or cannot
   );
 });
 
-test("N7: the Connections tab reads only: no RPC but the box list, nothing of the daemon, no settings written, no other plugin's data", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  const files = ["connections-model.ts", "connections-list.ts", "connections-texts.ts", "connections-screen.tsx"].map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
-  for (const [file, code] of files) {
-    const imports = [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]!);
-    assert.deepEqual(imports.filter((i) => /server/.test(i)), [], `${file} imports from the daemon`);
-    // The one RPC contract: the box list.
-    assert.deepEqual([...new Set(code.match(/\b\w+Rpc\b/g) ?? [])].filter((n) => n !== "useRpc"), [], file);
-    assert.doesNotMatch(code, /claude-rpc|box-actions"|\bfetch\(|XMLHttpRequest|WebSocket|openExternalUrl|Linking/, file);
-    // Nothing is written: no save, reset or update of a settings document, no action.
-    assert.doesNotMatch(code, /\.save\(|\.reset\(|useSettingsUpdater|\bact\(|mutate|invalidateQueries|refetchQueries/, file);
+const ROOT = join(import.meta.dirname, "..");
+
+/** The local modules a file reaches through its imports, itself included, by path from the root, with their code. */
+function importGraph(entry: string, override: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+  const graph = new Map<string, string>();
+  const visit = (file: string) => {
+    if (graph.has(file)) return;
+    const code = override.get(file) ?? readFileSync(join(ROOT, file), "utf8");
+    graph.set(file, code);
+    for (const [, spec] of code.matchAll(/(?:from|import)\s+"(\.{1,2}\/[^"]+)"/g)) {
+      const base = join(dirname(file), spec!);
+      const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => existsSync(join(ROOT, f)));
+      assert.ok(found, `${file} imports ${spec}, which is not found`);
+      visit(found);
+    }
+  };
+  visit(entry);
+  return graph;
+}
+
+/**
+ * What would let the Connections tab do more than read: a module of its import graph that is part of
+ * the daemon, makes a request other than the box list, opens a link, reads another settings
+ * document, or a connections module that writes. Empty when it only reads.
+ */
+function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
+  const problems: string[] = [];
+  const graph = importGraph("client/connections-screen.tsx", override);
+  for (const [file, code] of graph) {
+    if (!file.startsWith("client/") && !file.startsWith("shared/")) problems.push(`${file} is not client or shared code`);
+    for (const [call, arg] of [...code.matchAll(/\buseRpc\((\w*)/g)].map((m) => [m[0], m[1]])) {
+      if (!(file === "client/box-list.ts" && arg === "boxesRpc")) problems.push(`${file}: ${call}`);
+    }
+    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts") problems.push(`${file} runs a query`);
+    for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
+      if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
+    }
+    for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
+      const allowed = (file === "client/settings-store.ts" && definition === "settingsDefinition") || (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
+      if (!allowed) problems.push(`${file} reads the settings ${definition}`);
+    }
+    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
+      problems.push(`${file} writes or reloads`);
+    }
   }
-  const screen = files.find(([f]) => f === "connections-screen.tsx")![1];
-  assert.equal(screen.match(/useRpc\(/g), null);
-  assert.equal(screen.match(/useBoxList\(\)/g)?.length, 1);
-  // The two settings documents of this plugin, read as the other tabs read them, and no other.
-  assert.deepEqual([...screen.matchAll(/useSettings\((\w+)\)/g)].map((m) => m[1]), ["claudeSettingsDefinition"]);
-  assert.equal(screen.match(/useVaultSettings\(\)/g)?.length, 1);
-  assert.doesNotMatch(screen, /deviceSettings|boxGroupsDefinition|useClaudeStatus|statusRpc/);
+  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts"]) {
+    if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
+  }
+  return problems;
+}
+
+test("N7: the Connections tab only reads: no module it imports, however deep, sends a request but the box list, reads another settings document, opens a link or is daemon code", () => {
+  assert.deepEqual(readOnlyProblems(), []);
+});
+
+test("N7: the read-only check fails on a screen that adds a request through another module's hook", () => {
+  const file = "client/connections-screen.tsx";
+  const real = readFileSync(join(ROOT, file), "utf8");
+  const mutated = real
+    .replace('import { useTabProjects } from "./tab-projects";', 'import { useTabProjects } from "./tab-projects";\nimport { useCredentialStatus } from "./credentials";\nimport { useProxyCaRows } from "./proxy-ca";')
+    .replace("const projects = useTabProjects(host.id);", "const projects = useTabProjects(host.id);\n  useCredentialStatus(null);\n  useProxyCaRows(\"\", \"\");");
+  assert.notEqual(mutated, real);
+  const problems = readOnlyProblems(new Map([[file, mutated]]));
+  assert.ok(problems.some((p) => p.startsWith("client/credentials.tsx")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
+  // A write in the screen itself, too.
+  assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
 });
 
 test("N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it", () => {
