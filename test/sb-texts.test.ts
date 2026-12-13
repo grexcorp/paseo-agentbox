@@ -36,6 +36,26 @@ test("no log line carries anything of an error's message, whatever it throws", (
   );
 });
 
+test("a log line is built even for an error whose code or name cannot be read, and carries nothing of what reading it threw", () => {
+  const throwing = () => {
+    throw new Error(CANARY);
+  };
+  const codeThrows = Object.defineProperty(marked(), "code", { get: throwing });
+  const nameThrows = Object.defineProperty(marked(), "name", { get: throwing });
+  const nameNotText = Object.assign(marked(), { name: { toString: throwing } });
+  const trapsThrow = new Proxy({}, { get: throwing, getPrototypeOf: throwing, has: throwing });
+  for (const [error, logged] of [
+    [codeThrows, "error (Error)"],
+    [nameThrows, "error"],
+    [nameNotText, "error"],
+    [trapsThrow, "error"],
+  ] as const) {
+    assert.equal(rpcText.failed("agent-vault.sb.lists", error), `switchboard: agent-vault.sb.lists failed: ${logged}`);
+    assert.equal(rpcText.runsUnread("agent-vault.sb.schedules", error), `switchboard: agent-vault.sb.schedules: the runs could not be read: ${logged}`);
+    assert.equal(errorCode(error), null);
+  }
+});
+
 test("errorCode gives a code only when it is a plain word", () => {
   assert.equal(errorCode(marked("EADDRINUSE")), "EADDRINUSE");
   for (const code of [undefined, 98, "", `E ${CANARY}`, "x".repeat(65)]) assert.equal(errorCode(marked(code)), null, String(code));

@@ -12,8 +12,20 @@ const PREFIX = "switchboard:";
 /** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
+/**
+ * What `read` gives, or undefined when it throws: a getter or a proxy can throw anything, and a log line
+ * is built in a catch handler, which must not raise a new error with its message.
+ */
+const unlessThrown = <T>(read: () => T): T | undefined => {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+};
+
 const codeOf = (error: unknown): unknown =>
-  typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  unlessThrown(() => (typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined));
 
 /** An error's code (such as `EADDRINUSE`) when it is a plain word, else null. Never its message. */
 export function errorCode(error: unknown): string | null {
@@ -28,8 +40,8 @@ export function errorCode(error: unknown): string | null {
 function failureOf(error: unknown): string {
   const code = codeOf(error);
   if ((typeof code === "string" && PLAIN_WORD.test(code)) || Number.isSafeInteger(code)) return `error (${String(code)})`;
-  const name = error instanceof Error ? error.name : null;
-  return name !== null && PLAIN_WORD.test(name) ? `error (${name})` : "error";
+  const name = unlessThrown(() => (error instanceof Error ? error.name : null));
+  return typeof name === "string" && PLAIN_WORD.test(name) ? `error (${name})` : "error";
 }
 
 /** The part's one error class: a code that names it in a log line (see `failureOf`), and a message built here. */
