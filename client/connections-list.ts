@@ -153,6 +153,15 @@ export const JUMPS = {
   vaultTab: { label: CONNECTION_TEXTS.openIn("vault"), tab: "vault" },
 } as const satisfies Record<string, Jump>;
 
+/** What follows an account's count (that it is the active one), and what it says without projects: in the list's section and the map's card. */
+export const accountFacts = (a: ModelAccount): { extra: string | null; empty: string } => ({
+  extra: a.active ? BOX_TEXTS.activeAccount : null,
+  empty: CONNECTION_TEXTS.accountUnused,
+});
+
+/** No Claude account listed: the sentence, with the jump to add one. */
+export const NO_ACCOUNTS: { text: string; jump: Jump } = { text: CONNECTION_TEXTS.noAccounts, jump: JUMPS.addAccount };
+
 export const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
 
 /** What could not be read, one sentence per source, boxes first; the map shows the settings' sentences in their columns. */
@@ -247,7 +256,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
       "no-account",
       CONNECTION_TEXTS.noAccount,
       shown.filter((p) => p.account === null).map((p) => pick(p, "accounts")),
-      listed ? {} : { notice: { text: CONNECTION_TEXTS.noAccounts, jump: JUMPS.addAccount } },
+      listed ? {} : { notice: NO_ACCOUNTS },
     );
     if (!listed) return finish([none]);
     const sections = model.accounts.map((a) => {
@@ -256,7 +265,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
         `account:${a.name}`,
         part.name,
         shown.filter((p) => p.account === a).map((p) => pick(p, "accounts")),
-        { mark: part.mark, extra: a.active ? BOX_TEXTS.activeAccount : null, empty: CONNECTION_TEXTS.accountUnused },
+        { mark: part.mark, ...accountFacts(a) },
       );
     });
     return finish(none.rows.length > 0 ? [...sections, none] : sections);
