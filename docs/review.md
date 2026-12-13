@@ -14,8 +14,9 @@ The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, ser
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
 The box overview and actions (server/box-command.ts, server/box-source.ts, server/box-actions.ts,
-shared/boxes.ts, shared/box-actions.ts, client/boxes-view.ts) run a program named in the daemon's
-environment, show what it lists and create, rebuild, stop, start and delete boxes with it. The Boxes
+shared/boxes.ts, shared/box-profiles.ts, shared/box-actions.ts, client/boxes-view.ts) run a program
+named in the daemon's environment, show what it lists (boxes and profiles) and create, rebuild, stop,
+start and delete boxes and change their profile and memory with it. The Boxes
 tab's own groups (shared/box-groups.ts, client/box-groups-view.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
 The Connections tab (client/connections-model.ts, client/connections-list.ts,
@@ -40,10 +41,13 @@ Severity:
   connection change/credential change without the log saying so, a token or secret leaves the
   process (logs, errors, RPC answers, settings), or the plugin hangs or crashes. For the box
   overview and actions: the daemon runs a program other than the one its environment names, or with
-  arguments other than `ls --json` and those the argv builder (shared/box-actions.ts) gives, with a
-  box name outside the box name pattern, or `rm none` (with or without `--data`); the program gets
-  environment variables beyond the allowlist in docs/setup.md; its output reaches a log, an error, an
-  RPC answer or a job, or is shown as anything but plain text; or a preview link that is not https
+  arguments other than `ls --json`, `profiles --json` and those the argv builder
+  (shared/box-actions.ts) gives (`[action, name]`, `rm NAME --data`, `profile NAME PROFILE|-`,
+  `memory NAME 4g|6g|8g|10g|-`), with a box name outside the box name pattern, a profile outside the
+  profile name pattern (or a `-` or option the request chose), or `rm`, `profile` or `memory` of
+  `none`; the program gets environment variables beyond the allowlist in docs/setup.md; its output
+  reaches a log, an error, an RPC answer or a job (other than the checked fields of the box list and
+  the profile list), or is shown as anything but plain text; or a preview link that is not https
   can be opened. Any value of the groups (a group ID or name, a key, a membership) that reaches the
   box action path (an action request, the argv, the box command or its jobs).
   For the Connections tab: it shows an address, a token, a folder path or a credential file

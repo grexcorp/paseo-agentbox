@@ -52,13 +52,16 @@ Kept here; a run does not derive them anew.
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
-  as of 0.20.3): the action RPC answers at once and runs the box command as a job, since `new` and `renew`
-  take minutes; a limit below about 5 s would cut off the boxes list (its run may take 5 s); `useProjects` with `groupBy`
+  as of 0.20.3): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
+  the profile and memory changes take minutes; a limit below about 5 s would cut off the boxes list (its runs,
+  `ls` and `profiles` at the same time, may take 5 s); `useProjects` with `groupBy`
   (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
   titles, and which project a new box name serves); `openExternalUrl` (opens a box's preview, after the plugin's
   own `https:` check); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
-  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete, New Box, Move and Edit Groups dialogs); `useSettings`
+  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete, change, New Box, Move and Edit Groups dialogs);
+  `SettingsSelect` as a controlled select (More's Profile and Memory: it shows the `value` it is given and
+  only reports a choice, so the box's value stays shown until the list changes); `useSettings`
   with a save against the revision shown, for the tab's own groups (host scope, `box-groups`) and the sections
   folded on this device (device scope: kept per installation, shared across hosts, so keyed by host ID), and
   its `reset` (clears groups that cannot be read). Project IDs (`ProjectRef.id` from `useProjects`, made as
@@ -97,7 +100,7 @@ Kept here; a run does not derive them anew.
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
   gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the
   daemon's environment, so only whoever starts the daemon names the box command, and an RPC can choose only
-  the action, the checked box name and `--data`.
+  the action, the checked box name, `--data`, a checked profile name and a memory size of the fixed list.
 
 ## A run
 

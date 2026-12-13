@@ -56,6 +56,14 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
  * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
  * optional icon after the label. Disabled, it is faded and does nothing.
  */
+/** The padding at either side of a quiet button (no fill, such as "plain"). */
+const QUIET_PADDING = 10;
+/**
+ * From a quiet button's edge to its text: its padding and its 1 px border. A quiet button pulled in
+ * by this lines its text up with the edge of what is above or below it.
+ */
+export const QUIET_INSET = QUIET_PADDING + 1;
+
 export function Button({
   label,
   kind = "default",
@@ -90,7 +98,7 @@ export function Button({
         alignItems: "center",
         gap: 4,
         height: 32,
-        paddingHorizontal: quiet ? 10 : 14,
+        paddingHorizontal: quiet ? QUIET_PADDING : 14,
         borderRadius: 9999,
         borderWidth: 1,
         borderColor: colors.border,

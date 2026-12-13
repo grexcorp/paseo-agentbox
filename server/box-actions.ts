@@ -12,6 +12,9 @@ import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "
 export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   new: 15 * 60_000,
   renew: 15 * 60_000,
+  // A profile or memory change sets the box up again, like renew.
+  profile: 15 * 60_000,
+  memory: 15 * 60_000,
   stop: 2 * 60_000,
   start: 2 * 60_000,
   rm: 2 * 60_000,

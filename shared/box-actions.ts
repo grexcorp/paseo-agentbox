@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOX_NAME_PATTERN } from "./boxes";
+import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN, type MemorySize } from "./boxes";
 
 /*
  * The box actions: what the app may ask the box command to do with one box. One home for the
@@ -8,28 +8,49 @@ import { BOX_NAME_PATTERN } from "./boxes";
  * program: no setting, no path, no further argument.
  */
 
-/** The box command's subcommands behind the app's buttons. */
-export const BOX_ACTIONS = ["new", "renew", "stop", "start", "rm"] as const;
+/** The actions that take a box name alone (`rm` also whether the data goes too). */
+const NAME_ONLY_ACTIONS = ["new", "renew", "stop", "start", "rm"] as const;
+/** The box command's subcommands behind the app's buttons and choices. */
+export const BOX_ACTIONS = [...NAME_ONLY_ACTIONS, "profile", "memory"] as const;
 export type BoxAction = (typeof BOX_ACTIONS)[number];
 
-/** The name the box command keeps for "no box"; it refuses to remove it, and the plugin never asks. */
+/**
+ * The name the box command keeps for "no box", the box shared by projects without their own. It
+ * refuses to remove it, and the plugin never asks; nor does it ask to change its profile or memory.
+ */
 export const NO_BOX = "none";
 
-/** What the app sends: an action, a box name and, only to remove a box, whether its data goes too. */
-export const boxActionInputSchema = z
-  .object({
-    action: z.enum(BOX_ACTIONS),
-    name: z.string().regex(BOX_NAME_PATTERN),
-    /** Only with `rm`: also delete the box's files and chats. */
-    data: z.boolean().optional(),
-  })
-  .strict();
+/** What the box command gets for "back to Standard" in a profile or memory change; a request says null. */
+export const STANDARD_ARG = "-";
+
+const nameSchema = z.string().regex(BOX_NAME_PATTERN);
+
+/**
+ * What the app sends: an action and a box name; to remove a box, whether its data goes too
+ * (`data`, only with `rm`); to change a box's profile, the profile (`profile`, only and always with
+ * `profile`); to change its memory, the size (`memory`, only and always with `memory`). Null in
+ * `profile` or `memory` means back to Standard. No other key.
+ */
+export const boxActionInputSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["new", "renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() }).strict(),
+  /** `data`: also delete the box's files and chats. */
+  z.object({ action: z.literal("rm"), name: nameSchema, data: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal("profile"), name: nameSchema, profile: z.string().regex(PROFILE_NAME_PATTERN).nullable() }).strict(),
+  z.object({ action: z.literal("memory"), name: nameSchema, memory: z.enum(MEMORY_SIZES).nullable() }).strict(),
+]);
 export type BoxActionInput = z.output<typeof boxActionInputSchema>;
-const INPUT_KEYS: ReadonlySet<string> = new Set(Object.keys(boxActionInputSchema.shape));
+const INPUT_KEYS: ReadonlySet<string> = new Set(boxActionInputSchema.options.flatMap((option) => Object.keys(option.shape)));
+/** The actions never asked for the shared box: removing it, or changing what other projects use. */
+const NOT_FOR_NO_BOX: ReadonlySet<BoxAction> = new Set(["rm", "profile", "memory"]);
 
 declare const builtHere: unique symbol;
 /** Arguments only `boxActionArgv` makes; the type keeps any other code from passing its own. */
-export type BoxActionArgv = (readonly [BoxAction, string] | readonly ["rm", string, "--data"]) & {
+export type BoxActionArgv = (
+  | readonly [(typeof NAME_ONLY_ACTIONS)[number], string]
+  | readonly ["rm", string, "--data"]
+  | readonly ["profile", string, string]
+  | readonly ["memory", string, MemorySize | typeof STANDARD_ARG]
+) & {
   readonly [builtHere]: true;
 };
 
@@ -38,18 +59,21 @@ export type BoxActionPlan =
   | { ok: false };
 
 /**
- * The arguments for a request, or a refusal. Accepts only a plain object with `action`, `name` and,
- * for `rm` alone, `data` (no other key), a name of the box name pattern, and never `rm` of `none`.
- * Only the object's own properties count, each read once: an object with another prototype is
- * refused, so nothing inherited (a `data` on the prototype) is read. The argv is always
- * `[action, name]` or `["rm", name, "--data"]`, frozen. Pure; never throws.
+ * The arguments for a request, or a refusal. Accepts only a plain object of one of the shapes of
+ * `boxActionInputSchema` (no other key), with a name of the box name pattern, a profile of the
+ * profile name pattern and a memory size of the fixed list; never `rm`, `profile` or `memory` of
+ * `none`. Only the object's own properties count, each read once: an object with another prototype
+ * is refused, so nothing inherited (a `data` or `profile` on the prototype) is read. The argv is
+ * always `[action, name]`, `["rm", name, "--data"]`, `["profile", name, profile or "-"]` or
+ * `["memory", name, size or "-"]`, frozen. Pure; never throws.
  */
 export function boxActionArgv(input: unknown): BoxActionPlan {
   if (typeof input !== "object" || input === null) return { ok: false };
-  const proto: unknown = Object.getPrototypeOf(input);
-  if (proto !== Object.prototype && proto !== null) return { ok: false };
   let fields: Record<string, unknown>;
+  // A proxy can throw at any of these steps (revoked, or a trap that throws): that is a refusal.
   try {
+    const proto: unknown = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return { ok: false };
     const entries = Object.entries(input);
     // Checked here as well as by the schema, which passes over an own key named `__proto__`.
     if (entries.some(([key]) => !INPUT_KEYS.has(key))) return { ok: false };
@@ -59,11 +83,19 @@ export function boxActionArgv(input: unknown): BoxActionPlan {
   }
   const parsed = boxActionInputSchema.safeParse(fields);
   if (!parsed.success) return { ok: false };
-  const { action, name } = parsed.data;
-  const data = parsed.data.data === true;
-  if (data && action !== "rm") return { ok: false };
-  if (action === "rm" && name === NO_BOX) return { ok: false };
-  const argv = Object.freeze(data ? ["rm", name, "--data"] : [action, name]) as unknown as BoxActionArgv;
+  const request = parsed.data;
+  const { action, name } = request;
+  if (name === NO_BOX && NOT_FOR_NO_BOX.has(action)) return { ok: false };
+  const data = request.action === "rm" && request.data === true;
+  const args =
+    request.action === "profile"
+      ? ["profile", name, request.profile ?? STANDARD_ARG]
+      : request.action === "memory"
+        ? ["memory", name, request.memory ?? STANDARD_ARG]
+        : data
+          ? ["rm", name, "--data"]
+          : [action, name];
+  const argv = Object.freeze(args) as unknown as BoxActionArgv;
   return { ok: true, action, name, data, argv };
 }
 

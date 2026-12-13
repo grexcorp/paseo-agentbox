@@ -7,9 +7,11 @@ export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
 
 /** The arguments of the box list, always these. */
 export const BOX_LIST_ARGV = Object.freeze(["ls", "--json"] as const);
+/** The arguments of the profile list, read with each box list; always these. */
+export const PROFILES_ARGV = Object.freeze(["profiles", "--json"] as const);
 
-/** The only argv the box command gets: the list's, or one the action builder made. */
-export type BoxCommandArgv = typeof BOX_LIST_ARGV | BoxActionArgv;
+/** The only argv the box command gets: the box list's, the profile list's, or one the action builder made. */
+export type BoxCommandArgv = typeof BOX_LIST_ARGV | typeof PROFILES_ARGV | BoxActionArgv;
 
 /** The variables the box command gets, when the daemon has them. Rootless Podman needs the last two. */
 const ALLOWED_ENV = ["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const;
@@ -61,8 +63,8 @@ export interface BoxCommandOptions {
 /**
  * The one place that starts the box command, for the list and the actions alike. The program is
  * named by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never by a setting, and has to be
- * an absolute path. It runs without a shell, with an argv only the list or the action builder
- * makes, in `/`, with only the allowed variables, in a process group of its own. A run ends by its
+ * an absolute path. It runs without a shell, with an argv only the two lists or the action builder
+ * make, in `/`, with only the allowed variables, in a process group of its own. A run ends by its
  * deadline whatever the program does: then the whole group is killed, also what it started and left
  * holding its output. Once the stop has begun, no run starts and the runs under way are killed.
  */

@@ -1,6 +1,7 @@
+import { parseProfiles, type BoxProfile } from "../shared/box-profiles";
 import { parseBoxList } from "../shared/boxes";
 import type { BoxesResult } from "../shared/rpc";
-import { BOX_LIST_ARGV, NOT_ABSOLUTE, type BoxCommand } from "./box-command";
+import { BOX_LIST_ARGV, NOT_ABSOLUTE, PROFILES_ARGV, type BoxCommand, type RunLimits, type RunResult } from "./box-command";
 import { SharedRead } from "./shared-read";
 
 /** How long a run may take; then the program and everything it started are killed. */
@@ -18,9 +19,11 @@ export interface BoxSourceOptions {
 }
 
 /**
- * The box list: runs the box command (`server/box-command.ts`) with `ls --json`, reading at most
- * 1 MiB of its output and not its error output, for at most 5 s. A failure is one log line with
- * the reason; the program's output never reaches the log or the answer.
+ * The box list: runs the box command (`server/box-command.ts`) with `ls --json` and, at the same
+ * time, with `profiles --json`, each reading at most 1 MiB of its output and not its error output,
+ * for at most 5 s. A failure of the list is one log line with the reason and no list (the profiles
+ * are then not looked at); a failure of the profiles alone is one log line and no profiles. The
+ * program's output never reaches the log or the answer, only the checked fields of the two lists.
  */
 export class BoxSource {
   private readonly shared = new SharedRead(() => this.run());
@@ -37,7 +40,7 @@ export class BoxSource {
 
   private async run(): Promise<Omit<BoxesResult, "jobs">> {
     const checkedAt = new Date(this.now()).toISOString();
-    const none = { available: false, boxes: [], skipped: 0, checkedAt };
+    const none = { available: false, boxes: [], skipped: 0, profiles: null, checkedAt };
     const { command, log } = this.options;
     const program = command.program();
     // Not set: the overview is off, which is no fault worth a log line on every look.
@@ -46,12 +49,14 @@ export class BoxSource {
       log(`box command: ${NOT_ABSOLUTE}`);
       return none;
     }
-    const outcome = await command.run(BOX_LIST_ARGV, {
+    const limits: RunLimits = {
       timeoutMs: this.options.timeoutMs ?? BOX_TIMEOUT_MS,
       maxBytes: MAX_BOX_OUTPUT_BYTES,
       whenOver: "fail",
       stderr: false,
-    });
+    };
+    // Both through the one runner, so the stop ends both and starts neither once it has begun.
+    const [outcome, profilesOutcome] = await Promise.all([command.run(BOX_LIST_ARGV, limits), command.run(PROFILES_ARGV, limits)]);
     if (!outcome.ok) {
       log(`box command: ${outcome.reason}`);
       return none;
@@ -65,6 +70,18 @@ export class BoxSource {
       log(`box command: ${list.reason}`);
       return none;
     }
-    return { available: true, boxes: list.boxes, skipped: list.skipped, checkedAt };
+    return { available: true, boxes: list.boxes, skipped: list.skipped, profiles: this.profiles(profilesOutcome), checkedAt };
+  }
+
+  /** The checked profiles of a run, or null with one log line naming why there are none. */
+  private profiles(outcome: RunResult): BoxProfile[] | null {
+    const list = !outcome.ok
+      ? { ok: false as const, reason: outcome.reason }
+      : outcome.code !== 0
+        ? { ok: false as const, reason: `exit ${outcome.code}` }
+        : parseProfiles(outcome.stdout);
+    if (list.ok) return list.profiles;
+    this.options.log(`box command: profiles: ${list.reason}`);
+    return null;
   }
 }

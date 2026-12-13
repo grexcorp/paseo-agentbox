@@ -16,6 +16,20 @@ export const MAX_BOXES = 1000;
 export const MAX_PREVIEW_LENGTH = 2048;
 
 /**
+ * A profile name, as the box list reports a box's profile, the profile list (`profiles --json`)
+ * names one, and a profile change asks for one. Never `-` (back to Standard) or an option.
+ */
+export const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** The memory sizes a box can have, in the box command's words, smallest first. */
+export const MEMORY_SIZES = ["4g", "6g", "8g", "10g"] as const;
+export type MemorySize = (typeof MEMORY_SIZES)[number];
+/** The memory a box has when none was chosen (Standard); the box list reports it as null. */
+export const STANDARD_MEMORY = "6g" satisfies MemorySize;
+/** A memory size the box list reports: every size but Standard. */
+export type BoxMemory = Exclude<MemorySize, typeof STANDARD_MEMORY>;
+export const BOX_MEMORIES = MEMORY_SIZES.filter((size): size is BoxMemory => size !== STANDARD_MEMORY);
+
+/**
  * The preview address to open, or null when it is not one to open: only an `https:` address that
  * URL parsing accepts, without user name or password, at most 2048 characters. Gives the address
  * as URL parsing writes it (scheme and host in lower case), so what is opened is what was checked.
@@ -41,9 +55,19 @@ export function safePreview(value: unknown): string | null {
 export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 /**
+ * How many characters `text` has, as a limit "in characters" counts them: code points, so an emoji
+ * is one character, not the two UTF-16 code units `length` counts.
+ */
+export function characterCount(text: string): number {
+  return [...text].length;
+}
+
+/**
  * One entry of the list the box command prints. Keys beyond these are dropped, not a reason to
  * skip the entry: the program may print more than the overview shows. Every value is checked
- * strictly; an entry with one bad value (an unsafe preview too) is skipped as a whole.
+ * strictly; an entry with one bad value (an unsafe preview too) is skipped as a whole. Only
+ * `profile` and `memory`, which older box commands do not print, are never a reason to skip: a
+ * missing, invalid or unknown value reads as null (Standard).
  */
 export const boxSchema = z.object({
   name: z.string().regex(BOX_NAME_PATTERN),
@@ -65,19 +89,37 @@ export const boxSchema = z.object({
     .refine((value) => !CONTROL.test(value), "control character")
     .nullable()
     .transform((value) => (value === "" ? null : value)),
+  /** The box's profile, or null for Standard. */
+  profile: z.string().regex(PROFILE_NAME_PATTERN).nullable().catch(null),
+  /** The box's memory, or null for Standard (`STANDARD_MEMORY`, which itself reads as null too). */
+  memory: z.enum(BOX_MEMORIES).nullable().catch(null),
 });
 export type Box = z.output<typeof boxSchema>;
 
-export type BoxList =
-  | { ok: true; boxes: Box[]; skipped: number }
-  | { ok: false; reason: "output is not valid JSON" | "output is not a JSON array" };
+/** Why a list the box command printed gives nothing; never names any part of the output. */
+export type ListRefusal<Max extends number = never> =
+  | "output is not valid JSON"
+  | "output is not a JSON array"
+  | `output has more than ${Max} entries`;
+
+/** A list of named entries the box command printed, as `readNamedList` reads it. */
+export type NamedList<Item, Max extends number = never> =
+  | { ok: true; items: Item[]; skipped: number }
+  | { ok: false; reason: ListRefusal<Max> };
 
 /**
- * Reads the box command's output. Invalid entries are skipped and counted; so are all entries of a
- * name that more than one valid entry claims (which of them is right is not guessed), and every
- * entry past the first 1000 boxes. Never throws, and the reason names no part of the output.
+ * Reads a JSON array of named entries the box command printed (the box list, the profile list).
+ * Entries `schema` does not take are skipped and counted; so are all entries of a name that more
+ * than one valid entry claims (which of them is right is not guessed). With `refuseOver`, an array
+ * of more entries is refused as a whole before any entry is read, so a huge list costs no check per
+ * entry; with `keepFirst`, only that many of the entries left are kept and the rest count as
+ * skipped. Kept plus skipped is the number of entries. Never throws.
  */
-export function parseBoxList(stdout: string): BoxList {
+export function readNamedList<Schema extends z.ZodType<{ name: string }>, Max extends number = never>(
+  stdout: string,
+  schema: Schema,
+  limit: { refuseOver: Max } | { keepFirst: number },
+): NamedList<z.output<Schema>, Max> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -85,15 +127,30 @@ export function parseBoxList(stdout: string): BoxList {
     return { ok: false, reason: "output is not valid JSON" };
   }
   if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
-  const valid: Box[] = [];
+  if ("refuseOver" in limit && parsed.length > limit.refuseOver) {
+    return { ok: false, reason: `output has more than ${limit.refuseOver} entries` };
+  }
+  const valid: Array<z.output<Schema>> = [];
   for (const entry of parsed) {
-    const result = boxSchema.safeParse(entry);
+    const result = schema.safeParse(entry);
     if (result.success) valid.push(result.data);
   }
   const claims = new Map<string, number>();
-  for (const box of valid) claims.set(box.name, (claims.get(box.name) ?? 0) + 1);
-  const boxes = valid.filter((box) => claims.get(box.name) === 1).slice(0, MAX_BOXES);
-  return { ok: true, boxes, skipped: parsed.length - boxes.length };
+  for (const item of valid) claims.set(item.name, (claims.get(item.name) ?? 0) + 1);
+  const once = valid.filter((item) => claims.get(item.name) === 1);
+  const items = "keepFirst" in limit ? once.slice(0, limit.keepFirst) : once;
+  return { ok: true, items, skipped: parsed.length - items.length };
+}
+
+export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false; reason: ListRefusal };
+
+/**
+ * Reads the box command's output (`readNamedList`): invalid entries and all entries of a name
+ * given twice are skipped and counted, and so is every entry past the first 1000 boxes. Never throws.
+ */
+export function parseBoxList(stdout: string): BoxList {
+  const list = readNamedList(stdout, boxSchema, { keepFirst: MAX_BOXES });
+  return list.ok ? { ok: true, boxes: list.items, skipped: list.skipped } : list;
 }
 
 /** What the overview shows at a project. */

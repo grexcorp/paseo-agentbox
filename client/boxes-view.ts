@@ -1,7 +1,18 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
-import { boxActionArgv, NO_BOX, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
+import { boxActionArgv, NO_BOX, STANDARD_ARG, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
 import { boxKey, groupOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
-import { BOX_NAME_PATTERN, boxesForProjects, boxNameOf, safePreview, type Box } from "../shared/boxes";
+import type { BoxProfile } from "../shared/box-profiles";
+import {
+  BOX_NAME_PATTERN,
+  boxesForProjects,
+  boxNameOf,
+  MEMORY_SIZES,
+  PROFILE_NAME_PATTERN,
+  safePreview,
+  STANDARD_MEMORY,
+  type Box,
+  type MemorySize,
+} from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
@@ -15,8 +26,9 @@ import type { ButtonKind } from "./colors";
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
  * the owner does. Everything from the box list is shown as plain text; a preview only as an address
  * `safePreview` keeps. The only requests the tab sends are the `TabRequest`s made here: an action
- * and a box name of the box name pattern, and `data: true` only from the delete dialog's option.
- * Own groups only sort the rows into sections: no request takes anything from them.
+ * and a box name of the box name pattern, `data: true` only from the delete dialog's option, and a
+ * profile or memory size only from a change dialog, for a choice the row's select offers. Own
+ * groups only sort the rows into sections: no request takes anything from them.
  */
 
 /** The answer of the boxes call as the tab has it: still loading, failed, or the answer. */
@@ -27,12 +39,13 @@ declare const madeHere: unique symbol;
 export type TabRequest = Readonly<BoxActionInput> & { readonly [madeHere]: true };
 
 /**
- * The one maker of requests: `{ action, name }`, or with `data: true` for a delete with its data;
- * null for any the daemon's builder (`boxActionArgv`) refuses, by its rules alone.
+ * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data, or
+ * with `profile` or `memory` for a change; frozen, or null for any the daemon's builder
+ * (`boxActionArgv`) refuses, by its rules alone.
  */
-function request(action: BoxAction, name: string, data = false): TabRequest | null {
-  const input = data ? { action, name, data: true } : { action, name };
-  return boxActionArgv(input).ok ? (Object.freeze(input) as TabRequest) : null;
+function request(input: BoxActionInput): TabRequest | null {
+  const copy = { ...input };
+  return boxActionArgv(copy).ok ? (Object.freeze(copy) as TabRequest) : null;
 }
 
 /** A refused action call, kept by the screen per box name until the next action from that row. */
@@ -105,6 +118,28 @@ export interface MoreView {
   /** Instead of Delete for the shared box. */
   sharedNote: string | null;
   setUpLine: string | null;
+  /** Profile and memory; null unless the box is one the actions take, not the shared box, and the profile list came. */
+  choices: BoxChoices | null;
+}
+
+/** A select of More: its value is the box's, until the list shows a change. */
+export interface ChoiceView {
+  label: string;
+  /** The option of the box's current value. */
+  value: string;
+  options: Array<{ label: string; value: string }>;
+  /** About the current value; null when there is nothing to say. */
+  hint: string | null;
+  /** With a role, or while a job runs or was sent. */
+  disabled: boolean;
+}
+
+export interface BoxChoices {
+  profile: ChoiceView;
+  /** Behind "Advanced". */
+  memory: ChoiceView;
+  /** "Set by your admin." for a box with a role; else null. */
+  note: string | null;
 }
 
 export interface BoxRow {
@@ -229,7 +264,38 @@ function activityOf(name: string, answer: BoxesResult, tab: TabState, atProject:
   return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)) };
 }
 
-const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null };
+const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null, choices: null };
+
+/**
+ * The selects for a box, with the box's values; a value no box list could hold reads as Standard.
+ * The profile select's value for Standard is `STANDARD_ARG`, never a profile name; a request says null.
+ */
+function choicesOf(box: Box, profiles: readonly BoxProfile[], disabled: boolean): BoxChoices {
+  const offered = new Map<string, BoxProfile>();
+  for (const p of profiles) if (PROFILE_NAME_PATTERN.test(p.name) && !offered.has(p.name)) offered.set(p.name, p);
+  const options = [{ label: BOX_TEXTS.standard, value: STANDARD_ARG }, ...[...offered.values()].map((p) => ({ label: p.title, value: p.name }))];
+  const current = typeof box.profile === "string" && PROFILE_NAME_PATTERN.test(box.profile) ? box.profile : null;
+  let hint: string | null = BOX_TEXTS.standardAbout;
+  if (current !== null) {
+    const known = offered.get(current);
+    // A profile the list does not offer any more is its own option, so the select shows the truth.
+    if (!known) options.push({ label: current, value: current });
+    hint = known ? known.about || null : BOX_TEXTS.notOffered;
+  }
+  const memory = MEMORY_SIZES.find((size) => size === box.memory) ?? STANDARD_MEMORY;
+  const locked = box.role !== null;
+  return {
+    profile: { label: BOX_TEXTS.profile, value: current ?? STANDARD_ARG, options, hint, disabled: disabled || locked },
+    memory: {
+      label: BOX_TEXTS.memory,
+      value: memory,
+      options: MEMORY_SIZES.map((size) => ({ label: BOX_TEXTS.memoryOption(size), value: size })),
+      hint: BOX_TEXTS.memoryHint,
+      disabled: disabled || locked,
+    },
+    note: locked ? BOX_TEXTS.byAdmin : null,
+  };
+}
 
 /** Where a row goes in the groups: its key, and More's Move button. */
 type Place = Pick<BoxRow, "group" | "move">;
@@ -240,6 +306,7 @@ function boxRow(
   name: string,
   box: Box | null,
   activity: Activity,
+  profiles: readonly BoxProfile[] | null,
 ): BoxRow {
   const actionable = BOX_NAME_PATTERN.test(name);
   const busy = activity.busy;
@@ -263,7 +330,7 @@ function boxRow(
         ? { word: BOX_TEXTS.broken, dot: "bad" }
         : { word: BOX_TEXTS.stopped, dot: "off" };
     if (busy === null && running) preview = safe;
-    const next = running ? request("stop", name) : request("start", name);
+    const next = request({ action: running ? "stop" : "start", name });
     if (next !== null) main = { label: running ? BOX_TEXTS.stop : BOX_TEXTS.start, kind: running ? "default" : "primary", request: next };
     if (actionable) {
       const disabled = busy !== null;
@@ -273,10 +340,11 @@ function boxRow(
         remove: name === NO_BOX ? null : { label: BOX_TEXTS.remove, disabled },
         sharedNote: name === NO_BOX ? BOX_TEXTS.sharedNoDelete : null,
         setUpLine: BOX_TEXTS.setUpLine(BOX_TEXTS.setUpWhat),
+        choices: name === NO_BOX || profiles === null ? null : choicesOf(box, profiles, disabled),
       };
     }
   } else if (base.projectId !== null) {
-    const create = request("new", name);
+    const create = request({ action: "new", name });
     if (create !== null) main = { label: BOX_TEXTS.create, kind: "primary", request: create };
   }
   let hint = box || base.projectId === null ? base.hint : BOX_TEXTS.noBox;
@@ -409,9 +477,9 @@ export function boxesView(
   const rows = overview.projects.map(({ id, match }, index): BoxRow => {
     const { title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
-    if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, tab, true));
+    if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, tab, true), answer.profiles);
     const name = boxNameOf(rootPath);
-    if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, tab, true));
+    if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, tab, true), null);
     return {
       ...base,
       name: null,
@@ -436,6 +504,7 @@ export function boxesView(
       box.name,
       box,
       activityOf(box.name, answer, tab, false),
+      answer.profiles,
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).
@@ -445,7 +514,7 @@ export function boxesView(
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
     const activity = activityOf(name, answer, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
-    others.push(boxRow({ key: `box:${name}`, ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity));
+    others.push(boxRow({ key: `box:${name}`, ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity, null));
   }
   return finish({
     note: null,
@@ -485,10 +554,11 @@ export function newBoxCheck(value: string, projects: readonly TabProject[], answ
   if (takenNames(answer, tab).has(value)) return { message: BOX_TEXTS.nameTaken(value), error: true, request: null };
   const users = projects.filter((p) => boxNameOf(p.rootPath) === value);
   const message = users.length === 1 ? BOX_TEXTS.nameUsedBy(users[0]!.title) : users.length > 1 ? BOX_TEXTS.nameUsedByTwo : BOX_TEXTS.nameUnused;
-  return { message, error: false, request: request("new", value) };
+  return { message, error: false, request: request({ action: "new", name: value }) };
 }
 
-export interface SetUpDialog {
+/** A dialog that asks to confirm one request: Set Up Again, a profile or memory change. */
+export interface ConfirmDialog {
   title: string;
   text: string;
   confirm: string;
@@ -496,8 +566,8 @@ export interface SetUpDialog {
 }
 
 /** The Set Up Again dialog; null for a name that is no box name. */
-export function setUpDialog(name: string): SetUpDialog | null {
-  const renew = request("renew", name);
+export function setUpDialog(name: string): ConfirmDialog | null {
+  const renew = request({ action: "renew", name });
   if (renew === null) return null;
   return { title: BOX_TEXTS.setUpTitle(called(name)), text: BOX_TEXTS.setUpWhat, confirm: BOX_TEXTS.setUpConfirm, request: renew };
 }
@@ -513,7 +583,7 @@ export interface DeleteDialog {
 
 /** The delete dialog with its option on or off; null for the shared box, which is never deleted. */
 export function deleteDialog(name: string, withData: boolean): DeleteDialog | null {
-  const rm = request("rm", name, withData);
+  const rm = request(withData ? { action: "rm", name, data: true } : { action: "rm", name });
   if (rm === null) return null;
   return {
     title: BOX_TEXTS.removeTitle(called(name)),
@@ -523,6 +593,29 @@ export function deleteDialog(name: string, withData: boolean): DeleteDialog | nu
     confirm: withData ? BOX_TEXTS.removeAllConfirm : BOX_TEXTS.removeConfirm,
     request: rm,
   };
+}
+
+/**
+ * The dialog for choosing `value` in a row's Profile or Memory select; null for the value the box
+ * has, a value the select does not offer, a disabled select or a row without the selects. Standard
+ * asks for null.
+ */
+export function changeDialog(row: BoxRow, which: "profile" | "memory", value: string): ConfirmDialog | null {
+  const choice = row.more.choices?.[which];
+  if (row.name === null || !choice || choice.disabled || value === choice.value) return null;
+  const option = choice.options.find((o) => o.value === value);
+  if (!option) return null;
+  const name = row.name;
+  if (which === "profile") {
+    const made = request({ action: "profile", name, profile: value === STANDARD_ARG ? null : value });
+    if (made === null) return null;
+    return { title: BOX_TEXTS.profileTitle(called(name)), text: BOX_TEXTS.profileWhat(option.label), confirm: BOX_TEXTS.profileConfirm, request: made };
+  }
+  const size: MemorySize | undefined = MEMORY_SIZES.find((s) => s === value);
+  if (size === undefined) return null;
+  const made = request({ action: "memory", name, memory: size === STANDARD_MEMORY ? null : size });
+  if (made === null) return null;
+  return { title: BOX_TEXTS.memoryTitle(called(name)), text: BOX_TEXTS.memoryWhat(size), confirm: BOX_TEXTS.memoryConfirm, request: made };
 }
 
 export interface VaultView {

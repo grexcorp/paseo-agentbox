@@ -1,6 +1,6 @@
 import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
-import { BOX_NAME_MAX } from "../shared/boxes";
+import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -9,6 +9,12 @@ import { BOX_NAME_MAX } from "../shared/boxes";
  */
 
 const quoted = (name: string) => `“${name}”`;
+
+/** What setting a box up again keeps and what it takes away. */
+const KEEPS = "Your files and chats stay. Programs you installed yourself inside the box are removed.";
+
+/** A memory size in plain words. */
+const MEMORY_WORDS = { "4g": "4 GB", "6g": "6 GB", "8g": "8 GB", "10g": "10 GB" } satisfies Record<MemorySize, string>;
 
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
 const TRY_AGAIN = "That didn't work. Refresh and try again.";
@@ -45,9 +51,26 @@ export const BOX_TEXTS = {
   sharedHint: "Used by projects that have no box of their own",
   noProject: "Not used by a project",
   /** The word a row shows while a job of this action is under way. */
-  underWay: { new: "Creating…", renew: "Setting up…", stop: "Stopping…", start: "Starting…", rm: "Deleting…" } satisfies Record<BoxAction, string>,
+  underWay: {
+    new: "Creating…",
+    renew: "Setting up…",
+    stop: "Stopping…",
+    start: "Starting…",
+    rm: "Deleting…",
+    // Short, since the Connections tab's box column is as wide as the longest of these words (N8).
+    profile: "Changing…",
+    memory: "Changing…",
+  } satisfies Record<BoxAction, string>,
   /** The verb of an action in "Couldn't VERB". */
-  verbs: { new: "create", renew: "set up", stop: "stop", start: "start", rm: "delete" } satisfies Record<BoxAction, string>,
+  verbs: {
+    new: "create",
+    renew: "set up",
+    stop: "stop",
+    start: "start",
+    rm: "delete",
+    profile: "change the profile of",
+    memory: "change the memory of",
+  } satisfies Record<BoxAction, string>,
 
   start: "Start",
   stop: "Stop",
@@ -73,8 +96,25 @@ export const BOX_TEXTS = {
   setUp: "Set Up Again…",
   remove: "Delete Box…",
   sharedNoDelete: "The shared box can't be deleted: other projects need it.",
-  setUpWhat: "Sets the box up fresh from the latest version. Your files and chats stay. Programs you installed yourself inside the box are removed.",
+  setUpWhat: `Sets the box up fresh from the latest version. ${KEEPS}`,
   setUpLine: (what: string) => `Set Up Again: ${what}`,
+
+  /** Profile and memory, under More. */
+  profile: "Profile",
+  standard: "Standard",
+  standardAbout: "The usual setup.",
+  notOffered: "Not offered any more.",
+  advanced: "Advanced",
+  memory: "Memory",
+  memoryHint: "How much memory the box may use.",
+  memoryOption: (size: MemorySize) => (size === STANDARD_MEMORY ? `${MEMORY_WORDS[size]} (Standard)` : MEMORY_WORDS[size]),
+  byAdmin: "Set by your admin.",
+  profileTitle: (name: string) => `Change the profile of ${quoted(name)}?`,
+  profileWhat: (title: string) => `The box is set up again with the profile ${quoted(title)}. ${KEEPS}`,
+  profileConfirm: "Change Profile",
+  memoryTitle: (name: string) => `Change the memory of ${quoted(name)}?`,
+  memoryWhat: (size: MemorySize) => `The box is set up again with ${MEMORY_WORDS[size]} of memory. ${KEEPS}`,
+  memoryConfirm: "Change Memory",
 
   /** A refused action call, one sentence. */
   refusals: {
