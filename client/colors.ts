@@ -75,8 +75,8 @@ export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
 export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
   const none = "transparent";
   if (kind === "primary") return { text: colors.accentForeground, fill: colors.accent, border: colors.accent };
-  if (kind === "default") return { text: colors.foreground, fill: colors.surface0, border: colors.border };
-  if (kind === "plain") return { text: colors.foregroundMuted, fill: none, border: none };
+  if (kind === "default") return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
+  if (kind === "plain") return { text: strongerColors(colors).quietText, fill: none, border: none };
   if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
   // The danger colour is light in a dark theme, so the label takes the base surface there.
   return { text: darkTheme(colors) ? colors.surface0 : colors.accentForeground, fill: colors.statusDanger, border: colors.statusDanger };
@@ -87,4 +87,31 @@ export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
   if (dot === "on") return colors.statusSuccess;
   if (dot === "bad") return colors.statusDanger;
   return colors.foregroundMuted;
+}
+
+/** The word of a box's state: running and not working in their status colour, the rest quiet. */
+export function stateWordColor(dot: "on" | "off" | "bad" | "busy", colors: Colors): string {
+  if (dot === "on") return colors.statusSuccess;
+  if (dot === "bad") return colors.statusDanger;
+  return strongerColors(colors).quietText;
+}
+
+/** `from` moved toward `to` by `share` (0 to 1), channel by channel; `from` as is when either is no six-digit hex colour. */
+export function mix(from: string, to: string, share: number): string {
+  if (!HEX.test(from) || !HEX.test(to)) return from;
+  const [a, b] = [rgb(from), rgb(to)];
+  return `#${a.map((c, i) => Math.round(c + (b[i]! - c) * share).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * A step more contrast than the theme's quiet colours, mixed from the theme by fixed shares, so it
+ * follows every theme, light or dark: `quietText` for quiet lines that still say something (hints,
+ * fact labels, group titles), `line` for dividers and card edges, `outline` for a button's edge.
+ */
+export function strongerColors(colors: Colors): { quietText: string; line: string; outline: string } {
+  return {
+    quietText: mix(colors.foregroundMuted, colors.foreground, 0.3),
+    line: mix(colors.border, colors.foreground, 0.12),
+    outline: mix(colors.border, colors.foreground, 0.25),
+  };
 }

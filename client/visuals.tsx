@@ -2,7 +2,7 @@ import { Children, isValidElement, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { buttonColors, dotColor, meterColor, pillColors, type ButtonKind, type Tone } from "./colors";
+import { buttonColors, dotColor, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type Tone } from "./colors";
 
 export type { ButtonKind, Tone };
 
@@ -113,7 +113,7 @@ export function StateLine({ word, dot, theme }: { word: string; dot: "on" | "off
       ) : (
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor(dot, theme.colors) }} />
       )}
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL + 1 }}>{word}</Text>
+      <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: SMALL + 1 }}>{word}</Text>
     </View>
   );
 }
@@ -176,7 +176,7 @@ export function Facts({
     <View style={{ paddingHorizontal: ROW_PADDING, paddingVertical: 14, gap: 8 }}>
       {facts.map((fact) => (
         <View key={fact.label} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 2 }}>
-          <Text style={{ width: 170, color: theme.colors.foregroundMuted, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{fact.label}</Text>
+          <Text style={{ width: 170, color: strongerColors(theme.colors).quietText, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{fact.label}</Text>
           <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <Text selectable style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>
               {fact.value}
@@ -415,7 +415,7 @@ export function FoldingSection({
   theme: PluginTheme;
   children: ReactNode;
 }) {
-  const muted = theme.colors.foregroundMuted;
+  const quiet = strongerColors(theme.colors).quietText;
   return (
     <View style={{ marginBottom: 24 }}>
       <Pressable
@@ -426,10 +426,10 @@ export function FoldingSection({
         hitSlop={6}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginBottom: 12, marginLeft: 4 }}
       >
-        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={SMALL + 2} color={muted} />
-        <Text style={{ color: muted, fontSize: SMALL }}>{title}</Text>
+        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={SMALL + 2} color={quiet} />
+        <Text style={{ color: quiet, fontSize: SMALL, fontWeight: "600" }}>{title}</Text>
         <View style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}>
-          <Text style={{ color: muted, fontSize: SMALL - 1, lineHeight: SMALL + 4 }}>{count}</Text>
+          <Text style={{ color: quiet, fontSize: SMALL - 1, lineHeight: SMALL + 4 }}>{count}</Text>
         </View>
       </Pressable>
       {collapsed ? null : <View style={{ gap: 12 }}>{children}</View>}
@@ -497,11 +497,12 @@ export function AttentionCard({
   tone?: "danger" | "warning" | "neutral";
   children: ReactNode;
 }) {
+  const line = strongerColors(theme.colors).line;
   return (
     <View
       style={{
         borderWidth: 1,
-        borderColor: tone === "danger" ? theme.colors.statusDanger : tone === "warning" ? theme.colors.statusWarning : theme.colors.border,
+        borderColor: tone === "danger" ? theme.colors.statusDanger : tone === "warning" ? theme.colors.statusWarning : line,
         borderRadius: 8,
         overflow: "hidden",
         backgroundColor: theme.colors.surface1,
@@ -510,7 +511,7 @@ export function AttentionCard({
       {Children.toArray(children).map((child, index) => (
         <View
           key={isValidElement(child) && child.key !== null ? child.key : index}
-          style={index ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : undefined}
+          style={index ? { borderTopWidth: 1, borderTopColor: line } : undefined}
         >
           {child}
         </View>
