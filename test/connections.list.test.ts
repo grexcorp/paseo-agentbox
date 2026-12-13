@@ -609,6 +609,13 @@ test("the Connections tab's texts write an ellipsis as one character, and its sc
   assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
 });
 
+test("a count and what follows it are joined in the texts module, for a section of the list and a card of the map alike", () => {
+  assert.equal(CONNECTION_TEXTS.countLine("2 projects", "The active account"), "2 projects · The active account");
+  assert.equal(CONNECTION_TEXTS.countLine("2 projects", null), "2 projects");
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.deepEqual(screen.match(/·/g) ?? [], []);
+});
+
 test("by projects, the header line and every row take their column widths from one constant, More and Less too", () => {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
   assert.doesNotMatch(screen, /^const (COLUMNS|GLYPH|WIDE_MIN)\b/m);

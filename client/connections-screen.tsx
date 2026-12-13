@@ -335,7 +335,7 @@ function ListSection({
   children: ReactNode;
 }) {
   const { theme, quiet } = look;
-  const count = section.extra === null ? section.count : `${section.count} · ${section.extra}`;
+  const count = CONNECTION_TEXTS.countLine(section.count, section.extra);
   return (
     <View style={{ gap: 10, marginTop: 6 }}>
       <View accessibilityRole="header" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, paddingHorizontal: 4 }}>
@@ -842,7 +842,7 @@ function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look
       </View>
     );
   }
-  const count = card.extra === null ? card.count : `${card.count} · ${card.extra}`;
+  const count = CONNECTION_TEXTS.countLine(card.count, card.extra);
   return (
     <View style={frame}>
       {head(
