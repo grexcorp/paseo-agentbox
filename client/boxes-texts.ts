@@ -1,0 +1,119 @@
+import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
+
+/*
+ * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
+ * (`client/boxes-screen.tsx`) take their words from here. Plain English and short words on the
+ * first level; a technical reason only behind "Details". A name is set in curly quotes.
+ */
+
+const quoted = (name: string) => `“${name}”`;
+
+/** A refused action call, by the daemon's reason, or `error` when the call itself failed. */
+export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
+
+export const BOX_TEXTS = {
+  tab: "Boxes",
+  loading: "Reading the box list",
+  noOverview: "No box overview on this host",
+  noOverviewHint: "The daemon has no box command set, or it did not answer; the daemon log says which.",
+  noBoxes: "No boxes yet",
+  counts: (running: number, stopped: number, broken: number) =>
+    [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),
+  updated: (time: string) => `Updated ${time}`,
+  skipped: (n: number) => (n === 1 ? "1 entry of the box list was not readable" : `${n} entries of the box list were not readable`),
+  refresh: "Refresh",
+  refreshing: "Refreshing…",
+  newBox: "New Box…",
+
+  projects: "Projects",
+  others: "Other boxes",
+  noProjects: "No projects on this host yet",
+  noProjectsHint: "Open a folder as a project in Paseo; it shows up here.",
+
+  running: "Running",
+  stopped: "Stopped",
+  broken: "Not working",
+  noBox: "No box yet",
+  noName: "Its folder name can't be a box name",
+  ambiguous: "Two projects have this folder name, so no box is shown",
+  shared: "Shared box",
+  sharedHint: "Used by projects that have no box of their own",
+  noProject: "Not used by a project",
+  /** The word a row shows while a job of this action is under way. */
+  underWay: { new: "Creating…", renew: "Setting up…", stop: "Stopping…", start: "Starting…", rm: "Deleting…" } satisfies Record<BoxAction, string>,
+  /** The verb of an action in "Couldn't VERB". */
+  verbs: { new: "create", renew: "set up", stop: "stop", start: "start", rm: "delete" } satisfies Record<BoxAction, string>,
+
+  start: "Start",
+  stop: "Stop",
+  create: "Create Box",
+  preview: "Preview",
+  previewLabel: (name: string) => `Open the preview of ${quoted(name)}`,
+  previewFailed: "The preview didn't open. Try again.",
+  more: "More",
+  moreLabel: (title: string) => `More about ${title}`,
+
+  facts: {
+    folder: "Project folder",
+    name: "Box name",
+    role: "Role",
+    version: "Version",
+    preview: "Preview address",
+    state: "Reported state",
+    services: "Agent Vault services",
+    claude: "Claude account",
+  },
+  upToDate: "Up to date",
+  updateAvailable: "Update available: set the box up again to get it",
+  setUp: "Set Up Again…",
+  remove: "Delete Box…",
+  sharedNoDelete: "The shared box can't be deleted: other projects need it.",
+  setUpWhat: "Sets the box up fresh from the latest version. Your files and chats stay. Programs you installed yourself inside the box are removed.",
+  setUpLine: (what: string) => `Set Up Again: ${what}`,
+
+  /** A refused action call, one sentence. */
+  refusals: {
+    busy: (name: string) => `${quoted(name)} is busy with something else. Wait a moment, then try again.`,
+    unavailable: () => "Boxes can't be changed on this computer right now.",
+    stopping: () => "The plugin is stopping. Try again in a moment.",
+    invalid: () => "That didn't work. Refresh and try again.",
+    error: () => "That didn't work. Refresh and try again.",
+  } satisfies Record<CallRefusalReason, (name: string) => string>,
+  inUse: (name: string) => `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
+  couldNot: (verb: string, name: string) => `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,
+  ready: (name: string) =>
+    `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
+  details: "Details",
+  hideDetails: "Hide details",
+  dismiss: "Dismiss",
+
+  cancel: "Cancel",
+  setUpTitle: (name: string) => `Set up ${quoted(name)} again?`,
+  setUpConfirm: "Set Up Again",
+  removeTitle: (name: string) => `Delete ${quoted(name)}?`,
+  removeWhat: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
+  removeData: "Also delete files and chats",
+  removeDataHint: "This can't be undone. Anything not pushed is lost.",
+  removeConfirm: "Delete Box",
+  removeAllConfirm: "Delete Box, Files and Chats",
+
+  newTitle: "New Box",
+  newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
+  nameLabel: "Name",
+  namePlaceholder: "for example: web-shop",
+  nameRule: "Small letters, digits and dashes, starting with a letter or digit, up to 63 characters (for example: web-shop).",
+  nameShared: "“none” is the name of the shared box. Choose another name.",
+  nameTaken: (name: string) => `There is already a box named ${quoted(name)}.`,
+  nameUsedBy: (title: string) => `${quoted(title)} will use this box.`,
+  nameUsedByTwo: "Two projects have this folder name, so neither will use this box.",
+  nameUnused: "No project uses this name yet.",
+
+  checking: "Checking...",
+  noServices: "No services",
+  servicesFailed: (message: string) => `Cannot ask the plugin for the services: ${message}`,
+  services: (assigned: string, gets: string) => `${assigned}. A new session gets ${gets}.`,
+  noService: "no service",
+  noAccount: "New agents of this project get no account from the plugin",
+  ownAccount: "Chosen for this project",
+  activeAccount: "The active account",
+} as const;
