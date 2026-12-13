@@ -157,6 +157,17 @@ Kept here; a run does not derive them anew.
   turn and leaves an open permission as it is. The threads screen lists agents with `filter.includeArchived` sorted
   by `created_at` descending; the pair notes read `providers.snapshot`. A change to any of these is a question for
   the message path.
+- **Paseo, schedules set by agents** (the Switchboard part's stage 3: `server/switchboard/cron.ts`,
+  `schedule-request.ts`, `request-decision.ts`, `writes.ts`, `agent-schedules.ts`): the minimum interval sees the
+  runs Paseo starts only while the part reads cron as Paseo does: the five-field grammar of
+  `@getpaseo/protocol/schedule/cron-expression` (numbers, `*`, ranges, steps, lists; a field starting with `*` is a
+  wildcard, and with either day field one both must match), runs on whole local minutes after the creation, and the
+  zone's offset from UTC read with `Intl`'s `timeZoneName: "longOffset"` floored to whole minutes
+  (`createCronOffsetReader` in `packages/server/src/server/schedule/cron.ts`, the same in 0.20.3 and 0.21.2); a
+  schedule completes at its expiry before a run due at the same moment; `create` trims the name and prompt at both
+  ends only, so the mark at the name's end arrives whole; `ls` lists every schedule unpaged with its name, cadence
+  (`cron:<expr>[ (<zone>)]`), status (`completed` no longer counts), next and last run. A change to any of these is
+  a question for the cap, the mark or the minimum interval.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
