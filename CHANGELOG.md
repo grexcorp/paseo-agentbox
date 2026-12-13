@@ -7,6 +7,9 @@
   Each group is a section with its count that can be folded away on this device; the rest shows under
   *Other*. Without groups the tab looks as before. Groups only sort the list: nothing of them reaches a box
   action or the box command. They are saved in a settings document of their own (`box-groups`)
+- A box's role from the box list, and a group's name, take no invisible characters: zero-width characters,
+  direction marks and overrides and the Unicode line and paragraph separators are refused like control
+  characters (a box list entry with such a role is skipped)
 
 ## 1.5.0
 

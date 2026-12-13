@@ -156,7 +156,7 @@ export const BOX_TEXTS = {
   groupNameProblems: {
     empty: "Give the group a name.",
     long: `At most ${GROUP_NAME_MAX} characters.`,
-    control: "Leave out tabs and line breaks.",
+    control: "Leave out tabs, line breaks and invisible characters.",
     taken: "A group with this name already exists.",
   } satisfies Record<GroupNameProblem, string>,
   groupsFull: `At most ${MAX_GROUPS} groups.`,

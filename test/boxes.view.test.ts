@@ -863,7 +863,8 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
   assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: " " }).error, "Give the group a name.");
   assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "x".repeat(41) }).error, "At most 40 characters.");
   assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "clients" }).error, "A group with this name already exists.");
-  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "a\tb" }).error, "Leave out tabs and line breaks.");
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "a\tb" }).error, "Leave out tabs, line breaks and invisible characters.");
+  assert.equal(moveCheck(saved, "box:web-shop", { kind: "new", name: "a\u200bb" }).error, "Leave out tabs, line breaks and invisible characters.");
   const made = moveCheck(saved, "box:worker", { kind: "new", name: " Lab " }).change!(saved);
   const lab = made.groups.find((g) => g.name === "Lab");
   assert.ok(lab);
