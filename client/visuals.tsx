@@ -5,7 +5,6 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { buttonColors, cardLineColor, dotColor, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type Tone } from "./colors";
 
 export type { ButtonKind, Tone };
-export { count } from "./count";
 
 /**
  * The plugin's own pieces of a settings page, drawn like the Switchboard plugin's (spacing, type

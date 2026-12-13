@@ -22,7 +22,8 @@ import {
 import { conflictsWith } from "../shared/hosts";
 import { assignmentEntrySchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
-import { count, CoverageBand, type Segment } from "./visuals";
+import { count } from "./count";
+import { CoverageBand, type Segment } from "./visuals";
 
 function serviceHint(service: CatalogService): string {
   const parts = [service.type === "mcp" ? "MCP" : "HTTP"];
