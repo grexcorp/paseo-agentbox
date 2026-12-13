@@ -36,3 +36,9 @@ export const MORE_BLEED = 8;
 
 /** A page narrower than this is a phone's: a row or More line with a pill puts the pill on a line of its own. */
 export const PHONE_MAX = 600;
+
+/**
+ * A project's mark before its name (`ProjectMark` in `client/visuals.tsx`): Paseo's project icon at `size`, and the
+ * gap between it and the name. One constant, so the icon and every layout that makes room for it agree.
+ */
+export const PROJECT_MARK = { size: 16, gap: 8 } as const;

@@ -23,7 +23,7 @@ the assignment then keeps projects tidy, nothing more. See [Security](https://gi
 
 ## Set up
 
-You need Paseo 0.18.2 or later with plugins switched on, and an Infisical Agent Vault project with a running
+You need Paseo 0.21.0 or later with plugins switched on, and an Infisical Agent Vault project with a running
 proxy and access bundles that hold the services you want to hand out.
 
 1. Install *Agent Vault for Infisical* from the plugin store in Paseo, or run

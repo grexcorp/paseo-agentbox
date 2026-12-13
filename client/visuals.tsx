@@ -1,10 +1,11 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import type { ProjectRef } from "@getpaseo/plugin/client";
+import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
-import { BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, SMALL_RADIUS } from "./shapes";
+import { BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
 import { spokenLine } from "./ui-texts";
 
 export type { ButtonKind, CardLines, Tone };
@@ -707,6 +708,27 @@ export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme })
       style={{ width: 18, height: 18, borderRadius: SMALL_RADIUS.mark, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}
     >
       <Text style={{ color: text, fontSize: SMALL - 2, lineHeight: SMALL, fontWeight: "700" }}>{mark.initial}</Text>
+    </View>
+  );
+}
+
+/**
+ * A project's mark, before its name wherever a list names a project: Paseo's own icon of the project (its icon, or a
+ * coloured initial while it has none), as Paseo's sidebar shows it, found by the project's ID in `refs`. Hidden from
+ * screen readers, since the name stands beside it and the initial would be read as a word. Without a reference (a box
+ * no project maps to, a project Paseo no longer lists) the slot stays empty at the same size, so the names line up and
+ * a row never shifts.
+ */
+export function ProjectMark({ id, refs }: { id: string | null; refs: ReadonlyMap<string, ProjectRef> }) {
+  const project = id === null ? undefined : refs.get(id);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      aria-hidden
+      style={{ width: PROJECT_MARK.size, height: PROJECT_MARK.size, flexShrink: 0 }}
+    >
+      {project !== undefined ? <ProjectIcon project={project} size={PROJECT_MARK.size} /> : null}
     </View>
   );
 }

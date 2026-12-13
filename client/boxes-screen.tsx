@@ -46,8 +46,8 @@ import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument } from "./settings-update";
-import { SMALL_RADIUS } from "./shapes";
-import { useTabProjects } from "./tab-projects";
+import { PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import {
   AccountPiece,
   AttentionCard,
@@ -60,6 +60,7 @@ import {
   FoldingSection,
   Meter,
   Notice,
+  ProjectMark,
   QUIET_INSET,
   RowNotice,
   SMALL,
@@ -115,7 +116,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
   const claudeStatus = useClaudeStatus();
-  const projects = useTabProjects(host.id);
+  const { projects, refs } = useTabProjects(host.id);
 
   const now = Date.now();
   const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
@@ -145,7 +146,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     setTab((t) => ({ ...t, pending: withEntry(t.pending, name, null), refusals: withEntry(t.refusals, name, refusal) }));
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
-  const rowProps = { shared, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
+  const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
   /** Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing. */
   const changeGroups = (change: GroupsChange) => {
     if (saved === null) return;
@@ -298,16 +299,18 @@ function ListSection({ section, theme, onToggle, children }: { section: Section;
   );
 }
 
-/** One project or box: title and state, Preview, the one main button and More; its notices; More's content. */
+/** One project or box: its mark, title and state, Preview, the one main button and More; its notices; More's content. */
 function Row({
   row,
   shared,
+  refs,
   send,
   ask,
   dismiss,
 }: {
   row: BoxRow;
   shared: Shared;
+  refs: ProjectRefs;
   send(request: TabRequest): void;
   ask(dialog: Dialog): void;
   dismiss(key: string): void;
@@ -327,7 +330,10 @@ function Row({
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 3 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{row.title}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
+            <ProjectMark id={row.projectId} refs={refs} />
+            <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{row.title}</Text>
+          </View>
           {row.state !== null || row.hint !== null ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
               {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
