@@ -471,6 +471,19 @@ test("one log line for a skipped run, with the reason", async (t) => {
   assert.ok(!host.logs.some((l) => l.includes("ACME")), "no error text from the run in the log");
 });
 
+for (const [name, breaker] of [["line break", "\n"], ["carriage return", "\r\n"], ["line separator", "\u2028"]] as const) {
+  test(`a schedule ID with a ${name} cannot start a log line of its own`, async (t) => {
+    // The messages document keeps characters inside a schedule ID; a run's label can match such an entry.
+    const forged = `sched-1${breaker}[agent-vault] switchboard: run run-9 of schedule sched-9: archived; workspace ws-9 archived`;
+    const host = await start(t, { schedules: [{ scheduleId: forged, push: false }] });
+    const run = addRun(host, { says: "2 reply", scheduleId: forged });
+    await host.fire("agent.turn.after", turnAfter(run));
+    assert.equal(host.logs.length, 1, host.logs.join("\n"));
+    assert.ok(!/[\p{Cc}\p{Zl}\p{Zp}]/u.test(host.logs[0]!), JSON.stringify(host.logs[0]));
+    assert.ok(host.logs[0]!.startsWith("switchboard: run run-1 of schedule sched-1 "), host.logs[0]);
+  });
+}
+
 test("the last assistant text of the first turn decides", async (t) => {
   const host = await start(t);
   const late = addRun(host, {

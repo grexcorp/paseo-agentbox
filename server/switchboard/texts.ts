@@ -228,8 +228,9 @@ export type ListedForAgent = Pick<AgentScheduleRow, "id" | "name" | "cron" | "ti
 const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
 
 /**
- * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text: each run of control characters, line
- * breaks or bidi controls becomes one space, so the name cannot start a line of its own.
+ * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text, and every log line of the part
+ * (`index.ts`): each run of control characters, line breaks or bidi controls becomes one space, so a value inside
+ * cannot start a line of its own.
  */
 export function oneLine(name: string): string {
   return name.replace(NOT_ON_ONE_LINE, " ").trim();

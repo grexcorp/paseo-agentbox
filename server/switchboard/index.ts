@@ -16,7 +16,7 @@ import { DEFAULT_LIMITS, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
 import { readScheduleList } from "./schedule-list";
 import { createStage1 } from "./stage1";
-import { carriesScreenText, partText, rpcError, rpcText, stage1Text, type ScreenText } from "./texts";
+import { carriesScreenText, oneLine, partText, rpcError, rpcText, stage1Text, type ScreenText } from "./texts";
 
 export interface SwitchboardDeps {
   /** The plugin's data folder; the part's keys are in its `switchboard/`. */
@@ -27,7 +27,7 @@ export interface SwitchboardDeps {
   cli: PaseoCli;
   /** The clock. */
   now: () => Date;
-  /** The plugin's log; the part's lines are built in `texts.ts`. */
+  /** The plugin's log; the part's lines are built in `texts.ts` and handed on one line each. */
   log: (line: string) => void;
   /** The daemon's environment. */
   env: NodeJS.ProcessEnv;
@@ -55,7 +55,10 @@ interface RpcTime {
 const doesTheJob = (settings: Settings): boolean => settings.activeIn === "agent-vault";
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
-  const { log, now } = deps;
+  const { now } = deps;
+  // Every line the part logs, whatever its modules put into it (an ID from the messages document or from
+  // Paseo), stays on one line: no value can start a line of its own.
+  const log = (line: string): void => deps.log(oneLine(line));
   const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
   // Paseo serves the document to the settings screens; the part only reads it.
   const reads = createReads({ settings: host.registerSettings(settingsDefinition), cli: deps.cli, limits });
