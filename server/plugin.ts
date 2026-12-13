@@ -77,7 +77,7 @@ export interface PluginDeps {
   dataDir?: string;
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
   /** Makes the time limit of a start, a stop or the stop's read of the settings; replaceable for tests. Defaults to a timer. */
-  timeLimit?: (ms: number, purpose: "start" | "stop" | "stop read") => TimeLimit;
+  timeLimit?: (ms: number, purpose: TimeLimitPurpose) => TimeLimit;
   /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. */
   every?: (ms: number, upkeep: () => void) => () => void;
   /** Runs `run` once after `ms` and returns what cancels it; replaceable for tests. */
@@ -85,6 +85,9 @@ export interface PluginDeps {
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
 }
+
+/** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
+export type TimeLimitPurpose = "start" | "stop" | "stop read";
 
 /** A time limit as a signal, for work that should stop waiting once it has passed. */
 export interface TimeLimit {
@@ -177,8 +180,12 @@ interface NextStart {
   replaced: boolean;
 }
 
-/** The settings could not be read: nothing is left to the next start, and no client is retired. */
-const UNREADABLE: NextStart = Object.freeze({ next: null, replaced: false });
+/**
+ * Nothing is left to the next start, and no client is retired: when there is no connection, when the
+ * settings cannot be read (also not within the read's share of the stop's time), and when the stop's
+ * time is up before a decision was made.
+ */
+const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: false });
 
 interface WorkspaceInfo {
   projectId: string;
@@ -833,7 +840,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * in it counts as one that cannot be read.
    */
   async function nextStart(c: Connection | null, signal: AbortSignal): Promise<NextStart> {
-    if (!c?.vault) return UNREADABLE;
+    if (!c?.vault) return NOTHING_FOR_NEXT_START;
     const readLimit = timeLimit(STOP_READ_MS, "stop read");
     const deadline = anySignal([signal, readLimit.signal]);
     const state = await untilAborted(settingsHandle.read(), deadline.signal, "settings not read in time")
@@ -842,7 +849,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         deadline.release();
         readLimit.clear();
       });
-    if (state?.status !== "ready") return UNREADABLE;
+    if (state?.status !== "ready") return NOTHING_FOR_NEXT_START;
     const same = connectionKey(state.values as Settings, credentialGeneration) === c.key;
     return { next: same ? c.vault : null, replaced: !same };
   }
@@ -886,7 +893,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     limit.clear();
     if (!r) {
       // No read of the settings once the time is up: the decision if it is made, otherwise unreadable.
-      const { next } = (decision ??= UNREADABLE);
+      const { next } = (decision ??= NOTHING_FOR_NEXT_START);
       log(
         "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
           (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),
