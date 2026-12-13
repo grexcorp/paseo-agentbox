@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { logPart } from "../shared/one-line";
 import type { ProxyCaStatus } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
 import { SharedRead } from "./shared-read";
@@ -252,8 +253,8 @@ export class ProxyCaStore {
           previousFingerprint: changed ? previous!.fingerprint : null,
         };
         message = changed
-          ? `the proxy's CA changed from ${previous!.fingerprint} to ${ca.fingerprint}`
-          : `stored the CA of the proxy at ${url} (${ca.fingerprint})`;
+          ? `the proxy's CA changed from ${logPart(previous!.fingerprint)} to ${logPart(ca.fingerprint)}`
+          : `stored the CA of the proxy at ${logPart(url)} (${logPart(ca.fingerprint)})`;
       }
       // Launches get the path only once the record is written, so a restart finds what they use.
       await this.save(record);

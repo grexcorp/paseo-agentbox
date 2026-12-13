@@ -6,6 +6,7 @@ import {
   type BoxActionAnswer,
   type BoxJob,
 } from "../shared/box-actions";
+import { logPart } from "../shared/one-line";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
 
 /** How long an action may take; then the program and everything it started are killed. */
@@ -70,7 +71,7 @@ export class BoxActions {
     if (command.stopping) return { ok: false, reason: "stopping" };
     const program = command.program();
     if (!program.ok) {
-      if (program.reason === "notAbsolute") log(`box action: ${NOT_ABSOLUTE}`);
+      if (program.reason === "notAbsolute") log(`box action: ${logPart(NOT_ABSOLUTE)}`);
       return { ok: false, reason: "unavailable" };
     }
     const plan = boxActionArgv(input);
@@ -95,7 +96,7 @@ export class BoxActions {
     const done = run.then((result) => {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
-      log(`box action: ${plan.argv.join(" ")}: ${state === "inUse" ? "in use" : state}${detail ? ` (${detail})` : ""}`);
+      log(`box action: ${logPart(plan.argv.join(" "))}: ${logPart(state === "inUse" ? "in use" : state)}${detail ? ` (${logPart(detail)})` : ""}`);
       // Moved to the end, so the finished jobs stay in the order they ended.
       this.jobs.delete(plan.name);
       this.jobs.set(plan.name, entry);

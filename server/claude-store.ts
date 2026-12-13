@@ -4,6 +4,7 @@ import { z } from "zod";
 import { HISTORY_LENGTH, keepModelChecks, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
+import { logPart } from "../shared/one-line";
 import type { DataFolder } from "./data-dir";
 
 export type { SwitchEvent };
@@ -95,7 +96,7 @@ export class ClaudeStore {
     try {
       return schema.parse(JSON.parse(await readFile(path, "utf8")));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.log(`could not read ${path}; starting without ${what}`);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.log(`could not read ${logPart(path)}; starting without ${logPart(what)}`);
       return null;
     }
   }
@@ -219,7 +220,7 @@ export class ClaudeStore {
   /** Writes `content()` as it is when the write's turn comes; writes run one after another. */
   private write(path: string, content: () => unknown): Promise<void> {
     const next = this.chain.then(() => this.folder.write(path, JSON.stringify(content()) + "\n", 0o600));
-    this.chain = next.catch((error: Error) => this.log(`could not write ${path}: ${error.message}`));
+    this.chain = next.catch((error: Error) => this.log(`could not write ${logPart(path)}: ${logPart(error.message)}`));
     return this.chain as Promise<void>;
   }
 }

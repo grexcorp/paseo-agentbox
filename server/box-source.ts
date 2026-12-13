@@ -1,5 +1,6 @@
 import { parseProfiles, type BoxProfile } from "../shared/box-profiles";
 import { parseBoxList } from "../shared/boxes";
+import { logPart } from "../shared/one-line";
 import type { BoxesResult } from "../shared/rpc";
 import { BOX_LIST_ARGV, NOT_ABSOLUTE, PROFILES_ARGV, type BoxCommand, type RunLimits, type RunResult } from "./box-command";
 import { SharedRead } from "./shared-read";
@@ -51,7 +52,7 @@ export class BoxSource {
     // Not set: the overview is off, which is no fault worth a log line on every look.
     if (!program.ok && program.reason === "unset") return none;
     if (!program.ok) {
-      log(`box command: ${NOT_ABSOLUTE}`);
+      log(`box command: ${logPart(NOT_ABSOLUTE)}`);
       return none;
     }
     const limits: RunLimits = {
@@ -63,16 +64,16 @@ export class BoxSource {
     // Both through the one runner, so the stop ends both and starts neither once it has begun.
     const [outcome, profilesOutcome] = await Promise.all([command.run(BOX_LIST_ARGV, limits), command.run(PROFILES_ARGV, limits)]);
     if (!outcome.ok) {
-      log(`box command: ${outcome.reason}`);
+      log(`box command: ${logPart(outcome.reason)}`);
       return none;
     }
     if (outcome.code !== 0) {
-      log(`box command: exit ${outcome.code}`);
+      log(`box command: exit ${logPart(outcome.code)}`);
       return none;
     }
     const list = parseBoxList(outcome.stdout);
     if (!list.ok) {
-      log(`box command: ${list.reason}`);
+      log(`box command: ${logPart(list.reason)}`);
       return none;
     }
     return { available: true, boxes: list.boxes, skipped: list.skipped, profiles: this.profiles(profilesOutcome), checkedAt };
@@ -89,7 +90,7 @@ export class BoxSource {
       this.profilesFailure = null;
       return list.profiles;
     }
-    if (list.reason !== this.profilesFailure) this.options.log(`box command: profiles: ${list.reason}`);
+    if (list.reason !== this.profilesFailure) this.options.log(`box command: profiles: ${logPart(list.reason)}`);
     this.profilesFailure = list.reason;
     return null;
   }

@@ -1,5 +1,6 @@
 import { timeoutSignal } from "./signal";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
+import { logPart } from "../shared/one-line";
 import type { ProjectStatus } from "../shared/rpc";
 import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
@@ -259,7 +260,7 @@ export class SessionManager {
       if (missing.length > 0) {
         const message = `Infisical left services out of the session: ${missing.join(", ")}`;
         state.lastError = { message, at: this.now() };
-        this.log(`${message} (project ${projectId})`);
+        this.log(`${logPart(message)} (project ${logPart(projectId)})`);
       }
       return session;
     } catch (error) {
@@ -350,7 +351,7 @@ export class SessionManager {
     // behind this turn and take it out of use if it no longer fits.
     state.sessions.set(session.id, session);
     state.current = session;
-    this.log(`fetched a session for project ${projectId} (${session.services.length} services)`);
+    this.log(`fetched a session for project ${logPart(projectId)} (${logPart(session.services.length)} services)`);
     return session;
   }
 
@@ -524,7 +525,7 @@ export class SessionManager {
             "identity; otherwise it may stay active until it expires",
         );
       } else {
-        this.log(`could not revoke a session: ${error.message}`);
+        this.log(`could not revoke a session: ${logPart(error.message)}`);
       }
     }
     for (const api of handedOver) this.onHandOver(api);
@@ -545,7 +546,7 @@ export class SessionManager {
     const stale = found.filter((s) => !own.has(s.id));
     const results = await Promise.allSettled(stale.map((s) => api.revokeSession(s.id, signal)));
     const failed = results.filter((r) => r.status === "rejected").length;
-    if (failed > 0) this.log(`could not revoke ${failed} leftover session(s)`);
+    if (failed > 0) this.log(`could not revoke ${logPart(failed)} leftover session(s)`);
     // The list stops at its limit; more may be left, so the check counts as not done.
     const more = found.length >= LIST_LIMIT ? 1 : 0;
     return { revoked: stale.length - failed, failed: failed + more };

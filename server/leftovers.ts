@@ -1,3 +1,4 @@
+import { logPart } from "../shared/one-line";
 import type { Vault } from "./connection";
 import { CONNECTION_REPLACED, InfisicalError } from "./infisical";
 
@@ -128,7 +129,7 @@ export class LeftoverChecks {
     };
     const running = this.check(vault, signal)
       .then((r) => {
-        if (r.revoked > 0) this.log(`revoked ${r.revoked} session(s) left over from an earlier run`);
+        if (r.revoked > 0) this.log(`revoked ${logPart(r.revoked)} session(s) left over from an earlier run`);
         if (r.failed > 0) {
           retry();
           return;
@@ -140,12 +141,12 @@ export class LeftoverChecks {
         if (!this.inUse(vault) && cannotLogIn(error)) {
           this.log(
             "could not check for sessions the previous Infisical connection may have left active; they may stay " +
-              `active until they expire: ${error.message}`,
+              `active until they expire: ${logPart(error.message)}`,
           );
           this.drop(vault, check);
           return;
         }
-        this.log(`could not check for leftover sessions: ${error.message}`);
+        this.log(`could not check for leftover sessions: ${logPart(error.message)}`);
         retry();
       })
       .finally(() => {

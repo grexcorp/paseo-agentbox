@@ -9,6 +9,8 @@ import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain } from "./harness";
 import { sourcesIn } from "./sources";
+import { nodesIn, parseSource } from "./source-code";
+import ts from "typescript";
 
 let mock: MockInfisical;
 
@@ -348,6 +350,98 @@ test("source never logs request or response objects whole", () => {
   for (const [file, text] of sourcesIn(["server", "shared", "client"])) {
     assert.ok(!/console\.(log|error|warn|info)\([^)]*\b(request|response|session|body|env)\b/.test(text), file);
   }
+});
+
+test("a workspace ID with a line break in it gives one log line, not two", async () => {
+  const { h, stop, logs } = start({ defaultServices: ["test-b"] });
+  await settle();
+  await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-x\n[agent-vault] fake\r\u2028line" }) });
+  await stop();
+  const lines = logs.join("\n").split(/\r\n|[\n\r\u2028\u2029]/);
+  assert.ok(logs.some((entry) => entry.includes("ws-x [agent-vault] fake line")), JSON.stringify(logs));
+  assert.equal(lines.length, logs.length, JSON.stringify(logs));
+  assert.ok(!lines.some((line) => line.startsWith("[agent-vault] fake")), JSON.stringify(logs));
+});
+
+/** Whether `node` lies inside the function declaration `name` of its file. */
+function insideFunction(node: ts.Node, name: string): boolean {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (ts.isFunctionDeclaration(at) && at.name?.text === name) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a log text only places values through `logPart`: a string, a template whose every value is a
+ * `logPart(...)` call or such a text itself, a choice between two such texts, or two joined with `+`.
+ */
+function placesValuesThroughLogPart(node: ts.Expression): boolean {
+  if (ts.isStringLiteralLike(node)) return true;
+  if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
+  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "logPart";
+  if (ts.isTemplateExpression(node)) return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
+  if (ts.isConditionalExpression(node)) return placesValuesThroughLogPart(node.whenTrue) && placesValuesThroughLogPart(node.whenFalse);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return placesValuesThroughLogPart(node.left) && placesValuesThroughLogPart(node.right);
+  }
+  return false;
+}
+
+/**
+ * What breaks the log rule in `code` (a file in server/): a use of the console or a write to the process's
+ * output anywhere but in the sink `logSink` of server/plugin.ts, and, outside server/switchboard/, a call of
+ * `log` whose text places a value without `logPart`. A message handed on whole, by its name, is allowed:
+ * the sink puts it on one line.
+ */
+function logRuleBreaks(file: string, code: string): string[] {
+  const source = parseSource(file, code);
+  const found: string[] = [];
+  for (const node of nodesIn(source)) {
+    const at = () => `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
+    const isName = node.parent !== undefined && ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+    if (ts.isIdentifier(node) && node.text === "console" && !isName && !(file === "server/plugin.ts" && insideFunction(node, "logSink"))) {
+      found.push(at());
+    }
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "process" &&
+      ["stdout", "stderr"].includes(node.name.text)
+    ) {
+      found.push(at());
+    }
+    if (file.startsWith("server/switchboard/") || !ts.isCallExpression(node)) continue;
+    const callee = node.expression;
+    const isLog =
+      (ts.isIdentifier(callee) && callee.text === "log") ||
+      (ts.isPropertyAccessExpression(callee) && callee.name.text === "log" && !(ts.isIdentifier(callee.expression) && callee.expression.text === "console"));
+    if (isLog && !node.arguments.every((arg) => ts.isIdentifier(arg) || placesValuesThroughLogPart(arg))) found.push(at());
+  }
+  return found;
+}
+
+test("source check: in server/ only the log sink writes to the console or process output, and every value in a log text outside switchboard goes through logPart", () => {
+  assert.deepEqual(
+    sourcesIn(["server"]).flatMap(([file, code]) => logRuleBreaks(file, code)),
+    [],
+  );
+});
+
+test("source check of the log lines: it finds a console use, a process output write and a value outside logPart", () => {
+  const breaks = (code: string, file = "server/x.ts") => logRuleBreaks(file, code).length;
+  assert.equal(breaks('log(`a ${logPart(x)} b ${y ? ` c ${logPart(y)}` : ""}` + "d"); this.log(message);'), 0);
+  assert.equal(breaks("log(`a ${x}`);"), 1);
+  assert.equal(breaks("this.options.log(`a ${n}`);"), 1);
+  assert.equal(breaks('this.log(`a ${y ? ` c ${y}` : ""}`);'), 1);
+  assert.equal(breaks('log("a " + x);'), 1);
+  assert.equal(breaks("log(error.message);"), 1);
+  assert.equal(breaks("log(`a ${x}`);", "server/switchboard/x.ts"), 0);
+  assert.equal(breaks('console.error("a");'), 1);
+  assert.equal(breaks("const { log: say } = console;"), 1);
+  assert.equal(breaks('process.stderr.write("a");'), 1);
+  assert.equal(breaks("function logSink() { return console.log; }"), 1);
+  assert.equal(breaks("function logSink() { return (m) => console.log(`[agent-vault] ${m}`); }", "server/plugin.ts"), 0);
+  assert.equal(breaks("function other() { console.log(m); }", "server/plugin.ts"), 1);
 });
 
 test("a hook right after start waits for the settings instead of skipping the session", async () => {
