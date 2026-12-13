@@ -18,11 +18,9 @@ test("until resolves once the condition holds, and fails with what it waited for
 });
 
 /**
- * Fixed sleeps (`settle(…)`, `wait(…)` or a `setTimeout` with a number of milliseconds) per test
- * file, as many as there are today. A fixed sleep before an assert passes on an idle machine and
- * fails on a busy one; wait with `until` from test/harness.ts instead, or for a claim that
- * something does not happen, a time measured in the same run. The numbers only go down: lower one
- * when you remove a sleep.
+ * Fixed sleeps (`settle(…)`, `wait(…)` or a `setTimeout` with a number of milliseconds as its last
+ * argument) per test file, as many as there are today; lower a number when a sleep goes. The rule:
+ * CONTRIBUTING.md, "Known classes", the row on tests that sleep a fixed time.
  */
 const FIXED_SLEEPS: Readonly<Record<string, number>> = {
   "box-actions.test.ts": 8,
@@ -37,7 +35,16 @@ const FIXED_SLEEPS: Readonly<Record<string, number>> = {
   "stop.test.ts": 44,
 };
 
-const FIXED_SLEEP = /\b(?:settle|wait|sleep|delay)\(\s*(?:\d[\d_]*)?\s*\)|setTimeout\(\s*\w+\s*,\s*\d[\d_]*\s*\)/g;
+const FIXED_SLEEP = /\b(?:settle|wait|sleep|delay)\(\s*(?:\d[\d_]*)?\s*\)|setTimeout\([^;\n]*?,\s*\d[\d_]*\s*\)/g;
+
+test("a fixed sleep is counted whatever the timer runs, a measured one is not", () => {
+  const count = (source: string) => source.match(FIXED_SLEEP)?.length ?? 0;
+  // The numbers go in through `ms`, so this file holds no fixed sleep of its own.
+  const ms = "1_000";
+  assert.equal(count(`await new Promise((r) => setTimeout(() => r(), ${ms}));`), 1);
+  assert.equal(count(`await new Promise((r) => setTimeout(r, ${ms})); await settle(${ms}); await wait(${ms});`), 3);
+  assert.equal(count("await new Promise((r) => setTimeout(r, ms)); await waitAsLongAgain(Date.now() - started);"), 0);
+});
 
 test("no new fixed sleeps in the tests: they wait until what they assert holds", () => {
   const dir = import.meta.dirname;
