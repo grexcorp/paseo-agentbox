@@ -33,9 +33,9 @@ test("the map: three columns, accounts in the settings' order, projects by title
   assert.deepEqual(
     column(v, "accounts").nodes.map((n) => [n.id, n.label, n.mark, n.count, n.accessibilityLabel]),
     [
-      ["account:work", "Work", { initial: "W", slot: 0 }, "2", "Work: 2 projects"],
-      ["account:personal", "personal", { initial: "P", slot: 1 }, "1", "personal: 1 project"],
-      ["account:studio", "Studio", { initial: "S", slot: 2 }, "0", "Studio: 0 projects"],
+      ["account:work", "Work", { initial: "W", slot: 0 }, "2", "Claude account Work: 2 projects"],
+      ["account:personal", "personal", { initial: "P", slot: 1 }, "1", "Claude account personal: 1 project"],
+      ["account:studio", "Studio", { initial: "S", slot: 2 }, "0", "Claude account Studio: 0 projects"],
     ],
   );
   assert.deepEqual(
@@ -50,9 +50,9 @@ test("the map: three columns, accounts in the settings' order, projects by title
   assert.deepEqual(
     column(v, "services").nodes.map((n) => [n.id, n.label, n.count, n.accessibilityLabel]),
     [
-      ["service:bundle:observability", "bundle observability", "1", "bundle observability: 1 project"],
-      ["service:github", "github", "2", "github: 2 projects"],
-      ["service:stripe", "stripe", "2", "stripe: 2 projects"],
+      ["service:bundle:observability", "bundle observability", "1", "Service bundle observability: 1 project"],
+      ["service:github", "github", "2", "Service github: 2 projects"],
+      ["service:stripe", "stripe", "2", "Service stripe: 2 projects"],
     ],
   );
   assert.equal(v.dots, true);
@@ -754,11 +754,15 @@ test("the lines are plain views, no SVG: bars and rounded corners along lanes, b
   for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
 });
 
-test("every node is a pill button that says what it is and what it relates to, and whether it is selected", () => {
+test("every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's, a radio in a radio group", () => {
   const node = component("MapNodeButton");
-  assert.match(node, /accessibilityRole="button"/);
+  // A radio can be checked or not, on the web (aria-checked) and natively (accessibilityState), without any cast.
+  assert.match(node, /role="radio"/);
+  assert.match(node, /aria-checked=\{node\.selected\}/);
+  assert.match(node, /accessibilityState=\{\{ checked: node\.selected \}\}/);
+  assert.doesNotMatch(node, /aria-selected|accessibilityRole="button"/);
   assert.match(node, /accessibilityLabel=\{node\.accessibilityLabel\}/);
-  assert.match(node, /accessibilityState=\{\{ selected: node\.selected \}\}/);
+  assert.match(component("MapPanel"), /role="radiogroup"/);
   assert.match(node, /borderRadius: MAP\.node\.radius/);
   assert.match(node, /opacity: node\.dimmed \? MAP\.dimmed : 1/);
   assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
@@ -766,9 +770,8 @@ test("every node is a pill button that says what it is and what it relates to, a
   assert.match(node, /<Text numberOfLines=\{1\}/);
 });
 
-test("the web announces what is selected: map nodes and the List or Map switch set aria-selected, as native gets accessibilityState", () => {
+test("the web announces what is selected: the List or Map switch sets aria-selected, as native gets accessibilityState", () => {
   // React Native Web makes no aria-selected of accessibilityState; it does of the aria prop.
-  assert.match(component("MapNodeButton"), /aria-selected=\{node\.selected\}/);
   const toggle = component("ViewSwitch");
   // A tab is where aria-selected belongs: the switch is a tab list of two.
   assert.match(toggle, /accessibilityRole="tablist"/);

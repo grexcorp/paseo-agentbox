@@ -105,6 +105,9 @@ export interface MapView {
 
 const idOf = (kind: MapKind, key: string) => `${kind}:${key}`;
 
+/** What a node is, read aloud before its name; a project is said by its title alone. */
+const KIND_WORDS: Record<MapKind, string | null> = { account: CONNECTION_TEXTS.claude, project: null, service: CONNECTION_TEXTS.service };
+
 /** A node pressed: selected, or cleared when it was the one selected. */
 export function select(current: Selection | null, pressed: Selection): Selection | null {
   return current !== null && current.kind === pressed.kind && current.key === pressed.key ? null : pressed;
@@ -158,7 +161,7 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
       count: null,
       selected: selection !== null && selection.kind === kind && selection.key === key,
       dimmed: lit !== null && !lit.has(id),
-      accessibilityLabel: CONNECTION_TEXTS.nodeLabel(label, parts),
+      accessibilityLabel: CONNECTION_TEXTS.nodeLabel(KIND_WORDS[kind], label, parts),
       ...patch,
     };
   };

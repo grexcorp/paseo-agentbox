@@ -62,8 +62,12 @@ export const CONNECTION_TEXTS = {
   uses: "Uses",
   pick: "Pick anything to see what belongs to it.",
   showAll: "Show all",
-  /** A node of the map read aloud: its name, then what it relates to. */
-  nodeLabel: (name: string, parts: readonly string[]) => (parts.length === 0 ? name : `${name}: ${parts.join(", ")}`),
+  /** A node of the map read aloud: what it is (an account or a service; a project is said by its title), its name, then what it relates to. */
+  nodeLabel: (kind: string | null, name: string, parts: readonly string[]) => {
+    const said = kind === null ? name : `${kind} ${name}`;
+    return parts.length === 0 ? said : `${said}: ${parts.join(", ")}`;
+  },
+  service: "Service",
 
   /** A jump to the tab where something is changed or explained. */
   openIn: (id: TabId) => `Open in ${tabTitle(id)}`,

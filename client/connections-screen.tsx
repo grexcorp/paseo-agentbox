@@ -656,7 +656,7 @@ function MapPanel({
       </View>
       <View>
         <MapLines edges={map.edges} nodes={placed(map.columns, measured.columns, measured.nodes)} look={look} />
-        <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <View role="radiogroup" accessibilityLabel={CONNECTION_TEXTS.looks.map} style={{ flexDirection: "row", alignItems: "flex-start" }}>
           {map.columns.map((column) => (
             <View
               key={column.key}
@@ -770,10 +770,10 @@ function MapNodeButton({
   const { theme, quiet } = look;
   return (
     <Pressable
-      accessibilityRole="button"
+      role="radio"
       accessibilityLabel={node.accessibilityLabel}
-      accessibilityState={{ selected: node.selected }}
-      aria-selected={node.selected}
+      accessibilityState={{ checked: node.selected }}
+      aria-checked={node.selected}
       onPress={onPress}
       onLayout={(event) => onPlaced(event.nativeEvent.layout)}
       style={({ pressed }) => ({
