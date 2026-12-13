@@ -46,9 +46,10 @@
   settings could not be read and when they make another connection (a change the stop overtook), where it said
   "the previous Infisical connection" before, and in the report of a stop that ran out of time, which no longer
   waits for the settings to learn which connection the next start uses
-- *Done* in *Edit Groups…* with a rename and a new group, and *Move to Group…* into a new group, are made whole
-  or not at all: when another device changed the groups meanwhile so that one part can no longer be made (a name
-  taken, the boxes in groups at their limit), nothing is saved and the tab says the groups changed meanwhile
+- *Done* in *Edit Groups…* with several renames or a rename and a new group, and *Move to Group…* into a new
+  group, are made whole or not at all: when another device changed the groups meanwhile so that one part can no
+  longer be made (a name taken, a renamed group deleted, a limit reached), nothing is saved and the tab says the
+  groups changed meanwhile
 
 ## 1.5.0
 

@@ -11,8 +11,8 @@ import { cappedArray, cappedRecord } from "./capped";
  *
  * Every change is a function applied to the latest saved document (see `setSingleService` in
  * `shared/assignment.ts`): each is safe on any valid document, keeps the limits, and leaves the
- * document as it is (the same object) when it cannot be made there. A change of several steps is
- * built with `allOrNone`, so it is made whole or not at all.
+ * document as it is (the same object) when it cannot be made there. A change of several steps:
+ * see `allOrNone`.
  */
 
 /** Most groups a document holds. */

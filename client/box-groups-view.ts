@@ -20,8 +20,7 @@ import { BOX_TEXTS } from "./boxes-texts";
  * change each sends. A change is a function the screen applies to the groups as saved when it
  * writes (`useSettingsUpdater`), never a document made from the one on screen; it is checked here
  * against the document shown, so the reader sees why it cannot be made, and `writeGroups` says
- * when the groups saved by then leave it nothing to do. A change of several steps is built with
- * `allOrNone`, so a step the groups saved by then refuse leaves them as they are and is said too.
+ * when the groups saved by then leave it nothing to do. A change of several steps: see `allOrNone`.
  * Groups only sort the list: nothing here makes a box action.
  */
 
