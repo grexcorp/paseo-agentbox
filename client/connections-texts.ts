@@ -53,6 +53,14 @@ export const CONNECTION_TEXTS = {
   vaultUnreadable: "The Agent Vault settings can't be read.",
   saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
 
+  /** The map: its legend, what to do, and how to see everything again. */
+  boxRunning: "Box running",
+  uses: "Uses",
+  pick: "Pick anything to see what belongs to it.",
+  showAll: "Show all",
+  /** A node of the map read aloud: its name, then what it relates to. */
+  nodeLabel: (name: string, parts: readonly string[]) => (parts.length === 0 ? name : `${name}: ${parts.join(", ")}`),
+
   /** A jump to the tab where something is changed or explained. */
   openIn: (id: TabId) => `Open in ${tabTitle(id)}`,
   change: "Change",

@@ -1,0 +1,244 @@
+import { BOX_TEXTS } from "./boxes-texts";
+import type { Dot } from "./boxes-view";
+import { JUMPS, markOf, moreView, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
+import type { ConnectionsModel, ModelProject } from "./connections-model";
+import { CONNECTION_TEXTS } from "./connections-texts";
+
+/*
+ * The Connections tab as a map, made from the model (`client/connections-model.ts`), like the list:
+ * three columns (Claude accounts, projects, services) with a line from each project to its account
+ * and to each of its services. Pressing a node selects it: what belongs to it stays lit, its lines
+ * are drawn strong, the rest is dimmed, and a card below says what it is. View only, names only, as
+ * the list; the details of a project are the list's More (`moreView`), its jumps the list's
+ * (`JUMPS`). The screen only draws this; where a line runs comes from `segments`.
+ */
+
+export type MapKind = "account" | "project" | "service";
+
+/** What is selected: an account by its name, a project by its ID, a service by its entry (a service name or `bundle:NAME`). */
+export interface Selection {
+  kind: MapKind;
+  key: string;
+}
+
+export interface MapNode {
+  /** `account:NAME`, `project:ID` or `service:ENTRY`. */
+  id: string;
+  kind: MapKind;
+  key: string;
+  /** The display name, title or label. */
+  label: string;
+  /** An account's mark; null for the others. */
+  mark: Mark | null;
+  /** A project's box dot; null without one, and for the others. */
+  dot: Dot | null;
+  /** How many projects an account or a service has; null for a project. */
+  count: string | null;
+  selected: boolean;
+  dimmed: boolean;
+  /** What it is and what it relates to, for a screen reader. */
+  accessibilityLabel: string;
+}
+
+/** What a column says instead of its nodes: still loading, cannot be read, or that there is none. */
+export interface MapNote {
+  text: string;
+  hint: string | null;
+  jump: Jump | null;
+}
+
+export interface MapColumn {
+  key: "accounts" | "projects" | "services";
+  title: string;
+  nodes: MapNode[];
+  note: MapNote | null;
+}
+
+/** A line, always from a node of a column to one of the next: an account to a project, a project to a service. */
+export interface MapEdge {
+  from: string;
+  to: string;
+  kind: "account" | "service";
+  /** An account line's colour: its account's mark slot; null for a service line. */
+  slot: number | null;
+  strong: boolean;
+}
+
+export type MapCard =
+  | { kind: "project"; id: string; title: string; more: MoreView }
+  | {
+      kind: "account" | "service";
+      title: string;
+      mark: Mark | null;
+      /** "2 projects". */
+      count: string;
+      extra: string | null;
+      /** Its projects; pressing one selects it. */
+      chips: { id: string; title: string }[];
+      /** What it says without projects. */
+      empty: string | null;
+      jump: Jump;
+    };
+
+export interface MapView {
+  /** The selection as shown: null when nothing is selected or its item has gone. */
+  selection: Selection | null;
+  columns: MapColumn[];
+  /** Whether projects keep a place for a box dot: only with a box overview, also while it loads. */
+  dots: boolean;
+  edges: MapEdge[];
+  legend: { box: string | null; uses: string };
+  /** What to do, without a selection. */
+  hint: string | null;
+  /** The words of the button that clears the selection; null without one. */
+  clear: string | null;
+  /** The box list's sentence when it cannot be had; the settings' sentences stand in their columns. */
+  notices: Notice[];
+  /** One plain sentence instead of the map: no projects. */
+  empty: { label: string; hint: string | null } | null;
+  /** What is selected, below the map; null without a selection. */
+  card: MapCard | null;
+}
+
+const idOf = (kind: MapKind, key: string) => `${kind}:${key}`;
+
+/** A node pressed: selected, or cleared when it was the one selected. */
+export function select(current: Selection | null, pressed: Selection): Selection | null {
+  return current !== null && current.kind === pressed.kind && current.key === pressed.key ? null : pressed;
+}
+
+/** For a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
+function relatedTo(model: ConnectionsModel, sel: Selection): Set<string> {
+  const lit = new Set([idOf(sel.kind, sel.key)]);
+  const uses = (p: ModelProject, account: boolean, services: boolean) => {
+    lit.add(idOf("project", p.id));
+    if (account && p.account !== null) lit.add(idOf("account", p.account.name));
+    if (services) for (const e of p.entries ?? []) lit.add(idOf("service", e.entry));
+  };
+  for (const p of model.projects) {
+    if (sel.kind === "project" && p.id === sel.key) uses(p, true, true);
+    if (sel.kind === "account" && p.account?.name === sel.key) uses(p, false, true);
+    if (sel.kind === "service" && p.entries?.some((e) => e.entry === sel.key)) uses(p, true, false);
+  }
+  return lit;
+}
+
+export function mapView(model: ConnectionsModel, wanted: Selection | null): MapView {
+  const users = (kind: "account" | "service", key: string) =>
+    model.projects.filter((p) => (kind === "account" ? p.account?.name === key : p.entries?.some((e) => e.entry === key)));
+  const listed = model.accounts.length > 0;
+  const dots = model.boxes === "ready" || model.boxes === "loading";
+
+  const edges: Omit<MapEdge, "strong">[] = model.projects.flatMap((p) => [
+    ...(p.account === null ? [] : [{ from: idOf("account", p.account.name), to: idOf("project", p.id), kind: "account" as const, slot: p.account.slot }]),
+    ...(p.entries ?? []).map((e) => ({ from: idOf("project", p.id), to: idOf("service", e.entry), kind: "service" as const, slot: null })),
+  ]);
+  const nodeIds = new Set([
+    ...model.accounts.map((a) => idOf("account", a.name)),
+    ...model.projects.map((p) => idOf("project", p.id)),
+    ...(model.entries ?? []).map((e) => idOf("service", e.entry)),
+  ]);
+  const selection = wanted !== null && nodeIds.has(idOf(wanted.kind, wanted.key)) ? wanted : null;
+  const lit = selection === null ? null : relatedTo(model, selection);
+  /** A line between two lit nodes is one of the selection's: by `relatedTo`, two lit nodes are joined only through it. */
+  const strongLine = (e: Omit<MapEdge, "strong">) => lit !== null && lit.has(e.from) && lit.has(e.to);
+
+  const node = (kind: MapKind, key: string, label: string, patch: Partial<MapNode>, parts: string[]): MapNode => {
+    const id = idOf(kind, key);
+    return {
+      id,
+      kind,
+      key,
+      label,
+      mark: null,
+      dot: null,
+      count: null,
+      selected: selection !== null && selection.kind === kind && selection.key === key,
+      dimmed: lit !== null && !lit.has(id),
+      accessibilityLabel: CONNECTION_TEXTS.nodeLabel(label, parts),
+      ...patch,
+    };
+  };
+  const counted = (kind: "account" | "service", key: string, label: string, patch: Partial<MapNode>) => {
+    const n = users(kind, key).length;
+    return node(kind, key, label, { count: String(n), ...patch }, [CONNECTION_TEXTS.projectCount(n)]);
+  };
+
+  const note = (text: string, hint: string | null = null, jump: Jump | null = null): MapNote => ({ text, hint, jump });
+  const accounts: MapColumn = {
+    key: "accounts",
+    title: CONNECTION_TEXTS.tiles.accounts,
+    nodes: model.accounts.map((a) => counted("account", a.name, a.label, { mark: markOf(a).mark })),
+    note:
+      model.claude === "loading"
+        ? note(CONNECTION_TEXTS.checking)
+        : model.claude === "unreadable"
+          ? note(CONNECTION_TEXTS.claudeUnreadable, CONNECTION_TEXTS.saysWhy("claude"), JUMPS.claudeTab)
+          : listed
+            ? null
+            : note(CONNECTION_TEXTS.noAccounts, null, JUMPS.addAccount),
+  };
+  const projects: MapColumn = {
+    key: "projects",
+    title: CONNECTION_TEXTS.tiles.projects,
+    nodes: model.projects.map((p) => {
+      const parts = [
+        ...(model.claude === "ready" && listed ? [p.account?.label ?? CONNECTION_TEXTS.noAccount] : []),
+        ...(p.entries === null ? [] : [CONNECTION_TEXTS.serviceCount(p.entries.length)]),
+        ...(p.box === null ? [] : [p.box.word]),
+      ];
+      return node("project", p.id, p.title, { dot: p.box?.dot ?? null }, parts);
+    }),
+    note: null,
+  };
+  const services: MapColumn = {
+    key: "services",
+    title: CONNECTION_TEXTS.tiles.services,
+    nodes: (model.entries ?? []).map((e) => counted("service", e.entry, e.label, {})),
+    note:
+      model.vault === "loading"
+        ? note(CONNECTION_TEXTS.checking)
+        : model.vault === "unreadable"
+          ? note(CONNECTION_TEXTS.vaultUnreadable, CONNECTION_TEXTS.saysWhy("vault"), JUMPS.vaultTab)
+          : model.entries?.length === 0
+            ? note(CONNECTION_TEXTS.noServices)
+            : null,
+  };
+
+  return {
+    selection,
+    columns: [accounts, projects, services],
+    dots,
+    edges: edges.map((e) => ({ ...e, strong: strongLine(e) })),
+    legend: { box: dots ? CONNECTION_TEXTS.boxRunning : null, uses: CONNECTION_TEXTS.uses },
+    hint: selection === null ? CONNECTION_TEXTS.pick : null,
+    clear: selection === null ? null : CONNECTION_TEXTS.showAll,
+    notices: noticesOf(model).filter((n) => n.key === "boxes"),
+    empty: model.projects.length === 0 ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } : null,
+    card: selection === null ? null : cardOf(model, selection, users(selection.kind === "account" ? "account" : "service", selection.key)),
+  };
+}
+
+function cardOf(model: ConnectionsModel, sel: Selection, users: ModelProject[]): MapCard {
+  if (sel.kind === "project") {
+    const p = model.projects.find((q) => q.id === sel.key)!;
+    return { kind: "project", id: p.id, title: p.title, more: moreView(p, model.vault) };
+  }
+  const chips = users.map((p) => ({ id: p.id, title: p.title }));
+  const count = CONNECTION_TEXTS.projectCount(chips.length);
+  if (sel.kind === "account") {
+    const a = model.accounts.find((b) => b.name === sel.key)!;
+    return {
+      kind: "account",
+      title: a.label,
+      mark: markOf(a).mark,
+      count,
+      extra: a.active ? BOX_TEXTS.activeAccount : null,
+      chips,
+      empty: chips.length === 0 ? CONNECTION_TEXTS.accountUnused : null,
+      jump: JUMPS.claudeTab,
+    };
+  }
+  const e = model.entries!.find((f) => f.entry === sel.key)!;
+  return { kind: "service", title: e.label, mark: null, count, extra: null, chips, empty: null, jump: JUMPS.vaultTab };
+}

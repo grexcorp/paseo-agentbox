@@ -1,0 +1,371 @@
+// The Connections tab as a map (client/connections-map.ts), made from the model (client/connections-model.ts):
+// invariants N10 and N11, N2 for the map's strings, and examples.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import { connectionsView, START } from "../client/connections-list";
+import { mapView, select, type MapEdge, type MapView, type Selection } from "../client/connections-map";
+import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
+import { claudeSettingsSchema } from "../shared/claude-settings";
+import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
+
+const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) => mapView(connectionsModel(inputs(patch)), selection);
+const column = (v: MapView, key: "accounts" | "projects" | "services") => v.columns.find((c) => c.key === key)!;
+const edge = (e: MapEdge) => `${e.from} > ${e.to}`;
+const strong = (v: MapView) => v.edges.filter((e) => e.strong).map(edge);
+const undimmed = (v: MapView) => v.columns.flatMap((c) => c.nodes.filter((n) => !n.dimmed).map((n) => n.id));
+
+// ---- Examples ------------------------------------------------------------------------------------
+
+test("the map: three columns, accounts in the settings' order, projects by title, services by label, each node with its count or dot", () => {
+  const v = map();
+  assert.deepEqual(
+    v.columns.map((c) => [c.key, c.title, c.note]),
+    [
+      ["accounts", "Claude accounts", null],
+      ["projects", "Projects", null],
+      ["services", "Services", null],
+    ],
+  );
+  assert.deepEqual(
+    column(v, "accounts").nodes.map((n) => [n.id, n.label, n.mark, n.count, n.accessibilityLabel]),
+    [
+      ["account:work", "Work", { initial: "W", slot: 0 }, "2", "Work: 2 projects"],
+      ["account:personal", "personal", { initial: "P", slot: 1 }, "1", "personal: 1 project"],
+      ["account:studio", "Studio", { initial: "S", slot: 2 }, "0", "Studio: 0 projects"],
+    ],
+  );
+  assert.deepEqual(
+    column(v, "projects").nodes.map((n) => [n.id, n.label, n.dot, n.count, n.accessibilityLabel]),
+    [
+      ["project:p-billing", "billing-api", "off", null, "billing-api: No account, 1 service, Stopped"],
+      ["project:p-blog", "blog", null, null, "blog: Work, 1 service, No box yet"],
+      ["project:p-notes", "research-notes", "bad", null, "research-notes: personal, No services, Not working"],
+      ["project:p-shop", "web-shop", "on", null, "web-shop: Work, 3 services, Running"],
+    ],
+  );
+  assert.deepEqual(
+    column(v, "services").nodes.map((n) => [n.id, n.label, n.count, n.accessibilityLabel]),
+    [
+      ["service:bundle:observability", "bundle observability", "1", "bundle observability: 1 project"],
+      ["service:github", "github", "2", "github: 2 projects"],
+      ["service:stripe", "stripe", "2", "stripe: 2 projects"],
+    ],
+  );
+  assert.equal(v.dots, true);
+  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses" });
+  assert.deepEqual([v.hint, v.clear, v.card, v.selection, v.empty, v.notices], ["Pick anything to see what belongs to it.", null, null, null, null, []]);
+});
+
+test("the lines: each project to its account, in the account's colour slot, and to each of its services; all faint without a selection", () => {
+  const v = map();
+  assert.deepEqual(
+    v.edges.map((e) => [edge(e), e.kind, e.slot, e.strong]),
+    [
+      ["project:p-billing > service:stripe", "service", null, false],
+      ["account:work > project:p-blog", "account", 0, false],
+      ["project:p-blog > service:github", "service", null, false],
+      ["account:personal > project:p-notes", "account", 1, false],
+      ["account:work > project:p-shop", "account", 0, false],
+      ["project:p-shop > service:bundle:observability", "service", null, false],
+      ["project:p-shop > service:github", "service", null, false],
+      ["project:p-shop > service:stripe", "service", null, false],
+    ],
+  );
+  for (const node of v.columns.flatMap((c) => c.nodes)) assert.deepEqual([node.selected, node.dimmed], [false, false], node.id);
+});
+
+test("a project selected: its account and services lit, its own lines strong, the rest dimmed, and below the list's More of it", () => {
+  const v = map({}, { kind: "project", key: "p-shop" });
+  assert.deepEqual(v.selection, { kind: "project", key: "p-shop" });
+  assert.deepEqual(undimmed(v), ["account:work", "project:p-shop", "service:bundle:observability", "service:github", "service:stripe"]);
+  assert.deepEqual(strong(v), [
+    "account:work > project:p-shop",
+    "project:p-shop > service:bundle:observability",
+    "project:p-shop > service:github",
+    "project:p-shop > service:stripe",
+  ]);
+  assert.deepEqual(v.columns.flatMap((c) => c.nodes.filter((n) => n.selected).map((n) => n.id)), ["project:p-shop"]);
+  assert.deepEqual([v.hint, v.clear], [null, "Show all"]);
+  // The same details as the list's More, made by the same function.
+  const listed = connectionsView(connectionsModel(inputs()), { ...START, opened: new Set(["p-shop"]) });
+  const more = listed.sections[0]!.rows.find((r) => r.id === "p-shop")!;
+  assert.ok(more.kind === "project" && more.more !== null);
+  assert.deepEqual(v.card, { kind: "project", id: "p-shop", title: "web-shop", more: more.more });
+});
+
+test("an account selected: its projects and their services lit, with their lines; below its name, count, projects and the jump", () => {
+  const v = map({}, { kind: "account", key: "work" });
+  assert.deepEqual(undimmed(v), [
+    "account:work",
+    "project:p-blog",
+    "project:p-shop",
+    "service:bundle:observability",
+    "service:github",
+    "service:stripe",
+  ]);
+  assert.deepEqual(strong(v), [
+    "account:work > project:p-blog",
+    "project:p-blog > service:github",
+    "account:work > project:p-shop",
+    "project:p-shop > service:bundle:observability",
+    "project:p-shop > service:github",
+    "project:p-shop > service:stripe",
+  ]);
+  assert.deepEqual(v.card, {
+    kind: "account",
+    title: "Work",
+    mark: { initial: "W", slot: 0 },
+    count: "2 projects",
+    extra: "The active account",
+    chips: [
+      { id: "p-blog", title: "blog" },
+      { id: "p-shop", title: "web-shop" },
+    ],
+    empty: null,
+    jump: { label: "Open in Claude accounts", tab: "claude" },
+  });
+  // An account no project uses says so, and lights only itself.
+  const unused = map({}, { kind: "account", key: "studio" });
+  assert.deepEqual(undimmed(unused), ["account:studio"]);
+  assert.deepEqual(strong(unused), []);
+  assert.ok(unused.card !== null && unused.card.kind !== "project");
+  assert.deepEqual([unused.card.count, unused.card.chips, unused.card.empty], ["0 projects", [], "No project uses this account."]);
+});
+
+test("a service selected: its projects and their accounts lit, with their lines; below its name, count, projects and the jump", () => {
+  const v = map({}, { kind: "service", key: "stripe" });
+  assert.deepEqual(undimmed(v), ["account:work", "project:p-billing", "project:p-shop", "service:stripe"]);
+  assert.deepEqual(strong(v), ["project:p-billing > service:stripe", "account:work > project:p-shop", "project:p-shop > service:stripe"]);
+  assert.deepEqual(v.card, {
+    kind: "service",
+    title: "stripe",
+    mark: null,
+    count: "2 projects",
+    extra: null,
+    chips: [
+      { id: "p-billing", title: "billing-api" },
+      { id: "p-shop", title: "web-shop" },
+    ],
+    empty: null,
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  });
+});
+
+test("pressing a node selects it, pressing it again clears; pressing another moves the selection", () => {
+  const shop: Selection = { kind: "project", key: "p-shop" };
+  const work: Selection = { kind: "account", key: "work" };
+  assert.deepEqual(select(null, shop), shop);
+  assert.equal(select(shop, { kind: "project", key: "p-shop" }), null);
+  assert.deepEqual(select(shop, work), work);
+  // The same key in another column is another node.
+  assert.deepEqual(select({ kind: "service", key: "x" }, { kind: "account", key: "x" }), { kind: "account", key: "x" });
+});
+
+test("a selection whose item has gone clears: nothing dimmed, nothing strong, no card", () => {
+  for (const [patch, gone] of [
+    [{}, { kind: "project", key: "p-gone" }],
+    [{}, { kind: "service", key: "sentry" }],
+    [{ claude: "unreadable" }, { kind: "account", key: "work" }],
+    [{ vault: "loading" }, { kind: "service", key: "github" }],
+  ] as [Partial<Inputs>, Selection][]) {
+    const v = map(patch, gone);
+    assert.equal(v.selection, null);
+    assert.equal(v.card, null);
+    assert.deepEqual(strong(v), []);
+    assert.equal(undimmed(v).length, v.columns.reduce((n, c) => n + c.nodes.length, 0));
+    assert.equal(v.clear, null);
+  }
+});
+
+test("Claude account settings still loading or not readable: the column says so, with the list's sentence and jump; never no account", () => {
+  const loading = map({ claude: "loading" });
+  assert.deepEqual(column(loading, "accounts").nodes, []);
+  assert.deepEqual(column(loading, "accounts").note, { text: "Checking…", hint: null, jump: null });
+  assert.deepEqual(loading.edges.filter((e) => e.kind === "account"), []);
+  assert.equal(column(loading, "projects").nodes.find((n) => n.key === "p-billing")!.accessibilityLabel, "billing-api: 1 service, Stopped");
+  const unreadable = map({ claude: "unreadable" });
+  assert.deepEqual(column(unreadable, "accounts").note, {
+    text: "The Claude account settings can't be read.",
+    hint: "The Claude accounts tab says what is wrong.",
+    jump: { label: "Open in Claude accounts", tab: "claude" },
+  });
+  // The sentence stands in the column, not again above the map.
+  assert.deepEqual(unreadable.notices, []);
+  // No account listed is a fact: the list's sentence, with the jump to add one.
+  const none = map({ claude: claudeSettingsSchema.parse({}) });
+  assert.deepEqual(column(none, "accounts").note, { text: "No Claude accounts are listed yet.", hint: null, jump: { label: "Add an account", tab: "claude" } });
+  assert.equal(column(none, "projects").nodes.find((n) => n.key === "p-shop")!.accessibilityLabel, "web-shop: 3 services, Running");
+});
+
+test("Agent Vault settings still loading or not readable: the column says so, with the list's sentence and jump; never no services", () => {
+  const loading = map({ vault: "loading" });
+  assert.deepEqual(column(loading, "services").note, { text: "Checking…", hint: null, jump: null });
+  assert.deepEqual(loading.edges.filter((e) => e.kind === "service"), []);
+  assert.equal(column(loading, "projects").nodes.find((n) => n.key === "p-notes")!.accessibilityLabel, "research-notes: personal, Not working");
+  assert.deepEqual(column(map({ vault: "unreadable" }), "services").note, {
+    text: "The Agent Vault settings can't be read.",
+    hint: "The Agent Vault tab says what is wrong.",
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  });
+  const unused = map({ vault: { ...(inputs().vault as Exclude<Inputs["vault"], string>), defaultServices: [], assignments: {} } });
+  assert.deepEqual(column(unused, "services").note, { text: "No services", hint: null, jump: null });
+});
+
+test("the box dots: none without a box overview or when the list could not be read, said once above the map; kept free while loading", () => {
+  for (const boxes of ["failed", answer([], { available: false })] as Inputs["boxes"][]) {
+    const v = map({ boxes });
+    assert.equal(v.dots, false);
+    assert.equal(v.legend.box, null);
+    assert.deepEqual(v.notices.map((n) => n.key), ["boxes"]);
+    for (const n of column(v, "projects").nodes) assert.equal(n.dot, null);
+    assert.equal(column(v, "projects").nodes.find((n) => n.key === "p-shop")!.accessibilityLabel, "web-shop: Work, 3 services");
+  }
+  const loading = map({ boxes: "loading" });
+  assert.deepEqual([loading.dots, loading.legend.box, loading.notices], [true, "Box running", []]);
+  for (const n of column(loading, "projects").nodes) assert.equal(n.dot, null);
+});
+
+test("no projects: the list's empty sentence", () => {
+  assert.deepEqual(map({ projects: [] }).empty, { label: "No projects on this host yet", hint: connectionsView(connectionsModel(inputs({ projects: [] })), START).empty!.hint });
+});
+
+// ---- Properties ----------------------------------------------------------------------------------
+
+/** What the model relates: each project to its account and to each of its entries. */
+function relations(m: ConnectionsModel): string[] {
+  return m.projects.flatMap((p) => [
+    ...(p.account === null ? [] : [`account:${p.account.name} > project:${p.id}`]),
+    ...(p.entries ?? []).map((e) => `project:${p.id} > service:${e.entry}`),
+  ]);
+}
+
+/** Every node of the map, as a selection, and one that has gone. */
+function selections(m: ConnectionsModel): (Selection | null)[] {
+  return [
+    null,
+    ...m.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
+    ...m.projects.map((p) => ({ kind: "project" as const, key: p.id })),
+    ...(m.entries ?? []).map((e) => ({ kind: "service" as const, key: e.entry })),
+    { kind: "project", key: "gone" },
+  ];
+}
+
+/** The spec's words: for a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
+function related(m: ConnectionsModel, sel: Selection): { nodes: Set<string>; lines: Set<string> } {
+  const nodes = new Set<string>();
+  const lines = new Set<string>();
+  const withAccount = (p: ConnectionsModel["projects"][number]) => {
+    if (p.account === null) return;
+    nodes.add(`account:${p.account.name}`);
+    lines.add(`account:${p.account.name} > project:${p.id}`);
+  };
+  const withServices = (p: ConnectionsModel["projects"][number]) => {
+    for (const e of p.entries ?? []) {
+      nodes.add(`service:${e.entry}`);
+      lines.add(`project:${p.id} > service:${e.entry}`);
+    }
+  };
+  if (sel.kind === "project") {
+    const p = m.projects.find((q) => q.id === sel.key)!;
+    nodes.add(`project:${p.id}`);
+    withAccount(p);
+    withServices(p);
+  } else if (sel.kind === "account") {
+    nodes.add(`account:${sel.key}`);
+    for (const p of m.projects.filter((q) => q.account?.name === sel.key)) {
+      nodes.add(`project:${p.id}`);
+      lines.add(`account:${sel.key} > project:${p.id}`);
+      withServices(p);
+    }
+  } else {
+    nodes.add(`service:${sel.key}`);
+    for (const p of m.projects.filter((q) => q.entries?.some((e) => e.entry === sel.key))) {
+      nodes.add(`project:${p.id}`);
+      lines.add(`project:${p.id} > service:${sel.key}`);
+      withAccount(p);
+    }
+  }
+  return { nodes, lines };
+}
+
+const sorted = (list: Iterable<string>) => [...list].sort();
+
+test("N10: every line is a relation of the model and every relation a line, exactly once; strong lines and undimmed nodes are exactly the related ones", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) {
+        const v = mapView(m, sel);
+        assert.deepEqual(sorted(v.edges.map(edge)), sorted(relations(m)));
+        assert.equal(new Set(v.edges.map(edge)).size, v.edges.length);
+        const nodes = v.columns.flatMap((c) => c.nodes);
+        // Every line joins two nodes of the map, left to right.
+        const ids = new Set(nodes.map((n) => n.id));
+        for (const e of v.edges) assert.ok(ids.has(e.from) && ids.has(e.to), edge(e));
+        if (v.selection === null) {
+          assert.deepEqual(strong(v), []);
+          assert.ok(nodes.every((n) => !n.dimmed && !n.selected));
+          assert.equal(v.card, null);
+          continue;
+        }
+        const want = related(m, v.selection);
+        assert.deepEqual(sorted(strong(v)), sorted(want.lines));
+        assert.deepEqual(sorted(undimmed(v)), sorted(want.nodes));
+        assert.deepEqual(nodes.filter((n) => n.selected).map((n) => [n.kind, n.key]), [[v.selection.kind, v.selection.key]]);
+        // An account edge carries its account's colour slot; a service edge none.
+        for (const e of v.edges) assert.equal(e.slot, e.kind === "account" ? m.accounts.find((a) => `account:${a.name}` === e.from)!.slot : null);
+      }
+    }),
+    params,
+  );
+});
+
+test("N10: the counts on the nodes and the cards are the lines they have", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      const v = mapView(m, null);
+      for (const n of v.columns.flatMap((c) => c.nodes)) {
+        if (n.kind === "project") continue;
+        assert.equal(n.count, String(v.edges.filter((e) => (n.kind === "account" ? e.from : e.to) === n.id).length), n.id);
+      }
+      for (const sel of selections(m)) {
+        const card = mapView(m, sel).card;
+        if (card === null || card.kind === "project") continue;
+        assert.equal(card.count, `${card.chips.length} ${card.chips.length === 1 ? "project" : "projects"}`);
+      }
+    }),
+    params,
+  );
+});
+
+test("N2: names only: no string of the map, with any node selected, holds an address, a token-like value or a path of the settings or the box list", () => {
+  fc.assert(
+    fc.property(anyHost, ({ s, inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) {
+        const all = stringsIn(mapView(m, sel));
+        for (const secret of [...Object.values(s), s.path.slice(0, s.path.lastIndexOf("/")), "{account}", "https://", "http://"]) {
+          assert.equal(all.find((text) => text.includes(secret)), undefined, `the map shows ${secret}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("N9 on the map: while a document loads or cannot be read, nothing says there are no accounts or no services", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) {
+        const all = new Set(stringsIn(mapView(m, sel)));
+        const words = [...all].join("\n");
+        if (typeof given.claude === "string") for (const none of ["No Claude accounts are listed yet.", "No account"]) assert.ok(!words.includes(none), none);
+        if (typeof given.vault === "string") for (const none of ["No services", "None"]) assert.ok(!all.has(none) && !words.includes("No services"), none);
+      }
+    }),
+    params,
+  );
+});
