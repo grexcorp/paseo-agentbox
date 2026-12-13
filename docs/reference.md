@@ -169,7 +169,9 @@ Revocation reaches the proxy within its poll interval (60 seconds by default). R
 effort: Paseo terminates a stopping plugin after two seconds. At stop the plugin also looks for sessions a
 request without an answer may have left. When the stop runs out of that time (a launch under way holds it up)
 or cannot look, the log says so, and the next start's check revokes what is left. That is why the plugin also
-cleans up at start. Once the plugin stops, every call from the app answers *The plugin stopped*; a call made
+cleans up at start. A change of the connection or the credentials the stop came before is applied only by the
+next start, whose check cannot see the sessions of the identity before; the log then says that they may stay
+active until they expire. Once the plugin stops, every call from the app answers *The plugin stopped*; a call made
 before ends before the stop does, or changes nothing after it: once the stop is over, the plugin writes or
 deletes no file (credentials, CA, untrusted workspaces, Claude account checks), and makes no call that changes
 anything in Paseo (workspace metadata, agent reloads and messages, notifications).

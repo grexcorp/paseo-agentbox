@@ -71,35 +71,35 @@ export class LeftoverChecks {
 
   /**
    * At stop: runs every check still noted at once, due or not, within `signal`, then drops them.
-   * When one could not finish, the log says so: for `current`, the vault of the connection in use,
-   * the next start's check finds what is left; for a replaced connection, its sessions may stay.
+   * When one could not finish, the log says so: for `next`, the vault the next start's check uses,
+   * that check finds what is left; for any other vault, its sessions may stay.
    */
-  async finish(signal: AbortSignal, current: Vault | null): Promise<void> {
+  async finish(signal: AbortSignal, next: Vault | null): Promise<void> {
     const runs = [...this.checks].map(async ([vault, check]) => {
       if (check.running) await check.running;
       if (this.checks.get(vault) === check) await this.run(vault, signal);
     });
     await untilAborted(Promise.all(runs), signal);
-    this.report(current);
+    this.report(next);
     this.checks.clear();
   }
 
   /** Says once what checks are still noted, as `finish` does; for a stop that ran out of time. */
-  report(current: Vault | null): void {
+  report(next: Vault | null): void {
     const left = [...this.checks.keys()];
     const say = (key: string, message: string) => {
       if (this.reported.has(key)) return;
       this.reported.add(key);
       this.log(message);
     };
-    if (current && left.includes(current)) {
+    if (next && left.includes(next)) {
       say(
-        "current",
+        "next",
         "not every session a request without an answer or an earlier run may have left active in Infisical was " +
           "looked for before the stop; the next start's check for leftovers revokes them",
       );
     }
-    if (left.some((v) => v !== current)) {
+    if (left.some((v) => v !== next)) {
       say(
         "previous",
         "not every session the previous Infisical connection may have left active was looked for before the stop; " +

@@ -22,6 +22,9 @@
   colours are mixed from Paseo's theme, so they follow any theme; the other tabs keep Paseo's card border
 - At most 1000 projects can have their own services and at most 1000 their own Claude account; a change past
   that says so and changes nothing, and a settings document past it is refused as invalid without being read
+- A stop that comes before a connection change was applied no longer tells the log that the next start revokes a
+  session it could not look for: the next start uses the new connection, which cannot see it, so the log says that
+  such sessions may stay active until they expire, and the old client no longer logs in again
 
 ## 1.5.0
 
