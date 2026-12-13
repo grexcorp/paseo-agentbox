@@ -44,7 +44,7 @@ Kept here; a run does not derive them anew.
   the plugin makes then: it refuses its own RPCs, hooks and usage reads once the stop has begun, and its writes
   and changing Paseo calls once the stop is over (docs/invariants.md, P1-P3). The stop decides what it leaves
   to the next start from a read of the plugin's settings (`registerSettings(…).read()`) that it waits for only
-  `STOP_READ_MS`, a small share of its time, and no longer than the stop's time (`server/plugin.ts`, P5): it relies
+  `STOP_READ_MS`, a small share of its time, cut short by the stop's time when its turn begins before that is up (`server/plugin.ts`, P5): it relies
   on that read answering within it,
   and one that does not counts as unreadable (sessions it could not look for may stay until they expire). The settings documents' RPCs are
   Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata`;
