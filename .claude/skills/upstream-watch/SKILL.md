@@ -130,6 +130,16 @@ Kept here; a run does not derive them anew.
   `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`; since 0.21 Paseo keeps the account list of
   `discover` for 60 s and clears it when a plugin setting, the plugin switch or the providers change); the open
   hook seeing a reload as a new open.
+- **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
+  `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
+  `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
+  run's agent (`paseo.schedule-id`, `paseo.schedule-run`) and a subagent (`paseo.parent-agent-id`), read from
+  `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a whole-turn timeline page
+  from the tail with its `assistant_message` items; the run record in the agent's metadata
+  (`switchboard/handled`, shared with Switchboard, so a run either marked is handled once); an agent and a
+  workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
+  `rate_limited`, `suppressed`), none of which is retried. A new outcome kind or label name, or a timeline page
+  that no longer holds a whole turn, is a question for the decision table.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

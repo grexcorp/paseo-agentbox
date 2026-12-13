@@ -804,6 +804,16 @@ export interface StartedPart {
  * and a `PaseoCli` under that stop, then `createSwitchboard`. The test stops it when it ends.
  */
 export async function startPart(t: TestContext, options: PartOptions = {}): Promise<StartedPart> {
+  const started = await openPart(options);
+  t.after(started.close);
+  return started;
+}
+
+/**
+ * `startPart` without a test to stop it: for a test that starts one per generated case. Within one test,
+ * close each before opening the next.
+ */
+export async function openPart(options: PartOptions = {}): Promise<StartedPart> {
   const host = createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
   const stop = new PluginStop();
@@ -830,6 +840,5 @@ export async function startPart(t: TestContext, options: PartOptions = {}): Prom
         await stop.end();
       }
     })());
-  t.after(close);
   return { host, stop, cli, data, part, close };
 }

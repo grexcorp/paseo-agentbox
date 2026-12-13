@@ -13,7 +13,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
-import { REPLY_LIMIT } from "../../shared/switchboard/rpc";
+import { REPLY_LIMIT, THREAD_DAYS } from "../../shared/switchboard/rpc";
 import type { DataFolder, FileWrite } from "../data-dir";
 import { storeError } from "./texts";
 
@@ -63,6 +63,12 @@ export function tokenMatches(storedHash: Buffer | null, presented: string): bool
 }
 
 // ---- Thread records ----
+
+/** The metadata key a thread record is kept under. */
+export const THREAD_KEY = "switchboard/thread";
+
+/** How long a thread takes replies, from the message. */
+export const THREAD_LIFETIME_MS = THREAD_DAYS * 24 * 60 * 60 * 1000;
 
 /**
  * A thread record's fields: kept in the metadata of the agent a message started, not in a store of the

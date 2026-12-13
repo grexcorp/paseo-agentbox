@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { PluginNotificationSendResult, PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
+import { settingsDefinition as messagesDefinition, settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
@@ -58,6 +59,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
   const claudeListeners = new Set<(state: any) => void>();
   let claudeRevision = 1;
   let claudeState: any = { status: "ready", values: claudeSettingsSchema.parse(claudeInitial), revision: "1" };
+  /** The Switchboard part's messages document; Switchboard's defaults until a test sets it. */
+  let messagesState: any = { status: "ready", values: messagesSchema.parse({}), revision: "1" };
   const notifications: Array<{ title: string; body: string; key?: string; open?: unknown }> = [];
   /** Paseo's answer to a notification; `sent` unless a test sets another. */
   let notificationAnswer: PluginNotificationSendResult | null = null;
@@ -139,13 +142,15 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
               return () => claudeListeners.delete(listener);
             },
           }
-        : {
-            read: async () => state,
-            subscribe: (listener: (s: any) => void) => {
-              listeners.add(listener);
-              return () => listeners.delete(listener);
+        : definition.id === messagesDefinition.id
+          ? { read: async () => messagesState, subscribe: () => () => undefined }
+          : {
+              read: async () => state,
+              subscribe: (listener: (s: any) => void) => {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+              },
             },
-          },
     notifications: {
       send: async (input: { title: string; body: string; key?: string; open?: unknown }) => {
         notifications.push(input);
@@ -195,6 +200,13 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
         revision: String(claudeRevision),
       };
       for (const l of claudeListeners) l(claudeState);
+    },
+    /** Stores the messages document (raw, checked with its schema as Paseo does); no subscriber is told. */
+    setMessages(values: unknown) {
+      const parsed = messagesSchema.safeParse(values);
+      messagesState = parsed.success
+        ? { status: "ready", values: parsed.data, revision: String(Number(messagesState.revision) + 1) }
+        : { status: "invalid", error: "invalid settings", revision: String(Number(messagesState.revision) + 1) };
     },
     settings: () => state.values as Settings,
     setSettings(patch: Partial<Settings>) {

@@ -329,6 +329,24 @@ on or through its `exec` option.
 | SC4 | Every read of Paseo, of the settings and of the CLI's schedule list has a time limit; a read past it fails closed (not read, unreadable, timed out) and the CLI call is killed. | "a read over its time limit fails closed: Paseo or the CLI that never answers counts as not read" |
 | SC5 | In `server/switchboard/`, read as the compiler parses it: Paseo changes (the calls `PASEO_CALLS` marks `"change"`, notifications, the CLI's create and delete) only in `writes.ts`; Paseo reads (the calls marked `"read"`, a timeline, a settings read, the CLI's list) only in `reads.ts`; log lines and errors built only in `texts.ts`, and nowhere a read of an error's message or stack or a throw of a literal; the CLI's runner named only in `reads.ts`, `writes.ts` and `index.ts`; `within(` only in `reads.ts` and `timedWrite`. A rule about a file not there yet passes. | "the part keeps its module rules" and the rules' own tests in `test/sb-rules.test.ts` |
 
+## Scheduled runs, stage 1 (`server/switchboard/run-decision.ts`, `server/switchboard/stage1.ts`, `server/switchboard/writes.ts`)
+
+Switchboard's stage 1 (its `docs/stage-1.md`), moved into the part with its decision table, run record
+(`switchboard/handled`), push texts and log lines unchanged. Its tests are Switchboard's, ported unchanged in
+meaning: `test/sb-stage1.test.ts`, `test/sb-stage1-last-check.test.ts`, `test/sb-stage1-property.test.ts`,
+`test/sb-push.test.ts`, `test/sb-time-limits.test.ts` and `test/sb-settings-plugin.test.ts`, on the helpers of
+`test/switchboard/runs.ts`; the cases new here are in `test/sb-runs.test.ts`.
+
+| ID | Invariant | Test |
+|---|---|---|
+| SR1 | Only a silent run of an enabled schedule is archived, with its workspace when no other open agent is in it: a run whose first answer's first non-empty line is `silent` (ASCII case, ASCII whitespace, one trailing full stop) and nothing else. Background agents, subagents, runs of schedules not enabled, runs already marked, runs that failed, were canceled, wait on a permission, are archived or have more than one turn are never archived; settings or Paseo that cannot be read allow nothing. Your files on disk are never touched. | "a silent run of an enabled schedule is archived with its workspace", the "row 1" to "row 6 (blocker)" cases, the workspace protection cases and "archiving a run and its workspace never touches the files on disk" in `test/sb-stage1.test.ts`; "property: a run is archived exactly when its first answer is silent, and its push holds only fixed texts, the project name, the count and the tags" |
+| SR2 | Each run is handled at most once, also one Switchboard marked: the run record is written before any action, a run that carries one (on the event or in Paseo's snapshot) is left alone, and a write that fails or runs over its time limit is logged and never retried. | "row 3: a run that already carries the run record is left alone", the four cases "a run Switchboard already marked (on the event, or on Paseo's snapshot) is never handled again", "the run record is written before any action", the "never settles" cases of `test/sb-time-limits.test.ts` |
+| SR3 | Right before each write (push, archive of the run, archive of its workspace), the run is decided again in full; anything that changed keeps the run, with one log line naming the reason. A switch back to Switchboard in that window keeps it too (`inactive`). | every case of `test/sb-stage1-last-check.test.ts`, "a switch back to Switchboard while a run is handled keeps the run: the last check sees it (inactive)" |
+| SR4 | A push carries fixed texts, the project name, the count and the tags only, at most once per run; whatever Paseo answers (sent, deduplicated, rate limited, suppressed, no notifications) is logged with fixed words and never retried, and `suppressed` is never logged as a failure. | `test/sb-push.test.ts`; "a push Paseo answers suppressed is logged with fixed words, never as a failure, and never retried" and its rate limited and deduplicated cases, "a Paseo without notifications: the push is logged as not sent, with fixed words, and not retried" |
+| SR5 | While Switchboard does the job (`activeIn` is not `agent-vault`), stage 1 makes no Paseo call, no CLI call, no push and logs nothing, whatever the run; it takes runs once the document says `agent-vault`. | "property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is logged", "a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again" |
+| SR6 | Stage 1's `agent.turn.after` handler and the Claude accounts' one never reject, so each runs whatever the other's work meets, in either order, even under a dispatcher that stops at a rejection. | "the Claude accounts' agent.turn.after still runs when stage 1's work throws, also with stage 1 first", "stage 1 still runs when the Claude accounts' work fails, with the Claude accounts first" |
+| SR7 | Log lines carry IDs and fixed words only: no answer text, no error message. | "one log line per decision (archived): agent ID, schedule ID and outcome, no answer text" and its sibling cases in `test/sb-stage1.test.ts`, "a failed refresh is logged in one line with fixed words, without the error's message" and its siblings in `test/sb-time-limits.test.ts` |
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
@@ -338,7 +356,8 @@ The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: se
 `test/box-groups.test.ts`, seed 20261215 and 200 runs in `test/caps.test.ts`, seed 20261215 and 400 runs in
 `test/connections.model.test.ts`, `test/connections.list.test.ts`, `test/connections.map.test.ts` and
 `test/connections.choice.test.ts`, seed 20261216 and 400 runs in `test/visuals.test.ts`, seed 20261216 and 300 runs in
-`test/sb-settings.test.ts` and `test/sb-texts.test.ts`.
+`test/sb-settings.test.ts` and `test/sb-texts.test.ts`, seed 45 and 100 runs in `test/sb-stage1-property.test.ts` and
+`test/sb-runs.test.ts` (Switchboard's `test/switchboard/property.ts`).
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
