@@ -1,4 +1,5 @@
-import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
+import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
+import { BOX_NAME_MAX } from "../shared/boxes";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -107,14 +108,14 @@ export const BOX_TEXTS = {
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
   nameLabel: "Name",
   namePlaceholder: "for example: web-shop",
-  nameRule: "Small letters, digits and dashes, starting with a letter or digit, up to 63 characters (for example: web-shop).",
-  nameShared: "“none” is the name of the shared box. Choose another name.",
+  nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters (for example: web-shop).`,
+  nameShared: `${quoted(NO_BOX)} is the name of the shared box. Choose another name.`,
   nameTaken: (name: string) => `There is already a box named ${quoted(name)}.`,
   nameUsedBy: (title: string) => `${quoted(title)} will use this box.`,
   nameUsedByTwo: "Two projects have this folder name, so neither will use this box.",
   nameUnused: "No project uses this name yet.",
 
-  checking: "Checking...",
+  checking: "Checking…",
   noServices: "No services",
   servicesFailed: (message: string) => `Cannot ask the plugin for the services: ${message}`,
   services: (assigned: string, gets: string) => `${assigned}. A new session gets ${gets}.`,

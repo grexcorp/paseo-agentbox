@@ -25,7 +25,7 @@ import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { NOT_CHECKED } from "../shared/claude-texts";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, boxActionArgv, NO_BOX, type BoxJob } from "../shared/box-actions";
-import type { Box } from "../shared/boxes";
+import { BOX_NAME_MAX, BOX_NAME_PATTERN, type Box } from "../shared/boxes";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -417,8 +417,20 @@ test("New Box: the name is checked while typing with the daemon's rule; not none
   assert.deepEqual(check("research-notes"), ["“Research notes” will use this box.", false, { action: "new", name: "research-notes" }]);
   assert.deepEqual(check("docs-site"), ["Two projects have this folder name, so neither will use this box.", false, { action: "new", name: "docs-site" }]);
   assert.deepEqual(check("a".repeat(63)), ["No project uses this name yet.", false, { action: "new", name: "a".repeat(63) }]);
+  // The rule says the pattern's longest name, the one the daemon takes.
+  assert.ok(rule.includes(`up to ${BOX_NAME_MAX} characters`), rule);
+  assert.ok(BOX_NAME_PATTERN.test("a".repeat(BOX_NAME_MAX)) && !BOX_NAME_PATTERN.test("a".repeat(BOX_NAME_MAX + 1)));
   // A name sent a moment ago counts as taken too.
   assert.equal(newBoxCheck("blog", projects, list, tab({ pending: new Map([["blog", "new"]]) })).error, true);
+});
+
+test("the Boxes tab's texts write an ellipsis as one character, never three dots", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  for (const file of ["boxes-texts.ts", "boxes-view.ts", "boxes-screen.tsx"]) {
+    const source = readFileSync(join(dir, file), "utf8");
+    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
+    assert.deepEqual(dots, [], file);
+  }
 });
 
 /** Everything the tab can send from a view: main buttons, the dialogs behind More, New Box. */
@@ -528,7 +540,7 @@ const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
 });
 
 test("a project's Agent Vault services: what is assigned, how many a new session gets, what is no longer granted", () => {
-  assert.deepEqual(vaultView(undefined, null), { line: "Checking...", dropped: null });
+  assert.deepEqual(vaultView(undefined, null), { line: "Checking…", dropped: null });
   assert.deepEqual(vaultView(undefined, new Error("offline")), { line: "Cannot ask the plugin for the services: offline", dropped: null });
   assert.deepEqual(vaultView(projectStatus(), null), { line: "No services", dropped: null });
   assert.deepEqual(
