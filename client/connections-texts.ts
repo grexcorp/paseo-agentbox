@@ -53,6 +53,8 @@ export const CONNECTION_TEXTS = {
   vaultUnreadable: "The Agent Vault settings can't be read.",
   saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
 
+  /** The switch at the right of the title line, wide screens only. */
+  looks: { list: "List", map: "Map" },
   /** The map: its legend, what to do, and how to see everything again. */
   boxRunning: "Box running",
   uses: "Uses",

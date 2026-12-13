@@ -286,3 +286,19 @@ export function segments(edges: readonly MapEdge[], rects: ReadonlyMap<string, R
     return [{ ...e, start, end, length, angle: Math.atan2(dy, dx), left: (start.x + end.x) / 2 - length / 2, top: (start.y + end.y) / 2 - thickness / 2, thickness }];
   });
 }
+
+/**
+ * Each node's place in the map: its column's place plus its place in the column, as `onLayout`
+ * reports both. A node whose column is not measured yet has none.
+ */
+export function placed(
+  columns: Readonly<Record<string, Point>>,
+  nodes: Readonly<Record<string, { column: string; rect: Rect }>>,
+): Map<string, Rect> {
+  return new Map(
+    Object.entries(nodes).flatMap(([id, { column, rect }]) => {
+      const at = columns[column];
+      return at === undefined ? [] : [[id, { ...rect, x: rect.x + at.x, y: rect.y + at.y }] as const];
+    }),
+  );
+}

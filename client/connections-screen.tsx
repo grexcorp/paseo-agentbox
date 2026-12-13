@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
@@ -16,36 +16,41 @@ import {
   type Columns,
   type Jump,
   type Mark,
+  type MoreView,
   type PickRow,
   type ProjectRow,
   type Section,
   type TabState,
   type Tile,
 } from "./connections-list";
-import { COLUMNS, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN } from "./connections-layout";
+import { LOOKS, shownView, type ConnectionsLook } from "./connections-choice";
+import { COLUMNS, MAP, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
+import { mapView, placed, segments, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Point, type Rect, type Selection } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
-import { useVaultSettings } from "./settings-store";
+import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects } from "./tab-projects";
-import { AttentionCard, BASE, BASE_LINE, Button, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateLine, TITLE, TITLE_LINE } from "./visuals";
+import { AttentionCard, BASE, BASE_LINE, Button, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
- * Agent Vault services), sorted by project, by account or by service. View only: it reads what the
- * other tabs read (the box list with the Boxes tab's query, the two settings documents, Paseo's
- * project list) and changes nothing; each line jumps to the tab where it is changed. What it shows
- * comes from the model (`client/connections-model.ts`) and the list made of it
- * (`client/connections-list.ts`), names only, as plain text.
+ * Agent Vault services), as a list sorted by project, by account or by service, or, on a wide
+ * screen, as a map. View only: it reads what the other tabs read (the box list with the Boxes tab's
+ * query, the two settings documents, Paseo's project list) and changes nothing but which view this
+ * device shows; each line jumps to the tab where it is changed. What it shows comes from the model
+ * (`client/connections-model.ts`) and the list and the map made of it (`client/connections-list.ts`,
+ * `client/connections-map.ts`), names only, as plain text.
  */
 export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
 }
 
-/** The theme, and the quiet text a step stronger than the theme's (`strongerColors`), for every piece of the tab. */
+/** The theme, and the quiet text and the line a step stronger than the theme's (`strongerColors`), for every piece of the tab. */
 interface Look {
   theme: PluginTheme;
   quiet: string;
+  line: string;
 }
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
@@ -61,7 +66,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const projects = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const [width, setWidth] = useState<number | null>(null);
+  const views = useViewChoice();
 
   const model = connectionsModel({
     projects,
@@ -72,26 +79,43 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   });
   const view = connectionsView(model, state);
   const compact = layout.compact || (width !== null && width < WIDE_MIN);
+  const shown = shownView(views.chosen, compact);
+  const map = shown === "map" ? mapView(model, selection) : null;
+  // A selection whose item has gone is cleared, so it does not come back with the item.
+  const gone = map !== null && selection !== null && map.selection === null;
+  useEffect(() => {
+    if (gone) setSelection(null);
+  }, [gone]);
   // The stronger colours, worked out once per drawing and handed down with the theme.
-  const look: Look = { theme, quiet: strongerColors(theme.colors).quietText };
+  const stronger = strongerColors(theme.colors);
+  const look: Look = { theme, quiet: stronger.quietText, line: stronger.line };
   const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
+  const notices = map?.notices ?? view.notices;
+  const empty = map !== null ? map.empty : view.empty;
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: BOTTOM_SPACE }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-      <View style={{ gap: 4, paddingHorizontal: 4 }}>
-        <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: TITLE, lineHeight: TITLE_LINE, fontWeight: "700" }}>
-          {TITLE_TEXT}
-        </Text>
-        <Text style={{ color: quiet, fontSize: BASE, lineHeight: BASE_LINE }}>{CONNECTION_TEXTS.intro}</Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingHorizontal: 4 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: TITLE, lineHeight: TITLE_LINE, fontWeight: "700" }}>
+            {TITLE_TEXT}
+          </Text>
+          <Text style={{ color: quiet, fontSize: BASE, lineHeight: BASE_LINE }}>{CONNECTION_TEXTS.intro}</Text>
+        </View>
+        {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
       </View>
-      <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 10 }}>
-        {view.tiles.map((tile) => (
-          <TileButton key={tile.pivot} tile={tile} look={look} onPress={() => setState((s) => ({ ...s, pivot: tile.pivot }))} />
-        ))}
-      </View>
-      <Search value={state.search} compact={compact} look={look} onChange={(search) => setState((s) => ({ ...s, search }))} />
-      {view.notices.map((notice) => (
+      {shown === "list" ? (
+        <>
+          <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 10 }}>
+            {view.tiles.map((tile) => (
+              <TileButton key={tile.pivot} tile={tile} look={look} onPress={() => setState((s) => ({ ...s, pivot: tile.pivot }))} />
+            ))}
+          </View>
+          <Search value={state.search} compact={compact} look={look} onChange={(search) => setState((s) => ({ ...s, search }))} />
+        </>
+      ) : null}
+      {notices.map((notice) => (
         <AttentionCard key={notice.key} theme={theme} tone="warning">
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, padding: ROW_PADDING }}>
             <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 2 }}>
@@ -104,12 +128,26 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
           </View>
         </AttentionCard>
       ))}
-      {view.empty !== null ? (
+      {empty !== null ? (
         <AttentionCard theme={theme} tone="neutral">
-          <SettingsRow label={view.empty.label} hint={view.empty.hint ?? undefined} />
+          <SettingsRow label={empty.label} hint={empty.hint ?? undefined} />
         </AttentionCard>
       ) : null}
-      {view.sections.map((section) => (
+      {map !== null && map.empty === null ? (
+        <>
+          <MapPanel
+            map={map}
+            look={look}
+            onSelect={(pressed) => setSelection(select(map.selection, pressed))}
+            onClear={() => setSelection(null)}
+            onJump={jump}
+          />
+          {map.card !== null ? (
+            <MapCardView card={map.card} look={look} onPick={(id) => setSelection({ kind: "project", key: id })} onJump={jump} />
+          ) : null}
+        </>
+      ) : null}
+      {(map === null ? view.sections : []).map((section) => (
         <ListSection
           key={section.key}
           section={section}
@@ -434,25 +472,43 @@ function ProjectLine({
           {toggle}
         </View>
       )}
-      {more !== null ? (
-        <View style={{ marginHorizontal: card.paddingX, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 4 }}>
-          {more.box !== null ? (
-            <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} look={look} onJump={onJump}>
-              <BoxTag box={more.box.value} look={look} />
-            </MoreLine>
-          ) : null}
-          <MoreLine label={more.account.label} jump={more.account.jump} compact={compact} look={look} onJump={onJump}>
-            {more.account.value !== null ? <AccountTag part={more.account.value} look={look} /> : null}
-            <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{more.account.how}</Text>
-          </MoreLine>
-          <MoreLine label={more.services.label} jump={more.services.jump} compact={compact} look={look} onJump={onJump}>
-            {more.services.chips.map((chip) => (
-              <Chip key={chip} text={chip} theme={theme} />
-            ))}
-            {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
-          </MoreLine>
-        </View>
+      {more !== null ? <MoreDetails more={more} card={card} compact={compact} look={look} onJump={onJump} /> : null}
+    </View>
+  );
+}
+
+/** What More shows of a project, inside its card under a line inset by the card's padding: in the list's row and in the map's card. */
+function MoreDetails({
+  more,
+  card,
+  compact,
+  look,
+  onJump,
+}: {
+  more: MoreView;
+  card: CardShape;
+  compact: boolean;
+  look: Look;
+  onJump(jump: Jump): void;
+}) {
+  const { theme, quiet } = look;
+  return (
+    <View style={{ marginHorizontal: card.paddingX, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 4 }}>
+      {more.box !== null ? (
+        <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} look={look} onJump={onJump}>
+          <BoxTag box={more.box.value} look={look} />
+        </MoreLine>
       ) : null}
+      <MoreLine label={more.account.label} jump={more.account.jump} compact={compact} look={look} onJump={onJump}>
+        {more.account.value !== null ? <AccountTag part={more.account.value} look={look} /> : null}
+        <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, flexShrink: 1 }}>{more.account.how}</Text>
+      </MoreLine>
+      <MoreLine label={more.services.label} jump={more.services.jump} compact={compact} look={look} onJump={onJump}>
+        {more.services.chips.map((chip) => (
+          <Chip key={chip} text={chip} theme={theme} />
+        ))}
+        {more.services.none !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{more.services.none}</Text> : null}
+      </MoreLine>
     </View>
   );
 }
@@ -521,5 +577,262 @@ function PickLine({ row, look, onPress }: { row: PickRow; look: Look; onPress():
       </View>
       <Icon name="ChevronRight" size={BASE} color={quiet} />
     </Pressable>
+  );
+}
+
+/** List or Map, at the right of the title line on a wide screen: the chosen one filled, as a chosen tile. */
+function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsLook; look: Look; onChoose(view: ConnectionsLook): void }) {
+  const { theme, quiet } = look;
+  const { foreground, surface0, surface1, border } = theme.colors;
+  return (
+    <View style={{ flexDirection: "row", padding: 2, gap: 2, borderRadius: 9999, borderWidth: 1, borderColor: border, backgroundColor: surface1 }}>
+      {LOOKS.map((look) => (
+        <Pressable
+          key={look}
+          accessibilityRole="button"
+          accessibilityLabel={CONNECTION_TEXTS.looks[look]}
+          accessibilityState={{ selected: chosen === look }}
+          onPress={() => onChoose(look)}
+          style={{ paddingHorizontal: 14, paddingVertical: 4, borderRadius: 9999, backgroundColor: chosen === look ? foreground : "transparent" }}
+        >
+          <Text style={{ color: chosen === look ? surface0 : quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE, fontWeight: chosen === look ? "600" : "400" }}>
+            {CONNECTION_TEXTS.looks[look]}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Where a node lies in its column, by node ID, and where each column lies in the map, as last measured. */
+interface Measured {
+  columns: Record<string, Point>;
+  nodes: Record<string, { column: string; rect: Rect }>;
+}
+
+const same = (a: Rect | Point | undefined, b: Rect | Point) => a !== undefined && Object.entries(b).every(([k, v]) => (a as unknown as Record<string, number>)[k] === v);
+
+/**
+ * The map: three columns of nodes in one card, the lines between them drawn behind, then the
+ * legend and what to do. The lines run between the nodes as measured on screen.
+ */
+function MapPanel({
+  map,
+  look,
+  onSelect,
+  onClear,
+  onJump,
+}: {
+  map: MapView;
+  look: Look;
+  onSelect(pressed: Selection): void;
+  onClear(): void;
+  onJump(jump: Jump): void;
+}) {
+  const { theme, quiet } = look;
+  const card = PROJECT_CARD.wide;
+  const [measured, setMeasured] = useState<Measured>({ columns: {}, nodes: {} });
+  const columnAt = (key: string, at: Point) =>
+    setMeasured((m) => (same(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
+  const nodeAt = (id: string, column: string, rect: Rect) =>
+    setMeasured((m) => (m.nodes[id]?.column === column && same(m.nodes[id]?.rect, rect) ? m : { ...m, nodes: { ...m.nodes, [id]: { column, rect } } }));
+  return (
+    <View style={{ gap: 14, padding: card.paddingX, borderRadius: card.radius, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+      <View style={{ flexDirection: "row", gap: MAP.gap }}>
+        {map.columns.map((column) => (
+          <Text
+            key={column.key}
+            accessibilityRole="header"
+            style={{ flex: MAP.share[column.key], color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
+          >
+            {column.title}
+          </Text>
+        ))}
+      </View>
+      <View>
+        <MapLines edges={map.edges} rects={placed(measured.columns, measured.nodes)} look={look} />
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: MAP.gap }}>
+          {map.columns.map((column) => (
+            <View
+              key={column.key}
+              onLayout={(event) => columnAt(column.key, { x: event.nativeEvent.layout.x, y: event.nativeEvent.layout.y })}
+              style={{ flex: MAP.share[column.key], minWidth: 0, gap: MAP.nodeGap }}
+            >
+              {column.note !== null ? <ColumnNote column={column} look={look} onJump={onJump} /> : null}
+              {column.nodes.map((node) => (
+                <MapNodeButton
+                  key={node.id}
+                  node={node}
+                  dots={map.dots && column.key === "projects"}
+                  look={look}
+                  onPress={() => onSelect({ kind: node.kind, key: node.key })}
+                  onPlaced={(rect) => nodeAt(node.id, column.key, rect)}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 6 }}>
+        {map.legend.box !== null ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <StateDot dot="on" theme={theme} />
+            <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{map.legend.box}</Text>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ width: 18, height: MAP.line.strong, borderRadius: MAP.line.strong, backgroundColor: quiet }} />
+          <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{map.legend.uses}</Text>
+        </View>
+        <View style={{ marginLeft: "auto" }}>
+          {map.clear !== null ? (
+            <Button kind="plain" label={map.clear} onPress={onClear} theme={theme} />
+          ) : (
+            <Text style={{ color: quiet, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{map.hint}</Text>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The lines of the map, as plain views (plugins get no SVG): straight bars from one node's right
+ * edge to the next node's left edge, turned to their angle, the strong ones drawn last. Behind the
+ * nodes, never pressed, and hidden from screen readers: every node says what it relates to.
+ */
+function MapLines({ edges, rects, look }: { edges: MapEdge[]; rects: ReadonlyMap<string, Rect>; look: Look }) {
+  const { theme } = look;
+  const lines = segments(edges, rects).sort((a, b) => Number(a.strong) - Number(b.strong));
+  const colorOf = (line: MapEdge) =>
+    !line.strong ? look.line : line.slot !== null ? markColors(line.slot, theme.colors).fill : openCardEdge(theme.colors);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+    >
+      {lines.map((line) => (
+        <View
+          key={`${line.from} ${line.to}`}
+          style={{
+            position: "absolute",
+            left: line.left, top: line.top, width: line.length, height: line.thickness,
+            borderRadius: line.thickness / 2,
+            backgroundColor: colorOf(line),
+            transform: [{ rotate: `${line.angle}rad` }],
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+/** A node of the map: an account with its mark and count, a project with its box dot, a service with its count; pressing it selects it. */
+function MapNodeButton({
+  node,
+  dots,
+  look,
+  onPress,
+  onPlaced,
+}: {
+  node: MapNode;
+  /** Whether a project keeps a place for its box dot, so the titles line up. */
+  dots: boolean;
+  look: Look;
+  onPress(): void;
+  onPlaced(rect: Rect): void;
+}) {
+  const { theme, quiet } = look;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={node.accessibilityLabel}
+      accessibilityState={{ selected: node.selected }}
+      onPress={onPress}
+      onLayout={(event) => onPlaced(event.nativeEvent.layout)}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: MAP.node.minHeight,
+        paddingHorizontal: MAP.node.paddingX,
+        borderRadius: MAP.node.radius,
+        borderWidth: 1,
+        borderColor: node.selected ? openCardEdge(theme.colors) : theme.colors.border,
+        backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
+        opacity: node.dimmed ? MAP.dimmed : 1,
+      })}
+    >
+      {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
+      {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
+      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: node.kind === "account" ? "600" : "400" }}>
+        {node.label}
+      </Text>
+      {node.count !== null ? <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{node.count}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** What a column says instead of its nodes: still loading, the list's sentence with its jump, or that there is none. */
+function ColumnNote({ column, look, onJump }: { column: MapColumn; look: Look; onJump(jump: Jump): void }) {
+  const { theme, quiet } = look;
+  const note = column.note!;
+  return (
+    <View style={{ gap: 4, alignItems: "flex-start" }}>
+      <Text style={{ color: note.jump === null ? quiet : theme.colors.foreground, fontSize: SMALL + 1, lineHeight: SMALL_LINE }}>{note.text}</Text>
+      {note.hint !== null ? <Text style={{ color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE }}>{note.hint}</Text> : null}
+      {note.jump !== null ? <JumpButton jump={note.jump} theme={theme} onJump={onJump} /> : null}
+    </View>
+  );
+}
+
+/**
+ * What is selected, below the map, in a card with the opened card's edge: for a project the list's
+ * More; for an account or a service its name, its projects (pressing one selects it) and the jump
+ * to the tab where it is changed.
+ */
+function MapCardView({ card, look, onPick, onJump }: { card: MapCard; look: Look; onPick(id: string): void; onJump(jump: Jump): void }) {
+  const { theme, quiet } = look;
+  const shape = PROJECT_CARD.wide;
+  const head = (children: ReactNode) => (
+    <View accessibilityRole="header" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 4, paddingHorizontal: shape.paddingX, paddingVertical: shape.paddingY }}>
+      {children}
+    </View>
+  );
+  const frame = { borderWidth: 1, borderRadius: shape.radius, borderColor: openCardEdge(theme.colors), backgroundColor: theme.colors.surface1, overflow: "hidden" as const };
+  if (card.kind === "project") {
+    return (
+      <View style={frame}>
+        {head(<Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>)}
+        <MoreDetails more={card.more} card={shape} compact={false} look={look} onJump={onJump} />
+      </View>
+    );
+  }
+  const count = card.extra === null ? card.count : `${card.count} · ${card.extra}`;
+  return (
+    <View style={frame}>
+      {head(
+        <>
+          {card.mark !== null ? (
+            <AccountTag part={{ mark: card.mark, name: card.title }} look={look} strong />
+          ) : (
+            <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{card.title}</Text>
+          )}
+          <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{count}</Text>
+          <View style={{ marginLeft: "auto" }}>
+            <JumpButton jump={card.jump} theme={theme} onJump={onJump} />
+          </View>
+        </>,
+      )}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingHorizontal: shape.paddingX, paddingBottom: shape.paddingY + 2 }}>
+        {card.chips.map((chip) => (
+          <Pressable key={chip.id} accessibilityRole="button" accessibilityLabel={chip.title} onPress={() => onPick(chip.id)}>
+            <Chip text={chip.title} theme={theme} />
+          </Pressable>
+        ))}
+        {card.empty !== null ? <Text style={{ color: quiet, fontSize: SMALL + 1 }}>{card.empty}</Text> : null}
+      </View>
+    </View>
   );
 }

@@ -2,13 +2,15 @@
 // invariants N10 and N11, N2 for the map's strings, and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
 import { connectionsView, START } from "../client/connections-list";
 import { MAP, PROJECT_CARD } from "../client/connections-layout";
-import { mapView, segments, select, type MapEdge, type MapView, type Rect, type Selection } from "../client/connections-map";
+import { mapView, placed, segments, select, type MapEdge, type MapView, type Rect, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { claudeSettingsSchema } from "../shared/claude-settings";
-import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 
 const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) => mapView(connectionsModel(inputs(patch)), selection);
 const column = (v: MapView, key: "accounts" | "projects" | "services") => v.columns.find((c) => c.key === key)!;
@@ -422,4 +424,64 @@ test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint an
   assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
   // The lines run in the gap between the columns: wide enough to see where they go.
   assert.ok(MAP.gap >= 48, String(MAP.gap));
+});
+
+test("a node's place in the map is its column's place plus its place in the column; one not measured yet has none", () => {
+  const columns = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 4 } };
+  const nodes = {
+    "account:a": { column: "accounts", rect: { x: 2, y: 10, width: 200, height: 36 } },
+    "project:p": { column: "projects", rect: { x: 0, y: 44, width: 260, height: 36 } },
+    "service:s": { column: "services", rect: { x: 0, y: 0, width: 200, height: 36 } },
+  };
+  assert.deepEqual(
+    [...placed(columns, nodes)],
+    [
+      ["account:a", { x: 2, y: 10, width: 200, height: 36 }],
+      ["project:p", { x: 300, y: 48, width: 260, height: 36 }],
+    ],
+  );
+});
+
+// ---- The screen, by its source -------------------------------------------------------------------
+
+test("the switch: List or Map, wide only, at the right of the title line; a phone shows the list", () => {
+  const tab = component("Connections");
+  assert.match(tab, /const views = useViewChoice\(\);/);
+  assert.match(tab, /const shown = shownView\(views\.chosen, compact\);/);
+  assert.match(tab, /\{compact \? null : <ViewSwitch chosen=\{views\.chosen\}/);
+  // The tiles and the search belong to the list.
+  assert.match(tab, /\{shown === "list" \? \(\s*<>\s*<View accessibilityRole="tablist"/);
+  const toggle = component("ViewSwitch");
+  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === look \}\}/);
+  assert.match(toggle, /onPress=\{\(\) => onChoose\(look\)\}/);
+});
+
+test("the lines are plain views, no SVG: turned to their angle, behind the nodes, never pressed and hidden from screen readers", () => {
+  const lines = component("MapLines");
+  assert.match(lines, /pointerEvents: "none"/);
+  assert.match(lines, /accessibilityElementsHidden/);
+  assert.match(lines, /importantForAccessibility="no-hide-descendants"/);
+  assert.match(lines, /segments\(edges, rects\)/);
+  assert.match(lines, /left: line\.left, top: line\.top, width: line\.length, height: line\.thickness/);
+  assert.match(lines, /transform: \[\{ rotate: `\$\{line\.angle\}rad` \}\]/);
+  // An account's line in its mark's colour, a service line in the opened card's edge, faint ones quiet.
+  assert.match(lines, /markColors\(line\.slot, theme\.colors\)\.fill/);
+  assert.match(lines, /openCardEdge\(theme\.colors\)/);
+  // Drawn before the columns, so the nodes lie on top.
+  const panel = component("MapPanel");
+  assert.ok(panel.indexOf("<MapLines") < panel.indexOf("<MapNodeButton"));
+  const dir = join(import.meta.dirname, "..", "client");
+  for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
+});
+
+test("every node is a pill button that says what it is and what it relates to, and whether it is selected", () => {
+  const node = component("MapNodeButton");
+  assert.match(node, /accessibilityRole="button"/);
+  assert.match(node, /accessibilityLabel=\{node\.accessibilityLabel\}/);
+  assert.match(node, /accessibilityState=\{\{ selected: node\.selected \}\}/);
+  assert.match(node, /borderRadius: MAP\.node\.radius/);
+  assert.match(node, /opacity: node\.dimmed \? MAP\.dimmed : 1/);
+  assert.match(node, /borderColor: node\.selected \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
+  // The title on one line, cut with an ellipsis.
+  assert.match(node, /<Text numberOfLines=\{1\}/);
 });

@@ -20,7 +20,7 @@ import {
 import { connectionsModel, type Inputs } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
-import { answer, anyHost, inputs, params, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -455,14 +455,16 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
     }
     for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
-      const allowed = (file === "client/settings-store.ts" && definition === "settingsDefinition") || (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
+      const allowed =
+        (file === "client/settings-store.ts" && (definition === "settingsDefinition" || definition === "deviceSettings")) ||
+        (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
     if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
       problems.push(`${file} writes or reloads`);
     }
   }
-  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts"]) {
+  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
   }
   return problems;
@@ -484,6 +486,25 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
   // A write in the screen itself, too.
   assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
+});
+
+test("N7, N12: the tab's one write is which view it shows, on this device: one hook reads the device settings and changes only that value", () => {
+  const store = readFileSync(join(ROOT, "client/settings-store.ts"), "utf8");
+  const start = store.indexOf("export function useViewChoice(");
+  assert.ok(start >= 0);
+  const next = store.indexOf("\nexport ", start + 1);
+  const hook = next < 0 ? store.slice(start) : store.slice(start, next);
+  assert.match(hook, /const device = useSettings\(deviceSettings\);/);
+  assert.match(hook, /const update = useSettingsUpdater<DeviceSettings>\(device\);/);
+  // Its one change: the view, by `withView`, which keeps every other value (N12).
+  assert.deepEqual(hook.match(/\bupdate\([^;]*;/g), ["update((values) => withView(values, view));"]);
+  assert.doesNotMatch(hook, /\.save\(|\.reset\(|\.reload\(/);
+  // Only the settings store reads the device settings in the tab's graph, and only there does the tab take this hook.
+  const graph = importGraph("client/connections-screen.tsx");
+  for (const [file, code] of graph) {
+    if (file !== "client/settings-store.ts") assert.doesNotMatch(code, /useSettings\(deviceSettings\)/, file);
+    if (/^client\/connections-/.test(file)) assert.equal(code.match(/\buseViewChoice\(\)/g)?.length ?? 0, file === "client/connections-screen.tsx" ? 1 : 0, file);
+  }
 });
 
 test("N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it", () => {
@@ -513,7 +534,7 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 
 test("the Connections tab's texts write an ellipsis as one character, and its screen takes type sizes from the visuals", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-screen.tsx"]) {
+  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
@@ -546,15 +567,6 @@ test("both tabs read the box list through one hook: one query, one key, one pace
   assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
 });
 
-/** The source of one component of the screen, from its `function` line to the next top-level one. */
-function component(name: string): string {
-  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
-  const start = screen.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, name);
-  const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
-  return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
-}
-
 test("on a phone: tile labels are never cut, the search spans the width, a title may take two lines (one when wide)", () => {
   assert.doesNotMatch(component("TileButton"), /numberOfLines/);
   assert.match(component("Search"), /width: compact \? "100%" : SEARCH_WIDTH/);
@@ -585,9 +597,14 @@ test("under More every jump sits at the right end of its line, beside the value,
   assert.match(line, /<View style=\{\{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"[^}]*\}\}>\{children\}<\/View>\s*<JumpButton/);
   assert.equal(line.match(/flexWrap/g)?.length, 1);
   // Every line of More is a MoreLine, the box's too.
-  const row = component("ProjectLine");
-  assert.equal(row.match(/<MoreLine\b/g)?.length, 3);
-  assert.equal(row.match(/<JumpButton\b/g), null);
+  const details = component("MoreDetails");
+  assert.equal(details.match(/<MoreLine\b/g)?.length, 3);
+  assert.equal(details.match(/<JumpButton\b/g), null);
+  // The list's More and the map's card of a project draw the same component.
+  for (const name of ["ProjectLine", "MapCardView"]) {
+    assert.equal(component(name).match(/<MoreDetails\b/g)?.length, 1, name);
+    assert.equal(component(name).match(/<MoreLine\b/g), null, name);
+  }
 });
 
 test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {
@@ -635,7 +652,7 @@ test("by projects each project is its own pill card: the opened one with a stron
   assert.match(line, /borderRadius: card\.radius/);
   assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
   assert.match(line, /minHeight: card\.minHeight/);
-  assert.match(line, /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
+  assert.match(component("MoreDetails"), /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
   assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
   assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);
