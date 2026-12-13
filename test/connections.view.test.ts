@@ -485,6 +485,28 @@ test("N4: a project's box word and dot are those of its row in the Boxes tab", (
   );
 });
 
+test("N5: the Connections tab reads only: no RPC but the box list, nothing of the daemon, no settings written, no other plugin's data", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const files = ["connections-view.ts", "connections-texts.ts", "connections-screen.tsx"].map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+  for (const [file, code] of files) {
+    const imports = [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]!);
+    assert.deepEqual(imports.filter((i) => /server/.test(i)), [], `${file} imports from the daemon`);
+    // The one RPC contract: the box list.
+    assert.deepEqual([...new Set(code.match(/\b\w+Rpc\b/g) ?? [])].filter((n) => n !== "useRpc"), file.endsWith(".tsx") ? ["boxesRpc"] : [], file);
+    assert.doesNotMatch(code, /claude-rpc|box-actions"|\bfetch\(|XMLHttpRequest|WebSocket|openExternalUrl|Linking/, file);
+    // Nothing is written: no save, reset or update of a settings document, no action.
+    assert.doesNotMatch(code, /\.save\(|\.reset\(|useSettingsUpdater|\bact\(|mutate|invalidateQueries|refetchQueries/, file);
+  }
+  const screen = files.find(([f]) => f === "connections-screen.tsx")![1];
+  assert.equal(screen.match(/useRpc\(/g)?.length, 1);
+  assert.match(screen, /useRpc\(boxesRpc\)/);
+  assert.match(screen, /queryKey: BOXES_KEY/);
+  // The two settings documents of this plugin, read as the other tabs read them, and no other.
+  assert.deepEqual([...screen.matchAll(/useSettings\((\w+)\)/g)].map((m) => m[1]), ["claudeSettingsDefinition"]);
+  assert.equal(screen.match(/useVaultSettings\(\)/g)?.length, 1);
+  assert.doesNotMatch(screen, /deviceSettings|boxGroupsDefinition|useClaudeStatus|statusRpc/);
+});
+
 test("N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given }) => {
@@ -508,4 +530,15 @@ test("N6: an account's mark is placed by its position in the settings, the same 
     }),
     params,
   );
+});
+
+test("the Connections tab's texts write an ellipsis as one character, and its screen takes type sizes from the visuals", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  for (const file of ["connections-texts.ts", "connections-view.ts", "connections-screen.tsx"]) {
+    const source = readFileSync(join(dir, file), "utf8");
+    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
+    assert.deepEqual(dots, [], file);
+  }
+  const screen = readFileSync(join(dir, "connections-screen.tsx"), "utf8");
+  assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
 });

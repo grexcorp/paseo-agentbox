@@ -6,6 +6,7 @@ import { collapsedSchema } from "./collapsed";
 /** The plugin's settings tabs, in their order; the first opens when the plugin's settings open. */
 export const SETTINGS_TABS = [
   { id: "settings", title: "Overview", icon: "LayoutDashboard" },
+  { id: "connections", title: "Connections", icon: "Network" },
   { id: "vault", title: "Agent Vault", icon: "KeyRound" },
   { id: "claude", title: "Claude accounts", icon: "Users" },
   { id: "boxes", title: "Boxes", icon: "Boxes" },

@@ -19,6 +19,11 @@ export const SMALL = 12;
 export const BASE = 14;
 export const SMALL_LINE = 18;
 export const BASE_LINE = 20;
+/** A tab's own title, and a big number that leads a tile. */
+export const TITLE = 24;
+export const TITLE_LINE = 30;
+export const NUMBER = 28;
+export const NUMBER_LINE = 32;
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
