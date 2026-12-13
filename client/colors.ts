@@ -26,8 +26,9 @@ const TONE_ICONS: Record<Tone, string> = {
 /*
  * The one reader of theme colours. Paseo hands plugins its theme colours as CSS strings, and their form
  * changes between versions: up to 0.20 all six-digit hex, from 0.21 the built-in themes' `border` an
- * `rgba()` colour (translucent, derived from the text colour). Every function here reads colours
- * through `solid`; no other code in `client/` parses or compares a theme colour by hand.
+ * `rgba()` colour (translucent, derived from the text colour), and a theme another plugin contributes
+ * may give any colour alpha (`#rrggbbaa`). Every function here reads colours through `solid`; no other
+ * code in `client/` parses, builds or compares a colour by hand.
  */
 
 const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -36,8 +37,12 @@ const NUMBER = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
 const COMMAS = new RegExp(String.raw`^rgba?\(\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*(?:,\s*${NUMBER}(%?)\s*)?\)$`, "i");
 const SPACES = new RegExp(String.raw`^rgba?\(\s*${NUMBER}\s+${NUMBER}\s+${NUMBER}\s*(?:\/\s*${NUMBER}(%?)\s*)?\)$`, "i");
 
-/** A colour's red, green and blue (0 to 255) and its alpha (0 to 1); null when it is in no form read here. */
-function parse(color: string): { rgb: number[]; alpha: number } | null {
+/**
+ * A colour's red, green and blue (0 to 255) and its alpha (0 to 1); null when it is in no form read here,
+ * or not a string at all (a host that breaks its type).
+ */
+function parse(color: unknown): { rgb: number[]; alpha: number } | null {
+  if (typeof color !== "string") return null;
   const text = color.trim();
   const hex = HEX.exec(text);
   if (hex) {
@@ -95,9 +100,19 @@ function contrast(a: number[], b: number[]): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
+/**
+ * The base surface (`surface0`), the one every other colour sits on, as six-digit hex. A theme another plugin
+ * contributes may give it alpha; what lies under the page is unknown to a plugin, so the surface counts by its own
+ * colour, alpha dropped. `surface0` as is when it cannot be read.
+ */
+function ground(colors: Colors): string {
+  const read = parse(colors.surface0);
+  return read ? hexOf(read.rgb.map(Math.round)) : colors.surface0;
+}
+
 /** Whether the theme is dark, told by its base surface; a surface that cannot be read counts as light. */
 export function darkTheme(colors: Colors): boolean {
-  const surface = solid(colors.surface0);
+  const surface = solid(ground(colors));
   return surface !== null && luminanceOf(surface) < 0.2;
 }
 
@@ -110,7 +125,7 @@ export function pillColors(tone: Tone, colors: Colors): { text: string; fill: st
   if (tone === "active") return { text: colors.foreground, ...shell };
   if (tone === "pending") return { text: colors.statusWarning, ...shell };
   const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
-  const shown = solid(text, colors.surface0);
+  const shown = solid(text, ground(colors));
   if (!shown) return { text, ...shell };
   return { text, fill: `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
 }
@@ -152,8 +167,8 @@ export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
 export function stateWordColor(dot: "on" | "off" | "bad" | "busy", colors: Colors): string {
   // A fifth of the way to the text colour: still green or red, and never weaker than quiet text
   // in any Paseo theme, light or dark.
-  if (dot === "on") return mix(colors.statusSuccess, colors.foreground, 0.2, colors.surface0);
-  if (dot === "bad") return mix(colors.statusDanger, colors.foreground, 0.2, colors.surface0);
+  if (dot === "on") return mix(colors.statusSuccess, colors.foreground, 0.2, ground(colors));
+  if (dot === "bad") return mix(colors.statusDanger, colors.foreground, 0.2, ground(colors));
   return strongerColors(colors).quietText;
 }
 
@@ -183,7 +198,7 @@ const OUTLINE_FLOOR = 2;
  * theme a fixed share no longer reaches the floor); in the themes of 0.20 the share alone reaches it.
  */
 function fromBorder(colors: Colors, share: number, floor: number): string {
-  const [border, text, card] = [colors.border, colors.foreground, colors.surface1].map((c) => solid(c, colors.surface0));
+  const [border, text, card] = [colors.border, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
   if (!border || !text) return colors.border;
   let step = share;
   let rgb = mixOf(border, text, step);
@@ -203,7 +218,7 @@ function fromBorder(colors: Colors, share: number, floor: number): string {
  */
 export function strongerColors(colors: Colors): { quietText: string; line: string; outline: string } {
   return {
-    quietText: mix(colors.foregroundMuted, colors.foreground, 0.3, colors.surface0),
+    quietText: mix(colors.foregroundMuted, colors.foreground, 0.3, ground(colors)),
     line: fromBorder(colors, 0.12, LINE_FLOOR),
     outline: fromBorder(colors, 0.25, OUTLINE_FLOOR),
   };
@@ -255,5 +270,5 @@ export interface LineColors {
 }
 
 export function mapLineColors(colors: Colors): LineColors {
-  return { faint: mix(colors.border, colors.foreground, 0.06, colors.surface0), strong: colors.foreground };
+  return { faint: mix(colors.border, colors.foreground, 0.06, ground(colors)), strong: colors.foreground };
 }

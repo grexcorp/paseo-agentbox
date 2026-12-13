@@ -498,15 +498,111 @@ test("T1: a colour the parser cannot read stays as it is, and nothing throws", (
   }
 });
 
+// Code that reads or builds a colour by hand: hex digits read or written, a hex digit class, a pattern for rgb() and
+// rgba(), an alpha byte put after a colour, a colour written out or a CSS colour function in a string, and a theme
+// colour compared, indexed or taken apart as text.
+const THEME_KEY = String.raw`colors\.(?:surface\d|border|foreground(?:Muted)?|accent(?:Foreground)?|status(?:Success|Warning|Danger))\b`;
+const BY_HAND: RegExp[] = [
+  /parseInt\(.*,\s*16\s*\)/,
+  /toString\(\s*16\s*\)/,
+  /0-9a-f/i,
+  /rgba?\??\\\(/,
+  /\$\{[^}]*\}[0-9a-f]{2}(?![0-9a-z])/i,
+  /\+\s*["'`][0-9a-f]{2}["'`]/i,
+  /["'`]#[0-9a-f]{0,8}["'`]/i,
+  /["'`]\s*(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i,
+  new RegExp(String.raw`${THEME_KEY}\s*(?:\.\s*\w+\s*\(|\[|[!=]==?|\+)`),
+  new RegExp(String.raw`(?:[!=]==?|\+)\s*(?:\w+\.)*${THEME_KEY}`),
+];
+const byHand = (code: string) => BY_HAND.some((pattern) => pattern.test(code));
+
+test("T1: the source check knows every way a colour is read or built by hand, and leaves colours handed on as they are", () => {
+  const caught = [
+    "const n = parseInt(hex.slice(1, 3), 16);",
+    "const pair = c.toString(16);",
+    "const HEX = /^#[0-9a-f]{6}$/;",
+    "const RGB = /^rgba?\\(/;",
+    // The shape the class came from: an alpha byte after a theme colour (`rgba(...)29` on Paseo 0.21).
+    "const fill = `${theme.colors.statusSuccess}29`;",
+    "const fill = `${colors.statusSuccess}1f`;",
+    'const tint = colors.accent + "33";',
+    "const shadow = `rgba(0, 0, 0, ${alpha})`;",
+    'const shadow = "rgb(0 0 0 / 20%)";',
+    'const dark = colors.surface0 === "#000000";',
+    'const dark = "#000" == theme.colors.surface0;',
+    "const flat = colors.border.slice(0, 7);",
+    'const translucent = border.startsWith("rgba(");',
+    'const hex = border.startsWith("#");',
+    "const first = colors.border[0];",
+    "const same = line !== theme.colors.border;",
+    'const edge = colors.border + "";',
+  ];
+  const handedOn = [
+    "<View style={{ borderColor: colors.border, backgroundColor: theme.colors.surface1 }} />",
+    'const quiet = colors.fill === "transparent";',
+    "const edge = cardLineColor(theme.colors, strong);",
+    "const { line } = strongerColors(theme.colors);",
+    "const label = `${count} boxes`;",
+    'const key = `${project}:${box}`;',
+  ];
+  assert.deepEqual(caught.filter((code) => !byHand(code)), []);
+  assert.deepEqual(handedOn.filter(byHand), []);
+});
+
 test("T1: one reader of theme colours: no file of the app but client/colors.ts parses or builds a colour by hand", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   const files = [...(await readdir("client")).map((file) => `client/${file}`), "index.client.tsx"].filter((file) => file !== "client/colors.ts");
   for (const file of files) {
     const code = await readFile(file, "utf8");
-    // Hex digits read or written, a hex digit class, or a pattern for rgb() and rgba().
-    for (const pattern of [/parseInt\(.*,\s*16\s*\)/, /toString\(\s*16\s*\)/, /0-9a-f/i, /rgba?\??\\\(/]) {
-      assert.doesNotMatch(code, pattern, `${file} reads colours itself; use client/colors.ts`);
-    }
+    for (const pattern of BY_HAND) assert.doesNotMatch(code, pattern, `${file} reads or builds colours itself; use client/colors.ts`);
+  }
+});
+
+test("T1: a theme value that is not a string (a host breaking its type) counts as a colour that cannot be read, and nothing throws", () => {
+  for (const value of [undefined, null, 0, {}]) {
+    const broken = { ...PASEO_DARK, border: value, surface0: value, statusSuccess: value } as unknown as Colors;
+    assert.equal(darkTheme(broken), false);
+    assert.equal(strongerColors(broken).line, value);
+    assert.equal(mapLineColors(broken).faint, value);
+    assert.equal(pillColors("success", broken).text, value);
+    assert.equal(buttonColors("default", broken).border, value);
+    assert.equal(stateWordColor("on", broken), broken.statusSuccess);
+    assert.deepEqual(markColors(0, broken), markColors(0, PASEO_LIGHT));
+    assert.equal(opaque(value as unknown as string, "#ffffff"), value);
+    assert.equal(mix(value as unknown as string, "#000000", 0.5), value);
+    assert.equal(mix("#ffffff", value as unknown as string, 0.5), "#ffffff");
+    assert.ok(Number.isNaN(luminance(value as unknown as string)));
+  }
+});
+
+// A theme another plugin contributes (Paseo's `addTheme`, `plugins/themes/` in its app): its colours are checked by
+// `HexColorSchema` (`#rgb`, `#rrggbb`, `#rrggbbaa`), so the base surface itself may have alpha.
+const CONTRIBUTED_DARK: Colors = {
+  surface0: "#1e1e2ef2",
+  surface1: "#181825",
+  surface2: "#313244",
+  border: "#ffffff14",
+  foreground: "#cdd6f4",
+  foregroundMuted: "#a6adc8",
+  accent: "#cba6f7",
+  accentForeground: "#1e1e2e",
+  ...DARK_STATUS,
+};
+const CONTRIBUTED_LIGHT: Colors = { ...PASEO_LIGHT, surface0: "#fffffff0", border: "#0000001a" };
+
+test("T1: a contributed theme whose base surface has alpha counts by the surface's own colour, since what lies under the page is unknown", () => {
+  assert.equal(darkTheme(CONTRIBUTED_DARK), true);
+  assert.equal(darkTheme(CONTRIBUTED_LIGHT), false);
+  assert.equal(markColors(0, CONTRIBUTED_DARK).text, "#111111");
+  for (const colors of [CONTRIBUTED_DARK, CONTRIBUTED_LIGHT]) {
+    const { quietText, line, outline } = strongerColors(colors);
+    const { faint } = mapLineColors(colors);
+    const card = colors.surface1;
+    for (const color of [quietText, line, outline, faint, stateWordColor("on", colors)]) assert.match(color, /^#[0-9a-f]{6}$/);
+    assert.ok(ratio(line, card) >= 1.4, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
+    assert.ok(ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card), `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`);
+    assert.ok(ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
+    assert.notEqual(pillColors("success", colors).border, colors.border);
   }
 });
 
@@ -584,5 +680,13 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
     assert.ok(ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
     assert.equal(cardLineColor(colors), line);
     assert.equal(buttonColors("default", colors).border, outline);
+  }
+});
+
+test("T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so the card lines and outlines look as before", () => {
+  for (const colors of PASEO_THEMES_0_20) {
+    const { line, outline } = strongerColors(colors);
+    assert.equal(line, mix(colors.border, colors.foreground, 0.12), colors.surface0);
+    assert.equal(outline, mix(colors.border, colors.foreground, 0.25), colors.surface0);
   }
 });

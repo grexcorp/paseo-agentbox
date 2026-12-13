@@ -87,7 +87,10 @@ Kept here; a run does not derive them anew.
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
 - **Paseo, theme colours** (`client/colors.ts`): the theme a plugin gets (`toPluginTheme` in
   `packages/app/src/plugins/theme.ts`) and the values behind it (`packages/app/src/styles/theme.ts`,
-  `packages/app/src/styles/derive-colors.ts`, `packages/app/src/utils/color.ts`): colours as CSS strings in a form
+  `packages/app/src/styles/derive-colors.ts`, `packages/app/src/utils/color.ts`), and the themes other plugins
+  contribute (`addTheme`; `packages/app/src/plugins/themes/`, colours checked by `HexColorSchema` in
+  `packages/protocol/src/messages.ts`: `#rgb`, `#rrggbb`, `#rrggbbaa`, so `surface0` may have alpha, which
+  `client/colors.ts` drops): colours as CSS strings in a form
   `client/colors.ts` reads (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`; as of 0.21.2 the built-in
   themes' `border` is a translucent `rgba()` derived on `surface0`, the rest six-digit hex). A colour in another
   form (`hsl()`, `oklch()`, a CSS variable) is left as it is, so the plugin's card lines fall back to Paseo's border
