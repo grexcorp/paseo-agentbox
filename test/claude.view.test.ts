@@ -188,3 +188,23 @@ test("C10: further windows show as meters, and a model at its own limit as a lin
   assert.equal(work!.models.length, 1, "only a model at its limit");
   assert.match(work!.models[0]!, /^claude-fable-5-2: at its limit here, free again at .+\. Agents with other models still have room\.$/);
 });
+
+test("C10: a model at its own limit says other models have room only while the general check finds room", () => {
+  const refused = {
+    ...ok(0.15, 0.54),
+    rejected: true,
+    others: [{ key: "7d_oi", used: 1, resetsAt: NOW + 4 * DAY, rejected: true as const }],
+  };
+  const models = { work: { "claude-fable-5-2": [refused] } };
+  const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "anthropic", status: 529, retryAt: null };
+  // The general check is 40 minutes old, or its newest one failed: it says nothing of other models.
+  for (const history of [[ok(0.15, 0.54, NOW - 40 * MINUTE)], [ok(0.15, 0.54, NOW - 40 * MINUTE), failed]]) {
+    const [work] = accountViews(settings(), status({ work: history }, { models }), NOW);
+    assert.notEqual(work!.standing, "room");
+    assert.equal(work!.models.length, 1, "the model's limit still shows");
+    assert.match(work!.models[0]!, /^claude-fable-5-2: at its limit here, free again at [^.]+\.$/);
+    assert.doesNotMatch(work!.models[0]!, /other models/);
+  }
+  const [fresh] = accountViews(settings(), status({ work: [ok(0.15, 0.54)] }, { models }), NOW);
+  assert.match(fresh!.models[0]!, /^claude-fable-5-2: at its limit here, free again at [^.]+\. Agents with other models still have room\.$/);
+});

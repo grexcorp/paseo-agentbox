@@ -82,7 +82,9 @@
   room) counts as full for agents with that model when they move, open or wait, also after a restart: a waiting
   agent keeps its model and goes on only once a recent check with that model finds room, early resets included.
   A model's limit counts as unchecked once its reset passed, and a failed check with the model no longer counts as
-  room. Before a move, the accounts the agent may get are checked with its model.
+  room. Before a move, the accounts the agent may get are checked with its model. At both the 5-hour (or weekly)
+  limit and the model's own, the later reset counts, so such a move no longer ends at the 5-hour reset; the card's
+  line for the model says other models have room only while the general check finds room.
   Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 
 ## 1.5.0

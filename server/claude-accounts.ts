@@ -554,7 +554,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           from,
           until: decision.limitedUntil,
           at,
-          ...limitModel(store.histories(), from, at, model),
+          ...limitModel(store.histories(), from, at, model ? { model, checks: forModel.modelChecks } : null),
         });
         const failed = await goOn(paseo, agentId);
         if (failed) log(`agent ${agentId} moved to Claude account ${decision.to} but could not be opened again and told to go on: ${failed.message}`);

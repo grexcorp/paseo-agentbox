@@ -15,6 +15,7 @@ import {
   limitEnded,
   MINUTE,
   modelOfAgent,
+  overrideHolds,
   PROBE_MODEL,
   recommend,
   resumeAccount,
@@ -691,4 +692,82 @@ test("C10: one place gives the model an agent is judged for: no code but modelFo
     const reads = code.replace(/\bconst agentModels = new Map<[^>]*>\(\)/g, "").replace(/\bagentModels\.(set|delete)\(/g, "");
     assert.doesNotMatch(reads, /\bagentModels\b/, `${file} reads agentModels for a judgment; use modelFor`);
   }
+});
+
+/** A general check made a minute ago: full until `until` (the 5-hour window, or the weekly one beyond five hours), or with room. */
+function generalLimit(until: number | null): Reading {
+  if (until === null) return ok(NOW - MINUTE, 0.3, 0.5);
+  const fiveHour = until - NOW <= 5 * HOUR;
+  return {
+    at: NOW - MINUTE,
+    kind: "ok",
+    fiveHour: { used: fiveHour ? 1 : 0.3, resetsAt: fiveHour ? until : NOW + 2 * HOUR },
+    week: { used: fiveHour ? 0.5 : 1, resetsAt: fiveHour ? NOW + 3 * DAY : until },
+    rejected: true,
+  };
+}
+
+/** A check with FABLE made a minute ago: refused for its own window until `until`, or with room. */
+function fableLimit(until: number | null): Reading {
+  if (until === null) return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, NOW - MINUTE);
+  return classify({ status: 429, headers: { ...modelRefused(NOW - MINUTE), "anthropic-ratelimit-unified-7d_oi-reset": sec(until) } }, NOW - MINUTE);
+}
+
+test("C10: an account at both a general limit and its model's own is free for that model at the later of the two", () => {
+  // a: the 5-hour window full for two hours, and FABLE refused for four days; b: FABLE refused for one day.
+  const accounts = [account("a"), account("b")];
+  const histories = { a: [generalLimit(NOW + 2 * HOUR)], b: [generalLimit(null)] };
+  const modelChecks: ModelChecks = { a: { [FABLE]: [fableLimit(NOW + 4 * DAY)] }, b: { [FABLE]: [fableLimit(NOW + DAY)] } };
+  const fable = { model: FABLE, checks: modelChecks };
+  const state = stateFor(histories, "a", NOW, fable);
+  assert.equal(state.kind === "limited" && state.until, NOW + 4 * DAY);
+  const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW, model: FABLE, modelChecks });
+  assert.deepEqual(decision, { kind: "all-full", limitedUntil: NOW + 4 * DAY, firstFree: { name: "b", at: NOW + DAY } });
+  // With room on b for FABLE, the move holds until FABLE's reset on a, and notes the model.
+  const room: ModelChecks = { ...modelChecks, b: { [FABLE]: [fableLimit(null)] } };
+  const opened = accountAtOpen({ chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW, model: FABLE, modelChecks: room });
+  assert.deepEqual(opened.newOverride, { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW, model: FABLE });
+  // After the 5-hour reset the general check finds room on a; the move still holds for FABLE.
+  const later = NOW + 2 * HOUR + MINUTE;
+  const freed = { ...histories, a: [generalLimit(NOW + 2 * HOUR), { ...ok(later - MINUTE, 0.02, 0.5), fiveHour: { used: 0.02, resetsAt: later + 5 * HOUR } }] };
+  assert.deepEqual(
+    accountAtOpen({ chosen: "a", override: opened.newOverride, autoSwitch: true, accounts, histories: freed, now: later, model: FABLE, modelChecks: room }),
+    { account: "b", newOverride: null },
+  );
+});
+
+test("C10: for an agent's model, an account at a general limit and the model's own counts as full until the later one, when moving, waiting and ending a move", () => {
+  const minutes = fc.option(fc.integer({ min: 2, max: (7 * DAY) / MINUTE }), { nil: null });
+  const limits = fc.record({ general: minutes, model: minutes });
+  fc.assert(
+    fc.property(limits, limits, (a, b) => {
+      const at = (m: number | null) => (m === null ? null : NOW + m * MINUTE);
+      const histories = { a: [generalLimit(at(a.general))], b: [generalLimit(at(b.general))] };
+      const modelChecks: ModelChecks = { a: { [FABLE]: [fableLimit(at(a.model))] }, b: { [FABLE]: [fableLimit(at(b.model))] } };
+      const ends = (l: typeof a) => {
+        const both = [at(l.general), at(l.model)].filter((t): t is number => t !== null);
+        return both.length > 0 ? Math.max(...both) : null;
+      };
+      const [endA, endB] = [ends(a), ends(b)];
+      const fable = { model: FABLE, checks: modelChecks };
+      for (const [name, end] of [["a", endA], ["b", endB]] as const) {
+        const state = stateFor(histories, name, NOW, fable);
+        assert.equal(state.kind === "limited" ? state.until : null, end, `${name} is free for FABLE at the later limit`);
+      }
+      const accounts = [account("a"), account("b")];
+      const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW, model: FABLE, modelChecks });
+      if (endA === null) return assert.equal(decision.kind, "not-limited");
+      if (endB !== null) {
+        const firstFree = endB < endA ? { name: "b", at: endB } : { name: "a", at: endA };
+        return assert.deepEqual(decision, { kind: "all-full", limitedUntil: endA, firstFree });
+      }
+      assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: endA });
+      const { newOverride } = accountAtOpen({ chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW, model: FABLE, modelChecks });
+      // The model is noted when its limit is what ends last, so the end of the move is judged with it.
+      const byModel = a.model !== null && (a.general === null || a.model > a.general);
+      assert.deepEqual(newOverride, { account: "b", from: "a", until: endA, at: NOW, ...(byModel ? { model: FABLE } : {}) });
+      assert.ok(overrideHolds(newOverride!, { accounts, histories, now: endA - 1, model: null, modelChecks }), "the move holds until then");
+    }),
+    params,
+  );
 });
