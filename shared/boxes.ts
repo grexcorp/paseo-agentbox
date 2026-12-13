@@ -33,8 +33,8 @@ export function safePreview(value: unknown): string | null {
   return url.href.length <= MAX_PREVIEW_LENGTH ? url.href : null;
 }
 
-// Control characters (C0, DEL and C1) are not shown in a role.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** Control characters (C0, DEL and C1): not shown in a role or a group's name. */
+export const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 /**
  * One entry of the list the box command prints. Keys beyond these are dropped, not a reason to

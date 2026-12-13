@@ -1,0 +1,263 @@
+// Own groups of the Boxes tab (shared/box-groups.ts): invariants G1-G4 and examples.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import {
+  addGroup,
+  boxGroupsSchema,
+  boxKey,
+  collapsedIn,
+  collapsedSchema,
+  deleteGroup,
+  EMPTY_GROUPS,
+  GROUP_NAME_MAX,
+  groupNameProblem,
+  isGroupKey,
+  MAX_COLLAPSED,
+  MAX_GROUPS,
+  MAX_MEMBERSHIPS,
+  moveKey,
+  newGroupId,
+  OTHER_SECTION,
+  projectKey,
+  renameGroup,
+  setCollapsed,
+  type BoxGroups,
+} from "../shared/box-groups";
+
+const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 400) };
+
+const doc = (groups: Array<[string, string]>, memberOf: Record<string, string> = {}): BoxGroups => ({
+  groups: groups.map(([id, name]) => ({ id, name })),
+  memberOf,
+});
+const valid = (value: unknown) => boxGroupsSchema.safeParse(value).success;
+
+test("group keys: box:NAME for a box name, project:ID for a project ID; nothing else is a key", () => {
+  assert.equal(boxKey("web-shop"), "box:web-shop");
+  assert.equal(boxKey("none"), "box:none");
+  assert.equal(boxKey("Web_Shop"), null);
+  assert.equal(boxKey(""), null);
+  assert.equal(projectKey("prj_5aa5be0c3347044f"), "project:prj_5aa5be0c3347044f");
+  assert.equal(projectKey("1b4e28ba-2fa1-11d2-883f-0016d3cca427"), "project:1b4e28ba-2fa1-11d2-883f-0016d3cca427");
+  assert.equal(projectKey("a b"), null);
+  assert.equal(projectKey("x".repeat(129)), null);
+  for (const key of ["box:web-shop", "project:p-shop"]) assert.ok(isGroupKey(key), key);
+  for (const key of ["web-shop", "box:", "box:Web", "project:", "project:a/b", "__proto__", "constructor", "group:x"]) {
+    assert.ok(!isGroupKey(key), key);
+  }
+});
+
+test("group names: trimmed, 1 to 40 characters, no control characters, unique ignoring case", () => {
+  const groups = doc([["g1", "Clients"]]).groups;
+  assert.equal(groupNameProblem("  ", groups), "empty");
+  assert.equal(groupNameProblem("x".repeat(GROUP_NAME_MAX + 1), groups), "long");
+  assert.equal(groupNameProblem(` ${"x".repeat(GROUP_NAME_MAX)} `, groups), null);
+  assert.equal(groupNameProblem("a\tb", groups), "control");
+  assert.equal(groupNameProblem("a\u0085b", groups), "control");
+  assert.equal(groupNameProblem(" clients ", groups), "taken");
+  // A group keeps its own name, in another case too.
+  assert.equal(groupNameProblem("CLIENTS", groups, "g1"), null);
+  assert.equal(groupNameProblem("Personal", groups), null);
+});
+
+test("G3: the schema takes only documents within the limits, strictly", () => {
+  assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
+  assert.ok(valid(doc([["g1", "Clients"]], { "box:web-shop": "g1", "project:p-notes": "g1", "box:gone": "g9" })));
+  const many = (n: number) => Array.from({ length: n }, (_, i) => [`g${i}`, `Group ${i}`] as [string, string]);
+  assert.ok(valid(doc(many(MAX_GROUPS))));
+  assert.ok(!valid(doc(many(MAX_GROUPS + 1))));
+  const members = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`box:b${i}`, "g1"]));
+  assert.ok(valid(doc([["g1", "Clients"]], members(MAX_MEMBERSHIPS))));
+  assert.ok(!valid(doc([["g1", "Clients"]], members(MAX_MEMBERSHIPS + 1))));
+  for (const bad of [
+    doc([["g1", "Clients"], ["g1", "Personal"]]),
+    doc([["g1", "Clients"], ["g2", "CLIENTS"]]),
+    doc([["g1", " Clients"]]),
+    doc([["g1", ""]]),
+    doc([["g1", "x".repeat(GROUP_NAME_MAX + 1)]]),
+    doc([["g1", "a\nb"]]),
+    doc([["G1", "Clients"]]),
+    doc([["other", "Clients"]]),
+    doc([["g1", "Clients"]], { "web-shop": "g1" }),
+    doc([["g1", "Clients"]], { "box:web-shop": "Clients" }),
+    { groups: [{ id: "g1", name: "Clients", color: "red" }], memberOf: {} },
+    { groups: [], memberOf: {}, collapsed: [] },
+    { groups: "Clients", memberOf: {} },
+  ]) {
+    assert.ok(!valid(bad), JSON.stringify(bad));
+  }
+});
+
+test("the operations: add, rename, delete with its memberships, move a key into one group or none", () => {
+  let d = addGroup(EMPTY_GROUPS, "  Clients ", "g1");
+  d = addGroup(d, "Personal", "g2");
+  assert.deepEqual(d.groups, [{ id: "g1", name: "Clients" }, { id: "g2", name: "Personal" }]);
+  d = moveKey(d, "box:web-shop", "g1");
+  d = moveKey(d, "project:p-notes", "g1");
+  d = moveKey(d, "box:research-notes", "g2");
+  // Like folders: moving puts the key in the new group only.
+  d = moveKey(d, "box:web-shop", "g2");
+  assert.deepEqual(d.memberOf, { "box:web-shop": "g2", "project:p-notes": "g1", "box:research-notes": "g2" });
+  d = renameGroup(d, "g2", "Private");
+  assert.deepEqual(d.groups[1], { id: "g2", name: "Private" });
+  d = deleteGroup(d, "g2");
+  assert.deepEqual(d, doc([["g1", "Clients"]], { "project:p-notes": "g1" }));
+  d = moveKey(d, "project:p-notes", null);
+  assert.deepEqual(d, doc([["g1", "Clients"]]));
+});
+
+test("refused changes leave the document as it is", () => {
+  const d = doc([["g1", "Clients"]], { "box:web-shop": "g1", "box:gone": "g7" });
+  assert.equal(addGroup(d, "clients", "g2"), d);
+  assert.equal(addGroup(d, "", "g2"), d);
+  assert.equal(addGroup(d, "Personal", "g1"), d, "an ID in use");
+  assert.equal(addGroup(d, "Personal", "g7"), d, "an ID a membership still names");
+  assert.equal(addGroup(d, "Personal", "Bad"), d, "not an ID");
+  assert.equal(renameGroup(d, "g9", "Personal"), d);
+  assert.equal(renameGroup(d, "g1", "x".repeat(GROUP_NAME_MAX + 1)), d);
+  assert.equal(deleteGroup(d, "g9"), d);
+  assert.equal(moveKey(d, "box:web-shop", "g9"), d, "a group that is gone");
+  assert.equal(moveKey(d, "web-shop", "g1"), d, "not a key");
+  const full = doc(
+    Array.from({ length: MAX_GROUPS }, (_, i) => [`g${i}`, `Group ${i}`]),
+    Object.fromEntries(Array.from({ length: MAX_MEMBERSHIPS }, (_, i) => [`box:b${i}`, "g0"])),
+  );
+  assert.equal(addGroup(full, "One more", "gnew"), full);
+  assert.equal(moveKey(full, "box:new-one", "g1"), full);
+  // A key already in a group may still change groups at the limit.
+  assert.equal(moveKey(full, "box:b1", "g1").memberOf["box:b1"], "g1");
+});
+
+test("a new group's ID is not used by a group or a membership", () => {
+  const d = doc([["g1", "Clients"]], { "box:gone": "g2" });
+  const ids = ["g1", "g2", "g3"];
+  let i = 0;
+  const id = newGroupId(d, () => ids[i++]!);
+  assert.equal(id, "g3");
+  assert.ok(boxGroupsSchema.safeParse(addGroup(d, "Personal", newGroupId(d))).success);
+});
+
+// ---- G1, G2: any change on any valid document, also one decided on another document --------------
+
+const NAMES = ["Clients", "clients", "Personal", "Web", " web ", "", "x".repeat(41), "a\tb", "Ünïcode", "Lab"];
+const KEYS = ["box:web-shop", "box:research-notes", "box:none", "project:p-shop", "project:prj_1", "web-shop", "box:Bad"];
+const IDS = ["g1", "g2", "g3", "g4", "gx", "Bad", "other"];
+
+const docArb: fc.Arbitrary<BoxGroups> = fc
+  .record({
+    groups: fc.uniqueArray(fc.record({ id: fc.constantFrom(...IDS), name: fc.constantFrom(...NAMES) }), {
+      maxLength: 5,
+      selector: (g) => g.id,
+    }),
+    memberOf: fc.dictionary(fc.constantFrom(...KEYS), fc.constantFrom(...IDS), { maxKeys: 6 }),
+  })
+  .map((d) => boxGroupsSchema.safeParse(d))
+  .filter((r) => r.success)
+  .map((r) => r.data!);
+
+type Op =
+  | { op: "add"; name: string; id: string }
+  | { op: "rename"; id: string; name: string }
+  | { op: "delete"; id: string }
+  | { op: "move"; key: string; id: string | null };
+const opArb: fc.Arbitrary<Op> = fc.oneof(
+  fc.record({ op: fc.constant("add" as const), name: fc.constantFrom(...NAMES), id: fc.constantFrom(...IDS) }),
+  fc.record({ op: fc.constant("rename" as const), id: fc.constantFrom(...IDS), name: fc.constantFrom(...NAMES) }),
+  fc.record({ op: fc.constant("delete" as const), id: fc.constantFrom(...IDS) }),
+  fc.record({ op: fc.constant("move" as const), key: fc.constantFrom(...KEYS), id: fc.constantFrom(null, ...IDS) }),
+);
+function apply(d: BoxGroups, op: Op): BoxGroups {
+  if (op.op === "add") return addGroup(d, op.name, op.id);
+  if (op.op === "rename") return renameGroup(d, op.id, op.name);
+  if (op.op === "delete") return deleteGroup(d, op.id);
+  return moveKey(d, op.key, op.id);
+}
+
+test("G1: every change on any valid document gives a valid document, and does what it says or nothing", () => {
+  fc.assert(
+    fc.property(docArb, opArb, (before, op) => {
+      const after = apply(before, op);
+      assert.ok(valid(after), `${JSON.stringify(op)} on ${JSON.stringify(before)}`);
+      assert.ok(after.groups.length <= MAX_GROUPS && Object.keys(after.memberOf).length <= MAX_MEMBERSHIPS);
+      const ids = (d: BoxGroups) => d.groups.map((g) => g.id);
+      if (op.op === "delete") {
+        // Its memberships go with it; nothing else changes.
+        assert.ok(!ids(after).includes(op.id));
+        assert.ok(!Object.values(after.memberOf).includes(op.id) || !ids(before).includes(op.id));
+        for (const [key, id] of Object.entries(before.memberOf)) if (id !== op.id) assert.equal(after.memberOf[key], id);
+      }
+      if (op.op === "move" && after !== before) {
+        assert.equal(after.memberOf[op.key], op.id ?? undefined);
+        assert.equal(Object.keys(after.memberOf).filter((k) => k !== op.key).length, Object.keys(before.memberOf).filter((k) => k !== op.key).length);
+      }
+      if (op.op === "add" && after !== before) assert.deepEqual(after.groups.at(-1), { id: op.id, name: op.name.trim() });
+      if (op.op === "rename" && after !== before) assert.equal(after.groups.find((g) => g.id === op.id)?.name, op.name.trim());
+      // A group is never made, renamed or kept with a membership to it dropped, but by delete.
+      if (op.op !== "delete") {
+        for (const [key, id] of Object.entries(before.memberOf)) if (!(op.op === "move" && key === op.key)) assert.equal(after.memberOf[key], id);
+      }
+    }),
+    params,
+  );
+});
+
+test("G2: changes decided on the document shown and applied, one after another, to the document saved by then keep it valid", () => {
+  fc.assert(
+    fc.property(docArb, fc.array(opArb, { maxLength: 12 }), fc.array(opArb, { maxLength: 12 }), (start, mine, theirs) => {
+      // Two apps change the same document; each change is applied to whatever was saved last.
+      let saved = start;
+      for (let i = 0; i < Math.max(mine.length, theirs.length); i++) {
+        for (const op of [mine[i], theirs[i]]) {
+          if (op === undefined) continue;
+          saved = apply(saved, op);
+          assert.ok(valid(saved), `${JSON.stringify(op)} -> ${JSON.stringify(saved)}`);
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("G2: from an empty document, a long run of changes never passes a limit", () => {
+  let d = EMPTY_GROUPS;
+  for (let i = 0; i < MAX_GROUPS + 10; i++) d = addGroup(d, `Group ${i}`, newGroupId(d));
+  assert.equal(d.groups.length, MAX_GROUPS);
+  for (let i = 0; i < MAX_MEMBERSHIPS + 10; i++) d = moveKey(d, `box:b${i}`, d.groups[i % MAX_GROUPS]!.id);
+  assert.equal(Object.keys(d.memberOf).length, MAX_MEMBERSHIPS);
+  assert.ok(valid(d));
+});
+
+// ---- G4: collapsed sections on this device ---------------------------------------------------------
+
+test("G4: collapsed sections are kept per host on this device, at most 200, the oldest dropped first", () => {
+  let c = collapsedSchema.parse(undefined);
+  c = setCollapsed(c, "host-a", "g1", true);
+  c = setCollapsed(c, "host-a", OTHER_SECTION, true);
+  c = setCollapsed(c, "host-b", "g1", true);
+  assert.deepEqual([...collapsedIn(c, "host-a")].sort(), ["g1", "other"]);
+  assert.deepEqual([...collapsedIn(c, "host-b")], ["g1"]);
+  c = setCollapsed(c, "host-a", "g1", false);
+  assert.deepEqual([...collapsedIn(c, "host-a")], ["other"]);
+  // An entry that is not valid resets the list; it never breaks the page.
+  assert.deepEqual(collapsedSchema.parse([{ host: "h", section: "Bad" }]), []);
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(fc.constantFrom("host-a", "host-b", "h".repeat(300)), fc.constantFrom("g1", "g2", "other", "Bad"), fc.boolean()), { maxLength: 300 }),
+      (steps) => {
+        let d = collapsedSchema.parse(undefined);
+        for (const [host, section, shut] of steps) {
+          d = setCollapsed(d, host, section, shut);
+          assert.ok(d.length <= MAX_COLLAPSED);
+          assert.ok(collapsedSchema.safeParse(d).success);
+        }
+      },
+    ),
+    { ...params, numRuns: 100 },
+  );
+  let many = collapsedSchema.parse(undefined);
+  for (let i = 0; i < MAX_COLLAPSED + 5; i++) many = setCollapsed(many, `host-${i}`, "g1", true);
+  assert.equal(many.length, MAX_COLLAPSED);
+  assert.deepEqual([...collapsedIn(many, "host-0")], []);
+  assert.deepEqual([...collapsedIn(many, `host-${MAX_COLLAPSED + 4}`)], ["g1"]);
+});
