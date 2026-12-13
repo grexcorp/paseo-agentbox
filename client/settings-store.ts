@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSettings, type SettingsState } from "@getpaseo/plugin/client";
 import { settingsDefinition, type Settings } from "../shared/settings";
-import { withView, type ConnectionsLook } from "./connections-choice";
-import { deviceSettings, type DeviceSettings } from "./nav";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import type { ConnectionsLook } from "./connections-choice";
+import { DEVICE_TEXTS, deviceSettings, deviceValue, withDeviceValue, type DeviceDocument, type DeviceKey, type DeviceValue } from "./nav";
 
 export type SettingsHandle = SettingsState<typeof settingsDefinition.schema>;
 
@@ -49,16 +50,43 @@ export function useSettingsUpdater<Values = Settings>(settings: Updatable<Values
 }
 
 /**
- * Whether the Connections tab shows the list or the map, as chosen on this device, and how to
- * choose; the list until the device settings are read. The tab's one write: this value of the
- * device settings, nothing else (`withView`).
+ * One value of this device's settings, and how to change it: the one way the plugin writes them.
+ * A change is applied to its own value of the latest stored document, and everything else stays as
+ * stored (`withDeviceValue`). It holds on this page at once; when the document cannot be read or
+ * saved, it still holds on this page, and the page says so once, in one sentence.
  */
-export function useViewChoice(): { chosen: ConnectionsLook; choose(view: ConnectionsLook): void } {
+export function useDeviceSetting<K extends DeviceKey>(
+  key: K,
+): { value: DeviceValue<K>; ready: boolean; change(change: (current: DeviceValue<K>) => DeviceValue<K>): void } {
   const device = useSettings(deviceSettings);
-  const update = useSettingsUpdater<DeviceSettings>(device);
-  const chosen = device.status === "ready" && device.values ? device.values.connectionsView : "list";
-  const choose = (view: ConnectionsLook) => {
-    void update((values) => withView(values, view));
+  const update = useSettingsUpdater<DeviceDocument>(device);
+  const toast = useToast();
+  const [kept, setKept] = useState<{ value: DeviceValue<K> } | null>(null);
+  const told = useRef(false);
+  const stored = device.status === "ready" && device.values ? deviceValue(device.values, key) : null;
+  // Once the stored document says the same, it holds again.
+  const settled = kept !== null && stored !== null && JSON.stringify(stored) === JSON.stringify(kept.value);
+  useEffect(() => {
+    if (settled) setKept(null);
+  }, [settled]);
+  const value = kept !== null ? kept.value : (stored ?? deviceValue({}, key));
+  const apply = (change: (current: DeviceValue<K>) => DeviceValue<K>) => {
+    const next = change(value);
+    setKept({ value: next });
+    void update((stored) => withDeviceValue(stored, key, change(deviceValue(stored, key))))
+      .catch(() => false)
+      .then((saved) => {
+        if (!saved && !told.current) {
+          told.current = true;
+          toast.error(DEVICE_TEXTS.unsaved);
+        }
+      });
   };
-  return { chosen, choose };
+  return { value, ready: stored !== null, change: apply };
+}
+
+/** Whether the Connections tab shows the list or the map, as chosen on this device, and how to choose; the list until it is read. */
+export function useViewChoice(): { chosen: ConnectionsLook; choose(view: ConnectionsLook): void } {
+  const setting = useDeviceSetting("connectionsView");
+  return { chosen: setting.value, choose: (view) => setting.change(() => view) };
 }

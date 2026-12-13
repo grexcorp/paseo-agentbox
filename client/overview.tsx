@@ -7,7 +7,8 @@ import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/cla
 import { claudeTiles, type OverviewTileView } from "./claude-view";
 import { useClaudeStatus } from "./claude-screen";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY } from "./keys";
-import { deviceSettings, SETTINGS_TABS, useNav, type TabId } from "./nav";
+import { SETTINGS_TABS, useNav, type TabId } from "./nav";
+import { useDeviceSetting } from "./settings-store";
 import { headline } from "./settings-screen";
 import { Prose, Tile } from "./visuals";
 
@@ -25,9 +26,8 @@ const TARGETS: Record<OverviewTileView["id"], TabId> = {
 
 /** The welcome, once per device until hidden. */
 function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
-  const device = useSettings(deviceSettings);
-  if (device.status !== "ready" || !device.values || device.values.introDone) return null;
-  const values = device.values;
+  const intro = useDeviceSetting("introDone");
+  if (!intro.ready || intro.value) return null;
   return (
     <SettingsCard>
       <Prose
@@ -41,8 +41,7 @@ function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
       <SettingsAction
         label="Shown once on this device"
         actionLabel="Got it"
-        disabled={device.saving}
-        onPress={() => void device.save({ ...values, introDone: true }, device.revision!)}
+        onPress={() => intro.change(() => true)}
       />
     </SettingsCard>
   );

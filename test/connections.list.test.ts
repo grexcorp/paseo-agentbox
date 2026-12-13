@@ -494,11 +494,9 @@ test("N7, N12: the tab's one write is which view it shows, on this device: one h
   assert.ok(start >= 0);
   const next = store.indexOf("\nexport ", start + 1);
   const hook = next < 0 ? store.slice(start) : store.slice(start, next);
-  assert.match(hook, /const device = useSettings\(deviceSettings\);/);
-  assert.match(hook, /const update = useSettingsUpdater<DeviceSettings>\(device\);/);
-  // Its one change: the view, by `withView`, which keeps every other value (N12).
-  assert.deepEqual(hook.match(/\bupdate\([^;]*;/g), ["update((values) => withView(values, view));"]);
-  assert.doesNotMatch(hook, /\.save\(|\.reset\(|\.reload\(/);
+  // Its one change: the view, through the one helper for the device settings, which keeps every other value (N12).
+  assert.match(hook, /const setting = useDeviceSetting\("connectionsView"\);/);
+  assert.doesNotMatch(hook, /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater/);
   // Only the settings store reads the device settings in the tab's graph, and only there does the tab take this hook.
   const graph = importGraph("client/connections-screen.tsx");
   for (const [file, code] of graph) {
