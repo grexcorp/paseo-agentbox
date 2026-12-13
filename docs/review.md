@@ -8,9 +8,10 @@ Both have rules that make review rounds end.
 
 Every pull request gets two reviews, which may run while its CI runs: a code review of the diff against the
 rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change set out to do, and a
-counter-check, a second, independent review of the same diff by a reviewer (a person or a review agent) who has
-not seen the first review's findings. The maintainer runs both; a contributor may run them too and say so in the
-pull request.
+counter-check, a second review of the same diff. Neither review is done by the change's author: each reviewer
+(a person or a review agent) comes to the diff fresh, without having worked on the change, and the counter-check's
+reviewer has also not seen the first review's findings. The maintainer has both run; a contributor may have them
+run too and say so in the pull request.
 
 Each finding gets one of three levels: a blocker is wrong behavior, a broken invariant or anything the outside
 review's prompt below counts as a blocker; a should-fix finding is a broken rule this repository documents or a
