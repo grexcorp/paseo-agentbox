@@ -676,3 +676,74 @@ for (const read of ["answers only after the stop's time", "never answers"] as co
     assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
   });
 }
+
+/** The functions of `server/plugin.ts` the stop runs through: every await in them ends by the stop's deadline. */
+const STOP_PATH = ["nextStart", "stopping"];
+
+/** The body of `function name` in `source`, from its opening brace to the matching closing one. */
+function functionBody(source: string, name: string): string {
+  const at = source.indexOf(`function ${name}(`);
+  assert.ok(at >= 0, `server/plugin.ts has no function ${name}`);
+  const open = source.indexOf("{\n", at);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}" && --depth === 0) return source.slice(open, i + 1);
+  }
+  throw new Error(`function ${name} does not end`);
+}
+
+/** The expressions awaited in `body`, each up to the end of its statement or its list item. */
+function awaited(body: string): string[] {
+  const code = body.replace(/\/\/.*$/gm, "");
+  const found: string[] = [];
+  for (const match of code.matchAll(/\bawait\s+/g)) {
+    const from = match.index + match[0].length;
+    let depth = 0;
+    let i = from;
+    for (; i < code.length; i++) {
+      const c = code[i]!;
+      if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c) && --depth < 0) break;
+      else if ((c === ";" || c === ",") && depth === 0) break;
+    }
+    found.push(code.slice(from, i).trim());
+  }
+  return found;
+}
+
+/** The items of a list, split at its top-level commas. */
+function items(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]!;
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) {
+      out.push(list.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(list.slice(from));
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+
+/** Ends by the stop's deadline: goes through `untilAborted` or passes the stop's signal; for `Promise.all`, every item. */
+function bounded(expression: string): boolean {
+  const all = /^Promise\.all\(\[([\s\S]*)\]\)$/.exec(expression);
+  if (all) return items(all[1]!).every(bounded);
+  return /^untilAborted\(/.test(expression) || /[(,]\s*(?:limit\.)?signal\s*[,)]/.test(expression);
+}
+
+test("P5: no await on the stop path waits without the stop's deadline: each goes through untilAborted or passes the stop's signal", () => {
+  assert.equal(bounded("settingsHandle.read().catch(() => null)"), false, "the check finds a read without a deadline");
+  assert.equal(bounded("Promise.all([manager.revokeAll(\"x\", signal), claude.stop()])"), false, "the check looks at every item");
+  const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
+  for (const name of STOP_PATH) {
+    const awaits = awaited(functionBody(source, name));
+    assert.ok(awaits.length > 0, `${name} awaits something`);
+    for (const expression of awaits) assert.ok(bounded(expression), `${name} awaits without the stop's deadline: ${expression}`);
+  }
+});
