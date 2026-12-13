@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
-import { addAccount, canAddAccount, claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
+import { ACCOUNT_NAME, addAccount, canAddAccount, claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
 import { refusedAtKeyCost, watched } from "./cap-cost";
 
@@ -218,7 +218,7 @@ test("adding an account keeps the settings valid: past the cap, or a name in the
         assert.ok(claudeSettingsSchema.safeParse(values).success);
         const full = n >= MAX_ACCOUNTS;
         assert.equal(canAddAccount(before), full ? `At most ${MAX_ACCOUNTS} accounts` : null);
-        if (full || !/^[a-z0-9]+$/.test(name) || before.accounts.some((a) => a.name === name)) {
+        if (full || !ACCOUNT_NAME.test(name) || before.accounts.some((a) => a.name === name)) {
           assert.equal(values, before);
           assert.match(problem ?? "", /^[^.\n]+$/);
           if (full) assert.equal(problem, canAddAccount(before));
