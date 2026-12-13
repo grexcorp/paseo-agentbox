@@ -2,21 +2,32 @@
 // agent ID and its badge, and the agent as Paseo has it), then, in the sending project's queue, the rate count and the
 // route. `/message` and `/reply` sequence their writes (`writes.ts`), and every write decides the request again
 // (`request-decision.ts`). Every request is answered from `RESPONSES` and logged in one line from `requestText`; a
-// route sets the fields of the line's subject. An exception anywhere is a 404. Task 09a adds the schedules' routes;
-// until then such a request is refused like any other, after its project's rate limit.
+// route sets the fields of the line's subject. An exception anywhere is a 404. The schedules' routes (stage 3) create,
+// list and delete agent schedules in the sender's own project through Paseo's CLI.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
-import type { PaseoCalls } from "../stop";
-import { bodyFields, readBody } from "./body";
+import type { PluginHost, PaseoCalls } from "../stop";
+import { agentSchedulesOf, createUnclearCreates, scheduleRow, type CliRunner } from "./agent-schedules";
+import { bodyFields, parseObject, readBody } from "./body";
 import { badgeMatches, tokenMatches, type SwitchboardKeys } from "./keys";
 import { createRateWindow, type Counted } from "./rate";
 import type { Reads, ReadsModule } from "./reads";
-import { isRefusal, refuse, settingsNow, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
+import { admitStage3, isRefusal, refuse, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
 import { RESPONSES, detailText, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
-import { countReply, createMessageAgent, discardMessageAgent, sendMessage, sendReply, writeThreadRecord } from "./writes";
+import {
+  countReply,
+  createMessageAgent,
+  createSchedule,
+  deleteOwnSchedule,
+  discardMessageAgent,
+  sendMessage,
+  sendReply,
+  tellOwnerOfSchedule,
+  writeThreadRecord,
+} from "./writes";
 
 interface RequestDeps {
   /** The part's keys, or null while they are not open (then nothing is identified). */
@@ -25,6 +36,10 @@ interface RequestDeps {
   threads(): ThreadState | null;
   limits: RequestLimits;
   reads: ReadsModule;
+  /** The part's one runner of Paseo's CLI, for the schedules' creates and deletes. */
+  cli: CliRunner;
+  /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
+  host: Pick<PluginHost, "notify">;
   /** The Paseo API a hook or RPC of the part handed over, or null while there is none. */
   paseo(): PaseoCalls | null;
   /** Whether the plugin's stop has begun: then no request still under way makes a write. */
@@ -62,8 +77,32 @@ const messageRoute =
     return route === "reply" ? reply(ctx, subject, body.text, body.done) : message(ctx, subject, body.to, body.text, body.subject);
   };
 
-/** The routes built so far. A route not in it is refused by `notBuilt`. */
-const ROUTES: { readonly [R in Route]?: RouteHandler } = { message: messageRoute("message"), reply: messageRoute("reply") };
+/**
+ * The stage-3 routes. With stage 2 or the sending project's stage-3 switch off, every stage-3 path is a 404 whatever
+ * the body; then the rate limit, then the route. Listing and deleting read no body.
+ */
+const scheduleRoute =
+  (route: "schedule" | "list" | "delete"): RouteHandler =>
+  async (ctx, subject, bytes) => {
+    const settings = await settingsRead(ctx);
+    if (isRefusal(settings)) return settings;
+    const admitted = admitStage3(settings, ctx.sender.projectId, ctx.counted);
+    if (isRefusal(admitted)) return admitted;
+    if (route === "list") return listSchedules(ctx, subject);
+    if (route === "delete") return deleteSchedule(ctx, subject);
+    const fields = parseObject(bytes);
+    if (fields === null) return refuse("bad-body", RESPONSES.badRequest);
+    return newSchedule(ctx, subject, fields);
+  };
+
+/** Every route. */
+const ROUTES: { readonly [R in Route]: RouteHandler } = {
+  message: messageRoute("message"),
+  reply: messageRoute("reply"),
+  schedule: scheduleRoute("schedule"),
+  list: scheduleRoute("list"),
+  delete: scheduleRoute("delete"),
+};
 
 /**
  * POST /message: start a fresh, idle agent in the target project's root with the pair rule's provider, model and
@@ -112,6 +151,46 @@ async function reply(ctx: RequestContext, subject: RequestSubject, text: string,
   return answered(RESPONSES.replied, sent.dropped === null ? null : detailText.discarded(record.fromAgent, sent.dropped));
 }
 
+/**
+ * POST /schedules: the create in the sender's own project, then the owner's push. Nothing is recorded: Paseo's list,
+ * read for every decision, shows the schedule by its signed mark. A create with an unclear outcome counts toward the
+ * cap in memory for two CLI time limits; nothing is looked for or deleted after it.
+ */
+async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields: Record<string, unknown>): Promise<Answered> {
+  const created = await createSchedule(ctx, fields);
+  subject.textBytes = created.promptBytes;
+  if (!created.ok) return created;
+  if (created.outcome === "not-started") return refuse("cli-failed", RESPONSES.notFound, created.failure);
+  if (created.outcome === "unclear") {
+    // Paseo may have made the schedule even though the call failed, also later: until its list can show it, the
+    // create counts toward the cap in memory, for the create's own time limit and one more.
+    const window = 2 * ctx.limits.cliMs;
+    ctx.unclear.add(ctx.sender.projectId, created.random, ctx.clock().getTime() + window);
+    return refuse("cli-failed", RESPONSES.notFound, detailText.joined([created.failure, detailText.unclear(window)]));
+  }
+  subject.schedule = created.id;
+  const push = await tellOwnerOfSchedule(ctx, created.language, created.id);
+  return answered(RESPONSES.scheduled(created.id), detailText.push(push));
+}
+
+/** GET /schedules: the sender project's agent schedules, as one `ls` shows them. */
+async function listSchedules(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
+  const listed = await ctx.reads.scheduleList();
+  // Fail closed: without Paseo's list the part cannot tell which schedules are the project's.
+  if (!listed.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why));
+  const own = agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId);
+  subject.listed = own.length;
+  return answered(RESPONSES.listed(own.map(scheduleRow)));
+}
+
+/** DELETE /schedules/<id>: only an agent schedule of the sender's project reaches the CLI. */
+async function deleteSchedule(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
+  const outcome = await deleteOwnSchedule(ctx, subject.schedule ?? "");
+  if (!outcome.ok) return outcome;
+  if (!outcome.deleted.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("delete", outcome.deleted.why));
+  return answered(RESPONSES.deleted);
+}
+
 /** `DELETE /schedules/<id>`: one path segment, a schedule ID as Paseo makes them. */
 const DELETE_PATH = /^\/schedules\/([^/?#]+)$/;
 
@@ -154,16 +233,11 @@ interface Decision {
   line: string;
 }
 
-/** A route not built yet: the stage-2 settings read with its rate limit, then the same 404 as every refusal. */
-async function notBuilt(ctx: RequestContext): Promise<Answered> {
-  const settings = await settingsNow(ctx);
-  if (isRefusal(settings)) return settings;
-  return refuse("not-built");
-}
-
 export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const rate = createRateWindow();
   const queue = createSerialQueue();
+  /** Stage 3's creates with an unclear outcome, in memory only. */
+  const unclear = createUnclearCreates();
 
   /** The service token, the badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, reads: Reads): Promise<Identified> {
@@ -206,7 +280,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       const counted = rate.count(sender.projectId, deps.now().getTime());
       const subject: RequestSubject = { route: routed.route, targetProject: null, thread: null, schedule: routed.schedule, textBytes: null, listed: null };
       const ctx = contextFor(paseo, reads, sender, counted, keys.secret, threads);
-      const answer = await (ROUTES[routed.route] ?? notBuilt)(ctx, subject, body.bytes);
+      const answer = await ROUTES[routed.route](ctx, subject, body.bytes);
       return {
         response: answer.response,
         line: requestText.identified(time, sender, subject, answer.response.status, answer.ok ? null : answer.reason, answer.detail),
@@ -216,7 +290,22 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
 
   /** What every decision and write of the request needs. */
   function contextFor(paseo: PaseoCalls, reads: Reads, sender: Sender, counted: Counted, secret: Buffer, threads: ThreadState): RequestContext {
-    return { sender, paseo, reads, stopped: deps.stopped, active: deps.active, counted, clock: deps.now, secret, threads, limits: deps.limits, log: deps.log };
+    return {
+      sender,
+      paseo,
+      reads,
+      stopped: deps.stopped,
+      active: deps.active,
+      counted,
+      clock: deps.now,
+      secret,
+      threads,
+      limits: deps.limits,
+      cli: deps.cli,
+      unclear,
+      host: deps.host,
+      log: deps.log,
+    };
   }
 
   function answer(res: ServerResponse, response: Response): void {

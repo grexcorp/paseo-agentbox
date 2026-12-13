@@ -7,7 +7,8 @@ import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpa
 import type { output as ZodOutput } from "zod";
 import type { NotListeningReason, listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
-import type { PaseoCalls, StopState } from "../stop";
+import type { PaseoCalls, PluginHost, StopState } from "../stop";
+import type { CliRunner } from "./agent-schedules";
 import { readInstructions } from "./instructions";
 import { BADGE_VARIABLE, badgeFor, type SwitchboardKeys } from "./keys";
 import type { Limits } from "./limits";
@@ -47,6 +48,10 @@ export interface Stage2Deps {
   /** The messages document, for its changes; it is read through `reads`. */
   document: PluginSettings<typeof settingsDefinition.schema>;
   reads: ReadsModule;
+  /** The part's one runner of Paseo's CLI, for the schedules' creates and deletes. */
+  cli: CliRunner;
+  /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
+  host: Pick<PluginHost, "notify">;
   /** Whether the part does the job under `settings`. */
   active(settings: Settings): boolean;
   /** The plugin's stop: once it has begun, the listener closes and no move opens it. */
@@ -83,6 +88,8 @@ export function createStage2(deps: Stage2Deps) {
     threads: () => threads,
     limits: deps.limits,
     reads: deps.reads,
+    cli: deps.cli,
+    host: deps.host,
     paseo: () => paseo,
     stopped,
     active: deps.active,

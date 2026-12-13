@@ -48,6 +48,8 @@ export interface StartOptions {
   seed?: PartOptions["seed"];
   /** Takes the place of the real exec of Paseo's CLI. */
   exec?: PartOptions["exec"];
+  /** The daemon's environment the part and its CLI runner get (`PartOptions.env`). */
+  env?: PartOptions["env"];
 }
 
 /**
@@ -67,6 +69,7 @@ export async function start(t: TestContext, settings: unknown = {}, deps: PartOp
     deps: { now: () => new Date(NOW), ...deps },
     ...(options.seed ? { seed: options.seed } : {}),
     ...(options.exec ? { exec: options.exec } : {}),
+    ...(options.env ? { env: options.env } : {}),
   });
   // After hooks run in order: the part's stop (registered by `startPart`) first, so its log lines are in, then the sweep.
   t.after(() => sweep(host, tokens, traffic.slice(from)));

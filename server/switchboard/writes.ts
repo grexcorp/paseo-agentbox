@@ -33,14 +33,39 @@
 // - archiving a message agent marked done whose turn completed, under its pair rule's archive when done
 //   (`archiveDone`): `decideDone` (reads: the agent, the settings last), on the `agent.turn.after` hook.
 //
-// Writes that need no Paseo read, and why: archiving an agent a message created and now discards, and removing its
-// thread record first (`discardMessageAgent`), also when its create or send completed after the time limit.
-// Premise: it only undoes what this request did, and only makes the agent unable to act.
+// Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`; reads: Paseo's schedule list, for an agent's
+// request the project list and the sender, and the settings last):
+// - `paseo schedule create` (`createSchedule`): `decideSchedule`; the name's signed mark is built between the
+//   decision and the create without anything awaited; it alone reads Paseo's answer;
+// - `paseo schedule delete` of an agent's own schedule (`deleteOwnSchedule`): `decideDelete`;
+// - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): `decideOwnerDelete`, the list and the
+//   settings (the part doing the job) only; the owner's own action needs no other rule.
+//
+// Writes that need no Paseo read, and why:
+// - archiving an agent a message created and now discards, and removing its thread record first
+//   (`discardMessageAgent`), also when its create or send completed after the time limit. Premise: it only undoes
+//   what this request did, and only makes the agent unable to act;
+// - the owner's push about a new agent schedule (`tellOwnerOfSchedule`). Premise: it reports a create that happened
+//   (the owner may have deleted the schedule since); no rule the owner can change makes it wrong to tell.
+import type { PushLanguage, Settings } from "../../shared/switchboard/settings";
+import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
+import { scheduleName, type CliDeps } from "./agent-schedules";
 import { decideDone, type DoneDecision, type DoneDecisionDeps } from "./done-decision";
-import { THREAD_KEY, sealThread, type ThreadRecord } from "./keys";
-import type { AgentNow } from "./reads";
-import { decideMessage, decideReply, refuse, type MadeAgent, type Refusal, type RequestContext } from "./request-decision";
+import { THREAD_KEY, newMark, sealThread, type ThreadRecord } from "./keys";
+import type { AgentNow, Reads } from "./reads";
+import {
+  decideDelete,
+  decideMessage,
+  decideOwnerDelete,
+  decideReply,
+  decideSchedule,
+  refuse,
+  type MadeAgent,
+  type OwnerDeleteRefusal,
+  type Refusal,
+  type RequestContext,
+} from "./request-decision";
 import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
 import {
   RESPONSES,
@@ -51,6 +76,7 @@ import {
   replyText,
   requestError,
   requestText,
+  schedulePushText,
   type DecisionReason,
   type PushResult,
   type WorkspaceResult,
@@ -406,6 +432,112 @@ export async function archiveDone(deps: DoneWriteDeps, event: TurnAfter, paseo: 
   try {
     await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
     return { kind: "archived" };
+  } catch (error) {
+    return { kind: "failed", error };
+  }
+}
+
+// ---- stage 3 ----
+
+/**
+ * A schedule create: refused by its decision, or decided and run, with what Paseo's answer means. The prompt's length
+ * once the body was checked, either way.
+ */
+export type ScheduleCreated = (
+  | Refusal
+  /** Paseo answered with the new schedule's ID. */
+  | { ok: true; outcome: "created"; id: string; language: PushLanguage }
+  /** Paseo may have made the schedule, also later: `random` is the value of the create's mark. */
+  | { ok: true; outcome: "unclear"; random: string; failure: string }
+  /** No CLI ran, so Paseo makes nothing. */
+  | { ok: true; outcome: "not-started"; failure: string }
+) & { promptBytes: number | null };
+
+/**
+ * Runs `paseo schedule create` in the sender's own project root, and decides from its answer whether it created a
+ * schedule: only an answer with a schedule ID counts. The name ends in a new mark, signed for the sender's project
+ * with the requested expiry. Premise of building it after the decision: nothing is awaited between the decision and
+ * the create. The prompt reaches the CLI only as the last argument, after `--` (`scheduleCreateArgv`).
+ */
+export async function createSchedule(ctx: RequestContext, fields: Record<string, unknown>): Promise<ScheduleCreated> {
+  const decided = await decideSchedule(ctx, fields);
+  if (!decided.ok) return decided;
+  const { checked, root, decisionTime, promptBytes } = decided;
+  const { mark, random } = newMark(ctx.secret, ctx.sender.projectId, new Date(decisionTime.getTime() + checked.expiryMs));
+  const argv = scheduleCreateArgv({
+    cwd: root,
+    cron: checked.cron,
+    timeZone: checked.timeZone,
+    provider: checked.provider,
+    mode: checked.mode,
+    expiryMs: checked.expiryMs,
+    name: scheduleName(checked.name, checked.cron, mark),
+    prompt: checked.prompt,
+  });
+  if (argv === null) return { ok: true, outcome: "not-started", failure: detailText.notBuilt, promptBytes };
+  const result = await ctx.cli.run(argv, ctx.limits);
+  if (!result.ok) {
+    const failure = detailText.cli("create", result.why);
+    // Only a CLI that never started leaves Paseo without the create; one stopped as the plugin stops may have reached it.
+    if (result.why.kind === "not-started") return { ok: true, outcome: "not-started", failure, promptBytes };
+    return { ok: true, outcome: "unclear", random, failure, promptBytes };
+  }
+  const id = (result.output as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !SCHEDULE_ID.test(id)) return { ok: true, outcome: "unclear", random, failure: detailText.noScheduleId, promptBytes };
+  return { ok: true, outcome: "created", id, language: decided.language, promptBytes };
+}
+
+export type Deleted = { ok: true } | { ok: false; why: CliFailure };
+
+/**
+ * The part's one `paseo schedule delete`: one answer counts as deleted for every delete, Paseo's own
+ * `{ status: "deleted" }`. Any other answer, also exit 0 with other JSON, did not delete as far as the part can tell
+ * (fail closed). Only a schedule ID reaches the CLI.
+ */
+async function deleteInPaseo(cli: CliDeps, id: string): Promise<Deleted> {
+  const argv = scheduleDeleteArgv(id);
+  if (argv === null) return { ok: false, why: { kind: "unexpected-output" } };
+  const result = await cli.cli.run(argv, cli.limits);
+  if (!result.ok) return { ok: false, why: result.why };
+  if ((result.output as { status?: unknown } | null)?.status !== "deleted") return { ok: false, why: { kind: "unexpected-output" } };
+  return { ok: true };
+}
+
+/** `DELETE /schedules/<id>`: only an agent schedule of the sender's project, as Paseo's list shows it now, reaches the CLI. */
+export async function deleteOwnSchedule(ctx: RequestContext, id: string): Promise<Refusal | { ok: true; deleted: Deleted }> {
+  const decided = await decideDelete(ctx, id);
+  if (!decided.ok) return decided;
+  return { ok: true, deleted: await deleteInPaseo(ctx, decided.schedule.listed.id) };
+}
+
+/**
+ * The owner's delete on the settings screen: only an agent schedule of any project, whether or not stage 3 is on for
+ * it, as Paseo's list shows it now, and only while the part does the job, reaches the CLI. Premise of leaving the
+ * project's rules out: the owner's own action needs no rule. `reads` and `cli` give each read and the CLI call what is
+ * left of the screen's one time limit when it starts.
+ */
+export async function deleteOwnerSchedule(
+  secret: Buffer,
+  reads: Reads,
+  active: (settings: Settings) => boolean,
+  cli: () => CliDeps,
+  id: string,
+): Promise<OwnerDeleteRefusal | { ok: true; deleted: Deleted }> {
+  const decided = await decideOwnerDelete(secret, reads, active, id);
+  if (!decided.ok) return decided;
+  return { ok: true, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
+}
+
+/** The owner's push about the agent schedule `id`, without a decision (premise: the create happened); never retried, never throws. */
+export async function tellOwnerOfSchedule(ctx: RequestContext, language: PushLanguage, id: string): Promise<PushResult> {
+  try {
+    const result = await timedWrite(
+      ctx.host.notify({ ...schedulePushText(language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
+      ctx.limits.paseoCallMs,
+      "late-push",
+    );
+    if (result === undefined) return { kind: "failed", error: paseoError.noNotifications() };
+    return pushStatus(result.status);
   } catch (error) {
     return { kind: "failed", error };
   }

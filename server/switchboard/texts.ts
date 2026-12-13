@@ -296,6 +296,7 @@ export const rpcError = {
   storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
   tokenNotStored: screen("The service token could not be stored; see the plugin log"),
   tokenSetBySwitchboard: screen("Switchboard still does this job, so the service token is set there"),
+  scheduleDeletedBySwitchboard: screen("Switchboard still does this job, so agent schedules are deleted there"),
   notAnAgentSchedule: screen("This is not an agent schedule of Switchboard's"),
   scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
   notAnswered: screen("The plugin could not answer; see the plugin log"),
@@ -449,8 +450,7 @@ export type RefusalReason =
 
 /**
  * Why a request of an identified sender was refused; fixed words for the log. `inactive`: Switchboard does the job
- * again; `not-built`: no route takes the request yet (task 09a adds the schedules); `thread-unrecorded`: the
- * part's own record of a thread's replies could not be written.
+ * again; `thread-unrecorded`: the part's own record of a thread's replies could not be written.
  */
 export type DecisionReason =
   | "bad-body"
@@ -483,7 +483,21 @@ export type DecisionReason =
   | "projects-unread"
   | "target-changed"
   | "thread-changed"
-  | "not-built";
+  | "stage3-off"
+  | "bad-prompt"
+  | "prompt-too-large"
+  | "bad-name"
+  | "bad-cron"
+  | "bad-time-zone"
+  | "interval-too-short"
+  | "never-runs"
+  | "no-expiry"
+  | "expiry-too-long"
+  | "provider-mode-not-approved"
+  | "over-cap"
+  | "project-not-markable"
+  | "cli-failed"
+  | "unknown-schedule";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {
@@ -542,7 +556,7 @@ export const requestText = {
 };
 
 /** The writes of a request a decision may refuse (Switchboard's GLOSSARY "Write"). */
-export type WriteKind = "create-agent" | "write-record" | "send-message" | "count-reply" | "send-reply";
+export type WriteKind = "create-agent" | "write-record" | "send-message" | "count-reply" | "send-reply" | "create-schedule" | "delete-schedule";
 
 const WRITE_WORDS: Record<WriteKind, string> = {
   "create-agent": "the agent create",
@@ -550,6 +564,8 @@ const WRITE_WORDS: Record<WriteKind, string> = {
   "send-message": "the message send",
   "count-reply": "the reply count",
   "send-reply": "the reply send",
+  "create-schedule": "paseo schedule create",
+  "delete-schedule": "paseo schedule delete",
 };
 
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
@@ -569,6 +585,16 @@ export const detailText = {
   /** A reply whose origin agent is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
     `reply discarded, the origin agent ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
+  /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
+  cli: (command: "create" | "ls" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
+  /** A create whose answer carries no usable schedule ID: Paseo may have made the schedule. */
+  noScheduleId: "paseo schedule create answered without a usable schedule ID",
+  /** A create whose arguments the CLI's builder refused: nothing ran. */
+  notBuilt: "paseo schedule create was not run, its arguments were refused",
+  /** A create with an unclear outcome: counted toward the cap in memory for `ms`, then as Paseo's list shows it. */
+  unclear: (ms: number) => `counted toward the cap for ${ms} ms, then only if paseo schedule ls shows it`,
+  /** The owner's push about a new agent schedule. */
+  push: (result: PushResult) => pushResultText(result),
 };
 
 /** A response: status and body. */
@@ -591,7 +617,25 @@ export const RESPONSES = {
   accepted: (thread: string): Response => ({ status: 202, body: JSON.stringify({ thread }) }),
   /** A reply was accepted, whether it was sent or discarded. */
   replied: { status: 202, body: "{}" },
+  /** A schedule was created. */
+  scheduled: (schedule: string): Response => ({ status: 202, body: JSON.stringify({ schedule }) }),
+  /** The sender project's agent schedules. Built from fixed fields only, so no prompt can be among them. */
+  listed: (schedules: ListedForAgent[]): Response => ({ status: 200, body: JSON.stringify({ schedules }) }),
+  /** A schedule was deleted. */
+  deleted: { status: 202, body: "{}" },
 } as const;
+
+/** The title of the owner's push about a new agent schedule when the project name is blank. */
+const NO_PROJECT_NAME = "Switchboard";
+
+/** The owner's push about a schedule an agent created: the project name and a fixed body. */
+export function schedulePushText(language: PushLanguage, projectName: string): { title: string; body: string } {
+  const title = oneLine(projectName) || NO_PROJECT_NAME;
+  return { title, body: language === "de" ? "Neuer Zeitplan von einem Agenten" : "New schedule by an agent" };
+}
+
+/** The longest name an agent may give a schedule, in characters (Unicode code points). */
+export const SCHEDULE_NAME_LIMIT = 80;
 
 /** The longest title Paseo accepts for an agent. */
 const TITLE_LIMIT = 200;

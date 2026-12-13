@@ -1,6 +1,6 @@
-// The decisions of the listener's requests, ported from Switchboard's `server/request-decision.ts` as far as stage 2
-// needs them: one per write of a message or a reply, each the whole of the route's rules on reads made when it is
-// called. A request's every write calls its route's decision in full, immediately before the Paseo call
+// The decisions of the listener's requests and of the owner's delete, ported from Switchboard's
+// `server/request-decision.ts`: one per route that writes, each the whole of the route's rules on reads made when it is
+// called. A request's every write calls its route's decision in full, immediately before the Paseo or CLI call
 // (`writes.ts`): what the owner saved, archived, moved or renamed while the request waited in its project's queue or
 // on another call of its own counts. Each decision reads the settings last, so no other call lies between that read
 // and the write. A refusal here is a refusal by rule. Paseo offers no compare-and-set, so a change made between a
@@ -8,20 +8,32 @@
 // does the job again, every decision refuses. Every rule about time is decided on the decision's own decision time:
 // one read of the clock right after its last read, before anything else is awaited. Only the rate limit keeps the
 // time the request was counted, when its turn in its project's queue came (`counted`). A decision's refusal names in
-// its detail the write it did not reach, except for the request's own body. Task 09a adds the schedules' decisions.
+// its detail the write it did not reach, except for the request's own body and, for a delete, a list that cannot be
+// read or an ID that is no agent schedule of the project.
 import { isDeepStrictEqual } from "node:util";
 import { REPLY_LIMIT } from "../../shared/switchboard/rpc";
-import { pairRule, sameProjectAllowed, type PairRule, type Settings } from "../../shared/switchboard/settings";
-import type { PaseoCalls } from "../stop";
-import { THREAD_KEY, THREAD_LIFETIME_MS, verifyThread, type ThreadRecord } from "./keys";
+import {
+  pairRule,
+  sameProjectAllowed,
+  stage3Rules,
+  type AgentScheduleRules,
+  type PairRule,
+  type PushLanguage,
+  type Settings,
+} from "../../shared/switchboard/settings";
+import type { CliFailure } from "../paseo-cli";
+import type { PluginHost, PaseoCalls } from "../stop";
+import { agentSchedulesOf, everyAgentSchedule, type AgentSchedule, type CliDeps, type UnclearCreates } from "./agent-schedules";
+import { THREAD_KEY, THREAD_LIFETIME_MS, agentScheduleOf, canMark, verifyThread, type ThreadRecord } from "./keys";
 import type { Limits } from "./limits";
 import type { Counted } from "./rate";
 import type { AgentNow, Reads } from "./reads";
+import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import type { ThreadState } from "./thread-state";
 import { RESPONSES, detailText, type DecisionReason, type Response, type WriteKind } from "./texts";
 
-/** The limits of a request's writes: a Paseo call and an agent create. */
-export type RequestLimits = Pick<Limits, "paseoCallMs" | "paseoCreateMs">;
+/** The limits of a request's writes: a Paseo call, an agent create and a CLI call. */
+export type RequestLimits = Pick<Limits, "paseoCallMs" | "paseoCreateMs" | "cliMs" | "cliMaxBufferBytes">;
 
 /** The agent a request comes from, as the part established it. Nothing in the body counts. */
 export interface Sender {
@@ -31,8 +43,11 @@ export interface Sender {
   projectName: string;
 }
 
-/** What every decision and write of one request needs, built once the sender is identified and the request counted. */
-export interface RequestContext {
+/**
+ * What every decision and write of one request needs, built once the sender is identified and the request counted.
+ * Its CLI runner and limits are the writes' (`writes.ts`).
+ */
+export interface RequestContext extends CliDeps {
   /** The agent the request comes from, as identified; every decision looks it up again. */
   sender: Sender;
   /** The Paseo API the request's writes use: the one a hook or RPC of the part handed over. */
@@ -51,8 +66,12 @@ export interface RequestContext {
   secret: Buffer;
   /** The part's count of each thread's replies. */
   threads: ThreadState;
-  /** The time limits of a Paseo call and an agent create. */
+  /** The time limits of a Paseo call, an agent create and a CLI call. */
   limits: RequestLimits;
+  /** Stage 3's creates with an unclear outcome, in memory only, shared by every request. */
+  unclear: UnclearCreates;
+  /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
+  host: Pick<PluginHost, "notify">;
   /** The part's log, for what a write that completes after its time limit leaves behind. */
   log(line: string): void;
 }
@@ -95,6 +114,18 @@ export async function settingsNow(ctx: RequestContext): Promise<Settings | Refus
   if (!settings.stage2Enabled) return refuse("stage2-off");
   if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
   return settings;
+}
+
+/**
+ * A stage-3 request on `settings`: the sending project's switch on and the project within its rate limit. With
+ * stage 2 off, stage 3 is off too. The first check of every stage-3 route, and part of the decision of each of its
+ * writes.
+ */
+export function admitStage3(settings: Settings, projectId: string, counted: Counted): AgentScheduleRules | Refusal {
+  const rules = stage3Rules(settings, projectId);
+  if (rules === null) return refuse("stage3-off");
+  if (counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
+  return rules;
 }
 
 /** A decision's refusal before `write`: the log also says which write it did not reach (not for a refused body). */
@@ -243,4 +274,130 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   // A pair the owner no longer allows takes no more replies either.
   if (pairRule(settings, record.fromProject, record.toProject) === null) return refusedOn(refuse("pair-not-allowed"));
   return { ok: true, thread, record, origin };
+}
+
+/** A schedule create decided, with the prompt's length once the body was checked, refused or not. */
+export type ScheduleDecision = (
+  | {
+      ok: true;
+      checked: CheckedSchedule;
+      /** The sender's project root: the schedule's working directory. */
+      root: string;
+      /** The language of the owner's push, as last read. */
+      language: PushLanguage;
+      /** The clock after the decision's last read: the expiry in the mark is this plus the requested duration. */
+      decisionTime: Date;
+    }
+  | Refusal
+) & { promptBytes: number | null };
+
+/**
+ * A schedule create: the settings (the part doing the job), the project's stage-3 rules and the rate limit; the body
+ * against those rules; one `ls` for the cap; the sender project's root path; the sender; then the settings again,
+ * last, with the same rules. At the decision time after that read: the body's runs (first run, minimum interval) and
+ * the cap.
+ */
+export async function decideSchedule(ctx: RequestContext, fields: Record<string, unknown>): Promise<ScheduleDecision> {
+  const { projectId } = ctx.sender;
+  let promptBytes: number | null = null;
+  const no = before("create-schedule");
+  const refused = (refusal: Refusal): ScheduleDecision => ({ ...no(refusal), promptBytes });
+  /** The body refused: no write is named for it. */
+  const badBody = (refusal: Refusal): ScheduleDecision => ({ ...refusal, promptBytes });
+  if (ctx.stopped()) return refused(refuse("plugin-stopped"));
+  const first = await settingsRead(ctx);
+  if (isRefusal(first)) return refused(first);
+  const rules = admitStage3(first, projectId, ctx.counted);
+  if (isRefusal(rules)) return refused(rules);
+  // A schedule whose mark could not name its project would be no agent schedule: never counted.
+  if (!canMark(projectId)) return refused(refuse("project-not-markable"));
+  const check = checkSchedule(fields, rules);
+  promptBytes = check.promptBytes;
+  if (!check.ok) return badBody(refuse(check.reason, check.response));
+
+  // Paseo's list for the cap. A list that cannot be read refuses (fail closed).
+  const listed = await ctx.reads.scheduleList();
+  if (!listed.ok) return refused(refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why)));
+
+  // The project and its root come from the sender's placement, never from the body.
+  const projects = await projectsNow(ctx);
+  if (isRefusal(projects)) return refused(projects);
+  const root = projects.find((p) => p.projectId === projectId)?.projectRootPath;
+  if (typeof root !== "string" || !root.startsWith("/")) return refused(refuse("no-root-path"));
+
+  const own = await senderNow(ctx);
+  if (isRefusal(own)) return refused(own);
+  const last = await settingsRead(ctx);
+  const decisionTime = ctx.clock();
+  if (isRefusal(last)) return refused(last);
+  const rulesNow = admitStage3(last, projectId, ctx.counted);
+  if (isRefusal(rulesNow)) return refused(rulesNow);
+  if (!isDeepStrictEqual(rulesNow, rules)) return refused(refuse("rule-changed"));
+
+  const runs = checkRuns(check, rules.minIntervalMinutes, decisionTime.getTime(), ctx.limits.cliMs);
+  if (runs !== null) return badBody(refuse(runs));
+  // The cap: the project's agent schedules in Paseo's list, and its creates with an unclear outcome the list does
+  // not show yet. Runs in the project's queue, so two requests cannot both take the last place.
+  const shown = new Set<string>();
+  for (const row of listed.rows.values()) {
+    const marked = agentScheduleOf(ctx.secret, row);
+    if (marked?.projectId === projectId) shown.add(marked.random);
+  }
+  const count = agentSchedulesOf(ctx.secret, listed.rows, projectId).length + ctx.unclear.count(projectId, decisionTime, shown);
+  if (count >= rules.cap) return refused(refuse("over-cap", RESPONSES.tooMany));
+  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, language: last.pushLanguage, decisionTime };
+}
+
+export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;
+
+/**
+ * `DELETE /schedules/<id>`: one `ls`, then the sender, then the settings (the part doing the job, stage 3 on for its
+ * project, the rate limit), then the schedule: only one whose mark names the sender's project and verifies, and that
+ * Paseo has not completed. The list is read first, so the sender and the settings are read after it. A list that
+ * cannot be read, and an ID that is no agent schedule of the project, need no word on which write they missed.
+ */
+export async function decideDelete(ctx: RequestContext, id: string): Promise<DeleteDecision> {
+  const no = before("delete-schedule");
+  if (ctx.stopped()) return no(refuse("plugin-stopped"));
+  const listed = await ctx.reads.scheduleList();
+  if (!listed.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why));
+  const own = await senderNow(ctx);
+  if (isRefusal(own)) return no(own);
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return no(settings);
+  const rules = admitStage3(settings, ctx.sender.projectId, ctx.counted);
+  if (isRefusal(rules)) return no(rules);
+  const schedule = agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId).find((s) => s.listed.id === id);
+  if (schedule === undefined) return refuse("unknown-schedule");
+  return { ok: true, schedule };
+}
+
+/** Why the owner's delete was refused: the list or the settings unread, the part not doing the job, or no agent schedule. */
+export type OwnerDeleteRefusal =
+  | { ok: false; why: "unlisted"; failure: CliFailure }
+  | { ok: false; why: "settings-unread"; error: unknown }
+  | { ok: false; why: "settings-invalid" }
+  | { ok: false; why: "inactive" }
+  | { ok: false; why: "unknown" };
+
+/**
+ * The owner's delete on the settings screen: one `ls`, then the settings, last: only while the part does the job
+ * (fail closed when they cannot be read), and then the schedule: only one whose mark, signed with `secret`, verifies
+ * for the project it names, whichever that is, and that Paseo has not completed. It reads no project list and no
+ * project's rules: the owner's own action needs no other rule.
+ */
+export async function decideOwnerDelete(
+  secret: Buffer,
+  reads: Reads,
+  active: (settings: Settings) => boolean,
+  id: string,
+): Promise<{ ok: true; schedule: AgentSchedule } | OwnerDeleteRefusal> {
+  const listed = await reads.scheduleList();
+  if (!listed.ok) return { ok: false, why: "unlisted", failure: listed.why };
+  const settings = await reads.settings();
+  if (settings.state === "unread") return { ok: false, why: "settings-unread", error: settings.error };
+  if (settings.state === "invalid") return { ok: false, why: "settings-invalid" };
+  if (!active(settings.values)) return { ok: false, why: "inactive" };
+  const schedule = everyAgentSchedule(secret, listed.rows).find((s) => s.listed.id === id);
+  return schedule === undefined ? { ok: false, why: "unknown" } : { ok: true, schedule };
 }

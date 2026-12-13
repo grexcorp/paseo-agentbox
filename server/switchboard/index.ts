@@ -9,6 +9,8 @@
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
   instructionsRpc,
   listenerStatusRpc,
   listsRpc,
@@ -18,10 +20,11 @@ import {
   threadsRpc,
   tokenStatusRpc,
 } from "../../shared/switchboard/rpc";
-import { settingsDefinition, type Settings } from "../../shared/switchboard/settings";
+import { settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
+import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
 import { instructionsFor } from "./instructions";
 import { SwitchboardKeys, sha256 } from "./keys";
 import { DEFAULT_LIMITS, type Limits } from "./limits";
@@ -33,6 +36,7 @@ import { createStage2 } from "./stage2";
 import { ThreadState } from "./thread-state";
 import { readThreads } from "./threads";
 import type { TurnAfter } from "./run-decision";
+import { deleteOwnerSchedule } from "./writes";
 import {
   carriesScreenText,
   listenerStatusText,
@@ -70,9 +74,10 @@ export interface Switchboard {
 /** An RPC's answer as `PluginHost.handle` takes it (the SDK's `PluginWireInput`, which its root does not export). */
 type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 
-/** What an RPC's handler gets of its one time limit: its reads, each with what is left of it. */
+/** What an RPC's handler gets of its one time limit: its reads and CLI calls, each with what is left of it. */
 interface RpcTime {
   reads: Reads;
+  cli: () => CliDeps;
 }
 
 /**
@@ -127,7 +132,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   // Stage 2: the badge and the instructions at an agent's open, and the listener; off while the part does not do the job.
-  const stage2 = createStage2({ keys, threads, document, reads, active: doesTheJob, stop: deps.stop, now, limits, log });
+  const stage2 = createStage2({ keys, threads, document, reads, cli: deps.cli, host, active: doesTheJob, stop: deps.stop, now, limits, log });
 
   /**
    * The reads of one turn's end under the turn handler's one time limit, started when the handler begins: each read
@@ -178,7 +183,10 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     const end = Date.now() + limits.rpcMs;
     // At least 1 ms: a CLI time limit of 0 would mean none.
     const left = () => Math.max(1, end - Date.now());
-    return { reads: reads.on(paseo, { paseoMs: () => Math.min(limits.paseoCallMs, left()), cliMs: left }) };
+    return {
+      reads: reads.on(paseo, { paseoMs: () => Math.min(limits.paseoCallMs, left()), cliMs: left }),
+      cli: () => ({ cli: deps.cli, limits: { cliMs: left(), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
+    };
   };
 
   /**
@@ -230,6 +238,58 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     if (lsFailed !== null) log(rpcText.cliFailed(schedulesRpc.name, "ls", lsFailed));
     if (!answer.runsRead) log(rpcText.runsUnread(schedulesRpc.name, runsError));
     return answer;
+  });
+
+  // A read: every agent schedule, whatever project its mark names; Paseo's project list is not read.
+  rpc(agentSchedulesRpc, "notAnswered", async (_input, { reads }) => {
+    const opened = await keys;
+    if (opened === null) return { schedules: [], usable: false, listed: false };
+    const state = await reads.settings();
+    if (state.state === "unread") log(rpcText.failed(agentSchedulesRpc.name, state.error));
+    if (state.state !== "ready") throw rpcError.settingsUnread();
+    const values = state.values;
+    const read = await reads.scheduleList();
+    if (!read.ok) {
+      log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
+      return { schedules: [], usable: true, listed: false };
+    }
+    const schedules = everyAgentSchedule(opened.secret, read.rows).map((schedule) => ({
+      ...scheduleRow(schedule),
+      projectId: schedule.projectId,
+      status: schedule.listed.status,
+      stage3On: stage3Rules(values, schedule.projectId) !== null,
+    }));
+    return { schedules, usable: true, listed: true };
+  });
+
+  // A change, so only while the part does the job; only an agent schedule Paseo's list shows with a valid mark
+  // reaches the CLI.
+  rpc(deleteAgentScheduleRpc, "scheduleNotDeleted", async ({ id }, { reads, cli }) => {
+    const opened = await keys;
+    if (opened === null) throw rpcError.storeUnusable();
+    const outcome = await deleteOwnerSchedule(opened.secret, reads, doesTheJob, cli, id);
+    if (!outcome.ok) {
+      switch (outcome.why) {
+        case "unlisted":
+          log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "ls", outcome.failure));
+          throw rpcError.scheduleNotDeleted();
+        case "settings-unread":
+          log(rpcText.failed(deleteAgentScheduleRpc.name, outcome.error));
+          throw rpcError.settingsUnread();
+        case "settings-invalid":
+          throw rpcError.settingsUnread();
+        case "inactive":
+          throw rpcError.scheduleDeletedBySwitchboard();
+        case "unknown":
+          throw rpcError.notAnAgentSchedule();
+      }
+    }
+    if (!outcome.deleted.ok) {
+      log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "delete", outcome.deleted.why));
+      throw rpcError.scheduleNotDeleted();
+    }
+    log(rpcText.scheduleDeleted(id));
+    return { deleted: true as const };
   });
 
   rpc(instructionsRpc, "listsUnread", async ({ projectId }, { reads }) => {
