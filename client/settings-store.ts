@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useSettings, type SettingsState } from "@getpaseo/plugin/client";
 import { settingsDefinition, type Settings } from "../shared/settings";
+import { withView, type ConnectionsLook } from "./connections-choice";
+import { deviceSettings, type DeviceSettings } from "./nav";
 
 export type SettingsHandle = SettingsState<typeof settingsDefinition.schema>;
 
@@ -44,4 +46,19 @@ export function useSettingsUpdater<Values = Settings>(settings: Updatable<Values
     }
     return false;
   }, []);
+}
+
+/**
+ * Whether the Connections tab shows the list or the map, as chosen on this device, and how to
+ * choose; the list until the device settings are read. The tab's one write: this value of the
+ * device settings, nothing else (`withView`).
+ */
+export function useViewChoice(): { chosen: ConnectionsLook; choose(view: ConnectionsLook): void } {
+  const device = useSettings(deviceSettings);
+  const update = useSettingsUpdater<DeviceSettings>(device);
+  const chosen = device.status === "ready" && device.values ? device.values.connectionsView : "list";
+  const choose = (view: ConnectionsLook) => {
+    void update((values) => withView(values, view));
+  };
+  return { chosen, choose };
 }

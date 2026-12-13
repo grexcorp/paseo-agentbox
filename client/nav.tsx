@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { collapsedSchema } from "./collapsed";
+import { viewChoiceSchema } from "./connections-choice";
 
 /** The plugin's settings tabs, in their order; the first opens when the plugin's settings open. */
 export const SETTINGS_TABS = [
@@ -33,13 +34,17 @@ export function useNav(): Nav {
 }
 
 /**
- * This device's own settings for the page: whether the welcome was hidden, and the sections of the
- * Boxes tab folded away. Never on the host.
+ * This device's own settings for the page: whether the welcome was hidden, the sections of the
+ * Boxes tab folded away, and whether the Connections tab shows the list or the map. Never on the host.
  */
 export const deviceSettings = defineSettings({
   id: "device",
   scope: "device",
   version: 1,
-  schema: z.object({ introDone: z.boolean().catch(false).default(false), collapsedGroups: collapsedSchema }),
+  schema: z.object({
+    introDone: z.boolean().catch(false).default(false),
+    collapsedGroups: collapsedSchema,
+    connectionsView: viewChoiceSchema,
+  }),
 });
 export type DeviceSettings = z.output<typeof deviceSettings.schema>;
