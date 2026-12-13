@@ -314,13 +314,17 @@ export function modelOfAgent(agent: { model?: string | null; runtimeInfo?: { mod
 
 /**
  * An account as the checks show it for an agent's model: the general check, unless a check made
- * with that model finds the account at its limit. Without a model, the general check alone.
+ * with that model finds the account at its limit, or found a limit that has ended since (then it
+ * counts as unchecked for that model until checked with it again, see `limitEnded`). Without a
+ * model, the general check alone.
  */
 export function stateFor(histories: Histories, name: string, now: number, view?: ModelView | null): AccountState {
   const general = accountState(histories[name] ?? [], now);
   if (!view || general.kind !== "ok") return general;
-  const own = accountState(view.checks[name]?.[view.model] ?? [], now);
-  return own.kind === "limited" ? own : general;
+  const checks = view.checks[name]?.[view.model] ?? [];
+  const own = accountState(checks, now);
+  if (own.kind === "limited") return own;
+  return limitEnded(checks, now) ? { kind: "unknown" } : general;
 }
 
 function viewOf(model: string | null | undefined, checks: ModelChecks | undefined): ModelView | null {

@@ -16,6 +16,7 @@ import {
   modelOfAgent,
   PROBE_MODEL,
   recommend,
+  resumeAccount,
   runsOutAt,
   SWITCH_COOLDOWN_MS,
   stateFor,
@@ -536,4 +537,25 @@ test("C11: a move ends once the account it left has room again by a check, not o
   );
   const fableFree: ModelChecks = { a: { [FABLE]: [ok(NOW - MINUTE, 0.15, 0.54)] } };
   assert.equal(accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFree }).account, "a");
+});
+
+test("C8: a model's limit that ended since its check is no longer known: no room for that model until it is checked with it again", () => {
+  const accounts = [account("a"), account("b")];
+  // The general check finds room on a; b is full for every model.
+  const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW - MINUTE, 1)] };
+  // An hour ago a refused the agent's model; that window's reset has passed since, a minute ago.
+  const refused = classify({ status: 429, headers: { ...modelRefused(), "anthropic-ratelimit-unified-7d_oi-reset": sec(NOW - MINUTE) } }, NOW - HOUR);
+  const ended: ModelChecks = { a: { [FABLE]: [refused] } };
+  const fable = { model: FABLE, checks: ended };
+  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - HOUR };
+  const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+  assert.notEqual(stateFor(histories, "a", NOW, fable).kind, "ok", "a reset that passed is no check");
+  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: ended }), null);
+  assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none");
+  assert.equal(resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: ended }), "a", "other models are judged by the general check");
+  // Checked with the model again, with room: a has room for it.
+  const checked: ModelChecks = { a: { [FABLE]: [refused, classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, NOW)] } };
+  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: checked }), "a");
+  const pick = recommend(accounts, histories, NOW, [], { model: FABLE, checks: checked });
+  assert.equal(pick.kind === "pick" && pick.name, "a");
 });
