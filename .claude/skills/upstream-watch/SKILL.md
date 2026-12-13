@@ -57,7 +57,13 @@ Kept here; a run does not derive them anew.
   own `https:` check); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
   `@getpaseo/plugin/client/ui` (the Set Up Again, Delete, New Box, Move and Edit Groups dialogs); `useSettings`
   with a save against the revision shown, for the tab's own groups (host scope, `box-groups`) and the sections
-  folded on this device (device scope: kept per installation, shared across hosts, so keyed by host ID).
+  folded on this device (device scope: kept per installation, shared across hosts, so keyed by host ID), and
+  its `reset` (clears groups that cannot be read). Project IDs (`ProjectRef.id` from `useProjects`, made as
+  `prj_` and 16 hex digits in `packages/server/src/server/workspace-registry-model.ts`) and host IDs
+  (`host.id`) stay the same for a project and a host and keep their shape: a project without a box name is
+  kept in its group as `project:ID`, which only takes IDs of `PROJECT_ID_PATTERN` (`shared/box-groups.ts`),
+  and the folded sections are kept per host ID (at most 256 characters, `client/collapsed.ts`). A new ID or
+  another shape drops such a row from its group or unfolds the sections; nothing else depends on it.
 - **Paseo, Claude accounts** (`server/claude-accounts.ts`): `agent.turn.before` (any new turn ends an agent's
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);

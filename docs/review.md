@@ -15,7 +15,9 @@ server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these
 structure.
 The box overview and actions (server/box-command.ts, server/box-source.ts, server/box-actions.ts,
 shared/boxes.ts, shared/box-actions.ts, client/boxes-view.ts) run a program named in the daemon's
-environment, show what it lists and create, rebuild, stop, start and delete boxes with it.
+environment, show what it lists and create, rebuild, stop, start and delete boxes with it. The Boxes
+tab's own groups (shared/box-groups.ts, client/box-groups-view.ts) only sort its rows into sections,
+saved in a settings document of their own; they are display only.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -33,7 +35,8 @@ Severity:
   box name outside the box name pattern, or `rm none` (with or without `--data`); the program gets
   environment variables beyond the allowlist in docs/setup.md; its output reaches a log, an error, an
   RPC answer or a job, or is shown as anything but plain text; or a preview link that is not https
-  can be opened.
+  can be opened. Any value of the groups (a group ID or name, a key, a membership) that reaches the
+  box action path (an action request, the argv, the box command or its jobs).
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
