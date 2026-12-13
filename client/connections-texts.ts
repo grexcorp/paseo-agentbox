@@ -1,8 +1,10 @@
 import { BOX_TEXTS } from "./boxes-texts";
+import { ADD_ACCOUNT } from "../shared/claude-texts";
 import { count } from "./count";
 import { SETTINGS_TABS, type TabId } from "./nav";
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
+const SERVICES = "Services";
 
 /*
  * Every text of the Connections tab, in one place: the view model (`client/connections-view.ts`)
@@ -13,7 +15,7 @@ const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.titl
 
 export const CONNECTION_TEXTS = {
   intro: "What each project uses. Changes are made in the other tabs.",
-  tiles: { projects: BOX_TEXTS.projects, accounts: "Claude accounts", services: "Services" },
+  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES },
   tileLabel: (value: string, label: string) => `${value} ${label}`,
   /** A tile's number while it is not known yet. */
   unknown: "…",
@@ -25,7 +27,7 @@ export const CONNECTION_TEXTS = {
   moreLabel: BOX_TEXTS.moreLabel,
   box: "Box",
   claude: BOX_TEXTS.facts.claude,
-  services: "Services",
+  services: SERVICES,
   serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
   projectCount: (n: number) => count(n, "project"),
   none: "None",
@@ -49,5 +51,5 @@ export const CONNECTION_TEXTS = {
   /** A jump to the tab where something is changed or explained. */
   openIn: (id: TabId) => `Open in ${tabTitle(id)}`,
   change: "Change",
-  addAccount: "Add an Account",
+  addAccount: ADD_ACCOUNT,
 } as const;

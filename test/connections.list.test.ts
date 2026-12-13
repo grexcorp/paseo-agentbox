@@ -222,7 +222,7 @@ test("by Claude accounts: a section per account in the settings' order, the acti
 test("by Claude accounts without any account: one section with every project that says so, with the jump to add one", () => {
   const v = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "accounts" });
   assert.deepEqual(sectionsOf(v), [["No account", "4 projects", null, ["billing-api", "blog", "research-notes", "web-shop"]]]);
-  assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an Account", tab: "claude" } });
+  assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an account", tab: "claude" } });
   assert.equal(view({}, { pivot: "accounts" }).sections.every((s) => s.notice === null), true);
 });
 
@@ -581,4 +581,16 @@ test("the search field shows focus on its round edge, not as a square outline in
   assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
   assert.match(search, /borderColor: focused \? theme\.colors\.foreground : theme\.colors\.border/);
   assert.match(search, /outlineWidth: focused \? 1 : 0/);
+});
+
+test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
+  const literals = (file: string) => [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
+  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`));
+  const writing = (pattern: RegExp) => files.filter((f) => literals(f).some((t) => pattern.test(t)));
+  assert.deepEqual(writing(/^"Add an account"$/i), ["shared/claude-texts.ts"]);
+  // The tile takes the tab's title from its one home, SETTINGS_TABS.
+  assert.deepEqual(writing(/^"Claude accounts"$/).filter((f) => f.startsWith("client/connections-")), []);
+  assert.equal(literals("client/connections-texts.ts").filter((t) => t === '"Services"').length, 1);
+  assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
+  assert.equal(view().tiles[1]!.label, "Claude accounts");
 });

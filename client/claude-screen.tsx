@@ -14,7 +14,7 @@ import {
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
-import { CHECK_EVERY } from "../shared/claude-texts";
+import { ADD_ACCOUNT, CHECK_EVERY } from "../shared/claude-texts";
 import { claudeCheckRpc, claudeReopenRpc, claudeStatusRpc, type ClaudeStatus } from "../shared/claude-rpc";
 import {
   accountNameSchema,
@@ -344,7 +344,7 @@ function AddAccount({ values, save }: Shared) {
   return (
     <SettingsCard key={formKey}>
       <SettingsInput
-        label="Add an account"
+        label={ADD_ACCOUNT}
         hint="Its name as the gateway knows it. Add the display name and token date after with Edit."
         placeholder="work"
         initialValue=""
