@@ -15,7 +15,7 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until } from "./harness";
+import { createHarness, openRequest, settle, until, waitAsLongAgain } from "./harness";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
@@ -652,7 +652,7 @@ const IN_USE_MAY_STAY =
   "not every session the Infisical connection in use at the stop may have left active was looked for before the stop; " +
   "they may stay active until they expire";
 
-for (const read of ["answers only after the stop's time", "never answers"] as const) {
+for (const read of ["answers only after its share of the stop's time", "never answers"] as const) {
   test(`P5: a stop whose read of the settings ${read} revokes with the connection in use before it returns`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
@@ -662,21 +662,15 @@ for (const read of ["answers only after the stop's time", "never answers"] as co
     let answer!: (state: unknown) => void;
     const answered = new Promise((resolve) => (answer = resolve));
     let realRead!: () => Promise<any>;
-    const register = h.server.registerSettings.bind(h.server);
-    (h.server as any).registerSettings = (definition: any) => {
-      const handle = register(definition);
-      if (definition.id !== settingsDefinition.id) return handle;
-      realRead = () => handle.read();
-      const read = () => {
-        if (!holding) return handle.read();
-        readBegan();
-        return answered;
-      };
-      return { ...handle, read };
-    };
-    // The stop's time is the real one (1.8 s, as Paseo's SIGTERM comes 2 s after asking); the deadline
-    // of its read passes when the test says.
-    const readDeadline = new AbortController();
+    replaceSettingsRead(h, (real) => {
+      realRead = real;
+      if (!holding) return real();
+      readBegan();
+      return answered;
+    });
+    // Both by hand: the read's share passes when the test says, the stop's time never does.
+    const { end, timeLimit } = handLimit("stop", "stop read");
+    let requests = 0;
     const logs: string[] = [];
     const stop = createPlugin(h.server, {
       hostId: "testhost-1234",
@@ -684,36 +678,92 @@ for (const read of ["answers only after the stop's time", "never answers"] as co
       log: (m) => logs.push(m),
       pruneIntervalMs: 60_000,
       dataDir: join(h.dir, "data"),
-      timeLimit: (ms, purpose) => {
-        if (purpose === "stop read") return { signal: readDeadline.signal, clear: () => undefined };
-        const own = new AbortController();
-        const timer = setTimeout(() => own.abort(), ms);
-        return { signal: own.signal, clear: () => clearTimeout(timer) };
-      },
+      timeLimit,
+      createApi: (s) =>
+        client(s, (real) => ({
+          // The first session request gets no answer: a check for leftovers is noted for the connection.
+          createSession: (input, signal) => (++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal)),
+          // Once the read holds, that check cannot read its list, so the stop's report says what is left.
+          listOwnActiveSessions: (metadata, signal) =>
+            holding ? Promise.reject(new Error("list refused")) : real.listOwnActiveSessions(metadata, signal),
+        })),
     });
+    assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
     await h.runHook("agent.open.before", { request: openRequest() });
     assert.equal(mock.activeSessions().length, 1);
     // The client's access token no longer counts, so revoking needs a new login: a retired client cannot.
     mock.expireAccessTokens();
     holding = true;
+    let returned = false;
     let activeAtReturn = -1;
+    const started = Date.now();
+    let tookMs = 0;
     const stopped = stop().then(() => {
+      returned = true;
       activeAtReturn = mock.activeSessions().length;
+      tookMs = Date.now() - started;
     });
     await began;
-    readDeadline.abort();
+    end("stop read");
+    await until(() => returned, "the stop returned");
     await stopped;
     assert.equal(activeAtReturn, 0, "the session was revoked by the client in use, logging in again, before the stop returned");
-    if (read === "answers only after the stop's time") {
-      // Settings that make another connection, too late: the stop took none of them.
+    if (read === "answers only after its share of the stop's time") {
+      // Settings that make another connection, too late: the stop takes none of them. Asserted once
+      // the plugin had the answer and as long again as the stop took, so what it does with it shows.
       const state = await realRead();
       answer({ ...state, values: { ...state.values, projectId: "prj-other" } });
+      await answered;
+      await waitAsLongAgain(tookMs);
     }
     assert.ok(logs.includes("revoked 1 session(s) on stop"), `the log says the stop revoked the session: ${logs.join(" | ")}`);
     assert.ok(!logs.some((m) => m.includes("ran out of time")), "the stop did not run out of time");
+    assert.ok(
+      logs.some((m) => /looked for before the stop; they may stay active until they expire/.test(m)),
+      `the log says what the stop could not look for may stay: ${logs.join(" | ")}`,
+    );
     assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
   });
 }
+
+test("P5: the stop's time also ends its read of the settings when the read's own share has not passed", async () => {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  let holding = false;
+  let readBegan!: () => void;
+  const began = new Promise<void>((resolve) => (readBegan = resolve));
+  replaceSettingsRead(h, (real) => {
+    if (!holding) return real();
+    readBegan();
+    return new Promise(() => undefined);
+  });
+  const { end, timeLimit } = handLimit("stop", "stop read");
+  let revocations = 0;
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: () => undefined,
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+    timeLimit,
+    createApi: (s) =>
+      client(s, (real) => ({
+        revokeSession: (id, signal) => {
+          revocations++;
+          return real.revokeSession(id, signal);
+        },
+      })),
+  });
+  await h.runHook("agent.open.before", { request: openRequest() });
+  assert.equal(mock.activeSessions().length, 1);
+  holding = true;
+  const stopped = stop();
+  await began;
+  end("stop");
+  await stopped;
+  // The read's own share never passes: only the stop's time lets the stop's turn go on to revoke.
+  await until(() => revocations > 0, "the stop's turn went on past the read");
+});
 
 test("P5: once the stop's time is up, the stop does not read the settings, also when a launch ends just after", async () => {
   const hits: number[] = [];
