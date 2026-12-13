@@ -3,7 +3,9 @@
 // hooks, and awaits its `close()` in the stop. It reaches Paseo only through the plugin's `PluginHost`
 // (and the `PaseoCalls` its handlers get), files only through the plugin's `DataFolder` and Paseo's CLI
 // only through the plugin's one `PaseoCli`. While the messages document's `activeIn` is not
-// `agent-vault`, Switchboard still does the job and the part acts on nothing; its RPCs still answer reads.
+// `agent-vault`, Switchboard still does the job: the part changes nothing in Paseo and its RPCs still
+// answer reads (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still
+// writes the keys (docs/invariants.md, SC2).
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import { schedulesRpc } from "../../shared/switchboard/rpc";

@@ -749,6 +749,8 @@ export function createHost() {
     },
     settingsDefinition: () => settingsDefinition,
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
+    /** The names of every RPC registered on the host, in order. */
+    rpcNames: () => [...rpcs.keys()],
     /** Fires a hook as Paseo does and waits until every handler finished. */
     async fire(name: string, payload: unknown): Promise<void> {
       for (const handler of hooks.get(name) ?? []) {
@@ -792,6 +794,8 @@ export interface PartOptions {
   exec?: Exec;
   /** Any other of the part's deps. */
   deps?: Partial<Omit<SwitchboardDeps, "data" | "stop" | "cli">>;
+  /** Fills the data folder (`<host folder>/data`, not made yet) before the start. */
+  seed?: (dataDir: string) => void;
 }
 
 /** The part started on a fake host, and how to stop it as the plugin's stop does. */
@@ -826,6 +830,7 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
   const host = createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
   const stop = new PluginStop();
+  options.seed?.(join(host.dir, "data"));
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
   const cli = new PaseoCli({ stop, env, ...(options.exec ? { exec: options.exec } : {}) });

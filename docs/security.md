@@ -79,7 +79,9 @@ make the daemon run another program. It runs as the daemon user, without a shell
 group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's environment
 ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
-plugin. It signs in with the daemon's local credential and can do what the daemon's owner can.
+plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While Switchboard
+still does the job (the messages document's `activeIn` is not `agent-vault`), the Switchboard part runs only the
+schedule list, for the owner's schedules screen, never a create or a delete ([invariants](invariants.md), SC2).
 
 Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
 shape Switchboard uses. No option value may be empty or start with `-`; the prompt, which an agent writes, comes
