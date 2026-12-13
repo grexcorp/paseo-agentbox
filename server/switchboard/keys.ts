@@ -120,7 +120,9 @@ const isText = (value: unknown): value is string => typeof value === "string" &&
 /**
  * The record `value` if it is a thread record the plugin sealed for the agent `holder`, else null:
  * the fields with their types, `replies` a whole number from 0 to 5, `done` absent or true, and a MAC that
- * verifies (constant-time). A record edited, or copied from another agent, is null.
+ * verifies (constant-time). A record edited, or copied from another agent, is null. The MAC says nothing of
+ * freshness: an older record sealed for the same holder (fewer replies, no `done`) verifies too, so a decision
+ * takes the record through `ThreadState.fresh` (`thread-state.ts`), which counts it for no more than the part did.
  */
 export function verifyThread(secret: Buffer, holder: string, value: unknown): ThreadRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
