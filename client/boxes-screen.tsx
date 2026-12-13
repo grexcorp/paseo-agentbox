@@ -45,6 +45,7 @@ import {
 import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
+import { resetDocument } from "./settings-update";
 import { useTabProjects } from "./tab-projects";
 import {
   AttentionCard,
@@ -189,7 +190,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         <ClearGroupsModal
           theme={theme}
           close={() => setDialog(null)}
-          clear={() => void groupSettings.reset().then((ok) => (ok ? undefined : toast.error(BOX_TEXTS.groupsNotSaved)))}
+          clear={() => void resetDocument(groupSettings).then((ok) => (ok ? undefined : toast.error(BOX_TEXTS.groupsNotSaved)))}
         />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (

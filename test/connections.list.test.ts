@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
 import type { BoxesAnswer } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import {
@@ -22,6 +23,7 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
+import { nodesIn, parseSource, writesIn } from "./source-code";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -427,8 +429,8 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
     if (graph.has(file)) return;
     const code = override.get(file) ?? readFileSync(join(ROOT, file), "utf8");
     graph.set(file, code);
-    for (const [, spec] of code.matchAll(/(?:from|import)\s+"(\.{1,2}\/[^"]+)"/g)) {
-      const base = join(dirname(file), spec!);
+    for (const spec of moduleNames(file, code).filter((name) => /^\.{1,2}\//.test(name))) {
+      const base = join(dirname(file), spec);
       const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => existsSync(join(ROOT, f)));
       assert.ok(found, `${file} imports ${spec}, which is not found`);
       visit(found);
@@ -438,15 +440,32 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
   return graph;
 }
 
-/** The top-level function a place of a source lies in, by name; null outside any. */
-function functionAt(code: string, index: number): string | null {
-  let name: string | null = null;
-  for (const m of code.matchAll(/^(?:export )?function (\w+)/gm)) {
-    if (m.index! > index) break;
-    name = m[1]!;
+/**
+ * The modules a source names, read by the compiler: in an import or export, an `import x = require`,
+ * a dynamic `import()` or a `require()`. One named by anything but a string fails, as the graph
+ * could not follow it.
+ */
+function moduleNames(file: string, code: string): string[] {
+  const names: string[] = [];
+  const named = (spec: ts.Node | undefined, at: ts.Node) => {
+    assert.ok(spec !== undefined && ts.isStringLiteralLike(spec), `${file} names a module by more than a string: ${at.getText()}`);
+    names.push(spec.text);
+  };
+  for (const node of nodesIn(parseSource(file, code))) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) named(node.moduleSpecifier, node);
+    if (ts.isExternalModuleReference(node)) named(node.expression, node);
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      named(node.arguments[0], node);
+    }
   }
-  return name;
+  return names;
 }
+
+/**
+ * What writes a settings document (`writesIn` in test/source-code.ts): the updater's hook and function, the
+ * reset and the screens' reset that says a failure, and a document's own writes.
+ */
+const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"], methods: ["save", "reset", "reload"] };
 
 /**
  * What would let the Connections tab do more than read: a module of its import graph that is part of
@@ -471,19 +490,21 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
         (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
-    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
+    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
       problems.push(`${file} writes or reloads`);
-    }
-    // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
-    // itself, and the helper of the device settings, which writes one value at a time.
-    for (const write of code.matchAll(/\buseSettingsUpdater\s*(?:<[^>]*>)?\(|\.save\(|\.reset\(|\.reload\(/g)) {
-      const inside = functionAt(code, write.index!);
-      const allowed = file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting");
-      if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write[0]}`);
     }
     for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
       if (key !== "connectionsView") problems.push(`${file}: ${call} writes ${key} of the device settings`);
     }
+  }
+  // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
+  // itself (the hook, and the function it calls, which writes), the reset and the screens' reset that calls it
+  // (D4), and the helper of the device settings, which writes one value at a time.
+  for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS)) {
+    const allowed =
+      (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
+      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay"));
+    if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   }
   for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
@@ -505,6 +526,11 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   const problems = readOnlyProblems(new Map([[file, mutated]]));
   assert.ok(problems.some((p) => p.startsWith("client/credentials.tsx")), problems.join("\n"));
   assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
+  // An import in single quotes, and one at run time, are followed too.
+  for (const line of ["import { useCredentialStatus } from './credentials';", 'void import("./credentials");']) {
+    const found = readOnlyProblems(new Map([[file, `${real}\n${line}\n`]]));
+    assert.ok(found.some((p) => p.startsWith("client/credentials.tsx")), `${line}\n${found.join("\n")}`);
+  }
   // A write in the screen itself, too.
   assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
 });
@@ -533,6 +559,63 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     const problems = readOnlyProblems(override);
     assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings`)), problems.join("\n"));
   }
+  // The same through the updater's write itself, without the hook.
+  const direct = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { updateDocument } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void updateDocument(() => s, (v) => ({ ...v, defaultServices: [] })); }',
+  );
+  assert.ok(readOnlyProblems(new Map([[projects, direct]])).some((p) => p.startsWith(`${projects} writes settings in useStamp: updateDocument(`)));
+  // And through the reset.
+  const reset = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetDocument } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetDocument(s); }',
+  );
+  assert.ok(readOnlyProblems(new Map([[projects, reset]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetDocument(`)));
+  const resetAndSay = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetAndSay } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetAndSay(s, { error() {} }); }',
+  );
+  assert.ok(readOnlyProblems(new Map([[projects, resetAndSay]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetAndSay(`)));
+  // A write helper beside updateDocument, as an arrow or a function, and a save named by a string: each is a
+  // write of its own, not the updater's.
+  const update = "client/settings-update.ts";
+  const helperCaller = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { stampDefaults } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void stampDefaults(s as never); }',
+  );
+  for (const helper of [
+    "export const stampDefaults = (doc: Updatable<{ defaultServices: string[] }>) => doc.save({ defaultServices: [] }, doc.revision!);",
+    "export function stampDefaults(doc: Updatable<{ defaultServices: string[] }>) { return doc.save({ defaultServices: [] }, doc.revision!); }",
+    'export const stampDefaults = (doc: Updatable<{ defaultServices: string[] }>) => doc["save"]({ defaultServices: [] }, doc.revision!);',
+  ]) {
+    const problems = readOnlyProblems(new Map([[update, `${read(update)}\n${helper}\n`], [projects, helperCaller]]));
+    assert.ok(problems.some((p) => p.startsWith(`${update} writes settings in stampDefaults`)), `${helper}\n${problems.join("\n")}`);
+  }
+  // A writer imported under another name, and one exported under another name and imported by that one.
+  for (const added of [
+    'import { useVaultSettings } from "./settings-store";\nimport { updateDocument as stamp } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void stamp(() => s as never, (v: { defaultServices: string[] }) => ({ ...v, defaultServices: [] })); }',
+    'import { useVaultSettings, useSettingsUpdater as useWriter } from "./settings-store";\nexport function useStamp() { const w = useWriter(useVaultSettings()); return () => void w((v) => ({ ...v, defaultServices: [] })); }',
+  ]) {
+    const problems = readOnlyProblems(new Map([[projects, edit(projects, 'import type { TabProject } from "./boxes-view";', `import type { TabProject } from "./boxes-view";\n${added}`)]]));
+    assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings in useStamp`)), `${added}\n${problems.join("\n")}`);
+  }
+  const reexported = new Map([
+    [projects, edit(projects, 'import type { TabProject } from "./boxes-view";', 'import type { TabProject } from "./boxes-view";\nexport { updateDocument as stamp } from "./settings-update";')],
+    [store, `${read(store)}\nexport { useSettingsUpdater as useWriter };\n`],
+    [
+      screen,
+      edit(screen, "const views = useViewChoice();", "const views = useViewChoice();\n  void put; void useWriter;").replace(
+        'import { useBoxList } from "./box-list";',
+        'import { useBoxList } from "./box-list";\nimport { stamp as put } from "./tab-projects";\nimport { useWriter } from "./settings-store";',
+      ),
+    ],
+  ]);
+  const passedOn = readOnlyProblems(reexported);
+  for (const name of ["put", "useWriter"]) assert.ok(passedOn.some((p) => p.startsWith(`${screen} writes settings`) && p.endsWith(`: ${name}`)), `${name}\n${passedOn.join("\n")}`);
   // A second write of the device settings in the settings store, beside the one helper.
   const second = edit(
     store,
@@ -597,6 +680,13 @@ test("the Connections tab's texts write an ellipsis as one character, and its sc
   }
   const screen = readFileSync(join(dir, "connections-screen.tsx"), "utf8");
   assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
+});
+
+test("a count and what follows it are joined in the texts module, for a section of the list and a card of the map alike", () => {
+  assert.equal(CONNECTION_TEXTS.countLine("2 projects", "The active account"), "2 projects · The active account");
+  assert.equal(CONNECTION_TEXTS.countLine("2 projects", null), "2 projects");
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
+  assert.deepEqual(screen.match(/·/g) ?? [], []);
 });
 
 test("by projects, the header line and every row take their column widths from one constant, More and Less too", () => {

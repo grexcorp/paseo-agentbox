@@ -35,6 +35,8 @@ export const CONNECTION_TEXTS = {
   services: SERVICES,
   serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
   projectCount: (n: number) => count(n, "project"),
+  /** A section's or a map card's count, and what follows it (that the account is the active one). */
+  countLine: (count: string, extra: string | null) => (extra === null ? count : `${count} · ${extra}`),
   none: "None",
   checking: BOX_TEXTS.checking,
   /** In a row or under More, where a document that cannot be read leaves a value unknown. */

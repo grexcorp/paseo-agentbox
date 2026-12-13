@@ -228,6 +228,13 @@ refuses (the box busy, too many boxes changing at once, no box command) says so 
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
 not work, with the error ("The plugin stopped") behind *Details*.
 
+### Plain text
+
+A box's role, a profile's title and text ([setup](setup.md#profiles)) and a group's name are plain text: their
+characters are counted as code points (an emoji of one code point is one character; one made of several, such as
+a flag, counts each), and they take no control or format characters (tabs, line breaks, zero-width and direction
+marks, the Unicode line and paragraph separators) and no half of a surrogate pair alone, which is no text.
+
 ### Own groups
 
 Groups sort the list into sections, like folders: a row is in one group at most, and nothing else changes,
@@ -242,8 +249,7 @@ moves the row to a group, to none, or to a new group named there.
 A row's place is kept by its key: `box:NAME` for a row with a box name (a project whose folder name is a box
 name no other project has, or a box no project uses, the shared box too), so a box deleted and made again keeps
 its group, and a project and its box are one row; `project:ID` for a project without one, or whose box is ambiguous. A group name is 1 to
-40 characters without control or format characters (tabs, line breaks, zero-width and direction marks),
-trimmed, and unique ignoring case.
+40 characters of [plain text](#plain-text), trimmed, and unique ignoring case.
 
 The groups are a host settings document of their own, `box-groups`, which older plugin versions neither read
 nor rewrite: `{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>" } }`, at most 50 groups and

@@ -21,13 +21,18 @@ export interface BoxSourceOptions {
 /**
  * The box list: runs the box command (`server/box-command.ts`) with `ls --json` and, at the same
  * time, with `profiles --json`, each reading at most 1 MiB of its output and not its error output,
- * for at most 5 s. A failure of the list is one log line with the reason and no list (the profiles
- * are then not looked at); a failure of the profiles alone is one log line and no profiles. The
- * program's output never reaches the log or the answer, only the checked fields of the two lists.
+ * for at most 5 s. A failure of the list is one log line with the reason on each read and no list
+ * (the profiles are then not looked at); a failure of the profiles alone gives no profiles and one
+ * log line when its reason is new: a box command without `profiles` fails the same way on every
+ * read (every 2 s while a job runs), so the line is not written again until the reason changes or
+ * the profiles worked in between. The program's output never reaches the log or the answer, only
+ * the checked fields of the two lists.
  */
 export class BoxSource {
   private readonly shared = new SharedRead(() => this.run());
   private readonly now: () => number;
+  /** The reason of the last profiles failure logged; null after a read whose profiles worked. */
+  private profilesFailure: string | null = null;
 
   constructor(private readonly options: BoxSourceOptions) {
     this.now = options.now ?? Date.now;
@@ -73,15 +78,19 @@ export class BoxSource {
     return { available: true, boxes: list.boxes, skipped: list.skipped, profiles: this.profiles(profilesOutcome), checkedAt };
   }
 
-  /** The checked profiles of a run, or null with one log line naming why there are none. */
+  /** The checked profiles of a run, or null, with a log line naming why there are none when that reason is new. */
   private profiles(outcome: RunResult): BoxProfile[] | null {
     const list = !outcome.ok
       ? { ok: false as const, reason: outcome.reason }
       : outcome.code !== 0
         ? { ok: false as const, reason: `exit ${outcome.code}` }
         : parseProfiles(outcome.stdout);
-    if (list.ok) return list.profiles;
-    this.options.log(`box command: profiles: ${list.reason}`);
+    if (list.ok) {
+      this.profilesFailure = null;
+      return list.profiles;
+    }
+    if (list.reason !== this.profilesFailure) this.options.log(`box command: profiles: ${list.reason}`);
+    this.profilesFailure = list.reason;
     return null;
   }
 }

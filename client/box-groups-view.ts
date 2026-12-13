@@ -25,10 +25,11 @@ import { BOX_TEXTS } from "./boxes-texts";
  */
 
 /**
- * Writes a change with `update` (which applies it to the groups as saved by then) and gives the
- * one sentence the screen shows, or null. A change that changes nothing on the groups shown writes
- * nothing; one that changes nothing on the groups saved by then (a group deleted or a name taken
- * meanwhile) says so, as does a write that fails.
+ * Writes a change with `update` (the updater, `useSettingsUpdater`, which applies it to the groups as
+ * saved by then and never rejects: a save, reload or change that fails answers false, D4) and gives
+ * the one sentence the screen shows, or null. A change that changes nothing on the groups shown
+ * writes nothing; one that changes nothing on the groups saved by then (a group deleted or a name
+ * taken meanwhile) says so, as does a write that answers false.
  */
 export async function writeGroups(
   shown: BoxGroups,

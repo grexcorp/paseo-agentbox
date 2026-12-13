@@ -51,7 +51,13 @@ Kept here; a run does not derive them anew.
   `paseo.agents.ref(…).refresh/reload/send` (the calls in `PASEO_CALLS`, `server/stop.ts`); the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
-  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). No `paseo` CLI.
+  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Every write
+  of a whole settings document goes through `updateDocument` and every reset through `resetDocument`
+  (`client/settings-update.ts`, D4), which rely on `useSettings`' state (`SettingsState` in the SDK's client
+  contracts): `ready` may come without `values`, and the plugin then writes nothing and says so; `save` against
+  the revision shown answers false rather than throwing (a rejection is still caught and said); `reset` answers
+  whether it took and is not promised never to throw (a rejection is caught and said). A new state, or a change
+  of what `save` and `reset` answer, is a question for both functions. No `paseo` CLI.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin

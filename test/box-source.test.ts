@@ -378,6 +378,27 @@ test("B22: a profiles run that cannot start gives no profiles and one log line; 
   assert.deepEqual(logs, ["box command: profiles: cannot start (ENOENT)"]);
 });
 
+test("B22: a profiles run that fails the same way on every read logs once; another reason, or a failure after working again, logs again", async () => {
+  const { dir, boxes, logs } = withProfiles("exit-two");
+  const readAs = async (mode: string) => {
+    writeFileSync(join(dir, "profiles-mode"), mode);
+    const answer = await boxes.read();
+    assert.deepEqual([answer.available, answer.boxes], [true, ONE_BOX], mode);
+    return answer.profiles;
+  };
+  for (let i = 0; i < 3; i++) assert.equal(await readAs("exit-two"), null);
+  assert.deepEqual(logs, ["box command: profiles: exit 2"]);
+  for (let i = 0; i < 2; i++) assert.equal(await readAs("not-json"), null);
+  assert.deepEqual(logs, ["box command: profiles: exit 2", "box command: profiles: output is not valid JSON"]);
+  assert.equal((await readAs(""))?.length, 2);
+  assert.equal(await readAs("not-json"), null);
+  assert.deepEqual(logs, [
+    "box command: profiles: exit 2",
+    "box command: profiles: output is not valid JSON",
+    "box command: profiles: output is not valid JSON",
+  ]);
+});
+
 test("B8: a stop ends a profiles run under way at once, with what it started", async () => {
   const { dir, boxes, command, logs } = withProfiles("grandchild", 60_000);
   const started = Date.now();

@@ -25,6 +25,7 @@ import {
 } from "../client/boxes-view";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups } from "../client/box-groups-view";
 import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups, type GroupsChange } from "../shared/box-groups";
+import { updateDocument, type Updatable } from "../client/settings-update";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -1158,7 +1159,7 @@ test("Edit Groups: names to change, Delete per group, a field to add one, Done c
   assert.deepEqual([some.cancel, some.confirm], ["Cancel", "Done"]);
 });
 
-test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async () => {
+test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async (t) => {
   const shown = groupDoc([["g1", "Clients"]]);
   /** The groups another app saved meanwhile, with what the screen writes applied to them. */
   const store = (saved: BoxGroups, ok = true) => {
@@ -1189,6 +1190,19 @@ test("a group change the groups saved by then make pointless says so in one sent
   assert.equal(same.state.writes, 0);
   // A write that fails says so.
   assert.equal(await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update), "The groups weren't saved. Try again.");
+  // So does one whose save rejects or whose change throws: the updater answers false then (D4), never rejects.
+  t.mock.method(console, "error", () => {});
+  // The groups as saved: the same as shown, read anew.
+  const document = (save: () => Promise<boolean>): Updatable<BoxGroups> => ({ status: "ready", values: structuredClone(shown), revision: "r1", save, reload: async () => {} });
+  const add = addCheck(shown, "Lab").change!;
+  const rejects = (change: GroupsChange) => updateDocument(() => document(async () => Promise.reject(new Error("save failed"))), change);
+  assert.equal(await writeGroups(shown, add, rejects), "The groups weren't saved. Try again.");
+  const saves = (change: GroupsChange) => updateDocument(() => document(async () => true), change);
+  const throwsOnSaved: GroupsChange = (groups) => {
+    if (groups !== shown) throw new TypeError("change failed");
+    return add(groups);
+  };
+  assert.equal(await writeGroups(shown, throwsOnSaved, saves), "The groups weren't saved. Try again.");
 });
 
 test("a group change of several steps is made all or none: a step the groups saved by then refuse leaves them as they are, and says so", async () => {
@@ -1239,6 +1253,32 @@ test("G5: no two rows share a group key, for any box list, jobs, projects and gr
     }),
     params,
   );
+});
+
+test("no two rows share a row key, also when the box list names a box twice", () => {
+  // Box lists with repeats: the answer's schema checks each name (the app parses the answer with it) but lets a
+  // name through twice; only the daemon's own read of the list drops such names.
+  const withRepeats = fc
+    .tuple(fc.array(anyBox.filter((b) => BOX_NAME_PATTERN.test(b.name)), { maxLength: 8 }), fc.array(fc.nat(), { maxLength: 4 }))
+    .map(([boxes, again]) => (boxes.length === 0 ? boxes : [...boxes, ...again.map((i) => ({ ...boxes[i % boxes.length]!, state: "exited" }))]));
+  fc.assert(
+    fc.property(anyProjects, withRepeats, fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const, "loading" as const]) {
+        const view = boxesView(projects, result, NOW, state, g);
+        const keys = [...view.projects, ...view.others].map((r) => r.key);
+        assert.ok(keys.every((k) => typeof k === "string"), JSON.stringify(keys));
+        assert.equal(new Set(keys).size, keys.length, JSON.stringify(keys));
+        // Every row is still shown, once.
+        assert.deepEqual(view.sections.flatMap((s) => s.rows.map((r) => r.key)).sort(), [...keys].sort());
+      }
+    }),
+    params,
+  );
+  // The example: two boxes named web-shop are two rows, each with its own key.
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-shop", { state: "exited" })]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  const twice = view.others.filter((r) => r.name === "web-shop");
+  assert.equal(twice.length, 2);
+  assert.notEqual(twice[0]!.key, twice[1]!.key);
 });
 
 test("G5: a box name the list has twice: the project is ambiguous and keyed by its ID, the boxes get no key and no Move", () => {

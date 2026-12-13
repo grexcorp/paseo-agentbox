@@ -16,6 +16,7 @@ import { describeAssignment, entryLabel } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { assignedServices, setAssignment, setDefaultServices, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
+import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
 
 type Update = (change: (values: Settings) => Settings) => Promise<boolean>;
@@ -114,15 +115,9 @@ export function ProjectServicesEditor({
   const change = useCallback(
     async (next: (v: Settings) => string[] | null) => {
       setBusy(true);
-      let problem: string | null = null;
-      const ok = await update((v) => {
-        const changed = setAssignment(v, projectId, next(v));
-        problem = changed.problem;
-        return changed.values;
-      });
+      const said = await updateChanged(update, (v) => setAssignment(v, projectId, next(v)), "Could not save the assignment");
       setBusy(false);
-      if (problem) toast.error(problem);
-      else if (!ok) toast.error("Could not save the assignment");
+      if (said !== null) toast.error(said);
       // The server applies the change a moment later; then the status shows the revocation.
       setTimeout(() => void queryClient.invalidateQueries({ queryKey: statusKey(projectId) }), 800);
     },
@@ -202,15 +197,9 @@ function DefaultsEditor({
         catalogError={catalogError}
         onChange={(next) => {
           setBusy(true);
-          let problem: string | null = null;
-          return update((v) => {
-            const changed = setDefaultServices(v, next(v.defaultServices));
-            problem = changed.problem;
-            return changed.values;
-          }).then((ok) => {
+          return updateChanged(update, (v) => setDefaultServices(v, next(v.defaultServices)), "Could not save the defaults").then((said) => {
             setBusy(false);
-            if (problem) toast.error(problem);
-            else if (!ok) toast.error("Could not save the defaults");
+            if (said !== null) toast.error(said);
           });
         }}
         disabled={busy}

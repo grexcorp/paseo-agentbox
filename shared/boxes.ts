@@ -48,15 +48,18 @@ export function safePreview(value: unknown): string | null {
 }
 
 /**
- * Characters not taken in a role or a group's name: control characters (Cc: C0, DEL, C1), format
- * characters (Cf: zero-width characters, bidi overrides and isolates, the soft hyphen) and the
- * line and paragraph separators (Zl, Zp). Invisible, or able to turn the text around it.
+ * Characters not taken in a role, a profile's title or text, or a group's name: control characters
+ * (Cc: C0, DEL, C1), format characters (Cf: zero-width characters, bidi overrides and isolates, the
+ * soft hyphen) and the line and paragraph separators (Zl, Zp), invisible or able to turn the text
+ * around it; and half of a surrogate pair alone (Cs; with the `u` flag a proper pair is one code
+ * point and never matches), which is no text at all.
  */
-export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
 
 /**
- * How many characters `text` has, as a limit "in characters" counts them: code points, so an emoji
- * is one character, not the two UTF-16 code units `length` counts.
+ * How many characters `text` has, as a limit "in characters" counts them: code points, not the
+ * UTF-16 code units `length` counts. An emoji of one code point (such as U+1F600) is one; one made
+ * of several (a flag, a skin tone, a ZWJ sequence) counts each of them.
  */
 export function characterCount(text: string): number {
   return [...text].length;

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
-import { claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
+import { ACCOUNT_NAME, addAccount, canAddAccount, claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
 import { refusedAtKeyCost, watched } from "./cap-cost";
 
@@ -197,6 +197,38 @@ test("a change of a project's account keeps the settings valid: past the cap it 
         assert.equal(has(values.projectAccounts, id), account !== null);
         for (const key of Object.keys(before.projectAccounts)) if (key !== id) assert.equal(values.projectAccounts[key], before.projectAccounts[key]);
         assert.ok(Object.keys(values.projectAccounts).length <= MAX_PROJECTS);
+      },
+    ),
+    params,
+  );
+});
+
+/** `n` accounts, `a0` to `a<n-1>`. */
+const accounts = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `a${i}` }));
+
+test("adding an account keeps the settings valid: past the cap, or a name in the list or not valid, it changes nothing and says why", () => {
+  fc.assert(
+    fc.property(
+      fc.oneof(fc.constant(MAX_ACCOUNTS), fc.constant(MAX_ACCOUNTS - 1), fc.nat(3)),
+      fc.constantFrom("a0", "a1", "new", "other", "Not valid", ""),
+      fc.constantFrom("", "a0"),
+      (n, name, activeAccount) => {
+        const before: ClaudeSettings = claudeSettingsSchema.parse({ accounts: accounts(n), activeAccount });
+        const { values, problem } = addAccount(before, name);
+        assert.ok(claudeSettingsSchema.safeParse(values).success);
+        const full = n >= MAX_ACCOUNTS;
+        assert.equal(canAddAccount(before), full ? `At most ${MAX_ACCOUNTS} accounts` : null);
+        if (full || !ACCOUNT_NAME.test(name) || before.accounts.some((a) => a.name === name)) {
+          assert.equal(values, before);
+          assert.match(problem ?? "", /^[^.\n]+$/);
+          if (full) assert.equal(problem, canAddAccount(before));
+          return;
+        }
+        assert.equal(problem, null);
+        assert.deepEqual(values.accounts.slice(0, -1), before.accounts);
+        assert.equal(values.accounts.at(-1)?.name, name);
+        assert.equal(values.activeAccount, activeAccount || name);
+        assert.ok(values.accounts.length <= MAX_ACCOUNTS);
       },
     ),
     params,

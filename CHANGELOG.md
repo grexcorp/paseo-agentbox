@@ -8,7 +8,8 @@
   stay); while a chat or terminal runs in the box it says so, as *Set Up Again* does. A box with a role shows both
   locked with *Set by your admin.* The box command gets only `profiles --json`, `profile NAME PROFILE` or
   `profile NAME -`, and `memory NAME SIZE` or `memory NAME -`, built in the one argument builder; a profile list of
-  more than 50 entries is refused unread. Without a profile list (older box commands) nothing changes in the tab.
+  more than 50 entries is refused unread. Without a profile list (older box commands) nothing changes in the tab,
+  and the log names why once, not on every read of the box list.
 - A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
   its Agent Vault services. Three big numbers (projects, Claude accounts, services) choose whether the list is
   sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
@@ -29,7 +30,8 @@
   plugin version neither reads nor rewrites them.
 - A box's role from the box list, and a group's name, take no invisible characters: zero-width characters,
   direction marks and overrides and the Unicode line and paragraph separators are refused like control
-  characters (a box list entry with such a role is skipped).
+  characters (a box list entry with such a role is skipped), and so is half of a surrogate pair alone, there and in
+  a profile's title and text (docs/reference.md, "Plain text").
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
   titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
   colours are mixed from Paseo's theme, so they follow any theme. The cards the plugin draws take that clearer edge
@@ -53,6 +55,14 @@
   group, are made whole or not at all: when another device changed the groups meanwhile so that one part can no
   longer be made (a name taken, a renamed group deleted, a limit reached), nothing is saved and the tab says the
   groups changed meanwhile.
+- A settings change that cannot be written is always said: a document Paseo reports ready without its values is
+  no longer written (the change failed unseen, and on the Boxes tab nothing was said), and a write that fails in
+  any other way answers like one that was refused, so a screen never stays busy after it. *Use the stored
+  credentials* and *Reset* of settings that cannot be read now say in one sentence when they fail, too.
+- Two boxes of the same name in the box list no longer share one key on the Boxes tab, so each is drawn as its own row.
+- Adding a Claude account checks the limit of 20 accounts and the name against the list as saved by then: when
+  another device added an account meanwhile, the add says why in one sentence and changes nothing, where the save
+  failed with a general error before.
 
 ## 1.5.0
 

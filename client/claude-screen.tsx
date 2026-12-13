@@ -17,19 +17,22 @@ import {
 import { ADD_ACCOUNT, CHECK_EVERY } from "../shared/claude-texts";
 import { claudeCheckRpc, claudeReopenRpc, claudeStatusRpc, type ClaudeStatus } from "../shared/claude-rpc";
 import {
-  accountNameSchema,
+  addAccount,
+  addAccountProblem,
+  canAddAccount,
   claudeAccountSchema,
   claudeSettingsDefinition,
   gatewayUrlProblem,
-  MAX_ACCOUNTS,
   ACCOUNT_ENV,
   setProjectAccount,
   type ClaudeAccount,
   type ClaudeSettings,
 } from "../shared/claude-settings";
+import type { Changed } from "../shared/settings";
 import { accountOptions, accountViews, recommendationView, switchLine, waitingLine, type AccountView } from "./claude-view";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
+import { resetAndSay, SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill } from "./visuals";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -52,10 +55,18 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   const [checking, setChecking] = useState(false);
 
   const save = useCallback(
-    async (change: (values: ClaudeSettings) => ClaudeSettings, failed = "Could not save the settings") => {
+    async (change: (values: ClaudeSettings) => ClaudeSettings, failed: string = SETTINGS_TEXTS.notSaved) => {
       const ok = await update(change);
       if (!ok) toast.error(failed);
       return ok;
+    },
+    [update, toast],
+  );
+  const saveChanged = useCallback(
+    async (change: (values: ClaudeSettings) => Changed<ClaudeSettings>) => {
+      const said = await updateChanged(update, change, SETTINGS_TEXTS.notSaved);
+      if (said !== null) toast.error(said);
+      return said === null;
     },
     [update, toast],
   );
@@ -91,7 +102,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
               label="Restore the default settings"
               hint="Clears the list of Claude accounts on this host; the Agent Vault settings stay"
               actionLabel="Reset"
-              onPress={() => void settings.reset()}
+              onPress={() => void resetAndSay(settings, toast)}
             />
           ) : null}
         </SettingsCard>
@@ -103,7 +114,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   const data = status.data ?? null;
   const now = data?.now ?? Date.now();
   const views = accountViews(values, data, now);
-  const shared = { values, save, theme, checking, checkNow };
+  const shared = { values, save, saveChanged, theme, checking, checkNow };
 
   return (
     <>
@@ -133,6 +144,8 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
 interface Shared {
   values: ClaudeSettings;
   save(change: (values: ClaudeSettings) => ClaudeSettings, failed?: string): Promise<boolean>;
+  /** Saves a change that may be refused, and says the refusal or a failed write in one toast; true once saved. */
+  saveChanged(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
   theme: PluginTheme;
   checking: boolean;
   checkNow(account?: string): Promise<void>;
@@ -329,19 +342,11 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
   );
 }
 
-function AddAccount({ values, save }: Shared) {
+function AddAccount({ values, saveChanged }: Shared) {
   const [name, setName] = useState("");
   const [formKey, setFormKey] = useState(0);
   const trimmed = name.trim();
-  const problem =
-    trimmed === ""
-      ? null
-      : !accountNameSchema.safeParse(trimmed).success
-        ? (accountNameSchema.safeParse(trimmed).error?.issues[0]?.message ?? null)
-        : values.accounts.some((a) => a.name === trimmed)
-          ? "This account is already in the list"
-          : null;
-  const full = values.accounts.length >= MAX_ACCOUNTS;
+  const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
   return (
     <SettingsCard key={formKey}>
       <SettingsInput
@@ -350,19 +355,15 @@ function AddAccount({ values, save }: Shared) {
         placeholder="work"
         initialValue=""
         onChangeText={setName}
-        error={full ? `At most ${MAX_ACCOUNTS} accounts` : problem}
+        error={problem}
       />
       <SettingsAction
         label={values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"}
         actionLabel="Add"
-        disabled={trimmed === "" || problem !== null || full}
+        disabled={trimmed === "" || problem !== null}
         onPress={() =>
-          void save((v) => ({
-            ...v,
-            accounts: [...v.accounts, claudeAccountSchema.parse({ name: trimmed })],
-            activeAccount: v.activeAccount || trimmed,
-          })).then((ok) => {
-            if (!ok) return;
+          void saveChanged((v) => addAccount(v, trimmed)).then((saved) => {
+            if (!saved) return;
             setName("");
             setFormKey((k) => k + 1);
           })
@@ -412,37 +413,27 @@ function Switching({ values, save, theme, status, now }: Shared & { status: Clau
 
 const ACTIVE = "__active__";
 
-function ProjectRow({ projectRef, values, save }: Pick<Shared, "values" | "save"> & { projectRef: ProjectRef }) {
+function ProjectRow({ projectRef, values, saveChanged }: Pick<Shared, "values" | "saveChanged"> & { projectRef: ProjectRef }) {
   const name = useProject(projectRef, (p) => p.displayName);
-  const toast = useToast();
   const current = values.projectAccounts[projectRef.id] ?? ACTIVE;
   return (
     <SettingsSelect
       label={name ?? projectRef.id}
       value={current}
       options={[{ label: "The active account", value: ACTIVE }, ...accountOptions(values.accounts)]}
-      onValueChange={(value) => {
-        let problem: string | null = null;
-        void save((v) => {
-          const changed = setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value);
-          problem = changed.problem;
-          return changed.values;
-        }).then(() => {
-          if (problem) toast.error(problem);
-        });
-      }}
+      onValueChange={(value) => void saveChanged((v) => setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value))}
     />
   );
 }
 
-function ProjectAccounts({ hostId, values, save }: Shared & { hostId: string }) {
+function ProjectAccounts({ hostId, values, saveChanged }: Shared & { hostId: string }) {
   const refs = useProjects({ hosts: [hostId], orderBy: "displayName" });
   return (
     <SettingsSection title="Projects" info="A project can keep its own account, such as a work account for work projects. The others follow the active account.">
       <SettingsCard>
         {refs.length === 0 ? <SettingsRow label="No projects on this host yet" /> : null}
         {refs.map((ref) => (
-          <ProjectRow key={ref.id} projectRef={ref} values={values} save={save} />
+          <ProjectRow key={ref.id} projectRef={ref} values={values} saveChanged={saveChanged} />
         ))}
       </SettingsCard>
     </SettingsSection>

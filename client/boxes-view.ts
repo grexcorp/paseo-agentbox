@@ -143,7 +143,7 @@ export interface BoxChoices {
 }
 
 export interface BoxRow {
-  /** The project's ID, or `box:NAME` for a box no project maps to. */
+  /** The project's ID, or `box:NAME` for a box no project maps to (`box:NAME/2` and on for a name the list has twice). */
   key: string;
   /** The row's key in the groups (`box:NAME` or `project:ID`, see `shared/box-groups.ts`); null without one. */
   group: string | null;
@@ -445,8 +445,14 @@ export function boxesView(
   /**
    * The key of a row for a box no project maps to. Its name always has the box name form (the box
    * list's schema checks it, and so does the loop over names only a job knows), so `boxKey` gives one.
+   * The schema lets a name through twice, so each further row of a name gets `/2`, `/3`, … after it (a box name has no slash).
    */
-  const boxRowKey = (name: string) => boxKey(name)!;
+  const boxRows = new Map<string, number>();
+  const boxRowKey = (name: string) => {
+    const nth = (boxRows.get(name) ?? 0) + 1;
+    boxRows.set(name, nth);
+    return nth === 1 ? boxKey(name)! : `${boxKey(name)!}/${nth}`;
+  };
   /** The sections of the rows, and what the groups offer. */
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => ({
     ...view,
