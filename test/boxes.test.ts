@@ -408,7 +408,7 @@ test("B6: examples of folder names", () => {
 
 const PROFILE_KEYS = ["about", "name", "title"];
 const CONTROL_CHARS = ["\ud800", "\udfff", "\u0000", "\n", "\r", "\t", "\u007f", "\u0085", "​", "‎", "‮", "⁦", "⁩", "­", "﻿", " ", " "];
-/** Characters as the profile list counts them: code points, so an emoji is one, not two code units. */
+/** Characters as the profile list counts them: code points, so an emoji of one code point is one, not two code units. */
 const chars = (text: string) => [...text].length;
 /** Text without control or format characters or half a surrogate pair, of `min` to `max` characters. */
 const textArb = (min: number, max: number) =>

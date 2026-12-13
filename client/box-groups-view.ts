@@ -37,7 +37,9 @@ export async function writeGroups(
 ): Promise<string | null> {
   if (change(shown) === shown) return null;
   let changed = false;
-  // A write that rejects is said like one that fails, never left unseen (D4).
+  // A write that rejects is said like one that fails, never left unseen (D4). `update` is any function the
+  // caller hands in, not only `updateDocument`, which never rejects, so that promise is not this function's to
+  // rely on: its own test hands it one that rejects.
   const ok = await update((latest) => {
     const next = change(latest);
     changed = next !== latest;
