@@ -64,7 +64,7 @@ test("a huge record of projects is refused at the cost of listing its keys: 200k
   refusedAtKeyCost("200k with own account", projectAccounts, () => claudeSettingsSchema.safeParse({ projectAccounts }).success);
 });
 
-test("the settings documents cap their lists and records only with cappedArray and cappedRecord, which check the cap first", () => {
+test("the settings documents cap their lists and records only through shared/capped.ts, which checks the cap first", () => {
   for (const file of [
     "shared/settings.ts",
     "shared/claude-settings.ts",
@@ -74,8 +74,10 @@ test("the settings documents cap their lists and records only with cappedArray a
     "client/nav.tsx",
   ]) {
     const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
-    assert.doesNotMatch(source, /z\.array\(/, file);
-    assert.doesNotMatch(source, /z\.record\(/, file);
+    assert.doesNotMatch(source, /\bz\s*\.array\(/, file);
+    assert.doesNotMatch(source, /\bz\s*\.record\(/, file);
+    // A cap written again by hand (a check of a length or a key count) is a second way that this test cannot see.
+    assert.doesNotMatch(source, /\bz\s*\.custom\b/, file);
   }
 });
 

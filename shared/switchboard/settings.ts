@@ -1,6 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { cappedArray, cappedRecord } from "../capped";
+import { cappedArray, cappedListIn, cappedRecord } from "../capped";
 import { projectRecord, serviceNameSchema } from "../settings";
 
 /*
@@ -88,15 +88,11 @@ export const AGENT_SCHEDULE_DEFAULTS: AgentScheduleRules = agentScheduleRulesSch
  * whole document; one with more than `MAX_APPROVED` approved entries does, before any entry is read,
  * as the cap is checked outside the leniency.
  */
-const projectRulesSchema = z
-  .custom<unknown>(
-    (value) => {
-      const allowed = typeof value === "object" && value !== null ? (value as { allowed?: unknown }).allowed : undefined;
-      return !Array.isArray(allowed) || allowed.length <= MAX_APPROVED;
-    },
-    { message: `At most ${MAX_APPROVED}` },
-  )
-  .pipe(agentScheduleRulesSchema.catch(() => ({ ...AGENT_SCHEDULE_DEFAULTS, allowed: [] })));
+const projectRulesSchema = cappedListIn(
+  "allowed",
+  MAX_APPROVED,
+  agentScheduleRulesSchema.catch(() => ({ ...AGENT_SCHEDULE_DEFAULTS, allowed: [] })),
+);
 
 /**
  * The host settings document. Paseo sends it to every connected client, so it never holds a
