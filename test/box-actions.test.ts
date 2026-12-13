@@ -271,8 +271,8 @@ test("B11: examples", () => {
 test("B13: one module starts the box command, with the program from the daemon's environment and the builder's argv", () => {
   const files = shippedSources();
   const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
-  // Only this module can start a program at all, besides the runner of Paseo's CLI, which starts only `paseo` (PC7):
-  // LG3's check of child processes in test/plugin.test.ts, the one home of that rule.
+  // Only this module and the runner of Paseo's CLI, which starts only `paseo` (PC7), use server/child-run.ts, where
+  // every program starts: LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule.
   // The program is named only by the variable, read there from the daemon's environment.
   assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
   // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the

@@ -275,7 +275,7 @@ test("PC2: an exec put in its place gets the program paseo, the argv and the opt
   const exec: Exec = (file, args, options, callback) => {
     calls.push({ file, args, options });
     callback(...answers[calls.length - 1]!);
-    return { pid: 0 };
+    return {};
   };
   const { cli: runner } = cli({ PATH: "/usr/bin", PASEO_AGENT_ID: "agent-1" }, exec);
   const results: CliResult[] = [];
@@ -358,7 +358,7 @@ test("PC4: output up to the cap is read whole", async () => {
   const exec: Exec = (_file, _args, options, callback) => {
     assert.equal(options.maxBuffer, Buffer.byteLength(output));
     callback(null, output, "");
-    return { pid: 0 };
+    return {};
   };
   const { cli: runner } = cli({}, exec);
   const result = await runner.run(scheduleListArgv(), limits({ cliMaxBufferBytes: Buffer.byteLength(output) }));
@@ -394,7 +394,7 @@ test("PC5: once the stop has begun no run starts, also with a runner made after 
   const exec: Exec = (_file, _args, _options, callback) => {
     execs++;
     callback(null, "[]", "");
-    return { pid: 0 };
+    return {};
   };
   const { stop, cli: runner } = cli({}, exec);
   assert.deepEqual(await runner.run(scheduleListArgv(), limits()), { ok: true, output: [] });
@@ -451,14 +451,15 @@ test("PC6: neither output reaches a failure: an exit, a signal, output that is n
 test("PC7: one module starts paseo, names the program and makes its argv", () => {
   const files = shippedSources();
   const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
-  // A runner per program: the box command's and this one; nothing else starts a program (LG3's check of child
-  // processes in test/plugin.test.ts, the one home of that rule).
+  // A runner per program: the box command's and this one, the only users of server/child-run.ts, where every
+  // program starts (LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule).
   assert.deepEqual(where(/\bPASEO_PROGRAM\b/), ["server/paseo-cli.ts"]);
   // The argv type is made only by the builders, with one cast.
   assert.deepEqual(where(/as (unknown as )?PaseoArgv/), ["server/paseo-cli.ts"]);
   const own = files.find(([file]) => file === "server/paseo-cli.ts")![1];
   assert.equal(own.match(/as unknown as PaseoArgv/g)?.length, 1);
-  // The program is the constant; spawn gets only what the exec was handed.
-  assert.equal(own.match(/\bspawn\(/g)?.length, 1);
+  // The program is the constant; the run gets only what the exec was handed.
   assert.match(own, /exec\(\s*PASEO_PROGRAM,\s*argv,/);
+  assert.equal(own.match(/\brunInGroup\(/g)?.length, 1);
+  assert.match(own, /runInGroup\(\{\s*program: file,\s*argv: args,\s*daemonEnv: options\.env,/);
 });

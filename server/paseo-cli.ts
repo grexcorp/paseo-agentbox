@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
 import { isAbsolute } from "node:path";
+import { allowedVariables, runInGroup } from "./child-run";
 import type { StopState } from "./stop";
 
 /*
@@ -24,12 +24,7 @@ const ALLOWED_ENV = ["PATH", "HOME", "PASEO_HOME"] as const;
 
 /** The CLI's environment: only the allowed variables the daemon has set, nothing else. */
 export function paseoCliEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const key of ALLOWED_ENV) {
-    const value = daemonEnv[key];
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
+  return allowedVariables(daemonEnv, ALLOWED_ENV);
 }
 
 /** A Paseo schedule ID as the plugin passes it: no path or option characters. */
@@ -181,10 +176,12 @@ export interface ExecError {
 
 export type ExecCallback = (error: ExecError | null, stdout: string, stderr: string) => void;
 
-/** The started program as the runner sees it: its pid, which leads its process group, and a kill. */
+/**
+ * The started program as the runner sees it: `kill` ends the run, killing its process group and releasing its
+ * pipes. A fake may leave it out.
+ */
 export interface ExecChild {
-  readonly pid?: number | undefined;
-  kill?(signal: NodeJS.Signals): unknown;
+  kill?(): unknown;
 }
 
 /**
@@ -194,39 +191,30 @@ export interface ExecChild {
 export type Exec = (file: typeof PASEO_PROGRAM, args: readonly string[], options: ExecOptions, callback: ExecCallback) => ExecChild;
 
 /**
- * `execFile` in a process group of its own, without a shell. Node's `execFile` cannot start the
- * program detached, so its group could not be killed; this is the same call on `spawn`.
+ * The real exec: a run of server/child-run.ts (in `/`, as `options.cwd` always is), whose group is killed however
+ * it ends (PC3), its answers given as Node's `execFile` gives them. `options.env` holds only the allowed variables
+ * already; the run takes them again by the same list, and leaves out what Node would add.
  */
-export const execInGroup: Exec = (file, args, options, callback) => {
-  const child = spawn(file, [...args], {
-    cwd: options.cwd,
-    env: options.env,
-    shell: false,
-    // A process group of its own, so a time limit or a stop kills everything the program started.
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
+const execInGroup: Exec = (file, args, options, callback) => {
+  const run = runInGroup({
+    program: file,
+    argv: args,
+    daemonEnv: options.env,
+    allowedEnv: ALLOWED_ENV,
+    stderr: true,
+    timeoutMs: options.timeout,
+    maxBytes: options.maxBuffer,
+    whenOver: "fail",
+    killGroup: "always",
   });
-  const stdout = new Capped(options.maxBuffer);
-  const stderr = new Capped(options.maxBuffer);
-  let answered = false;
-  const answer = (error: ExecError | null) => {
-    if (answered) return;
-    answered = true;
-    child.stdout?.destroy();
-    child.stderr?.destroy();
-    callback(error, stdout.text(), stderr.text());
-  };
-  const read = (into: Capped) => (chunk: Buffer) => {
-    if (!into.add(chunk)) answer({ code: MAX_BUFFER });
-  };
-  child.stdout?.on("data", read(stdout));
-  child.stderr?.on("data", read(stderr));
-  child.on("error", (error: NodeJS.ErrnoException) => answer({ code: error.code ?? "error" }));
-  child.on("close", (code, signal) => answer(code === 0 && signal === null ? null : { code, signal }));
-  // The child never keeps the daemon up; the runner's timer does, for at most the time limit.
-  child.unref();
-  return child;
+  void run.result.then((end) => {
+    if (end.kind === "exit") callback(end.code === 0 && end.signal === null ? null : { code: end.code, signal: end.signal }, end.stdout, end.stderr);
+    else if (end.kind === "cannotStart") callback({ code: end.code ?? "error" }, "", "");
+    else if (end.kind === "timeout") callback({ code: null, killed: true, signal: "SIGKILL" }, "", "");
+    else if (end.kind === "tooMuchOutput") callback({ code: MAX_BUFFER }, "", "");
+    // A cancelled run was ended by the runner, which answered then.
+  });
+  return { kill: run.cancel };
 };
 
 export interface PaseoCliOptions {
@@ -266,15 +254,15 @@ export class PaseoCli {
       let child: ExecChild | undefined;
       let done = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      // However the run ends, its process group is killed: what the program started in the group and left
-      // running (holding the output or not) never outlives the run; a program in a session of its own
-      // (`setsid`) leaves the group and is out of reach. A group without members fails with ESRCH.
+      // However the run ends, the exec's kill ends it: its process group is killed, so what the program started in
+      // the group and left running (holding the output or not) never outlives the run, and its pipes are released;
+      // a program in a session of its own (`setsid`) leaves the group and is out of reach.
       const finish = (result: CliResult) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         this.running.delete(end);
-        killGroup(child);
+        child?.kill?.();
         resolve(result);
       };
       const end = () => finish({ ok: false, why: { kind: "stopped" } });
@@ -296,17 +284,6 @@ export class PaseoCli {
       // The limit holds even when the program has ended but something it started keeps its output open.
       timer = setTimeout(() => finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } }), limits.cliMs);
     });
-  }
-}
-
-/** Kills the program's process group; a child without a pid of its own (a fake) gets its own kill. */
-function killGroup(child: ExecChild | undefined): void {
-  const pid = child?.pid;
-  try {
-    if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) process.kill(-pid, "SIGKILL");
-    else child?.kill?.("SIGKILL");
-  } catch {
-    // The group is gone already.
   }
 }
 
@@ -345,24 +322,5 @@ function paseoError(output: string): string | null {
     return typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : null;
   } catch {
     return null;
-  }
-}
-
-/** Output kept up to a limit; false from `add` once more came than fits. */
-class Capped {
-  private readonly chunks: Buffer[] = [];
-  private size = 0;
-
-  constructor(private readonly max: number) {}
-
-  add(chunk: Buffer): boolean {
-    const room = this.max - this.size;
-    if (room > 0) this.chunks.push(chunk.length <= room ? chunk : chunk.subarray(0, room));
-    this.size += chunk.length;
-    return this.size <= this.max;
-  }
-
-  text(): string {
-    return Buffer.concat(this.chunks).toString("utf8");
   }
 }

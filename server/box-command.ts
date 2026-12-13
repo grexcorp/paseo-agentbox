@@ -1,6 +1,6 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
+import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -18,12 +18,7 @@ const ALLOWED_ENV = ["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRES
 
 /** The box command's environment: only the allowed variables the daemon has set, nothing else. */
 export function boxCommandEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const key of ALLOWED_ENV) {
-    const value = daemonEnv[key];
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
+  return allowedVariables(daemonEnv, ALLOWED_ENV);
 }
 
 /** Why the variable names no program to run, when it is set. */
@@ -102,91 +97,47 @@ export class BoxCommand {
 
   /** Runs the program with `argv`; never after the stop, never throws. */
   run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
-    return new Promise((resolve) => {
-      // Checked where the program starts: a run detached from the daemon must not begin once it stops.
-      if (this.stopped) {
-        resolve({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN });
-        return;
-      }
-      const program = this.program();
-      if (!program.ok) {
-        resolve({ ok: false, kind: "unavailable", reason: program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE });
-        return;
-      }
-      let child: ChildProcess;
-      try {
-        child = spawn(program.path, [...argv], {
-          cwd: "/",
-          env: boxCommandEnv(this.options.daemonEnv),
-          shell: false,
-          // A process group of its own, so a deadline or a stop kills the program with what it started in it.
-          detached: true,
-          stdio: ["ignore", "pipe", limits.stderr ? "pipe" : "ignore"],
-        });
-      } catch (error) {
-        resolve(cannotStart(error as NodeJS.ErrnoException));
-        return;
-      }
-      const stdout = new Capped(limits.maxBytes);
-      const stderr = new Capped(limits.maxBytes);
-      let done = false;
-      const finish = (result: RunResult, kill: boolean) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        this.running.delete(end);
-        if (kill && child.pid !== undefined) {
-          try {
-            process.kill(-child.pid, "SIGKILL");
-          } catch {
-            // The group is gone already.
-          }
-        }
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-        resolve(result);
-      };
-      const end = () => finish({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN }, true);
-      this.running.add(end);
-      // The deadline holds even when the program has ended but something it started keeps its
-      // output open. The timer keeps the daemon up for at most that long; the child never does.
-      const timer = setTimeout(
-        () => finish({ ok: false, kind: "timeout", reason: `timeout after ${limits.timeoutMs} ms` }, true),
-        limits.timeoutMs,
-      );
-      child.unref();
-      const read = (into: Capped) => (chunk: Buffer) => {
-        if (into.add(chunk) || limits.whenOver === "cut") return;
-        finish({ ok: false, kind: "tooMuchOutput", reason: tooMuchOutput(limits.maxBytes) }, true);
-      };
-      child.stdout?.on("data", read(stdout));
-      child.stderr?.on("data", read(stderr));
-      child.on("error", (error: NodeJS.ErrnoException) => finish(cannotStart(error), true));
-      child.on("close", (code, signal) => {
-        if (signal) finish({ ok: false, kind: "signal", reason: `ended by ${signal}` }, false);
-        else finish({ ok: true, code: code ?? -1, stdout: stdout.text(), stderr: stderr.text() }, false);
-      });
+    // Checked where the program starts: a run detached from the daemon must not begin once it stops.
+    if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN });
+    const program = this.program();
+    if (!program.ok) {
+      return Promise.resolve({ ok: false, kind: "unavailable", reason: program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE });
+    }
+    // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
+    // stop, at too much output of a list and at an error of the run, never after a normal end (B23).
+    const run = runInGroup({
+      program: program.path,
+      argv,
+      daemonEnv: this.options.daemonEnv,
+      allowedEnv: ALLOWED_ENV,
+      stderr: limits.stderr,
+      timeoutMs: limits.timeoutMs,
+      maxBytes: limits.maxBytes,
+      whenOver: limits.whenOver,
+      killGroup: "abnormal",
+    });
+    this.running.add(run.cancel);
+    return run.result.then((end) => {
+      this.running.delete(run.cancel);
+      return runResult(end, limits);
     });
   }
 }
 
-/** Output kept up to a limit; what comes after it is dropped. */
-class Capped {
-  private readonly chunks: Buffer[] = [];
-  private size = 0;
-
-  constructor(private readonly max: number) {}
-
-  /** Keeps what fits; false once more came than fits. */
-  add(chunk: Buffer): boolean {
-    const room = this.max - this.size;
-    if (room > 0) this.chunks.push(chunk.length <= room ? chunk : chunk.subarray(0, room));
-    this.size += chunk.length;
-    return this.size <= this.max;
-  }
-
-  text(): string {
-    return Buffer.concat(this.chunks).toString("utf8");
+/** A run's outcome from how it ended; a failure's reason names no part of the output. */
+function runResult(end: GroupRunEnd, limits: RunLimits): RunResult {
+  switch (end.kind) {
+    case "exit":
+      if (end.signal) return { ok: false, kind: "signal", reason: `ended by ${end.signal}` };
+      return { ok: true, code: end.code ?? -1, stdout: end.stdout, stderr: end.stderr };
+    case "cannotStart":
+      return { ok: false, kind: "cannotStart", reason: `cannot start (${end.code ?? "error"})` };
+    case "timeout":
+      return { ok: false, kind: "timeout", reason: `timeout after ${limits.timeoutMs} ms` };
+    case "tooMuchOutput":
+      return { ok: false, kind: "tooMuchOutput", reason: tooMuchOutput(limits.maxBytes) };
+    case "cancelled":
+      return { ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN };
   }
 }
 
@@ -194,9 +145,4 @@ class Capped {
 function tooMuchOutput(maxBytes: number): string {
   const mib = maxBytes / (1 << 20);
   return Number.isInteger(mib) ? `output over ${mib} MiB` : `output over ${maxBytes / 1024} KiB`;
-}
-
-/** The reason of a program that could not be started: the error code only. */
-function cannotStart(error: NodeJS.ErrnoException): RunResult {
-  return { ok: false, kind: "cannotStart", reason: `cannot start (${error.code ?? "error"})` };
 }
