@@ -7,6 +7,7 @@ import {
   darkTheme,
   dotColor,
   luminance,
+  markColors,
   meterColor,
   mix,
   pillColors,
@@ -243,4 +244,23 @@ test("a state word: running in the success colour, not working in the danger col
       assert.ok(contrast >= 4.5, `${dot} on ${colors.surface1}: ${contrast.toFixed(2)}:1`);
     }
   }
+});
+
+test("an account's mark: in every Paseo theme its letter reads at 4.5:1 or more on its fill, and the fill stands out from the page and a card at 3:1 or more", () => {
+  for (const colors of PASEO_THEMES) {
+    for (let slot = 0; slot < 6; slot++) {
+      const { fill, text } = markColors(slot, colors);
+      assert.ok(ratio(text, fill) >= 4.5, `letter on ${fill}: ${ratio(text, fill).toFixed(2)}:1`);
+      for (const base of [colors.surface0, colors.surface1]) assert.ok(ratio(fill, base) >= 3, `${fill} on ${base}: ${ratio(fill, base).toFixed(2)}:1`);
+    }
+  }
+});
+
+test("an account's mark: each of the first six accounts has a colour of its own, then the colours repeat", () => {
+  for (const colors of [PASEO_LIGHT, PASEO_DARK]) {
+    const fills = [0, 1, 2, 3, 4, 5].map((slot) => markColors(slot, colors).fill);
+    assert.equal(new Set(fills).size, 6);
+    assert.deepEqual(markColors(6, colors), markColors(0, colors));
+  }
+  assert.notDeepEqual(markColors(0, PASEO_LIGHT), markColors(0, PASEO_DARK));
 });
