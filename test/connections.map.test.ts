@@ -7,7 +7,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { connectionsView, START } from "../client/connections-list";
 import { MAP, PROJECT_CARD } from "../client/connections-layout";
-import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Rect, type Selection } from "../client/connections-map";
+import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
@@ -411,7 +411,7 @@ const anyLines = fc.uniqueArray(
   { maxLength: 14, selector: (e) => `${e.from} ${e.to}` },
 );
 
-test("N11: every line runs only across and down: from its source's right edge middle to its owner's lane, along it, into its target's left edge middle, for any rectangles", () => {
+test("N11: every line runs only across and down: from its source's right edge, on an even row near its middle, to its owner's lane, along it, into its target's left edge on an odd row near its middle, for any rectangles", () => {
   fc.assert(
     fc.property(anyLines, anyLayout, (edges, { rects, gaps }) => {
       const drawn = routes(edges, rects);
@@ -419,8 +419,16 @@ test("N11: every line runs only across and down: from its source's right edge mi
       assert.deepEqual(drawn.map((d) => `${d.from} ${d.to} ${d.strong}`), edges.filter((e) => rects.has(e.from) && rects.has(e.to)).map((e) => `${e.from} ${e.to} ${e.strong}`));
       const lanes = new Map<string, number>();
       for (const d of drawn) {
-        const start = middleRight(rects.get(d.from)!.rect);
-        const end = middleLeft(rects.get(d.to)!.rect);
+        const [start, , , end] = d.points as [Point, Point, Point, Point];
+        const source = middleRight(rects.get(d.from)!.rect);
+        const target = middleLeft(rects.get(d.to)!.rect);
+        // A line leaves on an even row and arrives on an odd one, each the nearest to the node's middle.
+        const step = MAP.ports.step;
+        assert.equal(start.x, source.x);
+        assert.equal(end.x, target.x);
+        assert.ok(Math.abs(start.y - source.y) <= step && Math.abs(end.y - target.y) <= step, "near the middle");
+        assert.equal(((start.y / step) % 2 + 2) % 2, 0, `leaves on ${start.y}`);
+        assert.equal(((end.y / step) % 2 + 2) % 2, 1, `arrives on ${end.y}`);
         assert.deepEqual(d.points, [start, { x: d.lane, y: start.y }, { x: d.lane, y: end.y }, end]);
         for (let i = 1; i < d.points.length; i++) {
           const [a, b] = [d.points[i - 1]!, d.points[i]!];
@@ -464,6 +472,87 @@ test("N11: every line runs only across and down: from its source's right edge mi
   );
 });
 
+/** A map as the screen stacks it: each column its nodes one under another, 8 px apart; in one of two, rows of one height that line up across the columns. */
+const anyStack = fc
+  .record({
+    aligned: fc.boolean(),
+    tops: fc.tuple(fc.integer({ min: 0, max: 60 }), fc.integer({ min: 0, max: 60 }), fc.integer({ min: 0, max: 60 })),
+    heights: fc.array(fc.double({ min: MAP.node.minHeight, max: 90, noNaN: true }), { minLength: 11, maxLength: 11 }),
+    widths: fc.tuple(fc.integer({ min: 60, max: 300 }), fc.integer({ min: 60, max: 300 }), fc.integer({ min: 60, max: 300 })),
+  })
+  .map(({ aligned, tops, heights, widths: [wa, wp, ws] }) => {
+    const xp = wa + MAP.gapBefore.projects;
+    const xs = xp + wp + MAP.gapBefore.services;
+    const nodes = new Map<string, Placed>();
+    let i = 0;
+    for (const [ids, left, width, c] of [[ACCOUNTS, 0, wa, 0], [PROJECTS, xp, wp, 1], [SERVICES, xs, ws, 2]] as const) {
+      let y = aligned ? 0 : tops[c];
+      for (const id of ids) {
+        const height = aligned ? MAP.node.minHeight : heights[i]!;
+        nodes.set(id, { column: columnOf(id), rect: { x: left, y, width, height } });
+        y += height + MAP.nodeGap;
+        i++;
+      }
+    }
+    return nodes;
+  });
+/** Lines as the model makes them: each project with one account or none, and any of the services. */
+const anyRelations = fc
+  .tuple(
+    fc.tuple(...PROJECTS.map(() => fc.option(fc.constantFrom(...ACCOUNTS), { nil: null }))),
+    fc.tuple(...PROJECTS.map(() => fc.subarray(SERVICES))),
+    fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
+  )
+  .map(([accounts, services, strong]) => {
+    const lines: MapEdge[] = PROJECTS.flatMap((p, i) => [
+      ...(accounts[i] === null ? [] : [{ from: accounts[i]!, to: p, kind: "account" as const, slot: 0, strong: false }]),
+      ...services[i]!.map((s) => ({ from: p, to: s, kind: "service" as const, slot: null, strong: false })),
+    ]);
+    return lines.map((e, i) => ({ ...e, strong: strong[i]! }));
+  });
+
+/** The three straight parts of a line, each with whose it is: the source's stub, the owner's lane, the target's stub. */
+function parts(d: Route) {
+  const [start, turn, back, end] = d.points as [Point, Point, Point, Point];
+  const owner = d.kind === "account" ? d.from : d.to;
+  return [
+    { a: start, b: turn, whose: d.from },
+    { a: turn, b: back, whose: owner },
+    { a: back, b: end, whose: d.to },
+  ].map((part) => ({ ...part, t: d.thickness }));
+}
+type Part = ReturnType<typeof parts>[number];
+/** Whether two straight parts lie on each other for more than a point: parallel, their strokes overlapping, along a length. */
+function overlaps(x: Part, y: Part): boolean {
+  const across = (p: Part) => p.a.y === p.b.y && p.a.x !== p.b.x;
+  const down = (p: Part) => p.a.x === p.b.x && p.a.y !== p.b.y;
+  const span = (u: number, v: number, w: number, z: number) => Math.min(Math.max(u, v), Math.max(w, z)) - Math.max(Math.min(u, v), Math.min(w, z));
+  const close = (u: number, v: number) => Math.abs(u - v) < (x.t + y.t) / 2;
+  if (across(x) && across(y)) return close(x.a.y, y.a.y) && span(x.a.x, x.b.x, y.a.x, y.b.x) > 0;
+  if (down(x) && down(y)) return close(x.a.x, y.a.x) && span(x.a.y, x.b.y, y.a.y, y.b.y) > 0;
+  return false;
+}
+
+test("N11: lines that share no node never lie on each other; lines of one node meet only on its own stub or lane; also where rows line up", () => {
+  fc.assert(
+    fc.property(anyRelations, anyStack, (edges, nodes) => {
+      const drawn = routes(edges, nodes);
+      for (const [i, d] of drawn.entries()) {
+        for (const e of drawn.slice(i + 1)) {
+          const common = new Set([d.from, d.to].filter((n) => n === e.from || n === e.to));
+          for (const x of parts(d)) {
+            for (const y of parts(e)) {
+              if (!overlaps(x, y)) continue;
+              assert.ok(x.whose === y.whose && common.has(x.whose), `${d.from} > ${d.to} lies on ${e.from} > ${e.to}: ${JSON.stringify([x, y])}`);
+            }
+          }
+        }
+      }
+    }),
+    params,
+  );
+});
+
 test("the lanes are ordered so that fewer lines cross: here the top account's lane lies left of the other's", () => {
   // Account a (top) uses the lowest project, account b the two above it. With a's lane left of b's, only b's line
   // from its node crosses a's lane; with a's lane right of b's, both of b's lines into its projects would.
@@ -486,6 +575,12 @@ test("the lanes are ordered so that fewer lines cross: here the top account's la
   const flipped = new Map([...rects].map(([id, n]) => [id, { ...n, rect: { ...n.rect, y: 200 - n.rect.y } }]));
   const again = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], flipped);
   assert.ok(again.find((d) => d.from === "account:a")!.lane < again.find((d) => d.from === "account:b")!.lane);
+});
+
+test("lines leave and reach a node on rows at least a strong line apart", () => {
+  assert.ok(MAP.ports.step >= MAP.line.strong, String(MAP.ports.step));
+  // Near the middle: a row is never further from it than a quarter of the lowest node.
+  assert.ok(MAP.ports.step <= MAP.node.minHeight / 4);
 });
 
 test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes, dimmed nodes still readable", () => {

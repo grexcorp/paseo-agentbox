@@ -112,6 +112,12 @@ export const MAP = {
    * gap from `serviceFrom` (a share of it) on, near the services; a line turns with a `radius`.
    */
   lanes: { margin: 16, serviceFrom: 0.2, radius: 6 },
+  /**
+   * Where lines leave and reach a node: near its middle, on rows `step` apart, lines leaving on even
+   * rows and lines arriving on odd ones, so where rows of two columns line up a line leaving one
+   * node never runs on a line arriving at another. A step of at least the strong line keeps them apart.
+   */
+  ports: { step: 4 },
   line: { faint: 1.5, strong: 2.5 },
   dimmed: 0.35,
   share: { accounts: 1, projects: 1.3, services: 1 },

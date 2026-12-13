@@ -294,9 +294,15 @@ interface Gap {
 }
 
 const middle = (r: Rect) => r.y + r.height / 2;
+const ROW = 2 * MAP.ports.step;
+/** Where a line leaves a node: the even row nearest its middle. */
+const exitAt = (r: Rect) => ROW * Math.round(middle(r) / ROW);
+/** Where a line reaches a node: the odd row nearest its middle, never an even one. */
+const entryAt = (r: Rect) => ROW * Math.round((middle(r) - MAP.ports.step) / ROW) + MAP.ports.step;
 
 /**
- * Where each line runs, only across and down: every account has a lane of its own between the
+ * Where each line runs, only across and down, leaving its source on an even row near its middle and
+ * reaching its target on an odd one (`MAP.ports`): every account has a lane of its own between the
  * accounts and the projects, every service one near the services, so each reads as a small tree.
  * The lanes of a gap lie evenly apart inside it, a margin from the nodes, in the order of their
  * owners down the column or the reverse, whichever makes fewer lines cross. A line whose nodes are
@@ -330,8 +336,8 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
     for (const [owner, x] of chosen) lanes.set(owner, x);
   }
   return measured.map((e) => {
-    const start = { x: rects.get(e.from)!.x + rects.get(e.from)!.width, y: middle(rects.get(e.from)!) };
-    const end = { x: rects.get(e.to)!.x, y: middle(rects.get(e.to)!) };
+    const start = { x: rects.get(e.from)!.x + rects.get(e.from)!.width, y: exitAt(rects.get(e.from)!) };
+    const end = { x: rects.get(e.to)!.x, y: entryAt(rects.get(e.to)!) };
     const lane = lanes.get(e.kind === "account" ? e.from : e.to)!;
     const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
     return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, pieces: pieces(start, end, lane, thickness) };
@@ -342,7 +348,7 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
 function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, gap: Gap, lanes: ReadonlyMap<string, number>): number {
   const spans = new Map<string, [number, number]>();
   for (const e of lines) {
-    const ys = [middle(rects.get(e.from)!), middle(rects.get(e.to)!)];
+    const ys = [exitAt(rects.get(e.from)!), entryAt(rects.get(e.to)!)];
     const [lo, hi] = spans.get(gap.owner(e)) ?? [Infinity, -Infinity];
     spans.set(gap.owner(e), [Math.min(lo, ...ys), Math.max(hi, ...ys)]);
   }
@@ -351,7 +357,7 @@ function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, 
   for (const e of lines) {
     const own = gap.owner(e);
     const x = lanes.get(own)!;
-    for (const piece of [[own, gap.left, x, middle(rects.get(e.from)!)], [own, x, gap.right, middle(rects.get(e.to)!)]] as const) {
+    for (const piece of [[own, gap.left, x, exitAt(rects.get(e.from)!)], [own, x, gap.right, entryAt(rects.get(e.to)!)]] as const) {
       across.set(piece.join(" "), [...piece]);
     }
   }
