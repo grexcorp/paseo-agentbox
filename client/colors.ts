@@ -153,3 +153,12 @@ export function markColors(slot: number, colors: Colors): { fill: string; text: 
 export function openCardEdge(colors: Colors): string {
   return darkTheme(colors) ? colors.foregroundMuted : colors.foreground;
 }
+
+/**
+ * The lines of the Connections tab's map: faint ones a little off the theme's border, so many of
+ * them stay quiet, and strong ones (what belongs to the selection) in the text colour, so they stand
+ * out in a dark theme too. An account's strong line takes its mark's colour instead.
+ */
+export function mapLineColors(colors: Colors): { faint: string; strong: string } {
+  return { faint: mix(colors.border, colors.foreground, 0.06), strong: colors.foreground };
+}
