@@ -9,6 +9,7 @@ import {
   classify,
   DAY,
   decideSwitch,
+  failedCheck,
   HOUR,
   keepLimitChecks,
   limitedUntil,
@@ -719,8 +720,9 @@ test("C8: a limit a general check found holds through any run of failed checks u
       if (end !== null && end > NOW) {
         assert.equal(state.kind, "limited", "the limit holds until its end, whatever failed after it");
         assert.equal(state.kind === "limited" && state.until, end);
-        // The newest check failing is still told, beside the limit.
-        const failed = latest?.kind === "error" && latest.error !== "limited" ? { error: latest.error, status: latest.status, at: latest.at } : undefined;
+        // The newest check failing is still told, beside the limit, while it is as recent as one told without a limit.
+        const current = latest?.kind === "error" && latest.error !== "limited" && NOW - latest.at <= 30 * MINUTE;
+        const failed = current ? { error: latest.error, status: latest.status, at: latest.at } : undefined;
         assert.deepEqual(state.kind === "limited" && state.failed, failed);
       } else if (!latest || NOW - latest.at > 30 * MINUTE) assert.equal(state.kind, "unknown", "a stale check says nothing");
       else if (checks.at(-1)!.told === "failed") assert.equal(state.kind, "error", "after the limit's end, the failed check decides");
@@ -729,6 +731,18 @@ test("C8: a limit a general check found holds through any run of failed checks u
     }),
     params,
   );
+});
+
+test("C8: a failed check after a limit is told beside it only while it is recent, as without the limit", () => {
+  // a: refused at its weekly limit 50 hours ago, then a check whose token was refused 48 hours ago, nothing since.
+  const full = classify({ status: 200, headers: rateHeaders(0.4, 1) }, NOW - 50 * HOUR);
+  const rejected = classify({ status: 401, headers: { "request-id": "req_1" } }, NOW - 48 * HOUR);
+  assert.equal(accountState([rejected], NOW).kind, "unknown", "without the limit, the old failure says nothing");
+  const state = accountState([full, rejected], NOW);
+  assert.equal(state.kind, "limited");
+  assert.equal(failedCheck(state), null, "with the limit, the old failure says nothing either");
+  const recent = classify({ status: 401, headers: { "request-id": "req_1" } }, NOW - 30 * MINUTE);
+  assert.deepEqual(failedCheck(accountState([full, recent], NOW)), { error: "token-rejected", status: 401, at: NOW - 30 * MINUTE }, "a recent one is told");
 });
 
 test("C8: a weekly limit found before a failed general check counts for an agent's model whose own limit ends earlier", () => {

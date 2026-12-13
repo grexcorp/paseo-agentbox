@@ -25,8 +25,8 @@ the login of every account and that your agents already reach Claude through. Th
   usage list. Opening an agent whose account failed its last check sends a notification (once per account
   within 30 minutes). A check that fails tells nothing of the limits: a 5-hour or weekly limit found before it
   still holds until its reset, however many failed checks follow, and the account is checked again just after
-  that reset. Until then the card says *Problem* with the limit, when it is free again and what went wrong; Paseo's
-  usage card says the same, with how long the limit lasts.
+  that reset. While the failed check is recent (30 minutes), the card says *Problem* with the limit, when it is free
+  again and what went wrong; Paseo's usage card says the same, with how long the limit lasts.
 
 ## What the gateway provides
 

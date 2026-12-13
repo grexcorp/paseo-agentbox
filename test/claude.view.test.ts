@@ -100,6 +100,15 @@ test("C8: an account at its limit whose newest check failed shows the problem, a
   assert.match(tile!.line, /^Work: token no longer works\./);
 });
 
+test("C8: an account at its limit whose newest check failed long ago shows the limit alone, as without the limit", () => {
+  const full: Reading = { ...ok(0.4, 1, NOW - 6 * HOUR), rejected: true } as Reading;
+  const failed: Reading = { at: NOW - 5 * HOUR, kind: "error", error: "token-rejected", status: 401, retryAt: null };
+  const [work] = accountViews(settings(), status({ work: [full, failed], private: [ok(0.1, 0.1)] }), NOW);
+  assert.deepEqual(work!.pill, { tone: "danger", word: "At limit" });
+  assert.match(work!.notice!.text, /^Limit reached, free again at /);
+  assert.doesNotMatch(work!.notice!.text, /token/, "nothing of the five-hour-old check");
+});
+
 test("the token line: unknown date, ends soon, ended", () => {
   const dated = (tokenCreated: string) =>
     accountViews(settings({ accounts: [{ name: "work", label: "", tokenCreated, autoSelect: true }] }), null, NOW)[0]!.token;

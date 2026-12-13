@@ -480,7 +480,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         request.agentId,
       );
     }
-    // Also at a limit found before the failed check: the failure is told as before.
+    // Also at a limit found before the failed check: a recent failure is told as without the limit.
     const failed = failedCheck(accountState(store.history(account), at));
     if (failed) {
       notify(`warn:${account}:${failed.error}`, notifications.openWarning(label(account), failed.error), request.agentId);

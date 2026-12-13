@@ -992,6 +992,21 @@ test("C8: an account at its limit whose newest check failed: Paseo's usage card 
   await stop();
 });
 
+test("C8: an account at its limit whose newest check failed long ago: no warning at an open, as without the limit", async () => {
+  let t = Date.now();
+  const { h, stop } = start({}, { now: () => t, timers: [] });
+  gateway.answers.a = usage(0.5, 1, 429);
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  gateway.answers.a = { status: 401, headers: { "request-id": "r" } };
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  // Timed checks are off: nothing checks a again for five hours.
+  t += 5 * HOUR;
+  const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "a", "switching is off: the agent keeps its account");
+  assert.deepEqual(h.notifications.filter((n) => /token no longer works/.test(n.title)), [], "no warning about a five-hour-old check");
+  await stop();
+});
+
 test("C7: a waiting agent goes on with an account only once a check with its model finds room there, not by the general check alone", async () => {
   // a refuses the agent's model; b is full, and its check with the model fails.
   gateway.answers.a = usage(0.15, 0.54);

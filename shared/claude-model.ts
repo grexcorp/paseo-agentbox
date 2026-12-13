@@ -242,7 +242,7 @@ export type AccountState =
       until: number;
       /** The check that found the limit. */
       reading: Reading;
-      /** The newest check, when it failed after the one that found the limit: the limit still holds, and the failure is told beside it. */
+      /** The newest check, when it failed after the one that found the limit and is not stale: the limit still holds, and the failure is told beside it. */
       failed?: FailedCheck;
     }
   | {
@@ -257,7 +257,8 @@ export type AccountState =
 /**
  * An account as its checks show it now. A limit found by the newest check that told the limit
  * (`limitChecks`) holds until its end, also while that check is stale and while checks that failed
- * otherwise came after it; the newest of those is kept beside it (`failed`). Without such a limit,
+ * otherwise came after it; the newest of those is kept beside it (`failed`) while it is not stale,
+ * as a failed check without a limit. Without such a limit,
  * the newest check decides: stale, or a limit that has ended since, says nothing; a failed one is an
  * error.
  */
@@ -266,7 +267,9 @@ export function accountState(history: readonly Reading[], now: number): AccountS
   const told = limitChecks(history).at(-1);
   const until = limitedUntil(told, now);
   if (until !== null && told) {
-    const failed = latest && latest !== told && latest.kind === "error" ? { error: latest.error, status: latest.status, at: latest.at } : null;
+    // A failed check is told only while it is recent, as without the limit: a stale one says nothing.
+    const current = latest && latest !== told && latest.kind === "error" && now - latest.at <= STALE_MS;
+    const failed = current ? { error: latest.error, status: latest.status, at: latest.at } : null;
     return { kind: "limited", until, reading: told, ...(failed ? { failed } : {}) };
   }
   if (!latest || now - latest.at > STALE_MS || limitEnded(history, now)) return { kind: "unknown" };
