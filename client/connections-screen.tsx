@@ -585,13 +585,14 @@ function ViewSwitch({ chosen, look, onChoose }: { chosen: ConnectionsLook; look:
   const { theme, quiet } = look;
   const { foreground, surface0, surface1, border } = theme.colors;
   return (
-    <View style={{ flexDirection: "row", padding: 2, gap: 2, borderRadius: 9999, borderWidth: 1, borderColor: border, backgroundColor: surface1 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", padding: 2, gap: 2, borderRadius: 9999, borderWidth: 1, borderColor: border, backgroundColor: surface1 }}>
       {LOOKS.map((look) => (
         <Pressable
           key={look}
-          accessibilityRole="button"
+          accessibilityRole="tab"
           accessibilityLabel={CONNECTION_TEXTS.looks[look]}
           accessibilityState={{ selected: chosen === look }}
+          aria-selected={chosen === look}
           onPress={() => onChoose(look)}
           style={{ paddingHorizontal: 14, paddingVertical: 4, borderRadius: 9999, backgroundColor: chosen === look ? foreground : "transparent" }}
         >
@@ -749,6 +750,7 @@ function MapNodeButton({
       accessibilityRole="button"
       accessibilityLabel={node.accessibilityLabel}
       accessibilityState={{ selected: node.selected }}
+      aria-selected={node.selected}
       onPress={onPress}
       onLayout={(event) => onPlaced(event.nativeEvent.layout)}
       style={({ pressed }) => ({

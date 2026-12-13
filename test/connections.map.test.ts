@@ -485,3 +485,14 @@ test("every node is a pill button that says what it is and what it relates to, a
   // The title on one line, cut with an ellipsis.
   assert.match(node, /<Text numberOfLines=\{1\}/);
 });
+
+test("the web announces what is selected: map nodes and the List or Map switch set aria-selected, as native gets accessibilityState", () => {
+  // React Native Web makes no aria-selected of accessibilityState; it does of the aria prop.
+  assert.match(component("MapNodeButton"), /aria-selected=\{node\.selected\}/);
+  const toggle = component("ViewSwitch");
+  // A tab is where aria-selected belongs: the switch is a tab list of two.
+  assert.match(toggle, /accessibilityRole="tablist"/);
+  assert.match(toggle, /accessibilityRole="tab"/);
+  assert.match(toggle, /aria-selected=\{chosen === look\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === look \}\}/);
+});
