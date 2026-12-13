@@ -71,6 +71,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
   const workspaces = new Map<string, FakeWorkspace>();
   const reloaded: string[] = [];
   const metadataWrites: Array<{ id: string; patch: Record<string, unknown> }> = [];
+  /** The other changes made to Paseo (agents created, archived or given metadata, workspaces archived), by call. */
+  const changes: string[] = [];
   const paseo = {
     workspaces: {
       ref: (id: string) => ({
@@ -83,10 +85,36 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
           const ws = workspaces.get(id);
           if (ws) ws.metadata = { ...(ws.metadata ?? {}), ...patch };
         },
+        archive: async () => {
+          changes.push(`workspace.archive ${id}`);
+          return { requestId: "r", workspaceId: id, archivedAt: "2026-12-04T09:00:00.000Z", error: null };
+        },
       }),
     },
+    projects: {
+      list: async () => ({ requestId: "r", projects: [] }),
+    },
+    providers: {
+      snapshot: async () => ({ requestId: "r", entries: [] }),
+    },
     agents: {
+      list: async () => ({ requestId: "r", entries: [], pageInfo: { nextCursor: null, prevCursor: null, hasMore: false } }),
+      create: async () => {
+        changes.push("agents.create");
+        return paseo.agents.ref("created-1");
+      },
       ref: (id: string) => ({
+        id,
+        timeline: {
+          refetch: async () => ({ requestId: "r", agentId: id, entries: [], hasOlder: false, hasNewer: false, error: null }),
+        },
+        setMetadata: async () => {
+          changes.push(`agent.setMetadata ${id}`);
+        },
+        archive: async () => {
+          changes.push(`agent.archive ${id}`);
+          return { archivedAt: "2026-12-04T09:00:00.000Z" };
+        },
         refresh: async () => ({ agent: { id, model: agentModels.get(id) ?? null }, project: null }),
         reload: async () => {
           if (failingAgents.has(id)) throw new Error(`agent ${id} could not be reloaded`);
@@ -148,6 +176,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     workspaces,
     reloaded,
     sent,
+    changes,
     failingAgents,
     agentModels,
     notifications,

@@ -9,7 +9,7 @@ import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
-import { PluginStop, type PaseoCalls } from "../server/stop";
+import { PASEO_CALLS, PluginStop, type PaseoCalls } from "../server/stop";
 import { statusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
@@ -141,6 +141,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
     files: files(h.dir),
     reloaded: [...h.reloaded],
     metadata: h.metadataWrites.length,
+    changes: h.changes.length,
     probes: probes.length,
   };
   const names = h.rpcNames();
@@ -174,6 +175,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.deepEqual(files(h.dir), before.files, "no file written or deleted");
   assert.deepEqual(h.reloaded, before.reloaded, "no agent reloaded");
   assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
+  assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
 });
@@ -315,6 +317,7 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
     reloaded: [...h.reloaded],
     sent: h.sent.length,
     metadata: h.metadataWrites.length,
+    changes: h.changes.length,
     notifications: h.notifications.length,
     probes: probes.length,
   };
@@ -327,6 +330,7 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
   assert.deepEqual(h.reloaded, before.reloaded, "no agent reloaded");
   assert.equal(h.sent.length, before.sent, "no message sent");
   assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
+  assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
   assert.equal(h.notifications.length, before.notifications, "no notification sent");
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
@@ -553,6 +557,7 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
   const before = {
     files: files(dir),
     metadata: h.metadataWrites.length,
+    changes: h.changes.length,
     reloaded: h.reloaded.length,
     sent: h.sent.length,
     notifications: h.notifications.length,
@@ -570,24 +575,42 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
     await assert.rejects(write(), (error: Error) => error.message === STOPPED, `${name} refuses`);
   }
 
-  // Every call the plugin can make on Paseo: only reads still answer.
-  const handles = { workspace: paseo.workspaces.ref("ws-a"), agent: paseo.agents.ref("agent-1") };
-  const calls = Object.entries(handles).flatMap(([kind, handle]) =>
-    Object.entries(handle).map(([name, call]) => ({ name: `${kind}.${name}`, call: call as (...args: unknown[]) => Promise<unknown> })),
-  );
-  assert.ok(calls.some((c) => c.name === "workspace.setMetadata") && calls.some((c) => c.name === "agent.reload"));
-  for (const { name, call } of calls) {
-    if (name.endsWith(".refresh")) {
-      await call();
-      continue;
+  // Every call the plugin can make on Paseo, each entry of PASEO_CALLS reached as handlers reach it:
+  // only reads still answer. A group added to PASEO_CALLS fails the typecheck here until it is listed.
+  const agent = paseo.agents.ref("agent-1");
+  const handles: Record<keyof typeof PASEO_CALLS, object> = {
+    agents: paseo.agents,
+    agent,
+    agentTimeline: agent.timeline,
+    workspace: paseo.workspaces.ref("ws-a"),
+    projects: paseo.projects,
+    providers: paseo.providers,
+  };
+  let walked = 0;
+  for (const [group, handle] of Object.entries(handles)) {
+    const listed: Record<string, "read" | "change"> = PASEO_CALLS[group as keyof typeof PASEO_CALLS];
+    // A handle offers no call PASEO_CALLS does not list; `ref` only leads to another handle.
+    const offered = Object.entries(handle)
+      .filter(([name, value]) => typeof value === "function" && name !== "ref")
+      .map(([name]) => name);
+    assert.deepEqual(offered.sort(), Object.keys(listed).sort(), `${group} offers exactly the calls PASEO_CALLS lists`);
+    for (const [name, kind] of Object.entries(listed)) {
+      const call = (handle as Record<string, (...args: unknown[]) => Promise<unknown>>)[name]!;
+      walked++;
+      if (kind === "read") {
+        await call();
+        continue;
+      }
+      await assert.rejects(call({ key: null }), (error: Error) => error.message === STOPPED, `${group}.${name} refuses`);
     }
-    await assert.rejects(call({ key: null }), (error: Error) => error.message === STOPPED, `${name} refuses`);
   }
+  assert.equal(walked, Object.values(PASEO_CALLS).flatMap((calls) => Object.keys(calls)).length, "every entry of PASEO_CALLS is walked");
   await assert.rejects(host.notify({ title: "t", body: "b" }), (error: Error) => error.message === STOPPED, "a notification refuses");
 
   await settle();
   assert.deepEqual(files(dir), before.files, "no file written or deleted");
   assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
+  assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
   assert.equal(h.reloaded.length, before.reloaded, "no agent reloaded");
   assert.equal(h.sent.length, before.sent, "no message sent");
   assert.equal(h.notifications.length, before.notifications, "no notification sent");
