@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { BOX_WORDS, COLUMNS, type ColumnSet, COMPACT_BUDGET, GLYPH, PHONE_CONTENT, ROW_PADDING, SERVICE_WORDS, WIDE_MIN } from "../client/connections-layout";
+import { BOX_WORDS, COLUMNS, type ColumnSet, COMPACT_BUDGET, GLYPH, PHONE_CONTENT, PROJECT_CARD, SERVICE_WORDS, WIDE_MIN } from "../client/connections-layout";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { MAX_ENTRIES } from "../shared/settings";
 
@@ -12,11 +12,11 @@ const inner = (set: ColumnSet) => set.box + set.account + set.services + 2 * set
 test("N8: on a phone, the second line of a row (box, account, services) fits two lines in all, with room to spare", () => {
   // The tab's content on a 390 px phone is about 330 px wide; a row loses its padding and the card's edge.
   assert.equal(PHONE_CONTENT, 330);
-  assert.ok(COMPACT_BUDGET < PHONE_CONTENT - 2 * (ROW_PADDING + 1), String(COMPACT_BUDGET));
+  assert.ok(COMPACT_BUDGET < PHONE_CONTENT - 2 * (PROJECT_CARD.compact.paddingX + 1), String(COMPACT_BUDGET));
   assert.ok(inner(COLUMNS.compact) <= COMPACT_BUDGET, `${inner(COLUMNS.compact)} > ${COMPACT_BUDGET}`);
   // Wide, a row is one line from WIDE_MIN on: its padding, a title of at least `title`, the columns and More.
   const wide = COLUMNS.wide;
-  assert.equal(WIDE_MIN, 2 * (ROW_PADDING + 1) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap);
+  assert.equal(WIDE_MIN, 2 * (PROJECT_CARD.wide.paddingX + 1) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap);
 });
 
 test("N8: in both layouts the box column fits the longest box word with its dot, and the services column the longest services text", () => {
@@ -33,4 +33,12 @@ test("N8: in both layouts the box column fits the longest box word with its dot,
   // More and Less keep one width, the same in both layouts, so a row never shifts when its word changes.
   assert.equal(COLUMNS.compact.toggle, COLUMNS.wide.toggle);
   assert.ok(COLUMNS.wide.toggle >= 14 + 4 + Math.max(CONNECTION_TEXTS.more.length, CONNECTION_TEXTS.less.length) * GLYPH + 20);
+});
+
+test("each project is its own card shaped like a tall pill: the owner's radii, paddings and height, 8 px apart", () => {
+  assert.deepEqual(PROJECT_CARD.wide, { radius: 22, paddingX: 20, paddingY: 12, minHeight: 60 });
+  assert.deepEqual(PROJECT_CARD.compact, { radius: 20, paddingX: 16, paddingY: 12, minHeight: 60 });
+  assert.equal(PROJECT_CARD.gap, 8);
+  // Taller than the search field, and round: the radius is at least a third of the height.
+  for (const card of [PROJECT_CARD.wide, PROJECT_CARD.compact]) assert.ok(card.radius * 3 >= card.minHeight);
 });

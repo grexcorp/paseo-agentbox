@@ -5,7 +5,7 @@ import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { useBoxList } from "./box-list";
-import { markColors, strongerColors } from "./colors";
+import { markColors, openCardEdge, strongerColors } from "./colors";
 import {
   connectionsView,
   showProject,
@@ -22,7 +22,7 @@ import {
   type TabState,
   type Tile,
 } from "./connections-list";
-import { COLUMNS, MORE_LABEL, ROW_PADDING, WIDE_MIN } from "./connections-layout";
+import { COLUMNS, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN } from "./connections-layout";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -267,7 +267,7 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.wide.gap, paddingHorizontal: ROW_PADDING + 1 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: COLUMNS.wide.gap, paddingHorizontal: PROJECT_CARD.wide.paddingX + 1 }}
     >
       <View style={{ flex: 1 }} />
       {columns.box !== null ? <Cell width={COLUMNS.wide.box}>{label(columns.box)}</Cell> : null}
@@ -313,9 +313,13 @@ function ListSection({
       {section.rows.length > 0 ? (
         <>
           {header}
-          <AttentionCard theme={theme} tone="neutral">
-            {children}
-          </AttentionCard>
+          {section.key === "projects" ? (
+            <View style={{ gap: PROJECT_CARD.gap }}>{children}</View>
+          ) : (
+            <AttentionCard theme={theme} tone="neutral">
+              {children}
+            </AttentionCard>
+          )}
         </>
       ) : section.empty !== null ? (
         <AttentionCard theme={theme} tone="neutral">
@@ -351,6 +355,7 @@ function ProjectLine({
   const { theme, quiet } = look;
   const more = row.more;
   const cols = COLUMNS[compact ? "compact" : "wide"];
+  const card = PROJECT_CARD[compact ? "compact" : "wide"];
   const title = (
     <Text numberOfLines={compact ? 2 : 1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>
       {row.title}
@@ -391,9 +396,17 @@ function ProjectLine({
     </View>
   );
   return (
-    <View>
+    <View
+      style={{
+        borderWidth: 1,
+        borderRadius: card.radius,
+        borderColor: row.open ? openCardEdge(theme.colors) : theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        overflow: "hidden",
+      }}
+    >
       {compact ? (
-        <View style={{ paddingHorizontal: ROW_PADDING, paddingVertical: 10, gap: 4 }}>
+        <View style={{ paddingHorizontal: card.paddingX, paddingVertical: card.paddingY, minHeight: card.minHeight, justifyContent: "center", gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap }}>
             {title}
             {toggle}
@@ -401,14 +414,14 @@ function ProjectLine({
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: cols.gap, rowGap: 4 }}>{cells}</View>
         </View>
       ) : (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap, paddingHorizontal: ROW_PADDING, paddingVertical: 10, minHeight: 52 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap, paddingHorizontal: card.paddingX, paddingVertical: card.paddingY, minHeight: card.minHeight }}>
           {title}
           {cells}
           {toggle}
         </View>
       )}
       {more !== null ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0, paddingHorizontal: ROW_PADDING, paddingVertical: 4 }}>
+        <View style={{ marginHorizontal: card.paddingX, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 4 }}>
           {more.box !== null ? (
             <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} look={look} onJump={onJump}>
               <BoxTag box={more.box.value} look={look} />

@@ -604,3 +604,15 @@ test("the list names every jump in one place, and the screen works out the stron
   const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
   assert.equal(screen.match(/strongerColors\(/g)?.length, 1);
 });
+
+test("by projects each project is its own pill card: the opened one with a stronger edge and its details inside, under a line inset by the card's padding", () => {
+  const line = component("ProjectLine");
+  assert.match(line, /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
+  assert.match(line, /borderRadius: card\.radius/);
+  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : theme\.colors\.border/);
+  assert.match(line, /minHeight: card\.minHeight/);
+  assert.match(line, /marginHorizontal: card\.paddingX, borderTopWidth: 1/);
+  // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
+  assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
+  assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);
+});

@@ -13,8 +13,24 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 export const GLYPH = 7;
 /** The dot before a box word and the gap after it (`StateLine`). */
 const DOT = 14;
-/** A row's padding on each side; the card's edge adds one more. */
+/** The padding of a row in a shared card (notices, the lists by account and by service). */
 export const ROW_PADDING = 16;
+
+/** The shape of a project's own card in the list by projects. */
+export interface CardShape {
+  readonly radius: number;
+  /** The row's padding on each side; the card's edge adds one more. Also the inset of the line above the details. */
+  readonly paddingX: number;
+  readonly paddingY: number;
+  readonly minHeight: number;
+}
+
+/** Each project its own card, shaped like a tall pill (taller than the search field), 8 px apart. */
+export const PROJECT_CARD: { readonly wide: CardShape; readonly compact: CardShape; readonly gap: number } = {
+  wide: { radius: 22, paddingX: 20, paddingY: 12, minHeight: 60 },
+  compact: { radius: 20, paddingX: 16, paddingY: 12, minHeight: 60 },
+  gap: 8,
+};
 
 /** The words the box column shows with a dot or as a short state; longer hints are cut there and shown whole under More. */
 export const BOX_WORDS: readonly string[] = [
@@ -55,11 +71,11 @@ export const COLUMNS: { readonly wide: ColumnSet; readonly compact: ColumnSet } 
 /** The content width of the tab on a 390 px phone. */
 export const PHONE_CONTENT = 330;
 /** What the second line of a compact row may take: the phone's content less the row's padding and edge, and a margin. */
-export const COMPACT_BUDGET = PHONE_CONTENT - 2 * (ROW_PADDING + 1) - 8;
+export const COMPACT_BUDGET = PHONE_CONTENT - 2 * (PROJECT_CARD.compact.paddingX + 1) - 8;
 
 /** Narrower than this, the rows by projects take two lines. */
 export const WIDE_MIN =
-  2 * (ROW_PADDING + 1) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
+  2 * (PROJECT_CARD.wide.paddingX + 1) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
 
 /** The width of a label under More in the wide layout. */
 export const MORE_LABEL = 150;

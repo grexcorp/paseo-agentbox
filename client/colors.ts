@@ -144,3 +144,12 @@ export function markColors(slot: number, colors: Colors): { fill: string; text: 
   const list = dark ? MARKS.dark : MARKS.light;
   return { fill: list[((slot % list.length) + list.length) % list.length]!, text: dark ? "#111111" : "#ffffff" };
 }
+
+/**
+ * The edge of an opened card, so it is plain which card the details shown belong to: the text
+ * colour in a light theme, the muted text colour (a light grey) in a dark one, where the text
+ * colour would glare.
+ */
+export function openCardEdge(colors: Colors): string {
+  return darkTheme(colors) ? colors.foregroundMuted : colors.foreground;
+}

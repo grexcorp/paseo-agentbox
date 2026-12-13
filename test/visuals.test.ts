@@ -9,6 +9,7 @@ import {
   luminance,
   markColors,
   meterColor,
+  openCardEdge,
   mix,
   pillColors,
   stateWordColor,
@@ -272,5 +273,17 @@ test("one home for counting words: count comes from client/count.ts only, re-exp
     assert.doesNotMatch(code, /export \{[^}]*\bcount\b[^}]*\} from/, file);
     assert.doesNotMatch(code, /import \{[^}]*\bcount\b[^}]*\} from "\.\/visuals"/, file);
     assert.doesNotMatch(code, /const plural = |function plural\(/, file);
+  }
+});
+
+test("an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme clearly stronger than a card's border", () => {
+  for (const colors of PASEO_THEMES) {
+    const edge = openCardEdge(colors);
+    if (darkTheme(colors)) assert.notEqual(edge, colors.foreground);
+    else assert.equal(edge, colors.foreground);
+    for (const base of [colors.surface0, colors.surface1]) {
+      assert.ok(ratio(edge, base) >= 4.5, `${edge} on ${base}: ${ratio(edge, base).toFixed(2)}:1`);
+      assert.ok(ratio(edge, base) >= 2 * ratio(colors.border, base), `${edge} against the border ${colors.border}`);
+    }
   }
 });

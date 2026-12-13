@@ -248,14 +248,15 @@ is drawn filled and decides how the list is sorted; *Projects* is chosen when th
 filters every list to the projects whose title holds what is typed, ignoring case and spaces around it; a list
 without a match says so in one sentence.
 
-- **By projects:** one row per project, sorted by title, in fixed columns that line up from row to row: the box
-  state with its dot, in the Boxes tab's words (left out without a box overview), the Claude account its new agents
-  get with its mark (left out when no account is listed; *No account* when the project's account is not in the
-  list), and the number of services. On a narrow screen the title (up to two lines) and *More* take the first line
-  and the columns the second.
-  *More* opens three lines in place: the box (*Open in Boxes*), the Claude account and whether it is chosen for this
-  project or the active one (*Change* opens the Claude accounts tab), and the services and bundles by name
-  (*Change* opens the Agent Vault tab). A jump only opens the tab; it does not preselect the project there.
+- **By projects:** one card per project, shaped like a tall pill, sorted by title, in fixed columns that line up from
+  card to card: the box state with its dot, in the Boxes tab's words (left out without a box overview), the Claude
+  account its new agents get with its mark (left out when no account is listed; *No account* when the project's
+  account is not in the list), and the number of services. On a narrow screen the title (up to two lines) and *More*
+  take the first line and the columns the second.
+  *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box (*Open in
+  Boxes*), the Claude account and whether it is chosen for this project or the active one (*Change* opens the Claude
+  accounts tab), and the services and bundles by name (*Change* opens the Agent Vault tab). A jump only opens the tab;
+  it does not preselect the project there.
 - **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
   account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
   always written beside it.
