@@ -2,7 +2,7 @@ import { Children, isValidElement, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { buttonColors, dotColor, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type Tone } from "./colors";
+import { buttonColors, cardLineColor, dotColor, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type Tone } from "./colors";
 
 export type { ButtonKind, Tone };
 
@@ -490,14 +490,17 @@ export function Choice({
 export function AttentionCard({
   theme,
   tone = "danger",
+  strongLines = false,
   children,
 }: {
   theme: PluginTheme;
   /** "neutral" draws it like a settings card, so a card that switches tone keeps its size. */
   tone?: "danger" | "warning" | "neutral";
+  /** A stronger edge and dividers than the theme's border; only for a tab whose cards are all the plugin's own. */
+  strongLines?: boolean;
   children: ReactNode;
 }) {
-  const line = strongerColors(theme.colors).line;
+  const line = cardLineColor(theme.colors, strongLines);
   return (
     <View
       style={{

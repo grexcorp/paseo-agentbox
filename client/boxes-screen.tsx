@@ -251,7 +251,7 @@ function TopLine({
       </View>
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
-          <AttentionCard theme={theme} tone="neutral">
+          <AttentionCard theme={theme} tone="neutral" strongLines>
             <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
           </AttentionCard>
         </SettingsSection>
@@ -278,11 +278,11 @@ function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesVie
 function ListSection({ section, theme, onToggle, children }: { section: Section; theme: PluginTheme; onToggle(): void; children: ReactNode }) {
   const body =
     section.rows.length > 0 ? (
-      <AttentionCard theme={theme} tone="neutral">
+      <AttentionCard theme={theme} tone="neutral" strongLines>
         {children}
       </AttentionCard>
     ) : section.empty !== null ? (
-      <AttentionCard theme={theme} tone="neutral">
+      <AttentionCard theme={theme} tone="neutral" strongLines>
         <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
       </AttentionCard>
     ) : null;

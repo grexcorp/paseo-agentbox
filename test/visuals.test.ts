@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buttonColors,
+  cardLineColor,
   darkTheme,
   dotColor,
   luminance,
@@ -180,6 +181,20 @@ test("in Paseo's light and dark themes dividers and card edges stand out more th
     assert.ok(ratio(line, colors.surface1) >= 1.4 && ratio(line, colors.surface1) > border, `line ${ratio(line, colors.surface1).toFixed(2)}:1`);
     assert.ok(ratio(outline, colors.surface1) >= 2 && ratio(outline, colors.surface1) > ratio(line, colors.surface1), `outline ${ratio(outline, colors.surface1).toFixed(2)}:1`);
   }
+});
+
+test("a card's lines: the theme's border unless the card asks for strong lines (only the Boxes tab does)", () => {
+  assert.equal(cardLineColor(LIGHT, false), LIGHT.border);
+  assert.equal(cardLineColor(LIGHT, true), strongerColors(LIGHT).line);
+});
+
+test("only the Boxes tab asks a card for strong lines, so the other tabs' cards keep the border of Paseo's own cards", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  const users: string[] = [];
+  for (const file of await readdir("client")) {
+    if (file.endsWith(".tsx") && /\bstrongLines\b/.test(await readFile(`client/${file}`, "utf8")) && file !== "visuals.tsx") users.push(file);
+  }
+  assert.deepEqual(users, ["boxes-screen.tsx"]);
 });
 
 test("a state word: running in the success colour, not working in the danger colour, stopped and under way quiet; each readable on a card", () => {

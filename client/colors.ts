@@ -115,3 +115,11 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
     outline: mix(colors.border, colors.foreground, 0.25),
   };
 }
+
+/**
+ * The edge and dividers of a card: the theme's border, so a card matches Paseo's own cards, or the
+ * stronger `line` for a card that asks for it (the Boxes tab, whose cards are all the plugin's own).
+ */
+export function cardLineColor(colors: Colors, strong: boolean): string {
+  return strong ? strongerColors(colors).line : colors.border;
+}
