@@ -45,13 +45,15 @@ Kept here; a run does not derive them anew.
   Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata`;
   `paseo.agents.ref(…).refresh/reload/send` (the calls in `PASEO_CALLS`, `server/stop.ts`); the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
-  `addSettingsScreen` shown as tabs and `openSettings(<id>)`. No `paseo` CLI.
+  `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
+  and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). No `paseo` CLI.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
   as of 0.20.3): the action RPC answers at once and runs the box command as a job, since `new` and `renew`
-  take minutes; a limit below about 5 s would cut off the boxes list (its run may take 5 s); `useProjects` with `groupBy` and
+  take minutes; a limit below about 5 s would cut off the boxes list (its run may take 5 s); `useProjects` with `groupBy`
+  (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
   titles, and which project a new box name serves); `openExternalUrl` (opens a box's preview, after the plugin's
   own `https:` check); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from

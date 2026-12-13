@@ -63,3 +63,11 @@ The program's output never reaches the log, an answer or an error. The list's ou
 (at most 64 KiB of each of its two outputs) is read only to tell "is in use" from another refusal; the app gets
 only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened.
+
+## Connections tab
+
+The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab
+reads, and the plugin's own settings documents, which every connected app gets anyway, and it changes nothing. It
+shows names only: no address (Infisical, proxy, gateway, Git, preview), token, folder path or credential file, not
+even behind *More*. It reads no data of another plugin.
+

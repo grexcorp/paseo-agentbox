@@ -30,6 +30,9 @@
   reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
+- **Connections:** a *Connections* tab that shows what each project uses (box, Claude account, Agent Vault
+  services), sorted by project, by account or by service, and changes nothing ([The Connections
+  tab](#the-connections-tab)).
 - **Boxes:** an optional *Boxes* tab with each project's box and the boxes no project uses, read from a program
   the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
   same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
@@ -232,3 +235,31 @@ change).
   begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
 
 What the box command is called with, and what its exit codes mean, is in [Setup](setup.md#actions).
+
+## The Connections tab
+
+The tab only reads: Paseo's project list, the box list through the Boxes tab's call (`agent-vault.boxes`, read as
+often as the Boxes tab reads it, and shared with it), and the plugin's settings documents `agent-vault` and
+`claude-accounts`. It makes no other call and changes nothing; every change is made in the other tabs.
+
+At the top, three big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings) and
+*Services* (the services and bundles assigned to any project of this host, a bundle counting once). The chosen one
+is drawn filled and decides how the list is sorted; *Projects* is chosen when the tab opens. *Find a project*
+filters every list by project title, ignoring case.
+
+- **By projects:** one row per project, sorted by title, in fixed columns that line up from row to row: the box
+  state with its dot, in the Boxes tab's words (left out without a box overview), the Claude account its new agents
+  get with its mark (left out when no account is listed; *No account* when the project's account is not in the
+  list), and the number of services. On a narrow screen the title takes the first line and the columns the second.
+  *More* opens three lines in place: the box (*Open in Boxes*), the Claude account and whether it is chosen for this
+  project or the active one (*Change* opens the Claude accounts tab), and the services and bundles by name
+  (*Change* opens the Agent Vault tab). A jump only opens the tab; it does not preselect the project there.
+- **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
+  account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
+  always written beside it.
+- **By services:** a section per service or bundle, sorted by name, then *No services*.
+
+Pressing a project in the lists by account or by service shows it opened in the list by projects. The tab shows
+names only (project titles, box state words, account names, service and bundle names), never an address, a
+token, a folder path or a credential, not even behind *More*.
+

@@ -190,13 +190,40 @@ group change the groups saved by then make pointless says so in one sentence; on
 pointless writes nothing". That the screen writes the change of the dialog shown, and
 that a fold is saved on the device, are not tested.
 
+## Connections (`client/connections-model.ts`, `client/connections-list.ts`)
+
+The *Connections* tab shows what each project of the host uses: its box, its Claude account and its Agent Vault
+services. It is view only and reads what the client already has: Paseo's project list, the box list through the
+Boxes tab's query (`agent-vault.boxes`, same key, same pace) and the two settings documents of this plugin. The
+model (`client/connections-model.ts`) holds the projects, the accounts and the entries in use with no list order
+of its own, so another view can be made of the same data; the list (`client/connections-list.ts`) adds the tiles,
+the search, the opened rows and the sections. Property tests of the model in `test/connections.model.test.ts`,
+of the list in `test/connections.list.test.ts`, over generated hosts from `test/connections.fixtures.ts` with an
+address, a token-like value or a path in every field of the settings and the box list that is not a name.
+
+| ID | Invariant | Test |
+|---|---|---|
+| N1 | The model has every project of the host once, sorted by title, each with the entries its own list or the defaults give, each once; its entries are exactly those the projects use, each once (a bundle counts once); its accounts are the listed ones in the settings' order, each project's account one of them; its counts are the lengths of its lists, the services count unknown while the Agent Vault settings cannot be read. | "N1: the model has every project of the host once, sorted by title, and counts what it lists" |
+| N2 | Names only: no string of the model, or of the list in any order with every row opened, holds an address (Infisical, proxy, gateway, Git, preview), a token-like value, a project folder or a credential file path. | "N2: names only: no string of the model holds an address, a token-like value or a path of the settings or the box list", "N2: names only: no string of the list holds an address, a token-like value or a path of the settings or the box list" |
+| N3 | A project's box word and dot are those of its row in the Boxes tab (`boxesView`): the state word with its dot, or the row's hint without a dot; "Checking…" while the list loads; none without a box overview. | "N3: a project's box word and dot are those of its row in the Boxes tab" |
+| N4 | By projects every project is shown once; by Claude accounts in exactly one section (its account's, else *No account*); by services once per entry, or once under *No services*. With a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it, and says so in one sentence when none does. | "N4: every project is shown once by projects, in exactly one section by Claude accounts, and by services once per entry or once under No services", "N4: with a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it" |
+| N5 | The tiles show the model's counts, and they equal what the lists show: the rows by projects, the account sections, the entry sections; each section's count is the number of its rows. | "N5: the counts in the tiles are the model's and equal what the lists show" |
+| N6 | An account's mark (its initial on a colour) is picked by its position in the settings, so it is the same in every list, and its display name is always written beside it, so colour is never the only signal. In every Paseo theme the letter reads at 4.5:1 or more on its fill and the fill stands out at 3:1 or more. | "N6: an account's mark is placed by its position in the settings, the same in every list; its name is always written beside it"; in `test/visuals.test.ts`: "an account's mark: in every Paseo theme its letter reads at 4.5:1 or more on its fill, and the fill stands out from the page and a card at 3:1 or more", "an account's mark: each of the first six accounts has a colour of its own, then the colours repeat" |
+| N7 | The tab only reads: its modules import nothing of the daemon, name no RPC contract but `boxesRpc` (used once, with `BOXES_KEY`), make no other request, write no settings document (no save, reset or updater), send no action, open no link, and read only the Agent Vault and Claude account settings of this plugin. | "N7: the Connections tab reads only: no RPC but the box list, nothing of the daemon, no settings written, no other plugin's data" |
+| N8 | By projects every row has the same columns: a box part exactly when the list names the box column (the host has a box overview, or it is being read), an account part exactly when it names the account column (accounts are listed); More's box is the row's. The header line and every row take their widths from one constant (`COLUMNS` in `client/connections-screen.tsx`), the More / Less slot too. | "N8: by projects every row has the same columns: a box and an account part exactly when the list names that column", "by projects, the header line and every row take their column widths from one constant, More and Less too" |
+
+The screen (`client/connections-screen.tsx`) has no automated test beyond the source checks of N7 and N8: that
+it draws these views, that the columns line up and that a jump opens the right tab are checked only by reading
+its source.
+
 ## Other seeds and replaying a failure
 
 The random tests take `FC_SEED` and `FC_RUNS` from the environment. Defaults: seed 20261203 and 400 runs in
 `test/assignment.properties.test.ts` and `test/session.model.test.ts`, seed 42 and 300 runs in
 `test/draft.test.ts`, seed 20261211 and 400 runs in `test/claude.model.test.ts`, seed 20261212 and 400 runs in
 `test/boxes.test.ts`, seed 20261213 and 400 runs in `test/box-actions.test.ts`, seed 20261214 and 400 runs in
-`test/box-groups.test.ts`.
+`test/box-groups.test.ts`, seed 20261215 and 400 runs in `test/connections.model.test.ts` and
+`test/connections.list.test.ts`.
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
