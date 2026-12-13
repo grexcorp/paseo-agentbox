@@ -52,8 +52,9 @@ export function useSettingsUpdater<Values = Settings>(settings: Updatable<Values
 /**
  * One value of this device's settings, and how to change it: the one way the plugin writes them.
  * A change is applied to its own value of the latest stored document, and everything else stays as
- * stored (`withDeviceValue`). It holds on this page at once; when the document cannot be read or
- * saved, it still holds on this page, and the page says so once, in one sentence.
+ * stored (`withDeviceValue`). It holds on this page at once; a change made while the document
+ * loads is held and written once it is read (`deviceWriteStep`, `heldChange`). When the document
+ * cannot be read or saved, it still holds on this page, and the page says so once, in one sentence.
  */
 export function useDeviceSetting<K extends DeviceKey>(
   key: K,
