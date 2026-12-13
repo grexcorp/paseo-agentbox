@@ -245,12 +245,14 @@ often as the Boxes tab reads it, and shared with it), and the plugin's settings 
 At the top, three big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings) and
 *Services* (the services and bundles assigned to any project of this host, a bundle counting once). The chosen one
 is drawn filled and decides how the list is sorted; *Projects* is chosen when the tab opens. *Find a project*
-filters every list by project title, ignoring case.
+filters every list to the projects whose title holds what is typed, ignoring case and spaces around it; a list
+without a match says so in one sentence.
 
 - **By projects:** one row per project, sorted by title, in fixed columns that line up from row to row: the box
   state with its dot, in the Boxes tab's words (left out without a box overview), the Claude account its new agents
   get with its mark (left out when no account is listed; *No account* when the project's account is not in the
-  list), and the number of services. On a narrow screen the title takes the first line and the columns the second.
+  list), and the number of services. On a narrow screen the title (up to two lines) and *More* take the first line
+  and the columns the second.
   *More* opens three lines in place: the box (*Open in Boxes*), the Claude account and whether it is chosen for this
   project or the active one (*Change* opens the Claude accounts tab), and the services and bundles by name
   (*Change* opens the Agent Vault tab). A jump only opens the tab; it does not preselect the project there.
@@ -259,7 +261,13 @@ filters every list by project title, ignoring case.
   always written beside it.
 - **By services:** a section per service or bundle, sorted by name, then *No services*.
 
-Pressing a project in the lists by account or by service shows it opened in the list by projects. The tab shows
+Pressing a project in the lists by account or by service shows it opened in the list by projects.
+
+While a source is being read, what it gives says *Checking…* and its big number shows *…*. When the box list could
+not be read, the box column is left out and one sentence says so, as on the Boxes tab. When the Claude account or
+the Agent Vault settings cannot be read, their column is left out, their list shows nothing, and one sentence says
+so with a jump to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no
+services". The tab shows
 names only (project titles, box state words, account names, service and bundle names), never an address, a
 token, a folder path or a credential, not even behind *More*.
 

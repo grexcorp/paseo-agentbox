@@ -7,10 +7,11 @@ const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.titl
 const SERVICES = "Services";
 
 /*
- * Every text of the Connections tab, in one place: the view model (`client/connections-view.ts`)
- * and the screen (`client/connections-screen.tsx`) take their words from here. Where the Boxes
- * tab already says the same thing, the words come from `BOX_TEXTS`, so the two tabs never word
- * one fact differently. The tab's title is its entry in `SETTINGS_TABS` (`client/nav.tsx`).
+ * Every text of the Connections tab, in one place: the model (`client/connections-model.ts`), the
+ * list (`client/connections-list.ts`) and the screen (`client/connections-screen.tsx`) take their
+ * words from here. Where the Boxes tab already says the same thing, the words come from
+ * `BOX_TEXTS`, so the two tabs never word one fact differently. Tab titles come from
+ * `SETTINGS_TABS` (`client/nav.tsx`).
  */
 
 export const CONNECTION_TEXTS = {
