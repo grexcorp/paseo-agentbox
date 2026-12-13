@@ -11,7 +11,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
  * and to each of its services. Pressing a node selects it: what belongs to it stays lit, its lines
  * are drawn strong, the rest is dimmed, and a card below says what it is. View only, names only, as
  * the list; the details of a project are the list's More (`moreView`), its jumps the list's
- * (`JUMPS`). The screen only draws this; where a line runs comes from `segments`.
+ * (`JUMPS`). The screen only draws this; where a line runs comes from `routes`.
  */
 
 export type MapKind = "account" | "project" | "service";
@@ -257,34 +257,129 @@ export interface Point {
   y: number;
 }
 
-/** A line as drawn: a bar `length` long and `thickness` thick, at `left`/`top` before it is turned by `angle` (radians) about its centre. */
-export interface Segment extends MapEdge {
-  start: Point;
-  end: Point;
-  length: number;
-  angle: number;
-  left: number;
-  top: number;
+/** A straight piece of a line, across or down; or a corner where it turns, drawn as two borders of a square with one round end. */
+export type Piece =
+  | { kind: "bar"; left: number; top: number; width: number; height: number }
+  | { kind: "corner"; left: number; top: number; size: number; corner: Corner };
+export type Corner = "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight";
+
+/**
+ * A line as drawn: from its source's right edge middle across to its owner's lane, along the lane,
+ * and across into its target's left edge middle (`points`), as bars and rounded corners (`pieces`).
+ */
+export interface Route extends MapEdge {
+  points: Point[];
+  lane: number;
   thickness: number;
+  pieces: Piece[];
+}
+
+/** The lines of one gap: from the column before it to the column after it, each owned by a node of one of them. */
+interface Gap {
+  left: number;
+  right: number;
+  /** Where its lanes may lie. */
+  from: number;
+  to: number;
+  /** Whose lane a line runs on: an account's (it fans out to its projects) or a service's (its projects come to it). */
+  owner(e: MapEdge): string;
+}
+
+const middle = (r: Rect) => r.y + r.height / 2;
+
+/**
+ * Where each line runs, only across and down: every account has a lane of its own between the
+ * accounts and the projects, every service one near the services, so each reads as a small tree.
+ * The lanes of a gap lie evenly apart inside it, a margin from the nodes, in the order of their
+ * owners down the column or the reverse, whichever makes fewer lines cross. A line whose nodes are
+ * not both measured yet is left out.
+ */
+export function routes(edges: readonly MapEdge[], rects: ReadonlyMap<string, Rect>): Route[] {
+  const measured = edges.filter((e) => rects.has(e.from) && rects.has(e.to));
+  const edgeOf = (kind: string, side: "left" | "right") => {
+    const xs = [...rects].filter(([id]) => id.startsWith(`${kind}:`)).map(([, r]) => (side === "right" ? r.x + r.width : r.x));
+    return side === "right" ? Math.max(...xs) : Math.min(...xs);
+  };
+  const gapOf = (kind: MapEdge["kind"]): Gap => {
+    const [before, after] = kind === "account" ? ["account", "project"] : ["project", "service"];
+    const left = edgeOf(before, "right");
+    const right = edgeOf(after, "left");
+    const band = right - left - 2 * MAP.lanes.margin;
+    const from = left + MAP.lanes.margin + (kind === "service" ? MAP.lanes.serviceFrom * band : 0);
+    return { left, right, from, to: right - MAP.lanes.margin, owner: (e) => (kind === "account" ? e.from : e.to) };
+  };
+  const lanes = new Map<string, number>();
+  for (const kind of ["account", "service"] as const) {
+    const lines = measured.filter((e) => e.kind === kind);
+    if (lines.length === 0) continue;
+    const gap = gapOf(kind);
+    const owners = [...new Set(lines.map(gap.owner))].sort((a, b) => middle(rects.get(a)!) - middle(rects.get(b)!) || (a < b ? -1 : 1));
+    const place = (order: string[]) => new Map(order.map((o, i) => [o, gap.from + ((i + 0.5) * (gap.to - gap.from)) / order.length]));
+    const down = place(owners);
+    const up = place([...owners].reverse());
+    const chosen = crossings(lines, rects, gap, up) < crossings(lines, rects, gap, down) ? up : down;
+    for (const [owner, x] of chosen) lanes.set(owner, x);
+  }
+  return measured.map((e) => {
+    const start = { x: rects.get(e.from)!.x + rects.get(e.from)!.width, y: middle(rects.get(e.from)!) };
+    const end = { x: rects.get(e.to)!.x, y: middle(rects.get(e.to)!) };
+    const lane = lanes.get(e.kind === "account" ? e.from : e.to)!;
+    const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
+    return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, pieces: pieces(start, end, lane, thickness) };
+  });
+}
+
+/** How often the lines of a gap cross, with its owners' lanes at `lanes`: a piece across meets another owner's lane where that lane runs. */
+function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, gap: Gap, lanes: ReadonlyMap<string, number>): number {
+  const spans = new Map<string, [number, number]>();
+  for (const e of lines) {
+    const ys = [middle(rects.get(e.from)!), middle(rects.get(e.to)!)];
+    const [lo, hi] = spans.get(gap.owner(e)) ?? [Infinity, -Infinity];
+    spans.set(gap.owner(e), [Math.min(lo, ...ys), Math.max(hi, ...ys)]);
+  }
+  // The pieces across, each once: the lines of one owner share the piece at their owner's node.
+  const across = new Map<string, [string, number, number, number]>();
+  for (const e of lines) {
+    const own = gap.owner(e);
+    const x = lanes.get(own)!;
+    for (const piece of [[own, gap.left, x, middle(rects.get(e.from)!)], [own, x, gap.right, middle(rects.get(e.to)!)]] as const) {
+      across.set(piece.join(" "), [...piece]);
+    }
+  }
+  let count = 0;
+  for (const [own, a, b, y] of across.values()) {
+    for (const [other, [lo, hi]] of spans) {
+      const at = lanes.get(other)!;
+      if (other !== own && a < at && at < b && lo < y && y < hi) count++;
+    }
+  }
+  return count;
 }
 
 /**
- * Where each line runs: straight, from the middle of its first node's right edge to the middle of
- * its second node's left edge. A line whose nodes are not both measured yet is left out.
+ * A line from `start` to `end` turning on `lane`, as bars `t` thick and corners: each corner a
+ * square of the radius plus half the line, smaller where the line goes down less than two of them.
  */
-export function segments(edges: readonly MapEdge[], rects: ReadonlyMap<string, Rect>): Segment[] {
-  return edges.flatMap((e) => {
-    const a = rects.get(e.from);
-    const b = rects.get(e.to);
-    if (a === undefined || b === undefined) return [];
-    const start = { x: a.x + a.width, y: a.y + a.height / 2 };
-    const end = { x: b.x, y: b.y + b.height / 2 };
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const length = Math.hypot(dx, dy);
-    const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
-    return [{ ...e, start, end, length, angle: Math.atan2(dy, dx), left: (start.x + end.x) / 2 - length / 2, top: (start.y + end.y) / 2 - thickness / 2, thickness }];
-  });
+function pieces(start: Point, end: Point, lane: number, t: number): Piece[] {
+  const h = t / 2;
+  const across = (x1: number, x2: number, y: number): Piece => ({ kind: "bar", left: Math.min(x1, x2), top: y - h, width: Math.abs(x2 - x1), height: t });
+  const along = (y1: number, y2: number): Piece => ({ kind: "bar", left: lane - h, top: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) });
+  const dy = end.y - start.y;
+  if (dy === 0) return [across(start.x, end.x, start.y)];
+  const down = dy > 0;
+  const size = Math.min(MAP.lanes.radius + h, (Math.abs(dy) + t) / 2);
+  // The first corner: from across to down (or up), its round end on the far side of the turn.
+  const first: Piece = { kind: "corner", left: lane + h - size, top: down ? start.y - h : start.y + h - size, size, corner: down ? "TopRight" : "BottomRight" };
+  // The second: from down (or up) to across.
+  const second: Piece = { kind: "corner", left: lane - h, top: down ? end.y + h - size : end.y - h, size, corner: down ? "BottomLeft" : "TopLeft" };
+  const sign = down ? 1 : -1;
+  return [
+    across(start.x, lane + h - size, start.y),
+    first,
+    along(start.y + sign * (size - h), end.y - sign * (size - h)),
+    second,
+    across(lane - h + size, end.x, end.y),
+  ];
 }
 
 /**

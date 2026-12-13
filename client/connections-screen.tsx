@@ -5,7 +5,7 @@ import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { useBoxList } from "./box-list";
-import { markColors, openCardEdge, strongerColors } from "./colors";
+import { mapLineColors, markColors, openCardEdge, strongerColors } from "./colors";
 import {
   connectionsView,
   showProject,
@@ -25,7 +25,7 @@ import {
 } from "./connections-list";
 import { LOOKS, shownView, type ConnectionsLook } from "./connections-choice";
 import { COLUMNS, MAP, MORE_LABEL, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
-import { mapView, placed, segments, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Point, type Rect, type Selection } from "./connections-map";
+import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Point, type Rect, type Selection } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -46,11 +46,11 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
 }
 
-/** The theme, and the quiet text and the line a step stronger than the theme's (`strongerColors`), for every piece of the tab. */
+/** The theme, the quiet text a step stronger than the theme's (`strongerColors`) and the map's line colours, for every piece of the tab. */
 interface Look {
   theme: PluginTheme;
   quiet: string;
-  line: string;
+  lines: { faint: string; strong: string };
 }
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
@@ -88,7 +88,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   }, [gone]);
   // The stronger colours, worked out once per drawing and handed down with the theme.
   const stronger = strongerColors(theme.colors);
-  const look: Look = { theme, quiet: stronger.quietText, line: stronger.line };
+  const look: Look = { theme, quiet: stronger.quietText, lines: mapLineColors(theme.colors) };
   const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
   const notices = map?.notices ?? view.notices;
@@ -639,12 +639,12 @@ function MapPanel({
     setMeasured((m) => (m.nodes[id]?.column === column && same(m.nodes[id]?.rect, rect) ? m : { ...m, nodes: { ...m.nodes, [id]: { column, rect } } }));
   return (
     <View style={{ gap: 14, padding: card.paddingX, borderRadius: card.radius, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
-      <View style={{ flexDirection: "row", gap: MAP.gap }}>
+      <View style={{ flexDirection: "row" }}>
         {map.columns.map((column) => (
           <Text
             key={column.key}
             accessibilityRole="header"
-            style={{ flex: MAP.share[column.key], color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
+            style={{ flex: MAP.share[column.key], marginLeft: MAP.gapBefore[column.key], color: quiet, fontSize: SMALL, lineHeight: SMALL_LINE, fontWeight: "600", letterSpacing: 0.6, textTransform: "uppercase" }}
           >
             {column.title}
           </Text>
@@ -652,12 +652,12 @@ function MapPanel({
       </View>
       <View>
         <MapLines edges={map.edges} rects={placed(measured.columns, measured.nodes)} look={look} />
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: MAP.gap }}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
           {map.columns.map((column) => (
             <View
               key={column.key}
               onLayout={(event) => columnAt(column.key, { x: event.nativeEvent.layout.x, y: event.nativeEvent.layout.y })}
-              style={{ flex: MAP.share[column.key], minWidth: 0, gap: MAP.nodeGap }}
+              style={{ flex: MAP.share[column.key], marginLeft: MAP.gapBefore[column.key], minWidth: 0, gap: MAP.nodeGap }}
             >
               {column.note !== null ? <ColumnNote column={column} look={look} onJump={onJump} /> : null}
               {column.nodes.map((node) => (
@@ -698,36 +698,55 @@ function MapPanel({
 }
 
 /**
- * The lines of the map, as plain views (plugins get no SVG): straight bars from one node's right
- * edge to the next node's left edge, turned to their angle, the strong ones drawn last. Behind the
- * nodes, never pressed, and hidden from screen readers: every node says what it relates to.
+ * The lines of the map, as plain views (plugins get no SVG): bars across and down along each
+ * owner's lane, with a rounded corner where a line turns (two borders of a square, one end round),
+ * the strong ones drawn last. Behind the nodes, never pressed, and hidden from screen readers:
+ * every node says what it relates to.
  */
 function MapLines({ edges, rects, look }: { edges: MapEdge[]; rects: ReadonlyMap<string, Rect>; look: Look }) {
   const { theme } = look;
-  const lines = segments(edges, rects).sort((a, b) => Number(a.strong) - Number(b.strong));
+  const lines = routes(edges, rects).sort((a, b) => Number(a.strong) - Number(b.strong));
   const colorOf = (line: MapEdge) =>
-    !line.strong ? look.line : line.slot !== null ? markColors(line.slot, theme.colors).fill : openCardEdge(theme.colors);
+    !line.strong ? look.lines.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : look.lines.strong;
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" }}
     >
-      {lines.map((line) => (
-        <View
-          key={`${line.from} ${line.to}`}
-          style={{
-            position: "absolute",
-            left: line.left, top: line.top, width: line.length, height: line.thickness,
-            borderRadius: line.thickness / 2,
-            backgroundColor: colorOf(line),
-            transform: [{ rotate: `${line.angle}rad` }],
-          }}
-        />
-      ))}
+      {lines.flatMap((line) => {
+        const color = colorOf(line);
+        return line.pieces.map((piece, i) =>
+          piece.kind === "bar" ? (
+            <View
+              key={`${line.from} ${line.to} ${i}`}
+              style={{ position: "absolute", left: piece.left, top: piece.top, width: piece.width, height: piece.height, backgroundColor: color }}
+            />
+          ) : (
+            <View
+              key={`${line.from} ${line.to} ${i}`}
+              style={{
+                position: "absolute",
+                left: piece.left, top: piece.top, width: piece.size, height: piece.size,
+                borderColor: color,
+                ...Object.fromEntries(CORNER_SIDES[piece.corner].map((side) => [`border${side}Width`, line.thickness])),
+                [`border${piece.corner}Radius`]: piece.size,
+              }}
+            />
+          ),
+        );
+      })}
     </View>
   );
 }
+
+/** The two sides of a corner piece that carry the line: those that meet at its round end. */
+const CORNER_SIDES = {
+  TopLeft: ["Top", "Left"],
+  TopRight: ["Top", "Right"],
+  BottomLeft: ["Bottom", "Left"],
+  BottomRight: ["Bottom", "Right"],
+} as const;
 
 /** A node of the map: an account with its mark and count, a project with its box dot, a service with its count; pressing it selects it. */
 function MapNodeButton({

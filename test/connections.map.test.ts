@@ -7,7 +7,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { connectionsView, START } from "../client/connections-list";
 import { MAP, PROJECT_CARD } from "../client/connections-layout";
-import { mapView, placed, segments, select, type MapEdge, type MapView, type Rect, type Selection } from "../client/connections-map";
+import { mapView, placed, routes, select, type MapEdge, type MapView, type Rect, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
@@ -376,54 +376,127 @@ test("N9 on the map: while a document loads or cannot be read, nothing says ther
 // ---- Where the lines run -------------------------------------------------------------------------
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
-const anyRect = fc.record({
-  x: fc.double({ min: -2000, max: 2000, noNaN: true }),
-  y: fc.double({ min: -2000, max: 2000, noNaN: true }),
-  width: fc.double({ min: 0, max: 600, noNaN: true }),
-  height: fc.double({ min: 0, max: 200, noNaN: true }),
-});
-
-test("N11: a line starts at the middle of its first node's right edge and ends at the middle of the second node's left edge, for any rectangles", () => {
-  const ids = ["account:a", "project:p", "project:q", "service:s"];
-  const anyEdge = fc.record({
-    from: fc.constantFrom(...ids),
-    to: fc.constantFrom(...ids),
-    kind: fc.constantFrom<"account" | "service">("account", "service"),
-    slot: fc.constantFrom(null, 0, 3),
-    strong: fc.boolean(),
+const middleRight = (r: Rect) => ({ x: r.x + r.width, y: r.y + r.height / 2 });
+const middleLeft = (r: Rect) => ({ x: r.x, y: r.y + r.height / 2 });
+const ACCOUNTS = ["account:a", "account:b", "account:c"];
+const PROJECTS = ["project:p", "project:q", "project:r", "project:s"];
+const SERVICES = ["service:x", "service:y", "service:z", "service:bundle:w"];
+const ID = fc.double({ min: -500, max: 1500, noNaN: true });
+/** A map as the screen lays it out: three columns, the given gaps apart, each node as wide as its column, anywhere down it. */
+const anyLayout = fc
+  .record({
+    x: ID,
+    widths: fc.tuple(fc.double({ min: 40, max: 400, noNaN: true }), fc.double({ min: 40, max: 400, noNaN: true }), fc.double({ min: 40, max: 400, noNaN: true })),
+    ys: fc.array(fc.tuple(ID, fc.double({ min: 0, max: 80, noNaN: true })), { minLength: 11, maxLength: 11 }),
+    measured: fc.subarray([...ACCOUNTS, ...PROJECTS, ...SERVICES], { minLength: 8 }),
+  })
+  .map(({ x, widths: [wa, wp, ws], ys, measured }) => {
+    const xp = x + wa + MAP.gapBefore.projects;
+    const xs = xp + wp + MAP.gapBefore.services;
+    const columns: [string[], number, number][] = [[ACCOUNTS, x, wa], [PROJECTS, xp, wp], [SERVICES, xs, ws]];
+    const all = columns.flatMap(([ids, left, width]) => ids.map((id) => [id, left, width] as const));
+    const rects = new Map<string, Rect>();
+    all.forEach(([id, left, width], i) => {
+      const [y, height] = ys[i]!;
+      if (measured.includes(id)) rects.set(id, { x: left, y, width, height });
+    });
+    return { rects, gaps: { accounts: [x + wa, xp] as const, services: [xp + wp, xs] as const } };
   });
+const anyLines = fc.uniqueArray(
+  fc.oneof(
+    fc.record({ from: fc.constantFrom(...ACCOUNTS), to: fc.constantFrom(...PROJECTS), kind: fc.constant<"account">("account"), slot: fc.constantFrom(0, 1, 2), strong: fc.boolean() }),
+    fc.record({ from: fc.constantFrom(...PROJECTS), to: fc.constantFrom(...SERVICES), kind: fc.constant<"service">("service"), slot: fc.constant(null), strong: fc.boolean() }),
+  ),
+  { maxLength: 14, selector: (e) => `${e.from} ${e.to}` },
+);
+
+test("N11: every line runs only across and down: from its source's right edge middle to its owner's lane, along it, into its target's left edge middle, for any rectangles", () => {
   fc.assert(
-    fc.property(fc.array(anyEdge, { maxLength: 6 }), fc.dictionary(fc.constantFrom(...ids), anyRect), (edges, placed) => {
-      const rects = new Map(Object.entries(placed)) as Map<string, Rect>;
-      const drawn = segments(edges, rects);
+    fc.property(anyLines, anyLayout, (edges, { rects, gaps }) => {
+      const drawn = routes(edges, rects);
       // A line whose nodes are not both measured yet is left out; the others keep their order.
-      assert.deepEqual(drawn.map((d) => [d.from, d.to, d.strong]), edges.filter((e) => rects.has(e.from) && rects.has(e.to)).map((e) => [e.from, e.to, e.strong]));
+      assert.deepEqual(drawn.map((d) => `${d.from} ${d.to} ${d.strong}`), edges.filter((e) => rects.has(e.from) && rects.has(e.to)).map((e) => `${e.from} ${e.to} ${e.strong}`));
+      const lanes = new Map<string, number>();
       for (const d of drawn) {
-        const a = rects.get(d.from)!;
-        const b = rects.get(d.to)!;
-        assert.deepEqual(d.start, { x: a.x + a.width, y: a.y + a.height / 2 });
-        assert.deepEqual(d.end, { x: b.x, y: b.y + b.height / 2 });
-        // The line is drawn as a bar of its length and thickness, centred between both ends and turned by its angle.
-        assert.ok(near(d.start.x + d.length * Math.cos(d.angle), d.end.x), "x");
-        assert.ok(near(d.start.y + d.length * Math.sin(d.angle), d.end.y), "y");
-        assert.ok(near(d.left + d.length / 2, (d.start.x + d.end.x) / 2));
-        assert.ok(near(d.top + d.thickness / 2, (d.start.y + d.end.y) / 2));
+        const start = middleRight(rects.get(d.from)!);
+        const end = middleLeft(rects.get(d.to)!);
+        assert.deepEqual(d.points, [start, { x: d.lane, y: start.y }, { x: d.lane, y: end.y }, end]);
+        for (let i = 1; i < d.points.length; i++) {
+          const [a, b] = [d.points[i - 1]!, d.points[i]!];
+          assert.ok(a.x === b.x || a.y === b.y, "only across or down");
+        }
+        // The lane belongs to its owner, the account of an account line and the service of a service line ...
+        const owner = d.kind === "account" ? d.from : d.to;
+        if (lanes.has(owner)) assert.equal(lanes.get(owner), d.lane, owner);
+        lanes.set(owner, d.lane);
+        // ... and lies inside its gap, a margin from each side; a service's lane near the services.
+        const [left, right] = gaps[d.kind === "account" ? "accounts" : "services"];
+        const from = d.kind === "account" ? left + MAP.lanes.margin : left + MAP.lanes.margin + MAP.lanes.serviceFrom * (right - left - 2 * MAP.lanes.margin);
+        assert.ok(d.lane > from - 1e-9 && d.lane < right - MAP.lanes.margin + 1e-9, `${d.lane} in ${from} to ${right - MAP.lanes.margin}`);
         assert.equal(d.thickness, d.strong ? MAP.line.strong : MAP.line.faint);
-        assert.ok(d.length >= 0);
+        // Drawn as straight bars along the line and rounded corner pieces where it turns, no wider than the line.
+        const t = d.thickness;
+        for (const piece of d.pieces) {
+          if (piece.kind === "bar") {
+            assert.ok(piece.width >= 0 && piece.height >= 0);
+            const across = near(piece.height, t) && [start.y, end.y].some((y) => near(piece.top + t / 2, y));
+            const down = near(piece.width, t) && near(piece.left + t / 2, d.lane);
+            assert.ok(across || down, JSON.stringify(piece));
+          } else {
+            assert.ok(piece.size > 0 && piece.size <= MAP.lanes.radius + t / 2 + 1e-9, JSON.stringify(piece));
+            assert.ok(near(piece.left, d.lane - t / 2) || near(piece.left + piece.size, d.lane + t / 2), "a corner sits on the lane");
+          }
+        }
+        // Together they reach from the source to the target, and no further.
+        const lefts = d.pieces.map((p) => p.left);
+        const rights = d.pieces.map((p) => p.left + (p.kind === "bar" ? p.width : p.size));
+        const tops = d.pieces.map((p) => p.top);
+        const bottoms = d.pieces.map((p) => p.top + (p.kind === "bar" ? p.height : p.size));
+        assert.ok(near(Math.min(...lefts), start.x) && near(Math.max(...rights), end.x), "across");
+        assert.ok(near(Math.min(...tops), Math.min(start.y, end.y) - t / 2) && near(Math.max(...bottoms), Math.max(start.y, end.y) + t / 2), "down");
       }
+      // Each owner its own lane.
+      const xs = [...lanes.values()];
+      assert.equal(new Set(xs).size, xs.length);
     }),
     params,
   );
 });
 
-test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2 px strong, dimmed nodes still readable", () => {
-  assert.deepEqual(MAP.line, { faint: 1.5, strong: 2 });
+test("the lanes are ordered so that fewer lines cross: here the top account's lane lies left of the other's", () => {
+  // Account a (top) uses the lowest project, account b the two above it. With a's lane left of b's, only b's line
+  // from its node crosses a's lane; with a's lane right of b's, both of b's lines into its projects would.
+  const rect = (x: number, y: number): Rect => ({ x, y, width: 100, height: 36 });
+  const px = 100 + MAP.gapBefore.projects;
+  const rects = new Map<string, Rect>([
+    ["account:a", rect(0, 0)],
+    ["account:b", rect(0, 44)],
+    ["project:q", rect(px, 44)],
+    ["project:r", rect(px, 88)],
+    ["project:s", rect(px, 132)],
+  ]);
+  const line = (from: string, to: string): MapEdge => ({ from, to, kind: "account", slot: 0, strong: false });
+  const drawn = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], rects);
+  const lane = (owner: string) => drawn.find((d) => d.from === owner)!.lane;
+  assert.ok(lane("account:a") < lane("account:b"));
+  // Turned upside down, the better order turns too.
+  const flipped = new Map([...rects].map(([id, r]) => [id, { ...r, y: 200 - r.y }]));
+  const again = routes([line("account:a", "project:s"), line("account:b", "project:q"), line("account:b", "project:r")], flipped);
+  assert.ok(again.find((d) => d.from === "account:a")!.lane < again.find((d) => d.from === "account:b")!.lane);
+});
+
+test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes, dimmed nodes still readable", () => {
+  assert.deepEqual(MAP.line, { faint: 1.5, strong: 2.5 });
   // A pill: the radius is half the height, as round as a project card.
   assert.equal(MAP.node.radius * 2, MAP.node.minHeight);
   assert.ok(MAP.node.radius <= PROJECT_CARD.wide.radius);
   assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
-  // The lines run in the gap between the columns: wide enough to see where they go.
-  assert.ok(MAP.gap >= 48, String(MAP.gap));
+  // Eight accounts and twelve services still get lanes 8 px apart or more, inside the margins.
+  const band = (gap: number) => gap - 2 * MAP.lanes.margin;
+  assert.ok(band(MAP.gapBefore.projects) / 8 >= 8, String(MAP.gapBefore.projects));
+  assert.ok((band(MAP.gapBefore.services) * (1 - MAP.lanes.serviceFrom)) / 12 >= 8, String(MAP.gapBefore.services));
+  // A corner is rounded, but never wider than the margin a lane keeps from the nodes.
+  assert.ok(MAP.lanes.radius > 0 && MAP.lanes.radius + MAP.line.strong <= MAP.lanes.margin);
 });
 
 test("a node's place in the map is its column's place plus its place in the column; one not measured yet has none", () => {
@@ -456,20 +529,27 @@ test("the switch: List or Map, wide only, at the right of the title line; a phon
   assert.match(toggle, /onPress=\{\(\) => onChoose\(look\)\}/);
 });
 
-test("the lines are plain views, no SVG: turned to their angle, behind the nodes, never pressed and hidden from screen readers", () => {
+test("the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden from screen readers", () => {
   const lines = component("MapLines");
   assert.match(lines, /pointerEvents: "none"/);
   assert.match(lines, /accessibilityElementsHidden/);
   assert.match(lines, /importantForAccessibility="no-hide-descendants"/);
-  assert.match(lines, /segments\(edges, rects\)/);
-  assert.match(lines, /left: line\.left, top: line\.top, width: line\.length, height: line\.thickness/);
-  assert.match(lines, /transform: \[\{ rotate: `\$\{line\.angle\}rad` \}\]/);
-  // An account's line in its mark's colour, a service line in the opened card's edge, faint ones quiet.
+  assert.match(lines, /routes\(edges, rects\)/);
+  // Nothing is turned: every bar lies across or down, and a corner is two borders with one round end.
+  assert.doesNotMatch(lines, /rotate/);
+  assert.match(lines, /left: piece\.left, top: piece\.top, width: piece\.width, height: piece\.height/);
+  assert.match(lines, /\[`border\$\{side\}Width`, line\.thickness\]/);
+  assert.match(lines, /\[`border\$\{piece\.corner\}Radius`\]: piece\.size/);
+  // An account's strong line in its mark's colour, a strong service line in the strong line colour, faint ones fainter.
   assert.match(lines, /markColors\(line\.slot, theme\.colors\)\.fill/);
-  assert.match(lines, /openCardEdge\(theme\.colors\)/);
-  // Drawn before the columns, so the nodes lie on top.
+  assert.match(lines, /look\.lines\.strong/);
+  assert.match(lines, /look\.lines\.faint/);
+  // Drawn before the columns, so the nodes lie on top; strong lines last, over the faint ones.
+  assert.match(lines, /\.sort\(\(a, b\) => Number\(a\.strong\) - Number\(b\.strong\)\)/);
   const panel = component("MapPanel");
   assert.ok(panel.indexOf("<MapLines") < panel.indexOf("<MapNodeButton"));
+  // The columns stand the gaps apart that the lanes are made for, in the header line too.
+  assert.equal(panel.match(/marginLeft: MAP\.gapBefore\[column\.key\]/g)?.length, 2);
   const dir = join(import.meta.dirname, "..", "client");
   for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
 });

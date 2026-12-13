@@ -98,15 +98,21 @@ export const MORE_LABEL = 150;
 
 /**
  * The map's shapes: pill nodes (the radius half the height, as round as a project card), the gap
- * between the columns where the lines run, the lines' thickness, how far an unrelated node fades,
- * and how the width is shared by the three columns.
+ * before each column where the lines run, the lanes in it, the lines' thickness, how far an
+ * unrelated node fades, and how the width is shared by the three columns.
  */
 export const MAP = {
   node: { minHeight: 36, radius: 18, paddingX: 14 },
   /** Between the nodes of a column. */
   nodeGap: 8,
-  gap: 72,
-  line: { faint: 1.5, strong: 2 },
+  /** Wide enough for a lane per account (between accounts and projects) and per service (between projects and services). */
+  gapBefore: { accounts: 0, projects: 96, services: 152 },
+  /**
+   * A lane keeps `margin` from the nodes on each side; the services' lanes take the part of their
+   * gap from `serviceFrom` (a share of it) on, near the services; a line turns with a `radius`.
+   */
+  lanes: { margin: 16, serviceFrom: 0.2, radius: 6 },
+  line: { faint: 1.5, strong: 2.5 },
   dimmed: 0.35,
   share: { accounts: 1, projects: 1.3, services: 1 },
 } as const;
