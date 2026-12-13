@@ -48,11 +48,13 @@ export function safePreview(value: unknown): string | null {
 }
 
 /**
- * Characters not taken in a role or a group's name: control characters (Cc: C0, DEL, C1), format
- * characters (Cf: zero-width characters, bidi overrides and isolates, the soft hyphen) and the
- * line and paragraph separators (Zl, Zp). Invisible, or able to turn the text around it.
+ * Characters not taken in a role, a profile's title or text, or a group's name: control characters
+ * (Cc: C0, DEL, C1), format characters (Cf: zero-width characters, bidi overrides and isolates, the
+ * soft hyphen) and the line and paragraph separators (Zl, Zp), invisible or able to turn the text
+ * around it; and half of a surrogate pair alone (Cs; with the `u` flag a proper pair is one code
+ * point and never matches), which is no text at all.
  */
-export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
 
 /**
  * How many characters `text` has, as a limit "in characters" counts them: code points, so an emoji

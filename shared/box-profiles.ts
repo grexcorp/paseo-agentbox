@@ -14,7 +14,7 @@ export const PROFILE_TITLE_MAX = 40;
 /** The longest description of a profile, in characters. */
 export const PROFILE_ABOUT_MAX = 200;
 
-/** Text of `min` to `max` characters (code points, `characterCount`), without control or format characters. */
+/** Text of `min` to `max` characters (code points, `characterCount`), without control or format characters (`CONTROL`). */
 const text = (min: number, max: number) =>
   z
     .string()

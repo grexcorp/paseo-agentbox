@@ -156,6 +156,9 @@ const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
       "a\u200bb",
       "a\u00adb",
       "\ufeffweb",
+      // Half of a surrogate pair alone: not text.
+      "a\ud800b",
+      "web\udfff",
       3,
       false,
     )
@@ -404,14 +407,14 @@ test("B6: examples of folder names", () => {
 // ---- The profile list (`profiles --json`) ---------------------------------------------------------
 
 const PROFILE_KEYS = ["about", "name", "title"];
-const CONTROL_CHARS = ["\u0000", "\n", "\r", "\t", "\u007f", "\u0085", "​", "‎", "‮", "⁦", "⁩", "­", "﻿", " ", " "];
+const CONTROL_CHARS = ["\ud800", "\udfff", "\u0000", "\n", "\r", "\t", "\u007f", "\u0085", "​", "‎", "‮", "⁦", "⁩", "­", "﻿", " ", " "];
 /** Characters as the profile list counts them: code points, so an emoji is one, not two code units. */
 const chars = (text: string) => [...text].length;
-/** Text without control or format characters, of `min` to `max` characters. */
+/** Text without control or format characters or half a surrogate pair, of `min` to `max` characters. */
 const textArb = (min: number, max: number) =>
   fc
     .oneof(fc.string({ minLength: min, maxLength: max }), fc.string({ unit: "binary", minLength: min, maxLength: max }))
-    .filter((t) => chars(t) >= min && chars(t) <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(t));
+    .filter((t) => chars(t) >= min && chars(t) <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(t));
 const validProfileArb = fc.record({
   name: fc.oneof(fc.stringMatching(PROFILE_NAME_PATTERN), fc.constantFrom("lean", "web", "data-science", "0", "a".repeat(32))),
   title: fc.oneof(textArb(1, 40).filter((t) => t.trim() !== ""), fc.constantFrom("Lean", "Web", "T".repeat(40), "Été", "日本", "\u{1F600}".repeat(40))),
@@ -454,7 +457,7 @@ function assertKeptAreProfiles(profiles: readonly BoxProfile[]) {
     assert.match(profile.name, PROFILE_NAME_PATTERN);
     assert.ok(profile.title.trim() !== "" && chars(profile.title) <= 40);
     assert.ok(chars(profile.about) <= 200);
-    assert.doesNotMatch(profile.title + profile.about, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+    assert.doesNotMatch(profile.title + profile.about, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u);
   }
 }
 

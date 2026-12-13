@@ -67,6 +67,11 @@ test("group names: trimmed, 1 to 40 characters, no control or format characters,
   for (const name of ["a\u2028b", "a\u2029b", "\u202eevil", "a\u202ab", "a\u2066b\u2069", "a\u200bb", "a\u200db", "a\ufeffb", "a\u00adb"]) {
     assert.equal(groupNameProblem(name, groups), "control", JSON.stringify(name));
   }
+  // Half of a surrogate pair alone, or a pair the wrong way round: not text, so not a name; a proper pair is.
+  for (const name of ["a\ud800b", "\ud83d", "a\ude00", "\ude00\ud83d"]) {
+    assert.equal(groupNameProblem(name, groups), "control", JSON.stringify(name));
+  }
+  assert.equal(groupNameProblem("a\ud83d\ude00b", groups), null);
   assert.equal(groupNameProblem("Kunden \u00e4\u00f6\u00fc \u65e5\u672c", groups), null);
   assert.equal(groupNameProblem(" clients ", groups), "taken");
   // A group keeps its own name, in another case too.

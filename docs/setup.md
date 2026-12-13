@@ -116,7 +116,7 @@ The path in the variable has to be absolute.
 | `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
 | `preview` | An `https://` address without user name or password, at most 2048 characters, or `null` |
-| `role` | At most 64 characters without control or format characters (tabs, line breaks, zero-width and direction marks), or `null`; an empty role counts as `null` |
+| `role` | At most 64 characters without control or format characters (tabs, line breaks, zero-width and direction marks) or half of a surrogate pair alone, or `null`; an empty role counts as `null` |
 | `profile` | Optional: the box's profile, a name of the profile list ([Profiles](#profiles)), or `null` for Standard |
 | `memory` | Optional: the box's memory, `"4g"`, `"8g"` or `"10g"`, or `null` for Standard (6 GB) |
 
@@ -142,8 +142,8 @@ box is listed under *Other boxes*, as are the boxes that no project's folder nam
 | Field | Value |
 |---|---|
 | `name` | The profile name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 32 characters |
-| `title` | 1 to 40 characters, not only spaces, without control or format characters: what the tab shows to choose it |
-| `about` | 0 to 200 characters without control or format characters: one line about it |
+| `title` | 1 to 40 characters, not only spaces, without control or format characters or half of a surrogate pair alone: what the tab shows to choose it |
+| `about` | 0 to 200 characters without control or format characters or half of a surrogate pair alone: one line about it |
 
 ```json
 [
