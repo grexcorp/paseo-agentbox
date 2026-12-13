@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { doneCheck, moveCheck } from "../client/box-groups-view";
 import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
 import {
@@ -426,30 +427,76 @@ test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which
   assert.doesNotMatch(view, /MAX_GROUPS|MAX_MEMBERSHIPS|hasOwnProperty|\.length >=/);
 });
 
-/** Calls of a change applied to another change's result, directly or through a name it was given. */
-function chainedChanges(source: string, changes: readonly string[]): string[] {
-  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-  const call = `\\b(?:${changes.join("|")})\\(`;
-  const found = [...code.matchAll(new RegExp(`${call}\\s*${call}`, "g"))].map((m) => m[0]);
-  for (const name of new Set([...code.matchAll(new RegExp(`\\b(\\w+)\\s*=\\s*${call}`, "g"))].map((m) => m[1]!))) {
-    found.push(...[...code.matchAll(new RegExp(`${call}\\s*${name}\\b`, "g"))].map((m) => m[0]));
+/**
+ * The functions (and top levels) of a source that call more than one change of the groups, each as
+ * "line: the changes it calls". A step passed to `allOrNone` is a function of its own; a local
+ * function or arrow that calls a change counts as a change where it is called. Steps run another
+ * way (functions of one change each, applied by `reduce`) are not found.
+ */
+function severalChanges(file: string, source: string, changes: readonly string[]): string[] {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const scopes: ts.Node[] = [code];
+  const helpers = new Map<string, ts.Node>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) {
+      scopes.push(node);
+      if (ts.isFunctionDeclaration(node) && node.name !== undefined) helpers.set(node.name.text, node);
+      if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) helpers.set(node.parent.name.text, node);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(code);
+  const callsIn = (scope: ts.Node, names: ReadonlySet<string>): string[] => {
+    const found: string[] = [];
+    const walk = (node: ts.Node): void => {
+      if (node !== scope && ts.isFunctionLike(node)) return;
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.has(node.expression.text)) found.push(node.expression.text);
+      ts.forEachChild(node, walk);
+    };
+    walk(scope);
+    return found;
+  };
+  const names = new Set(changes);
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const [name, helper] of helpers) {
+      if (names.has(name) || callsIn(helper, names).length === 0) continue;
+      names.add(name);
+      grown = true;
+    }
   }
-  return found;
+  return scopes.flatMap((scope) => {
+    const calls = callsIn(scope, names);
+    return calls.length < 2 ? [] : [`${code.getLineAndCharacterOfPosition(scope.getStart()).line + 1}: ${calls.join(", ")}`];
+  });
 }
 
-test("a change of several steps is built with allOrNone: no change of the groups is applied to another's result in client/ or shared/", () => {
+test("a change of several steps is built with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of the groups", () => {
   const root = join(import.meta.dirname, "..");
   const shared = readFileSync(join(root, "shared", "box-groups.ts"), "utf8");
   // Every change: an exported function from a document to a document.
   const changes = [...shared.matchAll(/export function (\w+)\(doc: BoxGroups\b[^)]*\): BoxGroups\b/g)].map((m) => m[1]!);
   assert.deepEqual([...changes].sort(), ["addGroup", "deleteGroup", "moveKey", "renameGroup", "renameGroups"]);
-  // The check finds the old shape, directly and through a name, and lets allOrNone's steps pass.
-  assert.equal(chainedChanges("return moveKey(addGroup(latest, name, id), key, id);", changes).length, 1);
-  assert.equal(chainedChanges("const made = addGroup(latest, name, id);\nreturn moveKey(made, key, id);", changes).length, 1);
-  assert.deepEqual(chainedChanges("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);", changes), []);
+  const found = (body: string) => severalChanges("shape.ts", `const change = (latest: BoxGroups) => {\n${body}\n};`, changes);
+  // The check finds both changes made in part in client/box-groups-view.ts before allOrNone (main at 58812f3).
+  const before = readFileSync(join(root, "test", "fixtures", "box-groups-view-58812f3.ts.txt"), "utf8");
+  assert.deepEqual(severalChanges("client/box-groups-view.ts", before, changes), ["109: moveKey, moveKey, addGroup", "180: renameGroups, addGroup"]);
+  // It finds the usual shapes: nested, through a name (with a type, through a condition), through a local helper.
+  assert.equal(found("return moveKey(addGroup(latest, name, id), key, id);").length, 1);
+  assert.equal(found("const made = addGroup(latest, name, id);\nreturn moveKey(made, key, id);").length, 1);
+  assert.equal(found("const made: BoxGroups = addGroup(latest, name, id);\nreturn moveKey(made, key, id);").length, 1);
+  assert.equal(found("const renamed = renames.size === 0 ? latest : renameGroups(latest, renames);\nreturn adding ? addGroup(renamed, text, newGroupId(renamed)) : renamed;").length, 1);
+  assert.equal(found("const add = (d: BoxGroups) => addGroup(d, name, id);\nreturn moveKey(add(latest), key, id);").length, 1);
+  assert.equal(found("function add(d: BoxGroups) { return addGroup(d, name, id); }\nreturn moveKey(add(latest), key, id);").length, 1);
+  // A step of allOrNone made of two changes is found too; allOrNone's steps of one change each pass.
+  assert.equal(found("return allOrNone((d) => moveKey(addGroup(d, name, id), key, id))(latest);").length, 1);
+  assert.deepEqual(found("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);"), []);
   const files = ["client", "shared"].flatMap((dir) => readdirSync(join(root, dir)).map((f) => `${dir}/${f}`));
   assert.ok(files.includes("client/box-groups-view.ts") && files.includes("client/boxes-screen.tsx"));
-  for (const file of files) assert.deepEqual(chainedChanges(readFileSync(join(root, file), "utf8"), changes), [], file);
+  for (const file of files.filter((f) => f !== "shared/box-groups.ts")) {
+    assert.deepEqual(severalChanges(file, readFileSync(join(root, file), "utf8"), changes), [], file);
+  }
 });
 
 // ---- G4: collapsed sections on this device ---------------------------------------------------------
