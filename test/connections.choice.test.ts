@@ -30,7 +30,7 @@ test("N12: a map wider than the tab shows the list, and says so in one plain sen
   assert.ok(tab.indexOf("CONNECTION_TEXTS.tooMany") < tab.indexOf('accessibilityRole="tablist"'), "the sentence comes before the list");
   assert.match(tab, /<NoticeCard key=\{notice\.key\} text=\{notice\.text\} hint=\{notice\.hint\} jump=\{notice\.jump\}/);
   const card = component("NoticeCard");
-  assert.match(card, /<AttentionCard theme=\{theme\} tone="warning">/);
+  assert.match(card, /<AttentionCard theme=\{theme\} lines="strong" tone="warning">/);
   assert.match(card, /<Text style=\{\{ color: theme\.colors\.foreground, fontSize: BASE, lineHeight: BASE_LINE \}\}>\{text\}<\/Text>/);
 });
 

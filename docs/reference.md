@@ -100,7 +100,7 @@ No session is added to:
 - workspaces Paseo marks as untrusted (change requests from forks, Paseo 0.19 and later). The plugin remembers
   the mark in the workspace's metadata and in its own `untrusted.json`, because Paseo reports it only when the
   workspace is created. A fork workspace created while the plugin was not running is therefore not marked. After
-  you checked the code, *Allow sessions* in the panel lifts the mark. While `untrusted.json` exists but cannot be
+  you checked the code, *Allow Sessions* in the panel lifts the mark. While `untrusted.json` exists but cannot be
   read, no workspace gets a session. On Paseo 0.18.2 forks are not marked, so their workspaces get sessions like
   any other.
 
@@ -190,7 +190,8 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The top line counts the boxes (running, stopped, and not working when the program reports a box as `dead`), says
-when the list was read, and has *Refresh* and *New Box…*. Then, without [own groups](#own-groups), two sections:
+when the list was read, with *Refresh* (a quiet button) right after it; the groups button (*New Group…*, then
+*Edit Groups…*) and *New Box…* stand at the line's end. Then, without [own groups](#own-groups), two sections:
 *Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
 *Shared box*, used by projects without a box of their own).
 
@@ -198,9 +199,10 @@ Each row shows the project's name (or the box name), the box's state in a word (
 working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
 address, and one main button: *Start*, *Stop*, or *Create Box* for a project whose folder name is a box name
 without a box. A project whose folder name is no box name, or shared with another project, has no button and
-says why. *More* opens the details in place (project folder, box name, role, version, preview address, the state
-as the program reported it, the project's Agent Vault services and Claude account) and *Set Up Again…* and
-*Delete Box…*, each behind a dialog. The shared box is never offered for deletion. The delete dialog's option
+says why. *More* (*Less* while open) opens the details in place, one fact per line (project folder, box name, role,
+version, preview address, the state as the program reported it, the project's Agent Vault services, and its Claude
+account with its mark, how the project gets it and its pill), and *Set Up Again…* and *Delete Box…*, each behind a
+dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete files and chats* is the only way to `rm NAME --data`. *New Box…* checks the name while it is typed,
 with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
 the box.
@@ -301,10 +303,14 @@ without a match says so in one sentence.
   account its new agents get with its mark (left out when no account is listed; *No account* when the project's
   account is not in the list), and the number of services. On a narrow screen the title (up to two lines) and *More*
   take the first line and the columns the second.
-  *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box (*Open in
-  Boxes*), the Claude account and whether it is chosen for this project or the active one (*Change* opens the Claude
-  accounts tab), and the services and bundles by name (*Change* opens the Agent Vault tab). A jump only opens the tab;
-  it does not preselect the project there.
+  *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box, the
+  Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
+  Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
+  only a chevron (›) at its right end; a screen reader reads it as the tab it opens (*Open in Boxes*, *Open in Claude
+  Accounts*, *Open in Agent Vault*). On a wide screen the values start where the row's account column starts, so the
+  account's mark and name stand under the row's; without an account column they start at the row's first column,
+  and without any column the labels take a column of their own. A value runs to the line's right end, less the
+  chevron. A jump only opens the tab; it does not preselect the project there.
 - **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
   account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
   always written beside it.
@@ -338,7 +344,7 @@ projects*, a project by its title and what it uses.
 
 Pressing an account, a project or a service picks it: what belongs to it stays lit and its lines are drawn strong,
 the rest fades. For a project that is its account and services; for an account its projects and their services; for
-a service its projects and their accounts. Pressing it again, or *Show all*, shows everything again. Below the map,
+a service its projects and their accounts. Pressing it again, or *Show All*, shows everything again. Below the map,
 a picked project shows the same lines as *More*, with the same jumps; a picked account or service shows its name,
 how many projects use it, those projects (pressing one picks it) and a jump to the tab where it is changed.
 

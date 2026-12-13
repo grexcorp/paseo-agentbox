@@ -93,8 +93,33 @@ export const COLUMNS: { readonly wide: ColumnSet; readonly compact: ColumnSet } 
 export const WIDE_MIN =
   2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + COLUMNS.wide.title + COLUMNS.wide.box + COLUMNS.wide.account + COLUMNS.wide.services + COLUMNS.wide.toggle + 4 * COLUMNS.wide.gap;
 
-/** The width of a label under More in the wide layout. */
-export const MORE_LABEL = 150;
+/** Which of the columns a row of the list by projects has; each is left out without its data. */
+export interface ColumnsShown {
+  readonly box: boolean;
+  readonly account: boolean;
+  readonly services: boolean;
+}
+
+/** Where a wide row's More lines put their values (`Facts`). */
+export interface MoreColumns {
+  /** From the column the values line up with to the end of the row's content: a value takes all of it on a line without an action. */
+  readonly values: number;
+}
+
+/**
+ * Where a wide row's More lines start their values: at the row's account column, so the account's mark and
+ * name in More stand under the row's; without an account column at the row's first column; the label takes what is
+ * before it, as the title does in the row. The values reach the row's end, so a line without an action gives its value
+ * all of that width, and a line that leads to another tab keeps only its chevron's column (`MORE_CHEVRON`). Null for a
+ * row without columns: its More keeps the label column of `MORE_LABEL`.
+ */
+export function moreColumns(shown: ColumnsShown): MoreColumns | null {
+  const wide = COLUMNS.wide;
+  const order = (["box", "account", "services"] as const).filter((column) => shown[column]);
+  if (order.length === 0) return null;
+  const lined = order.slice(shown.account ? order.indexOf("account") : 0);
+  return { values: lined.reduce((sum, column) => sum + wide[column] + wide.gap, 0) + wide.toggle };
+}
 
 /**
  * The map's shapes: pill nodes (the radius half the height, as round as a project card), the lanes

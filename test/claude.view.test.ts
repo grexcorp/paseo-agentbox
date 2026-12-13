@@ -47,6 +47,12 @@ test("an account with room: its two limits as meters, the display name with the 
   assert.equal(work!.notice, null);
 });
 
+test("L4: each account's mark is the one the Connections tab draws: its title's initial, on the colour of its place in the list", () => {
+  const [work, priv] = accountViews(settings(), null, NOW);
+  assert.deepEqual(work!.mark, { initial: "W", slot: 0 });
+  assert.deepEqual(priv!.mark, { initial: "P", slot: 1 });
+});
+
 test("an account above 70 percent is running low; above 90 its meter turns to danger", () => {
   const [work] = accountViews(settings(), status({ work: [ok(0.95, 0.2)] }), NOW);
   assert.deepEqual(work!.pill, { tone: "warning", word: "Running low" });

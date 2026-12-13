@@ -1,6 +1,7 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
 import { count } from "./count";
+import { titleCase } from "./ui-texts";
 import { SETTINGS_TABS, type TabId } from "./nav";
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
@@ -28,7 +29,7 @@ export const CONNECTION_TEXTS = {
 
   projects: BOX_TEXTS.projects,
   more: BOX_TEXTS.more,
-  less: "Less",
+  less: BOX_TEXTS.less,
   moreLabel: BOX_TEXTS.moreLabel,
   box: "Box",
   claude: BOX_TEXTS.facts.claude,
@@ -63,7 +64,7 @@ export const CONNECTION_TEXTS = {
   boxRunning: "Box running",
   uses: "Uses",
   pick: "Pick anything to see what belongs to it.",
-  showAll: "Show all",
+  showAll: "Show All",
   /** A node of the map read aloud: what it is (an account or a service; a project is said by its title), its name, then what it relates to. */
   nodeLabel: (kind: string | null, name: string, parts: readonly string[]) => {
     const said = kind === null ? name : `${kind} ${name}`;
@@ -71,8 +72,7 @@ export const CONNECTION_TEXTS = {
   },
   service: "Service",
 
-  /** A jump to the tab where something is changed or explained. */
-  openIn: (id: TabId) => `Open in ${tabTitle(id)}`,
-  change: "Change",
-  addAccount: ADD_ACCOUNT,
+  /** A jump to the tab where something is changed or explained: it always names the tab. */
+  openIn: (id: TabId) => titleCase(`Open in ${tabTitle(id)}`),
+  addAccount: titleCase(ADD_ACCOUNT),
 } as const;

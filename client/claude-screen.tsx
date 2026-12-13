@@ -33,7 +33,7 @@ import { accountOptions, accountViews, recommendationView, switchLine, waitingLi
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill } from "./visuals";
+import { AccountPiece, AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill, usePhone } from "./visuals";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
 export function useClaudeStatus() {
@@ -191,7 +191,7 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
   return (
     <SettingsSection title="Recommendation">
       {view.kind === "use" ? (
-        <AttentionCard theme={theme} tone="warning">
+        <AttentionCard theme={theme} lines="paseo" tone="warning">
           <Prose lines={[view.text]} theme={theme} />
           <SettingsAction
             label={`Use ${view.title} for new agents`}
@@ -201,7 +201,7 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
           />
         </AttentionCard>
       ) : view.kind === "full" ? (
-        <AttentionCard theme={theme} tone="danger">
+        <AttentionCard theme={theme} lines="paseo" tone="danger">
           <Notice text={view.text} theme={theme} tone="danger" />
         </AttentionCard>
       ) : (
@@ -223,13 +223,8 @@ function AccountCard({ view, account, values, save, theme, checking, checkNow }:
     .filter(Boolean)
     .join(" · ");
   return (
-    <AttentionCard theme={theme} tone={view.pill.tone === "danger" ? "danger" : "neutral"}>
-      <SettingsRow label={view.title} hint={hint || undefined}>
-        <View style={{ flexDirection: "row", gap: 6 }}>
-          {view.active ? <StatusPill tone="active" label="Active" theme={theme} /> : null}
-          <StatusPill tone={view.pill.tone} label={view.pill.word} theme={theme} />
-        </View>
-      </SettingsRow>
+    <AttentionCard theme={theme} lines="paseo" tone={view.pill.tone === "danger" ? "danger" : "neutral"}>
+      <AccountHead view={view} how={hint || null} theme={theme} />
       {view.meters.map((m) => (
         <Meter key={m.label} label={m.label} percent={m.percent} line={m.line} tone={m.tone} theme={theme} />
       ))}
@@ -246,7 +241,7 @@ function AccountCard({ view, account, values, save, theme, checking, checkNow }:
         <SettingsAction
           label={`${view.behind === 1 ? "1 agent still uses" : `${view.behind} agents still use`} ${view.title}`}
           hint="Until it is opened again. Opening it again ends its current answer; the conversation stays."
-          actionLabel={reopening ? "Opening..." : "Reopen now"}
+          actionLabel={reopening ? "Opening..." : "Reopen Now"}
           disabled={reopening}
           onPress={() => {
             setReopening(true);
@@ -281,6 +276,35 @@ function AccountCard({ view, account, values, save, theme, checking, checkNow }:
         <SettingsAction label="Display name, token date, automatic choice" actionLabel="Edit" onPress={() => setEditing(true)} />
       )}
     </AttentionCard>
+  );
+}
+
+/**
+ * An account card's head: the account piece (mark, name, how it is used) and its pills; on a phone the pills on a
+ * line of their own under it, at the left.
+ */
+function AccountHead({ view, how, theme }: { view: AccountView; how: string | null; theme: PluginTheme }) {
+  const phone = usePhone();
+  return (
+    <View
+      style={{
+        flexDirection: phone ? "column" : "row",
+        alignItems: phone ? "flex-start" : "center",
+        gap: phone ? 8 : 12,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        minHeight: 56,
+        justifyContent: "center",
+      }}
+    >
+      <View style={{ flex: phone ? undefined : 1, minWidth: 0, alignSelf: phone ? "stretch" : "auto" }}>
+        <AccountPiece mark={view.mark} name={view.title} how={how} strong theme={theme} />
+      </View>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        {view.active ? <StatusPill tone="active" label="Active" theme={theme} /> : null}
+        <StatusPill tone={view.pill.tone} label={view.pill.word} theme={theme} />
+      </View>
+    </View>
   );
 }
 

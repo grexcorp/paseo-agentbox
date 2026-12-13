@@ -244,7 +244,7 @@ function fromBorder(colors: Colors, share: number, floor: number): string {
 /**
  * A step more contrast than the theme's quiet colours, mixed from the theme by fixed shares, so it
  * follows every theme, light or dark: `quietText` for quiet lines that still say something (hints,
- * fact labels, group titles), `line` for dividers and card edges (taken as `cardLineColor`),
+ * fact labels, group titles), `line` for dividers and card edges (taken as `cardLineColor` in a tab of strong lines),
  * `outline` for a button's edge; the last two at least `LINE_FLOOR` and `OUTLINE_FLOOR` on a card.
  * A border with alpha is taken as it shows on the base surface.
  */
@@ -257,11 +257,18 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
 }
 
 /**
- * The edge and dividers of every card the plugin draws, in every tab: the stronger `line`, a step
- * more contrast than the theme's border that Paseo's own cards keep.
+ * Which line a tab's plugin cards take (L7 in docs/invariants.md): `strong` in a tab made of plugin cards alone (Boxes,
+ * Connections), `paseo` where plugin cards stand beside Paseo's own settings cards (Overview, Agent Vault, Claude
+ * accounts), so one tab shows one border. The tab decides; a shared piece takes it as a prop.
  */
-export function cardLineColor(colors: Colors): string {
-  return strongerColors(colors).line;
+export type CardLines = "strong" | "paseo";
+
+/**
+ * The edge and dividers of a card the plugin draws: the stronger `line`, a step more contrast than the theme's
+ * border, in a tab of `strong` lines; the theme's border, as Paseo's own cards keep it, in a tab of `paseo` lines.
+ */
+export function cardLineColor(colors: Colors, lines: CardLines): string {
+  return lines === "strong" ? strongerColors(colors).line : colors.border;
 }
 
 /**

@@ -5,6 +5,7 @@ import { ClaudeScreen } from "./client/claude-screen";
 import { ConnectionsScreen } from "./client/connections-screen";
 import { NavProvider, SETTINGS_TABS, type Nav, type TabId } from "./client/nav";
 import { Overview } from "./client/overview";
+import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
 import { SettingsScreen } from "./client/settings-screen";
 
@@ -27,7 +28,9 @@ export default function contribute(client: PluginClientContext) {
       icon,
       Component: (props: PluginSurfaceProps) => (
         <NavProvider value={nav}>
-          <Screen {...props} />
+          <Page compact={props.layout.compact}>
+            <Screen {...props} />
+          </Page>
         </NavProvider>
       ),
     });
