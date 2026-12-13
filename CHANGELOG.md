@@ -63,6 +63,12 @@
 - Adding a Claude account checks the limit of 20 accounts and the name against the list as saved by then: when
   another device added an account meanwhile, the add says why in one sentence and changes nothing, where the save
   failed with a general error before.
+- An agent waiting at its model's own limit (an account refusing one model while its 5-hour and weekly limits have
+  room) keeps its model across a restart: it is no longer opened again and told to go on while only the general
+  check finds room, the accounts are still checked with its model, and it goes on once such a check finds room. A
+  move made at a model's own limit ends after a restart, too, once a round's check with that model finds room. Once
+  a model's limit has reset, the account counts as not checked for that model until a check with it finds room.
+  Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 
 ## 1.5.0
 
