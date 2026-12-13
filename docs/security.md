@@ -84,8 +84,9 @@ plugin. It signs in with the daemon's local credential and can do what the daemo
 Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
 shape Switchboard uses. No option value may be empty or start with `-`; the prompt, which an agent writes, comes
 last, after `--`, so the CLI never reads it as an option, and no shell sees it. A run ends at the latest at its
-time limit or when the plugin's stop begins; however it ends, everything it started is killed then, also when
-`paseo` ended first. Once the stop has begun, no run starts.
+time limit or when the plugin's stop begins; however it ends, everything in its process group is killed then, also
+when `paseo` ended first. A program `paseo` starts in a session of its own (as `setsid` does) leaves the group, and
+the kill does not reach it. Once the stop has begun, no run starts.
 The CLI's output never reaches a log, an error or an answer: a run hands its parsed JSON to its caller, or fails
 with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
 has to match `^[A-Z][A-Z0-9_]{0,63}$`.

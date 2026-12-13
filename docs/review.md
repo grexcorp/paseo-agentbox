@@ -64,7 +64,7 @@ Severity:
   --json` (an ID of `SCHEDULE_ID`) and Switchboard's `schedule create` shape; an option value other
   than the prompt is empty or starts with `-`, or the prompt is not the last argument after `--`; the
   CLI gets a variable beyond `PATH`, `HOME` and `PASEO_HOME`; a run starts after the plugin's stop
-  has begun, or something it started outlives its time limit or the stop's begin; or its output
+  has begun, or something in its process group outlives its time limit or the stop's begin; or its output
   (other than the parsed JSON a successful run hands its caller, and Paseo's error code in its fixed
   shape) reaches a log, an error, an RPC answer or a notification.
   For the Switchboard part's stage 1: a run is archived that is not a silent run of an enabled

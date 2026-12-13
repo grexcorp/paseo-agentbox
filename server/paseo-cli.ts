@@ -266,8 +266,9 @@ export class PaseoCli {
       let child: ExecChild | undefined;
       let done = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      // However the run ends, its process group is killed: what the program started and left running
-      // (holding the output or not) never outlives the run. A group without members fails with ESRCH.
+      // However the run ends, its process group is killed: what the program started in the group and left
+      // running (holding the output or not) never outlives the run; a program in a session of its own
+      // (`setsid`) leaves the group and is out of reach. A group without members fails with ESRCH.
       const finish = (result: CliResult) => {
         if (done) return;
         done = true;
