@@ -138,7 +138,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
             <SettingsAction
               label="Not set up on this host"
               hint={problems.join(" · ")}
-              actionLabel="Open Settings"
+              actionLabel="Open Settings ›"
               onPress={openSettings}
             />
           </SettingsCard>
@@ -198,7 +198,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
               label="The settings cannot be read"
               hint={"error" in settings ? String(settings.error) : "Fix or reset them in the plugin settings"}
               error={settings.status === "invalid" ? "Invalid settings" : "Not available"}
-              actionLabel="Open Settings"
+              actionLabel="Open Settings ›"
               onPress={openSettings}
             />
           </SettingsCard>

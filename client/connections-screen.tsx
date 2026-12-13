@@ -23,14 +23,14 @@ import {
   type Tile,
 } from "./connections-list";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
-import { COLUMNS, MAP, mapWidth, moreValues, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
+import { COLUMNS, MAP, mapWidth, moreColumns, PROJECT_CARD, ROW_PADDING, WIDE_MIN, type CardShape } from "./connections-layout";
 import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects } from "./tab-projects";
-import { CARD_RADIUS } from "./shapes";
+import { CARD_RADIUS, SMALL_RADIUS } from "./shapes";
 import { AccountMark, AccountPiece, AttentionCard, BASE, BASE_LINE, Button, CountPill, Facts, NUMBER, NUMBER_LINE, SMALL, SMALL_LINE, StateDot, StateLine, TITLE, TITLE_LINE } from "./visuals";
 
 /**
@@ -445,8 +445,8 @@ function ProjectLine({
 
 /**
  * What More shows of a project, the one More panel (`Facts`) inside its card: in the list's row and in the map's card.
- * Wide, the values start at the row's first column, so the account's mark and name stand under the row's; each line
- * ends with the jump to the tab where it is changed.
+ * Wide, the values start at the row's account column, so the account's mark and name stand under the row's; each line
+ * ends with the jump to the tab where it is changed, in one column at the right end.
  */
 function MoreDetails({
   more,
@@ -466,12 +466,12 @@ function MoreDetails({
 }) {
   const { theme, quiet } = look;
   const jump = (target: Jump) => <JumpButton jump={target} theme={theme} onJump={onJump} />;
-  const values = moreValues({ box: columns.box !== null, account: columns.account !== null, services: columns.services !== null });
+  const lined = moreColumns({ box: columns.box !== null, account: columns.account !== null, services: columns.services !== null });
   return (
     <Facts
       lines="strong"
       inset={card.paddingX}
-      values={values}
+      columns={lined}
       narrow={compact}
       theme={theme}
       facts={[
@@ -506,7 +506,7 @@ function MoreDetails({
 /** A service or bundle name as a small tag. */
 function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
   return (
-    <View style={{ borderRadius: 6, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface2, paddingHorizontal: 8, paddingVertical: 2 }}>
+    <View style={{ borderRadius: SMALL_RADIUS.chip, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface2, paddingHorizontal: 8, paddingVertical: 2 }}>
       <Text style={{ color: theme.colors.foreground, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>
     </View>
   );

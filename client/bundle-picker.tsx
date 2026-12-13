@@ -216,7 +216,7 @@ export function BundlePicker({
         <SettingsAction
           label="Single services"
           hint={isOpen ? undefined : whole ? "See what the bundle brings, or pick parts of it" : "Pick services one by one"}
-          actionLabel={isOpen ? "Hide" : "Choose"}
+          actionLabel={isOpen ? "Less" : "Choose"}
           onPress={() => toggleOpen(key)}
         />
         {isOpen ? group.services.map((service) => serviceSwitch(key, service)) : null}

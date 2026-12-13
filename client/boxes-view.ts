@@ -21,6 +21,7 @@ import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { ButtonKind } from "./colors";
+import { titleCase } from "./ui-texts";
 
 /*
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
@@ -350,7 +351,7 @@ function boxRow(
   let hint = box || base.projectId === null ? base.hint : BOX_TEXTS.noBox;
   if (busy !== null) {
     state = { word: BOX_TEXTS.underWay[busy], dot: "busy" };
-    main = { label: BOX_TEXTS.underWay[busy], kind: "default", request: null };
+    main = { label: titleCase(BOX_TEXTS.underWay[busy]), kind: "default", request: null };
     preview = null;
     if (!box) hint = null;
   }

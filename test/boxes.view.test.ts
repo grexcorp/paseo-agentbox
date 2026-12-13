@@ -266,20 +266,21 @@ test("B17: the shared box's More never offers Delete, but says why", () => {
 });
 
 test("B19: while a job runs its row shows the job's word with a spinner, and nothing else can be started there", () => {
-  const words: Array<[BoxJob["action"], string]> = [
-    ["start", "Starting…"],
-    ["stop", "Stopping…"],
-    ["renew", "Setting Up…"],
-    ["rm", "Deleting…"],
-    ["new", "Creating…"],
-    ["profile", "Changing…"],
-    ["memory", "Changing…"],
+  // The row's state word stays in sentence case (it is not a label); the disabled button says the same in Title Case.
+  const words: Array<[BoxJob["action"], string, string]> = [
+    ["start", "Starting…", "Starting…"],
+    ["stop", "Stopping…", "Stopping…"],
+    ["renew", "Setting up…", "Setting Up…"],
+    ["rm", "Deleting…", "Deleting…"],
+    ["new", "Creating…", "Creating…"],
+    ["profile", "Changing…", "Changing…"],
+    ["memory", "Changing…", "Changing…"],
   ];
-  for (const [action, word] of words) {
+  for (const [action, word, label] of words) {
     const list = answer([box("web-shop")], { profiles: PROFILES, jobs: [job("web-shop", { action, state: "running", endedAt: null })] });
     const shop = row(boxesView(PROJECTS, list, NOW), "Web shop");
     assert.deepEqual(shop.state, { word, dot: "busy" }, action);
-    assert.deepEqual(shop.main, { label: word, kind: "default", request: null }, action);
+    assert.deepEqual(shop.main, { label, kind: "default", request: null }, action);
     assert.deepEqual([shop.more.setUp?.disabled, shop.more.remove?.disabled], [true, true], action);
     assert.deepEqual([shop.more.choices?.profile.disabled, shop.more.choices?.memory.disabled], [true, true], action);
     assert.equal(changeDialog(shop, "profile", "web"), null, action);
@@ -839,7 +840,7 @@ test("a project's Claude account: its own or the active one, with the latest 5-h
   if (active?.kind !== "account") return;
   assert.equal(active.title, "Work");
   assert.equal(active.how, "The active account");
-  // U4: the account piece's mark, as the Claude accounts tab and the Connections tab draw it.
+  // L4: the account piece's mark, as the Claude accounts tab and the Connections tab draw it.
   assert.deepEqual(active.mark, { initial: "W", slot: 0 });
   assert.deepEqual(active.pill, { tone: "success", word: "Has room" });
   assert.deepEqual(

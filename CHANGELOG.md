@@ -3,12 +3,15 @@
 ## Unreleased
 
 - The tabs share one look. *More* opens the same panel in Boxes and Connections: one fact per line, the label in a
-  quiet column, a thin line between facts, a jump or pill at the line's end; in Connections the values stand under
-  the row's columns. Cards, tiles and the map are drawn with one corner radius. A Claude account shows its coloured
+  quiet column, a thin line between facts, a jump or pill at the line's end; in Connections the values start under
+  the row's account column. Cards, tiles and the map are drawn with one corner radius. A Claude account shows its coloured
   mark wherever its name stands (its card on the Claude accounts tab, *Claude account* under a box's *More*). On a
-  phone, a pill moves under its line's text. Buttons are in Title Case (*Check Again*, *Got It*, *Show All*),
-  Boxes' *More* says *Less* while open and its *Refresh* is a quiet button, and every jump in Connections names its
-  tab (*Open in Claude Accounts* instead of *Change*).
+  phone, a pill in the plugin's own rows, tiles and *More* lines moves under its line's text (pills inside Paseo's
+  settings rows stay as Paseo lays them out). A project's name is 14 px semibold on the map's nodes too, and the
+  map's card counts its projects in the same small pill as a group's count. Buttons are in Title Case (*Check
+  Again*, *Got It*, *Show All*), every toggle says *Less* while open (Boxes' *More* and *Advanced* too), Boxes'
+  *Refresh* is a quiet button, and every jump in Connections names its tab (*Open in Claude Accounts* instead of
+  *Change*).
 - Each box can get a profile and a memory size from the Boxes tab. Under a row's *More*, *Profile* offers
   *Standard* and the profiles the box command lists (`profiles --json`), each with one line about it; *Advanced*
   holds *Memory* (4, 6 (Standard), 8 or 10 GB). A change asks first, then sets the box up again (files and chats
@@ -24,7 +27,7 @@
   A source that is still being read says *Checking…*, and one that cannot be read is named in one sentence, never
   shown as empty. On a wide screen, *List | Map* at the top switches to a map: Claude accounts, projects and
   services in three columns, each project joined by a line to its account and to each of its services. Pressing one
-  lights up what belongs to it and shows it below (for a project the same details as *More*); *Show all* clears it.
+  lights up what belongs to it and shows it below (for a project the same details as *More*); *Show All* clears it.
   The choice is kept on this device; a narrow screen shows the list, and so does a map wider than the tab, with
   *Too many to draw here; this is the list.* (docs/reference.md, "The map"). The tab only reads what the client
   already has (no new call, nothing on the daemon), changes nothing but which view this device shows and shows names

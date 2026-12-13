@@ -4,7 +4,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
-import { CARD_RADIUS, MORE_LABEL, MORE_LINE, PHONE_MAX } from "./shapes";
+import { BUTTON, CARD_RADIUS, MORE_GAP, MORE_LABEL, MORE_LINE, PHONE_MAX, SMALL_RADIUS } from "./shapes";
 
 export type { ButtonKind, CardLines, Tone };
 
@@ -81,7 +81,7 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
  * optional icon after the label. Disabled, it is faded and does nothing.
  */
 /** The padding at either side of a quiet button (no fill, such as "plain"). */
-const QUIET_PADDING = 10;
+const QUIET_PADDING = BUTTON.quietPadding;
 /**
  * From a quiet button's edge to its text: its padding and its 1 px border. A quiet button pulled in
  * by this lines its text up with the edge of what is above or below it.
@@ -120,7 +120,7 @@ export function Button({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
-        gap: 4,
+        gap: BUTTON.gap,
         height: 32,
         paddingHorizontal: quiet ? QUIET_PADDING : 14,
         borderRadius: 9999,
@@ -133,7 +133,7 @@ export function Button({
       <Text numberOfLines={1} style={{ color: colors.text, fontSize: BASE, lineHeight: BASE_LINE }}>
         {label}
       </Text>
-      {icon === undefined ? null : <Icon name={icon} size={SMALL + 1} color={colors.text} />}
+      {icon === undefined ? null : <Icon name={icon} size={BUTTON.icon} color={colors.text} />}
     </Pressable>
   );
 }
@@ -154,7 +154,7 @@ export function StateLine({ word, dot, theme }: { word: string; dot: "on" | "off
 /** The dot of a box's state, or a spinner while something is under way; `StateLine` writes the word beside it. */
 export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; theme: PluginTheme }) {
   if (dot === "busy") return <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />;
-  return <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor(dot, theme.colors) }} />;
+  return <View style={{ width: 8, height: 8, borderRadius: SMALL_RADIUS.dot, backgroundColor: dotColor(dot, theme.colors) }} />;
 }
 
 /**
@@ -216,15 +216,17 @@ export interface Fact {
  * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
  * fill. Each fact is a line at least `MORE_LINE` high, a hairline in the theme's border between lines: the label in
  * quiet text in a column of `MORE_LABEL`, then the value, its pill and its action, which ends at the line's right
- * end. A card whose row has columns gives `values`, the width from the row's first column to its end, so the values
- * stand under the row's columns and the label takes the rest. On a phone (or `narrow`) the label, then the value
- * across the width, then one line with the pill at the left and the action at the right.
+ * end. A card whose row has columns gives `columns` (`moreColumns` in `client/connections-layout.ts`): the values take
+ * the width from the row's account column to its end, so they stand under the row's, and the label takes the rest; a
+ * line with an action keeps the action column at the right end, a line without one gives its value all of that width.
+ * On a phone (or `narrow`) the label, then the value across the width, then one line with the pill at the left and
+ * the action at the right.
  */
 export function Facts({
   facts,
   lines,
   inset = ROW_PADDING,
-  values = null,
+  columns = null,
   narrow,
   theme,
 }: {
@@ -233,7 +235,8 @@ export function Facts({
   lines: CardLines;
   /** The card's padding, by which the panel is inset. */
   inset?: number;
-  values?: number | null;
+  /** Where the values and the actions stand in a card whose row has columns; null for the label column of `MORE_LABEL`. */
+  columns?: { readonly values: number; readonly action: number } | null;
   /** The lines one under the other, as on a phone; the page decides when not given. */
   narrow?: boolean;
   theme: PluginTheme;
@@ -272,12 +275,12 @@ export function Facts({
           );
         }
         return (
-          <View key={fact.label} style={{ ...divider, flexDirection: "row", alignItems: "center", columnGap: 12, minHeight: MORE_LINE, paddingVertical: 6 }}>
-            <Text style={{ ...label, ...(values === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
-            <View style={{ ...(values === null ? { flex: 1 } : { width: values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View key={fact.label} style={{ ...divider, flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }}>
+            <Text style={{ ...label, ...(columns === null ? { width: MORE_LABEL } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
+            <View style={{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }}>
               {value}
               {fact.pill}
-              {fact.action}
+              {fact.action !== undefined ? <View style={{ minWidth: columns === null ? 0 : columns.action, alignItems: "flex-end" }}>{fact.action}</View> : null}
             </View>
           </View>
         );
@@ -325,7 +328,7 @@ export function Prose({ title, lines, theme, children }: { title?: string; lines
 export function LearnMore({
   theme,
   more = "Learn More",
-  less = "Show Less",
+  less = "Less",
   children,
 }: {
   theme: PluginTheme;
@@ -451,7 +454,7 @@ export function Meter({
         <Text style={{ color: theme.colors.foreground, fontSize: BASE }}>{label}</Text>
         <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{Math.round(percent)} %</Text>
       </View>
-      <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.colors.surface2, overflow: "hidden" }}>
+      <View style={{ height: 6, borderRadius: SMALL_RADIUS.meter, backgroundColor: theme.colors.surface2, overflow: "hidden" }}>
         <View style={{ width: `${shown}%`, height: 6, backgroundColor: meterColor(tone, theme.colors) }} />
       </View>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{line}</Text>
@@ -575,14 +578,14 @@ export function Choice({
           style={{
             width: 16,
             height: 16,
-            borderRadius: 8,
+            borderRadius: SMALL_RADIUS.radio,
             borderWidth: 1.5,
             borderColor: chosen ? theme.colors.foreground : theme.colors.foregroundMuted,
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          {chosen ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.colors.foreground }} /> : null}
+          {chosen ? <View style={{ width: 8, height: 8, borderRadius: SMALL_RADIUS.radioDot, backgroundColor: theme.colors.foreground }} /> : null}
         </View>
         <Text style={{ color: theme.colors.foreground, fontSize: BASE, lineHeight: BASE_LINE }}>{label}</Text>
       </Pressable>
@@ -638,7 +641,7 @@ export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme })
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}
+      style={{ width: 18, height: 18, borderRadius: SMALL_RADIUS.mark, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}
     >
       <Text style={{ color: text, fontSize: SMALL - 2, lineHeight: SMALL, fontWeight: "700" }}>{mark.initial}</Text>
     </View>

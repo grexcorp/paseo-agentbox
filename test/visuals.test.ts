@@ -22,7 +22,8 @@ import {
   type Colors,
   type Tone,
 } from "../client/colors";
-import { parseSource } from "./source-code";
+import { component } from "./connections.fixtures";
+import { importGraph, nodesIn, parseSource } from "./source-code";
 
 const LIGHT: Colors = {
   surface0: "#ffffff",
@@ -241,6 +242,17 @@ test("in every Paseo theme the stronger quiet text is readable on the page and o
   }
 });
 
+test("in every Paseo theme a count pill's quiet text is readable on the pill's raised surface (4.5:1 or more)", () => {
+  // `CountPill` in client/visuals.tsx: the stronger quiet text on `surface2`, after a group's title and on the map card.
+  const pill = component("CountPill", "visuals.tsx");
+  assert.match(pill, /backgroundColor: theme\.colors\.surface2/);
+  assert.match(pill, /color: strongerColors\(theme\.colors\)\.quietText/);
+  for (const colors of PASEO_THEMES) {
+    const { quietText } = strongerColors(colors);
+    assert.ok(ratio(quietText, colors.surface2) >= 4.5, `${quietText} on ${colors.surface2}: ${ratio(quietText, colors.surface2).toFixed(2)}:1`);
+  }
+});
+
 test("in every Paseo theme dividers and card edges stand out more than the border, and a button's outline more still", () => {
   for (const colors of PASEO_THEMES) {
     const { line, outline } = strongerColors(colors);
@@ -380,7 +392,7 @@ test("the card line check finds the theme's border however it is written, and on
   assert.equal(found("const a = { borderColor: cardLineColor(theme.colors, \"strong\"), borderTopColor: openCardEdge(theme.colors) };"), 0);
 });
 
-/** The tabs made of plugin cards alone, whose cards take the strong line (U7); every other file's cards take Paseo's border. */
+/** The tabs made of plugin cards alone, whose cards take the strong line (L7); every other file's cards take Paseo's border. */
 const STRONG_TABS = new Set(["boxes-screen.tsx", "connections-screen.tsx"]);
 /** The shared pieces: they never choose a line themselves, they take the tab's as their `lines` prop. */
 const SHARED_PIECES = "visuals.tsx";
@@ -388,14 +400,14 @@ const SHARED_PIECES = "visuals.tsx";
 const CARD_PIECES = new Set(["AttentionCard", "Tile", "Facts"]);
 
 /**
- * Where a file of `client/` breaks U7, one finding per place: a card piece or a `cardLineColor` call in a tab file that
+ * Where a file of `client/` breaks L7, one finding per place: a card piece or a `cardLineColor` call in a tab file that
  * does not name its tab's line as a literal ("strong" in Boxes and Connections, "paseo" elsewhere); one in the shared
  * pieces that names a line at all instead of passing its `lines` prop on; the stronger colours' `line` or the opened
  * card's edge read anywhere but in a strong tab.
  */
 function cardLineFindings(file: string, source: string): string[] {
   if (file === "colors.ts") return [];
-  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const code = parseSource(file, source);
   const shared = file === SHARED_PIECES;
   const want = STRONG_TABS.has(file) ? "strong" : "paseo";
   const findings: string[] = [];
@@ -406,6 +418,25 @@ function cardLineFindings(file: string, source: string): string[] {
     } else if (value === undefined || !ts.isStringLiteral(value) || value.text !== want) {
       at(node, `${what} without lines "${want}"`);
     }
+  };
+  /**
+   * Whether the stronger colours `node` gives are read for their line: `.line`, `["line"]` or a key that is not a
+   * text, destructured with `line` or a rest, or through a name they are given, looked up in the scope it is declared in.
+   */
+  const readsLine = (node: ts.Expression, depth: number): boolean => {
+    const parent = node.parent;
+    if (ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isNonNullExpression(parent) || ts.isSatisfiesExpression(parent)) return readsLine(parent, depth);
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text === "line";
+    if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+      return !ts.isStringLiteralLike(parent.argumentExpression) || parent.argumentExpression.text === "line";
+    }
+    if (!ts.isVariableDeclaration(parent) || parent.initializer !== node) return false;
+    if (ts.isObjectBindingPattern(parent.name)) return parent.name.elements.some((e) => e.dotDotDotToken !== undefined || (e.propertyName ?? e.name).getText() === "line");
+    if (!ts.isIdentifier(parent.name) || depth > 8) return false;
+    const held = parent.name;
+    let scope: ts.Node = parent;
+    while (!ts.isSourceFile(scope) && !ts.isBlock(scope) && !ts.isFunctionLike(scope)) scope = scope.parent;
+    return nodesIn(scope).some((n) => ts.isIdentifier(n) && n !== held && n.text === held.text && readsLine(n, depth + 1));
   };
   const visit = (node: ts.Node): void => {
     if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && CARD_PIECES.has(node.tagName.getText())) {
@@ -418,14 +449,7 @@ function cardLineFindings(file: string, source: string): string[] {
       const name = node.expression.text;
       if (name === "cardLineColor") check(node, node.arguments[1], "cardLineColor");
       if (name === "openCardEdge" && want !== "strong") at(node, "an opened card's edge outside a strong tab");
-      if (name === "strongerColors" && want !== "strong") {
-        const parent = node.parent;
-        const readsLine =
-          (ts.isPropertyAccessExpression(parent) && parent.name.text === "line") ||
-          (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name) &&
-            parent.name.elements.some((e) => (e.propertyName ?? e.name).getText() === "line"));
-        if (readsLine) at(node, "the stronger line outside a strong tab");
-      }
+      if (name === "strongerColors" && want !== "strong" && readsLine(node, 0)) at(node, "the stronger line outside a strong tab");
     }
     ts.forEachChild(node, visit);
   };
@@ -433,7 +457,7 @@ function cardLineFindings(file: string, source: string): string[] {
   return findings;
 }
 
-test("U7: the card line check finds a card in Boxes or Connections without the strong line, and a card elsewhere with it", () => {
+test("L7: the card line check finds a card in Boxes or Connections without the strong line, and a card elsewhere with it", () => {
   const found = (file: string, body: string) => cardLineFindings(file, body).length;
   // A strong tab: its cards name "strong"; "paseo", a name or nothing is found.
   assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="neutral" />'), 0);
@@ -451,13 +475,19 @@ test("U7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("settings-screen.tsx", "const a = { borderColor: strongerColors(theme.colors).line };"), 1);
   assert.equal(found("settings-screen.tsx", "const { line } = strongerColors(theme.colors);"), 1);
   assert.equal(found("settings-screen.tsx", "const { quietText } = strongerColors(theme.colors);"), 0);
+  // Also through a name that holds the stronger colours, however the line is read from it.
+  assert.equal(found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { borderColor: s.line };"), 1);
+  assert.equal(found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst { line } = s;"), 1);
+  assert.equal(found("settings-screen.tsx", 'const s = strongerColors(theme.colors);\nconst a = { borderColor: s["line"] };'), 1);
+  assert.equal(found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { color: s.quietText };"), 0);
+  assert.equal(found("settings-screen.tsx", 'const a = { borderColor: strongerColors(theme.colors)["line"] };'), 1);
   assert.equal(found("panel.tsx", "const a = { borderColor: openCardEdge(theme.colors) };"), 1);
   // The shared pieces pass the tab's line on and never choose one.
   assert.equal(found("visuals.tsx", "const line = cardLineColor(theme.colors, lines);"), 0);
   assert.equal(found("visuals.tsx", 'const line = cardLineColor(theme.colors, "strong");'), 1);
 });
 
-test("U7: the strong card line only in Boxes and Connections, Paseo's border on the plugin's cards in every other tab", async () => {
+test("L7: the strong card line only in Boxes and Connections, Paseo's border on the plugin's cards in every other tab", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   const files = (await readdir("client", { recursive: true })).filter((file) => /\.tsx?$/.test(file));
   for (const file of [...STRONG_TABS, SHARED_PIECES, "claude-screen.tsx", "settings-screen.tsx", "overview.tsx"]) assert.ok(files.includes(file), file);
@@ -466,14 +496,19 @@ test("U7: the strong card line only in Boxes and Connections, Paseo's border on 
   assert.deepEqual(findings, []);
 });
 
-test("the strong tabs draw no card edge in the theme's border by hand: it is left to controls and to rows inside Paseo's own cards", async () => {
-  const { readFile } = await import("node:fs/promises");
+test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to controls and to rows inside Paseo's own cards", () => {
+  const graph = new Map([...importGraph("client/boxes-screen.tsx"), ...importGraph("client/connections-screen.tsx")]);
+  const files = [...graph.keys()].filter((file) => file.startsWith("client/"));
+  // Every client file the two screens reach, however deep, not only the screens and the shared pieces.
+  for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
+    assert.ok(files.includes(file), file);
+  }
   // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a service chip, the
-  // rows Learn More opens inside a settings card of Paseo's, and the hairline between the lines of a More panel (U1).
-  const kept: Record<string, number> = { "boxes-screen.tsx": 1, "connections-screen.tsx": 3, "visuals.tsx": 2 };
+  // rows Learn More opens inside a settings card of Paseo's, and the hairline between the lines of a More panel (L1).
+  const kept: Record<string, number> = { "client/boxes-screen.tsx": 1, "client/connections-screen.tsx": 3, "client/visuals.tsx": 2 };
   const found: Record<string, number> = {};
-  for (const file of [...STRONG_TABS, SHARED_PIECES]) {
-    const lines = themeBorders(file, await readFile(`client/${file}`, "utf8"));
+  for (const file of files) {
+    const lines = themeBorders(file, graph.get(file)!);
     if (lines.length > 0) found[file] = lines.length;
   }
   assert.deepEqual(found, kept);

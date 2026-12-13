@@ -95,7 +95,7 @@ export function CredentialsCard({
       setReplacing(false);
       const ok = await setPaths({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
       if (!ok) {
-        toast.error("Stored, but the settings could not be updated; use “Use the stored credentials”.");
+        toast.error("Stored, but the settings could not be updated; use “Use the Stored Credentials”.");
         return;
       }
       toast.show("Credentials stored", { variant: "success" });

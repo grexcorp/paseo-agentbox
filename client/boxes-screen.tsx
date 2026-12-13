@@ -46,6 +46,7 @@ import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument } from "./settings-update";
+import { SMALL_RADIUS } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import {
   AccountPiece,
@@ -90,7 +91,7 @@ type Dialog =
   | { kind: "clearGroups" }
   | null;
 
-const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.hideDetails, dismiss: BOX_TEXTS.dismiss };
+const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.hideDetails, dismiss: BOX_TEXTS.dismiss } as const;
 
 function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K, V> {
   const next = new Map(map);
@@ -394,7 +395,7 @@ function Row({
               <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
                 <Button
                   kind="plain"
-                  label={BOX_TEXTS.advanced}
+                  label={advanced ? BOX_TEXTS.less : BOX_TEXTS.advanced}
                   icon={advanced ? "ChevronUp" : "ChevronDown"}
                   expanded={advanced}
                   onPress={() => setAdvanced(!advanced)}
@@ -559,7 +560,7 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
 function fieldStyle(theme: PluginTheme, error: boolean) {
   return {
     height: 36,
-    borderRadius: 8,
+    borderRadius: SMALL_RADIUS.field,
     borderWidth: 1,
     borderColor: error ? theme.colors.statusDanger : theme.colors.border,
     backgroundColor: theme.colors.surface1,

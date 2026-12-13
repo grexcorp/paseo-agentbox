@@ -1,6 +1,7 @@
 import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
+import { asWritten } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -50,10 +51,13 @@ export const BOX_TEXTS = {
   shared: "Shared box",
   sharedHint: "Used by projects that have no box of their own",
   noProject: "Not used by a project",
-  /** The word a row shows while a job of this action is under way. */
+  /**
+   * The word a row shows while a job of this action is under way: a state word in sentence case, also in the
+   * Connections tab's box column. The row's disabled button says it as a label, through `titleCase`.
+   */
   underWay: {
     new: "Creating…",
-    renew: "Setting Up…",
+    renew: "Setting up…",
     stop: "Stopping…",
     start: "Starting…",
     rm: "Deleting…",
@@ -181,7 +185,7 @@ export const BOX_TEXTS = {
   groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
   showGroup: (name: string, count: number) => `${name}, ${count}`,
   /** More's button: where the row is, or "Move to Group…" when it is in none. */
-  inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${name}…`),
+  inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${asWritten(name)}…`),
   moveTitle: (title: string) => `Move ${quoted(title)} to`,
   noGroup: "No group",
   newGroupChoice: "New group:",

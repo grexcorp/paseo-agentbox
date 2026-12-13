@@ -2,8 +2,8 @@
 // invariants N2 and N4-N7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import type { BoxesAnswer } from "../client/boxes-view";
@@ -23,7 +23,7 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
-import { nodesIn, parseSource, writesIn } from "./source-code";
+import { importGraph, nodesIn, parseSource, writesIn } from "./source-code";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
 const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
@@ -422,45 +422,6 @@ test("N9: an unknown state never reads as none: while a document loads or cannot
 
 const ROOT = join(import.meta.dirname, "..");
 
-/** The local modules a file reaches through its imports, itself included, by path from the root, with their code. */
-function importGraph(entry: string, override: ReadonlyMap<string, string> = new Map()): Map<string, string> {
-  const graph = new Map<string, string>();
-  const visit = (file: string) => {
-    if (graph.has(file)) return;
-    const code = override.get(file) ?? readFileSync(join(ROOT, file), "utf8");
-    graph.set(file, code);
-    for (const spec of moduleNames(file, code).filter((name) => /^\.{1,2}\//.test(name))) {
-      const base = join(dirname(file), spec);
-      const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => existsSync(join(ROOT, f)));
-      assert.ok(found, `${file} imports ${spec}, which is not found`);
-      visit(found);
-    }
-  };
-  visit(entry);
-  return graph;
-}
-
-/**
- * The modules a source names, read by the compiler: in an import or export, an `import x = require`,
- * a dynamic `import()` or a `require()`. One named by anything but a string fails, as the graph
- * could not follow it.
- */
-function moduleNames(file: string, code: string): string[] {
-  const names: string[] = [];
-  const named = (spec: ts.Node | undefined, at: ts.Node) => {
-    assert.ok(spec !== undefined && ts.isStringLiteralLike(spec), `${file} names a module by more than a string: ${at.getText()}`);
-    names.push(spec.text);
-  };
-  for (const node of nodesIn(parseSource(file, code))) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) named(node.moduleSpecifier, node);
-    if (ts.isExternalModuleReference(node)) named(node.expression, node);
-    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
-      named(node.arguments[0], node);
-    }
-  }
-  return names;
-}
-
 /**
  * What writes a settings document (`writesIn` in test/source-code.ts): the updater's hook and function, the
  * reset and the screens' reset that says a failure, and a document's own writes.
@@ -738,15 +699,15 @@ test("a tile whose settings cannot be read says so in small muted words where th
   assert.match(tile, /color: tile\.chosen \? surface0 : unreadable \? quiet : foreground/);
 });
 
-test("under More every jump sits at the right end of its line, beside the value: More is the plugin's one More panel", () => {
+test("under More every jump sits at the right end of its line, after the value: More is the plugin's one More panel", () => {
   const details = component("MoreDetails");
   // The one panel (Facts), on the card's own fill under a line inset by the card's padding, its values at the row's
-  // first column (O1), the lines one under the other where the rows take two lines.
+  // account column (N8), the lines one under the other where the rows take two lines.
   assert.equal(details.match(/<Facts\b/g)?.length, 1);
   assert.match(details, /lines="strong"/);
   assert.match(details, /inset=\{card\.paddingX\}/);
-  assert.match(details, /values=\{values\}/);
-  assert.match(details, /const values = moreValues\(/);
+  assert.match(details, /columns=\{lined\}/);
+  assert.match(details, /const lined = moreColumns\(/);
   assert.match(details, /narrow=\{compact\}/);
   // Every line of More, the box's too, has its jump as the line's action.
   assert.equal(details.match(/action: jump\(/g)?.length, 3);
@@ -754,6 +715,23 @@ test("under More every jump sits at the right end of its line, beside the value:
   assert.doesNotMatch(screen, /function MoreLine\b|MORE_LABEL/);
   // The list's More and the map's card of a project draw the same component.
   for (const name of ["ProjectLine", "MapCardView"]) assert.equal(component(name).match(/<MoreDetails\b/g)?.length, 1, name);
+  // In Facts the value wraps inside its own box, which grows; a wide line itself never wraps: the value, its pill,
+  // then the action in the action column, at the line's right end.
+  const facts = component("Facts", "visuals.tsx");
+  const value = facts.slice(facts.indexOf("const value = ("), facts.indexOf("if (stacked)"));
+  assert.match(value, /<View style=\{\{ flex: stacked \? undefined : 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap"/);
+  assert.equal(value.match(/flexWrap/g)?.length, 1);
+  const wide = facts.slice(facts.indexOf("if (stacked)"));
+  const line = wide.slice(wide.search(/\n {8}return \(/));
+  assert.ok(line.length > 0 && line.length < wide.length);
+  assert.equal(line.match(/flexWrap/g), null);
+  assert.match(
+    line,
+    /\{value\}\s*\{fact\.pill\}\s*\{fact\.action !== undefined \? <View style=\{\{ minWidth: columns === null \? 0 : columns\.action, alignItems: "flex-end" \}\}>\{fact\.action\}<\/View> : null\}\s*<\/View>\s*<\/View>\s*\);\s*\}\)\}/,
+  );
+  // The values take the width from the row's account column to the right end; the label the rest.
+  assert.match(line, /<Text style=\{\{ \.\.\.label, \.\.\.\(columns === null \? \{ width: MORE_LABEL \} : \{ flex: 1, minWidth: 0 \}\) \}\}>/);
+  assert.match(line, /<View style=\{\{ \.\.\.\(columns === null \? \{ flex: 1 \} : \{ width: columns\.values \}\), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP \}\}>/);
 });
 
 test("the tab leaves room below its last card, so Paseo's own Details heading does not stick to it", () => {

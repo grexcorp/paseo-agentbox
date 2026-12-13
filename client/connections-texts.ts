@@ -73,6 +73,6 @@ export const CONNECTION_TEXTS = {
   service: "Service",
 
   /** A jump to the tab where something is changed or explained: it always names the tab. */
-  openIn: (id: TabId) => `Open in ${titleCase(tabTitle(id))}`,
+  openIn: (id: TabId) => titleCase(`Open in ${tabTitle(id)}`),
   addAccount: titleCase(ADD_ACCOUNT),
 } as const;

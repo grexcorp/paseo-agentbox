@@ -1,6 +1,7 @@
 import { MAX_ENTRIES } from "../shared/settings";
 import { BOX_TEXTS } from "./boxes-texts";
 import { CONNECTION_TEXTS } from "./connections-texts";
+import { BUTTON, MORE_GAP } from "./shapes";
 
 /*
  * The fixed columns of the Connections tab's rows by projects, in one place, so the header line
@@ -100,17 +101,38 @@ export interface ColumnsShown {
   readonly services: boolean;
 }
 
+/** A generous width per character of a button's text (14 px), for the column a jump stands in. */
+export const BASE_GLYPH = 8;
+/** What a quiet button with a chevron adds to its text: padding and edge on each side, the gap and the icon. */
+const JUMP_CHROME = 2 * (BUTTON.quietPadding + 1) + BUTTON.gap + BUTTON.icon;
+/** The least width of a More line's action column: the longest jump of More (to Boxes, Claude accounts, Agent Vault). */
+export const MORE_ACTION =
+  Math.ceil(Math.max(...(["boxes", "claude", "vault"] as const).map((tab) => CONNECTION_TEXTS.openIn(tab).length)) * BASE_GLYPH) + JUMP_CHROME;
+
+/** The least width a More line's value gets beside its action where the values line up with the row's columns. */
+export const MORE_VALUE_MIN = 120;
+
+/** Where a wide row's More lines put their values and actions (`Facts`). */
+export interface MoreColumns {
+  /** From the row's account column to the end of the row's content: a value takes all of it on a line without an action. */
+  readonly values: number;
+  /** The least width of the action column at the right end, on a line that has an action. */
+  readonly action: number;
+}
+
 /**
- * The width a wide row's More lines give their values: from the row's first column (the box, or the next column
- * without one) to the end of the row's content, so a value stands where the row's column starts and an account's mark
- * and name in More under the row's; the label takes the rest, as the title does in the row. Null for a row without
- * columns, whose More keeps the label column of `MORE_LABEL`.
+ * Where a wide row's More lines start their values: at the row's account column, so the account's mark and name in
+ * More stand under the row's; the label takes what is before it, as the title and the box do in the row. A line with
+ * an action keeps the action column at the right end, so every action ends at one edge; a line without one gives its
+ * value the width up to that edge. Null for a row without an account column, and for one whose columns from there
+ * leave a value less than `MORE_VALUE_MIN` beside the action column (no services column): its More keeps the label
+ * column of `MORE_LABEL`, as a row without columns does.
  */
-export function moreValues(shown: ColumnsShown): number | null {
+export function moreColumns(shown: ColumnsShown): MoreColumns | null {
+  if (!shown.account) return null;
   const wide = COLUMNS.wide;
-  const columns = [shown.box ? wide.box : null, shown.account ? wide.account : null, shown.services ? wide.services : null].filter((w) => w !== null);
-  if (columns.length === 0) return null;
-  return columns.reduce((sum, width) => sum + width + wide.gap, 0) + wide.toggle;
+  const values = wide.account + wide.gap + (shown.services ? wide.services + wide.gap : 0) + wide.toggle;
+  return values - MORE_GAP - MORE_ACTION < MORE_VALUE_MIN ? null : { values, action: MORE_ACTION };
 }
 
 /**

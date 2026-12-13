@@ -190,7 +190,8 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The top line counts the boxes (running, stopped, and not working when the program reports a box as `dead`), says
-when the list was read, and has *Refresh* (a quiet button at the line's end) and *New Box…*. Then, without [own groups](#own-groups), two sections:
+when the list was read, with *Refresh* (a quiet button) right after it; the groups button (*New Group…*, then
+*Edit Groups…*) and *New Box…* stand at the line's end. Then, without [own groups](#own-groups), two sections:
 *Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
 *Shared box*, used by projects without a box of their own).
 
@@ -305,8 +306,9 @@ without a match says so in one sentence.
   *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box (*Open in
   Boxes*), the Claude account and whether it is chosen for this project or the active one (*Open in Claude
   Accounts*), and the services and bundles by name (*Open in Agent Vault*). On a wide screen the values start where
-  the row's first column starts, so the account's mark stands under the row's. A jump only opens the tab; it does not
-  preselect the project there.
+  the row's account column starts, so the account's mark and name stand under the row's, and the jumps end at one
+  edge; without an account or a services column the labels take a column of their own. A jump only opens the tab;
+  it does not preselect the project there.
 - **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
   account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
   always written beside it.
