@@ -1,6 +1,6 @@
 import { timeoutSignal } from "./signal";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
-import { logPart } from "../shared/one-line";
+import { LOG_LINE_MAX, logPart } from "../shared/one-line";
 import type { ProjectStatus } from "../shared/rpc";
 import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
@@ -260,7 +260,8 @@ export class SessionManager {
       if (missing.length > 0) {
         const message = `Infisical left services out of the session: ${missing.join(", ")}`;
         state.lastError = { message, at: this.now() };
-        this.log(`${logPart(message)} (project ${logPart(projectId)})`);
+        // Every name it left out, so the list is held only by the line's own cap.
+        this.log(`${logPart(message, LOG_LINE_MAX)} (project ${logPart(projectId)})`);
       }
       return session;
     } catch (error) {

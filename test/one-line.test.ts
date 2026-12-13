@@ -36,7 +36,7 @@ test("oneLine: line breaks, carriage returns, NUL, line and paragraph separators
 });
 
 test("logPart: a value within the cap is kept whole; past it, cut with a plain ... marker", () => {
-  assert.equal(LOG_PART_MAX, 200);
+  assert.equal(LOG_PART_MAX, 600);
   assert.equal(LOG_LINE_MAX, 1000);
   assert.equal(logPart("a".repeat(LOG_PART_MAX)), "a".repeat(LOG_PART_MAX));
   assert.equal(logPart("a".repeat(LOG_PART_MAX + 1)), `${"a".repeat(LOG_PART_MAX)}${MARKER}`);
@@ -53,7 +53,8 @@ test("logPart: a value within the cap is kept whole; past it, cut with a plain .
 });
 
 const awkward = fc.constantFrom("\n", "\r", "\u0000", "\t", "\u0085", "\u2028", "\u2029", "\u202E", "\u2066", "\u200F", " ", "a", "😀");
-const text = fc.oneof(fc.string({ unit: "binary", maxLength: 400 }), fc.string({ unit: awkward, maxLength: 400 }));
+// Longer than the default cap, so the cut by default is reached too.
+const text = fc.oneof(fc.string({ unit: "binary", maxLength: LOG_PART_MAX + 200 }), fc.string({ unit: awkward, maxLength: LOG_PART_MAX + 200 }));
 
 test("oneLine and logPart: the result never holds a character that breaks a line, and never runs past the cap plus the marker", () => {
   fc.assert(

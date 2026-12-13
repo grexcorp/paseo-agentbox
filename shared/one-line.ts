@@ -5,8 +5,11 @@
 /** Control characters, line and paragraph separators, and bidi controls. */
 const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
 
-/** The most characters a value placed in a log line keeps (error messages are the longest). */
-export const LOG_PART_MAX = 200;
+/**
+ * The most characters a value placed in a log line keeps. Error messages are the longest: room for the 400
+ * characters `toError` in server/infisical.ts keeps of Infisical's message, with the plugin's text before it.
+ */
+export const LOG_PART_MAX = 600;
 /** The most characters a whole log line keeps; the log sink cuts every line to it. */
 export const LOG_LINE_MAX = 1000;
 
