@@ -10,8 +10,8 @@
 - A box's role from the box list, and a group's name, take no invisible characters: zero-width characters,
   direction marks and overrides and the Unicode line and paragraph separators are refused like control
   characters (a box list entry with such a role is skipped)
-- The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row titles
-  semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
+- The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
+  titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
   colours are mixed from Paseo's theme, so they follow any theme; the other tabs keep Paseo's card border
 
 ## 1.5.0
