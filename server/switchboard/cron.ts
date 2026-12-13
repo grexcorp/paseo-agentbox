@@ -11,7 +11,9 @@
 // check sees exactly the runs Paseo will start, repeated wall-clock times after a DST change included. It
 // is written here rather than imported: the protocol package is 18 MB with its own dependencies, and its
 // scan is not published at all. The wall clock of a minute is the UTC fields of that minute moved by the
-// zone's offset from UTC then, which `Intl` gives; no clock time is formatted (test C9).
+// zone's offset from UTC then, read from `Intl` as Paseo 0.20.3 and 0.21.2 read it (`createCronOffsetReader` in
+// `dist/server/server/schedule/cron.js`: `timeZoneName: "longOffset"`, floored to whole minutes); no clock time is
+// formatted (test C9).
 
 /** Paseo's five fields and their bounds. Names, `?`, `L`, `#`, 7 for Sunday and seconds are not Paseo's grammar. */
 const FIELDS = [
@@ -119,7 +121,10 @@ function utcFields(ms: number): WallClock {
 /** `GMT`, `GMT+05:45` or `GMT-03:30:00`: the zone's offset from UTC as `Intl` names it with `longOffset`. */
 const LONG_OFFSET = /^GMT(?:([+-])(\d{2}):(\d{2})(?::(\d{2}))?)?$/;
 
-/** The time zone's offset from UTC at `ms` in milliseconds, as `Intl` gives it; null when it names none it can read. */
+/**
+ * The time zone's offset from UTC at `ms` in milliseconds, as Paseo reads it: `Intl`'s long offset, floored to whole
+ * minutes, as cron observes whole local minutes. Null when `Intl` names an offset in another form.
+ */
 function offsetReader(timeZone: string): (ms: number) => number | null {
   const formatter = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" });
   return (ms) => {
@@ -128,8 +133,8 @@ function offsetReader(timeZone: string): (ms: number) => number | null {
     if (offset === null) return null;
     const [, sign, hours, minutes, seconds] = offset;
     if (sign === undefined) return 0;
-    const size = ((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds ?? 0)) * 1000;
-    return sign === "-" ? -size : size;
+    const size = Number(hours) * 60 + Number(minutes) + Number(seconds ?? 0) / 60;
+    return Math.floor((sign === "-" ? -1 : 1) * size) * 60_000;
   };
 }
 
