@@ -14,7 +14,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { describeAssignment, entryLabel } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignedServices, MAX_ENTRIES, type Settings } from "../shared/settings";
+import { assignedServices, MAX_ENTRIES, setAssignment, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
 import { BundlePicker } from "./bundle-picker";
 
@@ -114,20 +114,14 @@ export function ProjectServicesEditor({
   const change = useCallback(
     async (next: (v: Settings) => string[] | null) => {
       setBusy(true);
-      let tooMany = false;
+      let problem: string | null = null;
       const ok = await update((v) => {
-        const list = next(v);
-        if (list !== null && list.length > MAX_ENTRIES) {
-          tooMany = true;
-          return v;
-        }
-        const assignments = { ...v.assignments };
-        if (list === null) delete assignments[projectId];
-        else assignments[projectId] = [...new Set(list)].sort();
-        return { ...v, assignments };
+        const changed = setAssignment(v, projectId, next(v));
+        problem = changed.problem;
+        return changed.values;
       });
       setBusy(false);
-      if (tooMany) toast.error(`A project holds at most ${MAX_ENTRIES} entries; switch on the whole bundle instead`);
+      if (problem) toast.error(problem);
       else if (!ok) toast.error("Could not save the assignment");
       // The server applies the change a moment later; then the status shows the revocation.
       setTimeout(() => void queryClient.invalidateQueries({ queryKey: statusKey(projectId) }), 800);

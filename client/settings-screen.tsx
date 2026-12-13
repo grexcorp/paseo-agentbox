@@ -15,7 +15,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
 import { bundleGroups, entryLabel } from "../shared/assignment";
-import { gitUrlProblem, infisicalUrlProblem, proxyUrlProblem, type Settings } from "../shared/settings";
+import { gitUrlProblem, infisicalUrlProblem, proxyUrlProblem, setAssignment, type Settings } from "../shared/settings";
 import {
   afterDiscard,
   afterSave,
@@ -435,11 +435,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                 disabled={removing !== null}
                 onPress={() => {
                   setRemoving(id);
-                  void update((v) => {
-                    const assignments = { ...v.assignments };
-                    delete assignments[id];
-                    return { ...v, assignments };
-                  }).then((ok) => {
+                  void update((v) => setAssignment(v, id, null).values).then((ok) => {
                     setRemoving(null);
                     if (!ok) toast.error("Could not remove the assignment");
                   });

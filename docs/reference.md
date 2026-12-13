@@ -64,6 +64,17 @@ The Claude accounts have a settings document of their own (`claude-accounts`), d
 The settings document is plain JSON on the daemon and is sent to every connected client. It holds paths and
 choices, never a secret.
 
+At most 1000 projects can have their own list of services, and at most 1000 their own Claude account
+(`MAX_PROJECTS` in `shared/settings.ts`). A change that would give one more project its own list or account
+changes nothing and says so in one sentence; changing or removing a project's own list or account works at the
+limit too. A project removed from Paseo still counts: take its list out under *Removed projects*; its own
+account goes when you remove that account.
+A settings document past the limit (written by hand or by another program) does not match the schema and is
+refused before any project is read. The plugin then treats it like any document it cannot read: the daemon logs
+that the document is invalid and keeps the settings it applied last (after a daemon start there are none, so
+agents start without a session and without an account), and the settings screen says the settings cannot be
+read and offers *Reload* and *Reset*.
+
 ## What a launch gets
 
 | Variable | Content |
