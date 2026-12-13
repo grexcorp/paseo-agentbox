@@ -437,6 +437,16 @@ function importGraph(entry: string, override: ReadonlyMap<string, string> = new 
   return graph;
 }
 
+/** The top-level function a place of a source lies in, by name; null outside any. */
+function functionAt(code: string, index: number): string | null {
+  let name: string | null = null;
+  for (const m of code.matchAll(/^(?:export )?function (\w+)/gm)) {
+    if (m.index! > index) break;
+    name = m[1]!;
+  }
+  return name;
+}
+
 /**
  * What would let the Connections tab do more than read: a module of its import graph that is part of
  * the daemon, makes a request other than the box list, opens a link, reads another settings
@@ -463,6 +473,16 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
     if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
       problems.push(`${file} writes or reloads`);
     }
+    // Every settings write in the whole graph, but the one helper's for the view on this device (N12): the updater
+    // itself, and the helper of the device settings, which writes one value at a time.
+    for (const write of code.matchAll(/\buseSettingsUpdater\s*(?:<[^>]*>)?\(|\.save\(|\.reset\(|\.reload\(/g)) {
+      const inside = functionAt(code, write.index!);
+      const allowed = file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting");
+      if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write[0]}`);
+    }
+    for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
+      if (key !== "connectionsView") problems.push(`${file}: ${call} writes ${key} of the device settings`);
+    }
   }
   for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
@@ -486,6 +506,43 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
   // A write in the screen itself, too.
   assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
+});
+
+test("N7: the read-only check fails on a settings write anywhere in the tab's graph, not only in its own modules", () => {
+  const screen = "client/connections-screen.tsx";
+  const projects = "client/tab-projects.ts";
+  const store = "client/settings-store.ts";
+  const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+  const edit = (file: string, from: string, to: string) => {
+    const code = read(file);
+    assert.ok(code.includes(from), `${file}: ${from}`);
+    return code.replace(from, to);
+  };
+  // A helper in another module of the graph that writes the Agent Vault settings, and the screen calling it.
+  const stamp = edit(
+    projects,
+    'import type { TabProject } from "./boxes-view";',
+    'import type { TabProject } from "./boxes-view";\nimport { useSettingsUpdater, useVaultSettings } from "./settings-store";\nexport function useStamp() { const up = useSettingsUpdater(useVaultSettings()); return () => void up((v) => ({ ...v, defaultServices: [] })); }',
+  );
+  const caller = edit(screen, "const views = useViewChoice();", "const views = useViewChoice();\n  const stamp = useStamp(); void stamp;").replace(
+    'import { useBoxList } from "./box-list";',
+    'import { useBoxList } from "./box-list";\nimport { useStamp } from "./tab-projects";',
+  );
+  for (const override of [new Map([[projects, stamp]]), new Map([[projects, stamp], [screen, caller]])]) {
+    const problems = readOnlyProblems(override);
+    assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings`)), problems.join("\n"));
+  }
+  // A second write of the device settings in the settings store, beside the one helper.
+  const second = edit(
+    store,
+    "export function useViewChoice(",
+    "export function useIntroReset() { const d = useSettingsUpdater<DeviceDocument>(useSettings(deviceSettings)); return () => void d((v) => ({ ...v, introDone: false })); }\n\nexport function useViewChoice(",
+  );
+  const problems = readOnlyProblems(new Map([[store, second]]));
+  assert.ok(problems.some((p) => p.startsWith(`${store} writes settings in useIntroReset`)), problems.join("\n"));
+  // And the one helper taken for another value of the device settings.
+  const other = edit(store, 'useDeviceSetting("connectionsView")', 'useDeviceSetting("introDone")');
+  assert.ok(readOnlyProblems(new Map([[store, other]])).some((p) => p.includes("introDone")));
 });
 
 test("N7, N12: the tab's one write is which view it shows, on this device: one hook reads the device settings and changes only that value", () => {
