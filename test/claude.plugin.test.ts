@@ -328,7 +328,7 @@ test("with automatic switching off, a failed turn at the limit only tells which 
   await stop();
 });
 
-test("a notification Paseo does not show because its window is in front counts as delivered: no failure logged, not sent again", async () => {
+test("a notification Paseo does not show because its agent is open on screen counts as delivered: no failure logged, not sent again", async () => {
   const { h, stop, logs } = start();
   h.answerNotifications({ status: "suppressed", reason: "focused" });
   await h.rpc("agent-vault.claude.check", {});

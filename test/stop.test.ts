@@ -1522,7 +1522,7 @@ test("P5: the stop path's source check reads code after a string with // in it",
   );
 });
 
-test("a notification Paseo does not show because its window is in front is passed on as Paseo answered it", async () => {
+test("a notification Paseo does not show because its agent is open on screen is passed on as Paseo answered it", async () => {
   const h = createHarness({});
   const host = new PluginStop().host(h.server);
   assert.deepEqual(await host.notify({ title: "t", body: "b" }), { status: "sent", notificationId: "1" });

@@ -89,8 +89,10 @@ Kept here; a run does not derive them anew.
   wait for an account); the Paseo handle of every hook and call, kept for timers (`server/plugin.ts` hands it in
   from each hook); `agent.turn.after` with `outcome.kind` `failed` (the only sign of an agent at its limit);
   `server.notifications.send` with `key` and `open`, whose answer `host.notify` passes on unchanged: every answer
-  that is not a rejection counts as delivered, also `suppressed` (since 0.21: not shown because Paseo's window is
-  in front, the key left free), so the same notice is not sent again within the plugin's quiet time;
+  that is not a rejection counts as delivered, also `suppressed` (since 0.21: not shown because the user has the
+  agent named in `open` on screen, in a visible Paseo window used within the last 3 minutes; never for a
+  notification without `open`; the key left free), so the same notice is not sent again within the plugin's
+  quiet time;
   `paseo.agents.ref(…).refresh()` and the snapshot's `model`
   and `runtimeInfo.model` (the model an agent's account is checked with);
   `registerUsageSource` (global and session scope with the agent's `env`, `cacheTtlMs`, the report fields

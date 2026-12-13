@@ -151,7 +151,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     failingAgents,
     agentModels,
     notifications,
-    /** Paseo answers every later notification with `answer` (`suppressed` when its window is in front). */
+    /** Paseo answers every later notification with `answer` (`suppressed` when the agent named in `open` is on screen). */
     answerNotifications(answer: PluginNotificationSendResult) {
       notificationAnswer = answer;
     },
