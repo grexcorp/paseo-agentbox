@@ -978,3 +978,16 @@ test("G5: a box name the list has twice: the project is ambiguous and keyed by i
     ],
   );
 });
+
+test("without a box overview the groups button stays in the top line, as Move stays at the rows", () => {
+  const view = boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.notEqual(view.note, null);
+  assert.equal(view.groupsButton, "New Group…");
+  assert.deepEqual(view.projects.map((r) => r.move), ["Move to Group…", "Move to Group…"]);
+  // The screen draws the top line in one piece: the note does not replace the buttons.
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  const topLine = screen.match(/function TopLine\([^]*?\n\}\n/)?.[0] ?? "";
+  assert.ok(topLine.length > 0);
+  assert.equal(topLine.match(/\breturn\b/g)?.length, 1, "one return in TopLine");
+  assert.equal(topLine.match(/view\.groupsButton/g)?.length, 2, "the groups button drawn once");
+});

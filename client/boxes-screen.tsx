@@ -210,7 +210,7 @@ interface Shared {
   now: number;
 }
 
-/** Counts, when the list was read, Refresh, and New Box on the right; or why there are no boxes. */
+/** Counts, when the list was read, Refresh, or why there are no boxes; the groups button and New Box on the right. */
 function TopLine({
   theme,
   view,
@@ -229,28 +229,31 @@ function TopLine({
   onGroups(): void;
 }) {
   const quiet = { color: theme.colors.foregroundMuted, fontSize: SMALL + 1 };
-  if (view.note !== null) {
-    return (
-      <SettingsSection title={BOX_TEXTS.tab}>
-        <SettingsCard>
-          <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
-        </SettingsCard>
-      </SettingsSection>
-    );
-  }
+  // One piece: without a box overview the note replaces the counts, never the buttons.
   return (
     <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 18, rowGap: 8, paddingHorizontal: 4 }}>
-        <Text style={{ ...quiet, color: theme.colors.foreground }}>{loading ? BOX_TEXTS.loading : view.counts}</Text>
-        {view.updated !== null ? <Text style={quiet}>{view.updated}</Text> : null}
-        <Pressable accessibilityRole="button" disabled={refreshing} onPress={onRefresh}>
-          <Text style={{ ...quiet, textDecorationLine: "underline" }}>{refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh}</Text>
-        </Pressable>
+        {view.note === null ? (
+          <>
+            <Text style={{ ...quiet, color: theme.colors.foreground }}>{loading ? BOX_TEXTS.loading : view.counts}</Text>
+            {view.updated !== null ? <Text style={quiet}>{view.updated}</Text> : null}
+            <Pressable accessibilityRole="button" disabled={refreshing} onPress={onRefresh}>
+              <Text style={{ ...quiet, textDecorationLine: "underline" }}>{refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh}</Text>
+            </Pressable>
+          </>
+        ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
           {view.groupsButton !== null ? <Button kind="plain" label={view.groupsButton} onPress={onGroups} theme={theme} /> : null}
           {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
         </View>
       </View>
+      {view.note !== null ? (
+        <SettingsSection title={BOX_TEXTS.tab}>
+          <SettingsCard>
+            <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
       {view.skipped !== null ? <Text style={{ ...quiet, fontSize: SMALL, paddingHorizontal: 4 }}>{view.skipped}</Text> : null}
     </View>
   );
