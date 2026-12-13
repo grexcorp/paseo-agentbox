@@ -878,73 +878,132 @@ test("P5: a stop a launch holds up past its time says what may stay active, nami
   await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session");
 });
 
-/** The functions of `server/plugin.ts` the stop runs through: every await in them ends by the stop's deadline. */
-const STOP_PATH = ["nextStart", "stopping"];
+/** Where an await on the stop path may wait: the variables holding the stop's signal, and named exceptions. */
+interface StopPathFunction {
+  signals: readonly string[];
+  exceptions: readonly string[];
+}
 
-/** The body of `function name` in `source`, from its opening brace to the matching closing one. */
+/** The functions of `server/plugin.ts` the stop runs through: every await in them ends by the stop's deadline. */
+const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
+  nextStart: { signals: ["signal", "deadline.signal"], exceptions: [] },
+  stopping: { signals: ["limit.signal", "signal"], exceptions: [] },
+  // The stop function Paseo calls. Its last step waits for the writes under way without a deadline
+  // (each a few file operations): P3, and "Narrowed" in P5.
+  stopPlugin: { signals: [], exceptions: ["stop.end()"] },
+};
+
+/**
+ * The one scanner of the check: from `from`, the index of the first character of `stops` outside any
+ * brackets, or of the bracket that closes the one `from` is in. Brackets, commas and semicolons in
+ * strings are not told apart; on the stop path that only makes an expression fail the check.
+ */
+function scan(code: string, from: number, stops = ""): number {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    const c = code[i]!;
+    if (depth === 0 && stops.includes(c)) return i;
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c) && --depth < 0) return i;
+  }
+  return code.length;
+}
+
+/** The items of a list (call arguments or array elements), split at its top-level commas. */
+function items(list: string): string[] {
+  const out: string[] = [];
+  for (let from = 0; from < list.length; ) {
+    const end = scan(list, from, ",");
+    out.push(list.slice(from, end).trim());
+    from = end + 1;
+  }
+  return out.filter(Boolean);
+}
+
+/** The body of `function name` in `source`, without comments. */
 function functionBody(source: string, name: string): string {
   const at = source.indexOf(`function ${name}(`);
   assert.ok(at >= 0, `server/plugin.ts has no function ${name}`);
-  const open = source.indexOf("{\n", at);
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}" && --depth === 0) return source.slice(open, i + 1);
-  }
-  throw new Error(`function ${name} does not end`);
+  const open = source.indexOf("{", scan(source, source.indexOf("(", at) + 1));
+  return source.slice(open + 1, scan(source, open + 1)).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
 }
 
-/** The expressions awaited in `body`, each up to the end of its statement or its list item. */
+/** The expressions awaited in `body`, each up to the end of its statement or the bracket it is in. */
 function awaited(body: string): string[] {
-  const code = body.replace(/\/\/.*$/gm, "");
-  const found: string[] = [];
-  for (const match of code.matchAll(/\bawait\s+/g)) {
+  return [...body.matchAll(/\bawait\s+/g)].map((match) => {
     const from = match.index + match[0].length;
-    let depth = 0;
-    let i = from;
-    for (; i < code.length; i++) {
-      const c = code[i]!;
-      if ("([{".includes(c)) depth++;
-      else if (")]}".includes(c) && --depth < 0) break;
-      else if ((c === ";" || c === ",") && depth === 0) break;
-    }
-    found.push(code.slice(from, i).trim());
+    return body.slice(from, scan(body, from, ";,")).trim();
+  });
+}
+
+/**
+ * Ends by the stop's deadline, failing closed: `untilAborted(work, <the stop's signal>, …)`, which may
+ * go on with `.catch(() => null)` or `.catch(() => undefined)` and `.finally(() => { … })` that
+ * waits for nothing; a call that passes the stop's signal as an argument; `Promise.all` or
+ * `Promise.allSettled` of a list whose every item is bounded; a function on the stop path, which
+ * this check covers itself; or a named exception. Anything else is not.
+ */
+function bounded(expression: string, at: StopPathFunction): boolean {
+  if (at.exceptions.includes(expression)) return true;
+  const callee = /^[\w.]+(?=\()/.exec(expression)?.[0];
+  if (!callee) return false;
+  const close = scan(expression, callee.length + 1);
+  const args = items(expression.slice(callee.length + 1, close));
+  const then = expression.slice(close + 1).trim();
+  if (callee === "untilAborted") return at.signals.includes(args[1] ?? "") && waitsForNothingMore(then);
+  if (then !== "") return false;
+  if (callee === "Promise.all" || callee === "Promise.allSettled") {
+    const list = args.length === 1 && /^\[[\s\S]*\]$/.test(args[0]!) ? items(args[0]!.slice(1, -1)) : [];
+    return list.length > 0 && list.every((item) => bounded(item, at));
   }
-  return found;
+  return callee in STOP_PATH || args.some((arg) => at.signals.includes(arg));
 }
 
-/** The items of a list, split at its top-level commas. */
-function items(list: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < list.length; i++) {
-    const c = list[i]!;
-    if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) depth--;
-    else if (c === "," && depth === 0) {
-      out.push(list.slice(from, i));
-      from = i + 1;
-    }
+/** `then` is only `.catch` handlers that give a value and `.finally` handlers whose body returns nothing. */
+function waitsForNothingMore(then: string): boolean {
+  for (let rest = then; rest !== ""; ) {
+    const step = /^\.(catch|finally)\(/.exec(rest);
+    if (!step) return false;
+    const close = scan(rest, step[0].length);
+    const handler = rest.slice(step[0].length, close).trim();
+    const ok = step[1] === "catch" ? /^\(\) => (?:null|undefined)$/.test(handler) : /^\(\) => \{(?![\s\S]*\breturn\b)[\s\S]*\}$/.test(handler);
+    if (!ok) return false;
+    rest = rest.slice(close + 1).trim();
   }
-  out.push(list.slice(from));
-  return out.map((s) => s.trim()).filter(Boolean);
+  return true;
 }
 
-/** Ends by the stop's deadline: goes through `untilAborted` or passes the stop's signal; for `Promise.all`, every item. */
-function bounded(expression: string): boolean {
-  const all = /^Promise\.all\(\[([\s\S]*)\]\)$/.exec(expression);
-  if (all) return items(all[1]!).every(bounded);
-  return /^untilAborted\(/.test(expression) || /[(,]\s*(?:limit\.)?signal\s*[,)]/.test(expression);
-}
-
-test("P5: no await on the stop path waits without the stop's deadline: each goes through untilAborted or passes the stop's signal", () => {
-  assert.equal(bounded("settingsHandle.read().catch(() => null)"), false, "the check finds a read without a deadline");
-  assert.equal(bounded("Promise.all([manager.revokeAll(\"x\", signal), claude.stop()])"), false, "the check looks at every item");
+test("P5: no await on the stop path waits without the stop's deadline: each goes through untilAborted with the stop's signal or passes it", () => {
+  const stopping = STOP_PATH.stopping!;
+  const bad = [
+    // A read without a deadline, and a list with one such item.
+    "settingsHandle.read().catch(() => null)",
+    'Promise.all([manager.revokeAll("x", signal), claude.stop()])',
+    'Promise.allSettled([manager.revokeAll("x", signal), claude.stop()])',
+    // Shapes the counter-check found passing: a list that goes on after it, the signal in a callback.
+    'Promise.all([written, claude.stop(), untilAborted(stop.idle(), limit.signal, "timeout")]).catch(() => undefined)',
+    "settingsHandle.read().then((s) => keep(s, signal))",
+    // Another signal than the stop's, or more waiting after the deadline.
+    "slow(limit.signal.aborted)",
+    'untilAborted(slow(), timeoutSignal(60_000), "t")',
+    'untilAborted(slow(), limit.signal, "t").then(() => slower())',
+    'untilAborted(slow(), limit.signal, "t").catch(() => slower())',
+    'untilAborted(slow(), limit.signal, "t").finally(() => slower())',
+    "revoking",
+    // The stop function's exception holds only there.
+    "stop.end()",
+  ];
+  for (const expression of bad) assert.equal(bounded(expression, stopping), false, `the check finds: ${expression}`);
+  const good = [
+    'untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined)',
+    'Promise.allSettled([manager.revokeAll("x", signal), leftovers.finish(signal, next)])',
+    "nextStart(connection, signal)",
+  ];
+  for (const expression of good) assert.equal(bounded(expression, stopping), true, `the check lets pass: ${expression}`);
   const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
-  for (const name of STOP_PATH) {
+  for (const [name, at] of Object.entries(STOP_PATH)) {
     const awaits = awaited(functionBody(source, name));
     assert.ok(awaits.length > 0, `${name} awaits something`);
-    for (const expression of awaits) assert.ok(bounded(expression), `${name} awaits without the stop's deadline: ${expression}`);
+    for (const expression of awaits) assert.ok(bounded(expression, at), `${name} awaits without the stop's deadline: ${expression}`);
   }
 });

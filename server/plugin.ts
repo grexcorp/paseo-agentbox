@@ -915,7 +915,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   }
 
-  return async () => {
+  return async function stopPlugin() {
     try {
       await stopping();
     } finally {
