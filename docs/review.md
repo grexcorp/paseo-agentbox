@@ -19,8 +19,9 @@ environment, show what it lists and create, rebuild, stop, start and delete boxe
 tab's own groups (shared/box-groups.ts, client/box-groups-view.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
 The Connections tab (client/connections-model.ts, client/connections-list.ts,
-client/connections-screen.tsx) only reads what the client already has and shows names; it changes
-nothing.
+client/connections-layout.ts, client/connections-screen.tsx, and client/box-list.ts, the one place the
+box list is requested, shared with the Boxes tab) only reads what the client already has and shows
+names; it changes nothing.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
