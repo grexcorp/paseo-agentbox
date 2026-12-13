@@ -93,6 +93,16 @@ export function assignedServices(settings: Settings, projectId: string): string[
 }
 
 /**
+ * Why a list of `count` entries cannot be saved, for a project or as the defaults, in one sentence;
+ * null when it can. The one check of `MAX_ENTRIES` for every change of an assignment list.
+ */
+function entriesProblem(count: number, owner: "project" | "defaults"): string | null {
+  if (count <= MAX_ENTRIES) return null;
+  const holder = owner === "project" ? "A project holds" : "The defaults hold";
+  return `${holder} at most ${MAX_ENTRIES} entries; switch on the whole bundle instead`;
+}
+
+/**
  * Gives a project its own list (`null`: it follows the defaults again). A list of more than
  * `MAX_ENTRIES` entries, or a list for one project more than `MAX_PROJECTS`, changes nothing and
  * says why in one sentence. Applied to the settings as saved by then, so it is safe on any of them.
@@ -104,9 +114,8 @@ export function setAssignment(settings: Settings, projectId: string, list: reado
     return { values: { ...settings, assignments }, problem: null };
   }
   const tidy = [...new Set(list)].sort();
-  if (tidy.length > MAX_ENTRIES) {
-    return { values: settings, problem: `A project holds at most ${MAX_ENTRIES} entries; switch on the whole bundle instead` };
-  }
+  const tooMany = entriesProblem(tidy.length, "project");
+  if (tooMany !== null) return { values: settings, problem: tooMany };
   if (!canAddProject(settings.assignments, projectId)) {
     return {
       values: settings,
@@ -115,6 +124,16 @@ export function setAssignment(settings: Settings, projectId: string, list: reado
   }
   assignments[projectId] = tidy;
   return { values: { ...settings, assignments }, problem: null };
+}
+
+/**
+ * Sets the entries for projects without their own list. A list of more than `MAX_ENTRIES` entries
+ * changes nothing and says why in one sentence. Applied to the settings as saved by then.
+ */
+export function setDefaultServices(settings: Settings, list: readonly string[]): Changed<Settings> {
+  const tooMany = entriesProblem(list.length, "defaults");
+  if (tooMany !== null) return { values: settings, problem: tooMany };
+  return { values: { ...settings, defaultServices: [...list] }, problem: null };
 }
 
 /** What is still missing before the plugin can fetch sessions. Empty when usable. */

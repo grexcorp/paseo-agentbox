@@ -14,7 +14,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { describeAssignment, entryLabel } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignedServices, MAX_ENTRIES, setAssignment, type Settings } from "../shared/settings";
+import { assignedServices, setAssignment, setDefaultServices, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
 import { BundlePicker } from "./bundle-picker";
 
@@ -202,17 +202,14 @@ function DefaultsEditor({
         catalogError={catalogError}
         onChange={(next) => {
           setBusy(true);
-          let tooMany = false;
+          let problem: string | null = null;
           return update((v) => {
-            const list = next(v.defaultServices);
-            if (list.length > MAX_ENTRIES) {
-              tooMany = true;
-              return v;
-            }
-            return { ...v, defaultServices: list };
+            const changed = setDefaultServices(v, next(v.defaultServices));
+            problem = changed.problem;
+            return changed.values;
           }).then((ok) => {
             setBusy(false);
-            if (tooMany) toast.error(`The defaults hold at most ${MAX_ENTRIES} entries; switch on the whole bundle instead`);
+            if (problem) toast.error(problem);
             else if (!ok) toast.error("Could not save the defaults");
           });
         }}

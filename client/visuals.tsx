@@ -319,7 +319,7 @@ export function Tile({
         gap: 12,
         padding: ROW_PADDING,
         borderWidth: 1,
-        borderColor: theme.colors.border,
+        borderColor: cardLineColor(theme.colors),
         borderRadius: 8,
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
       })}
@@ -494,23 +494,20 @@ export function Choice({
 
 /**
  * A settings card outlined in the danger color, for state that is lost unless the user acts, such
- * as unsaved changes, or in the warning color for something that needs a look. Rows inside get the
- * same dividers as in a settings card.
+ * as unsaved changes, or in the warning color for something that needs a look. Rows inside get
+ * dividers in the card line (`cardLineColor`), as in every card of the plugin.
  */
 export function AttentionCard({
   theme,
   tone = "danger",
-  strongLines = false,
   children,
 }: {
   theme: PluginTheme;
-  /** "neutral" draws it like a settings card, so a card that switches tone keeps its size. */
+  /** "neutral" draws its edge in the card line, so a card that switches tone keeps its size. */
   tone?: "danger" | "warning" | "neutral";
-  /** A stronger edge and dividers than the theme's border; only for a tab whose cards are all the plugin's own. */
-  strongLines?: boolean;
   children: ReactNode;
 }) {
-  const line = cardLineColor(theme.colors, strongLines);
+  const line = cardLineColor(theme.colors);
   return (
     <View
       style={{

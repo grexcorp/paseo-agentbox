@@ -9,7 +9,7 @@ import type { z } from "zod";
 import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
 import { claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
-import { MAX_ENTRIES, MAX_PROJECTS, setAssignment, settingsSchema, type Settings } from "../shared/settings";
+import { MAX_ENTRIES, MAX_PROJECTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 200) };
 
@@ -147,6 +147,25 @@ test("a change of a project's services keeps the settings valid: past a cap it c
         assert.ok(Object.keys(values.assignments).length <= MAX_PROJECTS);
       },
     ),
+    params,
+  );
+});
+
+test("a change of the default services keeps the settings valid: past the cap it changes nothing and says why", () => {
+  fc.assert(
+    fc.property(listArb, (list) => {
+      const before: Settings = settingsSchema.parse({ defaultServices: ["github"], assignments: { p1: ["npm"] } });
+      const { values, problem } = setDefaultServices(before, list ?? []);
+      assert.ok(settingsSchema.safeParse(values).success);
+      if ((list ?? []).length > MAX_ENTRIES) {
+        assert.equal(values, before);
+        assert.match(problem ?? "", /^The defaults hold at most \d+ [^.\n]+$/);
+        return;
+      }
+      assert.equal(problem, null);
+      assert.deepEqual(values.defaultServices, list ?? []);
+      assert.equal(values.assignments, before.assignments);
+    }),
     params,
   );
 });

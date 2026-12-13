@@ -60,9 +60,11 @@ what the gateway must provide, every error and its next step, and what is not re
 If each project runs in a box (a container named like the project's folder), the *Boxes* tab lists every
 project with its box's state and one button for the next step: *Start*, *Stop*, or *Create Box* when the box is
 missing. *More* shows the details (role, version, preview address, services, Claude account) and the rarer
-actions, *Set Up Again* and *Delete Box*; *New Box* makes a box for a folder still to come. Own groups sort the
-list into sections, like folders, that can be folded away; they change only the list, never a box. A program the
-daemon's environment names lists and manages the boxes; without one, the tab is off;
+actions, *Set Up Again* and *Delete Box*. It also changes a box's profile (*Standard* or one the box command offers)
+and its memory (4, 6, 8 or 10 GB); either change sets the box up again: its files and chats stay, programs
+installed inside it are removed. *New Box* makes a box for a folder still to come. Own groups sort the list into
+sections, like folders, that can be folded away; they change only the list, never a box. A program the daemon's
+environment names lists and manages the boxes; without one, the tab is off;
 [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#box-overview-optional)
 has the contract.
 

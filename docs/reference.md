@@ -317,8 +317,10 @@ token, a folder path or a credential, not even behind *More*.
 ### The map
 
 On a wide screen, *List | Map* at the right of the title switches between the list and a map; the choice is kept on
-this device, and a phone always shows the list. When there are too many accounts or services to draw them side by
-side, the tab says *Too many to draw here; this is the list.* and shows the list. The map takes the place of the big numbers, the search and the list:
+this device. A narrow screen (a phone, or a tab narrower than the list's columns) shows the list without the switch,
+and a map wider than the tab shows as the list, with *Too many to draw here; this is the list.* above it; the map
+widens by a lane for each Claude account or service past what the gaps between its columns hold. The map takes the
+place of the big numbers, the search and the list:
 three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
 projects), *Projects* (by title, each with its box dot, left out without a box overview) and *Services* (by name,
 each with the number of its projects). A line joins each project to its Claude account, in the account's colour, and

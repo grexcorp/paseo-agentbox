@@ -5,7 +5,7 @@ import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { useBoxList } from "./box-list";
-import { mapLineColors, markColors, openCardEdge, strongerColors } from "./colors";
+import { cardLineColor, mapLineColors, markColors, openCardEdge, strongerColors } from "./colors";
 import {
   connectionsView,
   showProject,
@@ -170,7 +170,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
 /** A big number that also chooses what the list is sorted by: the chosen one filled, the others as cards. */
 function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
   const { theme, quiet } = look;
-  const { foreground, surface0, surface1, surface2, border } = theme.colors;
+  const { foreground, surface0, surface1, surface2 } = theme.colors;
   const unreadable = tile.state === "unreadable";
   return (
     <Pressable
@@ -185,7 +185,7 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
         paddingVertical: 12,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: tile.chosen ? foreground : border,
+        borderColor: tile.chosen ? foreground : cardLineColor(theme.colors),
         backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
       })}
     >
@@ -444,7 +444,7 @@ function ProjectLine({
       style={{
         borderWidth: 1,
         borderRadius: card.radius,
-        borderColor: row.open ? openCardEdge(theme.colors) : theme.colors.border,
+        borderColor: row.open ? openCardEdge(theme.colors) : cardLineColor(theme.colors),
         backgroundColor: theme.colors.surface1,
         overflow: "hidden",
       }}
@@ -485,7 +485,7 @@ function MoreDetails({
 }) {
   const { theme, quiet } = look;
   return (
-    <View style={{ marginHorizontal: card.paddingX, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 4 }}>
+    <View style={{ marginHorizontal: card.paddingX, borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors), paddingVertical: 4 }}>
       {more.box !== null ? (
         <MoreLine label={more.box.label} jump={more.box.jump} compact={compact} look={look} onJump={onJump}>
           <BoxTag box={more.box.value} look={look} />
@@ -630,7 +630,7 @@ function MapPanel({
     setMeasured((m) => (same(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
   const nodeAt = (id: string, rect: Rect) => setMeasured((m) => (same(m.nodes[id], rect) ? m : { ...m, nodes: { ...m.nodes, [id]: rect } }));
   return (
-    <View style={{ gap: 14, padding: card.paddingX, borderRadius: card.radius, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+    <View style={{ gap: 14, padding: card.paddingX, borderRadius: card.radius, borderWidth: 1, borderColor: cardLineColor(theme.colors), backgroundColor: theme.colors.surface1 }}>
       <View style={{ flexDirection: "row" }}>
         {map.columns.map((column) => (
           <Text
@@ -772,7 +772,7 @@ function MapNodeButton({
         paddingHorizontal: MAP.node.paddingX,
         borderRadius: MAP.node.radius,
         borderWidth: 1,
-        borderColor: node.selected ? openCardEdge(theme.colors) : theme.colors.border,
+        borderColor: node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors),
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
         opacity: node.dimmed ? MAP.dimmed : 1,
       })}

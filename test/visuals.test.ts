@@ -1,6 +1,7 @@
 // The page's pills and meters (client/colors.ts), drawn as the Switchboard plugin draws them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import {
   buttonColors,
   cardLineColor,
@@ -221,18 +222,132 @@ test("a mix keeps its share between 0 and 1, so it always gives a colour", () =>
   assert.equal(mix("#000000", "#ffffff", -1), "#000000");
 });
 
-test("a card's lines: the theme's border unless the card asks for strong lines (only the Boxes tab does)", () => {
-  assert.equal(cardLineColor(LIGHT, false), LIGHT.border);
-  assert.equal(cardLineColor(LIGHT, true), strongerColors(LIGHT).line);
+test("a card's lines: the stronger line, not the theme's border, in every theme", () => {
+  for (const colors of [LIGHT, ...PASEO_THEMES]) {
+    assert.equal(cardLineColor(colors), strongerColors(colors).line);
+    assert.notEqual(cardLineColor(colors), colors.border);
+  }
 });
 
-test("only the Boxes tab asks a card for strong lines, so the other tabs' cards keep the border of Paseo's own cards", async () => {
+type Bound = "theme" | "colors" | "border" | "other";
+
+/**
+ * The lines of a source where a `border…Color` style takes the theme's border: `theme.colors.border`,
+ * also through a name bound to the theme's colours or to their border (`const { colors } = theme`,
+ * `const c = theme.colors`, `const { border } = theme.colors`, a parameter `colors: Colors`), each
+ * branch of a condition apart. A name is looked up in the scopes around its use, so a `colors` bound
+ * to a pill's or a button's colour set (`pillColors`, `buttonColors`: any call) is not the theme's
+ * colours, even in a file where another function binds `colors` to them.
+ */
+function themeBorders(file: string, source: string): number[] {
+  const code = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const step = (bound: Bound, key: string | null): Bound =>
+    bound === "other" && key === "theme" ? "theme" : bound === "theme" && key === "colors" ? "colors" : bound === "colors" && key === "border" ? "border" : "other";
+  const names = (name: ts.BindingName, owner: ts.Declaration): [string, ts.Declaration][] =>
+    ts.isIdentifier(name)
+      ? [[name.text, owner]]
+      : name.elements.flatMap((e) => (ts.isBindingElement(e) ? names(e.name, e) : []));
+  const declared = (scope: ts.Node): [string, ts.Declaration][] => {
+    if (ts.isFunctionLike(scope)) return scope.parameters.flatMap((p) => names(p.name, p));
+    const lists = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)
+      ? scope.statements.filter(ts.isVariableStatement).map((s) => s.declarationList)
+      : (ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) && scope.initializer && ts.isVariableDeclarationList(scope.initializer)
+        ? [scope.initializer]
+        : [];
+    return lists.flatMap((l) => l.declarations.flatMap((d) => names(d.name, d)));
+  };
+  const resolve = (id: ts.Identifier): ts.Declaration | undefined => {
+    for (let scope = id.parent; scope !== undefined; scope = scope.parent) {
+      const found = declared(scope).find(([name]) => name === id.text);
+      if (found) return found[1];
+    }
+    return undefined;
+  };
+  const keyOf = (e: ts.BindingElement): string | null => {
+    const key = e.propertyName ?? e.name;
+    return ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : null;
+  };
+  const ofDeclaration = (d: ts.Declaration, depth: number): Bound => {
+    if (ts.isVariableDeclaration(d)) return d.initializer ? ofExpression(d.initializer, depth + 1) : "other";
+    if (ts.isParameter(d)) {
+      if (ts.isIdentifier(d.name) && d.name.text === "theme") return "theme";
+      return d.type?.getText() === "Colors" ? "colors" : "other";
+    }
+    if (ts.isBindingElement(d) && ts.isObjectBindingPattern(d.parent)) {
+      const holder = d.parent.parent;
+      const from = ts.isVariableDeclaration(holder) || ts.isBindingElement(holder) ? ofDeclaration(holder, depth + 1) : "other";
+      return step(from, keyOf(d));
+    }
+    return "other";
+  };
+  const ofExpression = (e: ts.Expression, depth: number): Bound => {
+    if (depth > 20) return "other";
+    if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) return ofExpression(e.expression, depth + 1);
+    if (ts.isPropertyAccessExpression(e)) return step(ofExpression(e.expression, depth + 1), e.name.text);
+    if (ts.isIdentifier(e)) {
+      const d = resolve(e);
+      return d ? ofDeclaration(d, depth + 1) : e.text === "theme" ? "theme" : "other";
+    }
+    return "other";
+  };
+  const branches = (e: ts.Expression): ts.Expression[] =>
+    ts.isParenthesizedExpression(e)
+      ? branches(e.expression)
+      : ts.isConditionalExpression(e)
+        ? [...branches(e.whenTrue), ...branches(e.whenFalse)]
+        : ts.isBinaryExpression(e) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(e.operatorToken.kind)
+          ? [...branches(e.left), ...branches(e.right)]
+          : [e];
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    const value = ts.isPropertyAssignment(node) ? node.initializer : ts.isShorthandPropertyAssignment(node) ? node.name : null;
+    if (value !== null && /^border(?:Top|Bottom|Left|Right)?Color$/.test(node.getChildAt(0).getText())) {
+      for (const branch of branches(value)) {
+        if (ofExpression(branch, 0) === "border") lines.push(code.getLineAndCharacterOfPosition(branch.getStart()).line + 1);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(code);
+  return lines;
+}
+
+test("the card line check finds the theme's border however it is written, and only the theme's", () => {
+  const found = (body: string) => themeBorders("shape.tsx", body).length;
+  assert.equal(found("const a = <View style={{ borderWidth: 1, borderColor: theme.colors.border }} />;"), 1);
+  assert.equal(found("const a = <View style={{ borderTopColor: shared.theme.colors.border }} />;"), 1);
+  assert.equal(found("const { colors } = theme;\nconst a = <View style={{ borderWidth: 1, borderColor: colors.border }} />;"), 1);
+  assert.equal(found("function Card({ theme }: Props) {\n  const colors = theme.colors;\n  return <View style={{ borderColor: colors.border }} />;\n}"), 1);
+  assert.equal(found("const { colors: c } = theme;\nconst a = { borderColor: open ? c.foreground : c.border };"), 1);
+  assert.equal(found("const { foreground, border } = theme.colors;\nconst a = { borderColor: focused ? foreground : border };"), 1);
+  assert.equal(found("const { colors: { border } } = theme;\nconst a = { borderLeftColor: border };"), 1);
+  assert.equal(found("function edge(colors: Colors) {\n  return { borderColor: colors.border };\n}"), 1);
+  // A pill's or a button's colour set has a border of its own; a name bound to it is not the theme's
+  // colours, also next to a function that binds the same name to them.
+  assert.equal(found("function Pill({ theme }: Props) {\n  const colors = pillColors(tone, theme.colors);\n  return <View style={{ borderColor: colors.border }} />;\n}"), 0);
+  assert.equal(
+    found(
+      "function A({ theme }: Props) {\n  const { colors } = theme;\n  return <View style={{ borderColor: colors.border }} />;\n}\n" +
+        "function B({ theme }: Props) {\n  const colors = buttonColors(kind, theme.colors);\n  return <View style={{ borderColor: colors.border }} />;\n}",
+    ),
+    1,
+  );
+  assert.equal(found("const a = { borderColor: cardLineColor(theme.colors), borderTopColor: openCardEdge(theme.colors) };"), 0);
+});
+
+test("every tab's cards take the card line: the theme's border is left to controls and to rows inside Paseo's own cards", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
-  const users: string[] = [];
-  for (const file of await readdir("client")) {
-    if (file.endsWith(".tsx") && /\bstrongLines\b/.test(await readFile(`client/${file}`, "utf8")) && file !== "visuals.tsx") users.push(file);
+  // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a
+  // service chip, and the rows Learn more opens inside a settings card of Paseo's.
+  const kept: Record<string, number> = { "boxes-screen.tsx": 1, "connections-screen.tsx": 3, "visuals.tsx": 1 };
+  const found: Record<string, number> = {};
+  const files = (await readdir("client", { recursive: true })).filter((file) => /\.tsx?$/.test(file));
+  assert.ok(files.includes("colors.ts") && files.includes("visuals.tsx"));
+  for (const file of files) {
+    const lines = themeBorders(file, await readFile(`client/${file}`, "utf8"));
+    if (lines.length > 0) found[file] = lines.length;
   }
-  assert.deepEqual(users, ["boxes-screen.tsx"]);
+  assert.deepEqual(found, kept);
 });
 
 test("a state word: running in the success colour, not working in the danger colour, stopped and under way quiet; each readable on a card", () => {
@@ -296,7 +411,7 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
     const card = colors.surface1;
     // Faint: still seen on the card, but weaker than the card's own lines.
     assert.ok(ratio(faint, card) >= 1.15, `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
-    assert.ok(ratio(faint, card) < ratio(strongerColors(colors).line, card), `faint ${faint} weaker than a line`);
+    assert.ok(ratio(faint, card) < ratio(cardLineColor(colors), card), `faint ${faint} weaker than a line`);
     // Strong: reads like text on the card, and far from the faint ones beside it.
     assert.ok(ratio(strong, card) >= 4.5, `strong ${strong} on ${card}`);
     assert.ok(ratio(strong, faint) >= 4.5, `strong ${strong} against faint ${faint}: ${ratio(strong, faint).toFixed(2)}:1`);

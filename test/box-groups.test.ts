@@ -57,6 +57,9 @@ test("group names: trimmed, 1 to 40 characters, no control or format characters,
   assert.equal(groupNameProblem("  ", groups), "empty");
   assert.equal(groupNameProblem("x".repeat(GROUP_NAME_MAX + 1), groups), "long");
   assert.equal(groupNameProblem(` ${"x".repeat(GROUP_NAME_MAX)} `, groups), null);
+  // Code points, not UTF-16 units, as in a profile's title (`characterCount`): this emoji is one code point.
+  assert.equal(groupNameProblem("\u{1f680}".repeat(GROUP_NAME_MAX), groups), null);
+  assert.equal(groupNameProblem("\u{1f680}".repeat(GROUP_NAME_MAX + 1), groups), "long");
   assert.equal(groupNameProblem("a\tb", groups), "control");
   assert.equal(groupNameProblem("a\u0085b", groups), "control");
   // Invisible characters, the line and paragraph separators, and those that turn the text around.
@@ -75,6 +78,7 @@ test("G3: the schema takes only documents within the limits, strictly", () => {
   assert.ok(valid(doc([["g1", "Clients"]], { "box:web-shop": "g1", "project:p-notes": "g1", "box:gone": "g9" })));
   const many = (n: number) => Array.from({ length: n }, (_, i) => [`g${i}`, `Group ${i}`] as [string, string]);
   assert.ok(valid(doc(many(MAX_GROUPS))));
+  assert.ok(valid(doc([["g1", "\u{1f680}".repeat(GROUP_NAME_MAX)]])));
   assert.ok(!valid(doc(many(MAX_GROUPS + 1))));
   const members = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`box:b${i}`, "g1"]));
   assert.ok(valid(doc([["g1", "Clients"]], members(MAX_MEMBERSHIPS))));
@@ -85,6 +89,7 @@ test("G3: the schema takes only documents within the limits, strictly", () => {
     doc([["g1", " Clients"]]),
     doc([["g1", ""]]),
     doc([["g1", "x".repeat(GROUP_NAME_MAX + 1)]]),
+    doc([["g1", "\u{1f680}".repeat(GROUP_NAME_MAX + 1)]]),
     doc([["g1", "a\nb"]]),
     doc([["g1", "a\u2028b"]]),
     doc([["g1", "\u202eevil"]]),

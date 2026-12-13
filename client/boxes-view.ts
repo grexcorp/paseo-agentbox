@@ -442,6 +442,11 @@ export function boxesView(
   });
   const projectPlace = (id: string) => place(keys.get(id) ?? null);
   const boxPlace = (name: string) => place(twice.has(name) ? null : boxKey(name));
+  /**
+   * The key of a row for a box no project maps to. Its name always has the box name form (the box
+   * list's schema checks it, and so does the loop over names only a job knows), so `boxKey` gives one.
+   */
+  const boxRowKey = (name: string) => boxKey(name)!;
   /** The sections of the rows, and what the groups offer. */
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => ({
     ...view,
@@ -494,7 +499,7 @@ export function boxesView(
   const others = overview.unmatched.map((box) =>
     boxRow(
       {
-        key: `box:${box.name}`,
+        key: boxRowKey(box.name),
         ...boxPlace(box.name),
         projectId: null,
         title: called(box.name),
@@ -514,7 +519,7 @@ export function boxesView(
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
     const activity = activityOf(name, answer, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
-    others.push(boxRow({ key: `box:${name}`, ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity, null));
+    others.push(boxRow({ key: boxRowKey(name), ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity, null));
   }
   return finish({
     note: null,
