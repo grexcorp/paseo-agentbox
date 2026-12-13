@@ -10,7 +10,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { Modal, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
-import { boxGroupsDefinition, deleteGroup, EMPTY_GROUPS, GROUP_NAME_MAX, type BoxGroups, type GroupsChange } from "../shared/box-groups";
+import { boxGroupsDefinition, deleteGroup, EMPTY_GROUPS, GROUP_NAME_FIELD_MAX, type BoxGroups, type GroupsChange } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, statusRpc } from "../shared/rpc";
@@ -670,7 +670,7 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
               placeholder={dialog.newPlaceholder}
               placeholderTextColor={theme.colors.foregroundMuted}
               accessibilityLabel={BOX_TEXTS.groupName}
-              maxLength={GROUP_NAME_MAX}
+              maxLength={GROUP_NAME_FIELD_MAX}
               style={{ ...fieldStyle(theme, error !== null && choice === "new"), flex: 1, minWidth: 120 }}
             />
           </Choice>
@@ -720,7 +720,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
                   value={drafts.get(g.id) ?? g.name}
                   onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
                   accessibilityLabel={BOX_TEXTS.groupName}
-                  maxLength={GROUP_NAME_MAX}
+                  maxLength={GROUP_NAME_FIELD_MAX}
                   style={{ ...fieldStyle(theme, error?.field === g.id), flex: 1 }}
                 />
                 <Button
@@ -742,7 +742,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
             placeholder={dialog.addPlaceholder}
             placeholderTextColor={theme.colors.foregroundMuted}
             accessibilityLabel={BOX_TEXTS.groupName}
-            maxLength={GROUP_NAME_MAX}
+            maxLength={GROUP_NAME_FIELD_MAX}
             autoFocus={dialog.groups.length === 0}
             style={{ ...fieldStyle(theme, error?.field === "add"), flex: 1 }}
           />

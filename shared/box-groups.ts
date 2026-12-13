@@ -1,6 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { BOX_NAME_PATTERN, CONTROL } from "./boxes";
+import { BOX_NAME_PATTERN, characterCount, CONTROL } from "./boxes";
 import { cappedArray, cappedRecord } from "./capped";
 
 /*
@@ -19,8 +19,17 @@ import { cappedArray, cappedRecord } from "./capped";
 export const MAX_GROUPS = 50;
 /** Most memberships a document holds, also those whose row is gone (the box may come back). */
 export const MAX_MEMBERSHIPS = 1000;
-/** The longest group name, in characters. */
+/**
+ * The longest group name, in characters as `characterCount` counts them (code points): an emoji of
+ * one code point is one, an emoji with a skin tone two.
+ */
 export const GROUP_NAME_MAX = 40;
+/**
+ * The `maxLength` of a group name field, which counts UTF-16 code units: at most two per code point,
+ * so the field holds every trimmed name `GROUP_NAME_MAX` allows; spaces typed around a long name of
+ * two-unit characters count too and can cut its end. `groupNameProblem` refuses a name too long.
+ */
+export const GROUP_NAME_FIELD_MAX = 2 * GROUP_NAME_MAX;
 /** A group's ID: opaque and short, never shown. */
 export const GROUP_ID_PATTERN = /^g[a-z0-9]{1,15}$/;
 /** A Paseo project ID as a group key takes it. */
@@ -61,7 +70,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function groupNameProblem(name: string, groups: readonly BoxGroup[], except?: string): GroupNameProblem | null {
   const trimmed = name.trim();
   if (trimmed === "") return "empty";
-  if (trimmed.length > GROUP_NAME_MAX) return "long";
+  if (characterCount(trimmed) > GROUP_NAME_MAX) return "long";
   if (CONTROL.test(trimmed)) return "control";
   if (groups.some((g) => g.id !== except && sameName(g.name, trimmed))) return "taken";
   return null;
