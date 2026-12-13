@@ -16,6 +16,20 @@ export const MAX_BOXES = 1000;
 export const MAX_PREVIEW_LENGTH = 2048;
 
 /**
+ * A profile name, as the box list reports a box's profile, the profile list (`profiles --json`)
+ * names one, and a profile change asks for one. Never `-` (back to Standard) or an option.
+ */
+export const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** The memory sizes a box can have, in the box command's words, smallest first. */
+export const MEMORY_SIZES = ["4g", "6g", "8g", "10g"] as const;
+export type MemorySize = (typeof MEMORY_SIZES)[number];
+/** The memory a box has when none was chosen (Standard); the box list reports it as null. */
+export const STANDARD_MEMORY = "6g" satisfies MemorySize;
+/** A memory size the box list reports: every size but Standard. */
+export type BoxMemory = Exclude<MemorySize, typeof STANDARD_MEMORY>;
+export const BOX_MEMORIES = MEMORY_SIZES.filter((size): size is BoxMemory => size !== STANDARD_MEMORY);
+
+/**
  * The preview address to open, or null when it is not one to open: only an `https:` address that
  * URL parsing accepts, without user name or password, at most 2048 characters. Gives the address
  * as URL parsing writes it (scheme and host in lower case), so what is opened is what was checked.
@@ -43,7 +57,9 @@ export const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 /**
  * One entry of the list the box command prints. Keys beyond these are dropped, not a reason to
  * skip the entry: the program may print more than the overview shows. Every value is checked
- * strictly; an entry with one bad value (an unsafe preview too) is skipped as a whole.
+ * strictly; an entry with one bad value (an unsafe preview too) is skipped as a whole. Only
+ * `profile` and `memory`, which older box commands do not print, are never a reason to skip: a
+ * missing, invalid or unknown value reads as null (Standard).
  */
 export const boxSchema = z.object({
   name: z.string().regex(BOX_NAME_PATTERN),
@@ -65,6 +81,10 @@ export const boxSchema = z.object({
     .refine((value) => !CONTROL.test(value), "control character")
     .nullable()
     .transform((value) => (value === "" ? null : value)),
+  /** The box's profile, or null for Standard. */
+  profile: z.string().regex(PROFILE_NAME_PATTERN).nullable().catch(null),
+  /** The box's memory, or null for Standard (`STANDARD_MEMORY`, which itself reads as null too). */
+  memory: z.enum(BOX_MEMORIES).nullable().catch(null),
 });
 export type Box = z.output<typeof boxSchema>;
 

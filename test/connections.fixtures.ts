@@ -14,11 +14,12 @@ export const NOW = Date.UTC(2026, 11, 13, 12, 0);
 export const CHECKED = NOW - 60_000;
 export const iso = (at: number) => new Date(at).toISOString();
 
-export const box = (name: string, state = "running"): Box => ({ name, state, imageCurrent: true, preview: null, role: null });
+export const box = (name: string, state = "running"): Box => ({ name, state, imageCurrent: true, preview: null, role: null, profile: null, memory: null });
 export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => ({
   available: true,
   boxes,
   skipped: 0,
+  profiles: null,
   checkedAt: iso(CHECKED),
   jobs: [],
   ...patch,

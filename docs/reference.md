@@ -196,6 +196,20 @@ as the program reported it, the project's Agent Vault services and Claude accoun
 with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
 the box.
 
+For a box (not the shared box), *More* also offers *Profile*: *Standard* and the profiles the box command lists,
+with a line about the one the box has (*Standard*: "The usual setup."). A profile the box has but the list no
+longer offers shows as its name with "Not offered any more.", so the select always shows the box's real profile.
+Behind *Advanced* (closed at first, per row) is *Memory*: 4 GB, 6 GB (Standard), 8 GB or 10 GB. Choosing another
+value asks first, like *Set Up Again* (*Change the profile of “NAME”?*, *Change Profile*; *Change the memory of
+“NAME”?*, *Change Memory*), since the box is set up again: files and chats stay, programs installed inside the box
+are removed. *Cancel* changes nothing; the select keeps showing the box's value until the list shows the change.
+Standard (and 6 GB) is sent as null, so the box command gets `-`. A box with a role shows both disabled with
+their values and "Set by your admin."; roles are never chosen in the app. While a job runs on the box, or was
+just sent, both are disabled. The block is missing when the box command gave no profile list (`profiles` null,
+for example an older box command), for the shared box and for a project without a box. A change that ends
+*in use* says so as after *Set Up Again*; a refusal or failure says *Couldn't change the profile of “NAME”*
+(or the memory).
+
 An action answers at once; the row then shows the job under way until a list read that began after the job
 ended, so the state never jumps back. While a job runs, or was just sent, the tab reads the list every 2
 seconds, else every minute. How a job ended shows as one sentence under its row until it is closed or the box's
@@ -233,13 +247,19 @@ change).
 ## Calls of the Boxes tab
 
 - `agent-vault.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
-  call, and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
+  call; a box has `name`, `state`, `imageCurrent`, `preview`, `role`, `profile` (a profile name, or null for
+  Standard) and `memory` (`4g`, `8g`, `10g`, or null for Standard); `profiles`: the profiles a box can be given
+  besides Standard, read with the list, each `{ name, title, about }`, at most 50, or null when there is no list or
+  the profile list failed (then the tab offers no profile or memory change); and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
   latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state`
   (`running`, `done`, `inUse`, `refused` or `failed`), `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
   `could not start`, `too much output` or `stopped with the plugin`), `startedAt` and `endedAt`.
-- `agent-vault.boxes.action`, input `{ action, name, data? }` and no other key: `action` is `new`, `renew`,
-  `stop`, `start` or `rm`, `name` a box name, `data` (`true` only with `rm`) also deletes the box's files and
-  chats. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
+- `agent-vault.boxes.action`, input `{ action, name, data? }`, `{ action: "profile", name, profile }` or
+  `{ action: "memory", name, memory }`, and no other key: `action` is `new`, `renew`, `stop`, `start`, `rm`,
+  `profile` or `memory`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
+  files and chats; `profile` (required with `profile`, refused with any other action) is a profile name or null for
+  Standard; `memory` (required with `memory`, refused with any other action) is `4g`, `6g`, `8g`, `10g` or null for
+  Standard. `rm`, `profile` and `memory` of `none` are refused. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
   or `{ ok: false, reason }` with `unavailable` (no box command on this host), `invalid` (a request the plugin
   does not run, such as `rm none`), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
   `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has

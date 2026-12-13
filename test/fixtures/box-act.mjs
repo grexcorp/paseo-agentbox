@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A box command for the actions. `ls --json` lists no box. Every other start is noted as one JSON
+// A box command for the actions. `ls --json` lists no box, `profiles --json` no profile. Every other start is noted as one JSON
 // line in $XDG_RUNTIME_DIR/runs (arguments, folder, environment), prints a marker on both outputs,
 // and then behaves by how the box name begins, since the arguments are fixed:
 //   in-use-out, in-use-err  print "<name> is in use" on stdout or stderr, exit 1
@@ -13,7 +13,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
-if (args[0] === "ls") {
+if (args[0] === "ls" || args[0] === "profiles") {
   process.stdout.write("[]");
 } else {
   const dir = process.env.XDG_RUNTIME_DIR;

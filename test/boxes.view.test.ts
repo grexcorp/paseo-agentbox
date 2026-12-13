@@ -7,6 +7,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import {
   boxesView,
+  changeDialog,
   claudeProjectView,
   deleteDialog,
   newBoxCheck,
@@ -30,7 +31,8 @@ import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { NOT_CHECKED } from "../shared/claude-texts";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, boxActionArgv, NO_BOX, type BoxJob } from "../shared/box-actions";
-import { BOX_NAME_MAX, BOX_NAME_PATTERN, type Box } from "../shared/boxes";
+import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MEMORY_SIZES, type Box } from "../shared/boxes";
+import type { BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -43,6 +45,8 @@ const box = (name: string, patch: Partial<Box> = {}): Box => ({
   imageCurrent: true,
   preview: null,
   role: null,
+  profile: null,
+  memory: null,
   ...patch,
 });
 
@@ -50,6 +54,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => 
   available: true,
   boxes,
   skipped: 0,
+  profiles: null,
   checkedAt: iso(CHECKED),
   jobs: [],
   ...patch,
@@ -70,6 +75,12 @@ const job = (name: string, patch: Partial<BoxJob> = {}): BoxJob => ({
 const PROJECTS = [
   { id: "p-shop", rootPath: "/home/user/projects/web-shop", title: "Web shop" },
   { id: "p-notes", rootPath: "/home/user/projects/research-notes", title: "Research notes" },
+];
+
+const PROFILES: BoxProfile[] = [
+  { name: "lean", title: "Lean", about: "Fewer tools, starts faster." },
+  { name: "web", title: "Web", about: "Browsers and tools for websites." },
+  { name: "bare", title: "Bare", about: "" },
 ];
 
 const time = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -98,6 +109,7 @@ test("B10: without a box overview on the host: one calm note, no box data at any
       remove: null,
       sharedNote: null,
       setUpLine: null,
+      choices: null,
     });
     assert.deepEqual(view.others, []);
     assert.deepEqual([view.counts, view.updated, view.skipped, view.canCreate], [null, null, null, false]);
@@ -233,6 +245,7 @@ test("More: the facts a pro may want, then Set Up Again and Delete Box with the 
     remove: { label: "Delete Box…", disabled: false },
     sharedNote: null,
     setUpLine: `Set Up Again: ${BOX_TEXTS.setUpWhat}`,
+    choices: null,
   });
   assert.deepEqual(
     row(view, "Research notes").more.facts.map((f) => f.value),
@@ -257,15 +270,24 @@ test("B19: while a job runs its row shows the job's word with a spinner, and not
     ["renew", "Setting up…"],
     ["rm", "Deleting…"],
     ["new", "Creating…"],
+    ["profile", "Changing…"],
+    ["memory", "Changing…"],
   ];
   for (const [action, word] of words) {
-    const view = boxesView(PROJECTS, answer([box("web-shop")], { jobs: [job("web-shop", { action, state: "running", endedAt: null })] }), NOW);
-    const shop = row(view, "Web shop");
+    const list = answer([box("web-shop")], { profiles: PROFILES, jobs: [job("web-shop", { action, state: "running", endedAt: null })] });
+    const shop = row(boxesView(PROJECTS, list, NOW), "Web shop");
     assert.deepEqual(shop.state, { word, dot: "busy" }, action);
     assert.deepEqual(shop.main, { label: word, kind: "default", request: null }, action);
     assert.deepEqual([shop.more.setUp?.disabled, shop.more.remove?.disabled], [true, true], action);
+    assert.deepEqual([shop.more.choices?.profile.disabled, shop.more.choices?.memory.disabled], [true, true], action);
+    assert.equal(changeDialog(shop, "profile", "web"), null, action);
+    assert.equal(changeDialog(shop, "memory", "8g"), null, action);
     assert.deepEqual(shop.notices, [], action);
   }
+  // Sent a moment ago, before the list shows the job: the selects are disabled at once.
+  const sent = row(boxesView(PROJECTS, answer([box("web-shop")], { profiles: PROFILES }), NOW, tab({ pending: new Map([["web-shop", "profile"]]) })), "Web shop");
+  assert.deepEqual([sent.more.choices?.profile.disabled, sent.more.choices?.memory.disabled], [true, true]);
+  assert.equal(changeDialog(sent, "memory", "8g"), null);
   // Creating a project's missing box.
   const creating = boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] }), NOW);
   assert.deepEqual([row(creating, "Web shop").state, row(creating, "Web shop").hint], [{ word: "Creating…", dot: "busy" }, null]);
@@ -317,6 +339,24 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
     [["danger", "Couldn't delete “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.", "timed out"]],
   );
   for (const action of BOX_ACTIONS) assert.deepEqual(outcome({ action, state: "done" }), [], action);
+});
+
+test("B19: a profile or memory change ends like Set Up Again: in use says so, a refusal or failure says it couldn't change", () => {
+  const outcome = (patch: Partial<BoxJob>) =>
+    row(boxesView(PROJECTS, answer([box("web-shop")], { profiles: PROFILES, jobs: [job("web-shop", patch)] }), NOW), "Web shop").notices.map((n) => [
+      n.tone,
+      n.text,
+      n.details,
+    ]);
+  for (const action of ["profile", "memory"] as const) {
+    assert.deepEqual(outcome({ action, state: "inUse" }), [["warning", BOX_TEXTS.inUse("web-shop"), null]], action);
+  }
+  assert.deepEqual(outcome({ action: "profile", state: "refused" }), [
+    ["danger", "Couldn't change the profile of “web-shop”. Try again; if it keeps failing, ask whoever set up this computer.", null],
+  ]);
+  assert.deepEqual(outcome({ action: "memory", state: "failed", reason: "timed out" }), [
+    ["danger", "Couldn't change the memory of “web-shop”. Try again; if it keeps failing, ask whoever set up this computer.", "timed out"],
+  ]);
 });
 
 test("after a new box is made: what to do next, only when no project uses it yet", () => {
@@ -400,6 +440,131 @@ test("the dialogs: Set Up Again and Delete, with the option as the only way to d
   assert.deepEqual([all?.confirm, all?.request], ["Delete Box, Files and Chats", { action: "rm", name: "web-shop", data: true }]);
 });
 
+const MEMORY_OPTIONS = [
+  { label: "4 GB", value: "4g" },
+  { label: "6 GB (Standard)", value: "6g" },
+  { label: "8 GB", value: "8g" },
+  { label: "10 GB", value: "10g" },
+];
+
+test("Profile and memory: a box's More offers both, the profile first, the memory with the box's value and the Standard marked", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("research-notes", { profile: "web", memory: "8g" })], { profiles: PROFILES }), NOW);
+  assert.deepEqual(row(view, "Web shop").more.choices, {
+    profile: {
+      label: "Profile",
+      value: "-",
+      hint: "The usual setup.",
+      options: [
+        { label: "Standard", value: "-" },
+        { label: "Lean", value: "lean" },
+        { label: "Web", value: "web" },
+        { label: "Bare", value: "bare" },
+      ],
+      disabled: false,
+    },
+    memory: { label: "Memory", value: "6g", hint: "How much memory the box may use.", options: MEMORY_OPTIONS, disabled: false },
+    note: null,
+  });
+  const notes = row(view, "Research notes").more.choices;
+  assert.deepEqual([notes?.profile.value, notes?.profile.hint, notes?.memory.value], ["web", "Browsers and tools for websites.", "8g"]);
+  // A profile without a description has no hint.
+  const bare = boxesView(PROJECTS, answer([box("web-shop", { profile: "bare" })], { profiles: PROFILES }), NOW);
+  assert.equal(row(bare, "Web shop").more.choices?.profile.hint, null);
+  // The facts stay as they are: the selects show profile and memory.
+  assert.deepEqual(
+    row(view, "Research notes").more.facts.map((f) => f.label),
+    ["Project folder", "Box name", "Version", "Reported state"],
+  );
+});
+
+test("Profile and memory: not offered without a profile list, for the shared box, or without a box", () => {
+  const without = boxesView(PROJECTS, answer([box("web-shop"), box(NO_BOX)]), NOW);
+  assert.deepEqual([row(without, "Web shop").more.choices, row(without, "Shared box").more.choices], [null, null]);
+  const offered = boxesView(PROJECTS, answer([box("web-shop"), box(NO_BOX)], { profiles: PROFILES }), NOW);
+  assert.equal(row(offered, "Shared box").more.choices, null);
+  assert.equal(row(offered, "Research notes").more.choices, null);
+  assert.notEqual(row(offered, "Web shop").more.choices, null);
+  // An empty list still offers Standard and the memory.
+  const empty = boxesView(PROJECTS, answer([box("web-shop")], { profiles: [] }), NOW);
+  assert.deepEqual(row(empty, "Web shop").more.choices?.profile.options, [{ label: "Standard", value: "-" }]);
+  for (const answered of ["loading", "failed"] as const) {
+    assert.ok(boxesView(PROJECTS, answered, NOW).projects.every((r) => r.more.choices === null), answered);
+  }
+});
+
+test("Profile: a box profile the list does not offer shows as its own choice, so the select never shows a wrong value", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop", { profile: "old-stack" })], { profiles: PROFILES }), NOW);
+  const shop = row(view, "Web shop");
+  const profile = shop.more.choices?.profile;
+  assert.deepEqual([profile?.value, profile?.hint, profile?.options.at(-1)], ["old-stack", "Not offered any more.", { label: "old-stack", value: "old-stack" }]);
+  assert.equal(profile?.options.length, PROFILES.length + 2);
+  // It can be left, not chosen again.
+  assert.equal(changeDialog(shop, "profile", "old-stack"), null);
+  assert.deepEqual(changeDialog(shop, "profile", "-")?.request, { action: "profile", name: "web-shop", profile: null });
+  // A value no box list could hold (an answer that bypassed the schema) reads as Standard.
+  for (const odd of ["-", "Web", "--data", ""]) {
+    const oddView = boxesView(PROJECTS, answer([box("web-shop", { profile: odd, memory: "6g" as never })], { profiles: PROFILES }), NOW);
+    const choices = row(oddView, "Web shop").more.choices;
+    assert.deepEqual([choices?.profile.value, choices?.profile.options.length, choices?.memory.value], ["-", PROFILES.length + 1, "6g"], odd);
+  }
+});
+
+test("Profile and memory: a box with a role shows both disabled with their values and says the admin set them", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop", { role: "web", profile: "lean", memory: "10g" })], { profiles: PROFILES }), NOW);
+  const shop = row(view, "Web shop");
+  const choices = shop.more.choices;
+  assert.deepEqual(
+    [choices?.profile.value, choices?.profile.disabled, choices?.memory.value, choices?.memory.disabled, choices?.note],
+    ["lean", true, "10g", true, "Set by your admin."],
+  );
+  assert.equal(changeDialog(shop, "profile", "web"), null);
+  assert.equal(changeDialog(shop, "memory", "4g"), null);
+  // Set Up Again stays: a role only fixes the choices.
+  assert.deepEqual(shop.more.setUp, { label: "Set Up Again…", disabled: false });
+});
+
+test("the change dialogs: what happens, Change Profile or Change Memory, and the exact request; Standard sends null", () => {
+  const keeps = "Your files and chats stay. Programs you installed yourself inside the box are removed.";
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("research-notes", { profile: "lean", memory: "8g" })], { profiles: PROFILES }), NOW);
+  const shop = row(view, "Web shop");
+  const notes = row(view, "Research notes");
+  assert.deepEqual(changeDialog(shop, "profile", "web"), {
+    title: "Change the profile of “web-shop”?",
+    text: `The box is set up again with the profile “Web”. ${keeps}`,
+    confirm: "Change Profile",
+    request: { action: "profile", name: "web-shop", profile: "web" },
+  });
+  assert.deepEqual(changeDialog(notes, "profile", "-"), {
+    title: "Change the profile of “research-notes”?",
+    text: `The box is set up again with the profile “Standard”. ${keeps}`,
+    confirm: "Change Profile",
+    request: { action: "profile", name: "research-notes", profile: null },
+  });
+  assert.deepEqual(changeDialog(shop, "memory", "8g"), {
+    title: "Change the memory of “web-shop”?",
+    text: `The box is set up again with 8 GB of memory. ${keeps}`,
+    confirm: "Change Memory",
+    request: { action: "memory", name: "web-shop", memory: "8g" },
+  });
+  assert.deepEqual(changeDialog(notes, "memory", "6g"), {
+    title: "Change the memory of “research-notes”?",
+    text: `The box is set up again with 6 GB of memory. ${keeps}`,
+    confirm: "Change Memory",
+    request: { action: "memory", name: "research-notes", memory: null },
+  });
+  assert.ok(Object.isFrozen(changeDialog(shop, "memory", "4g")?.request));
+  // Choosing the value the box has opens nothing.
+  assert.deepEqual(
+    [changeDialog(shop, "profile", "-"), changeDialog(shop, "memory", "6g"), changeDialog(notes, "profile", "lean"), changeDialog(notes, "memory", "8g")],
+    [null, null, null, null],
+  );
+  // Nothing but an offered choice.
+  for (const value of ["", "Web", "standard", "old-stack", "--data", "6 GB", "12g", "6G", "null"]) {
+    assert.equal(changeDialog(shop, "profile", value), null, value);
+    assert.equal(changeDialog(shop, "memory", value), null, value);
+  }
+});
+
 test("New Box: the name is checked while typing with the daemon's rule; not none, not taken; says which project will use it", () => {
   const list = answer([box("web-shop"), box(NO_BOX)], { jobs: [job("web-tools", { action: "new", state: "running", endedAt: null })] });
   const projects = [
@@ -451,11 +616,21 @@ test("the Boxes tab takes its type sizes from the visuals, not numbers of its ow
   assert.deepEqual(screen.match(/\b(fontSize|lineHeight): \d+/g) ?? [], []);
 });
 
-/** Everything the tab can send from a view: main buttons, the dialogs behind More, New Box. */
+/** What a select could hand over: each option, and values no option has. */
+const ODD_CHOICES = ["", "-", "Web", "--data", "none", "6 GB", "12g", "old-stack"];
+
+/** Everything the tab can send from a view: main buttons, the dialogs behind More (the change dialogs for any value), New Box. */
 function requestsOf(view: BoxesView, names: readonly string[], projects: typeof PROJECTS, result: BoxesResult, state: TabState) {
   const out: Array<{ request: object; from: string }> = [];
   for (const r of [...view.projects, ...view.others]) {
     if (r.main?.request) out.push({ request: r.main.request, from: "main" });
+    for (const which of ["profile", "memory"] as const) {
+      const choice = r.more.choices?.[which];
+      for (const value of [...(choice?.options.map((o) => o.value) ?? []), ...ODD_CHOICES, ...MEMORY_SIZES]) {
+        const d = changeDialog(r, which, value);
+        if (d) out.push({ request: d.request, from: which });
+      }
+    }
     if (r.more.setUp && r.name !== null) {
       const d = setUpDialog(r.name);
       assert.ok(d, `Set Up Again offered for ${r.name} without a dialog`);
@@ -484,7 +659,16 @@ const anyBox = fc.record({
   imageCurrent: fc.boolean(),
   preview: fc.constantFrom(null, "https://x.example.com/", "javascript:alert(1)"),
   role: fc.constantFrom(null, "web"),
+  // Values an answer that bypassed the schema could hold too.
+  profile: fc.constantFrom(null, "lean", "web", "old-stack", "-", "Web", ""),
+  memory: fc.constantFrom(null, "4g", "8g", "10g", "6g", "12g"),
 });
+const anyProfiles: fc.Arbitrary<BoxProfile[] | null> = fc.option(
+  fc.array(
+    fc.record({ name: fc.constantFrom("lean", "web", "bare", "-", "Web", "none"), title: fc.constantFrom("Lean", "Web", "-"), about: fc.constantFrom("", "About.") }),
+    { maxLength: 5 },
+  ),
+);
 const anyJob = fc.record({
   action: fc.constantFrom(...BOX_ACTIONS),
   name: fc.constantFrom(...NAMES),
@@ -507,24 +691,44 @@ const anyTab = fc.record({
 });
 const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
 
-test("B17: every request the tab can send is one the daemon runs: {action, name}, or rm with data only from the delete option, never rm of none", () => {
+test("B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete option, a profile or memory only from the offered choices; never rm, profile or memory of none", () => {
   fc.assert(
-    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, fc.array(anyName, { maxLength: 4 }), (projects, boxes, jobs, state, typed) => {
-      const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
-      const view = boxesView(projects, result, NOW, state);
-      for (const { request, from } of requestsOf(view, [...NAMES, ...typed], projects, result, state)) {
-        const plan = boxActionArgv(request);
-        assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
-        assert.ok(Object.isFrozen(request), from);
-        const keys = Object.keys(request).sort().join(",");
-        if (from === "delete with data") assert.equal(keys, "action,data,name", from);
-        else assert.equal(keys, "action,name", `${from}: ${keys}`);
-        assert.ok(!(plan.action === "rm" && plan.name === NO_BOX), from);
-      }
-      for (const r of [...view.projects, ...view.others]) {
-        if (r.name === NO_BOX) assert.equal(r.more.remove, null);
-      }
-    }),
+    fc.property(
+      anyProjects,
+      fc.array(anyBox, { maxLength: 8 }),
+      anyProfiles,
+      fc.array(anyJob, { maxLength: 4 }),
+      anyTab,
+      fc.array(anyName, { maxLength: 4 }),
+      (projects, boxes, profiles, jobs, state, typed) => {
+        const result = answer(boxes as Box[], { profiles, jobs: jobs as BoxJob[] });
+        const view = boxesView(projects, result, NOW, state);
+        const offered = new Set((profiles ?? []).map((p) => p.name));
+        for (const { request, from } of requestsOf(view, [...NAMES, ...typed], projects, result, state)) {
+          const plan = boxActionArgv(request);
+          assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
+          assert.ok(Object.isFrozen(request), from);
+          const keys = Object.keys(request).sort().join(",");
+          const expected = { "delete with data": "action,data,name", profile: "action,name,profile", memory: "action,memory,name" }[from] ?? "action,name";
+          assert.equal(keys, expected, `${from}: ${keys}`);
+          assert.ok(!(["rm", "profile", "memory"].includes(plan.action) && plan.name === NO_BOX), from);
+          if (from === "profile") {
+            const chosen = (request as { profile: string | null }).profile;
+            assert.ok(chosen === null || offered.has(chosen), `profile ${chosen} not offered`);
+          }
+          if (from === "memory") {
+            const chosen = (request as { memory: string | null }).memory;
+            assert.ok(chosen === null || (BOX_MEMORIES as readonly string[]).includes(chosen), `memory ${chosen}`);
+          }
+          // The change dialogs make the only profile and memory requests.
+          assert.equal(plan.action === "profile" || plan.action === "memory", from === "profile" || from === "memory", from);
+        }
+        for (const r of [...view.projects, ...view.others]) {
+          if (r.name === NO_BOX) assert.deepEqual([r.more.remove, r.more.choices], [null, null]);
+          if (profiles === null) assert.equal(r.more.choices, null);
+        }
+      },
+    ),
     params,
   );
 });
@@ -541,6 +745,23 @@ test("B18: the screen sends an action only as a request the view model made, thr
   assert.equal(screen.match(/useRpc\(boxActionRpc\)/g)?.length, 1);
   assert.equal(screen.match(/\bact\(/g)?.length, 1);
   assert.match(screen, /\(request: TabRequest\)[^]*?\bact\(request\)/);
+  // The view model makes requests in one function, which checks each with the daemon's builder.
+  const view = readFileSync(join(dir, "boxes-view.ts"), "utf8");
+  const maker = view.match(/\nfunction request\([^]*?\n\}/)?.[0] ?? "";
+  assert.match(maker, /boxActionArgv\(/);
+  assert.equal(view.match(/as (unknown as )?TabRequest\b/g)?.length, 1);
+  assert.match(maker, /as (unknown as )?TabRequest\b/);
+  // The screen hands on only a request a view-model object holds: a main button's, a dialog's or the name check's.
+  const sent = [...screen.matchAll(/\bsend\(([^)]*)\)/g)].map((m) => m[1]).filter((arg) => !/: TabRequest$/.test(arg!));
+  assert.deepEqual([...new Set(sent)].sort(), ["check.request", "dialog.request", "r", "row.main.request"]);
+  assert.match(screen, /send: \(r: TabRequest\) => void send\(r\)/);
+  // A select only opens the dialog the view model makes for the value chosen; it sends nothing itself.
+  const selects = screen.match(/<SettingsSelect\b[^]*?\/>/g) ?? [];
+  assert.equal(selects.length, 2);
+  for (const select of selects) {
+    assert.doesNotMatch(select, /\bsend\(|\bact\(/);
+    assert.match(select, /changeDialog\(row, "(profile|memory)", value\)/);
+  }
 });
 
 const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
@@ -814,8 +1035,8 @@ test("G5: with or without groups, every row the tab has is shown in exactly one 
 
 test("G7: groups are display only: every request the tab can send is the same with any groups, or none", () => {
   fc.assert(
-    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
-      const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), anyProfiles, fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, profiles, jobs, state, g) => {
+      const result = answer(boxes as Box[], { profiles, jobs: jobs as BoxJob[] });
       const plain = requestsOf(boxesView(projects, result, NOW, state), NAMES, projects, result, state);
       const grouped = requestsOf(boxesView(projects, result, NOW, state, g), NAMES, projects, result, state);
       const sorted = (list: typeof plain) => list.map((x) => JSON.stringify(x)).sort();

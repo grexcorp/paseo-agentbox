@@ -1,7 +1,9 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
+import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
 import { boxSchema } from "./boxes";
+import { cappedArray } from "./capped";
 
 export const catalogServiceSchema = z.object({
   name: z.string(),
@@ -164,8 +166,11 @@ export const deleteCredentialsRpc = defineRpc({
 /**
  * The boxes the box command lists, read anew for each call (calls at the same time share a read
  * that began after they asked). `available` is false when there is no list: no box command set, or
- * it failed; the daemon log says why. `jobs` are the box actions under way and those that ended
- * in the last 10 minutes (one per box, the latest), read after the list.
+ * it failed; the daemon log says why. `profiles` are the profiles a box can be given besides
+ * Standard, read with the list; null when there is no list or the profile list failed (also when
+ * the box command knows no profiles), so the app offers no profile or memory change then. `jobs`
+ * are the box actions under way and those that ended in the last 10 minutes (one per box, the
+ * latest), read after the list.
  */
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
@@ -175,6 +180,7 @@ export const boxesRpc = defineRpc({
     boxes: z.array(boxSchema),
     /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
     skipped: z.number().int().nonnegative(),
+    profiles: cappedArray(boxProfileSchema, MAX_PROFILES).nullable(),
     checkedAt: z.string(),
     jobs: z.array(boxJobSchema),
   }),

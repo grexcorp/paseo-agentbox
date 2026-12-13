@@ -80,7 +80,8 @@ launch then starts without services, unless the settings say to refuse it).
 The *Boxes* tab shows each project of the host with its box: the box named like the last folder of the
 project's path (`/srv/projects/shop` has the box `shop`), its state, whether its image is current, its preview
 address and its role, next to the project's Agent Vault services and Claude account. The same program can also
-create, rebuild, stop, start and delete boxes for the tab ([Actions](#actions)).
+create, rebuild, stop, start and delete boxes for the tab, and change a box's profile and memory
+([Actions](#actions)).
 
 The plugin does not know how your boxes are made. It reads them from a program you name in the daemon's
 environment, never in the plugin's settings (see [Security](security.md#box-overview-and-actions)). With systemd, add the
@@ -95,13 +96,15 @@ Without the variable, or when the program fails, the tab says *No box overview o
 the projects; the daemon log says why it failed.
 
 **How the program is called.** Each time the tab asks (when it opens, every minute while it is open, every 2
-seconds while one of its actions runs, and on *Refresh*), the daemon runs:
+seconds while one of its actions runs, and on *Refresh*), the daemon runs, at the same time:
 
-- `<program> ls --json`, with exactly these two arguments and no shell, in the folder `/`, as the daemon user;
+- `<program> ls --json` and `<program> profiles --json` ([Profiles](#profiles)), each with exactly these two
+  arguments and no shell, in the folder `/`, as the daemon user;
 - with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
   (those that are set), so rootless Podman works and nothing else is passed on;
-- for at most 5 seconds: then the program and everything it started (its process group) are killed;
-- reading at most 1 MiB from its standard output; its error output is not read. It has to exit with 0.
+- each for at most 5 seconds: then the program and everything it started (its process group) are killed;
+- reading at most 1 MiB from each standard output (more counts as a failure); the error output is not read.
+  Each has to exit with 0.
 
 The path in the variable has to be absolute.
 
@@ -114,20 +117,46 @@ The path in the variable has to be absolute.
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
 | `preview` | An `https://` address without user name or password, at most 2048 characters, or `null` |
 | `role` | At most 64 characters without control or format characters (tabs, line breaks, zero-width and direction marks), or `null`; an empty role counts as `null` |
+| `profile` | Optional: the box's profile, a name of the profile list ([Profiles](#profiles)), or `null` for Standard |
+| `memory` | Optional: the box's memory, `"4g"`, `"8g"` or `"10g"`, or `null` for Standard (6 GB) |
 
 ```json
 [
-  { "name": "shop", "state": "running", "imageCurrent": true, "preview": "https://shop.example.com/", "role": "web" },
-  { "name": "worker", "state": "exited", "imageCurrent": false, "preview": null, "role": null }
+  { "name": "shop", "state": "running", "imageCurrent": true, "preview": "https://shop.example.com/", "role": "web", "profile": "lean", "memory": "8g" },
+  { "name": "worker", "state": "exited", "imageCurrent": false, "preview": null, "role": null, "profile": null, "memory": null }
 ]
 ```
 
 Further fields are ignored. An entry with a missing or invalid value is skipped as a whole, so are all entries of
 a name that appears more than once and every entry after the first 1000; the tab says how many were skipped.
-Output that is not a JSON array counts as a failure.
+Only `profile` and `memory` never skip an entry: missing (older box commands print neither), invalid or unknown,
+they read as `null` (Standard), and so does `"6g"`. Output that is not a JSON array counts as a failure.
 
 Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told; that
 box is listed under *Other boxes*, as are the boxes that no project's folder names.
+
+### Profiles
+
+`profiles --json` prints the profiles a box can be given, without Standard, as a JSON array:
+
+| Field | Value |
+|---|---|
+| `name` | The profile name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 32 characters |
+| `title` | 1 to 40 characters, not only spaces, without control or format characters: what the tab shows to choose it |
+| `about` | 0 to 200 characters without control or format characters: one line about it |
+
+```json
+[
+  { "name": "lean", "title": "Lean", "about": "Fewer tools, faster start." },
+  { "name": "web", "title": "Web", "about": "Browsers and tools for web projects." }
+]
+```
+
+Further fields are ignored. An array of more than 50 entries is refused as a whole, before any entry is read; an
+invalid entry is skipped, so are all entries of a name that appears more than once. The run has the same limits
+as the box list. When it fails (an exit other than 0, a timeout, more than 1 MiB, output that is not a JSON array,
+more than 50 entries, or a box command that does not know `profiles`), the tab offers no profile or memory
+change, the box list still shows, and the daemon log gets one line with the reason, never the output.
 
 ### Actions
 
@@ -142,20 +171,26 @@ shell, in `/`, with the same few variables:
 | `start NAME` | Starts the box |
 | `rm NAME` | Removes only the box's container; its data stays, and opening the project from Paseo builds the box again |
 | `rm NAME --data` | Removes the container, the project folder (all files, also work not pushed), the box's home and its preview port. The project in Paseo, the plugin's bundles and the remote repository stay |
+| `profile NAME PROFILE` | Gives the box the profile `PROFILE` and sets it up again, like `renew` |
+| `profile NAME -` | Gives the box Standard and sets it up again |
+| `memory NAME SIZE` | Gives the box `SIZE` of memory (`4g`, `6g`, `8g` or `10g`) and sets it up again |
+| `memory NAME -` | Gives the box Standard memory (6 GB) and sets it up again |
 
-`NAME` always matches the box name pattern above. The plugin never runs `rm none`, with or without `--data`.
+`NAME` always matches the box name pattern above, `PROFILE` the profile name pattern of [Profiles](#profiles), so
+it is never `-` or an option. The plugin never runs `rm none` (with or without `--data`), `profile none` or
+`memory none`: the shared box serves other projects.
 
 The exit code tells the plugin how it went:
 
 | Exit | Meaning |
 |---|---|
 | 0 | Done |
-| 1, with `is in use` in the output (standard or error output) | Refused, because a chat or terminal runs in the box; `renew`, `stop` and `rm` should refuse then |
-| 1 otherwise | Refused for another reason |
+| 1, with `is in use` in the output (standard or error output) | Refused, because a chat or terminal runs in the box; `renew`, `stop`, `rm`, `profile` and `memory` should refuse then |
+| 1 otherwise | Refused for another reason, such as a box with a role (`profile` and `memory`) or no container |
 | 2 | Wrong arguments; the daemon log names it as a bug |
 
-Any other exit, a signal, or a program that cannot start counts as failed. `new` and `renew` may take up to 15
-minutes, the others 2 minutes; then the program and everything it started are killed. Of each output the
+Any other exit, a signal, or a program that cannot start counts as failed. `new`, `renew`, `profile` and `memory`
+may take up to 15 minutes, the others 2 minutes; then the program and everything it started are killed. Of each output the
 plugin reads at most 64 KiB, only to look for `is in use`, and drops the rest; nothing of it is shown or logged.
 
 Each action runs as a job, since Paseo gives up on a plugin call after 30 seconds: the button gets its answer at

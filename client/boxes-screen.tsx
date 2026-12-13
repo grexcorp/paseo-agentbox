@@ -8,7 +8,7 @@ import {
   useSettings,
   type PluginSurfaceProps,
 } from "@getpaseo/plugin/client";
-import { Modal, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Modal, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
 import { boxGroupsDefinition, deleteGroup, EMPTY_GROUPS, GROUP_NAME_MAX, type BoxGroups } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -21,6 +21,7 @@ import { collapsedIn, setCollapsed } from "./collapsed";
 import { strongerColors } from "./colors";
 import {
   boxesView,
+  changeDialog,
   claudeProjectView,
   deleteDialog,
   newBoxCheck,
@@ -33,6 +34,8 @@ import {
   type BoxesView,
   type BoxRow,
   type CallRefusal,
+  type ChangeDialog,
+  type SetUpDialog,
   type GroupsState,
   type Section,
   type TabProject,
@@ -76,6 +79,8 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 type Dialog =
   | { kind: "setUp"; name: string }
   | { kind: "delete"; name: string }
+  /** A profile or memory change, as the view model made it when the value was chosen. */
+  | { kind: "change"; dialog: ChangeDialog }
   | { kind: "new" }
   | { kind: "move"; group: string; title: string }
   | { kind: "groups" }
@@ -173,6 +178,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         </ListSection>
       ))}
       {dialog?.kind === "setUp" ? <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
+      {dialog?.kind === "change" ? <ConfirmModal dialog={dialog.dialog} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "delete" ? <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "new" ? (
         <NewBoxModal projects={projects} answer={answer} tab={tab} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
@@ -308,10 +314,14 @@ function Row({
   const { theme } = shared;
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const { quietText, line: lineColor } = strongerColors(theme.colors);
   const line = { borderTopWidth: 1, borderTopColor: lineColor };
   const name = row.name;
   const group = row.group;
+  const choices = row.more.choices;
+  /** A select's choice opens the view model's dialog for it; the current value, or one it refuses, opens none. */
+  const choose = (change: ChangeDialog | null) => (change === null ? undefined : ask({ kind: "change", dialog: change }));
   return (
     <View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
@@ -376,6 +386,43 @@ function Row({
           ) : (
             <Facts facts={row.more.facts} theme={theme} />
           )}
+          {choices !== null ? (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}>
+              <AttentionCard theme={theme} tone="neutral" strongLines>
+                <SettingsSelect
+                  label={choices.profile.label}
+                  hint={choices.profile.hint ?? undefined}
+                  value={choices.profile.value}
+                  options={choices.profile.options}
+                  disabled={choices.profile.disabled}
+                  onValueChange={(value) => choose(changeDialog(row, "profile", value))}
+                />
+              </AttentionCard>
+              {choices.note !== null ? <Text style={{ color: quietText, fontSize: SMALL, lineHeight: SMALL_LINE }}>{choices.note}</Text> : null}
+              <View style={{ flexDirection: "row" }}>
+                <Button
+                  kind="plain"
+                  label={BOX_TEXTS.advanced}
+                  icon={advanced ? "ChevronUp" : "ChevronDown"}
+                  expanded={advanced}
+                  onPress={() => setAdvanced(!advanced)}
+                  theme={theme}
+                />
+              </View>
+              {advanced ? (
+                <AttentionCard theme={theme} tone="neutral" strongLines>
+                  <SettingsSelect
+                    label={choices.memory.label}
+                    hint={choices.memory.hint ?? undefined}
+                    value={choices.memory.value}
+                    options={choices.memory.options}
+                    disabled={choices.memory.disabled}
+                    onValueChange={(value) => choose(changeDialog(row, "memory", value))}
+                  />
+                </AttentionCard>
+              ) : null}
+            </View>
+          ) : null}
           {row.move !== null || row.more.setUp !== null || row.more.remove !== null || row.more.sharedNote !== null ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
@@ -453,9 +500,13 @@ interface ModalProps {
   send(request: TabRequest): void;
 }
 
-function SetUpModal({ name, theme, close, send }: ModalProps & { name: string }) {
+function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
   const dialog = setUpDialog(name);
-  if (dialog === null) return null;
+  return dialog === null ? null : <ConfirmModal dialog={dialog} {...props} />;
+}
+
+/** Set Up Again, or a profile or memory change: what happens, then Cancel or the verb; sends the request of the dialog shown. */
+function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: SetUpDialog | ChangeDialog }) {
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>

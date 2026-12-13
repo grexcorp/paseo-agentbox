@@ -47,19 +47,25 @@ folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can
 still read whatever the daemon user can, the plugin's credential files too, so name only a program you trust.
 
-The list always runs as `ls --json`. An action from the tab runs with exactly two arguments, the action and the
-box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three for `rm NAME --data`. One function
+The lists always run as `ls --json` and `profiles --json`. An action from the tab runs with exactly two
+arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three:
+`rm NAME --data`, `profile NAME PROFILE` or `profile NAME -`, `memory NAME SIZE` or `memory NAME -`. One function
 builds these arguments; the request can bring nothing else: no path, no further argument, no setting. The name
-has to match the box name pattern, `--data` comes only with `rm`, and `rm none` is never run, with or without
-`--data`.
+has to match the box name pattern, the profile the profile name pattern (so never `-` or an option, which only
+the plugin writes, for null), the size one of `4g`, `6g`, `8g` and `10g`; `--data` comes only with `rm`, a profile
+only with `profile` and a size only with `memory`. `rm none` is never run, with or without `--data`, nor
+`profile none` or `memory none`.
 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
-password can create, rebuild, stop and delete boxes, and with *Also delete files and chats* delete a box's
-project folder and home for good. The box command itself refuses `renew`, `stop` and `rm` while a chat or
-terminal runs in the box.
+password can create, rebuild, stop and delete boxes, change their profile and memory (each sets the box up
+again), and with *Also delete files and chats* delete a box's
+project folder and home for good. The box command itself refuses `renew`, `stop`, `rm`, `profile` and `memory`
+while a chat or terminal runs in the box.
 
-The program's output never reaches the log, an answer or an error. The list's output is checked strictly
-([Setup](setup.md#box-overview-optional)): an entry with one invalid value is dropped whole. An action's output
+The program's output never reaches the log, an answer or an error, except the checked fields of the two lists.
+The box list's output is checked strictly ([Setup](setup.md#box-overview-optional)): an entry with one invalid
+value is dropped whole (a box's profile or memory reads as Standard instead). The profile list is checked as
+strictly ([Setup](setup.md#profiles)), and one of more than 50 entries is refused unread. An action's output
 (at most 64 KiB of each of its two outputs) is read only to tell "is in use" from another refusal; the app gets
 only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened.
