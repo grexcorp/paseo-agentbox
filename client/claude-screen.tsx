@@ -32,7 +32,7 @@ import type { Changed } from "../shared/settings";
 import { accountOptions, accountViews, recommendationView, switchLine, waitingLine, type AccountView } from "./claude-view";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
-import { resetDocument, updateChanged } from "./settings-update";
+import { resetAndSay, SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill } from "./visuals";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -55,7 +55,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   const [checking, setChecking] = useState(false);
 
   const save = useCallback(
-    async (change: (values: ClaudeSettings) => ClaudeSettings, failed = "Could not save the settings") => {
+    async (change: (values: ClaudeSettings) => ClaudeSettings, failed: string = SETTINGS_TEXTS.notSaved) => {
       const ok = await update(change);
       if (!ok) toast.error(failed);
       return ok;
@@ -64,7 +64,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   );
   const saveChanged = useCallback(
     async (change: (values: ClaudeSettings) => Changed<ClaudeSettings>) => {
-      const said = await updateChanged(update, change, "Could not save the settings");
+      const said = await updateChanged(update, change, SETTINGS_TEXTS.notSaved);
       if (said !== null) toast.error(said);
       return said === null;
     },
@@ -102,11 +102,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
               label="Restore the default settings"
               hint="Clears the list of Claude accounts on this host; the Agent Vault settings stay"
               actionLabel="Reset"
-              onPress={() =>
-                void resetDocument(settings).then((ok) => {
-                  if (!ok) toast.error("Could not restore the default settings");
-                })
-              }
+              onPress={() => void resetAndSay(settings, toast)}
             />
           ) : null}
         </SettingsCard>

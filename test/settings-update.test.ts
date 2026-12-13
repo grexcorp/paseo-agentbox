@@ -6,8 +6,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
-import { resetDocument, updateChanged, updateDocument, type Updatable } from "../client/settings-update";
-import { writesIn } from "./source-code";
+import { resetAndSay, resetDocument, SETTINGS_TEXTS, updateChanged, updateDocument, type Updatable } from "../client/settings-update";
+import { nodesIn, parseSource, writesIn } from "./source-code";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
 
@@ -147,7 +147,7 @@ test("D4: every save or reset of a settings document in client/ goes through upd
 test("D4: the save and reset check finds a save or reset however it is reached", () => {
   const file = "client/claude-screen.tsx";
   const real = readFileSync(join(ROOT, file), "utf8");
-  assert.ok(real.includes("resetDocument(settings)"));
+  assert.ok(real.includes("resetAndSay(settings, toast)"));
   for (const reset of [
     "settings.reset()",
     'settings["reset"]()',
@@ -162,7 +162,7 @@ test("D4: the save and reset check finds a save or reset however it is reached",
     "(({ save }: Shared & typeof settings) => save(settings.values!, settings.revision!))(settings)",
     "(({ save }: Shared & { save: typeof settings.save }) => save(settings.values!, settings.revision!))(settings as never)",
   ]) {
-    assert.ok(writesOutsideHelpers(new Map([[file, real.replace("resetDocument(settings)", reset)]])).some((r) => r.startsWith(`${file}:`)), reset);
+    assert.ok(writesOutsideHelpers(new Map([[file, real.replace("resetAndSay(settings, toast)", reset)]])).some((r) => r.startsWith(`${file}:`)), reset);
   }
 });
 
@@ -257,4 +257,29 @@ test("D4: a change that may be refused writes nothing when refused, and says one
     ),
     params,
   );
+});
+
+test("D4: a screen's reset says a failed reset in one sentence and a reset that took in none", async (t) => {
+  t.mock.method(console, "error", () => {});
+  for (const [reset, said] of [
+    [async () => true, []],
+    [async () => false, [SETTINGS_TEXTS.notReset]],
+    [async () => Promise.reject(new Error("reset failed")), [SETTINGS_TEXTS.notReset]],
+  ] as const) {
+    const errors: string[] = [];
+    await resetAndSay({ reset }, { error: (text) => void errors.push(text) });
+    assert.deepEqual(errors, said);
+  }
+});
+
+test("one home per text: the failed settings save and reset are each written once, in client/settings-update.ts", () => {
+  const files = ["client", "shared"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`));
+  for (const text of ["Could not save the settings", "Could not restore the default settings"]) {
+    const found = files.flatMap((file) =>
+      nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8")))
+        .filter((node) => ts.isStringLiteralLike(node) && node.text === text)
+        .map(() => file),
+    );
+    assert.deepEqual(found, ["client/settings-update.ts"], text);
+  }
 });

@@ -85,6 +85,17 @@ export async function resetDocument(document: { reset(): Promise<boolean> }): Pr
   }
 }
 
+/** What a screen says when a write or reset of a whole settings document answers false. */
+export const SETTINGS_TEXTS = {
+  notSaved: "Could not save the settings",
+  notReset: "Could not restore the default settings",
+} as const;
+
+/** Resets a whole settings document (`resetDocument`) for a screen's Reset, which says a failed reset in one toast. */
+export async function resetAndSay(document: { reset(): Promise<boolean> }, toast: { error(text: string): void }): Promise<void> {
+  if (!(await resetDocument(document))) toast.error(SETTINGS_TEXTS.notReset);
+}
+
 /**
  * One log line for a write or reset that failed by an error rather than by an answer: the error's
  * message only, never the error itself, its cause or anything else thrown, which may hold values of

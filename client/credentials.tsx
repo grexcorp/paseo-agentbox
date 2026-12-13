@@ -6,6 +6,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { credentialsRpc, deleteCredentialsRpc, saveCredentialsRpc } from "../shared/rpc";
 import { credentialsUsedWith, type Settings } from "../shared/settings";
 import { StatusPill } from "./visuals";
+import { SETTINGS_TEXTS } from "./settings-update";
 
 const CREDENTIALS_KEY = ["agent-vault", "credentials"];
 
@@ -163,7 +164,7 @@ export function CredentialsCard({
             onPress={() =>
               void setPaths({ clientIdFile: s.clientIdFile, clientSecretFile: s.clientSecretFile }).then((ok) => {
                 if (ok) afterStore();
-                else toast.error("Could not save the settings");
+                else toast.error(SETTINGS_TEXTS.notSaved);
               })
             }
           />

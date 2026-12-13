@@ -37,7 +37,7 @@ import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
-import { resetDocument } from "./settings-update";
+import { resetAndSay, SETTINGS_TEXTS } from "./settings-update";
 import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 
@@ -270,7 +270,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
         if (!next) setFormKey((k) => k + 1);
         toast.show("Saved", { variant: "success" });
         setTimeout(() => void refreshCatalog(), 500);
-      } else toast.error("Could not save the settings");
+      } else toast.error(SETTINGS_TEXTS.notSaved);
     },
     [edits, update, toast, refreshCatalog, host.id],
   );
@@ -288,7 +288,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const set = useCallback(
     (change: Partial<Settings>) => {
       void update((v) => ({ ...v, ...change })).then((ok) => {
-        if (!ok) toast.error("Could not save the settings");
+        if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
       });
     },
     [update, toast],
@@ -311,11 +311,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Restore the default settings"
               hint="Clears every value of this plugin on this host"
               actionLabel="Reset"
-              onPress={() =>
-                void resetDocument(settings).then((ok) => {
-                  if (!ok) toast.error("Could not restore the default settings");
-                })
-              }
+              onPress={() => void resetAndSay(settings, toast)}
             />
           ) : null}
         </SettingsCard>
