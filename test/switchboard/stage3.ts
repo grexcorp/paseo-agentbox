@@ -44,6 +44,8 @@ export interface ReadyOptions {
   cli?: FakePaseo;
   /** The daemon's environment; by default the fake `paseo` first on the PATH and an agent ID, as below. */
   env?: NodeJS.ProcessEnv;
+  /** Fills the data folder before the start (`PartOptions.seed`). */
+  seed?: PartOptions["seed"];
 }
 
 /**
@@ -64,7 +66,12 @@ export async function ready(t: TestContext, over: Record<string, unknown> = {}, 
     ...over,
   };
   const env = options.env ?? { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = await start(t, initial, { now: time.now, ...deps }, { host, env, ...(options.exec ? { exec: options.exec } : {}) });
+  const started = await start(t, initial, { now: time.now, ...deps }, {
+    host,
+    env,
+    ...(options.exec ? { exec: options.exec } : {}),
+    ...(options.seed ? { seed: options.seed } : {}),
+  });
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
