@@ -1,6 +1,10 @@
 // What the source checks share: code read as the TypeScript compiler parses it, so a check reads
 // syntax, not text, one file at a time and without types (CONTRIBUTING.md, "Known classes").
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import ts from "typescript";
+import { ROOT } from "./sources";
 
 /** `source` of `file` as the compiler parses it (TSX for a `.tsx` file), with parents set. */
 export function parseSource(file: string, source: string): ts.SourceFile {
@@ -124,4 +128,46 @@ export function writesIn(files: ReadonlyMap<string, string>, writers: Writers): 
       return [{ file: source.fileName, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, write, inside: topLevel(node), node }];
     });
   });
+}
+
+/**
+ * The local modules a file reaches through its imports, itself included, by path from the root, with their code;
+ * `override` (path from the root to code) is read instead of a file of that path, or as one that is not on disk.
+ */
+export function importGraph(entry: string, override: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+  const graph = new Map<string, string>();
+  const visit = (file: string) => {
+    if (graph.has(file)) return;
+    const code = override.get(file) ?? readFileSync(join(ROOT, file), "utf8");
+    graph.set(file, code);
+    for (const spec of moduleNames(file, code).filter((name) => /^\.{1,2}\//.test(name))) {
+      const base = join(dirname(file), spec);
+      const found = [`${base}.ts`, `${base}.tsx`, base].find((f) => override.has(f) || existsSync(join(ROOT, f)));
+      assert.ok(found, `${file} imports ${spec}, which is not found`);
+      visit(found);
+    }
+  };
+  visit(entry);
+  return graph;
+}
+
+/**
+ * The modules a source names, read by the compiler: in an import or export, an `import x = require`,
+ * a dynamic `import()` or a `require()`. One named by anything but a string fails, as the graph
+ * could not follow it.
+ */
+function moduleNames(file: string, code: string): string[] {
+  const names: string[] = [];
+  const named = (spec: ts.Node | undefined, at: ts.Node) => {
+    assert.ok(spec !== undefined && ts.isStringLiteralLike(spec), `${file} names a module by more than a string: ${at.getText()}`);
+    names.push(spec.text);
+  };
+  for (const node of nodesIn(parseSource(file, code))) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) named(node.moduleSpecifier, node);
+    if (ts.isExternalModuleReference(node)) named(node.expression, node);
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      named(node.arguments[0], node);
+    }
+  }
+  return names;
 }

@@ -47,6 +47,12 @@ test("an account with room: its two limits as meters, the display name with the 
   assert.equal(work!.notice, null);
 });
 
+test("L4: each account's mark is the one the Connections tab draws: its title's initial, on the colour of its place in the list", () => {
+  const [work, priv] = accountViews(settings(), null, NOW);
+  assert.deepEqual(work!.mark, { initial: "W", slot: 0 });
+  assert.deepEqual(priv!.mark, { initial: "P", slot: 1 });
+});
+
 test("an account above 70 percent is running low; above 90 its meter turns to danger", () => {
   const [work] = accountViews(settings(), status({ work: [ok(0.95, 0.2)] }), NOW);
   assert.deepEqual(work!.pill, { tone: "warning", word: "Running low" });
@@ -181,4 +187,24 @@ test("C10: further windows show as meters, and a model at its own limit as a lin
   assert.deepEqual(work!.meters.map((m) => [m.label, m.percent]), [["5-hour limit", 15], ["Weekly limit", 54], ["Weekly limit (oi)", 80]]);
   assert.equal(work!.models.length, 1, "only a model at its limit");
   assert.match(work!.models[0]!, /^claude-fable-5-2: at its limit here, free again at .+\. Agents with other models still have room\.$/);
+});
+
+test("C10: a model at its own limit says other models have room only while the general check finds room", () => {
+  const refused = {
+    ...ok(0.15, 0.54),
+    rejected: true,
+    others: [{ key: "7d_oi", used: 1, resetsAt: NOW + 4 * DAY, rejected: true as const }],
+  };
+  const models = { work: { "claude-fable-5-2": [refused] } };
+  const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "anthropic", status: 529, retryAt: null };
+  // The general check is 40 minutes old, or its newest one failed: it says nothing of other models.
+  for (const history of [[ok(0.15, 0.54, NOW - 40 * MINUTE)], [ok(0.15, 0.54, NOW - 40 * MINUTE), failed]]) {
+    const [work] = accountViews(settings(), status({ work: history }, { models }), NOW);
+    assert.notEqual(work!.standing, "room");
+    assert.equal(work!.models.length, 1, "the model's limit still shows");
+    assert.match(work!.models[0]!, /^claude-fable-5-2: at its limit here, free again at [^.]+\.$/);
+    assert.doesNotMatch(work!.models[0]!, /other models/);
+  }
+  const [fresh] = accountViews(settings(), status({ work: [ok(0.15, 0.54)] }, { models }), NOW);
+  assert.match(fresh!.models[0]!, /^claude-fable-5-2: at its limit here, free again at [^.]+\. Agents with other models still have room\.$/);
 });

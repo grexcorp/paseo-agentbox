@@ -2,6 +2,7 @@ import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
 import { boxesView, claudeProjectView, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
+import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 
 /*
@@ -111,7 +112,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const claude = given !== null && given.accounts.length > 0 ? given : null;
   const accounts: ModelAccount[] = (claude?.accounts ?? []).map((a, slot) => {
     const label = accountLabel(claude!, a.name);
-    return { name: a.name, label, initial: [...label][0]!.toUpperCase(), slot, active: claude!.activeAccount === a.name };
+    return { name: a.name, label, initial: accountMark(label, slot).initial, slot, active: claude!.activeAccount === a.name };
   });
   const parts = boxParts(projects, boxes, now);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });

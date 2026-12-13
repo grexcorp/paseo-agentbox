@@ -21,6 +21,7 @@ import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { ButtonKind } from "./colors";
+import { titleCase } from "./ui-texts";
 
 /*
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
@@ -350,7 +351,7 @@ function boxRow(
   let hint = box || base.projectId === null ? base.hint : BOX_TEXTS.noBox;
   if (busy !== null) {
     state = { word: BOX_TEXTS.underWay[busy], dot: "busy" };
-    main = { label: BOX_TEXTS.underWay[busy], kind: "default", request: null };
+    main = { label: titleCase(BOX_TEXTS.underWay[busy]), kind: "default", request: null };
     preview = null;
     if (!box) hint = null;
   }
@@ -651,6 +652,8 @@ export type ClaudeProjectView =
   | {
       kind: "account";
       title: string;
+      /** Its mark, as every tab draws the account. */
+      mark: AccountView["mark"];
       /** Whether the project has an account of its own or follows the active one. */
       how: string;
       pill: AccountView["pill"];
@@ -676,6 +679,7 @@ export function claudeProjectView(
   return {
     kind: "account",
     title: view.title,
+    mark: view.mark,
     how: settings.projectAccounts[projectId] === name ? BOX_TEXTS.ownAccount : BOX_TEXTS.activeAccount,
     pill: view.pill,
     meters: view.meters,

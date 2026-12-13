@@ -36,17 +36,29 @@ export interface MeterView {
   tone: "ok" | "warning" | "danger" | "default";
 }
 
+/** An account's mark: its title's initial on a colour picked by its position in the settings (`slot`), the same in every tab. */
+export interface Mark {
+  initial: string;
+  slot: number;
+}
+
+/** The mark of the account titled `title` at `slot` in the settings' list: the one place a mark is made. */
+export function accountMark(title: string, slot: number): Mark {
+  return { initial: ([...title][0] ?? "?").toUpperCase(), slot };
+}
+
 export interface AccountView {
   name: string;
   /** The display name, or the name when there is none. */
   title: string;
   /** The name under the display name; null when the title is the name. */
   sub: string | null;
+  mark: Mark;
   active: boolean;
   standing: Standing;
   pill: { tone: Tone; word: string };
   meters: MeterView[];
-  /** A line for each model at a limit of its own on this account, while the account has room for others. */
+  /** A line for each model at a limit of its own on this account, while the account is not at a limit for every model. */
   models: string[];
   /** What went wrong and what to do, or why there are no numbers. */
   notice: { text: string; tone: "warning" | "danger" } | null;
@@ -110,7 +122,7 @@ function lineOf(state: AccountState, now: number, history: Histories[string] | u
 /** One card per listed account, in the list's order. */
 export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): AccountView[] {
   const gateway = settings.gatewayUrl !== "" && gatewayUrlProblem(settings.gatewayUrl) === null;
-  return settings.accounts.map((account) => {
+  return settings.accounts.map((account, slot) => {
     const history = status?.histories[account.name] ?? [];
     const state = accountState(history, now);
     const ok = state.kind === "ok" ? state : null;
@@ -124,9 +136,10 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
     const checks = status?.models ?? {};
     const models = state.kind === "limited" ? [] : Object.keys(checks[account.name] ?? {}).sort().flatMap((model) => {
       const own = stateFor(status?.histories ?? {}, account.name, now, { model, checks });
-      return own.kind === "limited"
-        ? [`${model}: at its limit here, free again at ${clock(own.until, now)}. Agents with other models still have room.`]
-        : [];
+      if (own.kind !== "limited") return [];
+      // Only a general check with room says other models have room.
+      const others = state.kind === "ok" ? " Agents with other models still have room." : "";
+      return [`${model}: at its limit here, free again at ${clock(own.until, now)}.${others}`];
     });
     if (state.kind === "limited") for (const m of meters) if (m.percent >= 100) m.tone = "danger";
     const notice = !gateway
@@ -145,6 +158,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
       name: account.name,
       title: label || account.name,
       sub: label ? account.name : null,
+      mark: accountMark(label || account.name, slot),
       active: settings.activeAccount === account.name,
       standing,
       pill: PILLS[standing],
