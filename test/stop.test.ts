@@ -600,6 +600,11 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
   });
 }
 
+/** The plugin's usage checks answered from `answers`, by account, as they are when a check asks. */
+function claudeAnswers(answers: Record<string, CheckAnswer>): Parameters<typeof createPlugin>[1] {
+  return { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } };
+}
+
 /**
  * Every account full and agent-1, on a, waiting for one with room; then b has room again. `extra` goes to the
  * plugin. Answers the plugin, and what the agents waiting are, as the data folder holds them.
@@ -607,7 +612,7 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
 async function claudeWaiting(extra: Parameters<typeof createPlugin>[1] = {}) {
   const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
   const run = start(
-    { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} }, ...extra },
+    { ...claudeAnswers(answers), ...extra },
     { providers: ["claude"], autoSwitch: true },
   );
   const { h } = run;
@@ -665,6 +670,63 @@ test("P2: a waiting agent opened again while the stop ends stays on the waiting 
   assert.deepEqual(h.sent, [], "not told to go on after the stop");
   assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
 });
+
+test("P2: a waiting agent whose message to go on fails as the stop begins stays on the waiting list for the next start", async () => {
+  const { h, stop, waiting, logs } = await claudeWaiting();
+  // The stop begins while the message goes out, and the message fails.
+  let stopping: Promise<void> | null = null;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    send: async () => {
+      stopping = stop();
+      throw new Error("the connection to Paseo closed");
+    },
+  });
+  await h.rpc("agent-vault.claude.check", { account: "b" }).catch(() => undefined);
+  await until(() => stopping !== null, "the resume tells agent-1 to go on");
+  await stopping;
+  assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
+  assert.deepEqual(h.sent, [], "not told to go on");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+  assert.ok(logs.includes("agent agent-1 keeps waiting for a Claude account: the plugin is stopping"), `the log says so: ${logs.join(" | ")}`);
+});
+
+for (const answer of ["taken", "failed"] as const) {
+  test(`P2: a waiting agent whose message to go on answers (${answer}) only after the stop is over stays on the waiting list, and the next start tells it to go on once more`, async () => {
+    const { h, stop, waiting } = await claudeWaiting(stopAtOnce);
+    // Paseo answers the message only after the stop is over.
+    let sending!: () => void;
+    const asked = new Promise<void>((resolve) => (sending = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const ref = h.paseo.agents.ref;
+    h.paseo.agents.ref = (id: string) => ({
+      ...ref(id),
+      send: async (text: string) => {
+        sending();
+        await released;
+        if (answer === "failed") throw new Error("the connection to Paseo closed");
+        return ref(id).send(text);
+      },
+    });
+    const checked = h.rpc("agent-vault.claude.check", { account: "b" });
+    await asked;
+    await stop();
+    release();
+    await checked;
+    assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
+    assert.equal(h.sent.length, answer === "taken" ? 1 : 0);
+    // Its taking off the list would land after the stop (P3): it is refused, so the agent is not lost.
+    assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+    // The next start, on the same data folder, tells it to go on once more, and then it no longer waits.
+    const next = start({ ...claudeAnswers({ a: usage(1, 0.7, 429), b: usage(0.2, 0.3) }), dataDir: join(h.dir, "data") }, { providers: ["claude"], autoSwitch: true });
+    await next.h.rpc("agent-vault.claude.check", { account: "b" });
+    assert.deepEqual(next.h.sent.map((m) => m.id), ["agent-1"], "told to go on once at the next start");
+    await next.stop();
+    assert.deepEqual(waiting(), [], "no longer waiting: a start after that tells it nothing");
+  });
+}
 
 test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");

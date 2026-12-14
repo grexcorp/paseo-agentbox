@@ -1453,6 +1453,86 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
   assert.deepEqual(stepNames().filter((name) => !reached.has(name)), [], "steps no decision here reaches");
 });
 
+/**
+ * The resume of `FLOWS` ("a resume"), with Paseo's `send` replaced by `send(run)`: agent-1 waits on a, b has room for
+ * its model, and the resume opens it again and tells it to go on. Answers the run, ended.
+ */
+async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<void>) {
+  const flow = FLOWS.find((f) => f.name === "a resume")!;
+  gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+  gateway.modelAnswers = {};
+  let t = Date.now();
+  const run = start({ autoSwitch: true }, { now: () => t });
+  await flow.setup(run);
+  const agents = run.h.paseo.agents;
+  const ref = agents.ref;
+  agents.ref = (id: string) => ({
+    ...ref(id),
+    send: async (text: string) => {
+      await send(run);
+      return ref(id).send(text);
+    },
+  });
+  await flow.act(run, (ms) => (t += ms));
+  await run.stop();
+  return run;
+}
+
+test("C12: a waiting agent whose message to go on fails after the settings changed stays on the list, and the log says so", async () => {
+  let failed = false;
+  const run = await resumeWithSend(async (r) => {
+    // Another app saves the settings while the message goes out, and then the connection to Paseo closes.
+    await changeSettings(r, { autoSwitch: false });
+    failed = true;
+    throw new Error("the connection to Paseo closed");
+  });
+  assert.ok(failed, "the resume told agent-1 to go on");
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(recordOf(run.dataDir, "agent-1").waiting, `still waiting: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 keeps waiting for a Claude account: the Claude accounts settings changed"),
+    `the log says it keeps waiting, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /goes on|could not be opened again/.test(l)), `no log line says it goes on or that it failed: ${run.logs.join(" | ")}`);
+});
+
+test("C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it", async () => {
+  // Paseo starts the agent's turn, and so runs agent.turn.before, while the message goes out.
+  const run = await resumeWithSend((r) => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }));
+  assert.equal(run.h.sent.length, 1, "told to go on");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, "no longer waiting");
+  assert.ok(!run.logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${run.logs.join(" | ")}`);
+  assert.ok(run.h.notifications.some((n) => n.title === "Agent goes on with Claude account Second"), "told it goes on");
+});
+
+test("C7: a wait written while a resumed agent is told to go on (its new turn stopped at the limit again) stays: the resume takes off only the wait it saw", async () => {
+  let t = Date.now();
+  const run = start({ autoSwitch: true }, { now: () => t });
+  const { h } = run;
+  await leaveWaiting(h);
+  const waited = JSON.parse(readFileSync(join(run.dataDir, "claude-waiting.json"), "utf8"))["agent-1"];
+  // a has room again: agent-1 goes on with its own account. While the message goes out, its new turn starts and
+  // stops at a's limit again, with b still full: it waits anew.
+  gateway.answers.a = usage(0.1, 0.2);
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    send: async (text: string) => {
+      t += MINUTE;
+      gateway.answers.a = usage(1, 0.7, 429);
+      await h.runHook("agent.turn.before", { agent: hookAgent(id), turnId: "turn-2" });
+      await h.runHook("agent.turn.after", { ...failedTurn(id), turnId: "turn-2" });
+      return ref(id).send(text);
+    },
+  });
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  assert.equal(h.sent.length, 1, `told to go on: ${run.logs.join(" | ")}`);
+  await run.stop();
+  const now = JSON.parse(readFileSync(join(run.dataDir, "claude-waiting.json"), "utf8"))["agent-1"];
+  assert.ok(now, `it waits, by the wait its new turn wrote: ${run.logs.join(" | ")}`);
+  assert.equal(now.since, waited.since + MINUTE, "the new wait, not the old one");
+});
+
 test("RB2: an open whose account decision runs past its bound gets the account known by then, and what its lookups answer later changes no record", async () => {
   const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
   const run = start({ autoSwitch: true }, { timers });
