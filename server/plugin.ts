@@ -55,10 +55,11 @@ import type { CheckAnswer } from "../shared/claude-model";
 const HOOK_BUDGET_MS = 10_000;
 /**
  * The shares of the request budget (`HookShare`) of the vault's hooks. A launch's hook waits at most
- * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, the Claude account's
- * workspace lookup, model lookup and checks (about 12 s); its share leaves room beyond both, so the
- * launch's own failure (`onFailure`) still decides. The others only note or forget what they are
- * told, and write a file or Paseo's metadata.
+ * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, `OPEN_ACCOUNT_MS` for the
+ * Claude account (its settings read, workspace lookup, model lookup and checks); its share leaves
+ * room beyond both, so the launch's own failure (`onFailure`) and the account decided with what is
+ * known still decide. The others only note or forget what they are told, and write a file or
+ * Paseo's metadata.
  */
 const LAUNCH_SHARE_MS = 15_000;
 const NOTE_SHARE_MS = 5_000;
@@ -99,6 +100,8 @@ export interface PluginDeps {
   later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
+  /** Called after each await of a Claude account decision about an agent (`ClaudeDeps.awaited`), for tests. */
+  claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
   /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
@@ -270,6 +273,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     every: deps.every ?? every,
     later: deps.later ?? later,
     probe: deps.claudeProbe,
+    ...(deps.claudeAwaited ? { awaited: deps.claudeAwaited } : {}),
     // Answered the way launches answer it; a workspace that cannot be told gets no account.
     workspace: async (paseo, workspaceId) => {
       try {

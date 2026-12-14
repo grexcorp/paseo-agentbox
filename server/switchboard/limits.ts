@@ -27,15 +27,17 @@ export interface Limits {
   /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
   rpcMs: number;
   /**
-   * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done):
-   * Paseo runs the plugin's turn handlers one after another, so this is the longest the part holds the next. A
-   * read started after it fails closed, so the handler ends within this and the limit of the one write that may be
-   * under way then. With `ANSWER_MS` it is the handler's share of the request budget (`hookShares`).
+   * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done).
+   * A read started after it fails closed, so the handler ends within this and the limit of the one write that may
+   * be under way then (`paseoCallMs`). The handler runs after the Claude accounts' one of the same request and gets
+   * what that one's share (`TURN_AFTER_SHARE_MS`, 5 s) leaves of the request budget (`HookShare` in
+   * server/stop.ts), 20 s; its share is this, one write and `SHARE_MARGIN_MS` (`hookShares`), so a longer limit
+   * fails the part's registration and the part ends before its share runs out.
    */
   turnAfterMs: number;
   /**
    * Time limit for the reads of the agent instructions, all together, in `agent.open.before`: an agent's
-   * start waits at most this long for them, and gets no text when they take longer. With `ANSWER_MS` it is
+   * start waits at most this long for them, and gets no text when they take longer. With `SHARE_MARGIN_MS` it is
    * the handler's share of the request budget (`hookShares`).
    */
   instructionsMs: number;
@@ -56,30 +58,31 @@ export const DEFAULT_LIMITS: Limits = {
   cliMs: CLI_LIMITS.cliMs,
   cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes,
   rpcMs: 20_000,
-  // 14 s and `ANSWER_MS` are the 15 s the Claude accounts' turn handler (10 s, registered first) leaves of the
-  // request budget (25 s); a longer limit fails the part's registration.
-  turnAfterMs: 14_000,
+  turnAfterMs: 8_000,
   instructionsMs: 2_000,
   portRetryMs: 2_000,
 };
 
 /**
- * How long a hook handler of the part takes at most beyond its own time limit to answer: once its last read has
- * failed closed, it only logs and answers.
+ * How far a hook handler's own time limit (for the turn handler, with the one write that may be under way then) stays
+ * below the handler's share of the request budget: room for a timer that fires late on a busy daemon, and for what
+ * runs after the limit (the handler only logs and answers).
  */
-const ANSWER_MS = 1_000;
+const SHARE_MARGIN_MS = 2_000;
 
 /**
  * The part's shares of the request budget (`HookShare` in `server/stop.ts`), the one place they come from: each is
- * its handler's own time limit and `ANSWER_MS`, so the handler's own failure path (a read that fails closed, a
- * start without the instructions) decides before its share runs out, and a limit that does not fit the request
- * budget beside the plugin's other handlers of the hook fails the part's registration. A write under way when
- * the turn handler's limit ends may run past its share: Paseo then gets `undefined`, as from the handler itself,
- * and the write ends as work the stop counts.
+ * its handler's own time limit and `SHARE_MARGIN_MS`, and for the turn handler also the limit of the one write that
+ * may be under way when its reads' limit ends (`paseoCallMs`), so that write ends within the share and the
+ * handler's own failure path (a read that fails closed, a start without the instructions) decides before its share
+ * runs out. A limit that does not fit the request budget beside the plugin's other handlers of the hook fails the
+ * part's registration.
  */
-export function hookShares(limits: Pick<Limits, "turnAfterMs" | "instructionsMs">): { turnAfter: HookShare; openBefore: HookShare } {
+export function hookShares(
+  limits: Pick<Limits, "turnAfterMs" | "paseoCallMs" | "instructionsMs">,
+): { turnAfter: HookShare; openBefore: HookShare } {
   return {
-    turnAfter: { budgetMs: limits.turnAfterMs + ANSWER_MS },
-    openBefore: { budgetMs: limits.instructionsMs + ANSWER_MS },
+    turnAfter: { budgetMs: limits.turnAfterMs + limits.paseoCallMs + SHARE_MARGIN_MS },
+    openBefore: { budgetMs: limits.instructionsMs + SHARE_MARGIN_MS },
   };
 }

@@ -108,7 +108,8 @@ automatically* off is never chosen, neither recommended nor switched to.
 - **No switching per request.** The plugin only chooses the account when an agent opens.
 - **A new agent** whose account is at its limit (for its model, see [the check](#the-check)) gets the account
   that lasts longest instead, among those with room for its model; the accounts it may get are checked with its
-  model first, 5 seconds at most.
+  model first, 5 seconds at most. The open decides its account within 12 seconds, its lookups included, with what
+  is known by then; what answers later changes nothing.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
   account with room for that model: the accounts it may move to are checked with its model first (Paseo may
@@ -123,17 +124,26 @@ automatically* off is never chosen, neither recommended nor switched to.
   (mostly the check just after a reset; for an agent whose model has limits of its own, a check with that model
   made in the last half hour, which the plugin makes first when there is none), the plugin opens it again and
   sends `Continue.`, and a notification
-  says so; when the agent cannot be opened again, a notification says to open it and send a message. Waiting
+  says so (a move its open needs for its model is kept first, so it opens on the account named); when the agent cannot be opened again, a notification says to open it and send a message. Waiting
   agents are kept in a file, so a restart of the plugin or the daemon does not lose them; after a restart they
   go on once Paseo has called the plugin for anything (an agent, a terminal, a command, the tab), as timers get
   no access to the agents. Writing to the agent (any new turn, also while the plugin still checks after the
-  failed one) or archiving it ends the wait. The tab lists the waiting agents under *Automatic switching*.
+  failed one, also right after a restart) or archiving it ends the wait. A waiting agent leaves the list once it
+  was told to go on, or once opening it again or the message failed (the notification above); one whose message
+  fails after a settings change or as the plugin stops keeps waiting; when the plugin stops before Paseo answers
+  that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *Automatic
+  switching*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
   last 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
-  told to go on. No text of the agent is kept.
+  told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
+  (a settings change, a message to the agent) is only in *Recent switches*: no notification says it
+  goes on. No text of the agent is kept.
 - **Off:** at the limit a notification says how long until the account is free again and which other account
   has room. The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
-  once switching is on again.
+  once switching is on again. Switching off also stops a move or a resume the plugin is still checking for: an
+  agent is opened again and told to go on only while the settings it was decided on, and the agent's turns, are
+  as they were (any settings change or a message to the agent stops it; after a settings change a
+  waiting agent stays on the list).
 - **Times:** notifications and Paseo's usage cards are made on the daemon, whose time zone need not be yours, so
   they say how long (*in 2 h 5 min*) and never a clock time; the usage card's reset times and the tab are written
   in the app, in your time.

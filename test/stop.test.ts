@@ -10,6 +10,8 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
 import { PASEO_CALLS, PluginStop, type PaseoCalls } from "../server/stop";
+import { CLI_LIMITS, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv, type PaseoCli } from "../server/paseo-cli";
+import { createSwitchboard } from "../server/switchboard/index";
 import { statusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
@@ -29,6 +31,7 @@ import {
   type SettingsState,
 } from "./harness";
 import { isRunnableFunction, nodesIn, parseSource } from "./source-code";
+import { installFakePaseo } from "./switchboard/fake-paseo";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work, and nothing, also
@@ -597,6 +600,134 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
   });
 }
 
+/** The plugin's usage checks answered from `answers`, by account, as they are when a check asks. */
+function claudeAnswers(answers: Record<string, CheckAnswer>): Parameters<typeof createPlugin>[1] {
+  return { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } };
+}
+
+/**
+ * Every account full and agent-1, on a, waiting for one with room; then b has room again. `extra` goes to the
+ * plugin. Answers the plugin, and what the agents waiting are, as the data folder holds them.
+ */
+async function claudeWaiting(extra: Parameters<typeof createPlugin>[1] = {}) {
+  const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
+  const run = start(
+    { ...claudeAnswers(answers), ...extra },
+    { providers: ["claude"], autoSwitch: true },
+  );
+  const { h } = run;
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  answers.a = usage(1, 0.7, 429);
+  answers.b = usage(1, 0.9, 429);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  await h.runHook("agent.turn.after", anyHook);
+  const waiting = () => Object.keys(JSON.parse(readFileSync(join(h.dir, "data", "claude-waiting.json"), "utf8")) as Record<string, unknown>);
+  assert.deepEqual(waiting(), ["agent-1"], "agent-1 waits");
+  answers.b = usage(0.2, 0.3);
+  return { ...run, waiting };
+}
+
+test("P2: a waiting agent whose resume the stop's begin refuses stays on the waiting list for the next start", async () => {
+  const { h, stop, waiting } = await claudeWaiting();
+  // The stop begins just as the resume opens agent-1 again: its reload is refused.
+  let stopping: Promise<void> | null = null;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => {
+    if (id === "agent-1" && !stopping) stopping = stop();
+    return ref(id);
+  };
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.ok(stopping, "the resume opened agent-1 again");
+  await stopping;
+  assert.deepEqual(h.reloaded, [], "the reload was refused");
+  assert.deepEqual(h.sent, [], "not told to go on");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+});
+
+test("P2: a waiting agent opened again while the stop ends stays on the waiting list for the next start, not told to go on", async () => {
+  const { h, stop, waiting } = await claudeWaiting(stopAtOnce);
+  // Paseo opens agent-1 again only after the stop is over.
+  let reloading!: () => void;
+  const asked = new Promise<void>((resolve) => (reloading = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    reload: async () => {
+      reloading();
+      await released;
+      return ref(id).reload();
+    },
+  });
+  const checked = h.rpc("agent-vault.claude.check", { account: "b" });
+  await asked;
+  await stop();
+  release();
+  await checked;
+  assert.deepEqual(h.reloaded, ["agent-1"], "Paseo opened it again");
+  assert.deepEqual(h.sent, [], "not told to go on after the stop");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+});
+
+test("P2: a waiting agent whose message to go on fails as the stop begins stays on the waiting list for the next start", async () => {
+  const { h, stop, waiting, logs } = await claudeWaiting();
+  // The stop begins while the message goes out, and the message fails.
+  let stopping: Promise<void> | null = null;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    send: async () => {
+      stopping = stop();
+      throw new Error("the connection to Paseo closed");
+    },
+  });
+  await h.rpc("agent-vault.claude.check", { account: "b" }).catch(() => undefined);
+  await until(() => stopping !== null, "the resume tells agent-1 to go on");
+  await stopping;
+  assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
+  assert.deepEqual(h.sent, [], "not told to go on");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+  assert.ok(logs.includes("agent agent-1 keeps waiting for a Claude account: the plugin is stopping"), `the log says so: ${logs.join(" | ")}`);
+});
+
+for (const answer of ["taken", "failed"] as const) {
+  test(`P2: a waiting agent whose message to go on answers (${answer}) only after the stop is over stays on the waiting list, and the next start tells it to go on once more`, async () => {
+    const { h, stop, waiting } = await claudeWaiting(stopAtOnce);
+    // Paseo answers the message only after the stop is over.
+    let sending!: () => void;
+    const asked = new Promise<void>((resolve) => (sending = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const ref = h.paseo.agents.ref;
+    h.paseo.agents.ref = (id: string) => ({
+      ...ref(id),
+      send: async (text: string) => {
+        sending();
+        await released;
+        if (answer === "failed") throw new Error("the connection to Paseo closed");
+        return ref(id).send(text);
+      },
+    });
+    const checked = h.rpc("agent-vault.claude.check", { account: "b" });
+    await asked;
+    await stop();
+    release();
+    await checked;
+    assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
+    assert.equal(h.sent.length, answer === "taken" ? 1 : 0);
+    // Its taking off the list would land after the stop (P3): it is refused, so the agent is not lost.
+    assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+    // The next start, on the same data folder, tells it to go on once more, and then it no longer waits.
+    const next = start({ ...claudeAnswers({ a: usage(1, 0.7, 429), b: usage(0.2, 0.3) }), dataDir: join(h.dir, "data") }, { providers: ["claude"], autoSwitch: true });
+    await next.h.rpc("agent-vault.claude.check", { account: "b" });
+    assert.deepEqual(next.h.sent.map((m) => m.id), ["agent-1"], "told to go on once at the next start");
+    await next.stop();
+    assert.deepEqual(waiting(), [], "no longer waiting: a start after that tells it nothing");
+  });
+}
+
 test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
   const ca = await fetchProxyCa(mock.url);
@@ -762,6 +893,44 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
   }
   await assertChangesRefuse(stopped);
   assert.deepEqual(files(dir), before, "no file written or deleted");
+});
+
+test("P1: once the stop has begun, a schedule create or delete through Paseo's CLI is refused by the plugin's CLI runner (PC5), answering stopped, and Paseo's CLI does not start", async () => {
+  const fake = installFakePaseo(mkdtempSync(join(tmpdir(), "av-cli-")));
+  // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.
+  let cli: PaseoCli | null = null;
+  const { h, stop, boxDir } = start({
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH: `${fake.bin}:${PATH}`, PASEO_HOME: fake.bin, XDG_RUNTIME_DIR: tmpdir() },
+    switchboard: (host, deps) => {
+      cli = deps.cli;
+      return createSwitchboard(host, deps);
+    },
+  });
+  assert.ok(cli !== null, "the plugin hands the part its CLI runner");
+  const runner: PaseoCli = cli;
+  const create = scheduleCreateArgv({
+    cwd: boxDir,
+    cron: "0 9 * * 1-5",
+    timeZone: null,
+    provider: "claude",
+    mode: "default",
+    expiryMs: 24 * 3600 * 1000,
+    name: "Daily check",
+    prompt: "Check the build.",
+  })!;
+  const remove = scheduleDeleteArgv("a0000001")!;
+  // Before the stop, the runner starts Paseo's CLI.
+  assert.deepEqual(await runner.run(remove, CLI_LIMITS), { ok: true, output: { id: "a0000001", status: "deleted" } });
+  const calls = fake.calls().length;
+  assert.equal(calls, 1, "Paseo's CLI ran before the stop");
+  const stopping = stop();
+  assert.equal(h.hookCount("agent.open.before"), 0, "the stop has begun");
+  // Asked for right at the stop's begin, before it is over.
+  const asked = [create, remove, scheduleListArgv()].map((argv) => runner.run(argv, CLI_LIMITS));
+  await stopping;
+  for (const answer of await Promise.all(asked)) assert.deepEqual(answer, { ok: false, why: { kind: "stopped" } });
+  assert.equal(fake.calls().length, calls, "Paseo's CLI did not start once the stop had begun");
+  assert.deepEqual(fake.schedules(), [], "no schedule created");
 });
 
 test("P1: once the stop has begun, the plugin's settings listeners do nothing", async () => {

@@ -2,10 +2,25 @@
 
 ## Unreleased
 
-- The scheduled runs' handler of a turn ending stops its reads after 14 seconds, inside the 15 seconds it has of the
-  plugin's time, so Paseo no longer gets no answer while the run is still being decided and archived; a wall clock
-  set back during the turn gives it no more time. An agent's start waits at most 3 seconds for the agent
-  instructions of the Switchboard part (was up to 10).
+- Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
+  waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
+  message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the
+  next start. A waiting agent leaves the list once it was told to go on, or once its reopening or message failed
+  with nothing changed (a notification says so); one whose message fails after a settings change or as the plugin
+  stops keeps waiting, and a wait its new turn wrote meanwhile stays; when the plugin stops before Paseo answers
+  that message, the next start may send `Continue.` once more. A message or an archive right after a restart, before the plugin has read its
+  files, ends the wait the file holds. A waiting agent that goes on opens on the account the log and the notification name, also when Paseo
+  does not say its model at that open, and its move is in *Recent switches*. No notification says an agent goes on
+  when such a change stopped it. An agent's open decides its account within 12 seconds, the read of the
+  settings included, and goes on with what is known by then instead of failing the launch.
+- Messages: the handling of a scheduled run's end and of archive when done holds Paseo at most 8 seconds for its
+  reads (was 20), so with a write under way it ends within its share of Paseo's time; reads it has not done by then
+  leave the run as it is, as a read that does not answer does. The Claude accounts hold Paseo at most 5 seconds
+  after a failed turn (was 10); their checks, and a move to another account, go on after that.
+- Messages: a wall clock set back during a turn no longer gives the handling of a scheduled run's end more than its
+  8 seconds of reads, and an agent's start waits at most 4 seconds for the agent instructions (was up to 10).
+- A start the plugin held back because it took too long to get it ready (an agent, a terminal or a command) now
+  tells why in plain words and to start it again, instead of only *The plugin did not answer in time*.
 - Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
   and *Done*, *Move* and *Clear Groups* close their dialog only once the groups are saved; when the write fails the
   input stays and the toast says so. While a write runs, the dialog's buttons and fields (but *Cancel*) are disabled,
@@ -123,6 +138,12 @@
   under way: an agent whose turn failed at a limit during the stop is no longer opened again and told to go on (it
   then opened without the plugin's hooks, on the default account). Its move to the other account is still recorded,
   so it gets that account at its next open; the log says it could not be opened again because the plugin stopped.
+- A scheduled run whose turn ends as the plugin's stop begins, and whose run record, push or archive the stop keeps
+  from being made, is logged as left by the stop (nothing done, push not sent, not archived, workspace not archived:
+  the plugin's stop has begun), no longer as a run record, push or archive that failed. A run the stop keeps from
+  nothing (push off, no workspace, a workspace kept for another agent in it) gets the line it gets without a stop. A
+  run of a schedule set by an agent gets no line when the stop begins before or during the first read of Paseo's
+  schedule list for it: the run then counts as one of no enabled schedule, and nothing is done.
 - Every call Paseo makes of the plugin is answered within 25 seconds, below the 30 Paseo waits: a call from the app
   whose work takes longer answers *The plugin did not answer in time* while the work goes on, and a slow handler of
   an event no longer keeps Paseo from calling the next one (a failed turn's Claude account checks kept the scheduled
@@ -130,7 +151,7 @@
   its check lets go on (with four waiting agents it took over 30 seconds), and an agent moved to another account
   after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
   telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. Starting an agent,
-  a terminal or a setup command that the plugin cannot decide within 15 seconds (for an agent, 3 more for the agent
+  a terminal or a setup command that the plugin cannot decide within 15 seconds (for an agent, 4 more for the agent
   instructions of the Switchboard part) fails with *The plugin did not answer in time*, whatever *When no session
   can be fetched* says, as it failed before once Paseo gave up after 30 seconds: it never starts without its
   services.

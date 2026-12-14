@@ -572,9 +572,10 @@ export interface Waiting {
 }
 
 /**
- * The account a waiting agent goes on with now, or null while it has to wait: the account it
- * would get as it opens, once that one has room by a check made after the limit (not merely by a
- * reset that passed).
+ * The account a waiting agent goes on with now, with the move its open would make to it (kept, so
+ * the open after it gets that account), or null while it has to wait: only with automatic switching
+ * on, the account it would get as it opens, once that one has room by a check made after the limit
+ * (not merely by a reset that passed).
  */
 export function resumeAccount(input: ForModel & {
   waiting: Waiting;
@@ -584,10 +585,11 @@ export function resumeAccount(input: ForModel & {
   accounts: readonly ClaudeAccount[];
   histories: Histories;
   now: number;
-}): string | null {
-  const { account } = accountAtOpen(input);
+}): { account: string; newOverride: Override | null } | null {
+  if (!input.autoSwitch) return null;
+  const { account, newOverride } = accountAtOpen(input);
   if (!account) return null;
-  return stateFor(input.histories, account, input.now, viewOf(input.model, input.modelChecks)).kind === "ok" ? account : null;
+  return stateFor(input.histories, account, input.now, viewOf(input.model, input.modelChecks)).kind === "ok" ? { account, newOverride } : null;
 }
 
 /** The window lengths, for Paseo's usage cards. */

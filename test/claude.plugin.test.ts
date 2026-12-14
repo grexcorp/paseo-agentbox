@@ -6,12 +6,15 @@ import { getEventListeners } from "node:events";
 import { probe } from "../server/claude-probe";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import ts from "typescript";
 import { createPlugin } from "../server/plugin";
+import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
-import type { ClaudeSettings } from "../shared/claude-settings";
+import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, until, waitAsLongAgain } from "./harness";
+import { nodesIn, parseSource } from "./source-code";
 
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
@@ -78,9 +81,8 @@ class Gateway {
   }
 }
 
-/** An answer of Claude's API with the usage headers: shares (1 = all) of the two limits. */
-function usage(fiveHour: number, week: number, status = 200): Answer {
-  const now = Date.now();
+/** An answer of Claude's API with the usage headers: shares (1 = all) of the two limits, reset from `now` on. */
+function usage(fiveHour: number, week: number, status = 200, now = Date.now()): Answer {
   return {
     status,
     headers: {
@@ -134,6 +136,8 @@ interface StartOptions {
   timers?: Array<{ ms: number; run: () => void; cancelled?: true }>;
   /** Collects the timed rounds of checks instead of running them every 10 minutes. */
   rounds?: Array<() => void>;
+  /** Called after each await of a decision about an agent (`ClaudeDeps.awaited`). */
+  awaited?: (step: string) => void | Promise<void>;
 }
 
 function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {}) {
@@ -153,6 +157,20 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
   h.workspaces.set("ws-b", { id: "ws-b", projectId: "prj-b", projectDisplayName: "Beta" });
   h.workspaces.set("ws-u", { id: "ws-u", projectId: "prj-a", projectDisplayName: "Alpha", metadata: { [UNTRUSTED_KEY]: true } });
+  // Counts the plugin's reads of the Claude accounts settings, so a test knows when a change was read.
+  let settingsReads = 0;
+  const register = h.server.registerSettings.bind(h.server);
+  h.server.registerSettings = ((definition: { id: string }) => {
+    const handle = register(definition as Parameters<typeof register>[0]);
+    if (definition.id !== claudeSettingsDefinition.id) return handle;
+    return {
+      ...handle,
+      read: () => {
+        settingsReads++;
+        return handle.read();
+      },
+    };
+  }) as typeof h.server.registerSettings;
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
@@ -165,6 +183,7 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
       return () => undefined;
     },
     ...(options.now ? { now: options.now } : {}),
+    ...(options.awaited ? { claudeAwaited: options.awaited } : {}),
     later: (ms, run) => {
       const timer: { ms: number; run: () => void; cancelled?: true } = { ms, run };
       options.timers?.push(timer);
@@ -173,7 +192,14 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
       };
     },
   });
-  return { h, stop, logs, dataDir: options.dataDir ?? join(h.dir, "data") };
+  return { h, stop, logs, dataDir: options.dataDir ?? join(h.dir, "data"), settingsReads: () => settingsReads };
+}
+
+/** Changes the Claude accounts settings, as another app does, and waits until the plugin has read them. */
+async function changeSettings(run: ReturnType<typeof start>, patch: Partial<ClaudeSettings>): Promise<void> {
+  const reads = run.settingsReads();
+  run.h.setClaudeSettings(patch);
+  await until(() => run.settingsReads() > reads, "the plugin reads the changed settings");
 }
 
 const claudeOpen = (over: Record<string, unknown> = {}) => openRequest({ provider: "claude", ...over });
@@ -506,6 +532,26 @@ test("C7: an agent left waiting with every account full goes on once an account 
   await second.h.rpc("agent-vault.claude.check", { account: "b" });
   await settle(100);
   assert.deepEqual(second.h.reloaded, ["agent-1"], "once");
+  await second.stop();
+});
+
+test("C7: after a restart, an archive or a message that comes while the plugin still reads its files ends the wait the files hold", async () => {
+  const first = start({ autoSwitch: true });
+  await leaveWaiting(first.h, ["agent-1", "agent-2"]);
+  await first.stop();
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  // Right at the start, with no await before: the plugin has not read claude-waiting.json yet.
+  const archived = second.h.runHook("agent.archive.after", { agent: hookAgent("agent-1") });
+  const written = second.h.runHook("agent.turn.before", { agent: hookAgent("agent-2"), turnId: "turn-2" });
+  await Promise.all([archived, written]);
+  assert.deepEqual((await second.h.rpc("agent-vault.claude.status", {})).waiting, [], "neither waits");
+  // b has room: nothing is opened again or told to go on.
+  gateway.answers.b = usage(0.1, 0.9);
+  // The check answers once the waiting agents have been judged, so nothing is left to wait for.
+  await second.h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.deepEqual(second.h.reloaded, []);
+  assert.deepEqual(second.h.sent, []);
   await second.stop();
 });
 
@@ -1077,4 +1123,510 @@ test("C11: a move off an account at its 5-hour limit and its model's own holds u
   assert.deepEqual(after.switches.map((s: any) => [s.from, s.to, s.reason]), [["a", "b", "limit"]], "one move, one entry");
   assert.equal(h.notifications.filter((n) => /moved to Claude account|opens with Claude account|Second/.test(n.title)).length, 1, "one notice");
   await stop();
+});
+
+test("C7: automatic switching turned off while a waiting agent's account is checked with its model keeps the agent waiting: not opened again, not told to go on", async () => {
+  let t = Date.now();
+  let switchOff = false;
+  const run = start(
+    { autoSwitch: true },
+    {
+      now: () => t,
+      // Another app turns automatic switching off while the resume's check with the agent's model runs.
+      awaited: async (step) => {
+        if (step !== "resume: check with the model" || !switchOff) return;
+        switchOff = false;
+        await changeSettings(run, { autoSwitch: false });
+      },
+    },
+  );
+  const { h, logs } = run;
+  gateway.answers = { a: usage(0.4, 0.6, 200, t), b: usage(0.2, 0.3, 200, t) };
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429, t);
+  gateway.answers.b = usage(1, 0.9, 429, t);
+  // b's checks with the agent's model fail while it waits: they tell nothing of its limit.
+  gateway.modelAnswers[`b ${FABLE}`] = { status: 529 };
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  await h.runHook("agent.turn.after", failedTurn());
+  const waiting = async () => (await h.rpc("agent-vault.claude.status", {})).waiting.map((w: { agentId: string }) => w.agentId);
+  assert.deepEqual(await waiting(), ["agent-1"], "the agent waits");
+  // The owner makes b the active account while the agent waits; b is still full.
+  await changeSettings(run, { activeAccount: "b" });
+  // Later b's limits have ended: its general check finds room, so the resume checks it with the agent's model.
+  t += 2 * HOUR + MINUTE;
+  gateway.answers.b = usage(0.01, 0.9, 200, t);
+  gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.9, 200, t);
+  gateway.answers.a = usage(1, 0.7, 429, t);
+  switchOff = true;
+  await h.usageSource().fetch({ account: "b" });
+  // A check from the page answers once the resumes its checks set off have ended.
+  await until(() => !switchOff, "the resume checks b with the agent's model");
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  assert.equal(h.claudeSettings().autoSwitch, false);
+  assert.deepEqual(h.reloaded, [], "not opened again");
+  assert.deepEqual(h.sent, [], "not told to go on");
+  assert.deepEqual(await waiting(), ["agent-1"], "still waiting");
+  assert.ok(!logs.some((l) => /goes on/.test(l)), `no log line says it goes on: ${logs.join(" | ")}`);
+  await run.stop();
+});
+
+test("C10: a waiting agent goes on with the account its log names, also when it opens with no model known: its move is kept for that open", async () => {
+  gateway.answers.a = usage(0.15, 0.54);
+  gateway.answers.b = usage(1, 0.9, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  const first = start({ autoSwitch: true });
+  first.h.agentModels.set("agent-1", FABLE);
+  await first.h.rpc("agent-vault.claude.check", {});
+  const opened = await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await first.h.runHook("agent.turn.after", failedTurn());
+  assert.deepEqual((await first.h.rpc("agent-vault.claude.status", {})).waiting.map((w: { agentId: string }) => w.agentId), ["agent-1"]);
+  await first.stop();
+
+  // After a restart b has room for every model; a still refuses the agent's model.
+  gateway.answers.b = usage(0.2, 0.3);
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  const agents = second.h.paseo.agents;
+  const ref = agents.ref;
+  const openedWith: string[] = [];
+  agents.ref = (id: string) => {
+    const r = ref(id);
+    return {
+      ...r,
+      // Paseo does not say the agent's model at its open again.
+      refresh: async () => null as never,
+      // Opening an agent again runs the open hook.
+      reload: async () => {
+        const o = await second.h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+        openedWith.push(o.env.CLAUDE_GATEWAY_ACCOUNT);
+        return r.reload();
+      },
+    };
+  };
+  await second.h.rpc("agent-vault.claude.check", {});
+  await until(() => second.h.sent.length > 0, "the waiting agent is told to go on");
+  assert.ok(second.logs.some((l) => l.includes("agent agent-1 goes on with Claude account b")), `the log names b: ${second.logs.join(" | ")}`);
+  assert.deepEqual(openedWith, ["b"], "it opens on b");
+  await second.stop();
+});
+
+/**
+ * The names of the steps of the decisions about an agent in server/claude-accounts.ts: the first argument of each
+ * call of `step`, through which every await of `onTurnFailed`, `resumeWaiting`, `accountForOpen` and `goOn` goes
+ * (the source check of C12 in test/claude.model.test.ts sees to it).
+ */
+function stepNames(): string[] {
+  const file = join(import.meta.dirname, "..", "server", "claude-accounts.ts");
+  const source = parseSource(file, readFileSync(file, "utf8"));
+  const names = nodesIn(source)
+    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "step")
+    .map((call) => call.arguments[0])
+    .filter((arg): arg is ts.StringLiteral => arg !== undefined && ts.isStringLiteral(arg))
+    .map((arg) => arg.text);
+  return [...new Set(names)];
+}
+
+/**
+ * What one agent's record holds, as the data folder has it: its move, its moves recorded and those that went on,
+ * whether it waits.
+ */
+function recordOf(dataDir: string, agentId: string) {
+  const read = (name: string): any => {
+    try {
+      return JSON.parse(readFileSync(join(dataDir, name), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const accounts = read("claude-accounts.json");
+  return {
+    override: JSON.stringify(accounts?.overrides?.[agentId] ?? null),
+    switches: ((accounts?.switches ?? []) as Array<{ agentId: string }>).filter((s) => s.agentId === agentId).length,
+    continued: ((accounts?.switches ?? []) as Array<{ agentId: string; continued: boolean | null }>).filter((s) => s.agentId === agentId && s.continued === true).length,
+    waiting: agentId in (read("claude-waiting.json") ?? {}),
+  };
+}
+
+/** What the test changes after one step of a decision: what the decision read, or what it may do. */
+type Change = "settings" | "message" | "stop";
+
+/**
+ * One decision about an agent, from its scene on: `setup` leaves nothing under way, `act` sets the decision off,
+ * and `done` says, from the steps reached, when what it set off has ended (a move's reopening runs after the
+ * hook's answer). `act` answers the account the agent opens with, for an open. `own` names the steps of this
+ * decision, after which the test makes its changes (the checks it makes set off resumes of their own); a
+ * message to the agent ends the decision unless `messageStops` is false (an open gets its account all the same).
+ */
+interface Flow {
+  name: string;
+  agentId: string;
+  own: (step: string) => boolean;
+  messageStops: boolean;
+  setup: (run: ReturnType<typeof start>) => Promise<void>;
+  /** `pass` moves the plugin's clock on. */
+  act: (run: ReturnType<typeof start>, pass: (ms: number) => void) => Promise<string | null>;
+  done: (steps: readonly string[]) => boolean;
+}
+
+const FLOWS: Flow[] = [
+  {
+    // a full, b with room: agent-1 is moved to b, opened again and told to go on.
+    name: "a failed turn that moves the agent",
+    agentId: "agent-1",
+    own: (step) => /^(turn|go on): /.test(step),
+    messageStops: true,
+    setup: async ({ h }) => {
+      h.agentModels.set("agent-1", FABLE);
+      await h.rpc("agent-vault.claude.check", {});
+      await h.runHook("agent.open.before", { request: claudeOpen() });
+      gateway.answers.a = usage(1, 0.7, 429);
+    },
+    act: async ({ h }) => {
+      await h.runHook("agent.turn.after", failedTurn());
+      return null;
+    },
+    done: (steps) => !steps.includes("turn: move") || steps.includes("turn: record the switch"),
+  },
+  {
+    // Every account full: agent-1 waits.
+    name: "a failed turn that leaves the agent waiting",
+    agentId: "agent-1",
+    own: (step) => /^(turn|go on): /.test(step),
+    messageStops: true,
+    setup: async ({ h }) => {
+      h.agentModels.set("agent-1", FABLE);
+      await h.rpc("agent-vault.claude.check", {});
+      await h.runHook("agent.open.before", { request: claudeOpen() });
+      gateway.answers.a = usage(1, 0.7, 429);
+      gateway.answers.b = usage(1, 0.9, 429);
+      await h.rpc("agent-vault.claude.check", { account: "b" });
+    },
+    act: async ({ h }) => {
+      await h.runHook("agent.turn.after", failedTurn());
+      return null;
+    },
+    done: () => true,
+  },
+  ...[false, true].map(
+    (fails): Flow => ({
+      // agent-1 waits on a, which refuses its model; b's limit ends, and a check with the model finds room there.
+      name: fails ? "a resume whose reopening fails" : "a resume",
+      agentId: "agent-1",
+      own: (step) => /^(resume|go on): /.test(step),
+      messageStops: true,
+      setup: async ({ h }) => {
+        h.agentModels.set("agent-1", FABLE);
+        gateway.answers.a = usage(0.15, 0.54);
+        gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+        gateway.answers.b = usage(1, 0.9, 429);
+        gateway.modelAnswers[`b ${FABLE}`] = { status: 529 };
+        await h.rpc("agent-vault.claude.check", {});
+        await h.runHook("agent.open.before", { request: claudeOpen() });
+        await h.runHook("agent.turn.after", failedTurn());
+        assert.ok(recordOf(join(h.dir, "data"), "agent-1").waiting, "agent-1 waits");
+        gateway.answers.b = usage(0.01, 0.3);
+        gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.3);
+        if (fails) h.failingAgents.add("agent-1");
+      },
+      act: async ({ h }, pass) => {
+        // A quarter of an hour on, Paseo's usage card checks b again: b's limit has ended, and the resume checks it
+        // with the agent's model. A check from the page answers once the resumes they set off have ended.
+        pass(15 * MINUTE);
+        await h.usageSource().fetch({ account: "b" });
+        await h.rpc("agent-vault.claude.check", { account: "a" });
+        return null;
+      },
+      done: () => true,
+    }),
+  ),
+  {
+    // a full: agent-2 opens on b instead.
+    name: "an open",
+    agentId: "agent-2",
+    own: (step) => /^open: /.test(step),
+    messageStops: false,
+    setup: async ({ h }) => {
+      h.agentModels.set("agent-2", FABLE);
+      gateway.answers.a = usage(1, 0.7, 429);
+      await h.rpc("agent-vault.claude.check", {});
+    },
+    act: async ({ h }) => {
+      const opened = await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "agent-2" }) });
+      return opened?.env?.CLAUDE_GATEWAY_ACCOUNT ?? null;
+    },
+    done: () => true,
+  },
+];
+
+/**
+ * Runs `flow` with `change` made after the first time its decision reaches the step `at`, and the stop's end
+ * after it. Answers the steps reached, whether the change was made, the account an open answered, and what
+ * Paseo was asked, what was told and what the agent's record held when the change was made and at the end.
+ */
+async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
+  const steps: string[] = [];
+  let armed = false;
+  let stopping: Promise<void> | null = null;
+  type Seen = { reloaded: number; sent: number; notifications: number; record: ReturnType<typeof recordOf> };
+  /** A notification that says the agent goes on: with another account, by itself, or now. */
+  const saysGoesOn = (n: { title: string; body: string }) => /goes on/.test(`${n.title} ${n.body}`);
+  let atChange = null as Seen | null;
+  let t = Date.now();
+  const run = start(
+    { autoSwitch: true },
+    {
+      now: () => t,
+      awaited: async (step) => {
+        if (!armed) return;
+        steps.push(step);
+        if (!change || atChange || step !== change.at) return;
+        atChange = { reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) };
+        if (change.what === "settings") await changeSettings(run, { autoSwitch: false, activeAccount: "b" });
+        else if (change.what === "message") await h.runHook("agent.turn.before", { agent: hookAgent(flow.agentId), turnId: "turn-2" });
+        // Not waited for here: the stop waits for the work under way, this decision among it.
+        else stopping = run.stop();
+      },
+    },
+  );
+  const { h } = run;
+  await flow.setup(run);
+  armed = true;
+  const told = h.sent.length;
+  const before = recordOf(run.dataDir, flow.agentId);
+  // Once the stop has begun, a request the test makes answers that the plugin stopped.
+  const account = await flow.act(run, (ms) => (t += ms)).catch((error: Error) => {
+    if (!stopping) throw error;
+    return null;
+  });
+  await until(() => stopping !== null || flow.done(steps), `what ${flow.name} set off has ended`);
+  await (stopping ?? run.stop());
+  return {
+    steps,
+    account,
+    atChange,
+    /** Whether the agent was told to go on before the change. */
+    toldBefore: atChange !== null && (atChange as Seen).sent > told,
+    /** The agent's record before the decision. */
+    before,
+    end: { reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) },
+    /** Notifications after the change that say the agent goes on. */
+    goesOnAfter: atChange ? h.notifications.slice((atChange as Seen).notifications).filter(saysGoesOn).map((n) => n.title) : [],
+  };
+}
+
+test("C12: at every await of a decision about an agent, a settings change, a message to it or the stop's begin keeps what was decided before from moving it, opening it again, telling it to go on or leaving it waiting", async () => {
+  const reached = new Set<string>();
+  // Every case that does not hold, so one run shows all of them.
+  const broken: string[] = [];
+  const expect = (holds: boolean, what: string) => void (holds || broken.push(what));
+  for (const flow of FLOWS) {
+    // The steps this decision reaches, as the code has them: a step added to it is changed after too.
+    gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+    gateway.modelAnswers = {};
+    const plain = await interleaved(flow);
+    assert.ok(plain.steps.some(flow.own), `${flow.name} reaches a step of its own`);
+    // Every move is visible in the switch log.
+    const moved = (run: typeof plain) => run.end.record.override !== run.before.override && run.end.record.override !== "null";
+    expect(!moved(plain) || plain.end.record.switches > plain.before.switches, `${flow.name}: a move with no switch recorded`);
+    for (const step of plain.steps) reached.add(step);
+    for (const at of new Set(plain.steps.filter(flow.own))) {
+      for (const what of ["settings", "message", "stop"] as const) {
+        gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+        gateway.modelAnswers = {};
+        const where = `${flow.name}, ${what} after "${at}"`;
+        const changed = await interleaved(flow, { at, what });
+        const { atChange, end, account, toldBefore } = changed;
+        assert.ok(atChange, `${where}: the step is reached`);
+        expect(!moved(changed) || end.record.switches > changed.before.switches, `${where}: a move with no switch recorded`);
+        // Nothing decided before the change opens the agent again or tells it to go on.
+        expect(end.reloaded === atChange.reloaded, `${where}: opened again after the change`);
+        expect(end.sent === atChange.sent, `${where}: told to go on after the change`);
+        if (what === "stop") {
+          // P1 and P2: nothing is told, and a waiting agent keeps waiting for the next start.
+          expect(end.notifications === atChange.notifications, `${where}: told something after the stop's begin`);
+          if (atChange.record.waiting && !toldBefore) expect(end.record.waiting, `${where}: no longer waiting`);
+          continue;
+        }
+        if (what === "message" && !flow.messageStops) {
+          expect(account === plain.account, `${where}: the open got ${account}, not ${plain.account} as without the message`);
+          continue;
+        }
+        // Automatic switching off (and b the active account), or the owner writing to the agent: whatever is decided
+        // from then on moves nothing and leaves nothing waiting.
+        expect(end.record.override === atChange.record.override, `${where}: a move recorded after the change`);
+        expect(end.record.continued <= end.sent, `${where}: a move recorded as gone on, the agent not told to`);
+        // Nor does a notification say it goes on, when it was not told to before the change.
+        if (!toldBefore) expect(changed.goesOnAfter.length === 0, `${where}: told it goes on (${changed.goesOnAfter.join("; ")})`);
+        if (!atChange.record.waiting) expect(!end.record.waiting, `${where}: left waiting after the change`);
+        if (what === "settings") {
+          if (atChange.record.waiting && !toldBefore) expect(end.record.waiting, `${where}: no longer waiting`);
+          if (plain.account !== null) expect(account === "b", `${where}: the open got ${account}, not the active account b`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(broken, []);
+  // Every step in the code is reached by one of the decisions above, so a new await is changed after too.
+  assert.deepEqual(stepNames().filter((name) => !reached.has(name)), [], "steps no decision here reaches");
+});
+
+/**
+ * The resume of `FLOWS` ("a resume"), with Paseo's `send` (or, with `call`, its `reload`) replaced by `send(run)` and
+ * then the call itself: agent-1 waits on a, b has room for its model, and the resume opens it again and tells it to
+ * go on. Answers the run, ended.
+ */
+async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<void>, call: "send" | "reload" = "send") {
+  const flow = FLOWS.find((f) => f.name === "a resume")!;
+  gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+  gateway.modelAnswers = {};
+  let t = Date.now();
+  const run = start({ autoSwitch: true }, { now: () => t });
+  await flow.setup(run);
+  const agents = run.h.paseo.agents;
+  const ref = agents.ref;
+  agents.ref = (id: string) => ({
+    ...ref(id),
+    ...(call === "send"
+      ? {
+          send: async (text: string) => {
+            await send(run);
+            return ref(id).send(text);
+          },
+        }
+      : {
+          reload: async () => {
+            await send(run);
+            return ref(id).reload();
+          },
+        }),
+  });
+  await flow.act(run, (ms) => (t += ms));
+  await run.stop();
+  return run;
+}
+
+test("C12: a waiting agent whose message to go on fails after the settings changed stays on the list, and the log says so", async () => {
+  let failed = false;
+  const run = await resumeWithSend(async (r) => {
+    // Another app saves the settings while the message goes out, and then the connection to Paseo closes.
+    await changeSettings(r, { autoSwitch: false });
+    failed = true;
+    throw new Error("the connection to Paseo closed");
+  });
+  assert.ok(failed, "the resume told agent-1 to go on");
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(recordOf(run.dataDir, "agent-1").waiting, `still waiting: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 keeps waiting for a Claude account: the Claude accounts settings changed"),
+    `the log says it keeps waiting, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /goes on|could not be opened again/.test(l)), `no log line says it goes on or that it failed: ${run.logs.join(" | ")}`);
+});
+
+test("C12: a waiting agent written to while it is opened again is not told to go on, and the log says it no longer waits", async () => {
+  const run = await resumeWithSend((r) => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }), "reload");
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `the message ended its wait: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 is not told to go on: it got a message"),
+    `the log says it is not told, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /keeps waiting|goes on with/.test(l)), `no log line says it keeps waiting or goes on: ${run.logs.join(" | ")}`);
+});
+
+test("C7: a waiting agent whose message to go on fails while nothing its resume was decided on changed leaves the list, and a notification says it could not go on", async () => {
+  const run = await resumeWithSend(async () => {
+    throw new Error("the connection to Paseo closed");
+  });
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `no longer waiting: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 could go on with Claude account b but could not be opened again and told to: the connection to Paseo closed"),
+    `the log says it failed: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(run.h.notifications.some((n) => n.title === "Agent could not go on with Claude account Second"), "the failure is told");
+  assert.ok(!run.logs.some((l) => /keeps waiting/.test(l)), `no log line says it keeps waiting: ${run.logs.join(" | ")}`);
+});
+
+test("C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it", async () => {
+  // Paseo starts the agent's turn, and so runs agent.turn.before, while the message goes out.
+  const run = await resumeWithSend((r) => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }));
+  assert.equal(run.h.sent.length, 1, "told to go on");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, "no longer waiting");
+  assert.ok(!run.logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${run.logs.join(" | ")}`);
+  assert.ok(run.h.notifications.some((n) => n.title === "Agent goes on with Claude account Second"), "told it goes on");
+});
+
+test("C7: a wait written while a resumed agent is told to go on (its new turn stopped at the limit again) stays: the resume takes off only the wait it saw", async () => {
+  let t = Date.now();
+  const run = start({ autoSwitch: true }, { now: () => t });
+  const { h } = run;
+  await leaveWaiting(h);
+  const waited = JSON.parse(readFileSync(join(run.dataDir, "claude-waiting.json"), "utf8"))["agent-1"];
+  // a has room again: agent-1 goes on with its own account. While the message goes out, its new turn starts and
+  // stops at a's limit again, with b still full: it waits anew.
+  gateway.answers.a = usage(0.1, 0.2);
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    send: async (text: string) => {
+      t += MINUTE;
+      gateway.answers.a = usage(1, 0.7, 429);
+      await h.runHook("agent.turn.before", { agent: hookAgent(id), turnId: "turn-2" });
+      await h.runHook("agent.turn.after", { ...failedTurn(id), turnId: "turn-2" });
+      return ref(id).send(text);
+    },
+  });
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  assert.equal(h.sent.length, 1, `told to go on: ${run.logs.join(" | ")}`);
+  await run.stop();
+  const now = JSON.parse(readFileSync(join(run.dataDir, "claude-waiting.json"), "utf8"))["agent-1"];
+  assert.ok(now, `it waits, by the wait its new turn wrote: ${run.logs.join(" | ")}`);
+  assert.equal(now.since, waited.since + MINUTE, "the new wait, not the old one");
+});
+
+test("RB2: an open whose account decision runs past its bound gets the account known by then, and what its lookups answer later changes no record", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  const run = start({ autoSwitch: true }, { timers });
+  const { h } = run;
+  await h.rpc("agent-vault.claude.check", {});
+  // Paseo does not say which model agent-1 uses at its first open until the test lets it.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let answered = false;
+  let held = false;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => {
+    const r = ref(id);
+    if (id !== "agent-1" || held) return r;
+    held = true;
+    return {
+      ...r,
+      refresh: async () => {
+        await released;
+        answered = true;
+        return { agent: { id, model: FABLE }, project: null } as never;
+      },
+    };
+  };
+  const bounds = () => timers.filter((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
+  const first = h.runHook("agent.open.before", { request: claudeOpen() });
+  await until(() => held && bounds().length === 1, "the open's account decision has its bound, and the model is asked for");
+  bounds()[0]!.run();
+  assert.equal((await first).env.CLAUDE_GATEWAY_ACCOUNT, "a", "decided at its bound with what is known: a has room");
+  // b becomes the active account; the next open of agent-1 gets it.
+  await changeSettings(run, { activeAccount: "b" });
+  const second = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(second.env.CLAUDE_GATEWAY_ACCOUNT, "b");
+  const before = { status: await h.rpc("agent-vault.claude.status", {}), record: recordOf(run.dataDir, "agent-1") };
+  release();
+  await until(() => answered, "Paseo answers the first open's question");
+  const after = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(after.agents, before.status.agents, "the agent stays on the account its latest open gave it");
+  assert.deepEqual(after.switches, before.status.switches, "no move recorded");
+  await run.stop();
+  assert.deepEqual(recordOf(run.dataDir, "agent-1"), before.record, "its record is as the latest open left it");
 });
