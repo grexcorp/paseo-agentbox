@@ -3,7 +3,7 @@ import { useSettings, type SettingsState } from "@getpaseo/plugin/client";
 import { settingsDefinition, type Settings } from "../shared/settings";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { ConnectionsView } from "./connections-choice";
-import { updateDocument, type Updatable } from "./settings-update";
+import { updateDocument, type Writable } from "./settings-update";
 import { DEVICE_TEXTS, deviceSettings, deviceValue, deviceWriteStep, heldChange, withDeviceValue, type DeviceDocument, type DeviceKey, type DeviceValue } from "./nav";
 
 export type SettingsHandle = SettingsState<typeof settingsDefinition.schema>;
@@ -16,13 +16,13 @@ export function useVaultSettings(): SettingsHandle {
  * Applies a change to a whole settings document (`updateDocument`), always to the state of the
  * last render.
  */
-export function useSettingsUpdater<Values = Settings>(settings: Updatable<Values> | SettingsHandle) {
+export function useSettingsUpdater<Values = Settings>(settings: Writable<Values> | SettingsHandle) {
   const latest = useRef(settings);
   useEffect(() => {
     latest.current = settings;
   }, [settings]);
 
-  return useCallback((change: (values: Values) => Values): Promise<boolean> => updateDocument(() => latest.current as Updatable<Values>, change), []);
+  return useCallback((change: (values: Values) => Values): Promise<boolean> => updateDocument<Values>(() => latest.current as Writable<Values>, change), []);
 }
 
 /**

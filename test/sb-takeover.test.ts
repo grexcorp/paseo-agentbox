@@ -25,7 +25,7 @@ import {
 import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type Imported, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { createHost, openPart, startPart, type Host, type PartOptions } from "./switchboard/harness";
+import { createHost, openPart, startPart, SWITCHBOARD_DIRS, type Host, type PartOptions } from "./switchboard/harness";
 import { propertyOptions } from "./switchboard/property";
 import { addRun, turnAfter } from "./switchboard/runs";
 import { freePort, openRequest } from "./switchboard/stage2";
@@ -37,7 +37,6 @@ const SOURCE_TOKEN_HASH = readFileSync(join(FIXTURES, "valid", "plugin-data", "s
 const SOURCE_VALUES = (JSON.parse(readFileSync(join(FIXTURES, "valid", "plugin-settings", "switchboard", "switchboard.json"), "utf8")) as { values: unknown }).values;
 
 /** Switchboard's folders under a Paseo home. */
-const SWITCHBOARD_DIRS = [join("plugin-settings", "switchboard"), join("plugin-data", "switchboard")];
 
 /**
  * Copies a fixture into the host's Paseo home as Paseo and Switchboard leave it: the folders 0700, the files 0600
@@ -69,7 +68,7 @@ function tree(dir: string): Record<string, Entry> {
 }
 
 /** Switchboard's files under the host's Paseo home, byte for byte, with modes and times. */
-const switchboardTree = (host: Host) => ({ settings: tree(join(host.dir, SWITCHBOARD_DIRS[0]!)), data: tree(join(host.dir, SWITCHBOARD_DIRS[1]!)) });
+const switchboardTree = (host: Host) => ({ settings: tree(join(host.dir, SWITCHBOARD_DIRS[0])), data: tree(join(host.dir, SWITCHBOARD_DIRS[1])) });
 
 /** The part's data folder. */
 const partTree = (host: Host) => tree(join(host.dir, "data"));
@@ -168,13 +167,13 @@ test("TK1: a valid import answers Switchboard's values and counts, takes its key
 /** A case the import refuses, with what it does to the copied fixture first, and the sentence the screen gets. */
 const REFUSALS: Array<[string, "valid" | "invalid-document" | null, (host: Host) => void, () => Error]> = [
   ["an invalid document", "invalid-document", () => undefined, rpcError.switchboardInvalid],
-  ["a settings file that is no JSON", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json"), "{", { mode: 0o600 }), rpcError.switchboardInvalid],
-  ["a settings file of another version", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json"), JSON.stringify({ version: 2, values: {} }), { mode: 0o600 }), rpcError.switchboardInvalid],
+  ["a settings file that is no JSON", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[0], "switchboard.json"), "{", { mode: 0o600 }), rpcError.switchboardInvalid],
+  ["a settings file of another version", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[0], "switchboard.json"), JSON.stringify({ version: 2, values: {} }), { mode: 0o600 }), rpcError.switchboardInvalid],
   [
     "a symlinked settings file",
     "valid",
     (host) => {
-      const file = join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json");
+      const file = join(host.dir, SWITCHBOARD_DIRS[0], "switchboard.json");
       renameSync(file, join(host.dir, "elsewhere.json"));
       symlinkSync(join(host.dir, "elsewhere.json"), file);
     },
@@ -184,7 +183,7 @@ const REFUSALS: Array<[string, "valid" | "invalid-document" | null, (host: Host)
     "a symlinked secret",
     "valid",
     (host) => {
-      const file = join(host.dir, SWITCHBOARD_DIRS[1]!, "secret");
+      const file = join(host.dir, SWITCHBOARD_DIRS[1], "secret");
       renameSync(file, join(host.dir, "elsewhere-secret"));
       symlinkSync(join(host.dir, "elsewhere-secret"), file);
     },
@@ -194,27 +193,27 @@ const REFUSALS: Array<[string, "valid" | "invalid-document" | null, (host: Host)
     "a symlinked folder",
     "valid",
     (host) => {
-      const dir = join(host.dir, SWITCHBOARD_DIRS[1]!);
+      const dir = join(host.dir, SWITCHBOARD_DIRS[1]);
       renameSync(dir, join(host.dir, "elsewhere-data"));
       symlinkSync(join(host.dir, "elsewhere-data"), dir);
     },
     rpcError.switchboardUnsafe,
   ],
-  ["a settings file others can read", "valid", (host) => chmodSync(join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json"), 0o644), rpcError.switchboardUnsafe],
+  ["a settings file others can read", "valid", (host) => chmodSync(join(host.dir, SWITCHBOARD_DIRS[0], "switchboard.json"), 0o644), rpcError.switchboardUnsafe],
   [
     "a settings file too large",
     "valid",
     (host) => {
-      const file = join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json");
+      const file = join(host.dir, SWITCHBOARD_DIRS[0], "switchboard.json");
       writeFileSync(file, readFileSync(file, "utf8") + " ".repeat(MAX_SETTINGS_BYTES), { mode: 0o600 });
     },
     rpcError.switchboardTooLarge,
   ],
-  ["a malformed secret", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[1]!, "secret"), "not a secret", { mode: 0o600 }), rpcError.switchboardKeysMalformed],
-  ["a malformed token hash", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[1]!, "token-sha256"), "AB".repeat(32), { mode: 0o600 }), rpcError.switchboardKeysMalformed],
-  ["a missing data folder", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[1]!), { recursive: true }), rpcError.switchboardNotFound],
-  ["a missing settings folder", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[0]!), { recursive: true }), rpcError.switchboardNotFound],
-  ["a missing secret", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[1]!, "secret")), rpcError.switchboardNotFound],
+  ["a malformed secret", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[1], "secret"), "not a secret", { mode: 0o600 }), rpcError.switchboardKeysMalformed],
+  ["a malformed token hash", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[1], "token-sha256"), "AB".repeat(32), { mode: 0o600 }), rpcError.switchboardKeysMalformed],
+  ["a missing data folder", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[1]), { recursive: true }), rpcError.switchboardNotFound],
+  ["a missing settings folder", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[0]), { recursive: true }), rpcError.switchboardNotFound],
+  ["a missing secret", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[1], "secret")), rpcError.switchboardNotFound],
   ["no Switchboard at all", null, () => undefined, rpcError.switchboardNotFound],
 ];
 
@@ -223,7 +222,9 @@ for (const [name, fixture, change, sentence] of REFUSALS) {
     const host = createHost();
     if (fixture !== null) withSwitchboard(host, fixture);
     change(host);
-    await started(t, host);
+    // Without Switchboard the document as Paseo creates it gives the job to the part, which refuses any import (MT6);
+    // turned off (the job set to Switchboard's), the import reads the host and finds nothing.
+    await started(t, host, fixture === null ? { activeIn: "switchboard" } : {});
     const before = { part: partTree(host), switchboard: switchboardTree(host) };
     const expected = sentence().message;
     assert.match(expected, ONE_SENTENCE);
@@ -458,11 +459,57 @@ test("TK4: with the count of thread replies refused and a listen target set, the
 
 test("TK5: without a listen target the part does the job at once after the switch", async (t) => {
   const host = createHost();
-  await started(t, host);
+  // Turned off on this host (`activeIn` set to Switchboard's), so the switch is what moves the job here.
+  await started(t, host, { activeIn: "switchboard" });
   const before = await status(host);
   assert.deepEqual(before, { switchboardFound: false, imported: null, state: "inactive", changedSinceImport: null });
-  await host.setSettings(switchTo(savedDocument(host, {})));
+  await host.setSettings(switchTo(savedDocument(host, { activeIn: "switchboard" })));
   assert.equal((await status(host)).state, "active");
+});
+
+// MT6: a new host never had Switchboard, so the document as Paseo creates it (where the job is, not set) gives the job
+// to this plugin; with Switchboard on the host it stays Switchboard's until the owner takes over.
+test("MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen target", async (t) => {
+  const host = createHost();
+  await started(t, host);
+  assert.deepEqual(await status(host), { switchboardFound: false, imported: null, state: "active", changedSinceImport: null });
+  await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: rpcError.takeoverWhileActive().message });
+  const port = await freePort();
+  await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  await until(async () => !(await bindable(port)), "the part holds the port");
+  assert.equal((await status(host)).state, "active");
+});
+
+test("MT6: on a host with Switchboard the document as Paseo creates it leaves the job with Switchboard: nothing is bound and the copy is offered", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  const port = await freePort();
+  await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  assert.deepEqual(await status(host), { switchboardFound: true, imported: null, state: "inactive", changedSinceImport: null });
+  assert.equal(await bindable(port), true, "the part leaves the port alone");
+  const opened = await host.open(openRequest("agent-1"));
+  assert.equal(opened.env.SWITCHBOARD_BADGE, undefined);
+  await host.rpc(takeoverImportRpc.name, {});
+  assert.equal((await status(host)).state, "inactive");
+});
+
+test("MT6: where the host can't be looked at (Paseo's plugin-data folder not readable), the job counts as Switchboard's for the start, and the log says why", async (t) => {
+  const host = createHost();
+  const folder = join(host.dir, "plugin-data");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  chmodSync(folder, 0o000);
+  t.after(() => chmodSync(folder, 0o700));
+  await started(t, host);
+  assert.equal((await status(host)).state, "inactive");
+  assert.equal(host.logs.filter((line) => line.includes("whether Switchboard is on this host cannot be told")).length, 1, host.logs.join("\n"));
+});
+
+test("MT6: turned off on a host without Switchboard (where the job is set to Switchboard's), the part stays off", async (t) => {
+  const host = createHost();
+  const port = await freePort();
+  await started(t, host, { activeIn: "switchboard", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  assert.equal((await status(host)).state, "inactive");
+  assert.equal(await bindable(port), true);
 });
 
 test("TK5: switching back closes the listener and frees the port; the part does nothing then", async (t) => {
@@ -564,7 +611,7 @@ const rawDocument = fc.record(
     rateLimitPerHour: fc.integer({ min: 1, max: 1000 }),
     agentSchedules: fc.dictionary(projectId, fc.oneof(fc.record({ enabled: fc.boolean(), cap: fc.integer({ min: 0, max: 30 }) }, { requiredKeys: [] }), text)),
     silentConfirmed: fc.dictionary(text, text, { maxKeys: 3 }),
-    activeIn: fc.constantFrom("switchboard", "agent-vault"),
+    activeIn: fc.constantFrom("switchboard", "agent-vault", null),
     messagesService: fc.option(fc.constantFrom("web-shop", "research-notes")),
   },
   { requiredKeys: [] },
@@ -592,7 +639,9 @@ test("TK8: applyImport, switchTo and switchBack are safe on any document: valid,
 
       const applied = applyImport(doc, imported);
       assert.deepEqual(settingsSchema.parse(applied), applied, "the result is a valid document as it is");
-      assert.equal(applied.activeIn, doc.activeIn, "the import leaves activeIn as it is");
+      // The copy is a step on a host with Switchboard: it leaves where the job is as it is, and one not set yet becomes
+      // Switchboard's, so it stays there until the switch, whatever the host is like at the next start (MT6).
+      assert.equal(applied.activeIn, doc.activeIn ?? "switchboard", "the import leaves activeIn as it is, an unset one Switchboard's");
       assert.equal(applied.messagesService, doc.messagesService, "and the messages service");
       assert.deepEqual(withoutMove(applied), imported, "everything else is Switchboard's");
       assert.deepEqual(applyImport(applied, imported), applied, "repeatable");

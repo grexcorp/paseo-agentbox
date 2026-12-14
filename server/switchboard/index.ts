@@ -2,11 +2,11 @@
 // (stage 2) and schedules set by agents (stage 3). `createPlugin` starts it once, after the vault's own
 // hooks, and awaits its `close()` in the stop. It reaches Paseo only through the plugin's `PluginHost`
 // (and the `PaseoCalls` its handlers get), files only through the plugin's `DataFolder` and Paseo's CLI
-// only through the plugin's one `PaseoCli`. While the messages document's `activeIn` is not
-// `agent-vault`, Switchboard still does the job: the part changes nothing in Paseo and its RPCs still
+// only through the plugin's one `PaseoCli`. While the messages document does not give the job to this plugin
+// (`activeIn`, and where it is not set whether Switchboard is on the host: `jobAssigned`, MT6), it is not here: the part changes nothing in Paseo and its RPCs still
 // answer reads (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still
 // writes the keys, and the takeover may take Switchboard's over (docs/invariants.md, SC2). Once it is
-// `agent-vault`, the listen port is the lock: while another server (Switchboard) holds it, or keys this
+// here, the listen port is the lock: while another server (Switchboard) holds it, or keys this
 // start refused keep the part from binding the listen target set, the part still does nothing
 // (`doesTheJob`, task 10).
 import type { PluginRpcContract } from "@getpaseo/plugin";
@@ -26,7 +26,7 @@ import {
   tokenStatusRpc,
   type TakeoverState,
 } from "../../shared/switchboard/rpc";
-import { settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
+import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
@@ -99,9 +99,6 @@ interface RpcTime {
   applied: () => Promise<void>;
 }
 
-/** Whether the owner moved the job here under `settings`; the part does it only once the port is its own too (`doesTheJob`). */
-const assigned = (settings: Settings): boolean => settings.activeIn === "agent-vault";
-
 /** A timer that does not keep the process alive. */
 function timer(ms: number, run: () => void): () => void {
   const handle = setTimeout(run, ms);
@@ -154,6 +151,20 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     );
   let threads = threadsOf(keys);
 
+  // Whether Switchboard is on this host (its settings file or private folder), as this start found it: where the
+  // messages document does not set where the job is, it decides (`jobAssigned`, MT6), the same for the whole start.
+  // Until it is known the job counts as Switchboard's, so nothing acts on a guess; the settings are applied after it.
+  let switchboardOnHost = true;
+  const hostKnown: Promise<void> = switchboardFound(deps.env, (error) => log(partText.hostUnread(error))).then(
+    (found) => {
+      switchboardOnHost = found;
+    },
+    (error: unknown) => log(partText.hostUnread(error)),
+  );
+
+  /** Whether the job is this plugin's under `settings`; the part does it only once the port is its own too (`doesTheJob`). */
+  const assigned = (settings: Settings): boolean => jobAssigned(settings.activeIn, switchboardOnHost);
+
   /**
    * Whether the part does the job under `settings`: once the owner moved it here, and while the listen port is its own
    * (`portFor`: Switchboard holds it no longer, and no keys this start refused leave it unknown whether it does).
@@ -190,6 +201,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     cli: deps.cli,
     host,
     assigned,
+    ready: hostKnown,
     active: doesTheJob,
     later: deps.later ?? timer,
     stop: deps.stop,
@@ -398,7 +410,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   rpc(takeoverStatusRpc, "notAnswered", async (_input, { reads }) => {
-    const [found, record, settings] = await Promise.all([switchboardFound(deps.env), readRecord(deps.data), reads.settings()]);
+    const [found, record, settings] = await Promise.all([switchboardFound(deps.env), readRecord(deps.data), reads.settings(), hostKnown]);
     if (!record.ok) log(takeoverText.recordUnread(record.error));
     if (settings.state === "unread") log(rpcText.failed(takeoverStatusRpc.name, settings.error));
     const saved = record.ok ? record.record : null;
@@ -434,6 +446,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     takeovers.run("import", async () => {
       // Refuses unless the settings as saved now leave the job with Switchboard.
       const stillSwitchboards = async (): Promise<void> => {
+        await hostKnown;
         const settings = await reads.settings();
         if (settings.state === "unread") log(rpcText.failed(takeoverImportRpc.name, settings.error));
         if (settings.state !== "ready") throw rpcError.settingsUnread();

@@ -52,7 +52,8 @@ The Connections tab (client/connections-model.ts, client/connections-list.ts,
 client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
 client/connections-screen.tsx, client/sb-routes.ts, the one wording of a route's state, shared with
 the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
-Messages tab, and client/box-list.ts, the one place the box list is requested, shared with the Boxes
+Messages tab, client/sb-takeover-reads.ts, the one read of where the job is, shared with every tab of the
+messages job, and client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab) reads what the client already has and shows names, as a list or a map, and changes which of the
 two this device shows (useViewChoice in client/settings-store.ts, device settings only). While the job
 of messages is here, a project's sheet (client/connections-sheet.tsx, its view
@@ -66,8 +67,9 @@ as stored and keeps the rest as it is.
 The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `paseo`, for the
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
-this plugin; it changes something in Paseo only while the messages document says
-`activeIn: "agent-vault"`; what it does before that is listed in docs/invariants.md, SC2. Its stage 1
+this plugin; it changes something in Paseo only while the job is this plugin's (`activeIn:
+"agent-vault"`, or not set on a host without Switchboard: `jobAssigned`, docs/invariants.md, MT6); what it
+does before that is listed in docs/invariants.md, SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
 and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
 request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
@@ -103,7 +105,8 @@ Severity:
   For the Connections tab: it shows an address, a port, a token, a folder path or a credential file
   (also behind More or in the map's card), makes a request other than the box list and the two reads
   of a route's state (`agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, through
-  client/sb-route-reads.ts) and the sheet's (`agent-vault.sb.lists`, `agent-vault.sb.agent-schedules`,
+  client/sb-route-reads.ts), where the job is (`agent-vault.sb.takeover.status`, through
+  client/sb-takeover-reads.ts) and the sheet's (`agent-vault.sb.lists`, `agent-vault.sb.agent-schedules`,
   `agent-vault.sb.instructions`, `agent-vault.catalog` and `agent-vault.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts), decides where the job of messages is other than by
   `jobHere` (client/sb-phase.ts), changes anything but which view this device shows, a project's
@@ -123,7 +126,7 @@ Severity:
   schedule (a report, a blank or look-alike answer, a run with more than one turn, a pending
   permission, a failed or canceled turn, a background agent or subagent, a schedule not enabled or
   only enabled by a mark that does not verify), or a workspace another open agent is in; anything is
-  archived, marked or pushed while `activeIn` is not `agent-vault`, or a run is handled twice (also
+  archived, marked or pushed while the job is not this plugin's (MT6), or a run is handled twice (also
   one Switchboard marked); a push carries anything of a run's answer beyond the count and the tags,
   or is retried; a log line carries a run's answer or an error's message; or its `agent.turn.after`
   handler rejects, so another handler of the hook may not run.
@@ -131,7 +134,7 @@ Severity:
   full ID and badge passed with the service token, or by an archived agent or one without a project;
   a badge, the service token, its hash or the secret leaves the process (logs, errors, RPC answers,
   agent instructions); two refusals other than 413, 429 and 503 answer differently; the listener
-  binds `0.0.0.0` or `::`, listens while `activeIn` is not `agent-vault`, stage 2 is off or the
+  binds `0.0.0.0` or `::`, listens while the job is not this plugin's (MT6), stage 2 is off or the
   settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
   of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
   or text the request already held (the vault's session variables too), or makes a start wait longer
@@ -150,7 +153,7 @@ Severity:
   rate limit, the cap, the minimum interval between runs, the maximum expiry or the approved
   providers and modes; a prompt reaches the CLI other than as its last argument after `--`, or
   reaches a list, a log line, an error, an answer or a push; or a schedule is created or deleted
-  while `activeIn` is not `agent-vault`.
+  while the job is not this plugin's (MT6).
   For the takeover from Switchboard: a file of Switchboard's is written, renamed or deleted; a file
   is read through a symlink, owned by another user, open to others or past its size limit; the
   secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the

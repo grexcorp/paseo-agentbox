@@ -342,7 +342,7 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
  * replaces what the part does the job with.
  */
 export function importedInto(doc: Settings, imported: Imported): Settings {
-  return doc.activeIn === "switchboard" ? applyImport(doc, imported) : doc;
+  return doc.activeIn !== "agent-vault" ? applyImport(doc, imported) : doc;
 }
 
 /** The words of the takeover pill, so its slot is as wide as the widest. */

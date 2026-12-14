@@ -32,7 +32,7 @@ import {
 } from "../shared/switchboard/settings";
 import { MAX_PROJECTS, OWN_LISTS_FULL } from "../shared/settings";
 import { addSingleService, notInCatalog } from "../shared/assignment";
-import { anyHost, inputs, pair, params, read, ROUTES, stringsIn } from "./connections.fixtures";
+import { anyHost, inputs, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsFor } from "../server/switchboard/instructions";
 import type { PaseoProject } from "../server/switchboard/reads";
@@ -92,6 +92,7 @@ function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<Shee
     messages: messagesOf(i),
     vault: typeof i.vault === "string" ? (i.vault === "loading" ? { state: "reading" } : { state: "failed" }) : read(i.vault),
     routes: model.routes ?? [],
+    takeover: i.takeover,
     lists: read(LISTS),
     listsLatest: read(LISTS),
     schedules: read(SCHEDULES),
@@ -144,6 +145,12 @@ test("inactive-safe: while Switchboard still does the job, the sheet says so in 
   const off = sheet("p-shop", { messages: { ...messagesOf(given()), stage2Enabled: false } });
   assert.deepEqual([off.editable, off.notice], [true, { text: "Messages are off. Turn them on in the Messages tab.", jump: "messages" }]);
   assert.equal(sheet("p-shop").notice, null);
+  // MT6: the document as Paseo creates it (where the job is not set): changes on a new host without Switchboard, none
+  // beside Switchboard or while the part has not said where the job is.
+  const fresh = { ...messagesOf(given()), activeIn: null };
+  assert.equal(sheet("p-shop", { messages: fresh, takeover: TAKEOVER_ALONE }).editable, true);
+  assert.equal(sheet("p-shop", { messages: fresh, takeover: TAKEOVER_BESIDE }).editable, false);
+  assert.equal(sheet("p-shop", { messages: fresh, takeover: { state: "reading" } }).editable, false);
 });
 
 test("a project without the messages service: one sentence above Add the Service, and why it can't be added while the catalog is read, can't be read or does not list it; none with it, through a bundle, without a service chosen or while the Agent Vault settings are not known", () => {
@@ -326,6 +333,7 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
         messages: i.messages,
         vault: typeof i.vault === "string" ? { state: "failed" } : read(i.vault),
         routes: model.routes ?? [],
+        takeover: i.takeover,
         lists: read(lists),
         listsLatest: read(lists),
         schedules: read({ schedules: [row("s1", projectId)], usable: true, listed: true }),
@@ -499,7 +507,7 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     // The updater used beside updateChanged, or with another change; a second hook call.
     plant("const toast = useToast();", "const toast = useToast();\n  void updateMessages((doc) => doc);"),
     plant("updateChanged(updateVault, change, SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, (doc) => ({ values: doc, problem: null }), SETTINGS_TEXTS.notSaved)"),
-    plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, close, reads.remove);"),
+    plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, takeover, close, reads.remove);"),
     // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
     plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),
     plant("writes.messages((doc) => setRouteDetails(doc, id, to, { model }))", "writes.messages((doc) => setRouteDetails(doc, to, id, { model }))"),

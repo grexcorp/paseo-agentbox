@@ -48,20 +48,30 @@ function switchboardPaths(env: NodeJS.ProcessEnv) {
   };
 }
 
-/** Whether something is at `path` (a symlink counts); an error other than its absence counts as found. */
-async function present(path: string): Promise<boolean> {
+/**
+ * Whether something is at `path` (a symlink counts); an error other than its absence counts as found, and is handed
+ * to `unread` when given.
+ */
+async function present(path: string, unread?: (error: unknown) => void): Promise<boolean> {
   try {
     await lstat(path);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    unread?.(error);
+    return true;
   }
 }
 
-/** Whether Switchboard's settings file or private folder exists on this host. */
-export async function switchboardFound(env: NodeJS.ProcessEnv): Promise<boolean> {
+/**
+ * Whether Switchboard's settings file or private folder exists on this host; a path that can't be looked at counts as
+ * found, and `unread`, when given, gets why.
+ */
+export async function switchboardFound(env: NodeJS.ProcessEnv, unread?: (error: unknown) => void): Promise<boolean> {
   const paths = switchboardPaths(env);
-  const found = await Promise.all([present(paths.settingsFile), present(paths.dataDir)]);
+  let told = false;
+  const once = unread === undefined ? undefined : (error: unknown) => (told ? undefined : ((told = true), unread(error)));
+  const found = await Promise.all([present(paths.settingsFile, once), present(paths.dataDir, once)]);
   return found.includes(true);
 }
 

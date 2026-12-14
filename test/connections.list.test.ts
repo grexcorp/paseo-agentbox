@@ -455,6 +455,8 @@ const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "
 
 /** The one home of the two reads a route's state needs (`usePairNotes`, `useListenerStatus`), shared with the Messages tab. */
 const ROUTE_READS = "client/sb-route-reads.ts";
+/** The one read of where the job is (the takeover's status), shared with the other tabs (MT6). */
+const TAKEOVER_READS = "client/sb-takeover-reads.ts";
 
 /**
  * The one home of the sheet's requests: Paseo's lists while the job is here, and while a sheet is open the agent
@@ -499,10 +501,11 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       const allowed =
         (file === "client/box-list.ts" && arg === "boxesRpc") ||
         (file === ROUTE_READS && (arg === "pairNotesRpc" || arg === "listenerStatusRpc")) ||
+        (file === TAKEOVER_READS && arg === "takeoverStatusRpc") ||
         (file === SHEET_READS && SHEET_RPCS.includes(arg!));
       if (!allowed) problems.push(`${file}: ${call}`);
     }
-    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS && file !== SHEET_READS) {
+    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS && file !== TAKEOVER_READS && file !== SHEET_READS) {
       problems.push(`${file} runs a query`);
     }
     for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
@@ -1320,13 +1323,17 @@ function routeReadsCheck(screen: string): void {
   const declared = nodesIn(tab).filter((n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList()");
   assert.deepEqual(declared.map((d) => printed(d.name)), ["{ answer, pace }"]);
   const calls = (name: string) => nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
-  for (const hook of ["usePairNotes", "useListenerStatus"]) assert.deepEqual(calls(hook).map((c) => c.arguments.map(printed)), [["messagesValues", "pace"]], hook);
+  assert.deepEqual(calls("usePairNotes").map((c) => c.arguments.map(printed)), [["messagesValues", "pace"]], "usePairNotes");
+  assert.deepEqual(calls("useListenerStatus").map((c) => c.arguments.map(printed)), [["messagesValues", "takeover", "pace"]], "useListenerStatus");
   assert.deepEqual(initializers(tab, "messagesValues").map(printed), ['typeof messages === "string" ? null : messages']);
-  assert.deepEqual(initializers(tab, "messages").map(printed), ["loaded(useSettings(messagesDefinition))"]);
+  assert.deepEqual(initializers(tab, "messages").map(printed), ["loaded(messagesDocument)"]);
+  assert.deepEqual(initializers(tab, "messagesDocument").map(printed), ["useSettings(messagesDefinition)"]);
+  // Where the job is: the one read of the takeover's status, with the other tabs' key (the document's revision).
+  assert.deepEqual(initializers(tab, "takeover").map(printed), ['known(useTakeoverStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null))']);
   const model = calls("connectionsModel");
   assert.equal(model.length, 1);
   const given = objectOf(model[0]!.arguments[0]);
-  assert.deepEqual(["messages", "notes", "listener"].map((key) => given.get(key)), ["messages", "notesRead(notes)", "known(listener)"]);
+  assert.deepEqual(["messages", "notes", "listener", "takeover"].map((key) => given.get(key)), ["messages", "notesRead(notes)", "known(listener)", "takeover"]);
   // The hooks come from their one home, the screen makes no query of its own.
   const source = parseSource(SCREEN_FILE, screen);
   const from = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-route-reads"');
@@ -1339,7 +1346,7 @@ test("the screen reads the messages document and a route's two reads with the Me
   routeReadsCheck(screen);
   for (const [line, instead] of [
     ["const notes = usePairNotes(messagesValues, pace);", "const notes = usePairNotes(messagesValues, 2000);"],
-    ["const listener = useListenerStatus(messagesValues, pace);", "const listener = useListenerStatus(messagesValues);"],
+    ["const listener = useListenerStatus(messagesValues, takeover, pace);", "const listener = useListenerStatus(messagesValues, takeover);"],
     ["const { answer, pace } = useBoxList();", "const { answer } = useBoxList();\n  const pace = 1000;"],
   ]) {
     assert.throws(() => routeReadsCheck(commentedOut(screen, line!, instead!)), assert.AssertionError, line);

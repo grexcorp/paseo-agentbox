@@ -1,4 +1,6 @@
 import type { Changed } from "../shared/settings";
+import type { Settings as MessagesSettings } from "../shared/switchboard/settings";
+import type { PinnedDocument } from "./sb-phase";
 
 /** The parts of a settings document's state an update needs; any document. */
 export interface Updatable<Values> {
@@ -8,6 +10,13 @@ export interface Updatable<Values> {
   save(values: Values, revision: string): Promise<boolean>;
   reload(): Promise<void>;
 }
+
+/**
+ * A settings document as a writer hands it over: the messages document only as `writableDocument` gives it, so that
+ * a first write keeps the job where it is done (MT6); any other document as it is. For values not known yet (a
+ * generic writer) neither, so no helper passes the messages document on unpinned.
+ */
+export type Writable<Values> = [Values] extends [MessagesSettings] ? PinnedDocument : Updatable<Values>;
 
 /**
  * Applies a change to a whole settings document, read through `latest` (the state of the last
@@ -22,10 +31,11 @@ export interface Updatable<Values> {
  * or reload that rejects, each of these errors logged once. So a caller that says false in one
  * sentence says every failed write.
  */
-export async function updateDocument<Values>(latest: () => Updatable<Values>, change: (values: Values) => Values): Promise<boolean> {
+export async function updateDocument<Values>(latest: () => Writable<Values>, change: (values: Values) => Values): Promise<boolean> {
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = latest();
+      // Either form is an `Updatable<Values>`; the type checker cannot see that for values not known here.
+      const current = latest() as Updatable<Values>;
       if (current.status !== "ready" || current.revision === undefined || current.values === undefined) return false;
       const revision = current.revision;
       const next = change(current.values);
@@ -35,7 +45,7 @@ export async function updateDocument<Values>(latest: () => Updatable<Values>, ch
       // Wait until the reload shows up in a render.
       const started = Date.now();
       while (Date.now() - started < 2000) {
-        const shown = latest();
+        const shown = latest() as Updatable<Values>;
         if (shown.status === "ready" && shown.revision !== revision) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }

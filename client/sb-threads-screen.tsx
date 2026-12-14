@@ -10,7 +10,7 @@ import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_THREADS_KEY } from "./keys";
 import { useNav } from "./nav";
-import { useTakeoverStatus } from "./sb-messages-reads";
+import { useTakeoverStatus } from "./sb-takeover-reads";
 import { known } from "./sb-route-reads";
 import { THREAD_WORDS, threadLegend, THREADS_TEXTS, threadsRead, threadsView, type ThreadLine } from "./sb-threads-view";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";

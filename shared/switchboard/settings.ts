@@ -138,11 +138,14 @@ export const settingsSchema = z.object({
    */
   silentConfirmed: cappedRecordOrEmpty(z.string().max(200), z.string().max(64), MAX_LIST).default({}),
   /**
-   * Which plugin does the job of messages and schedules set by agents: Switchboard until the owner
-   * moves it here. While it is not `agent-vault`, the part of this plugin changes nothing in Paseo; it
-   * still answers the owner's reads and writes its keys on a start with none (docs/invariants.md, SC2).
+   * Which plugin does the job of messages and schedules set by agents. Not set (null) on the document as
+   * Paseo creates it: then the job is this plugin's on a host without Switchboard and Switchboard's on a host
+   * with it, as the part found the host at its start (`jobAssigned`, MT6). Once set it decides alone:
+   * `agent-vault` after a switch, Turn On or the first change made here, `switchboard` after a copy, a switch
+   * back or Turn Off. While the job is not this plugin's, the part changes nothing in Paseo; it still answers
+   * the owner's reads and writes its keys on a start with none (docs/invariants.md, SC2).
    */
-  activeIn: z.enum(["switchboard", "agent-vault"]).default("switchboard"),
+  activeIn: z.enum(["switchboard", "agent-vault"]).nullable().default(null),
   /**
    * The Agent Vault service, by name from this plugin's catalog, through which agents reach the
    * listener; null when none is named. The Connections tab tells a project with a pair that lacks it.
@@ -162,11 +165,21 @@ export type Imported = z.output<typeof importedSchema>;
 
 /**
  * The document with Switchboard's values taken over: everything but `activeIn` and `messagesService`,
- * which stay as they are. Applied to the document as saved by then, so it is safe on any of them, and
- * repeatable.
+ * which stay as they are, but that a job not set yet becomes Switchboard's: the copy is a step on a host with
+ * Switchboard, and the job stays there until the switch, whatever the host is like at a later start (MT6).
+ * Applied to the document as saved by then, so it is safe on any of them, and repeatable.
  */
 export function applyImport(doc: Settings, imported: Imported): Settings {
-  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn, messagesService: doc.messagesService };
+  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn ?? "switchboard", messagesService: doc.messagesService };
+}
+
+/**
+ * Whether the job is this plugin's under where the document puts it and whether Switchboard is on the host: as
+ * set, else (not set yet) here unless Switchboard is on the host. The part's one rule (MT6); the client follows the
+ * part's answer (`jobHere` in client/sb-phase.ts).
+ */
+export function jobAssigned(activeIn: Settings["activeIn"], switchboardOnHost: boolean): boolean {
+  return activeIn === null ? !switchboardOnHost : activeIn === "agent-vault";
 }
 
 /** The document with the job moved to this plugin; the same document when it is there already, so nothing is written. */

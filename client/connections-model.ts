@@ -1,7 +1,7 @@
 import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
-import type { PairNotes } from "../shared/switchboard/rpc";
+import type { PairNotes, TakeoverStatus } from "../shared/switchboard/rpc";
 import type { PairRule, Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { boxesView, claudeProjectView, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
@@ -38,6 +38,8 @@ export interface Inputs {
   notes: Read<PairNotes>;
   /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
   listener: Read<ListenerStatus>;
+  /** Where the job is (`agent-vault.sb.takeover.status`), as the part says it; read only through `jobHere`. */
+  takeover: Read<TakeoverStatus>;
   now: number;
 }
 
@@ -132,7 +134,10 @@ export interface ConnectionsModel {
   entries: ModelEntry[] | null;
   /** Every route once, sorted by the titles of its projects; null while the messages document is not known. */
   routes: ModelRoute[] | null;
-  /** Whether Switchboard still does the job, by the messages document (`jobHere`); false while that is not known. */
+  /**
+   * Whether the job is not this plugin's (`jobHere`, by the messages document and the part's status, so also while
+   * the status is not read where the document does not set it); false while the messages document is not known.
+   */
   withSwitchboard: boolean;
   /** Null while not known. */
   counts: { projects: number; accounts: number | null; services: number | null; routes: number | null };
@@ -189,7 +194,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     })
     .sort(byTitle);
   const entries = vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
-  const active = messages !== null && jobHere(messages);
+  const active = messages !== null && jobHere(messages, inputs.takeover);
   const routes = messages === null ? null : routesOf(list, messages, active, inputs);
   return {
     projects: list,

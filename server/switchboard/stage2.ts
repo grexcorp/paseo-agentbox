@@ -64,8 +64,13 @@ export interface Stage2Deps {
   cli: CliRunner;
   /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
   host: Pick<PluginHost, "notify">;
-  /** Whether the job is moved to this plugin under `settings` (`activeIn`); the listener opens only then. */
+  /** Whether the job is this plugin's under `settings` (`jobAssigned`); the listener opens only then. */
   assigned(settings: Settings): boolean;
+  /**
+   * Resolves, never rejects, once `assigned` can decide (the part knows whether Switchboard is on the host); the
+   * settings are first applied after it, and `settled` waits for it.
+   */
+  ready: Promise<void>;
   /** Whether the part does the job under `settings`: moved here, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
   /** Runs `run` once after `ms` and returns what cancels it: the next try of a taken port. */
@@ -99,7 +104,7 @@ export function createStage2(deps: Stage2Deps) {
   /** The count of thread replies once opened; null before and when it cannot be used. */
   let threads: ThreadState | null = null;
   let paseo: PaseoCalls | null = null;
-  let chain: Promise<void> = Promise.resolve();
+  let chain: Promise<void> = deps.ready;
   /** The listener as last applied; replaced on every apply. */
   let status: ListenerStatus = { state: "off" };
   /** The settings last applied, null before the first apply and while they cannot be read. */
