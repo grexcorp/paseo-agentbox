@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { PixelRatio, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
+import { sameData } from "../shared/same-data";
 import { useBoxList } from "./box-list";
 import { cardLineColor, mapLineColors, markColors, openCardEdge, strongerColors } from "./colors";
 import {
@@ -24,7 +25,7 @@ import {
 } from "./connections-list";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
 import { columns, columnsShown, MAP, mapWidth, moreColumns, PROJECT_CARD, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
-import { mapView, placed, routes, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
+import { mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -600,8 +601,6 @@ interface Measured {
   nodes: Record<string, Rect>;
 }
 
-const same = (a: Rect | Point | undefined, b: Rect | Point) => a !== undefined && Object.entries(b).every(([k, v]) => (a as unknown as Record<string, number>)[k] === v);
-
 /**
  * The map: three columns of nodes in one card, the lines between them drawn behind, then the
  * legend and what to do. The lines run between the nodes as measured on screen.
@@ -626,8 +625,8 @@ function MapPanel({
   const [measured, setMeasured] = useState<Measured>({ columns: {}, nodes: {} });
   const gaps = map.gaps;
   const columnAt = (key: ColumnKey, at: Point) =>
-    setMeasured((m) => (same(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
-  const nodeAt = (id: string, rect: Rect) => setMeasured((m) => (same(m.nodes[id], rect) ? m : { ...m, nodes: { ...m.nodes, [id]: rect } }));
+    setMeasured((m) => (sameData(m.columns[key], at) ? m : { ...m, columns: { ...m.columns, [key]: at } }));
+  const nodeAt = (id: string, rect: Rect) => setMeasured((m) => (sameData(m.nodes[id], rect) ? m : { ...m, nodes: { ...m.nodes, [id]: rect } }));
   return (
     <View style={{ gap: 14, padding: card.paddingX, borderRadius: CARD_RADIUS, borderWidth: 1, borderColor: cardLineColor(theme.colors, "strong"), backgroundColor: theme.colors.surface1 }}>
       <View style={{ flexDirection: "row" }}>
@@ -697,7 +696,12 @@ function MapPanel({
  */
 function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap<string, Placed>; look: Look }) {
   const { theme } = look;
-  const lines = routes(edges, nodes, PixelRatio.get()).sort((a, b) => Number(a.strong) - Number(b.strong));
+  // Where the lines run, on whole device pixels of this screen, worked out again only when what it reads changed, not
+  // on every drawing: the map and its nodes are made anew on each, so one `routesOnce` is kept and compares them by
+  // content (CONTRIBUTING.md, "Known classes"). Strong lines last, over the faint ones.
+  const [routesOf] = useState(() => routesOnce());
+  const routed = routesOf(edges, nodes, PixelRatio.get());
+  const lines = useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed]);
   const colors = mapLineColors(theme.colors);
   const colorOf = (line: MapEdge) => (!line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong);
   return (

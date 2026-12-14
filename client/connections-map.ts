@@ -1,3 +1,4 @@
+import { sameData } from "../shared/same-data";
 import type { Dot } from "./boxes-view";
 import { MAP, mapGaps } from "./connections-layout";
 import { accountFacts, JUMPS, markOf, moreView, NO_ACCOUNTS, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
@@ -114,17 +115,34 @@ export function select(current: Selection | null, pressed: Selection): Selection
   return same(current, pressed) ? null : pressed;
 }
 
-/** The projects a node stands for: a project itself, an account's projects, a service's projects. */
-function projectsOf(model: ConnectionsModel, { kind, key }: Selection): ModelProject[] {
-  return model.projects.filter((p) =>
-    kind === "project" ? p.id === key : kind === "account" ? p.account?.name === key : p.entries?.some((e) => e.entry === key),
-  );
+/** The projects a node stands for, in the model's order: a project itself, an account's projects, a service's projects. */
+export type ProjectsOf = (sel: Selection) => readonly ModelProject[];
+
+/**
+ * `ProjectsOf` for one model, found through an index made in one pass over the projects and their entries, never by a
+ * walk over the projects per node, which costs services times projects on every drawing (about 1.5 s per drawing at 300
+ * projects with 50 services each; CONTRIBUTING.md, "Known classes"). A project that names an entry twice counts once
+ * for it.
+ */
+export function projectIndex(model: ConnectionsModel): ProjectsOf {
+  const index: Record<MapKind, Map<string, ModelProject[]>> = { account: new Map(), project: new Map(), service: new Map() };
+  const add = (kind: MapKind, key: string, p: ModelProject) => {
+    const projects = index[kind].get(key);
+    if (projects === undefined) index[kind].set(key, [p]);
+    else projects.push(p);
+  };
+  for (const p of model.projects) {
+    add("project", p.id, p);
+    if (p.account !== null) add("account", p.account.name, p);
+    for (const entry of new Set((p.entries ?? []).map((e) => e.entry))) add("service", entry, p);
+  }
+  return ({ kind, key }) => index[kind].get(key) ?? [];
 }
 
 /** For a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
-function relatedTo(model: ConnectionsModel, sel: Selection): Set<string> {
+function relatedTo(projectsOf: ProjectsOf, sel: Selection): Set<string> {
   const lit = new Set([idOf(sel.kind, sel.key)]);
-  for (const p of projectsOf(model, sel)) {
+  for (const p of projectsOf(sel)) {
     lit.add(idOf("project", p.id));
     if (sel.kind !== "account" && p.account !== null) lit.add(idOf("account", p.account.name));
     if (sel.kind !== "service") for (const e of p.entries ?? []) lit.add(idOf("service", e.entry));
@@ -132,7 +150,8 @@ function relatedTo(model: ConnectionsModel, sel: Selection): Set<string> {
   return lit;
 }
 
-export function mapView(model: ConnectionsModel, wanted: Selection | null): MapView {
+/** The map of `model` with `wanted` selected. `projectsOf` is `projectIndex(model)`, or a reference one in a test. */
+export function mapView(model: ConnectionsModel, wanted: Selection | null, projectsOf: ProjectsOf = projectIndex(model)): MapView {
   const listed = model.accounts.length > 0;
   const dots = model.boxes === "ready" || model.boxes === "loading";
 
@@ -146,7 +165,7 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
     ...(model.entries ?? []).map((e) => idOf("service", e.entry)),
   ]);
   const selection = wanted !== null && nodeIds.has(idOf(wanted.kind, wanted.key)) ? wanted : null;
-  const lit = selection === null ? null : relatedTo(model, selection);
+  const lit = selection === null ? null : relatedTo(projectsOf, selection);
   /** A line between two lit nodes is one of the selection's: by `relatedTo`, two lit nodes are joined only through it. */
   const strongLine = (e: Omit<MapEdge, "strong">) => lit !== null && lit.has(e.from) && lit.has(e.to);
 
@@ -167,7 +186,7 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
     };
   };
   const counted = (kind: "account" | "service", key: string, label: string, patch: Partial<MapNode>) => {
-    const n = projectsOf(model, { kind, key }).length;
+    const n = projectsOf({ kind, key }).length;
     return node(kind, key, label, { count: String(n), ...patch }, [CONNECTION_TEXTS.projectCount(n)]);
   };
 
@@ -229,12 +248,12 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null): MapV
     notices: notices.filter((n) => n.key === "boxes"),
     empty: model.projects.length === 0 ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } : null,
     gaps: mapGaps(model.accounts.length, model.entries?.length ?? 0),
-    card: selection === null ? null : cardOf(model, selection),
+    card: selection === null ? null : cardOf(model, projectsOf, selection),
   };
 }
 
-function cardOf(model: ConnectionsModel, sel: Selection): MapCard {
-  const users = projectsOf(model, sel);
+function cardOf(model: ConnectionsModel, projectsOf: ProjectsOf, sel: Selection): MapCard {
+  const users = projectsOf(sel);
   if (sel.kind === "project") {
     const p = users[0]!;
     return { kind: "project", id: p.id, title: p.title, more: moreView(p, model.vault) };
@@ -300,7 +319,7 @@ export interface Placed {
 }
 
 /** The lines of one gap: from the column before it to the column after it, each owned by a node of one of them. */
-interface Gap {
+export interface Gap {
   left: number;
   right: number;
   /** Where its lanes may lie. */
@@ -360,32 +379,90 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
   });
 }
 
-/** How often the lines of a gap cross, with its owners' lanes at `lanes`: a piece across meets another owner's lane where that lane runs. */
-function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, gap: Gap, lanes: ReadonlyMap<string, number>): number {
-  const spans = new Map<string, [number, number]>();
+/**
+ * `routes` for one map on screen, worked out again only when what it reads changed: the lines, the placed nodes and
+ * the ratio, each compared whole by `sameData` (every field of every line and node, so a field added later is
+ * compared too), as the screen makes them anew on every drawing (a poll of the box list, a selection, a measure).
+ * Unchanged, it gives the very lines of the drawing before. The compare is linear, `routes` is not (CONTRIBUTING.md,
+ * "Known classes"). `work` is `routes`, or one that counts in a test.
+ */
+export function routesOnce(work: typeof routes = routes): (edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>, ratio: number) => Route[] {
+  let last: { input: [readonly MapEdge[], ReadonlyMap<string, Placed>, number]; lines: Route[] } | null = null;
+  return (...input) => {
+    if (last === null || !sameData(last.input, input)) last = { input, lines: work(...input) };
+    return last.lines;
+  };
+}
+
+/**
+ * How often the lines of a gap cross, with its owners' lanes at `lanes`: a piece across meets another owner's lane
+ * where that lane runs. Counted without trying each piece against each lane, which a map of many services would take
+ * minutes for (CONTRIBUTING.md, "Known classes"): the lanes are sorted across once, each piece finds the lanes
+ * strictly between its ends by binary search, and the pieces are taken down the map in turn, each counting those of
+ * its lanes that run past its row, so the work is about (lines + lanes) x log(lanes).
+ */
+export function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, gap: Gap, lanes: ReadonlyMap<string, number>): number {
+  // Each owner's lane: where it lies, the rows it runs between, and the rows of its pieces across, each once (the
+  // lines of one owner share the piece at their owner's node).
+  const owned = new Map<string, { at: number; lo: number; hi: number; left: Set<number>; right: Set<number> }>();
   for (const e of lines) {
-    const ys = [exitAt(rects.get(e.from)!), entryAt(rects.get(e.to)!)];
-    const [lo, hi] = spans.get(ownerOf(e)) ?? [Infinity, -Infinity];
-    spans.set(ownerOf(e), [Math.min(lo, ...ys), Math.max(hi, ...ys)]);
-  }
-  // The pieces across, each once: the lines of one owner share the piece at their owner's node.
-  const across = new Map<string, [string, number, number, number]>();
-  for (const e of lines) {
+    const [exit, entry] = [exitAt(rects.get(e.from)!), entryAt(rects.get(e.to)!)];
     const own = ownerOf(e);
-    const x = lanes.get(own)!;
-    for (const piece of [[own, gap.left, x, exitAt(rects.get(e.from)!)], [own, x, gap.right, entryAt(rects.get(e.to)!)]] as const) {
-      across.set(piece.join(" "), [...piece]);
+    let lane = owned.get(own);
+    if (lane === undefined) owned.set(own, (lane = { at: lanes.get(own)!, lo: Infinity, hi: -Infinity, left: new Set(), right: new Set() }));
+    lane.lo = Math.min(lane.lo, exit, entry);
+    lane.hi = Math.max(lane.hi, exit, entry);
+    lane.left.add(exit);
+    lane.right.add(entry);
+  }
+  // The lanes that run past any row, sorted across.
+  const sorted = [...owned.values()].filter(({ at, lo, hi }) => !Number.isNaN(at) && lo < hi).sort((a, b) => order(a.at, b.at));
+  /** How many lanes lie left of `x` (`strict`), or at or left of it. */
+  const before = (x: number, strict: boolean) => {
+    let [lo, hi] = [0, sorted.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (strict ? sorted[mid]!.at < x : sorted[mid]!.at <= x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  // The pieces across, each with the lanes strictly between its ends: from the gap's edge to its lane and from its
+  // lane to the other edge, so never its own lane.
+  const pieces: { y: number; from: number; to: number }[] = [];
+  for (const { at, left, right } of owned.values()) {
+    for (const [a, b, rows] of [[gap.left, at, left], [at, gap.right, right]] as const) {
+      if (!(a < b)) continue;
+      const [from, to] = [before(a, false), before(b, true)];
+      if (from < to) for (const y of rows) if (!Number.isNaN(y)) pieces.push({ y, from, to });
     }
   }
-  let count = 0;
-  for (const [own, a, b, y] of across.values()) {
-    for (const [other, [lo, hi]] of spans) {
-      const at = lanes.get(other)!;
-      if (other !== own && a < at && at < b && lo < y && y < hi) count++;
-    }
+  pieces.sort((p, q) => order(p.y, q.y));
+  // Down the map: before each piece, every lane that starts above its row is added and every lane that ends at or
+  // above it taken away again, so it counts a lane only where it runs past its row (`lo < y < hi`).
+  const starts = sorted.map((_, i) => i).sort((i, j) => order(sorted[i]!.lo, sorted[j]!.lo));
+  const ends = sorted.map((_, i) => i).sort((i, j) => order(sorted[i]!.hi, sorted[j]!.hi));
+  // The lanes running, counted by their place across (a Fenwick tree).
+  const tree = new Array<number>(sorted.length + 1).fill(0);
+  const add = (i: number, by: number) => {
+    for (let j = i + 1; j <= sorted.length; j += j & -j) tree[j]! += by;
+  };
+  const upTo = (n: number) => {
+    let total = 0;
+    for (let j = n; j > 0; j -= j & -j) total += tree[j]!;
+    return total;
+  };
+  let [started, ended, count] = [0, 0, 0];
+  for (const { y, from, to } of pieces) {
+    for (; started < starts.length && sorted[starts[started]!]!.lo < y; started++) add(starts[started]!, 1);
+    for (; ended < ends.length && sorted[ends[ended]!]!.hi <= y; ended++) add(ends[ended]!, -1);
+    count += upTo(to) - upTo(from);
   }
   return count;
 }
+
+/** Smaller first, by comparing, so an infinite one sorts too. */
+const order = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A line's thickness in whole device pixels, at least one. */
 const strokeOf = (thickness: number, ratio: number) => Math.max(1, Math.round(thickness * ratio)) / ratio;
