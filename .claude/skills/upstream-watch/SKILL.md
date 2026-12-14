@@ -44,8 +44,9 @@ Kept here; a run does not derive them anew.
   `handle`, `addHook`, `registerSettings`, `registerUsageSource` and `notifications.send` are called only in
   `server/stop.ts` (its RPC handler type mirrors the SDK's `PluginWireInput`, not exported from its root); the
   plugin assumes nothing about what Paseo calls during or after its stop, nor about what Paseo does with a call
-  the plugin makes then: it refuses its own RPCs, hooks and usage reads once the stop has begun, and its writes
-  and changing Paseo calls once the stop is over (docs/invariants.md, P1-P3). The stop decides what it leaves
+  the plugin makes then: it refuses its own RPCs, hooks and usage reads, its changing Paseo calls and its
+  notifications once the stop has begun, also those of work under way, and its writes once the stop is over
+  (docs/invariants.md, P1-P3). The stop decides what it leaves
   to the next start from a read of the plugin's settings (`registerSettings(…).read()`) that it waits for only
   `STOP_READ_MS`, a small share of its time, cut short by the stop's time when its turn begins before that is up (`server/plugin.ts`, P5): it relies
   on that read answering within it,

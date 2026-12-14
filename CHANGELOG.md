@@ -107,6 +107,10 @@
   tell a recent failure, beside the limit.
 - The box command gets only its allowed variables also when the daemon has `NODE_V8_COVERAGE` set, which Node used
   to hand on to it.
+- Once the plugin's stop has begun, nothing the plugin does changes Paseo or sends a notification, also work already
+  under way: an agent whose turn failed at a limit during the stop is no longer opened again and told to go on (it
+  then opened without the plugin's hooks, on the default account). Its move to the other account is still recorded,
+  so it gets that account at its next open; the log says it could not be opened again because the plugin stopped.
 
 ## 1.5.0
 
