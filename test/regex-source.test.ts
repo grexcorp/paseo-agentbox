@@ -11,9 +11,11 @@
 //   group too: the two share every run of spaces and try each split of it.
 //
 // Text is trimmed and bounded through `shared/outside-text.ts` instead. What the check reads: patterns written as a
-// literal, a string, a template (a substitution read as one plain character) or `String.raw`; a `RegExp` built from
-// anything else fails it, as a pattern it cannot read. What it does not read: a string handed to `match`, `search`
-// or `split`, which JavaScript also turns into a regex; whitespace written as a code (`\x20`) or a negated class.
+// literal, a string, a template or `String.raw`, or held in a name declared once in the file as a `const` of these;
+// each substitution is read as its value, which must be such a constant, a number, or `+` and `-` of them. A `RegExp`
+// built from anything else, a substitution too, fails it, as a pattern it cannot read. What it does not read: a string
+// handed to `match`, `search` or `split`, which JavaScript also turns into a regex; whitespace written as a code
+// (`\x20`) or a negated class.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
@@ -189,26 +191,77 @@ export function patternProblems(source: string): string[] {
   return problems;
 }
 
-/** A template's text: raw for `String.raw`, else as written; each substitution as one plain character. */
-function templateText(template: ts.TemplateLiteral, raw: boolean): string {
-  const text = (part: ts.TemplateLiteralLikeNode) => (raw ? (part.rawText ?? part.text) : part.text);
-  if (ts.isNoSubstitutionTemplateLiteral(template)) return text(template);
-  return text(template.head) + template.templateSpans.map((span) => "x" + text(span.literal)).join("");
+/** Each name `source` declares (a variable, parameter, function, class, enum or import), with its declarations. */
+function declarations(source: ts.SourceFile): Map<string, ts.Node[]> {
+  const byName = new Map<string, ts.Node[]>();
+  for (const node of nodesIn(source)) {
+    const named =
+      ts.isVariableDeclaration(node) ||
+      ts.isParameter(node) ||
+      ts.isBindingElement(node) ||
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isClassExpression(node) ||
+      ts.isEnumDeclaration(node) ||
+      ts.isImportClause(node) ||
+      ts.isImportSpecifier(node) ||
+      ts.isNamespaceImport(node) ||
+      ts.isImportEqualsDeclaration(node);
+    if (!named || node.name === undefined || !ts.isIdentifier(node.name)) continue;
+    byName.set(node.name.text, [...(byName.get(node.name.text) ?? []), node]);
+  }
+  return byName;
 }
 
-/** The pattern `argument` gives `RegExp`, or null when it is no string, template or `String.raw` the check can read. */
-function patternOf(argument: ts.Expression | undefined): string | null {
-  if (argument === undefined) return null;
-  if (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument) || ts.isTemplateExpression(argument)) {
-    return ts.isStringLiteral(argument) ? argument.text : templateText(argument, false);
+/**
+ * The value of `node` when the check can read it from the file alone, else null: a string, a template or
+ * `String.raw` (each substitution read as its value), a number, `+` and `-` of such values, or a name declared once
+ * in the file, as a `const` whose value is one of these.
+ */
+function constantValue(node: ts.Expression, declared: Map<string, ts.Node[]>, seen: ReadonlySet<string> = new Set()): string | number | null {
+  const value = (n: ts.Expression) => constantValue(n, declared, seen);
+  /** A template's text, raw for `String.raw`, with each substitution's value; null when one has none. */
+  const template = (t: ts.TemplateLiteral, raw: boolean): string | null => {
+    const text = (part: ts.TemplateLiteralLikeNode) => (raw ? (part.rawText ?? part.text) : part.text);
+    if (ts.isNoSubstitutionTemplateLiteral(t)) return text(t);
+    let out = text(t.head);
+    for (const span of t.templateSpans) {
+      const part = value(span.expression);
+      if (part === null) return null;
+      out += String(part) + text(span.literal);
+    }
+    return out;
+  };
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return value(node.expression);
+  if (ts.isStringLiteral(node)) return node.text;
+  if (ts.isNumericLiteral(node)) return Number(node.text);
+  if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) return template(node, false);
+  if (ts.isTaggedTemplateExpression(node)) return node.tag.getText() === "String.raw" ? template(node.template, true) : null;
+  if (ts.isBinaryExpression(node)) {
+    const operator = node.operatorToken.kind;
+    if (operator !== ts.SyntaxKind.PlusToken && operator !== ts.SyntaxKind.MinusToken) return null;
+    const left = value(node.left);
+    const right = value(node.right);
+    if (left === null || right === null) return null;
+    if (operator === ts.SyntaxKind.MinusToken) return typeof left === "number" && typeof right === "number" ? left - right : null;
+    return typeof left === "number" && typeof right === "number" ? left + right : String(left) + String(right);
   }
-  if (ts.isTaggedTemplateExpression(argument) && argument.tag.getText() === "String.raw") return templateText(argument.template, true);
+  if (ts.isIdentifier(node)) {
+    const found = declared.get(node.text) ?? [];
+    const only = found[0];
+    if (found.length !== 1 || seen.has(node.text) || only === undefined || !ts.isVariableDeclaration(only)) return null;
+    const list = only.parent;
+    if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0 || only.initializer === undefined) return null;
+    return constantValue(only.initializer, declared, new Set([...seen, node.text]));
+  }
   return null;
 }
 
 /** Every problem of every regex in `code`, each with the file, its line and the pattern. */
 export function regexFindings(file: string, code: string): string[] {
   const source = parseSource(file, code);
+  const declared = declarations(source);
   const findings: string[] = [];
   const report = (node: ts.Node, pattern: string, problems: string[]) => {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
@@ -220,7 +273,9 @@ export function regexFindings(file: string, code: string): string[] {
       const pattern = text.slice(1, text.lastIndexOf("/"));
       report(node, text, patternProblems(pattern));
     } else if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression) && node.expression.text === "RegExp") {
-      const pattern = patternOf(node.arguments?.[0]);
+      const argument = node.arguments?.[0];
+      const value = argument === undefined ? null : constantValue(argument, declared);
+      const pattern = value === null ? null : String(value);
       if (pattern === null) report(node, node.getText(source), ["a RegExp built from a pattern the check cannot read"]);
       else report(node, pattern, patternProblems(pattern));
     }
@@ -285,6 +340,9 @@ test("the regex check finds each shape, inside a group, a string or a template t
   for (const pattern of ["(a", "a)", "[a", "a\\"]) assert.match(patternProblems(pattern)[0] ?? "", /cannot read/, pattern);
 
   const code = [
+    'const name = "a";',
+    "const TAIL = String.raw`\\s+$`;",
+    "const MAX = 63;",
     "// const inComment = /\\/+$/;",
     'const inString = "/\\\\/+$/";',
     "const literal = /x\\s+$/g;",
@@ -292,14 +350,33 @@ test("the regex check finds each shape, inside a group, a string or a template t
     "const called = RegExp(`^${name}:\\\\s*(.+?)\\\\s*$`, 'gim');",
     "const raw = new RegExp(String.raw`[ \\t]+$`);",
     "const fine = new RegExp(`^${name}$`);",
-    "const unread = new RegExp(name);",
+    "const unread = new RegExp(input);",
+    // A pattern in a constant of the file, in a substitution or as the argument itself, is read as its value.
+    "const hidden = new RegExp(`${TAIL}`);",
+    "const direct = new RegExp(TAIL);",
+    "const counted = new RegExp(`^a{0,${MAX - 1}}$`);",
+    // A substitution the check cannot resolve to one constant of the file is a pattern it cannot read.
+    "const unreadPart = new RegExp(`^${input}$`);",
+    'let loose = "a"; const fromLet = new RegExp(`^${loose}$`);',
+    'const LEAD = "^"; const shadowed = (LEAD: string) => new RegExp(`${LEAD}a`);',
   ].join("\n");
   const found = regexFindings("x.ts", code);
+  const anchored = "an alternative anchored only at $ with a quantifier without an upper bound";
+  const unreadable = "a RegExp built from a pattern the check cannot read";
   assert.deepEqual(
-    found.map((f) => f.slice(0, f.indexOf(" "))),
-    ["x.ts:3", "x.ts:4", "x.ts:5", "x.ts:6", "x.ts:8"],
+    found.map((f) => `${f.slice(0, f.indexOf(" "))} ${f.slice(f.lastIndexOf(": ") + 2)}`),
+    [
+      `x.ts:6 ${anchored}`,
+      `x.ts:7 ${anchored}`,
+      "x.ts:8 a run of . directly before a run of whitespace",
+      `x.ts:9 ${anchored}`,
+      `x.ts:11 ${unreadable}`,
+      `x.ts:12 ${anchored}`,
+      `x.ts:13 ${anchored}`,
+      `x.ts:15 ${unreadable}`,
+      `x.ts:16 ${unreadable}`,
+      `x.ts:17 ${unreadable}`,
+    ],
     found.join("\n"),
   );
-  assert.ok(found[2]!.endsWith("a run of . directly before a run of whitespace"), found[2]);
-  assert.ok(found[4]!.endsWith("a RegExp built from a pattern the check cannot read"), found[4]);
 });
