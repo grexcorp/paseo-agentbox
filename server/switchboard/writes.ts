@@ -8,8 +8,8 @@
 //
 // The writes and what decides each:
 //
-// Stage 1 (`decideRun`, reads: the run, the settings, for an agent schedule Paseo's schedule list, the
-// run's timeline):
+// Stage 1 (`decideRun`, reads: the run and the settings, for an agent schedule Paseo's schedule list, the run's
+// timeline, then the run and the settings again, last):
 // - the run record (`markRun`): `decideRun` before the run record;
 // - the push for a report (`pushReport`): `decideRun` after the run record, which must still say
 //   "report" for the same schedule; the push text is the one it builds;
@@ -196,11 +196,9 @@ export type RunArchived =
   | { kind: "failed"; error: unknown };
 
 /**
- * The last check and the archive of a marked silent run. The decision is three reads in a row (agent,
- * settings, timeline), each up to the time limit for one Paseo call, and Paseo has no lock on an
- * agent: a change to what an earlier read saw, made during a later read or after the timeline read
- * answered, is not seen. The run's window is from the moment this check begins to read until the
- * archive call.
+ * The last check and the archive of a marked silent run. The decision reads the run and the settings, the
+ * timeline, then the run and the settings again, each up to the time limit for one Paseo call, and Paseo has
+ * no lock on an agent: a change made after the last read of its kind is not seen (docs/invariants.md SR3).
  */
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<RunArchived> {
   const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "archive");

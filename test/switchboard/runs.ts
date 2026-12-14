@@ -1,8 +1,9 @@
 // Helpers shared by the stage-1 tests: start the part on a fake host with the job moved to this plugin, add
 // a run, fire its `agent.turn.after` event, and read what the part did. Ported from Switchboard's
 // `test/runs.ts`; the part starts through `startPart` instead of Switchboard's `createPlugin`.
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { TestContext } from "node:test";
-import { answer, openPart, prompt, startPart, type FakeAgent, type Host, type PartOptions } from "./harness";
+import { answer, openPart, prompt, startPart, type FakeAgent, type Host, type PacedCall, type PartOptions } from "./harness";
 
 export const NOW = "2026-12-04T08:30:00.000Z";
 export const RUN_RECORD_KEY = "switchboard/handled";
@@ -102,6 +103,55 @@ export function duringRunRecordWrite(host: Host, meanwhile: () => void): void {
     };
     return handle;
   };
+}
+
+/**
+ * Runs `meanwhile` while the part reads a run's timeline for the `nth` time (1 for the first), before the read
+ * answers: what happens while that read is under way.
+ */
+export function duringTimelineRead(host: Host, nth: number, meanwhile: () => Promise<void> | void): void {
+  let reads = 0;
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const handle = ref(id);
+    const refetch = handle.timeline.refetch.bind(handle.timeline);
+    handle.timeline.refetch = async (options) => {
+      if (++reads === nth) await meanwhile();
+      return refetch(options);
+    };
+    return handle;
+  };
+}
+
+/** Set while a turn `fireTurn` fired is handled, so that the calls of other work of the part are told apart. */
+const inTurn = new AsyncLocalStorage<true>();
+
+/**
+ * Fires `agent.turn.after` with `event` and hands `each` every call its handlers make, with its index, before the
+ * call takes effect: each call the fake host paces (`paced` in `harness.ts`, the settings reads included) and each
+ * page of the agent list. The calls of other work of the part meanwhile (stage 2's start) are left out. Resolves
+ * to the calls, in order.
+ */
+export async function fireTurn(host: Host, event: unknown, each: (call: PacedCall, index: number) => Promise<void> | void = () => {}): Promise<PacedCall[]> {
+  const calls: PacedCall[] = [];
+  const seen = async (call: PacedCall) => {
+    if (inTurn.getStore() === undefined) return;
+    calls.push(call);
+    await each(call, calls.length - 1);
+  };
+  const list = host.paseo.agents.list;
+  host.paseo.agents.list = async (options?: Parameters<typeof list>[0]) => {
+    await seen({ op: "agents.list" });
+    return list(options);
+  };
+  host.paced.by = seen;
+  try {
+    await inTurn.run(true, () => host.fire("agent.turn.after", event));
+  } finally {
+    host.paced.by = null;
+    host.paseo.agents.list = list;
+  }
+  return calls;
 }
 
 export const archivedAgents = (host: Host) => host.ops("agent.archive").map((c) => c.id);

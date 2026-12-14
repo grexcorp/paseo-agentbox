@@ -8,7 +8,7 @@ import { enabledSchedule, type Settings } from "../../shared/switchboard/setting
 import type { PaseoCalls } from "../stop";
 import { isAgentSchedule } from "./agent-schedules";
 import { isSilent, reportLine } from "./answer";
-import type { FirstTurn, Reads } from "./reads";
+import type { FirstTurn, Listed, Reads, SettingsNow } from "./reads";
 import { pushText } from "./texts";
 
 export type TurnAfter = PluginHookEvents["agent.turn.after"];
@@ -95,18 +95,59 @@ function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): 
   return metadata?.[RUN_RECORD_KEY] !== undefined && metadata[RUN_RECORD_KEY] !== null;
 }
 
+/** The reads of a decision that may take long (Paseo's schedule list, the run's timeline), kept for its later rounds. */
+interface SlowReads {
+  listed?: Listed;
+  turn?: FirstTurn;
+}
+
+/** A decision, or the read it needs next to go on. */
+type Step = RunDecision | { need: "settings" | "list" | "timeline" };
+
 /**
- * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and (but for an
- * archived run, see `RunStage`) the timeline again, one after the other; for a schedule the owner did
- * not list in a project with settings for schedules set by agents, Paseo's schedule list as well, after the
- * settings. An agent Paseo answers for with another ID counts as gone.
+ * Rows 1 to 6 for the run as it is now. The decision rests on the agent and the settings read after every
+ * other read it makes: it reads the agent, then the settings, and then, while the rows need them, Paseo's
+ * schedule list (for a schedule the owner did not list in a project with settings for schedules set by agents)
+ * and (but for an archived run, see `RunStage`) the timeline; after either of these it reads the agent and the
+ * settings again and decides on those, with the list and the timeline it read. So a change to the agent or the
+ * settings while the list or the timeline is read is seen; what changes after the last read is not
+ * (docs/invariants.md SR3). An agent Paseo answers for with another ID counts as gone.
  */
 export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoCalls, stage: RunStage): Promise<RunDecision> {
-  const reads = deps.reads(paseo);
-  const nothing = (reason: NothingReason): RunDecision => ({ row: "nothing", reason });
   // Row 1: background agents and subagents are not runs.
-  if (event.agent.background || event.agent.parentAgentId !== null) return nothing("background-or-subagent");
-  const now = await reads.agent(event.agent.id);
+  if (event.agent.background || event.agent.parentAgentId !== null) return { row: "nothing", reason: "background-or-subagent" };
+  const reads = deps.reads(paseo);
+  const slow: SlowReads = typeof stage === "string" ? {} : { turn: stage.archived.turn };
+  // Each round reads the agent and, when the rows get that far, the settings. A round that had to read the list or
+  // the timeline is followed by another; each of those is read once, so there are at most three rounds.
+  for (;;) {
+    const now = await reads.agent(event.agent.id);
+    let settings: SettingsNow | undefined;
+    let slowRead = false;
+    for (;;) {
+      const step = decideOn(deps, event, stage, now, settings, slow);
+      if (!("need" in step)) {
+        if (slowRead) break;
+        return step;
+      }
+      if (step.need === "settings") settings = await reads.settings();
+      else if (step.need === "list") slow.listed = await reads.scheduleList();
+      else slow.turn = await reads.firstTurn(event.agent.id, event.turnId);
+      slowRead ||= step.need !== "settings";
+    }
+  }
+}
+
+/** Rows 1 to 6 on the reads given, or the read the rows need next. Makes no read itself. */
+function decideOn(
+  deps: RunDecisionDeps,
+  event: TurnAfter,
+  stage: RunStage,
+  now: Awaited<ReturnType<Reads["agent"]>>,
+  settings: SettingsNow | undefined,
+  slow: SlowReads,
+): Step {
+  const nothing = (reason: NothingReason): RunDecision => ({ row: "nothing", reason });
   if (now.state === "unread") return { row: "unread", reason: "agent-unreadable", error: now.error };
   if (now.state === "unknown") return nothing("agent-gone");
   const snapshot = now.agent;
@@ -115,7 +156,7 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   // Row 2: only runs of enabled schedules.
   const scheduleId = snapshot.labels[SCHEDULE_LABEL];
   if (scheduleId === undefined) return nothing("no-schedule-label");
-  const settings = await reads.settings();
+  if (settings === undefined) return { need: "settings" };
   if (settings.state === "unread") return { row: "unread", reason: "settings-unreadable", error: settings.error };
   if (settings.state === "invalid") return nothing("settings-invalid");
   if (!deps.active(settings.values)) return nothing("inactive");
@@ -125,12 +166,17 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   // settings are removed only once Paseo lists none still running), so no other run costs a list read.
   const projectId = now.project?.id;
   const secret = deps.secret();
-  const agentSchedule =
+  let agentSchedule = false;
+  if (
     enabledSchedule(settings.values, scheduleId) === null &&
     projectId !== undefined &&
     Object.hasOwn(settings.values.agentSchedules, projectId) &&
-    secret !== null &&
-    (await agentScheduleListed(reads, secret, scheduleId, projectId));
+    secret !== null
+  ) {
+    if (slow.listed === undefined) return { need: "list" };
+    // False when the list cannot be read.
+    agentSchedule = slow.listed.ok && isAgentSchedule(secret, slow.listed.rows, scheduleId, projectId);
+  }
   const schedule = enabledSchedule(settings.values, scheduleId, agentSchedule ? new Set([scheduleId]) : undefined);
   if (!schedule) return nothing("schedule-not-enabled");
 
@@ -149,7 +195,8 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   // Premise of leaving this check and the timeline read out for `archived`: the run is still archived (one opened
   // again between its archive and this decision is accepted).
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
-  const turn = typeof stage === "string" ? await reads.firstTurn(event.agent.id, event.turnId) : stage.archived.turn;
+  if (slow.turn === undefined) return { need: "timeline" };
+  const turn = slow.turn;
   if (turn.kind === "unreadable") return skip("timeline-unreadable");
   if (turn.kind === "more-than-one-turn") return skip("more-than-one-turn");
   if (turn.answer === null) return skip("no-assistant-text");
@@ -158,10 +205,4 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null, turn };
   const push = schedule.push ? pushText(settings.values.pushLanguage, now.project?.name ?? null, reportLine(turn.answer)) : null;
   return { row: "report", scheduleId, push };
-}
-
-/** Whether one `paseo schedule ls` shows `scheduleId` as an agent schedule of `projectId`; false when the list cannot be read. */
-async function agentScheduleListed(reads: Reads, secret: Buffer, scheduleId: string, projectId: string): Promise<boolean> {
-  const listed = await reads.scheduleList();
-  return listed.ok && isAgentSchedule(secret, listed.rows, scheduleId, projectId);
 }

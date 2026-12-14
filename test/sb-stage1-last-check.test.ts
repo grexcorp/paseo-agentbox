@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answer, prompt, type FakeAgent, type Host } from "./switchboard/harness";
-import { active, addRun, archivedAgents, archivedWorkspaces, duringRunRecordWrite, runRecord, start, turnAfter } from "./switchboard/runs";
+import { active, addRun, archivedAgents, archivedWorkspaces, duringRunRecordWrite, duringTimelineRead, fireTurn, runRecord, start, turnAfter } from "./switchboard/runs";
 
 /** The run's timeline; every run of these tests has a readable one. */
 function timelineOf(run: FakeAgent) {
@@ -63,6 +63,38 @@ test("while the run record is written, the run's schedule label becomes another 
   assertKept(host, "schedule-changed");
 });
 
+// The last check reads the settings after the run's timeline, so a switch back to Switchboard while that read is
+// under way (up to the time limit for one Paseo call) keeps the run (review finding X-6).
+test("a switch back to Switchboard while the last check reads the timeline: the run is not archived (inactive)", async (t) => {
+  const host = await start(t);
+  const run = addRun(host);
+  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  await host.fire("agent.turn.after", turnAfter(run));
+  assertKept(host, "inactive");
+});
+
+test("a switch back to Switchboard while the check before the push reads the timeline: no push (inactive)", async (t) => {
+  const host = await start(t);
+  const run = addRun(host, { says: "2 deadline" });
+  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(host.notifications, []);
+  assert.deepEqual(
+    host.logs.filter((l) => l.includes("run-1")),
+    ["switchboard: run run-1 of schedule sched-1: reported; push not sent, the run decided again (inactive)"],
+  );
+});
+
+test("a switch back to Switchboard while the first decision reads the timeline: no run record (inactive)", async (t) => {
+  const host = await start(t);
+  const run = addRun(host);
+  duringTimelineRead(host, 1, () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.equal(runRecord(host), undefined);
+  assert.deepEqual(archivedAgents(host), []);
+  assert.deepEqual(host.notifications, []);
+});
+
 const FAILED_READS:Array<{ read: string; reason: string; arrange(host: Host, run: FakeAgent): void }> = [
   { read: "settings read", reason: "settings-unreadable", arrange: (host) => (host.fail.settingsRead = true) },
   { read: "timeline read", reason: "timeline-unreadable", arrange: (_, run) => (run.timeline = "unreadable") },
@@ -110,28 +142,52 @@ test("a run the last check kept counts as handled: the next event for it does no
   assertKept(host, "schedule-not-enabled");
 });
 
-test("the last check comes after the run record write, and its timeline read is the last call before the archive", async (t) => {
+test("the last check comes after the run record write, and reads the run and the settings after its timeline, right before the archive", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  await host.fire("agent.turn.after", turnAfter(run));
-  const ops = host.calls.filter((c) => c.id === "run-1").map((c) => c.op);
-  // Before its workspace is archived, the run is read again, its timeline not.
+  const ops = (await fireTurn(host, turnAfter(run))).map((c) => c.op);
+  // The turn handler reads the settings first; each decision reads the run and the settings, its timeline, then the
+  // run and the settings again. Before its workspace is archived, the run and the settings are read again, its
+  // timeline not, then the open agents.
   assert.deepEqual(ops, [
+    "settings.read",
     "agent.refresh",
+    "settings.read",
     "agent.timeline",
+    "agent.refresh",
+    "settings.read",
     "agent.setMetadata",
     "agent.refresh",
+    "settings.read",
     "agent.timeline",
+    "agent.refresh",
+    "settings.read",
     "agent.archive",
     "agent.refresh",
+    "settings.read",
+    "agents.list",
+    "workspace.archive",
   ]);
 });
 
-test("a report run is decided again after the run record write, and its timeline read is the last call before the push", async (t) => {
+test("a report run is decided again after the run record write, and the run and the settings are read after its timeline, right before the push", async (t) => {
   const host = await start(t);
   const run = addRun(host, { says: "2 deadline" });
-  await host.fire("agent.turn.after", turnAfter(run));
-  const ops = host.calls.filter((c) => c.id === "run-1" || c.op === "notifications.send").map((c) => c.op);
-  assert.deepEqual(ops, ["agent.refresh", "agent.timeline", "agent.setMetadata", "agent.refresh", "agent.timeline", "notifications.send"]);
+  const ops = (await fireTurn(host, turnAfter(run))).map((c) => c.op);
+  assert.deepEqual(ops, [
+    "settings.read",
+    "agent.refresh",
+    "settings.read",
+    "agent.timeline",
+    "agent.refresh",
+    "settings.read",
+    "agent.setMetadata",
+    "agent.refresh",
+    "settings.read",
+    "agent.timeline",
+    "agent.refresh",
+    "settings.read",
+    "notifications.send",
+  ]);
   assert.equal(host.notifications.length, 1);
 });
