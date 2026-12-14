@@ -35,7 +35,10 @@ export class PluginStoppedError extends Error {
   }
 }
 
-/** What an RPC or a usage read answers once its budget (`PASEO_REQUEST_BUDGET_MS`) has run out. */
+/**
+ * What an RPC or a usage read answers once its budget (`PASEO_REQUEST_BUDGET_MS`) has run out, and what a
+ * launch hook (`LaunchHook`) throws once its share has: Paseo then fails the launch.
+ */
 export class PluginLateError extends Error {
   constructor() {
     super("The plugin did not answer in time");
@@ -97,6 +100,27 @@ export type RpcHandle = <I extends ZodType, O extends ZodType>(
   handler: (input: ZodOutput<I>, context: RpcContext) => Wire<ZodInput<O>> | Promise<Wire<ZodInput<O>>>,
 ) => void;
 
+/**
+ * The hooks whose answer can carry a session: Paseo's SDK lets them answer a request with `env`, the variables
+ * a launch gets. Once its share has run out, such a hook refuses the launch rather than leave its request as it
+ * is, which would let the launch go on without its session: as before the budget, when Paseo's own time for the
+ * request ran out and it failed the launch.
+ */
+export type LaunchHook = {
+  [Name in keyof PluginHooks]: PluginHooks[Name] extends { result: infer Result } ? ("env" extends keyof Result ? Name : never) : never;
+}[keyof PluginHooks];
+
+/**
+ * The launch hooks by name, for the registration to look up: the type takes exactly the names of `LaunchHook`,
+ * so a hook Paseo adds whose answer has `env` fails the typecheck until it is named here.
+ */
+const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
+  "agent.create.before": true,
+  "agent.open.before": true,
+  "terminal.create.before": true,
+  "command.run.before": true,
+};
+
 /** A hook handler's share of the request budget. */
 export interface HookShare {
   /**
@@ -109,9 +133,11 @@ export interface HookShare {
 
 /**
  * Registers a hook handler, as `PluginServerContext.addHook` does, with its share of the request
- * budget: once the share has run out, Paseo gets `undefined` (the request left as it is) and the
- * handler runs on as work the stop counts. Throws when the shares of one hook's handlers would
- * together pass `PASEO_REQUEST_BUDGET_MS`.
+ * budget: once the share has run out, a launch hook (`LaunchHook`) throws `PluginLateError`, so Paseo
+ * fails the launch, and any other hook gives Paseo `undefined` (the request left as it is); either way
+ * the handler runs on as work the stop counts. Which a hook does follows from its name alone: no
+ * registration chooses it. Throws when the shares of one hook's handlers would together pass
+ * `PASEO_REQUEST_BUDGET_MS`.
  */
 export type AddHook = <Name extends keyof PluginHooks>(
   name: Name,
@@ -173,8 +199,9 @@ function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
  * path runs.
  *
  * Every request of Paseo is answered within `PASEO_REQUEST_BUDGET_MS`: an RPC or a usage read answers
- * `PluginLateError` once it has run out, a hook handler `undefined` once its share has (`HookShare`);
- * the work goes on, counted as under way.
+ * `PluginLateError` once it has run out, a hook handler once its share has (`HookShare`) throws
+ * `PluginLateError` for a launch hook (`LaunchHook`) and answers `undefined` for any other; the work
+ * goes on, counted as under way.
  */
 export class PluginStop implements Landing, StopState {
   private moment: "running" | "begun" | "over" = "running";
@@ -221,12 +248,13 @@ export class PluginStop implements Landing, StopState {
           );
         }
         this.hookShares.set(name, given + budgetMs);
+        const ranOut = Object.hasOwn(LAUNCH_HOOKS, name) ? late : nothing;
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal }),
             nothing,
             budgetMs,
-            nothing,
+            ranOut,
           )) as Parameters<typeof server.addHook<typeof name>>[1]);
         this.removers.push(remove);
         return remove;

@@ -12,7 +12,8 @@ import { claudeCheckRpc } from "../shared/claude-rpc";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import type { CheckAnswer } from "../shared/claude-model";
-import type { ClaudeSettings } from "../shared/claude-settings";
+import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
+import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
 import { createHarness, openRequest, until } from "./harness";
 import { nodesIn } from "./source-code";
@@ -102,7 +103,11 @@ const FULL = () => usage(1, 0.9, 429);
 interface Options {
   /** The plugin's settings; a vault whose every call hangs unless `vault` is false. */
   vault?: boolean;
+  /** What a launch does when the vault gives it no session. */
+  onFailure?: Settings["onFailure"];
   claude?: Partial<ClaudeSettings>;
+  /** The Claude accounts' settings read never answers, from the start on. */
+  claudeReadHangs?: boolean;
   /** The answer of a Claude account check, by account and model (null for the general check); undefined hangs. */
   answer?: (account: string, model: string | null) => CheckAnswer | undefined;
   now?: () => number;
@@ -116,7 +121,9 @@ interface Options {
  */
 function start(t: TestContext, options: Options = {}) {
   const h = createHarness(
-    options.vault === false ? { projectId: "" } : { infisicalUrl: "http://192.0.2.10", defaultServices: ["test-b"] },
+    options.vault === false
+      ? { projectId: "" }
+      : { infisicalUrl: "http://192.0.2.10", defaultServices: ["test-b"], ...(options.onFailure ? { onFailure: options.onFailure } : {}) },
     {
       gatewayUrl: "http://192.0.2.10/account/{account}",
       probe: false,
@@ -147,7 +154,8 @@ function start(t: TestContext, options: Options = {}) {
       ...handle,
       read: () => {
         if (definition.id === messagesDefinition.id) messagesReads++;
-        return state.hang ? never() : handle.read();
+        const hangs = state.hang || (options.claudeReadHangs === true && definition.id === claudeSettingsDefinition.id);
+        return hangs ? never() : handle.read();
       },
     };
   };
@@ -262,9 +270,16 @@ test("RB1: with every outside call hanging, every RPC and usage read the plugin 
  * Calls the handlers of one hook as Paseo 0.21.2 does (`PluginHookHandlers.invoke`): one after another in one
  * request, which it cancels once `PASEO_REQUEST_TIMEOUT_MS` have passed, so no handler after that is called. Time
  * passes here only with the budget timers the test fires: every handler is taken to need its whole share, as
- * when every outside call hangs. A handler with no budget is never answered: Paseo cancels the request.
+ * when every outside call hangs. A handler with no budget is never answered: Paseo cancels the request. A handler
+ * of a launch hook (`launch`) refuses once its share has run out, any other answers.
  */
-async function paseoInvoke(run: ReturnType<typeof start>, name: string, handlers: Array<(payload: unknown) => Promise<unknown>>, payload: unknown) {
+async function paseoInvoke(
+  run: ReturnType<typeof start>,
+  name: string,
+  handlers: Array<(payload: unknown) => Promise<unknown>>,
+  payload: unknown,
+  launch = false,
+) {
   let elapsed = 0;
   let called = 0;
   for (const handler of handlers) {
@@ -280,7 +295,8 @@ async function paseoInvoke(run: ReturnType<typeof start>, name: string, handlers
     elapsed += own[0]!.ms;
     own[0]!.fire();
     await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
-    assert.equal(answer.error, undefined, `a handler of ${name} answers, also when its share runs out`);
+    if (launch) assert.equal(answer.error?.message, LATE, `a handler of ${name} refuses the launch once its share has run out`);
+    else assert.equal(answer.error, undefined, `a handler of ${name} answers, also when its share runs out`);
   }
   return { called, elapsed };
 }
@@ -294,12 +310,47 @@ test("RB2: with every outside call hanging, the handlers of each hook answer wit
   for (const [name, handler] of h.hookHandlers()) byName.set(name, [...(byName.get(name) ?? []), handler]);
   for (const name of ["agent.open.before", "agent.turn.after", "workspace.create.after"]) assert.ok(byName.has(name), `${name} is registered`);
   assert.ok((byName.get("agent.turn.after")?.length ?? 0) >= 2, "agent.turn.after has the Claude accounts' handler and the Switchboard part's");
+  const launches = launchHooksOf([...byName.keys()]);
   for (const [name, handlers] of byName) {
-    const { called, elapsed } = await paseoInvoke(run, name, handlers, ANY_HOOK);
+    const { called, elapsed } = await paseoInvoke(run, name, handlers, ANY_HOOK, launches.includes(name));
     assert.equal(called, handlers.length, `Paseo calls every handler of ${name}`);
     assert.ok(elapsed <= PASEO_REQUEST_BUDGET_MS, `the shares of ${name} together (${elapsed} ms) stay within the request budget`);
   }
 });
+
+/**
+ * Of the hooks `names`, those whose answer can carry a session: Paseo's SDK lets them answer a request with `env`,
+ * the variables a launch gets (`PluginHookResult`), read with the TypeScript checker rather than listed by hand.
+ */
+function launchHooksOf(names: readonly string[]): string[] {
+  const file = join(ROOT, "test", "held-launch-hooks.ts");
+  const code = [
+    'import type { PluginHookResult } from "@getpaseo/plugin/server";',
+    ...names.map((name, i) => `export type Result${i} = Exclude<PluginHookResult<${JSON.stringify(name)}>, void>;`),
+  ].join("\n");
+  const program = programOf([file], new Map([[file, code]]));
+  const checker = program.getTypeChecker();
+  const aliases = program.getSourceFile(file)!.statements.filter(ts.isTypeAliasDeclaration);
+  assert.equal(aliases.length, names.length);
+  return names.filter((_, i) => checker.getTypeAtLocation(aliases[i]!.name).getProperty("env") !== undefined);
+}
+
+for (const onFailure of ["block", "start-without"] as const) {
+  test(`RB2: a launch hook that runs out of its share refuses the launch, it never lets it go on without its session (onFailure ${onFailure})`, async (t) => {
+    // The Claude accounts' settings read never answers, so an agent's open waits for its account past its share; the
+    // vault never answers either. Each launch hook's share runs out as soon as it is called.
+    const run = start(t, { onFailure, claudeReadHangs: true });
+    const { h } = run;
+    const names = [...new Set(h.hookHandlers().map(([name]) => name))];
+    const launches = launchHooksOf(names);
+    for (const name of ["agent.open.before", "terminal.create.before", "command.run.before"]) assert.ok(launches.includes(name), `${name} is a launch hook`);
+    for (const name of launches) {
+      const handlers = h.hookHandlers().filter(([registered]) => registered === name).map(([, handler]) => handler);
+      const { called } = await paseoInvoke(run, name, handlers, ANY_HOOK, true);
+      assert.equal(called, handlers.length, `every handler of ${name} refused the launch`);
+    }
+  });
+}
 
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
   const run = start(t, { vault: false });
