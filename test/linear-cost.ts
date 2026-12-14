@@ -21,19 +21,29 @@ const SIZES: ReadonlyArray<[number, number]> = [
 
 /**
  * Asserts that `read` takes less than its budget on `text(n)` for each size of `SIZES` (up to a million characters,
- * under 100 ms). Linear code takes a few milliseconds at the largest. Each size is read up to three times and counts
- * at its best, so a pause of the machine (a garbage collection, a busy neighbour) does not fail it.
+ * under 100 ms). Linear code takes a few milliseconds at the largest.
  */
 export function underOnLongText(name: string, text: (n: number) => string, read: (text: string) => unknown): void {
-  for (const [n, budget] of SIZES) {
-    const input = text(n);
+  underOnLongList(name, "characters", SIZES, text, read);
+}
+
+/**
+ * Asserts that `work` takes less than its budget on `list(n)` for each `[n, budget in milliseconds]` of `sizes`: a list
+ * (or a text) from outside grown to its bound, with budgets growing and tight at the small sizes, so that quadratic code
+ * fails at the first rather than holding the test for minutes at the last; `unit` says what `n` counts. The list of
+ * each size is made first, then `work` on it is timed up to three times and counts at its best, so a pause of the
+ * machine (a garbage collection, a busy neighbour) does not fail it.
+ */
+export function underOnLongList<T>(name: string, unit: string, sizes: ReadonlyArray<[number, number]>, list: (n: number) => T, work: (list: T) => unknown): void {
+  for (const [n, budget] of sizes) {
+    const made = list(n);
     let best = Infinity;
     for (let i = 0; i < 3 && best >= budget; i++) {
       const started = performance.now();
-      read(input);
+      work(made);
       best = Math.min(best, performance.now() - started);
     }
-    assert.ok(best < budget, `${name} on ${n} characters: ${best.toFixed(0)} ms, over ${budget} ms`);
+    assert.ok(best < budget, `${name} on ${n} ${unit}: ${best.toFixed(0)} ms, over ${budget} ms`);
   }
 }
 

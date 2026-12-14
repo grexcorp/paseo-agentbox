@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Connections map no longer freezes the tab with many projects and services: where its lines cross is counted
+  with sorted lanes instead of pair by pair (300 projects with 50 services each took about two minutes, now well
+  under a second), where the lines run is worked out once per change, not on every drawing, and each account's and
+  service's projects are found through one index instead of a walk over all projects for each (about 1.5 s per drawing
+  at 300 projects with 50 services each, now well under a second at 1000).
 - Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
   waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
   message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the
