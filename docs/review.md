@@ -124,8 +124,10 @@ Severity:
   than the instructions' time limit; a message's text reaches its agent other than framed as data
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
-  while its pair is not allowed, also with an older record put back into the agent's metadata; or
-  the turn handler's reads together run past `turnAfterMs`.
+  while its pair is not allowed, also with an older record put back into the agent's metadata
+  (except the rest window SN4 in docs/invariants.md names: a thread open at the switch, of which
+  the part has counted no reply, with a record Switchboard sealed put back); or the turn handler's
+  reads together run past `turnAfterMs`.
   For the Switchboard part's stage 3: a schedule is created, listed or deleted in another project
   than the requesting agent's own; a schedule without a mark that verifies for its project is counted,
   listed or deleted (also from the settings screen); a create gets past the project's switch, the

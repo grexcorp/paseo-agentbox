@@ -5,7 +5,9 @@
 // `<data dir>/switchboard/threads.json`, and every decision takes the record as fresh as the part knows it: the higher
 // count of the two, and done once either says so (`fresh`). The record in the metadata keeps Switchboard's format, so
 // Switchboard reads it as before. A thread whose replies were all counted by Switchboard counts here from its record
-// as it stands, until its first reply here.
+// as it stands, until its first reply here: its agent can put back the first record Switchboard sealed for it, so
+// such a thread can take up to `REPLY_LIMIT` replies more, within its lifetime (the rest window, docs/invariants.md
+// SN4). A thread with a reply counted here has no such window.
 //
 // The file is written only through `DataFolder` and read once, when the part starts, as the keys are. A thread past
 // its lifetime takes no replies, so its count is dropped with the next write.
