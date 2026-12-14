@@ -86,6 +86,24 @@ const NOTICE_QUIET_MS = 30 * MINUTE;
 /** How long after a known reset a full account is checked again: the reset has surely happened by then. */
 export const AFTER_RESET_MS = 30_000;
 
+/** How long opening an agent again, and then telling it to go on, may each take before it counts as failed. */
+export const GO_ON_CALL_MS = 10_000;
+
+/**
+ * How long a check from the page waits at most for the waiting agents its checks let go on, so its
+ * answer shows them; the resumes go on after it. They run one after another, each with a check with
+ * the agent's model, so all of them may take far longer than a request may.
+ */
+export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
+
+/**
+ * The Claude accounts' shares of the request budget (`HookShare`). The failed turn's checks take up to
+ * `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision; a switch's reopening
+ * runs after the answer. Beyond its share, the handler runs on as work the stop counts.
+ */
+const TURN_BEFORE_SHARE_MS = 3_000;
+const TURN_AFTER_SHARE_MS = 10_000;
+
 /** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
 const OPEN_CHECK_WAIT_MS = 5_000;
 
@@ -301,11 +319,24 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return model;
   }
 
-  /** Opens an agent again, so it starts with its account now, and tells it to go on; the error, if any. */
+  /** `call`, or an error once `GO_ON_CALL_MS` have passed. */
+  function bounded<T>(call: Promise<T>): Promise<T> {
+    let cancel = () => {};
+    const ranOut = new Promise<never>((_, reject) => {
+      cancel = deps.later(GO_ON_CALL_MS, () => reject(new Error(`Paseo did not answer within ${GO_ON_CALL_MS / 1000} s`)));
+    });
+    return Promise.race([call, ranOut]).finally(() => cancel());
+  }
+
+  /**
+   * Opens an agent again, so it starts with its account now, and tells it to go on; the error, if
+   * any. Each of the two calls gets `GO_ON_CALL_MS`, so one Paseo does not answer holds up no resume
+   * after it.
+   */
   async function goOn(paseo: PaseoCalls, agentId: string): Promise<Error | null> {
     try {
-      await paseo.agents.ref(agentId).reload();
-      await paseo.agents.ref(agentId).send(CONTINUE_PROMPT);
+      await bounded(paseo.agents.ref(agentId).reload());
+      await bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT));
       return null;
     } catch (error) {
       return error as Error;
@@ -494,7 +525,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * to go on; at most once per cooldown. With every account full it waits for one with room.
    * Otherwise a notification says when an account is free. Reads nothing of the turn but whether
    * it failed. For an agent whose model has limits of its own, the accounts it may move to are
-   * checked with that model first, as at an open: Paseo may name the model only now.
+   * checked with that model first, as at an open: Paseo may name the model only now. A switch's
+   * reopening, and what is recorded and told of it, runs as background work the stop counts, so the
+   * hook answers once the move is decided.
    */
   async function onTurnFailed(agentId: string, background: boolean, paseo: PaseoCalls): Promise<void> {
     const record = agents.get(agentId);
@@ -559,12 +592,19 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           at,
           ...limitModel(store.histories(), from, at, model ? { model, checks: forModel.modelChecks } : null),
         });
-        const failed = await goOn(paseo, agentId);
-        if (failed) log(`agent ${logPart(agentId)} moved to Claude account ${logPart(decision.to)} but could not be opened again and told to go on: ${logPart(failed.message)}`);
-        const continued = failed === null;
-        await store.addSwitch({ at, agentId, projectName: record.projectName, from, to: decision.to, reason: "limit", continued });
-        log(`agent ${logPart(agentId)} moved from Claude account ${logPart(from)} to ${logPart(decision.to)}`);
-        notify(`switch:${agentId}:${decision.limitedUntil}`, notifications.switched(label(from), label(decision.to), decision.limitedUntil, at), agentId);
+        deps.stop.background(async () => {
+          const failed = await goOn(paseo, agentId);
+          if (failed) log(`agent ${logPart(agentId)} moved to Claude account ${logPart(decision.to)} but could not be opened again and told to go on: ${logPart(failed.message)}`);
+          const continued = failed === null;
+          try {
+            await store.addSwitch({ at, agentId, projectName: record.projectName, from, to: decision.to, reason: "limit", continued });
+          } catch (error) {
+            log(`could not handle the failed turn of agent ${logPart(agentId)}: ${logPart((error as Error).message)}`);
+            return;
+          }
+          log(`agent ${logPart(agentId)} moved from Claude account ${logPart(from)} to ${logPart(decision.to)}`);
+          notify(`switch:${agentId}:${decision.limitedUntil}`, notifications.switched(label(from), label(decision.to), decision.limitedUntil, at), agentId);
+        });
         return;
       }
     }
@@ -607,7 +647,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (!store.waiting()[agent.id]) return;
     await store.setWaiting(agent.id, null);
     log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
-  });
+  }, { budgetMs: TURN_BEFORE_SHARE_MS });
 
   host.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     seen(paseo);
@@ -615,7 +655,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     await onTurnFailed(agent.id, agent.background, paseo).catch((error: Error) =>
       log(`could not handle the failed turn of agent ${logPart(agent.id)}: ${logPart(error.message)}`),
     );
-  });
+  }, { budgetMs: TURN_AFTER_SHARE_MS });
 
   host.handle(claudeStatusRpc, async (_input, { paseo }) => {
     seen(paseo);
@@ -629,7 +669,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const names = account ? [account] : settings.accounts.map((a) => a.name);
     const models = [null, ...modelsInUse()];
     await Promise.all(names.flatMap((name) => models.map((model) => check(name, 0, model))));
-    await resuming;
+    let cancel = () => {};
+    await Promise.race([resuming, new Promise<void>((resolve) => (cancel = deps.later(CHECK_WAITS_FOR_RESUMES_MS, resolve)))]);
+    cancel();
     return status();
   });
 

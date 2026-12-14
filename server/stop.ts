@@ -12,10 +12,22 @@ import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
 
+/**
+ * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
+ * with all of the plugin's handlers of it, which Paseo calls one after another in one request. Paseo
+ * gives up on a request after 30 s (`REQUEST_TIMEOUT_MS` in `packages/server/src/server/plugins/runtime.ts`
+ * as of 0.21.2; the upstream watch follows it) and then calls no handler of that hook it has not called
+ * yet; the 5 s left are for Paseo's own way there and back.
+ */
+export const PASEO_REQUEST_BUDGET_MS = 25_000;
+
 /** A value as it crosses the wire; the SDK's `PluginWireInput`, which its root does not export. */
 type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 
-/** What the plugin answers once its stop has begun, and what a write or a change refused after it throws. */
+/**
+ * What the plugin answers once its stop has begun, and what a refused call throws: a Paseo change or a
+ * notification once the stop has begun, a write once it is over.
+ */
 export class PluginStoppedError extends Error {
   constructor() {
     super("The plugin stopped");
@@ -23,12 +35,23 @@ export class PluginStoppedError extends Error {
   }
 }
 
+/**
+ * What an RPC or a usage read answers once its budget (`PASEO_REQUEST_BUDGET_MS`) has run out, and what a
+ * launch hook (`LaunchHook`) throws once its share has: Paseo then fails the launch.
+ */
+export class PluginLateError extends Error {
+  constructor() {
+    super("The plugin did not answer in time");
+    this.name = "PluginLateError";
+  }
+}
+
 type PaseoApi = PluginHookContext["paseo"];
 
 /**
- * The calls of Paseo's API the plugin makes, each named a read (changes nothing) or a change
- * (refused once the stop is over), by the handle they are made on: `agents`, `projects` and
- * `providers` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
+ * The calls of Paseo's API the plugin makes, each named a read (changes nothing, never refused) or a
+ * change (refused once the stop has begun), by the handle they are made on: `agents`, `projects`
+ * and `providers` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
  * `timeline`. A call not listed here cannot be made from plugin code.
  */
 export const PASEO_CALLS = {
@@ -77,10 +100,49 @@ export type RpcHandle = <I extends ZodType, O extends ZodType>(
   handler: (input: ZodOutput<I>, context: RpcContext) => Wire<ZodInput<O>> | Promise<Wire<ZodInput<O>>>,
 ) => void;
 
-/** Registers a hook handler, as `PluginServerContext.addHook` does. */
+/**
+ * The hooks whose answer can carry a session: Paseo's SDK lets them answer a request with `env`, the variables
+ * a launch gets. Once its share has run out, such a hook refuses the launch rather than leave its request as it
+ * is, which would let the launch go on without its session: as before the budget, when Paseo's own time for the
+ * request ran out and it failed the launch.
+ */
+export type LaunchHook = {
+  [Name in keyof PluginHooks]: PluginHooks[Name] extends { result: infer Result } ? ("env" extends keyof Result ? Name : never) : never;
+}[keyof PluginHooks];
+
+/**
+ * The launch hooks by name, for the registration to look up: the type takes exactly the names of `LaunchHook`,
+ * so a hook Paseo adds whose answer has `env` fails the typecheck until it is named here.
+ */
+const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
+  "agent.create.before": true,
+  "agent.open.before": true,
+  "terminal.create.before": true,
+  "command.run.before": true,
+};
+
+/** A hook handler's share of the request budget. */
+export interface HookShare {
+  /**
+   * How long the handler may take, in ms. Left out, it takes what the handlers of the same hook
+   * registered before it left of `PASEO_REQUEST_BUDGET_MS`, so a handler registered after it cannot
+   * get a share at all.
+   */
+  budgetMs?: number;
+}
+
+/**
+ * Registers a hook handler, as `PluginServerContext.addHook` does, with its share of the request
+ * budget: once the share has run out, a launch hook (`LaunchHook`) throws `PluginLateError`, so Paseo
+ * fails the launch, and any other hook gives Paseo `undefined` (the request left as it is); either way
+ * the handler runs on as work the stop counts. Which a hook does follows from its name alone: no
+ * registration chooses it. Throws when the shares of one hook's handlers would together pass
+ * `PASEO_REQUEST_BUDGET_MS`.
+ */
 export type AddHook = <Name extends keyof PluginHooks>(
   name: Name,
   handler: (payload: PluginHookPayload<Name>, context: HookContext) => Promise<PluginHookResult<Name>>,
+  share?: HookShare,
 ) => () => void;
 
 /** The plugin's way to Paseo: what its parts register and call, all of it behind the stop. */
@@ -92,11 +154,27 @@ export interface PluginHost {
   notify(input: PluginNotificationSendInput): Promise<PluginNotificationSendResult | undefined>;
 }
 
-/** What background work asks of the stop: whether it has begun, and a signal that aborts then. */
+/** What background work asks of the stop: whether it has begun, a signal that aborts then, and to be counted. */
 export interface StopState {
   readonly begun: boolean;
   readonly signal: AbortSignal;
+  /**
+   * Runs `work`, which an RPC, a hook or a timer hands on so as to answer first, and counts it as
+   * under way: the stop waits for it as for the call that began it, and it runs under the same
+   * refusals. Started once the stop has begun too, as the rest of the work under way that hands it
+   * on. `work` catches its own errors: a rejection is dropped.
+   */
+  background(work: () => Promise<void>): void;
 }
+
+/** Runs `fire` once `ms` have passed; answers what cancels it. */
+export type Timer = (ms: number, fire: () => void) => () => void;
+
+const timer: Timer = (ms, fire) => {
+  const handle = setTimeout(fire, ms);
+  handle.unref?.();
+  return () => clearTimeout(handle);
+};
 
 /** Counts `promise` in `set` until it settles. */
 function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
@@ -109,21 +187,39 @@ function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
 }
 
 /**
- * The plugin's stop, with its two moments. Once it has begun (`begin`), nothing new starts: every
- * RPC and usage read answers `PluginStoppedError` before its handler runs, every hook does nothing,
- * the hooks are taken away, and background work sees `begun`. Once it is over (`end`, when the
- * plugin's stop function returns, also after it ran out of time), nothing lands: every write to
- * the data folder (`land`, see `DataFolder`) and every Paseo call that changes something refuses
- * with `PluginStoppedError` at the moment it would happen. Neither relies on Paseo to stop calling.
+ * The plugin's stop, with its two moments. Once it has begun (`begin`), nothing new starts and
+ * nothing changes in Paseo: every RPC and usage read answers `PluginStoppedError` before its handler
+ * runs, every hook does nothing, the hooks are taken away, background work sees `begun`, and every
+ * Paseo call of the kind "change" and every notification throws `PluginStoppedError` at the moment
+ * it would be made, also from an RPC, a hook or background work already under way; reads are not
+ * refused. Once it is over (`end`, when the plugin's stop function returns, also after it ran out of
+ * time), nothing lands: every write to the data folder (`land`, see `DataFolder`) refuses with
+ * `PluginStoppedError`; until then, work under way still writes. Neither relies on Paseo to stop
+ * calling, and no caller needs a check of its own: a refused call throws, so its caller's own error
+ * path runs.
+ *
+ * Every request of Paseo is answered within `PASEO_REQUEST_BUDGET_MS`: an RPC or a usage read answers
+ * `PluginLateError` once it has run out, a hook handler once its share has (`HookShare`) throws
+ * `PluginLateError` for a launch hook (`LaunchHook`) and answers `undefined` for any other; the work
+ * goes on, counted as under way.
  */
 export class PluginStop implements Landing, StopState {
   private moment: "running" | "begun" | "over" = "running";
   private readonly began = new AbortController();
-  /** RPCs, hooks and usage reads under way. */
+  /** RPCs, hooks and usage reads under way, and the background work they handed on. */
   private readonly calls = new Set<Promise<unknown>>();
   /** Writes under way. */
   private readonly landings = new Set<Promise<unknown>>();
   private readonly removers: Array<() => void> = [];
+  /** The shares of the request budget given to each hook's handlers so far, together. */
+  private readonly hookShares = new Map<string, number>();
+  private readonly timer: Timer;
+
+  /** `options.timer` times the request budget; a timer by default, replaceable for tests. */
+  constructor(options: { timer?: Timer } = {}) {
+    this.timer = options.timer ?? timer;
+  }
+
 
   get begun(): boolean {
     return this.moment !== "running";
@@ -136,16 +232,29 @@ export class PluginStop implements Landing, StopState {
   /** The one way the plugin registers with and calls Paseo; `server` itself is used nowhere else. */
   host(server: PluginServerContext): PluginHost {
     const stopped = () => Promise.reject(new PluginStoppedError());
+    const late = () => Promise.reject(new PluginLateError());
+    const nothing = () => Promise.resolve(undefined);
     return {
       handle: (contract, handler) =>
         server.handle(contract, (input, context) =>
-          this.run(() => handler(input, { paseo: this.paseo(context.paseo) }), stopped),
+          this.run(() => handler(input, { paseo: this.paseo(context.paseo) }), stopped, PASEO_REQUEST_BUDGET_MS, late),
         ),
-      addHook: (name, handler) => {
+      addHook: (name, handler, share = {}) => {
+        const given = this.hookShares.get(name) ?? 0;
+        const budgetMs = share.budgetMs ?? PASEO_REQUEST_BUDGET_MS - given;
+        if (!(budgetMs > 0) || given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
+          throw new Error(
+            `The handlers of ${name} would take ${given + budgetMs} ms together, beyond the ${PASEO_REQUEST_BUDGET_MS} ms of a request`,
+          );
+        }
+        this.hookShares.set(name, given + budgetMs);
+        const ranOut = Object.hasOwn(LAUNCH_HOOKS, name) ? late : nothing;
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal }),
-            () => Promise.resolve(undefined),
+            nothing,
+            budgetMs,
+            ranOut,
           )) as Parameters<typeof server.addHook<typeof name>>[1]);
         this.removers.push(remove);
         return remove;
@@ -162,11 +271,11 @@ export class PluginStop implements Landing, StopState {
       registerUsageSource: (source) =>
         server.registerUsageSource?.({
           ...source,
-          discover: (scope) => this.run(() => source.discover(scope), stopped),
-          fetch: (input) => this.run(() => source.fetch(input), stopped),
+          discover: (scope) => this.run(() => source.discover(scope), stopped, PASEO_REQUEST_BUDGET_MS, late),
+          fetch: (input) => this.run(() => source.fetch(input), stopped, PASEO_REQUEST_BUDGET_MS, late),
         }),
       notify: async (input) => {
-        this.refuseOnceOver();
+        this.refuseOnceBegun();
         return server.notifications?.send(input);
       },
     };
@@ -180,9 +289,20 @@ export class PluginStop implements Landing, StopState {
     for (const remove of this.removers.splice(0)) remove();
   }
 
-  /** Resolves once every RPC, hook and usage read under way has ended. */
+  /** Resolves once every RPC, hook and usage read under way has ended, with the background work they handed on. */
   async idle(): Promise<void> {
-    await Promise.all([...this.calls]);
+    // Work under way may hand on more while the stop waits.
+    while (this.calls.size > 0) await Promise.all([...this.calls]);
+  }
+
+  background(work: () => Promise<void>): void {
+    let running: Promise<void>;
+    try {
+      running = work();
+    } catch (error) {
+      running = Promise.reject(error);
+    }
+    track(this.calls, running);
   }
 
   /**
@@ -202,12 +322,20 @@ export class PluginStop implements Landing, StopState {
     return landing;
   }
 
-  private refuseOnceOver(): void {
-    if (this.moment === "over") throw new PluginStoppedError();
+  /**
+   * Throws `PluginStoppedError` once the stop has begun: a Paseo change or a notification is refused
+   * then, never left to do nothing, so a caller cannot take it for done (an agent reloaded, a run
+   * archived) and `undefined` from `notify` keeps meaning only that Paseo has no notifications.
+   */
+  private refuseOnceBegun(): void {
+    if (this.begun) throw new PluginStoppedError();
   }
 
-  /** Runs `work` unless the stop has begun (then `stopped`), and counts it as under way until it settles. */
-  private run<T>(work: () => T | Promise<T>, stopped: () => Promise<T>): Promise<T> {
+  /**
+   * Runs `work` unless the stop has begun (then `stopped`), and counts it as under way until it
+   * settles; answers what it answers, or `late` once `budgetMs` have passed.
+   */
+  private run<T>(work: () => T | Promise<T>, stopped: () => Promise<T>, budgetMs: number, late: () => Promise<T>): Promise<T> {
     if (this.begun) return stopped();
     let result: Promise<T>;
     try {
@@ -216,17 +344,24 @@ export class PluginStop implements Landing, StopState {
       return Promise.reject(error);
     }
     track(this.calls, result);
-    return result;
+    let cancel = () => {};
+    const ranOut = new Promise<T>((resolve, reject) => {
+      cancel = this.timer(budgetMs, () => void late().then(resolve, reject));
+    });
+    return Promise.race([result, ranOut]).finally(() => cancel());
   }
 
-  /** `api` with only the calls in `PASEO_CALLS`; a change refuses once the stop is over. */
+  /**
+   * `api` with only the calls in `PASEO_CALLS`; each call named a change there refuses once the stop
+   * has begun, so a change added to `PASEO_CALLS` is refused without a change here.
+   */
   private paseo(api: PaseoApi): PaseoCalls {
     const wrap = (handle: object, calls: Record<string, "read" | "change">) =>
       Object.fromEntries(
         Object.entries(calls).map(([name, kind]) => [
           name,
           async (...args: unknown[]) => {
-            if (kind === "change") this.refuseOnceOver();
+            if (kind === "change") this.refuseOnceBegun();
             return (handle as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
           },
         ]),

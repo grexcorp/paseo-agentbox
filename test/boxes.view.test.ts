@@ -8,6 +8,7 @@ import fc from "fast-check";
 import {
   boxesView,
   changeDialog,
+  dialogShown,
   claudeProjectView,
   deleteDialog,
   newBoxCheck,
@@ -25,7 +26,7 @@ import {
 } from "../client/boxes-view";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups } from "../client/box-groups-view";
 import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups, type GroupsChange } from "../shared/box-groups";
-import { updateDocument, type Updatable } from "../client/settings-update";
+import { resetOffered, updateDocument, type ResetOffer, type Updatable } from "../client/settings-update";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -891,7 +892,13 @@ test("B9: box fields are shown as plain text only, and links open only through o
 
 // ---- Own groups --------------------------------------------------------------------------------
 
-const groups = (saved: GroupsState["saved"], collapsed: string[] = []): GroupsState => ({ saved, collapsed: new Set(collapsed) });
+const groups = (saved: GroupsState["saved"], collapsed: string[] = [], clear: ResetOffer | null = null): GroupsState => ({ saved, clear, collapsed: new Set(collapsed) });
+/** An offer to clear groups that are invalid, as the screen gets it from `resetOffered`; opaque to the view model. */
+const CLEAR_OFFER: ResetOffer = (() => {
+  const offer = resetOffered({ status: "invalid", reset: async () => true });
+  assert.ok(offer !== null);
+  return offer;
+})();
 const groupDoc = (list: Array<[string, string]>, memberOf: Record<string, string> = {}): BoxGroups =>
   boxGroupsSchema.parse({ groups: list.map(([id, name]) => ({ id, name })), memberOf });
 /** Each section: title, count, collapsed, row titles, and what it says when it has no rows. */
@@ -977,13 +984,14 @@ test("with groups: a section per group in the order made, with its count, then O
 });
 
 test("G6: saved groups that cannot be read show as no groups with one plain notice; the one way out is to clear them", () => {
-  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("unreadable", ["g1"]));
+  // Invalid groups: the screen has no groups and an offer to clear them.
+  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups(null, ["g1"], CLEAR_OFFER));
   assert.deepEqual(sectionsOf(view).map((s) => s[0]), ["Projects", "Other boxes"]);
   assert.deepEqual(view.groupsNotice, { text: "The saved groups can't be read, so the list shows no groups.", clear: "Clear Groups…" });
   assert.equal(view.groupsButton, null);
   assert.deepEqual([...view.projects, ...view.others].map((r) => r.move), [null, null, null]);
   // Also without a box overview.
-  assert.deepEqual(boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups("unreadable")).groupsNotice, view.groupsNotice);
+  assert.deepEqual(boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups(null, [], CLEAR_OFFER)).groupsNotice, view.groupsNotice);
   // Clearing asks first, in one sentence; the screen then resets the document, which reads as no groups.
   assert.deepEqual(clearGroupsDialog(), {
     title: "Clear groups",
@@ -991,8 +999,28 @@ test("G6: saved groups that cannot be read show as no groups with one plain noti
     confirm: "Clear Groups",
   });
   assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
-  // Readable groups: no notice.
+  // Readable groups: no notice; groups that load: none either. Clear Groups comes from the offer alone.
   assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS)).groupsNotice, null);
+  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(null)).groupsNotice, null);
+});
+
+test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, read again or written by another app), so it never reopens unasked; other dialogs stay", () => {
+  const clear = { kind: "clearGroups" } as const;
+  const edit = { kind: "groups" } as const;
+  assert.equal(dialogShown(clear, CLEAR_OFFER), clear);
+  assert.equal(dialogShown(clear, null), null);
+  assert.equal(dialogShown(edit, null), edit);
+  assert.equal(dialogShown(edit, CLEAR_OFFER), edit);
+  assert.equal(dialogShown(null, CLEAR_OFFER), null);
+});
+
+test("G6: saved groups whose read failed (not invalid) show as no groups with one notice that offers to read them again, never to clear them", () => {
+  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("unread", ["g1"]));
+  assert.deepEqual(sectionsOf(view).map((s) => s[0]), ["Projects", "Other boxes"]);
+  assert.deepEqual(view.groupsNotice, { text: "The saved groups couldn't be read just now, so the list shows no groups.", reload: "Reload" });
+  assert.equal(view.groupsButton, null);
+  assert.deepEqual([...view.projects, ...view.others].map((r) => r.move), [null, null, null]);
+  assert.deepEqual(boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups("unread")).groupsNotice, view.groupsNotice);
 });
 
 const anyGroups: fc.Arbitrary<GroupsState> = fc
@@ -1009,8 +1037,9 @@ const anyGroups: fc.Arbitrary<GroupsState> = fc
   .chain(({ groups: list, memberOf, collapsed }) => {
     const parsed = boxGroupsSchema.safeParse({ groups: list, memberOf });
     return fc.constantFrom<GroupsState>(
-      { saved: parsed.success ? parsed.data : "unreadable", collapsed: new Set(collapsed) },
-      { saved: "unreadable", collapsed: new Set() },
+      parsed.success ? { saved: parsed.data, clear: null, collapsed: new Set(collapsed) } : { saved: null, clear: CLEAR_OFFER, collapsed: new Set(collapsed) },
+      { saved: null, clear: CLEAR_OFFER, collapsed: new Set() },
+      { saved: "unread", clear: null, collapsed: new Set(collapsed) },
       NO_GROUPS_STATE,
     );
   });
@@ -1024,7 +1053,7 @@ test("G5: with or without groups, every row the tab has is shown in exactly one 
         assert.deepEqual(new Set(inSections), new Set([...view.projects, ...view.others]));
         assert.equal(inSections.length, view.projects.length + view.others.length);
         const saved = g.saved;
-        if (saved === null || saved === "unreadable" || saved.groups.length === 0) {
+        if (saved === null || saved === "unread" || saved.groups.length === 0) {
           assert.deepEqual(view.sections.map((s) => s.id), view.others.length > 0 ? [null, null] : [null]);
         } else {
           for (const s of view.sections) {

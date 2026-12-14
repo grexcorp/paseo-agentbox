@@ -30,9 +30,10 @@ import {
 } from "../shared/claude-settings";
 import type { Changed } from "../shared/settings";
 import { accountOptions, accountViews, recommendationView, switchLine, waitingLine, type AccountView } from "./claude-view";
+import { useDialogWrite } from "./dialog-write";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
-import { resetAndSay, SETTINGS_TEXTS, updateChanged } from "./settings-update";
+import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { AccountPiece, AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill, usePhone } from "./visuals";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -87,6 +88,8 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
 
   if (settings.status === "loading") return <Loading />;
   if (settings.status !== "ready" || !settings.values) {
+    // The reset is shown exactly where the document is offered one (D5).
+    const resetOffer = resetOffered(settings);
     return (
       <SettingsSection title="Claude accounts">
         <SettingsCard>
@@ -97,12 +100,12 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
             <StatusPill tone="danger" label="Error" theme={theme} />
           </SettingsRow>
           <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
-          {settings.status === "invalid" ? (
+          {resetOffer !== null ? (
             <SettingsAction
               label="Restore the default settings"
               hint="Clears the list of Claude accounts on this host; the Agent Vault settings stay"
               actionLabel="Reset"
-              onPress={() => void resetAndSay(settings, toast)}
+              onPress={() => void resetAndSay(resetOffer, toast)}
             />
           ) : null}
         </SettingsCard>
@@ -369,6 +372,9 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
 function AddAccount({ values, saveChanged }: Shared) {
   const [name, setName] = useState("");
   const [formKey, setFormKey] = useState(0);
+  // A form, not a dialog: it never closes. Its write goes through the dialogs' hook (D4): one at a time, the field
+  // and Add disabled meanwhile, and the field emptied only once the account was added.
+  const { busy, send } = useDialogWrite(() => undefined);
   const trimmed = name.trim();
   const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
   return (
@@ -379,17 +385,20 @@ function AddAccount({ values, saveChanged }: Shared) {
         placeholder="work"
         initialValue=""
         onChangeText={setName}
+        disabled={busy}
         error={problem}
       />
       <SettingsAction
         label={values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"}
         actionLabel="Add"
-        disabled={trimmed === "" || problem !== null}
+        disabled={busy || trimmed === "" || problem !== null}
         onPress={() =>
-          void saveChanged((v) => addAccount(v, trimmed)).then((saved) => {
-            if (!saved) return;
-            setName("");
-            setFormKey((k) => k + 1);
+          send(() => saveChanged((v) => addAccount(v, trimmed)), {
+            stay: true,
+            then: () => {
+              setName("");
+              setFormKey((k) => k + 1);
+            },
           })
         }
       />

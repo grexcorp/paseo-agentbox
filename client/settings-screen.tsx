@@ -37,7 +37,7 @@ import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
-import { resetAndSay, SETTINGS_TEXTS } from "./settings-update";
+import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 
@@ -296,6 +296,8 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
 
   if (settings.status === "loading") return <Loading />;
   if (settings.status !== "ready" || !values || !current) {
+    // The reset is shown exactly where the document is offered one (D5).
+    const resetOffer = resetOffered(settings);
     return (
       <SettingsSection title="Status">
         <SettingsCard>
@@ -306,12 +308,12 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             <StatusPill tone="danger" label="Error" theme={theme} />
           </SettingsRow>
           <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
-          {settings.status === "invalid" ? (
+          {resetOffer !== null ? (
             <SettingsAction
               label="Restore the default settings"
               hint="Clears every value of this plugin on this host"
               actionLabel="Reset"
-              onPress={() => void resetAndSay(settings, toast)}
+              onPress={() => void resetAndSay(resetOffer, toast)}
             />
           ) : null}
         </SettingsCard>

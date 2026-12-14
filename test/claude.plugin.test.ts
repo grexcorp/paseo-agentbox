@@ -199,6 +199,14 @@ async function leaveWaiting(h: ReturnType<typeof start>["h"], agentIds = ["agent
   for (const agentId of agentIds) await h.runHook("agent.turn.after", failedTurn(agentId));
 }
 
+/**
+ * Waits until the move a failed turn decided is recorded: the reopening, and what is recorded and told of it,
+ * run after the hook has answered.
+ */
+async function moveRecorded(h: ReturnType<typeof start>["h"], count = 1) {
+  await until(async () => (await h.rpc("agent-vault.claude.status", {})).switches.length === count, "the move is recorded");
+}
+
 function failedTurn(agentId = "agent-1") {
   return {
     agent: { id: agentId, workspaceId: "ws-a", parentAgentId: null, provider: "claude", cwd: "/p", title: null, background: false, metadata: {} },
@@ -280,6 +288,7 @@ test("C5: a failed turn at the limit moves the agent, opens it again and tells i
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.answers.a = usage(1, 0.7, 429);
   await h.runHook("agent.turn.after", failedTurn());
+  await until(() => h.notifications.some((n) => /moved to Claude account Second/.test(n.title)), "the move is told");
   assert.deepEqual(h.reloaded, ["agent-1"]);
   assert.deepEqual(h.sent, [{ id: "agent-1", text: "Continue." }]);
   const reopened = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
@@ -306,6 +315,7 @@ test("C2: an agent that cannot be opened again or told to go on is listed as not
   gateway.answers.a = usage(1, 0.7, 429);
   h.failingAgents.add("agent-1");
   await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
   const status = await h.rpc("agent-vault.claude.status", {});
   assert.deepEqual(
     status.switches.map((s: any) => [s.from, s.to, s.continued]),
@@ -696,6 +706,7 @@ test("C10: a turn that fails at a model's own limit moves the agent, though the 
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
   await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
   assert.deepEqual(h.reloaded, ["agent-1"]);
   const status = await h.rpc("agent-vault.claude.status", {});
   assert.deepEqual(status.switches.map((s: any) => [s.from, s.to]), [["a", "b"]]);
@@ -821,6 +832,7 @@ test("C11: after a restart, a move made at a model's own limit ends once a round
   await first.h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
   await first.h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(first.h);
   assert.deepEqual((await first.h.rpc("agent-vault.claude.status", {})).switches.map((s: any) => [s.from, s.to]), [["a", "b"]]);
   await first.stop();
 
@@ -883,6 +895,7 @@ test("C8: a turn that fails at a model's own limit moves the agent to an account
   gateway.seen = [];
   await h.runHook("agent.turn.after", failedTurn());
   assert.ok(modelsAsked().includes(`b ${FABLE}`), "b is checked with the model again");
+  await moveRecorded(h);
   const status = await h.rpc("agent-vault.claude.status", {});
   assert.deepEqual(status.switches.map((s: any) => [s.from, s.to]), [["a", "b"]]);
   assert.deepEqual(status.waiting, []);
@@ -1047,6 +1060,7 @@ test("C11: a move off an account at its 5-hour limit and its model's own holds u
   both.headers = { ...both.headers, "anthropic-ratelimit-unified-5h-utilization": "1", "anthropic-ratelimit-unified-7d-utilization": "0.7" };
   gateway.modelAnswers[`a ${FABLE}`] = both;
   await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
   assert.deepEqual(h.reloaded, ["agent-1"]);
   const reloaded = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
   assert.equal(reloaded.env.CLAUDE_GATEWAY_ACCOUNT, "b");
