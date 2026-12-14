@@ -36,9 +36,12 @@
   On a new host without either, the job of messages and scheduled runs is this plugin's from the start. A Switchboard
   installed later is not seen before the next start, and not at all once a change was saved here, since that keeps
   the job here: both plugins would then do it.
+- While messages are on with a listen address and port set, the plugin does the job only once that port is its own:
+  while another program holds it, none of the job is done, tidying up scheduled runs included, and the *Messages* tab
+  says so.
 - Right after a start, until that check is done, the job counts as Switchboard's: for that moment no run is tidied up,
   no agent gets a badge and the listener waits.
-- A folder the daemon cannot look at (for example `$PASEO_HOME/plugin-data` without the right to read it) counts as
+- A folder the daemon cannot look at (for example below a folder the daemon's user may not enter) counts as
   Switchboard on the host: until the next start, the job stays Switchboard's wherever the messages settings do not
   say where it is, and the log says why.
 - A leftover `plugin-data/switchboard` folder, also an empty one, counts as Switchboard: the *Messages* tab then

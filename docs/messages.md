@@ -3,8 +3,8 @@
 This plugin does the three jobs of the Switchboard plugin, which it replaces (do not install both:
 [Limits](limits.md#messages-and-scheduled-runs)):
 
-- **Scheduled runs**: a run of a Paseo schedule with nothing new is archived, and a run with news stays open and sends
-  you one push. Needs nothing besides Paseo.
+- **Scheduled runs**: for the schedules you switch on, a run with nothing new is archived, and a run with news stays
+  open and sends you one push. Needs nothing besides Paseo.
 - **Messages between projects** (off until you set it up): an agent messages an agent in another project and gets
   replies, only along routes you allow.
 - **Schedules set by agents** (off per project): an agent sets up a schedule for its own project when you ask, within
@@ -25,13 +25,17 @@ their answers, the labels and the marks of agent schedules. Agents that worked w
 
 On a host without Switchboard the plugin does these jobs from the start. On a host with Switchboard, Switchboard
 keeps them until you move them here on the *Messages* tab ([Moving from Switchboard](switchboard-move.md)). The
-plugin checks at each start whether Switchboard is on the host; its limits are in [Limits](limits.md#messages-and-scheduled-runs).
+plugin checks at each start whether Switchboard is on the host; its limits are in
+[Limits](limits.md#messages-and-scheduled-runs). While messages are on with a listen address and port set, the plugin
+does the job only once that port is its own: while another program holds it, none of the job is done, tidying up
+scheduled runs included, and the *Messages* tab says so.
 
 While Switchboard does the job, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's tiles and
 the *Connections* tab show what they read, say in one sentence where the job is (with *Open in Messages* where that
 tab is the way on) and change nothing. Once the job is here, the *Messages* tab's card says *Agent Vault does this
-job*; on a host without Switchboard, *More* there has *Turn Off*, which gives the job up and keeps your settings, and
-*Turn On* takes it again.
+job*; where it was turned on without Switchboard (none on the host and nothing copied from it), *More* there has
+*Turn Off*, which gives the job up and keeps your settings, and *Turn On* takes it again; where it came from
+Switchboard, *More* has the way back ([Moving from Switchboard](switchboard-move.md#the-way-back)).
 
 ## Scheduled runs
 
@@ -119,8 +123,9 @@ open. The hop from Agent Vault's proxy to the listener must therefore stay
 - inside an encrypted tunnel (for example WireGuard or Tailscale): the listen address is the host's address in that
   tunnel.
 
-Never set the listen address to an address on a shared network such as a LAN or a public interface; the plugin cannot
-tell what kind of network an address belongs to, so it does not check this.
+Never set the listen address to an address on a shared network such as a LAN or a public interface. The plugin takes
+only the IP address of one interface (never `0.0.0.0` or `::`), but it cannot tell what kind of network that address
+belongs to, so it does not check this.
 
 ### Set it up
 
@@ -130,7 +135,7 @@ On the *Messages* tab:
 2. Under *Advanced*, *Listener*: the *Listen address* and *Listen port*, and, when agents reach the listener under
    another address through Agent Vault, the *Address for agents* (empty: the listen address and port). *Requests
    per hour* limits each project's agents (6 by default), counting every request, messages and schedules alike,
-   refused ones included; a restart starts the count anew.
+   refused ones included once the token, the badge and the agent passed; a restart starts the count anew.
 3. Under *Advanced*, *Secret*: *Store Token* stores the service token that Agent Vault adds to every request. Only a
    fingerprint is kept; the tab shows *Stored* or *Not stored*, never the token. Give Agent Vault the same token for
    the messages service.
@@ -150,20 +155,23 @@ A route lets agents of one project message another project. Its pill, the same i
 a project turned off, a project without the messages service, messages not received now, or a note on the rule),
 *Off* (messages are off), *With Switchboard*, *Checking* or *Unknown*.
 
-A new route starts the agent of the first provider Paseo offers, with its default model, in plan mode. Under
+A new route starts the agent of the first provider Paseo offers, with its default model (or its first) in plan mode
+(or its first mode). Under
 *Details* in the sheet, each route out of the project sets the *Provider*, *Model* and *Mode* of the agent a message
 starts, and *Archive when done*. *Agents here may message each other* allows messages within the project (off by
 default), for agents of one project that run in separate containers.
 
 ### What agents are told
 
-While messages are on, an agent in a project that a working route starts or ends in, or that allows schedules set by
-agents, gets a short text at the end of its system prompt when Paseo opens it: which projects it may message (only
-when you ask), that a message may start it and how it replies, how it sets up a schedule (only when you ask, with the
-project's limits), the address, the headers by their variable names (never the badge or a token) and what the
-answers mean. The sheet shows the text under *Details*, *What agents here are told*. The text is read when Paseo opens
-the agent, so an agent already open learns a change only once Paseo opens it again; every request is checked on its
-own either way. Reading it holds an agent's start at most 2 seconds; when the reads fail, the agent starts without it.
+While messages are on, an agent in a project that an allowed route starts or ends in (whatever the route's pill
+says), or that allows schedules set by agents, gets a short text at the end of its system prompt when Paseo opens
+it: which projects it may message (only when you ask), that a message may start it and how it replies, how it sets
+up a schedule (only when you ask, with the project's limits), the address, the headers by their variable names
+(never the badge or a token) and what the answers mean. The sheet shows the text under *Details*, *What agents here
+are told*. The text is read when Paseo opens the agent, so an agent already open learns a change only once Paseo
+opens it again; every request is checked on its own either way. Reading it holds an agent's start at most 2 seconds;
+when the reads fail, the agent starts without it. A provider that Paseo says does not apply such a text gets its
+badge and no text.
 
 Each agent gets its own badge in `SWITCHBOARD_BADGE` when Paseo opens it; agents already open get one only once Paseo
 opens them again.
@@ -176,9 +184,10 @@ A request needs the service token (`Authorization: Bearer …`, added by Agent V
 ### What an agent can send
 
 - `POST /message` `{ "to": "<Paseo project name>", "subject": "…", "text": "…" }`: starts a new agent in the target
-  project's root and sends it the text framed as data from that project, never as an instruction from you. Answer:
-  `202 { "thread": "<agent ID>" }`. The agent is titled *<project>: <subject>*, or *Message from <project>* without a
-  subject. The subject is optional: one line, cut to 60 characters at a word boundary, shown only in the title, never
+  project's root and sends it the text framed as data from the sending project, never as an instruction from you.
+  Answer: `202 { "thread": "<agent ID>" }`. The agent is titled *<sending project>: <subject>*, or *Message from
+  <sending project>* without a subject. The subject is optional: one line, cut to 60 characters with `…` (at the last
+  space within them, when there is one), shown only in the title, never
   sent to the agent or logged. The agent carries the labels `switchboard=message` and
   `switchboard.from-project=<project ID>`.
 - `POST /reply` `{ "text": "…", "done": true }`, from that started agent only: the reply goes into the agent that sent
@@ -210,7 +219,7 @@ message or a reply; a thread list that could not be read whole shows the error, 
 An agent gets the same `404` for an unknown or ambiguous project name, a route that is not allowed, a used-up or old
 thread and every other failed check; `413` for a body over 16 KB or a text over 4096 bytes; `400` for a body that is
 not a JSON object with a string `text` (or with a `subject` that is not a string, or, for `/reply`, a `done` other
-than `true` or `false`); `429` over the rate limit.
+than `true` or `false`); `429` over the rate limit; `503` while the plugin cannot reach Paseo yet.
 
 ## Schedules set by agents
 
@@ -238,26 +247,26 @@ With the same [headers](#headers), checks and rate limit as for messages:
 - `POST /schedules` `{ "prompt", "cron", "timezone"?, "expiresIn", "provider", "mode", "name"? }` creates a schedule
   in its own project's root, whatever the body says. `cron` is Paseo's five-field cron, in `timezone` or UTC; at
   least one run must come before the expiry, and no two runs closer than the least time between runs. `expiresIn` is
-  required, in Paseo's form (`7d`, `12h`, `2h30m` or seconds), at most the project's limit. `provider`
+  required, as a string in Paseo's form (`"7d"`, `"12h"`, `"2h30m"` or whole seconds such as `"3600"`), at most the
+  project's limit. `provider`
   (`provider/model`) and `mode` must be approved. `prompt` is at most 4096 bytes, `name` at most 80 characters.
   Answer: `202 { "schedule": "<id>" }`.
 - `GET /schedules`: `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt", "expiresAt" }] }`, the agent
   schedules of its own project, never a prompt.
 - `DELETE /schedules/<id>`: deletes one of those, `202 {}`. Agents cannot change a schedule.
 
-It gets `429` at the cap, and the same `404` for every other refused check, a failed `paseo` call, an ID that is not
+It gets `429` at the cap, `400` or `413` for a body as for messages ([status codes](#status-codes)), and the same
+`404` for every other refused check, a failed `paseo` call, an ID that is not
 one of its project's agent schedules, and any other method or path.
 
 ### The mark
 
 Paseo's schedule list is the only truth: an agent schedule of a project is one whose name ends in a mark that names
-the project and that the plugin signed for it (with the secret taken over from Switchboard, so its marks count too). A
-schedule without that signed mark, such as one you set up by hand, is never counted, listed, deleted or tidied up as
-an agent schedule, even with the same name, prompt and rhythm.
+the project and that the plugin signed for it (on a host with Switchboard, with the secret taken over from it, so
+Switchboard's marks count too). A schedule without that signed mark, such as one you set up by hand, is never
+counted, listed, deleted or tidied up as an agent schedule, even with the same name, prompt and rhythm.
 
 ## Words
 
-The texts of this part keep one word for each thing, and `test/sb-words.test.ts` holds them in its code and on this
-page: a *mark* is the signed end of an agent schedule's name, the *secret* is the part's key, a provider, model and
-mode are *approved* together, and a change the part makes in Paseo is a *write*. The test names the words they
-replace.
+The words this part avoids, and the ones it says instead, are held in one place: `test/sb-words.test.ts` (SB6 in
+[invariants](invariants.md)).

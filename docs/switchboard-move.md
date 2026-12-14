@@ -15,7 +15,8 @@ a host without Switchboard there is nothing to move: the plugin does the job fro
 - **Agents keep working.** The secret, the variable `SWITCHBOARD_BADGE`, the headers and the address for agents stay
   the same, so badges, open threads (their replies and archive when done), agent schedules and the record of each
   handled run keep counting. No agent needs a restart; one that opens during the move gets the same badge from either
-  plugin.
+  plugin. Neither plugin knows how many replies the other sent on a thread, so a thread open during the move can get
+  up to 5 replies beyond its limit ([Security](security.md#messages-listener)).
 - **Installing and switching are separate.** After this plugin is installed or updated, the job stays with
   Switchboard, so the update can go live while Switchboard keeps working, and you switch later at a quiet moment.
 

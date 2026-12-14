@@ -82,14 +82,14 @@ changed in its own tab; the tab shows names only, never an address, a token or a
 ## Messages and scheduled runs
 
 This plugin replaces the Switchboard plugin and does its three jobs. **Scheduled runs**: a run of a Paseo schedule
-that has nothing to say (its answer is `silent`) is archived with its workspace, and a run with news stays open and
-sends you one push, on the *Scheduled runs* tab. **Messages between projects**: an agent asks an agent in another
-project for help and gets replies, only between projects you allow; agents reach the plugin's listener through Agent
-Vault, set up on the *Messages* tab, and a threads screen shows what runs. **Schedules set by agents**: an agent sets
-up a schedule for its own project when you ask, within limits you set per project in the *Connections* tab. Messages
-and schedules set by agents are off until you set them up. On a host without Switchboard the plugin does these jobs
-from the start; on a host with Switchboard, the *Messages* tab takes its settings over and switches the job here.
-Do not install Switchboard beside this plugin.
+you switch on that has nothing to say (its answer is `silent`) is archived (with its workspace, when no other agent
+works there), and a run with news stays open and sends you one push, on the *Scheduled runs* tab. **Messages between
+projects**: an agent asks an agent in another project for help and gets replies, only between projects you allow;
+agents reach the plugin's listener through Agent Vault, set up on the *Messages* tab, and a threads screen shows
+what runs. **Schedules set by agents**: an agent sets up a schedule for its own project when you ask, within limits
+you set per project in the *Connections* tab. Messages and schedules set by agents are off until you set them up. On
+a host without Switchboard the plugin does these jobs from the start; on a host with Switchboard, the *Messages* tab
+takes its settings over and switches the job here.
 
 [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md) has
 each step and what agents can send;
