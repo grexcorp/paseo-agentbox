@@ -1,9 +1,9 @@
 // The listener's requests, ported from Switchboard's `server/requests.ts`: first authenticate (the service token, the
 // agent ID and its badge, and the agent as Paseo has it), then, in the sending project's queue, the rate count and the
 // route. `/message` and `/reply` sequence their writes (`writes.ts`), and every write decides the request again
-// (`request-decision.ts`). Every request is answered from `RESPONSES` and logged in one line from `requestText`; a
-// route sets the fields of the line's subject. An exception anywhere is a 404. The schedules' routes (stage 3) create,
-// list and delete agent schedules in the sender's own project through Paseo's CLI.
+// (`request-decision.ts`). Every request is answered from `RESPONSES` or `refusalFor` (`texts.ts`) and logged in one
+// line from `requestText`; a route sets the fields of the line's subject. An exception anywhere is a 404. The
+// schedules' routes (stage 3) create, list and delete agent schedules in the sender's own project through Paseo's CLI.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
@@ -261,7 +261,10 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   /** Decides one request: the response and its log line. */
   async function decide(req: IncomingMessage): Promise<Decision> {
     const time = deps.now().toISOString();
-    const refuseEarly = (reason: RefusalReason): Decision => ({ response: refusalFor(reason), line: requestText.refused(time, refusalFor(reason).status, reason) });
+    const refuseEarly = (reason: RefusalReason): Decision => {
+      const response = refusalFor(reason);
+      return { response, line: requestText.refused(time, response.status, reason) };
+    };
     // Without a Paseo API nothing can be decided.
     const paseo = deps.paseo();
     if (paseo === null) return refuseEarly("no-paseo-api");

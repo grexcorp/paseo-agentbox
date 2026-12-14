@@ -216,16 +216,21 @@ message or a reply; a thread list that could not be read whole shows the error, 
 
 Every answer to a refused request comes from one table in the code (`REFUSAL_STATUS` in
 `server/switchboard/texts.ts`), and this is that table: a test holds the two together (SL8 in
-[invariants](invariants.md)). A reason is the word the plugin's log names for a refused request. The checks run one
-after another and the first that fails answers, so the same body can get a `404` from a check made before it is read.
+[invariants](invariants.md)). A reason is the word the plugin's log names for a refused request (`failed`: the
+request's handling threw). The checks run one after another and the first that fails answers, so the same body can
+get a `404` from a check made before it is read.
 
 | Status | Body | Reasons |
 |---|---|---|
-| `400` | `{"error":"bad request"}` | `bad-body`: the body is not a JSON object with the fields the route reads, in their types |
+| `400` | `{"error":"bad request"}` | `bad-body`: the body is not a JSON object, or one of the few fields below is not of its type |
 | `404` | `{"error":"not found"}` | every other reason: each failed check gets the same answer, so a request learns nothing of which one failed |
 | `413` | `{"error":"too large"}` | `body-too-large`, a body over 16 KB; `text-too-large`, a message's or a reply's text over 4096 bytes |
 | `429` | `{"error":"too many requests"}` | `rate-limited`, over the project's requests per hour; `over-cap`, a schedule at the project's cap |
 | `503` | `{"error":"unavailable"}` | `no-paseo-api`: any request, whatever its path, until a hook or a call from Paseo has handed the plugin its handle on Paseo after a start |
+
+`bad-body` covers only these fields: `text` (`/message`, `/reply`) and `prompt` (`/schedules`) that are not strings, a
+`/message`'s `subject` that is not a string and a `/reply`'s `done` other than `true` or `false`. Any other field of
+the wrong type (`to`, `name`, `timezone`, `cron` and the rest) fails a check and gets the `404`.
 
 ## Schedules set by agents
 
@@ -261,7 +266,7 @@ With the same [headers](#headers), checks and rate limit as for messages:
 - `DELETE /schedules/<id>`: deletes one of those, `202 {}`. Agents cannot change a schedule.
 
 Its answers come from the same table ([status codes](#status-codes)): `429` also at the project's cap, and a refused
-check, a prompt over 4096 bytes, a failed `paseo` call, an ID that is not one of its project's agent schedules and
+check (a prompt over 4096 bytes, a `name` or `timezone` that is not a string), a failed `paseo` call, an ID that is not one of its project's agent schedules and
 any other method or path all get the same `404`.
 
 ### The mark

@@ -662,20 +662,24 @@ export const detailText = {
   push: (result: PushResult) => pushResultText(result),
 };
 
-/** Marks a `Response` as built here; no other module can name it, so none builds a response by hand. */
-declare const builtHere: unique symbol;
-
 /**
- * A response: status and body. Built only in this file (`refusalFor` and `RESPONSES`), so a refusal's status is
- * never picked at its call site (docs/invariants.md SL8).
+ * A response: status and body. Only its type leaves this file, so only `refusalFor` and `RESPONSES` build one, and a
+ * refusal's status is never picked at its call site (docs/invariants.md SL8). The private field keeps an object of
+ * status and body, or a copy of a response with another status, from passing for one.
  */
-export interface Response {
-  readonly status: number;
-  readonly body: string;
-  readonly [builtHere]: true;
+class BuiltResponse {
+  readonly #builtHere = true;
+  constructor(
+    readonly status: number,
+    readonly body: string,
+  ) {}
 }
 
-const response = (status: number, body: string): Response => ({ status, body }) as Response;
+export type { BuiltResponse as Response };
+
+type Response = BuiltResponse;
+
+const response = (status: number, body: string): Response => new BuiltResponse(status, body);
 
 /** Every reason a request can be refused for: before its sender is known, after it, and a handler that failed. */
 export type Refused = RefusalReason | DecisionReason | "failed";

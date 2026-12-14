@@ -72,4 +72,7 @@ test("SL8: a response is built only in server/switchboard/texts.ts: an object of
   // @ts-expect-error A status picked by hand is no response; refusalFor and the success builders make them.
   const picked: Response = { status: 400, body: '{"error":"bad request"}' };
   assert.equal(picked.status, 400);
+  // @ts-expect-error Nor is a response copied with another status.
+  const changed: Response = { ...refusalFor("no-route"), status: 400 };
+  assert.equal(changed.status, 400);
 });
