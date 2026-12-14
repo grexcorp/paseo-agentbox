@@ -13,7 +13,7 @@ set out to do.
 
 - A finding is fixed when it can be shown: a test that fails on the current code, a line of the spec the change
   misses, or a rule it breaks. Security and data-loss findings are always fixed.
-- Each fix starts with a test that fails ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- Each fix starts with a test that fails.
 - Everything else (smells, style, maybes) starts no further round. It is not listed in the pull request; the
   maintainer keeps it in a notes file outside the repository.
 - A later round checks only the fixes and what they touch, not the whole change again.
