@@ -224,10 +224,11 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // Each of the part's hook handlers has the share of the request budget its own limit gives it (`hookShares`).
   const shares = hookShares(limits);
 
-  // The part's turn handler runs after the Claude accounts' one (registered before it in server/plugin.ts) and gets
-  // what that one's share leaves of the request budget (20 s of 25). It never throws, so Paseo goes on with the hook
-  // whatever the part meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that
-  // fails closed, so the handler ends within that limit and the one write that may be under way then, below its share.
+  // The part's turn handler runs after the Claude accounts' one (registered before it in server/plugin.ts). Its share
+  // (20 s) comes from its own limits (`hookShares`); with that one's 5 s it is the whole request budget of 25 s, so
+  // raising either fails the registration at start. It never throws, so Paseo goes on with the hook whatever the part
+  // meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed, so
+  // the handler ends within that limit and the one write that may be under way then, below its share.
   host.addHook("agent.turn.after", async (event, { paseo }) => {
     stage2.keepPaseo(paseo);
     await turnAfter(event, paseo, turnTime());

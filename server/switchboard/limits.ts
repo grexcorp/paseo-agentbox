@@ -29,10 +29,10 @@ export interface Limits {
   /**
    * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done).
    * A read started after it fails closed, so the handler ends within this and the limit of the one write that may
-   * be under way then (`paseoCallMs`). The handler runs after the Claude accounts' one of the same request and gets
-   * what that one's share (`TURN_AFTER_SHARE_MS`, 5 s) leaves of the request budget (`HookShare` in
-   * server/stop.ts), 20 s; its share is this, one write and `SHARE_MARGIN_MS` (`hookShares`), so a longer limit
-   * fails the part's registration and the part ends before its share runs out.
+   * be under way then (`paseoCallMs`). The handler's share of the request budget (`HookShare` in server/stop.ts) is
+   * this, one write and `SHARE_MARGIN_MS` (`hookShares`), 20 s, so the part ends before its share runs out. It runs
+   * after the Claude accounts' handler of the same request, whose share (`TURN_AFTER_SHARE_MS`, 5 s) and this one
+   * together are exactly the 25 s budget, so a longer limit fails the part's registration at start.
    */
   turnAfterMs: number;
   /**
