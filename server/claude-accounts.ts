@@ -542,7 +542,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const stale = outcome.kind === "stale" ? outcome.why : outcome.kind === "failed" ? staleBecause(decision, true) : null;
         if (stale) {
           const still = store.waitingOf(agentId) === waiting;
-          log(still ? `agent ${logPart(agentId)} keeps waiting for a Claude account: ${stale}` : `agent ${logPart(agentId)} is not told to go on: ${stale}`);
+          log(still ? `agent ${logPart(agentId)} keeps waiting for a Claude account: ${logPart(stale)}` : `agent ${logPart(agentId)} is not told to go on: ${logPart(stale)}`);
           continue;
         }
         if (outcome.kind === "failed") {
@@ -795,7 +795,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             log(`agent ${logPart(agentId)} moved to Claude account ${logPart(decision.to)} but could not be opened again and told to go on: ${logPart(outcome.error.message)}`);
           }
           if (outcome.kind === "stale") {
-            log(`agent ${logPart(agentId)} moved to Claude account ${logPart(decision.to)}; not opened again and told to go on, as ${outcome.why}`);
+            log(`agent ${logPart(agentId)} moved to Claude account ${logPart(decision.to)}; not opened again and told to go on, as ${logPart(outcome.why)}`);
           }
           const continued = outcome.kind === "done";
           try {
