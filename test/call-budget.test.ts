@@ -386,12 +386,32 @@ test("RB2: a hook handler whose share would take its hook's shares past the requ
   const handler = async () => undefined;
   host.addHook("agent.turn.after", handler, { budgetMs: 10_000 });
   assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 9_999 }), /beyond the 25000 ms of a request/);
-  // Left out, a share is what the handlers before it left; then nothing is left for another.
-  host.addHook("agent.turn.after", handler);
-  assert.throws(() => host.addHook("agent.turn.after", handler), /beyond the 25000 ms of a request/);
+  // A share of what the handlers before it left fits; then nothing is left for another.
+  host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 10_000 });
   assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: 1 }), /beyond the 25000 ms of a request/);
   // Another hook has a budget of its own.
   host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS });
+});
+
+test("RB2: a hook handler cannot be registered without its share: the typecheck refuses it, and so does the registration", () => {
+  const file = join(ROOT, "test", "held-hook-share.ts");
+  const code = [
+    'import type { PluginHost } from "../server/stop";',
+    "declare const host: PluginHost;",
+    'host.addHook("agent.turn.after", async () => undefined);',
+    'host.addHook("agent.turn.after", async () => undefined, {});',
+    'host.addHook("agent.turn.after", async () => undefined, { budgetMs: 1 });',
+  ].join("\n");
+  const program = programOf([file], new Map([[file, code]]));
+  const source = program.getSourceFile(file)!;
+  const refused = program.getSemanticDiagnostics(source).map((d) => source.getLineAndCharacterOfPosition(d.start!).line + 1);
+  assert.deepEqual([...new Set(refused)], [3, 4], "the typecheck refuses a registration without a share, and only those");
+  const host = new PluginStop().host(createHarness({}).server);
+  const unchecked = host.addHook as (name: string, handler: () => Promise<undefined>, share?: object) => () => void;
+  for (const share of [undefined, {}, { budgetMs: 0 }, { budgetMs: Number.NaN }]) {
+    assert.throws(() => unchecked("agent.turn.after", async () => undefined, share), /has no share of the request budget/, `share ${JSON.stringify(share)}`);
+  }
+  host.addHook("agent.turn.after", async () => undefined, { budgetMs: PASEO_REQUEST_BUDGET_MS });
 });
 
 /**
