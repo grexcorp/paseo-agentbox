@@ -372,11 +372,13 @@ test("keys that do not belong together are logged as such, holding neither value
   const dir = join(host.dir, "data");
   // A token change cut off between its files: the token hash landed, its fingerprint did not.
   const keys = await SwitchboardKeys.open(new DataFolder(dir, { land: (write) => write() }));
-  await keys.setTokenHash(sha256("service-token-1"));
+  // The check allows each change: the test is about the files, not about the decision a change rests on.
+  const allowed = async () => {};
+  await keys.setTokenHash(sha256("service-token-1"), allowed);
   const cut = new DataFolder(dir, { land: (write) => write() });
   const original = cut.writeTogether.bind(cut);
   cut.writeTogether = (files) => original(files.slice(0, 1));
-  await (await SwitchboardKeys.open(cut)).setTokenHash(sha256("service-token-2"));
+  await (await SwitchboardKeys.open(cut)).setTokenHash(sha256("service-token-2"), allowed);
   const values = [keys.secret.toString("hex"), sha256("service-token-1").toString("hex"), sha256("service-token-2").toString("hex")];
   const files = () => ["secret", "token-sha256", "fingerprint"].map((name) => readFileSync(join(dir, "switchboard", name), "utf8"));
   const before = files();

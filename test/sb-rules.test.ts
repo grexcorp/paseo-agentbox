@@ -16,6 +16,14 @@
 // - In `writes.ts`, in every function of stage 1's writes (one with a parameter typed `RunWriteDeps`), each write
 //   comes after a call of `stopped()` in the same function with no await between them, so stage 1 asks the stop right
 //   before its call and logs the stop's begin as such, not as a failed write (docs/invariants.md SR11).
+// - In `requests.ts`, a route reads nothing of Paseo itself: a call of the request's reads (`reads.…(`) lies only in
+//   `identify`, so whatever a route answers or writes rests on its decision's reads (`request-decision.ts`). And an
+//   answer that gives out Paseo's data (`DATA_ANSWERS`) has a decision as the last await before it in its function:
+//   nothing is awaited between the decision's reads and the answer (SR10's rule for answers, SS9).
+// - In `keys.ts`, the data folder is written (`writeTogether`, `remove`) only in `open`, for a first start's secret,
+//   or in a function with a parameter typed `KeyCheck` whose first await is that check and whose other awaits before
+//   the write are writes of the folder: a change of the keys asks the decision it rests on right before its files,
+//   also after a wait in the keys' queue (SK7).
 // A rule about a file that does not exist yet passes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,6 +31,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { PASEO_CALLS } from "../server/stop";
+import { RESPONSES } from "../server/switchboard/texts";
 import { isRunnableFunction, nodesIn, parseSource, writesIn } from "./source-code";
 
 const PART = join(import.meta.dirname, "..", "server", "switchboard");
@@ -31,6 +40,18 @@ const TEXTS = "texts.ts";
 const WRITES = "writes.ts";
 const READS = "reads.ts";
 const INDEX = "index.ts";
+const REQUESTS = "requests.ts";
+const KEYS = "keys.ts";
+
+/**
+ * Where each answer of `RESPONSES` that is built from values gets them: what Paseo holds, given out after a decision
+ * read it (`decision`), or what the request's own write made (`write`). The test below holds it to `RESPONSES`.
+ */
+const ANSWER_VALUES: Record<string, "decision" | "write"> = { listed: "decision", accepted: "write", scheduled: "write" };
+/** The answers that give out Paseo's data. */
+const DATA_ANSWERS = Object.keys(ANSWER_VALUES).filter((name) => ANSWER_VALUES[name] === "decision");
+/** The writes of the part's data folder. */
+const FOLDER_WRITES = { methods: ["writeTogether", "remove"], functions: [] };
 
 const callsOfKind = (kind: "read" | "change") =>
   [...new Set(Object.values(PASEO_CALLS).flatMap((calls) => Object.entries(calls).filter(([, k]) => k === kind).map(([name]) => name)))];
@@ -93,6 +114,86 @@ function undecidedWrites(code: string): string[] {
   return breaks;
 }
 
+/** The awaits of `code` that lie in the same function as `node`, by their place in the code. */
+function ownAwaits(source: ts.SourceFile, node: ts.Node): ts.AwaitExpression[] {
+  const inside = functionOf(node);
+  if (inside === null) return [];
+  return nodesIn(source)
+    .filter(ts.isAwaitExpression)
+    .filter((a) => {
+      const around = functionOf(a);
+      return around !== null && around.pos === inside.pos && around.end === inside.end;
+    });
+}
+
+/** Whether `node` lies in the body of a function declaration or method named `name`. */
+function inFunctionNamed(node: ts.Node, name: string): boolean {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if ((ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at)) && at.name !== undefined && ts.isIdentifier(at.name) && at.name.text === name) return true;
+  }
+  return false;
+}
+
+/**
+ * In `code` (the part's `requests.ts`): a call of the request's reads (a method other than `on` of something named
+ * `reads`) outside `identify`, and an answer that gives out Paseo's data after an await that is not its decision.
+ */
+function undecidedAnswers(code: string): string[] {
+  const source = parseSource(REQUESTS, code);
+  const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+  const breaks: string[] = [];
+  for (const node of nodesIn(source)) {
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) continue;
+    const { expression: receiver, name } = node.expression;
+    if (calleeName(receiver) === "reads" && name.text !== "on" && !inFunctionNamed(node, "identify")) {
+      breaks.push(`${REQUESTS}:${lineOf(node)}: reads Paseo in a route; a route's reads are its decision's, in request-decision.ts`);
+    }
+    if (ts.isIdentifier(receiver) && receiver.text === "RESPONSES" && DATA_ANSWERS.includes(name.text)) {
+      const start = node.getStart(source);
+      const last = ownAwaits(source, node)
+        .filter((a) => a.end <= start)
+        .sort((a, b) => a.end - b.end)
+        .at(-1);
+      if (last === undefined || !awaitsDecision(last)) {
+        breaks.push(`${REQUESTS}:${lineOf(node)}: RESPONSES.${name.text}( gives out Paseo's data after an await that is not its decision; answer right after the decision`);
+      }
+    }
+  }
+  return breaks;
+}
+
+/** Whether `fn` has a parameter typed `KeyCheck`; its name when it has. */
+function keyCheckOf(fn: ts.FunctionLikeDeclaration): string | null {
+  const param = fn.parameters.find((p) => p.type !== undefined && ts.isTypeReferenceNode(p.type) && ts.isIdentifier(p.type.typeName) && p.type.typeName.text === "KeyCheck");
+  return param !== undefined && ts.isIdentifier(param.name) ? param.name.text : null;
+}
+
+/**
+ * The writes of the data folder in `code` (the part's `keys.ts`) that do not ask their change's check right before:
+ * outside `open`, a write whose function takes no `KeyCheck`, or awaits anything but that check first and writes of
+ * the folder after it, before the write.
+ */
+function uncheckedKeyWrites(code: string): string[] {
+  const source = parseSource(KEYS, code);
+  const breaks: string[] = [];
+  const isFolderWrite = (a: ts.AwaitExpression) => ts.isCallExpression(a.expression) && FOLDER_WRITES.methods.includes(calleeName(a.expression.expression) ?? "");
+  for (const write of writesIn(new Map([[KEYS, code]]), FOLDER_WRITES)) {
+    if (inFunctionNamed(write.node, "open")) continue;
+    const inside = functionOf(write.node);
+    const check = inside === null ? null : keyCheckOf(inside);
+    const start = write.node.getStart();
+    const before = ownAwaits(source, write.node)
+      .filter((a) => a.end <= start)
+      .sort((a, b) => a.end - b.end);
+    const [first, ...rest] = before;
+    const asksFirst = first !== undefined && ts.isCallExpression(first.expression) && ts.isIdentifier(first.expression.expression) && first.expression.expression.text === check;
+    if (check === null || !asksFirst || !rest.every(isFolderWrite)) {
+      breaks.push(`${KEYS}:${write.line}: ${write.write} writes the keys without asking its KeyCheck right before; take the change's check and await it first`);
+    }
+  }
+  return breaks;
+}
+
 /** Whether `fn` is one of stage 1's writes: it has a parameter typed `RunWriteDeps`. */
 const takesRunDeps = (fn: ts.FunctionLikeDeclaration) =>
   fn.parameters.some((p) => p.type !== undefined && ts.isTypeReferenceNode(p.type) && ts.isIdentifier(p.type.typeName) && p.type.typeName.text === "RunWriteDeps");
@@ -130,6 +231,10 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
   }
   const writes = files.get(WRITES);
   if (writes !== undefined) breaks.push(...undecidedWrites(writes), ...unaskedWrites(writes));
+  const requests = files.get(REQUESTS);
+  if (requests !== undefined) breaks.push(...undecidedAnswers(requests));
+  const keys = files.get(KEYS);
+  if (keys !== undefined) breaks.push(...uncheckedKeyWrites(keys));
   for (const read of writesIn(files, READ_CALLS)) {
     if (read.file !== READS) add(read.file, read.line, `${read.write} reads Paseo; make it in ${READS}, where it gets its time limit`);
   }
@@ -341,6 +446,103 @@ test(`in ${WRITES}, a function that awaits a decision awaits nothing else betwee
   assert.deepEqual(check({ [WRITES]: before }), [`${WRITES}:2: .notify( comes after an await that is not its decision; decide right before the write`]);
   // Elsewhere the rule does not apply: writes are refused there anyway.
   assert.ok(check({ "stage1.ts": between }).every((b) => !b.includes("its decision")));
+});
+
+test(`in ${REQUESTS}, a route reads nothing itself, and an answer with Paseo's data comes right after its decision`, () => {
+  const decided = [
+    "async function identify(req: Req, reads: Reads) {",
+    "  const now = await reads.agent(id);",
+    "}",
+    "async function listSchedules(ctx: RequestContext) {",
+    "  const decided = await decideList(ctx);",
+    "  return answered(RESPONSES.listed(decided.schedules.map(scheduleRow)));",
+    "}",
+    "const reads = deps.reads.on(paseo);",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [REQUESTS]: decided }), []);
+  // The flaw this rule was made for: the list read in the route, the sender never looked up again after it.
+  const read = [
+    "async function listSchedules(ctx: RequestContext) {",
+    "  const listed = await ctx.reads.scheduleList();",
+    "  return answered(RESPONSES.listed(listed.rows.map(scheduleRow)));",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [REQUESTS]: read }), [
+    `${REQUESTS}:2: reads Paseo in a route; a route's reads are its decision's, in request-decision.ts`,
+    `${REQUESTS}:3: RESPONSES.listed( gives out Paseo's data after an await that is not its decision; answer right after the decision`,
+  ]);
+  const after = [
+    "async function listSchedules(ctx: RequestContext) {",
+    "  const decided = await decideList(ctx);",
+    "  await tellOwner(ctx);",
+    "  return answered(RESPONSES.listed(decided.schedules));",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [REQUESTS]: after }), [
+    `${REQUESTS}:4: RESPONSES.listed( gives out Paseo's data after an await that is not its decision; answer right after the decision`,
+  ]);
+  // An answer of what the request's own write made needs no decision of its own.
+  assert.deepEqual(check({ [REQUESTS]: "async function m(ctx: C) {\n  const made = await createIt(ctx);\n  return RESPONSES.accepted(made.id);\n}\n" }), []);
+  assert.deepEqual(check({ [REQUESTS]: "async function m(ctx: C) {\n  const now = await deps.reads.settings();\n}\n" }), [
+    `${REQUESTS}:2: reads Paseo in a route; a route's reads are its decision's, in request-decision.ts`,
+  ]);
+});
+
+test("every answer built from values says where its values come from: a decision's reads or the request's own write", () => {
+  const built = Object.entries(RESPONSES)
+    .filter(([, value]) => typeof value === "function")
+    .map(([name]) => name)
+    .sort();
+  assert.deepEqual(built, Object.keys(ANSWER_VALUES).sort());
+});
+
+test(`in ${KEYS}, a change of the keys asks its KeyCheck first, right before its files; only a first start's open writes without one`, () => {
+  const checked = [
+    "class Keys {",
+    "  static async open(data: DataFolder) {",
+    "    await data.remove(path);",
+    "    await data.writeTogether(files);",
+    "  }",
+    "}",
+    "async function writeSet(data: DataFolder, check: KeyCheck, hex: string | null) {",
+    "  await check();",
+    "  if (hex === null) await data.remove(path);",
+    "  await data.writeTogether(files);",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [KEYS]: checked }), []);
+  // The flaw this rule was made for: the decision made before the change waited in the queue, none asked in it.
+  const queued = [
+    "class Keys {",
+    "  setTokenHash(hash: Buffer) {",
+    "    return this.#change(async () => {",
+    "      await this.#data.writeTogether(files);",
+    "    });",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [KEYS]: queued }), [`${KEYS}:4: .writeTogether( writes the keys without asking its KeyCheck right before; take the change's check and await it first`]);
+  const between = [
+    "async function writeSet(data: DataFolder, check: KeyCheck) {",
+    "  await check();",
+    "  await other();",
+    "  await data.writeTogether(files);",
+    "}",
+    "async function late(data: DataFolder, check: KeyCheck) {",
+    "  await data.remove(path);",
+    "  await check();",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [KEYS]: between }), [
+    `${KEYS}:4: .writeTogether( writes the keys without asking its KeyCheck right before; take the change's check and await it first`,
+    `${KEYS}:7: .remove( writes the keys without asking its KeyCheck right before; take the change's check and await it first`,
+  ]);
 });
 
 test(`in ${WRITES}, a stage 1 write function asks stopped() after its last await, right before each write`, () => {

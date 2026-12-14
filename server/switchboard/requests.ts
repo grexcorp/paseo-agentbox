@@ -1,18 +1,19 @@
 // The listener's requests, ported from Switchboard's `server/requests.ts`: first authenticate (the service token, the
 // agent ID and its badge, and the agent as Paseo has it), then, in the sending project's queue, the rate count and the
-// route. `/message` and `/reply` sequence their writes (`writes.ts`), and every write decides the request again
+// route. `/message` and `/reply` sequence their writes (`writes.ts`), every write decides the request again, and a
+// route that gives out Paseo's data answers from a decision made after its last read of that data
 // (`request-decision.ts`). Every request is answered from `RESPONSES` or `refusalFor` (`texts.ts`) and logged in one
 // line from `requestText`; a route sets the fields of the line's subject. An exception anywhere is a 404. The
 // schedules' routes (stage 3) create, list and delete agent schedules in the sender's own project through Paseo's CLI.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
-import { agentSchedulesOf, createUnclearCreates, scheduleRow, type CliRunner } from "./agent-schedules";
+import { createUnclearCreates, scheduleRow, type CliRunner } from "./agent-schedules";
 import { bodyFields, parseObject, readBody } from "./body";
 import { badgeMatches, tokenMatches, type SwitchboardKeys } from "./keys";
 import { createRateWindow, type Counted } from "./rate";
 import type { Reads, ReadsModule } from "./reads";
-import { admitStage3, isRefusal, refuse, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
+import { admitStage3, decideList, isRefusal, refuse, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
@@ -173,14 +174,16 @@ async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields:
   return answered(RESPONSES.scheduled(created.id), detailText.push(push));
 }
 
-/** GET /schedules: the sender project's agent schedules, as one `ls` shows them. */
+/**
+ * GET /schedules: the sender project's agent schedules, as one `ls` shows them, decided after that list on the sender
+ * and the settings read again (`decideList`). Fail closed: without Paseo's list the part cannot tell which schedules
+ * are the project's.
+ */
 async function listSchedules(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
-  const listed = await ctx.reads.scheduleList();
-  // Fail closed: without Paseo's list the part cannot tell which schedules are the project's.
-  if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));
-  const own = agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId);
-  subject.listed = own.length;
-  return answered(RESPONSES.listed(own.map(scheduleRow)));
+  const decided = await decideList(ctx);
+  if (!decided.ok) return decided;
+  subject.listed = decided.schedules.length;
+  return answered(RESPONSES.listed(decided.schedules.map(scheduleRow)));
 }
 
 /** DELETE /schedules/<id>: only an agent schedule of the sender's project reaches the CLI. */

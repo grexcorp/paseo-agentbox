@@ -1,15 +1,16 @@
 // The decisions of the listener's requests and of the owner's delete, ported from Switchboard's
-// `server/request-decision.ts`: one per route that writes, each the whole of the route's rules on reads made when it is
-// called. A request's every write calls its route's decision in full, immediately before the Paseo or CLI call
-// (`writes.ts`): what the owner saved, archived, moved or renamed while the request waited in its project's queue or
-// on another call of its own counts. Each decision reads the settings last, so no other call lies between that read
-// and the write. A refusal here is a refusal by rule. Paseo offers no compare-and-set, so a change made between a
-// decision's reads and the write itself still slips through. Once the plugin's stop has begun, or once Switchboard
-// does the job again, every decision refuses. Every rule about time is decided on the decision's own decision time:
-// one read of the clock right after its last read, before anything else is awaited. Only the rate limit keeps the
-// time the request was counted, when its turn in its project's queue came (`counted`). A decision's refusal names in
-// its detail the write it did not reach, except for the request's own body and, for a delete, a list that cannot be
-// read or an ID that is no agent schedule of the project.
+// `server/request-decision.ts`: one per route that writes or gives out Paseo's data, each the whole of the route's
+// rules on reads made when it is called. A request's every write calls its route's decision in full, immediately
+// before the Paseo or CLI call (`writes.ts`), and the list's answer is built from its decision alone (`decideList`):
+// what the owner saved, archived, moved or renamed while the request waited in its project's queue or on another call
+// of its own counts. Each decision reads the settings last, so no other call lies between that read and the write or
+// answer. A refusal here is a refusal by rule. Paseo offers no compare-and-set, so a change made between a decision's
+// reads and the write itself still slips through. Once the plugin's stop has begun, or once Switchboard does the job
+// again, every decision refuses. Every rule about time is decided on the decision's own decision time: one read of the
+// clock right after its last read, before anything else is awaited. Only the rate limit keeps the time the request
+// was counted, when its turn in its project's queue came (`counted`). A decision's refusal names in its detail the
+// write it did not reach, except for the request's own body, a list's answer (no write) and, for a delete, a list
+// that cannot be read or an ID that is no agent schedule of the project.
 import { sameData } from "../../shared/same-data";
 import { REPLY_LIMIT } from "../../shared/switchboard/rpc";
 import {
@@ -356,6 +357,28 @@ export async function decidePush(ctx: RequestContext): Promise<{ ok: true; langu
   const settings = await settingsRead(ctx);
   if (isRefusal(settings)) return settings;
   return { ok: true, language: settings.pushLanguage };
+}
+
+export type ListDecision = { ok: true; schedules: AgentSchedule[] } | Refusal;
+
+/**
+ * `GET /schedules`: one `ls`, then the sender, then the settings (the part doing the job, stage 3 on for its project,
+ * the rate limit), and then the sender project's agent schedules in that list. As for a delete, the list is read first,
+ * so the sender and the settings are read after it: an answer gives out what Paseo lists only to an agent still placed
+ * in the project it lists, while the owner still lets it (SS1, SS9). A list that cannot be read needs no word on what it
+ * did not give out.
+ */
+export async function decideList(ctx: RequestContext): Promise<ListDecision> {
+  if (ctx.stopped()) return refuse("plugin-stopped");
+  const listed = await ctx.reads.scheduleList();
+  if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));
+  const own = await senderNow(ctx);
+  if (isRefusal(own)) return own;
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return settings;
+  const rules = admitStage3(settings, ctx.sender.projectId, ctx.counted);
+  if (isRefusal(rules)) return rules;
+  return { ok: true, schedules: agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId) };
 }
 
 export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;

@@ -129,8 +129,10 @@ function Messages({ theme }: PluginSurfaceProps) {
       try {
         if (action === "take-over" || action === "copy-again") {
           const answer = await importSettings({});
-          if (await update((doc) => importedInto(doc, answer.values))) toast.show(MESSAGES_TEXTS.takeover.copiedToast, { variant: "success" });
-          else toast.error(SETTINGS_TEXTS.notSaved);
+          // A switch saved since the import answered keeps the document as it is: then nothing was copied, and the toast says so.
+          const said = await updateChanged(update, (doc) => importedInto(doc, answer.values), SETTINGS_TEXTS.notSaved);
+          if (said === null) toast.show(MESSAGES_TEXTS.takeover.copiedToast, { variant: "success" });
+          else toast.error(said);
         } else if (!(await update(action === "switch" || action === "turn-on" ? switchTo : switchBack))) toast.error(SETTINGS_TEXTS.notSaved);
       } catch (error) {
         // The import's refusal is one sentence of the server's, never a value of Switchboard's files.
