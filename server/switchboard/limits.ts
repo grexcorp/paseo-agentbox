@@ -30,8 +30,8 @@ export interface Limits {
    * A read started after it fails closed, so the handler ends within this and the limit of the one write that may
    * be under way then (`paseoCallMs`). The handler runs after the Claude accounts' one of the same request and gets
    * what that one's share (`TURN_AFTER_SHARE_MS`, 5 s) leaves of the request budget (`HookShare` in
-   * server/stop.ts), 20 s; this and one write stay at least 2 s below that share, so the part ends before its share
-   * runs out (test/call-budget.test.ts compares them).
+   * server/stop.ts), 20 s; this and one write are the handler's own bound (`HookShare.boundMs`), which registering
+   * checks stays `HOOK_MARGIN_MS` (2 s) below that share, so the part ends before its share runs out.
    */
   turnAfterMs: number;
   /**

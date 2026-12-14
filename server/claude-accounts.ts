@@ -39,7 +39,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import type { PaseoCalls, PluginHost, StopState } from "./stop";
+import { answerWithin, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -139,14 +139,18 @@ export const GO_ON_CALL_MS = 10_000;
 export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
 
 /**
- * The Claude accounts' shares of the request budget (`HookShare`). The failed turn's checks take up to
- * `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision; a switch's reopening
- * runs after the answer. Beyond its share, the handler runs on as work the stop counts, so Paseo is held
- * only for the share: the one of `agent.turn.after` is kept small, as what it leaves is the Switchboard
- * part's handler's share, after it (`turnAfterMs` in server/switchboard/limits.ts).
+ * The Claude accounts' shares of the request budget (`HookShare`), and the bounds the handlers answer within
+ * (`HookShare.boundMs`). A message's end of a wait waits for the store's first read of its files; the failed
+ * turn's checks take up to `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision, and a
+ * switch's reopening runs after that. Each handler answers within its bound and hands the rest on as work the
+ * stop counts (`answerWithin`), so Paseo is held only for the bound: the share of `agent.turn.after` is kept small,
+ * as what it leaves is the Switchboard part's handler's share, after it (`turnAfterMs` in
+ * server/switchboard/limits.ts).
  */
 const TURN_BEFORE_SHARE_MS = 3_000;
+const TURN_BEFORE_BOUND_MS = 1_000;
 const TURN_AFTER_SHARE_MS = 5_000;
+const TURN_AFTER_BOUND_MS = 3_000;
 
 /** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
 const OPEN_CHECK_WAIT_MS = 5_000;
@@ -906,17 +910,21 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     seen(paseo);
     const own = telling.has(agent.id);
     if (!own) changed(agent.id, "messages");
-    if (!(await endWait(agent.id)) || own) return;
-    log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
-  }, { budgetMs: TURN_BEFORE_SHARE_MS });
+    await answerWithin(deps.stop, deps.later, TURN_BEFORE_BOUND_MS, async () => {
+      if (!(await endWait(agent.id)) || own) return;
+      log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
+    });
+  }, { budgetMs: TURN_BEFORE_SHARE_MS, boundMs: TURN_BEFORE_BOUND_MS });
 
   host.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     seen(paseo);
     if (outcome.kind !== "failed") return;
-    await onTurnFailed(agent.id, agent.background, paseo).catch((error: Error) =>
-      log(`could not handle the failed turn of agent ${logPart(agent.id)}: ${logPart(error.message)}`),
+    await answerWithin(deps.stop, deps.later, TURN_AFTER_BOUND_MS, () =>
+      onTurnFailed(agent.id, agent.background, paseo).catch((error: Error) =>
+        log(`could not handle the failed turn of agent ${logPart(agent.id)}: ${logPart(error.message)}`),
+      ),
     );
-  }, { budgetMs: TURN_AFTER_SHARE_MS });
+  }, { budgetMs: TURN_AFTER_SHARE_MS, boundMs: TURN_AFTER_BOUND_MS });
 
   host.handle(claudeStatusRpc, async (_input, { paseo }) => {
     seen(paseo);

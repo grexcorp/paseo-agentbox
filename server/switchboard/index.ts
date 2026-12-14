@@ -220,7 +220,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   host.addHook("agent.turn.after", async (event, { paseo }) => {
     stage2.keepPaseo(paseo);
     await turnAfter(event, paseo, turnTime());
-  });
+  }, { boundMs: limits.turnAfterMs + limits.paseoCallMs });
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
   // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it.
@@ -228,7 +228,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     stage2.keepPaseo(paseo);
     if (request.purpose === "history") return undefined;
     return stage2.openBefore(request, paseo);
-  });
+  }, { boundMs: limits.instructionsMs });
 
   /**
    * The one time limit of an RPC, started when the RPC begins: each call it makes gets what is left

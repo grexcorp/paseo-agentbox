@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
-import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
+import { HOOK_MARGIN_MS, PASEO_REQUEST_BUDGET_MS, PluginStop, type HookShare, type PluginHost } from "../server/stop";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
@@ -396,12 +396,6 @@ for (const onFailure of ["block", "start-without"] as const) {
   });
 }
 
-/**
- * How far a time limit inside a hook handler stays below the handler's share at least: room for a timer that fires
- * late on a busy daemon, and for what runs after the limit (an open's variables, handed back; a turn handler's log).
- */
-const SHARE_MARGIN_MS = 2_000;
-
 test("RB2: an agent's open decides its Claude account within a bound below the open hook's share, the read of the settings included, and goes on without one", async (t) => {
   // The Claude accounts' settings are never read; no vault is set up, so only the account is decided.
   const run = start(t, { vault: false, claudeReadHangs: true });
@@ -409,33 +403,11 @@ test("RB2: an agent's open decides its Claude account within a bound below the o
   const opened = watched(h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
   const bound = () => timers.find((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
   await until(() => opened.done || bound() !== undefined, "the open answers, or its account decision has a bound");
-  const share = budgets[0]!.ms;
-  assert.ok(share - OPEN_ACCOUNT_MS >= SHARE_MARGIN_MS, `the bound (${OPEN_ACCOUNT_MS} ms) stays ${SHARE_MARGIN_MS} ms or more below the open hook's share (${share} ms)`);
+  assert.equal(budgets.length, 1, "the open hook's share");
   bound()!.run();
   await until(() => opened.done, "the open answers once its account decision's bound has passed");
   assert.equal(opened.error, undefined, `the launch is not refused: ${opened.error?.message}`);
   assert.equal((opened.value as { env?: Record<string, string> } | undefined)?.env?.CLAUDE_GATEWAY_ACCOUNT, undefined, "no account: none is known");
-});
-
-test("RB2: the Switchboard part's handler of agent.turn.after ends, with the one write that may be under way then, below its share", async (t) => {
-  const run = start(t, { vault: false });
-  const { h, budgets } = run;
-  const handlers = h.hookHandlers().filter(([name]) => name === "agent.turn.after").map(([, handler]) => handler);
-  // The Claude accounts' handler is registered first; the Switchboard part's gets what that one's share leaves.
-  const part = handlers.at(-1)!;
-  const reads = run.messagesReads();
-  const before = budgets.length;
-  const answer = watched(part(ANY_HOOK));
-  await until(() => answer.done, "the Switchboard part's turn handler answers");
-  assert.ok(run.messagesReads() > reads, "the last handler of agent.turn.after is the Switchboard part's: it read its settings");
-  assert.equal(budgets.length, before + 1, "the handler gets one share");
-  const share = budgets[before]!.ms;
-  // Its reads together end within `turnAfterMs`; a write started before that may take `paseoCallMs` more.
-  const bound = DEFAULT_LIMITS.turnAfterMs + DEFAULT_LIMITS.paseoCallMs;
-  assert.ok(
-    share - bound >= SHARE_MARGIN_MS,
-    `turnAfterMs (${DEFAULT_LIMITS.turnAfterMs} ms) and one write (paseoCallMs, ${DEFAULT_LIMITS.paseoCallMs} ms) stay ${SHARE_MARGIN_MS} ms or more below the part's share (${share} ms)`,
-  );
 });
 
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
@@ -455,14 +427,82 @@ test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a fai
 test("RB2: a hook handler whose share would take its hook's shares past the request budget cannot be registered", () => {
   const host = new PluginStop().host(createHarness({}).server);
   const handler = async () => undefined;
-  host.addHook("agent.turn.after", handler, { budgetMs: 10_000 });
-  assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 9_999 }), /beyond the 25000 ms of a request/);
+  host.addHook("agent.turn.after", handler, { budgetMs: 10_000, boundMs: 0 });
+  assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 9_999, boundMs: 0 }), /beyond the 25000 ms of a request/);
   // Left out, a share is what the handlers before it left; then nothing is left for another.
-  host.addHook("agent.turn.after", handler);
-  assert.throws(() => host.addHook("agent.turn.after", handler), /beyond the 25000 ms of a request/);
-  assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: 1 }), /beyond the 25000 ms of a request/);
+  host.addHook("agent.turn.after", handler, { boundMs: 0 });
+  assert.throws(() => host.addHook("agent.turn.after", handler, { boundMs: 0 }), /beyond the 25000 ms of a request/);
+  assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: 1, boundMs: 0 }), /beyond the 25000 ms of a request/);
   // Another hook has a budget of its own.
-  host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS });
+  host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS, boundMs: 0 });
+});
+
+test("RB2: a hook handler whose own bound and the margin would pass its share cannot be registered", () => {
+  const host = new PluginStop().host(createHarness({}).server);
+  const handler = async () => undefined;
+  host.addHook("agent.turn.after", handler, { budgetMs: 5_000, boundMs: 5_000 - HOOK_MARGIN_MS });
+  assert.throws(() => host.addHook("agent.turn.before", handler, { budgetMs: 5_000, boundMs: 5_000 - HOOK_MARGIN_MS + 1 }), /passes its share/);
+  // Left out, the share is what the handlers before it left: 20 s here.
+  assert.throws(() => host.addHook("agent.turn.after", handler, { boundMs: 20_000 - HOOK_MARGIN_MS + 1 }), /passes its share/);
+  // A handler with no bound, or none that is a number of ms, has none below its share.
+  for (const boundMs of [Infinity, Number.NaN, -1]) {
+    assert.throws(() => host.addHook("agent.close.after", handler, { budgetMs: 5_000, boundMs }), /passes its share|no bound/, String(boundMs));
+  }
+  // A registration refused takes nothing of its hook's budget.
+  host.addHook("agent.turn.after", handler, { boundMs: 20_000 - HOOK_MARGIN_MS });
+  host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS, boundMs: 0 });
+});
+
+/**
+ * Every hook handler registration of the plugin, its vault, Claude accounts and Switchboard parts, as the stop's host
+ * gets it (`PluginStop.host`, wrapped for the test): the hook, the share and bound it asks for, and the error when the
+ * host refuses it. Read from the registrations themselves, so a handler added later is in it without a change here;
+ * the plugin is made with its own timings, not a test's shorter ones.
+ */
+function registrations(t: TestContext) {
+  const seen: Array<{ name: string; share: HookShare; refused: string | null }> = [];
+  const real = PluginStop.prototype.host;
+  t.mock.method(PluginStop.prototype, "host", function (this: PluginStop, server: Parameters<typeof real>[0]): PluginHost {
+    const host = real.call(this, server);
+    const addHook: PluginHost["addHook"] = (name, handler, share) => {
+      try {
+        const remove = host.addHook(name, handler, share);
+        seen.push({ name, share, refused: null });
+        return remove;
+      } catch (error) {
+        seen.push({ name, share, refused: (error as Error).message });
+        return () => undefined;
+      }
+    };
+    return { ...host, addHook };
+  });
+  const h = createHarness({ projectId: "" });
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: () => undefined,
+    dataDir: join(h.dir, "data"),
+    every: () => () => undefined,
+    later: () => () => undefined,
+  });
+  t.after(stop);
+  return { h, seen };
+}
+
+test("RB2: every hook handler the plugin registers has its own bound, which with the margin stays below its share", (t) => {
+  const { h, seen } = registrations(t);
+  const names = new Set(seen.map((r) => r.name));
+  // The vault's, the Claude accounts' and the Switchboard part's.
+  for (const name of ["agent.open.before", "terminal.create.before", "agent.turn.before", "agent.turn.after", "agent.close.after", "workspace.create.after"]) {
+    assert.ok(names.has(name), `${name} is registered`);
+  }
+  assert.deepEqual(
+    seen.filter((r) => r.refused !== null).map((r) => `${r.name}: ${r.refused}`),
+    [],
+    "registrations whose own bound with the margin passes their share",
+  );
+  for (const { name, share } of seen) assert.ok(Number.isFinite(share.boundMs) && share.boundMs >= 0, `${name} names its own bound: ${share.boundMs}`);
+  assert.equal(h.hookHandlers().length, seen.length, "every registration reached Paseo through the host");
 });
 
 test("RB3: a check of one Claude account answers within the request budget while the waiting agents' resumes hang on their checks with the agents' model", async (t) => {

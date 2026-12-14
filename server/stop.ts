@@ -132,7 +132,13 @@ const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
   "command.run.before": true,
 };
 
-/** A hook handler's share of the request budget. */
+/**
+ * How far a hook handler's own bound (`HookShare.boundMs`) stays below its share at least: room for a timer that
+ * fires late on a busy daemon, and for what runs after the bound (an open's variables, handed back; a log line).
+ */
+export const HOOK_MARGIN_MS = 2_000;
+
+/** A hook handler's share of the request budget, with the handler's own bound within it. */
 export interface HookShare {
   /**
    * How long the handler may take, in ms. Left out, it takes what the handlers of the same hook
@@ -140,6 +146,13 @@ export interface HookShare {
    * get a share at all.
    */
   budgetMs?: number;
+  /**
+   * The longest the handler awaits before it answers, in ms, by its own time limits (0 when it awaits
+   * nothing): named with the constants it follows, so a raised one is checked here. Registering throws
+   * unless it and `HOOK_MARGIN_MS` stay within the share, so the handler's own way out (its failure
+   * path, a decision with what is known, work handed on) decides before the share runs out.
+   */
+  boundMs: number;
 }
 
 /**
@@ -153,7 +166,7 @@ export interface HookShare {
 export type AddHook = <Name extends keyof PluginHooks>(
   name: Name,
   handler: (payload: PluginHookPayload<Name>, context: HookContext) => Promise<PluginHookResult<Name>>,
-  share?: HookShare,
+  share: HookShare,
 ) => () => void;
 
 /** The plugin's way to Paseo: what its parts register and call, all of it behind the stop. */
@@ -180,6 +193,26 @@ export interface StopState {
 
 /** Runs `fire` once `ms` have passed; answers what cancels it. */
 export type Timer = (ms: number, fire: () => void) => () => void;
+
+/**
+ * Runs `work` as background work `stop` counts (`StopState.background`) and resolves once it has ended or `boundMs`
+ * have passed (timed by `timer`), whichever comes first: how a hook handler whose work may take longer than its
+ * share answers within its own bound (`HookShare.boundMs`), the work running on after the answer, counted by the
+ * stop. `work` catches its own errors.
+ */
+export function answerWithin(stop: StopState, timer: Timer, boundMs: number, work: () => Promise<void>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const cancel = timer(boundMs, resolve);
+    stop.background(async () => {
+      try {
+        await work();
+      } finally {
+        cancel();
+        resolve();
+      }
+    });
+  });
+}
 
 const timer: Timer = (ms, fire) => {
   const handle = setTimeout(fire, ms);
@@ -251,12 +284,18 @@ export class PluginStop implements Landing, StopState {
         server.handle(contract, (input, context) =>
           this.run(() => handler(input, { paseo: this.paseo(context.paseo) }), stopped, PASEO_REQUEST_BUDGET_MS, late),
         ),
-      addHook: (name, handler, share = {}) => {
+      addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
         const budgetMs = share.budgetMs ?? PASEO_REQUEST_BUDGET_MS - given;
         if (!(budgetMs > 0) || given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
           throw new Error(
             `The handlers of ${name} would take ${given + budgetMs} ms together, beyond the ${PASEO_REQUEST_BUDGET_MS} ms of a request`,
+          );
+        }
+        if (!(share.boundMs >= 0)) throw new Error(`The handler of ${name} names no bound of its own`);
+        if (share.boundMs + HOOK_MARGIN_MS > budgetMs) {
+          throw new Error(
+            `The handler of ${name} awaits up to ${share.boundMs} ms, which with the margin of ${HOOK_MARGIN_MS} ms passes its share of ${budgetMs} ms`,
           );
         }
         this.hookShares.set(name, given + budgetMs);
