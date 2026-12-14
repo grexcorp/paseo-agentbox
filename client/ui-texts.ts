@@ -40,3 +40,10 @@ export function spokenLine(fact: Fact): string {
   if (fact.jump === undefined) return said;
   return `${/[.…!?]$/.test(said) ? said : `${said}.`} ${fact.jump.label}`;
 }
+
+/** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */
+export const SUMMARY_TEXTS = {
+  updated: (time: string) => `Updated ${time}`,
+  refresh: "Refresh",
+  refreshing: "Refreshing…",
+} as const;

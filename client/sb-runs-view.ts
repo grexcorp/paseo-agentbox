@@ -1,0 +1,517 @@
+import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleListRow, type schedulesRpc } from "../shared/switchboard/rpc";
+import { enabledSchedule, type Settings } from "../shared/switchboard/settings";
+import type { z } from "zod";
+import { clock } from "./clock";
+import { SUMMARY_TEXTS } from "./ui-texts";
+
+/*
+ * What the Scheduled runs tab shows (client/sb-runs-screen.tsx), without React: Switchboard's schedule list ported
+ * (its `client/draft.ts`), in the plugin's look. Per schedule Paseo lists: its name and project, its rhythm in words,
+ * its last run and result, whether it waits for its first run, whether it is tidied up, and behind More its next run,
+ * who set it up and its push. Above them the schedules that need a look: the questions about silent, about Archive on
+ * finish and about a failed run, and the schedules set to tidy up here that Paseo no longer has. Never a prompt or a
+ * run's answer: the list carries none.
+ */
+
+/** Paseo's schedule list as the part reads it (`agent-vault.sb.schedules`). */
+export type ScheduleList = z.output<typeof schedulesRpc.output>;
+
+/** The sentence a schedule's prompt needs, so a run with nothing new answers silent and is archived. */
+const SENTENCE = "If there is nothing new since the last run, reply with only the word silent.";
+
+/** Every text of the tab, in one place. */
+export const RUNS_TEXTS = {
+  intro: "Runs with nothing new go to the archive. For runs with news, you get a push.",
+  info:
+    "A run with nothing new is archived together with its workspace when no other agent works there. A worktree Paseo " +
+    "made for the run goes with it, as when you archive it yourself; your project's files stay as they are. Schedules " +
+    "set by agents are tidied up as long as Paseo lists them, also once their project no longer allows new ones.",
+  inactive: "Switchboard still does this job, so the runs are tidied up there and nothing here can be changed.",
+  sentence: SENTENCE,
+  copy: "Copy the Sentence",
+  copied: "Copied",
+  notCopied: "Could not copy; select the sentence instead.",
+  reading: "Reading Paseo's schedules…",
+  unreadSettings: "The settings of scheduled runs can't be read right now. Read them again; if that does not help, the plugin log says why.",
+  reload: "Reload",
+  sectionLabel: (title: string, count: number) => `${title}, ${count}`,
+  noProject: "None",
+  unreadSummary: "Paseo's schedules can't be read",
+  runsUnreadSummary: (tidied: number) => `${tidied} tidied up · the runs can't be read`,
+  unlisted: "Paseo's schedule list can't be read right now; the plugin log says why.",
+  runsUnread: "The runs can't be read right now, so projects and results are missing; the plugin log says why.",
+  none: "Paseo lists no schedules.",
+  counts: (tidied: number, waiting: number, looks: number) =>
+    `${tidied} tidied up · ${waiting} waits for first run · ${looks} ${looks === 1 ? "needs" : "need"} a look`,
+  /** The pill of a schedule that waits for its first run, and the summary's word for it. */
+  waitsFirstRun: "Waits for first run",
+  looksTitle: "Needs a look",
+  listTitle: "Schedules in Paseo",
+  more: "More",
+  less: "Less",
+  moreLabel: (name: string) => `More about ${name}`,
+  tidy: { owner: "Tidy up", agent: "Always tidied up", label: (name: string) => `Tidy up ${name}` },
+  pushLabel: "Push for reports",
+  byAgent: "set up by an agent",
+  notRun: "not run yet",
+  lastRun: (when: string) => `last run ${when}`,
+  lastRunResult: (when: string, result: string) => `last run ${when}: ${result}`,
+  result: { report: "report", nothing: "nothing new", running: "running", error: "failed", unchecked: "archived before it was read" },
+  ago: { minutes: (n: number) => `${n} min ago`, hours: (n: number) => `${n} h ago`, days: (n: number) => (n === 1 ? "1 day ago" : `${n} days ago`) },
+  inTime: { minutes: (n: number) => `in ${n} min`, hours: (n: number) => `in ${n} h`, days: (n: number) => (n === 1 ? "in 1 day" : `in ${n} days`) },
+  facts: {
+    nextRun: "Next run",
+    project: "Project",
+    setUpBy: "Set up by",
+    firstRun: "First run",
+    remind: "Before its first run",
+    push: "Push for reports",
+    sentence: "The sentence",
+    confirm: "Already in the prompt",
+  },
+  next: { due: "due now", paused: "paused in Paseo", finished: "finished", unknown: "not known" },
+  you: "You, in Paseo",
+  byAgentOf: (project: string | null) => `${project === null ? "An agent" : `An agent of ${project}`}. Delete it in Connections.`,
+  firstRun: "No push comes for a failed run; this tab shows it.",
+  remind: 'Add the sentence for silent runs to its prompt, and turn off "Archive on finish" for it in Paseo.',
+  pushOn: "On: a push for each run with news. It never shows what the run wrote.",
+  pushOff: "Off: no push; its runs are tidied up either way.",
+  look: {
+    pill: "Needs a look",
+    failed: "Failed",
+    gone: "Gone",
+    silent: `The last ${RECENT_RUNS} runs all had news. If one had nothing new, add the sentence for silent runs to its prompt.`,
+    error: "The last run failed. Open it in Paseo to see why.",
+    archive: 'Paseo archived the last run before it was read. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.',
+    goneTitle: "A schedule that is gone",
+    goneText: (id: string) => `Set to tidy up here, but Paseo no longer has it (ID ${id}). Remove only clears it here.`,
+    remove: "Remove",
+    hide: "Hide Question",
+    confirmHint: `Hides this question until a later run is silent, for ${RUNS_BACK_DAYS} days at most.`,
+  },
+  steps: {
+    title: "How to set up a schedule",
+    hint: "Three steps in Paseo and here.",
+    lines: ["Add this sentence to the schedule's prompt:", 'In Paseo, open the schedule and turn off "Archive on finish".', 'Turn on "Tidy up" for the schedule above.'],
+    silentNote: "Only a run whose answer starts with the word silent is archived.",
+    archiveNote: "Otherwise Paseo archives every run itself, also those with news, and you get no push.",
+  },
+} as const;
+
+/** The pill words a Needs a look row can show, so its slot is as wide as the widest. */
+export const LOOK_WORDS: readonly string[] = [RUNS_TEXTS.look.pill, RUNS_TEXTS.look.failed, RUNS_TEXTS.look.gone];
+/** The words beside a run's switch, so its slot is as wide as the widest. */
+export const TIDY_WORDS: readonly string[] = [RUNS_TEXTS.tidy.owner, RUNS_TEXTS.tidy.agent];
+
+// ---- the rhythm in words ----------------------------------------------------------------------------------
+
+/** `items` as one list: "a", "a and b", "a, b and c". */
+function listOf(items: readonly string[]): string {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
+}
+
+/** The whole numbers `field` lists within `min` to `max`, ranges "a-b" only with `ranges`; null for anything else. */
+function numbersOf(field: string, min: number, max: number, ranges = false): number[] | null {
+  const numbers: number[] = [];
+  for (const part of field.split(",")) {
+    const range = /^(\d{1,2})(?:-(\d{1,2}))?$/.exec(part);
+    if (range === null || (range[2] !== undefined && !ranges)) return null;
+    const from = Number(range[1]);
+    const to = range[2] === undefined ? from : Number(range[2]);
+    if (from < min || to > max || from > to) return null;
+    for (let n = from; n <= to; n++) numbers.push(n);
+  }
+  return [...new Set(numbers)].sort((a, b) => a - b);
+}
+
+/**
+ * The step of "*" (1) or "*\/N" when it divides `cycle`, else null: cron starts a step again at each hour or day, so
+ * any other step is no even rhythm.
+ */
+function stepOf(field: string, cycle: number): number | null {
+  if (field === "*") return 1;
+  const step = /^\*\/(\d{1,2})$/.exec(field);
+  const n = step === null ? 0 : Number(step[1]);
+  return n === 0 || cycle % n !== 0 ? null : n;
+}
+
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+/** The day names by cron's day number, Sunday 0. */
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+const every = (count: number, one: string, many: string) => (count === 1 ? `every ${one}` : `every ${count} ${many}`);
+
+/** The words for one of the common cron shapes, and whether they name a time of day; null for any other expression. */
+function cronShape(cron: string): { words: string; timed: boolean } | null {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5) return null;
+  const [minute, hour, dom, month, dow] = fields as [string, string, string, string, string];
+  if (month !== "*") return null;
+  const minuteStep = stepOf(minute, 60);
+  const hourStep = stepOf(hour, 24);
+  if (dom === "*" && dow === "*") {
+    if (minuteStep !== null && hour === "*") return { words: every(minuteStep, "minute", "minutes"), timed: false };
+    if (minute === "0" && hourStep !== null && hourStep > 1) return { words: every(hourStep, "hour", "hours"), timed: false };
+  }
+  const minutes = numbersOf(minute, 0, 59);
+  if (minutes === null || minutes.length !== 1) return null;
+  const mm = String(minutes[0]).padStart(2, "0");
+  if (hour === "*" && dom === "*" && dow === "*") return { words: `every hour at :${mm}`, timed: false };
+  const hours = numbersOf(hour, 0, 23);
+  if (hours === null) return null;
+  const times = listOf(hours.map((h) => `${h}:${mm}`));
+  if (dom === "*") {
+    if (dow === "*") return { words: `daily at ${times}`, timed: true };
+    // 7 is Sunday as well as 0.
+    const days = numbersOf(dow, 0, 7, true)?.map((d) => d % 7);
+    if (days === undefined) return null;
+    const set = new Set(days);
+    const is = (...want: number[]) => set.size === want.length && want.every((d) => set.has(d));
+    if (set.size === 7) return { words: `daily at ${times}`, timed: true };
+    if (is(1, 2, 3, 4, 5)) return { words: `on weekdays at ${times}`, timed: true };
+    if (is(0, 6)) return { words: `on weekends at ${times}`, timed: true };
+    const named = WEEK_ORDER.filter((d) => set.has(d)).map((d) => DAYS[d]);
+    return { words: `on ${listOf(named)} at ${times}`, timed: true };
+  }
+  if (dow !== "*") return null;
+  const days = numbersOf(dom, 1, 31);
+  if (days === null) return null;
+  if (days.length === 1) return { words: `monthly on day ${days[0]} at ${times}`, timed: true };
+  return { words: `on days ${listOf(days.map(String))} of each month at ${times}`, timed: true };
+}
+
+/** An interval in whole hours, else whole minutes, else seconds. */
+function everyInWords(everyMs: number): string {
+  if (everyMs % 3_600_000 === 0) return every(everyMs / 3_600_000, "hour", "hours");
+  if (everyMs % 60_000 === 0) return every(everyMs / 60_000, "minute", "minutes");
+  return every(Math.round(everyMs / 1000), "second", "seconds");
+}
+
+/**
+ * A schedule's rhythm in words, or null when Paseo's list gives none the tab can tell. A rhythm at a time of day, and
+ * any other cron expression, names the schedule's time zone (UTC without one) unless it is `deviceZone`.
+ */
+export function cadenceInWords(row: Pick<ScheduleListRow, "cron" | "timezone" | "everyMs">, deviceZone: string): string | null {
+  if (row.everyMs !== null) return everyInWords(row.everyMs);
+  if (row.cron === null) return null;
+  const shape = cronShape(row.cron) ?? { words: `cron ${row.cron}`, timed: true };
+  const zone = row.timezone ?? "UTC";
+  return shape.timed && zone !== deviceZone ? `${shape.words} (${zone})` : shape.words;
+}
+
+// ---- a run's times ---------------------------------------------------------------------------------------------
+
+/** A span of `ms` (none when negative) in whole minutes below an hour, whole hours below a day, else whole days. */
+function spanOf(ms: number): { unit: "minutes" | "hours" | "days"; count: number } {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return { unit: "minutes", count: minutes };
+  if (minutes < 24 * 60) return { unit: "hours", count: Math.floor(minutes / 60) };
+  return { unit: "days", count: Math.floor(minutes / (24 * 60)) };
+}
+
+/** A schedule's last run: how long ago and its result, or not run yet. */
+function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date): string {
+  if (lastRun === null) return RUNS_TEXTS.notRun;
+  const { unit, count } = spanOf(now.getTime() - Date.parse(lastRun.at));
+  const when = RUNS_TEXTS.ago[unit](count);
+  return lastRun.result === null ? RUNS_TEXTS.lastRun(when) : RUNS_TEXTS.lastRunResult(when, RUNS_TEXTS.result[lastRun.result]);
+}
+
+/** A schedule's next run, due once its time has come, paused or finished as Paseo's status says, or not known. */
+function nextRunText(row: ScheduleListRow, now: Date): string {
+  if (row.status === "paused") return RUNS_TEXTS.next.paused;
+  if (row.status === "completed") return RUNS_TEXTS.next.finished;
+  if (row.nextRunAt === null) return RUNS_TEXTS.next.unknown;
+  const ms = Date.parse(row.nextRunAt) - now.getTime();
+  if (Number.isNaN(ms)) return RUNS_TEXTS.next.unknown;
+  if (ms <= 0) return RUNS_TEXTS.next.due;
+  const { unit, count } = spanOf(ms);
+  return RUNS_TEXTS.inTime[unit](count);
+}
+
+// ---- the decisions -------------------------------------------------------------------------------------------
+
+/** Whether the schedule of `row` is tidied up: the owner switched it on, or it is an agent schedule, whatever its project allows now. */
+export function scheduleEnabled(values: Settings, row: Pick<ScheduleListRow, "id" | "agent">): boolean {
+  return row.agent || values.schedules.some((s) => s.scheduleId === row.id);
+}
+
+/** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
+export const pushOn = (values: Settings, scheduleId: string): boolean => enabledSchedule(values, scheduleId)?.push ?? true;
+
+/**
+ * Whether the owner's Hide Question for `row` still holds at `now`: the runs the list reads reach back to it, and none
+ * of them that started later was silent. Before those runs, whether one was silent cannot be told.
+ */
+function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boolean {
+  if (!Object.hasOwn(values.silentConfirmed, row.id)) return false;
+  const confirmed = Date.parse(values.silentConfirmed[row.id]!);
+  if (!Number.isFinite(confirmed) || confirmed < now.getTime() - RUNS_BACK_MS) return false;
+  return row.lastSilentAt === null || !(Date.parse(row.lastSilentAt) > confirmed);
+}
+
+type DoubtKind = "archive" | "error" | "silent";
+
+/** What the tab asks about schedule `row` while it is tidied up under `values`, at `now`, or null. */
+function doubtOf(row: ScheduleListRow, values: Settings, now: Date): DoubtKind | null {
+  if (!scheduleEnabled(values, row)) return null;
+  const { recent } = row;
+  if (recent[0] === "unchecked") return "archive";
+  if (recent[0] === "error") return "error";
+  if (recent.length < RECENT_RUNS || recent.some((result) => result !== "report")) return null;
+  return silentConfirmed(values, row, now) ? null : "silent";
+}
+
+/**
+ * A question about schedule `row` while it is tidied up, from the results of its newest runs, or null: archived before
+ * it was read asks whether "Archive on finish" is still on; a failed last run says so; all five newest runs reported
+ * asks whether its prompt tells the agent to answer silent, unless the owner hid that question and it still holds at
+ * `now`. `confirm`: the tab offers Hide Question.
+ */
+export function scheduleDoubt(row: ScheduleListRow, values: Settings, now: Date): { kind: DoubtKind; text: string; confirm: boolean } | null {
+  const kind = doubtOf(row, values, now);
+  return kind === null ? null : { kind, text: RUNS_TEXTS.look[kind], confirm: kind === "silent" };
+}
+
+/**
+ * Whether schedule `row` has never run, as far as the list can tell: the list read its runs (`runsRead`; without them
+ * no run shows), it has none, and Paseo neither paused nor finished it (no run is due then). The one home of "waits for
+ * its first run": nothing Tidy up changes counts, so a schedule that has run never waits again (unlike Switchboard,
+ * which waited for a run after Tidy up was switched on).
+ */
+export function neverRan(row: ScheduleListRow, runsRead: boolean): boolean {
+  return runsRead && row.lastRun === null && row.status !== "paused" && row.status !== "completed";
+}
+
+/** Whether tidied up schedule `row` waits for its first run: it is tidied up and has never run (`neverRan`). */
+export function scheduleWaiting(row: ScheduleListRow, values: Settings, runsRead: boolean): boolean {
+  return scheduleEnabled(values, row) && neverRan(row, runsRead);
+}
+
+/**
+ * The slot of the pill Waits for first run on `row`'s line: the pill while it waits; kept empty while it never ran
+ * and is not tidied up, so switching Tidy up on or off neither adds nor removes the line; none once it has run, or
+ * while the tab is not `active` for one that is not tidied up (no switch can fill the slot then).
+ */
+export function waitSlot(row: ScheduleListRow, values: Settings, runsRead: boolean, active: boolean): "pill" | "empty" | "none" {
+  if (scheduleWaiting(row, values, runsRead)) return "pill";
+  return active && neverRan(row, runsRead) ? "empty" : "none";
+}
+
+/**
+ * What a schedule that waits for its first run and has no question at `now` says, or null: that a failed run sends no
+ * push, and for the owner's own schedule the two steps in Paseo to do before it runs (an agent writes its own
+ * schedule's prompt).
+ */
+export function waitingView(row: ScheduleListRow, values: Settings, runsRead: boolean, now: Date): { text: string; remind: string | null } | null {
+  if (!scheduleWaiting(row, values, runsRead) || doubtOf(row, values, now) !== null) return null;
+  return { text: RUNS_TEXTS.firstRun, remind: row.agent ? null : RUNS_TEXTS.remind };
+}
+
+/** The enabled schedule IDs (`enabled`) that Paseo's list (`listed`) does not show, once each, in order, none blank. */
+export function unlistedIds(enabled: readonly string[], listed: readonly { id: string }[]): string[] {
+  const shown = new Set(listed.map((row) => row.id));
+  return [...new Set(enabled.filter((id) => id.trim() !== "" && !shown.has(id)))];
+}
+
+/** Paseo's schedules with those the tab has a question about at `now` first, otherwise in Paseo's order. */
+export function doubtsFirst<Row extends ScheduleListRow>(values: Settings, rows: readonly Row[], now: Date): Row[] {
+  const doubted = (row: Row) => doubtOf(row, values, now) !== null;
+  return [...rows.filter(doubted), ...rows.filter((row) => !doubted(row))];
+}
+
+// ---- the tab --------------------------------------------------------------------------------------------------
+
+/** A project as a row names it: its ID (for its mark) and its name, else its ID. */
+export interface RunProject {
+  id: string;
+  name: string;
+}
+
+export interface Pill {
+  tone: "warning" | "danger" | "muted";
+  word: string;
+}
+
+/** One schedule of Paseo's list. */
+export interface RunRow {
+  id: string;
+  agent: boolean;
+  /** Its name, else its ID. */
+  name: string;
+  /** Its project, drawn with its mark before the hint; null without one. */
+  project: RunProject | null;
+  /** Its rhythm, its last run and whether an agent set it up. */
+  hint: string;
+  /** The slot of the pill Waits for first run (`waitSlot`). */
+  wait: "pill" | "empty" | "none";
+  /** The switch: an agent's schedule is always tidied up and cannot be switched. */
+  tidy: { on: boolean; word: string; locked: boolean };
+  more: {
+    nextRun: string;
+    project: RunProject | null;
+    /** Who set it up; an agent's leads to the Connections tab, where it is deleted. */
+    setUpBy: { text: string; jump: boolean };
+    firstRun: string | null;
+    remind: string | null;
+    /** Its push, while it is tidied up. */
+    push: { on: boolean; text: string } | null;
+  };
+}
+
+/** One row of Needs a look. */
+export type LookRow =
+  | {
+      key: string;
+      kind: DoubtKind;
+      scheduleId: string;
+      title: string;
+      project: RunProject | null;
+      /** Its last run. */
+      hint: string;
+      text: string;
+      pill: Pill;
+      /** The question about silent: Copy the Sentence, and under More Hide Question, which keeps the start of its newest run. */
+      silent: { lastRunAt: string } | null;
+    }
+  | { key: string; kind: "gone"; scheduleId: string; title: string; project: null; hint: null; text: string; pill: Pill; silent: null };
+
+export interface RunsView {
+  /** Whether this plugin does the job; else the tab shows what it reads and offers no change. */
+  active: boolean;
+  /** The one sentence while Switchboard does the job. */
+  inactive: string | null;
+  counts: string;
+  updated: string | null;
+  notices: { key: string; text: string }[];
+  looks: LookRow[];
+  runs: RunRow[];
+  /** What the list says when Paseo lists no schedules. */
+  empty: string | null;
+  /** Every schedule ID Paseo lists now, for Hide Question. */
+  listed: string[];
+}
+
+export interface RunsInput {
+  /** The messages document as saved now (ready). */
+  values: Settings;
+  /** The schedule list read last, or the one before while it is read again; null before the first. */
+  list: ScheduleList | null;
+  /** The text of the last read when it failed. */
+  failed: string | null;
+  /** When the list shown was read, in ms. */
+  updatedAt: number | null;
+  now: Date;
+  /** The device's time zone. */
+  zone: string;
+}
+
+const projectOf = (row: ScheduleListRow): RunProject | null => (row.project === null ? null : { id: row.project.id, name: row.project.name ?? row.project.id });
+
+/**
+ * What the summary line may claim from what was read (`list`, or the read that `failed`): while nothing was read, that
+ * it is read or can't be read; with Paseo's list unread, only that, never "0 tidied up"; with only its runs unread, the
+ * schedules tidied up and that the runs can't be read, no count that needs them; else every count. `timed`: the line
+ * may say when the list was read.
+ */
+export function summaryClaim(
+  list: ScheduleList | null,
+  failed: string | null,
+  count: () => { tidied: number; waiting: number; looks: number },
+): { counts: string; timed: boolean } {
+  if (list === null) return { counts: failed === null ? RUNS_TEXTS.reading : RUNS_TEXTS.unreadSummary, timed: false };
+  if (!list.listed) return { counts: RUNS_TEXTS.unreadSummary, timed: false };
+  const { tidied, waiting, looks } = count();
+  return { counts: list.runsRead ? RUNS_TEXTS.counts(tidied, waiting, looks) : RUNS_TEXTS.runsUnreadSummary(tidied), timed: true };
+}
+
+/** The tab as `input` shows it. */
+export function runsView({ values, list, failed, updatedAt, now, zone }: RunsInput): RunsView {
+  const active = values.activeIn === "agent-vault";
+  const rows = list?.listed === true ? list.schedules : [];
+  const runsRead = list?.runsRead === true;
+  const notices: { key: string; text: string }[] = [];
+  if (failed !== null) notices.push({ key: "failed", text: failed });
+  if (list !== null && !list.listed) notices.push({ key: "unlisted", text: RUNS_TEXTS.unlisted });
+  if (list !== null && list.listed && !list.runsRead) notices.push({ key: "runs", text: RUNS_TEXTS.runsUnread });
+
+  const ordered = doubtsFirst(values, rows, now);
+  const looks: LookRow[] = ordered.flatMap((row): LookRow[] => {
+    const doubt = scheduleDoubt(row, values, now);
+    if (doubt === null) return [];
+    const pill: Pill = doubt.kind === "error" ? { tone: "danger", word: RUNS_TEXTS.look.failed } : { tone: "warning", word: RUNS_TEXTS.look.pill };
+    return [
+      {
+        key: row.id,
+        kind: doubt.kind,
+        scheduleId: row.id,
+        title: row.name ?? row.id,
+        project: projectOf(row),
+        hint: lastRunText(row.lastRun, now),
+        text: doubt.text,
+        pill,
+        silent: doubt.confirm && row.lastRun !== null ? { lastRunAt: row.lastRun.at } : null,
+      },
+    ];
+  });
+  if (list?.listed === true) {
+    const ids = values.schedules.map((s) => s.scheduleId);
+    for (const id of unlistedIds(ids, rows)) {
+      looks.push({
+        key: `gone:${id}`,
+        kind: "gone",
+        scheduleId: id,
+        title: RUNS_TEXTS.look.goneTitle,
+        project: null,
+        hint: null,
+        text: RUNS_TEXTS.look.goneText(id),
+        pill: { tone: "warning", word: RUNS_TEXTS.look.gone },
+        silent: null,
+      });
+    }
+  }
+
+  const runs = ordered.map((row): RunRow => {
+    const enabled = scheduleEnabled(values, row);
+    const waitView = waitingView(row, values, runsRead, now);
+    const project = projectOf(row);
+    const hint = [cadenceInWords(row, zone), lastRunText(row.lastRun, now), row.agent ? RUNS_TEXTS.byAgent : null];
+    const push = pushOn(values, row.id);
+    return {
+      id: row.id,
+      agent: row.agent,
+      name: row.name ?? row.id,
+      project,
+      hint: hint.filter((part) => part !== null).join(" · "),
+      wait: waitSlot(row, values, runsRead, active),
+      tidy: { on: enabled, word: row.agent ? RUNS_TEXTS.tidy.agent : RUNS_TEXTS.tidy.owner, locked: row.agent || !active },
+      more: {
+        nextRun: nextRunText(row, now),
+        project,
+        setUpBy: row.agent ? { text: RUNS_TEXTS.byAgentOf(project?.name ?? null), jump: true } : { text: RUNS_TEXTS.you, jump: false },
+        firstRun: waitView?.text ?? null,
+        remind: waitView?.remind ?? null,
+        push: enabled ? { on: push, text: push ? RUNS_TEXTS.pushOn : RUNS_TEXTS.pushOff } : null,
+      },
+    };
+  });
+
+  const { counts, timed } = summaryClaim(list, failed, () => ({
+    tidied: rows.filter((row) => scheduleEnabled(values, row)).length,
+    waiting: rows.filter((row) => scheduleWaiting(row, values, runsRead)).length,
+    looks: looks.length,
+  }));
+  const at = updatedAt === null || !timed ? null : updatedAt;
+  return {
+    active,
+    inactive: active ? null : RUNS_TEXTS.inactive,
+    counts,
+    updated: at === null ? null : SUMMARY_TEXTS.updated(clock(at, now.getTime())),
+    notices,
+    looks,
+    runs,
+    empty: list?.listed === true && rows.length === 0 ? RUNS_TEXTS.none : null,
+    listed: rows.map((row) => row.id),
+  };
+}

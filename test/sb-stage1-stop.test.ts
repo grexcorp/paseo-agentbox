@@ -1,4 +1,4 @@
-// Stage 1 across the plugin's stop (SR9): from the moment the stop begins, stage 1 makes no Paseo change and sends no
+// Stage 1 across the plugin's stop (SR11): from the moment the stop begins, stage 1 makes no Paseo change and sends no
 // push, wherever in its flow the stop begins, and says so in its log with fixed words, never as a failure. The stop
 // here begins and is not over yet: the window in which work under way still runs (P2) but changes nothing in Paseo
 // (P1). Each case first runs the flow without a stop to count its steps, then once for each step, the stop beginning
@@ -103,29 +103,35 @@ async function walk(t: TestContext, start: (t: TestContext, cli: { tick: () => v
 
 /**
  * A run of an enabled schedule that answers `says`, on the part with its own stop: the schedule with push on unless
- * `push` says otherwise, the run in a workspace of its own unless `placed` is false.
+ * `push` says otherwise, the run in a workspace of its own unless `placed` is false, or shared with another open agent
+ * when `shared` is true.
  */
-const ownerRun = (says: string, over: { push?: boolean; placed?: boolean } = {}) => async (t: TestContext): Promise<Flow> => {
+const ownerRun = (says: string, over: { push?: boolean; placed?: boolean; shared?: boolean } = {}) => async (t: TestContext): Promise<Flow> => {
   const settings = active({ schedules: [{ scheduleId: "sched-1", push: over.push ?? true }] });
   const { host, stop } = await startPart(t, { settings, deps: { now: () => new Date(NOW) } });
   const run = addRun(host, { says, ...(over.placed === false ? { workspaceId: undefined } : {}) });
+  if (over.shared === true) addRun(host, { id: "other-1", scheduleId: null, workspaceId: run.workspaceId });
   return { host, begin: () => stop.begin(), fire: () => host.fire("agent.turn.after", turnAfter(run)) };
 };
 
-test("SR9: a report run's push is not sent once the stop has begun, wherever in stage 1 it begins, and the log says so", async (t) => {
+test("SR11: a report run's push is not sent once the stop has begun, wherever in stage 1 it begins, and the log says so", async (t) => {
   await walk(t, ownerRun("2"), true);
 });
 
-test("SR9: a silent run and its workspace are not archived once the stop has begun, wherever in stage 1 it begins, and the log says so", async (t) => {
+test("SR11: a silent run and its workspace are not archived once the stop has begun, wherever in stage 1 it begins, and the log says so", async (t) => {
   await walk(t, ownerRun("silent"), true);
 });
 
-test("SR9: a report run of a schedule with push off: a stop that cut nothing off changes no log line", async (t) => {
+test("SR11: a report run of a schedule with push off: a stop that cut nothing off changes no log line", async (t) => {
   await walk(t, ownerRun("2", { push: false }), true);
 });
 
-test("SR9: a silent run without a workspace: a stop that cut nothing off changes no log line", async (t) => {
+test("SR11: a silent run without a workspace: a stop that cut nothing off changes no log line", async (t) => {
   await walk(t, ownerRun("silent", { placed: false }), true);
+});
+
+test("SR11: a silent run whose workspace another open agent shares: a stop that cut nothing off changes no log line", async (t) => {
+  await walk(t, ownerRun("silent", { shared: true }), true);
 });
 
 /**
@@ -153,11 +159,11 @@ const agentScheduleRun = (says: string) => async (t: TestContext, cli: { tick: (
   };
 };
 
-test("SR9: an agent schedule's report run sends no push once the stop has begun, also when it begins during a read of Paseo's schedule list", async (t) => {
+test("SR11: an agent schedule's report run sends no push once the stop has begun, also when it begins during a read of Paseo's schedule list", async (t) => {
   // A stop that ends the first decision's list read leaves the run as one of no enabled schedule: no line then.
   await walk(t, agentScheduleRun("2"), false);
 });
 
-test("SR9: an agent schedule's silent run is not archived once the stop has begun, also when it begins during a read of Paseo's schedule list", async (t) => {
+test("SR11: an agent schedule's silent run is not archived once the stop has begun, also when it begins during a read of Paseo's schedule list", async (t) => {
   await walk(t, agentScheduleRun("silent"), false);
 });

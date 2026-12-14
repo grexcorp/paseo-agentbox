@@ -66,6 +66,7 @@ import {
   RowNotice,
   StateLine,
   StatusPill,
+  SummaryLine,
 } from "./visuals";
 
 /**
@@ -253,19 +254,16 @@ function TopLine({
   // One piece: without a box overview the note replaces the counts, never the buttons.
   return (
     <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 18, rowGap: 8, paddingHorizontal: 4 }}>
-        {view.note === null ? (
-          <>
-            <Text style={{ ...quiet, color: theme.colors.foreground }}>{loading ? BOX_TEXTS.loading : view.counts}</Text>
-            {view.updated !== null ? <Text style={quiet}>{view.updated}</Text> : null}
-            <Button kind="plain" label={refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh} disabled={refreshing} onPress={onRefresh} theme={theme} />
-          </>
-        ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-          {view.groupsButton !== null ? <Button kind="plain" label={view.groupsButton} onPress={onGroups} theme={theme} /> : null}
-          {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
-        </View>
-      </View>
+      <SummaryLine
+        counts={view.note === null ? (loading ? BOX_TEXTS.loading : (view.counts ?? "")) : null}
+        updated={view.updated}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        theme={theme}
+      >
+        {view.groupsButton !== null ? <Button kind="plain" label={view.groupsButton} onPress={onGroups} theme={theme} /> : null}
+        {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
+      </SummaryLine>
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
           <AttentionCard theme={theme} lines="strong" tone="neutral">

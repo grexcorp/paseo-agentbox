@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedRecord } from "../shared/capped";
+import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
 import { viewChoiceSchema } from "./connections-choice";
 
@@ -12,8 +13,22 @@ export const SETTINGS_TABS = [
   { id: "vault", title: "Agent Vault", icon: "KeyRound" },
   { id: "claude", title: "Claude accounts", icon: "Users" },
   { id: "boxes", title: "Boxes", icon: "Boxes" },
+  { id: "runs", title: "Scheduled runs", icon: "CalendarClock" },
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
+
+/** The tab the push about a schedule an agent set up opens: the Scheduled runs tab lists it. */
+export const SCHEDULE_PUSH_TAB: TabId = "runs";
+
+/**
+ * The client's handler of a tapped push (`client.onNotificationOpen`, as Switchboard's): the push about a
+ * schedule an agent set up opens the Scheduled runs tab, which no declarative target can. Any other push (a
+ * report run's) throws here, so Paseo falls back to its own target (the run's agent).
+ */
+export function openPushTab({ event, openSettings }: { event: { data: Readonly<Record<string, unknown>> | undefined }; openSettings(id: string): void }): void {
+  if (event.data?.kind !== SCHEDULE_PUSH_KIND) throw new Error("not a push about a schedule set by an agent");
+  openSettings(SCHEDULE_PUSH_TAB);
+}
 
 /**
  * Where a settings tab can send the owner. Paseo gives settings screens no navigation of their

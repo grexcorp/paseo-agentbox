@@ -6,11 +6,13 @@
 // whose reads share a shorter limit (an RPC) or another one (stage 1's schedule list) hands in a
 // `ReadTime`, asked when each read begins.
 import type { PluginSettings } from "@getpaseo/plugin/server";
+import { boundText } from "../../shared/outside-text";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleListArgv, type CliFailure, type PaseoCli } from "../paseo-cli";
 import type { PaseoCalls } from "../stop";
 import type { ListedSchedule } from "./agent-schedules";
+import { ANSWER_MAX } from "./answer";
 import type { Limits } from "./limits";
 import { agentListError } from "./texts";
 import { within } from "./within";
@@ -53,7 +55,8 @@ export type FirstTurn =
   | { kind: "more-than-one-turn" }
   /**
    * `answer` is the text of the turn's last assistant message, whatever it holds (a blank one is a
-   * report, not a reason to look further back), or null when the turn has no assistant message.
+   * report, not a reason to look further back), cut to its first `ANSWER_MAX` code units (`boundText`), or null
+   * when the turn has no assistant message.
    */
   | { kind: "one-turn"; answer: string | null };
 
@@ -253,7 +256,8 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         }
         let answer: string | null = null;
         for (const entry of page.entries) {
-          if (entry.item.type === "assistant_message") answer = entry.item.text;
+          // Bounded before anything reads it: an agent writes it, and nothing else bounds it.
+          if (entry.item.type === "assistant_message") answer = boundText(entry.item.text, ANSWER_MAX);
         }
         return { kind: "one-turn", answer };
       },

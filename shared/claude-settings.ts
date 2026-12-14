@@ -1,6 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedArray } from "./capped";
+import { withoutTrailing } from "./outside-text";
 import { canAddProject, MAX_PROJECTS, projectRecord, type Changed } from "./settings";
 
 /**
@@ -100,7 +101,7 @@ export function gatewayUrlProblem(value: string): string | null {
  */
 export function probeUrl(gatewayUrl: string, account: string): string | null {
   if (!gatewayUrl || gatewayUrlProblem(gatewayUrl) || !ACCOUNT_NAME.test(account)) return null;
-  return `${gatewayUrl.replace(ACCOUNT_PLACEHOLDER, account).replace(/\/+$/, "")}/v1/messages`;
+  return `${withoutTrailing(gatewayUrl.replace(ACCOUNT_PLACEHOLDER, account), "/")}/v1/messages`;
 }
 
 /** The account a project's agents get: its own, else the active one; null when that is not in the list. */

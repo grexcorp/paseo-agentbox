@@ -1,9 +1,12 @@
 // The answer protocol of a scheduled run, read from its first answer. Its four readings: only a
 // line feed ends a line; only ASCII whitespace (space, tab, CR, VT, FF) surrounds a line; the count
-// is 1 to 99 in ASCII digits without a leading zero; "any case" means ASCII letters only.
+// is 1 to 99 in ASCII digits without a leading zero; "any case" means ASCII letters only. An agent writes the
+// answer and nothing bounds what it holds, so every reading is linear in its length (`trimAscii`, no regex anchored
+// only at its end); `ANSWER_MAX` bounds what is read of it (`Reads.firstTurn`).
+import { trimAscii } from "../../shared/outside-text";
 
-/** ASCII whitespace around a line; every other character, invisible or not, is content. */
-const SURROUNDING = /^[ \t\r\v\f]+|[ \t\r\v\f]+$/g;
+/** The most of a run's answer that is read, in UTF-16 code units: the protocol needs only its first line. */
+export const ANSWER_MAX = 64 * 1024;
 
 /** ASCII lower case; every other character stays as it is. */
 const asciiLowerCase = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -11,7 +14,8 @@ const asciiLowerCase = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLower
 /** The first line of `text` with anything but whitespace on it, trimmed; empty when there is none. */
 export function firstLine(text: string): string {
   for (const line of text.split("\n")) {
-    const trimmed = line.replace(SURROUNDING, "");
+    // A line holds no line feed, so trimming ASCII whitespace takes exactly space, tab, CR, VT and FF.
+    const trimmed = trimAscii(line);
     if (trimmed !== "") return trimmed;
   }
   return "";

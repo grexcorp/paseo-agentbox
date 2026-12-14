@@ -9,6 +9,10 @@
 //   `stack` and no throw of a literal.
 // - The CLI's runner (`PaseoCli`) is named only in `reads.ts` and `writes.ts`, and in `index.ts`, which hands it on.
 // - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
+// - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
+//   before each write is a decision: no other await lies between the decision's reads and the write (the class rule
+//   "the last read before a write decides", docs/invariants.md SR10). A function that awaits no decision makes one of
+//   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls.
 // A rule about a file that does not exist yet passes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +20,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { PASEO_CALLS } from "../server/stop";
-import { nodesIn, parseSource, writesIn } from "./source-code";
+import { isRunnableFunction, nodesIn, parseSource, writesIn } from "./source-code";
 
 const PART = join(import.meta.dirname, "..", "server", "switchboard");
 
@@ -53,6 +57,39 @@ function insideFunction(node: ts.Node, name: string): boolean {
   return false;
 }
 
+/** The function a node runs in: the nearest function around it, or null at the top level. */
+function functionOf(node: ts.Node): ts.FunctionLikeDeclaration | null {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) if (isRunnableFunction(at)) return at;
+  return null;
+}
+
+/** Whether `node` awaits a decision: `await decide…(…)`. */
+const awaitsDecision = (node: ts.AwaitExpression) => ts.isCallExpression(node.expression) && /^decide/.test(calleeName(node.expression.expression) ?? "");
+
+/** The writes in `code` (the part's `writes.ts`) whose function awaits a decision, but awaits something else last before the write. */
+function undecidedWrites(code: string): string[] {
+  const source = parseSource(WRITES, code);
+  const awaits = nodesIn(source).filter(ts.isAwaitExpression);
+  const breaks: string[] = [];
+  for (const write of writesIn(new Map([[WRITES, code]]), CHANGES)) {
+    // `writesIn` parses the code itself, so a function is known by where it lies.
+    const inside = functionOf(write.node);
+    if (inside === null) continue;
+    const own = awaits.filter((a) => {
+      const around = functionOf(a);
+      return around !== null && around.pos === inside.pos && around.end === inside.end;
+    });
+    if (!own.some(awaitsDecision)) continue;
+    const start = write.node.getStart();
+    const before = own.filter((a) => a.end <= start).sort((a, b) => a.end - b.end);
+    const last = before.at(-1);
+    if (last === undefined || !awaitsDecision(last)) {
+      breaks.push(`${WRITES}:${write.line}: ${write.write} comes after an await that is not its decision; decide right before the write`);
+    }
+  }
+  return breaks;
+}
+
 /** Every break of the rules in `files` (name in the part's folder to code), as `file:line: why`. */
 function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
   const breaks: string[] = [];
@@ -60,6 +97,8 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
   for (const write of writesIn(files, CHANGES)) {
     if (write.file !== WRITES) add(write.file, write.line, `${write.write} changes Paseo or reaches the owner; make it in ${WRITES}`);
   }
+  const writes = files.get(WRITES);
+  if (writes !== undefined) breaks.push(...undecidedWrites(writes));
   for (const read of writesIn(files, READ_CALLS)) {
     if (read.file !== READS) add(read.file, read.line, `${read.write} reads Paseo; make it in ${READS}, where it gets its time limit`);
   }
@@ -240,4 +279,35 @@ test(`within( is called only in ${READS} and in the body of timedWrite in ${WRIT
     `${WRITES}:4: sets a Paseo call's time limit; a read goes in ${READS}, a write through timedWrite in ${WRITES}`,
   ]);
   assert.equal(check({ "stage2.ts": "within(read(), 10);\n" }).length, 1);
+});
+
+test(`in ${WRITES}, a function that awaits a decision awaits nothing else between it and each write`, () => {
+  const decided = [
+    "export async function archiveIt(paseo: Paseo, id: string) {",
+    "  const decision = changed(await decideRun(deps, event, paseo), id);",
+    "  if (decision === null) return;",
+    "  await timedWrite(paseo.agents.ref(id).archive(), 10, 'decided-before');",
+    "}",
+    "export async function discard(paseo: Paseo, id: string) {",
+    "  await other();",
+    "  await paseo.agents.ref(id).archive();",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [WRITES]: decided }), []);
+  const between = [
+    "export async function archiveIt(paseo: Paseo, id: string) {",
+    "  const decision = await decideRun(deps, event, paseo);",
+    "  const open = await reads.openAgents(true);",
+    "  await paseo.workspaces.ref(id).archive();",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [WRITES]: between }), [
+    `${WRITES}:4: .archive( comes after an await that is not its decision; decide right before the write`,
+  ]);
+  const before = "export async function pushIt(host: Host) {\n  await host.notify(push);\n  await decidePush(ctx);\n}\n";
+  assert.deepEqual(check({ [WRITES]: before }), [`${WRITES}:2: .notify( comes after an await that is not its decision; decide right before the write`]);
+  // Elsewhere the rule does not apply: writes are refused there anyway.
+  assert.ok(check({ "stage1.ts": between }).every((b) => !b.includes("its decision")));
 });

@@ -1,6 +1,7 @@
 // The threads screen's read (Switchboard's GLOSSARY "Threads screen"): the threads of the last 7 days as the screen
 // lists them. It only reads; a row carries no message or reply text, the plugin never reads one.
 import { REPLY_LIMIT, type ThreadRow } from "../../shared/switchboard/rpc";
+import { firstBy } from "./first-by";
 import { THREAD_KEY, THREAD_LIFETIME_MS, verifyThread } from "./keys";
 import type { Reads } from "./reads";
 import type { ThreadState } from "./thread-state";
@@ -36,7 +37,9 @@ export async function readThreads(reads: Reads, secret: Buffer, threads: ThreadS
   ]);
   if (!agents.ok) throw agents.error;
   if (!projects.ok) throw projects.error;
-  const nameOf = (id: string) => projects.value.find((p) => p.projectId === id)?.projectDisplayName ?? null;
+  // Two per thread, so looked up through one map made once: Paseo's project list has no cap.
+  const byId = firstBy(projects.value, (p) => p.projectId);
+  const nameOf = (id: string) => byId.get(id)?.projectDisplayName ?? null;
   const held = agents.value.flatMap(({ agent }) => {
     const held = verifyThread(secret, agent.id, agent.metadata?.[THREAD_KEY]);
     if (held === null) return [];

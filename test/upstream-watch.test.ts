@@ -7,6 +7,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import ts from "typescript";
+import { nodesIn, parseSource } from "./source-code";
+import { shippedSources } from "./sources";
 
 const SCRIPT = join(import.meta.dirname, "..", ".claude/skills/upstream-watch/install-specs.mjs");
 
@@ -60,4 +63,37 @@ test("collect.sh installs into the copy only what install-specs.mjs gives, with 
     assigned.map((line) => line.trim().split(/\s+/).slice(0, 5).join(" ")),
     ['specs=$(node "$skill/install-specs.mjs" "$latest" "$copy/package.json" "$run/sdk-peers.json")'],
   );
+});
+
+/** Every name the plugin's shipped code imports from Paseo's SDK (`@getpaseo/plugin` and its entries), types too. */
+function sdkNames(files: ReadonlyArray<readonly [string, string]>): string[] {
+  const names = new Set<string>();
+  for (const [file, code] of files) {
+    for (const n of nodesIn(parseSource(file, code))) {
+      if (!ts.isImportDeclaration(n) && !ts.isExportDeclaration(n)) continue;
+      const from = n.moduleSpecifier;
+      if (from === undefined || !ts.isStringLiteral(from) || !/^@getpaseo\/plugin(\/|$)/.test(from.text)) continue;
+      const clause = ts.isImportDeclaration(n) ? n.importClause?.namedBindings : n.exportClause;
+      if (clause === undefined || (!ts.isNamedImports(clause) && !ts.isNamedExports(clause))) continue;
+      for (const element of clause.elements) names.add((element.propertyName ?? element.name).text);
+    }
+  }
+  return [...names].sort();
+}
+
+/** Whether `pattern` takes `line` of a diff, as collect.sh's `hits` reads it (awk's extended regular expressions). */
+function watched(pattern: string, line: string): boolean {
+  const out = execFileSync("awk", ['$0 ~ ENVIRON["PATTERN"] { print "hit" }'], { input: `${line}\n`, encoding: "utf8", env: { PATTERN: pattern } });
+  return out.trim() === "hit";
+}
+
+test("the watch's Paseo pattern takes every name the plugin imports from Paseo's SDK, so a change of one shows up in a run", () => {
+  const collect = readFileSync(join(import.meta.dirname, "..", ".claude/skills/upstream-watch/collect.sh"), "utf8");
+  const pattern = /^PASEO_ANY='(.*)'$/m.exec(collect)?.[1];
+  assert.ok(pattern !== undefined);
+  const names = sdkNames(shippedSources());
+  assert.ok(names.includes("useRpc") && names.includes("PluginTheme"), names.join(" "));
+  // A changed declaration and a changed export of the name, as the plugin API's diff shows them.
+  const unwatched = names.filter((name) => !watched(pattern, `+export declare function ${name}(text: string): void;`) || !watched(pattern, `+export { ${name} } from "./ui";`));
+  assert.deepEqual(unwatched, []);
 });
