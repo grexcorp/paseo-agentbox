@@ -162,14 +162,14 @@ containers.
 ### What agents are told
 
 While messages are on, an agent in a project that an allowed route starts or ends in (whatever the route's pill
-says; a route whose other project Paseo cannot name without doubt counts for nothing here), or that allows schedules
-set by agents, gets a short text at the end of its system prompt when Paseo opens it: which projects it may message
-(only when you ask), that a message may start it and how it replies, how it sets up a schedule (only when you ask,
-with the project's limits), the address, the headers by their variable names (never the badge or a token) and what
-the answers mean. The sheet shows the text under *Details*, *What agents here are told*. The text is read when Paseo
-opens the agent, so an agent already open learns a change only once Paseo opens it again; every request is checked
-on its own either way. Reading it holds an agent's start at most 2 seconds; when the reads fail, the agent starts
-without it. A provider that Paseo says does not apply such a text gets its badge and no text.
+says), or that allows schedules set by agents, gets a short text at the end of its system prompt when Paseo opens
+it: which projects it may message (only when you ask), that a message may start it and how it replies, how it sets
+up a schedule (only when you ask, with the project's limits), the address, the headers by their variable names
+(never the badge or a token) and what the answers mean. The sheet shows the text under *Details*, *What agents here
+are told*. The text is read when Paseo opens the agent, so an agent already open learns a change only once Paseo
+opens it again; every request is checked on its own either way. Reading it holds an agent's start at most 2 seconds;
+when the reads fail, the agent starts without it. A provider that Paseo says does not apply such a text gets its
+badge and no text.
 
 Each agent gets its own badge in `SWITCHBOARD_BADGE` when Paseo opens it; agents already open get one only once Paseo
 opens them again.
