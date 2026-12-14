@@ -46,7 +46,13 @@ Kept here; a run does not derive them anew.
   plugin assumes nothing about what Paseo calls during or after its stop, nor about what Paseo does with a call
   the plugin makes then: it refuses its own RPCs, hooks and usage reads, its changing Paseo calls and its
   notifications once the stop has begun, also those of work under way, and its writes once the stop is over
-  (docs/invariants.md, P1-P3). The stop decides what it leaves
+  (docs/invariants.md, P1-P3). It answers every request within `PASEO_REQUEST_BUDGET_MS` (25 s, `server/stop.ts`,
+  RB1-RB4), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
+  `packages/server/src/server/plugins/runtime.ts` as of 0.21.2, also for usage reads and hooks): it relies on
+  Paseo calling one plugin's handlers of a hook one after another in one request and checking for its cancel
+  (`throwIfAborted`) before each (`invoke` in `packages/server/src/server/plugins/lifecycle`), so the shares of
+  one hook's handlers together stay within the budget. A shorter time, or a hook's handlers in requests of their
+  own or side by side, is a finding. The stop decides what it leaves
   to the next start from a read of the plugin's settings (`registerSettings(…).read()`) that it waits for only
   `STOP_READ_MS`, a small share of its time, cut short by the stop's time when its turn begins before that is up (`server/plugin.ts`, P5): it relies
   on that read answering within it,

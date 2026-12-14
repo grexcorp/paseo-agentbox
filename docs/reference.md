@@ -37,6 +37,12 @@
   the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
   same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
 
+Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's
+turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
+every call within 25 seconds: a call from the app whose work takes longer answers *The plugin did not answer in
+time* while the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not
+keep Paseo from calling the next.
+
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
 
