@@ -7,6 +7,7 @@ import { NavProvider, openPushTab, SETTINGS_TABS, type Nav, type TabId } from ".
 import { Overview } from "./client/overview";
 import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
+import { SbMessagesScreen } from "./client/sb-messages-screen";
 import { SbRunsScreen } from "./client/sb-runs-screen";
 import { SettingsScreen } from "./client/settings-screen";
 
@@ -17,6 +18,7 @@ const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Elemen
   claude: ClaudeScreen,
   boxes: BoxesScreen,
   runs: SbRunsScreen,
+  messages: SbMessagesScreen,
 };
 
 export default function contribute(client: PluginClientContext) {
@@ -48,8 +50,8 @@ export default function contribute(client: PluginClientContext) {
       ),
     }),
   );
-  // The push about a schedule an agent set up opens the Scheduled runs tab; any other push throws there, so Paseo
-  // falls back to its own target.
+  // The push about a schedule an agent set up opens the tab `SCHEDULE_PUSH_TAB` (client/nav.tsx); any other push
+  // throws there, so Paseo falls back to its own target.
   removers.push(client.onNotificationOpen(openPushTab));
   // Apps older than this API have no row badges.
   if (client.addWorkspaceRowBadgeItem) {

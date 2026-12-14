@@ -4,24 +4,34 @@ import { SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/
 import { View } from "react-native";
 import { catalogRpc } from "../shared/rpc";
 import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/claude-settings";
+import { schedulesRpc } from "../shared/switchboard/rpc";
+import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { claudeTiles, type OverviewTileView } from "./claude-view";
 import { useClaudeStatus } from "./claude-screen";
-import { CATALOG_KEY, CLAUDE_STATUS_KEY } from "./keys";
+import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY } from "./keys";
+import { known, useMessagesReads } from "./sb-messages-reads";
+import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { SETTINGS_TABS, useNav, type TabId } from "./nav";
 import { useDeviceSetting } from "./settings-store";
 import { headline } from "./settings-screen";
 import { Prose, Tile } from "./visuals";
 
-const ICONS: Record<OverviewTileView["id"], string> = {
+type TileId = OverviewTileView["id"] | SbTile["id"];
+
+const ICONS: Record<TileId, string> = {
   vault: "KeyRound",
   claude: "Users",
   switching: "ArrowLeftRight",
+  runs: "CalendarClock",
+  messages: "MessagesSquare",
 };
 
-const TARGETS: Record<OverviewTileView["id"], TabId> = {
+const TARGETS: Record<TileId, TabId> = {
   vault: "vault",
   claude: "claude",
   switching: "claude",
+  runs: "runs",
+  messages: "messages",
 };
 
 /** The welcome, once per device until hidden. */
@@ -47,6 +57,26 @@ function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
   );
 }
 
+/**
+ * The tiles of Scheduled runs and Messages: what each tab would say first, from the messages document, Paseo's schedule
+ * list (read as the Scheduled runs tab reads it, so the two share it) and the Messages tab's reads.
+ */
+function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
+  const queryClient = useQueryClient();
+  const settings = useSettings(messagesDefinition);
+  const values = settings.status === "ready" ? (settings.values ?? null) : null;
+  const fetchSchedules = useRpc(schedulesRpc);
+  const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");
+  const list = useQuery({ queryKey: [...SB_SCHEDULES_KEY, ids], queryFn: () => fetchSchedules({}), placeholderData: (previous) => previous, enabled: values !== null });
+  const messages = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null, { threads: true });
+  const refresh = () => {
+    messages.refresh();
+    void queryClient.invalidateQueries({ queryKey: SB_SCHEDULES_KEY });
+  };
+  if (values === null) return { tiles: unreadTiles(settings.status === "loading"), refresh };
+  return { tiles: [runsTile(values, known(list), messages.reads.status, new Date()), messagesTile(values, messages.reads)], refresh };
+}
+
 /** The overview tab: the welcome, then one tile per part, each a pill and one short line; and Check Again. */
 export function Overview({ theme }: PluginSurfaceProps) {
   const nav = useNav();
@@ -65,7 +95,8 @@ export function Overview({ theme }: PluginSurfaceProps) {
     pill: head.pill,
   };
   const settings = claude.status === "ready" && claude.values ? claude.values : DEFAULT_CLAUDE_SETTINGS;
-  const tiles = [vault, ...claudeTiles(settings, status.data ?? null, status.data?.now ?? Date.now())];
+  const sb = useSbTiles();
+  const tiles: (OverviewTileView | SbTile)[] = [vault, ...claudeTiles(settings, status.data ?? null, status.data?.now ?? Date.now()), ...sb.tiles];
   return (
     <>
       <Intro theme={theme} />
@@ -93,6 +124,7 @@ export function Overview({ theme }: PluginSurfaceProps) {
             onPress={() => {
               void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
               void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
+              sb.refresh();
             }}
           />
         </SettingsCard>

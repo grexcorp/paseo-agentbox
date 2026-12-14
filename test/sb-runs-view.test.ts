@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, type ScheduleListRow } from "../shared/switchboard/rpc";
+import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, type ScheduleListRow, type TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
   MAX_LIST,
@@ -56,6 +56,8 @@ const NOW = new Date("2026-12-05T13:00:00.000Z");
 /** The messages document with `ROW` enabled, nothing confirmed, and the job moved here. */
 const VALUES: Settings = { ...settingsSchema.parse({}), schedules: [{ scheduleId: ROW.id, push: true }], activeIn: "agent-vault" };
 const OFF: Settings = { ...VALUES, schedules: [] };
+/** The takeover's status with the job here, Switchboard found and copied from. */
+const ACTIVE: TakeoverStatus = { switchboardFound: true, imported: { at: "2026-12-05T10:42:00.000Z" }, state: "active", changedSinceImport: null };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
@@ -72,6 +74,7 @@ const input = (patch: Partial<RunsInput> = {}): RunsInput => ({
   updatedAt: NOW.getTime(),
   now: NOW,
   zone: BERLIN,
+  status: { state: "read", value: ACTIVE },
   ...patch,
 });
 const rowOf = (view: ReturnType<typeof runsView>, id = ROW.id) => view.runs.find((r) => r.id === id)!;
@@ -417,13 +420,25 @@ test("Tidy up: an owner's schedule switches, an agent's is always tidied up and 
 
 test("RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change", () => {
   const values: Settings = { ...VALUES, activeIn: "switchboard", schedules: [{ scheduleId: ROW.id, push: true }, { scheduleId: "gone1", push: true }] };
-  const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
+  const status = { state: "read" as const, value: { ...ACTIVE, imported: null, state: "inactive" as const } };
+  const view = runsView(input({ values, status, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
   assert.equal(view.active, false);
-  assert.equal(view.inactive, "Switchboard still does this job, so the runs are tidied up there and nothing here can be changed.");
+  assert.deepEqual(view.phase, { text: "Switchboard still does this job. Take over in the Messages tab.", jump: true });
   assert.ok(view.runs.every((r) => r.tidy.locked));
   // What it reads still shows: the rows, the question and the schedule that is gone.
   assert.deepEqual(view.looks.map((l) => l.kind), ["silent", "gone"]);
-  assert.equal(runsView(input()).inactive, null);
+  assert.equal(runsView(input()).phase, null);
+});
+
+test("RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and back and waiting point to Paseo's plugin list", () => {
+  const off: Settings = { ...VALUES, activeIn: "switchboard" };
+  const phase = (values: Settings, value: TakeoverStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
+  assert.deepEqual(phase(off, { ...ACTIVE, switchboardFound: false, imported: null, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
+  const changed = { changed: true, schedules: { changed: true, atImport: 1, now: 2 }, pairs: { changed: false, atImport: 0, now: 0 }, projectRules: { changed: false, atImport: 0, now: 0 } };
+  assert.deepEqual(phase(off, { ...ACTIVE, state: "inactive", changedSinceImport: changed }), { text: "Switchboard does this job again. Turn it on in Paseo's plugin list.", jump: false });
+  // Switched, while Switchboard still holds the port: the tab can be used, and says what it waits for.
+  const waiting = runsView(input({ status: { state: "read", value: { ...ACTIVE, state: "waiting-for-switchboard" } } }));
+  assert.deepEqual([waiting.active, waiting.phase], [true, { text: "Waiting for Switchboard to stop. Turn it off in Paseo's plugin list.", jump: false }]);
 });
 
 test("the list: still reading, unread, Paseo's list unread, runs unread, empty; a failed read again keeps the rows read before", () => {
@@ -475,14 +490,14 @@ test("RT4: the tab's view holds schedule names, projects, rhythms and outcomes, 
 
 // ---- the push of a schedule set by an agent opens this tab -------------------------------------------------------
 
-test("RT3: the push about a schedule an agent set up opens the Scheduled runs tab; any other push is left to Paseo's own target", () => {
-  assert.equal(SCHEDULE_PUSH_TAB, "runs");
+test("RT3: the push about a schedule an agent set up opens the Messages tab; any other push is left to Paseo's own target", () => {
+  assert.equal(SCHEDULE_PUSH_TAB, "messages");
   const opened: string[] = [];
   const event = (data: Record<string, string> | undefined) => ({ event: { type: "opened" as const, notificationId: "n1", data }, openSettings: (id: string) => opened.push(id) });
   openPushTab(event({ kind: SCHEDULE_PUSH_KIND }));
-  assert.deepEqual(opened, ["runs"]);
+  assert.deepEqual(opened, ["messages"]);
   for (const data of [undefined, {}, { kind: "report" }] as (Record<string, string> | undefined)[]) assert.throws(() => openPushTab(event(data)));
-  assert.deepEqual(opened, ["runs"]);
+  assert.deepEqual(opened, ["messages"]);
 });
 
 // ---- the writes: on the document as saved by then, safe on any of them ---------------------------------------------
