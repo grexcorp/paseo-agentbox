@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
+  waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
+  message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the
+  next start. A waiting agent that goes on opens on the account the log and the notification name, also when Paseo
+  does not say its model at that open. An agent's open decides its account within 12 seconds, the read of the
+  settings included, and goes on with what is known by then instead of failing the launch.
 - Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
   and *Done*, *Move* and *Clear Groups* close their dialog only once the groups are saved; when the write fails the
   input stays and the toast says so. While a write runs, the dialog's buttons and fields (but *Cancel*) are disabled,
