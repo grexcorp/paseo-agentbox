@@ -233,9 +233,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * Ends whatever wait the agent has, whichever record it is: only for what ends any wait, a message
-   * to the agent and its archive (a source check sees to it). Whether it waited.
+   * to the agent and its archive (a source check sees to it). Once the store has read its files, so a
+   * message or an archive right after a start ends the wait the file holds. Whether it waited.
    */
-  function endWait(agentId: string): Promise<boolean> {
+  async function endWait(agentId: string): Promise<boolean> {
+    await ready;
     return store.replaceWaiting(agentId, store.waitingOf(agentId), null);
   }
 

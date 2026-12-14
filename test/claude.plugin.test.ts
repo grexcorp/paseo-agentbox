@@ -535,6 +535,26 @@ test("C7: an agent left waiting with every account full goes on once an account 
   await second.stop();
 });
 
+test("C7: after a restart, an archive or a message that comes while the plugin still reads its files ends the wait the files hold", async () => {
+  const first = start({ autoSwitch: true });
+  await leaveWaiting(first.h, ["agent-1", "agent-2"]);
+  await first.stop();
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  // Right at the start, with no await before: the plugin has not read claude-waiting.json yet.
+  const archived = second.h.runHook("agent.archive.after", { agent: hookAgent("agent-1") });
+  const written = second.h.runHook("agent.turn.before", { agent: hookAgent("agent-2"), turnId: "turn-2" });
+  await Promise.all([archived, written]);
+  assert.deepEqual((await second.h.rpc("agent-vault.claude.status", {})).waiting, [], "neither waits");
+  // b has room: nothing is opened again or told to go on.
+  gateway.answers.b = usage(0.1, 0.9);
+  await second.h.rpc("agent-vault.claude.check", { account: "b" });
+  await settle(100);
+  assert.deepEqual(second.h.reloaded, []);
+  assert.deepEqual(second.h.sent, []);
+  await second.stop();
+});
+
 test("C7: after a restart, a waiting agent goes on at the first hook of any kind, not only an agent's", async () => {
   const first = start({ autoSwitch: true });
   await leaveWaiting(first.h);

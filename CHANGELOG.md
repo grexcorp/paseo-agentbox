@@ -8,7 +8,8 @@
   next start. A waiting agent leaves the list once it was told to go on, or once its reopening or message failed
   with nothing changed (a notification says so); one whose message fails after such a change keeps waiting, and a
   wait its new turn wrote meanwhile stays; when the plugin stops before Paseo answers that message, the next start
-  may send `Continue.` once more. A waiting agent that goes on opens on the account the log and the notification name, also when Paseo
+  may send `Continue.` once more. A message or an archive right after a restart, before the plugin has read its
+  files, ends the wait the file holds. A waiting agent that goes on opens on the account the log and the notification name, also when Paseo
   does not say its model at that open, and its move is in *Recent switches*. No notification says an agent goes on
   when such a change stopped it. An agent's open decides its account within 12 seconds, the read of the
   settings included, and goes on with what is known by then instead of failing the launch.
