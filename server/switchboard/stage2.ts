@@ -204,29 +204,38 @@ export function createStage2(deps: Stage2Deps) {
     return chain;
   }
 
+  /** The keys while the settings last applied give agents a badge: stage 2 on and the part doing the job; else null. */
+  const badgeKeys = (): SwitchboardKeys | null => (enabled && applied !== null && portFor(applied) === "ours" ? keys : null);
+
   /**
    * The `agent.open.before` handler for an interactive open: the badge from memory, and the agent instructions
    * (`instructions.ts`) for an open in a workspace while the settings last applied hold a pair rule or a project with
    * schedules set by agents on, unless the provider says it does not apply appended texts. Only those reads make an
-   * agent's start wait, for at most `instructionsMs`; a read that fails or runs late only leaves the text out. It keeps
-   * everything the request holds, earlier handlers' variables and texts too, and only adds. Never rejects.
+   * agent's start wait, for at most `instructionsMs`; a read that fails or runs late only leaves the text out. The
+   * badge is decided again after them, on the settings applied by then: a switch back to Switchboard, or the stop,
+   * while they ran leaves the start as it is. It keeps everything the request holds, earlier handlers' variables and
+   * texts too, and only adds. Never rejects.
    */
   async function openBefore(request: OpenRequest, api: PaseoCalls): Promise<OpenResult> {
-    if (!enabled || keys === null || applied === null || portFor(applied) !== "ours") return undefined;
-    const badged = { ...request, env: { ...request.env, [BADGE_VARIABLE]: badgeFor(keys, request.agentId) } };
+    if (badgeKeys() === null) return undefined;
     const { workspaceId } = request;
     // Paseo before 0.21 sends no capabilities: the text is added as there.
     const appends = request.capabilities?.appendSystemPrompt !== false;
-    if (!anyInstructions || !appends || workspaceId === null || workspaceId === "") return badged;
-    let text: string | null;
-    try {
-      const time = { paseoMs: () => deps.limits.instructionsMs, cliMs: () => deps.limits.instructionsMs };
-      // The reads run at once, each under `instructionsMs`, so together they take no longer.
-      text = await readInstructions(deps.reads.on(api, time), workspaceId);
-    } catch (error) {
-      log(stage2Text.instructionsUnread(request.agentId, error));
-      text = null;
+    let text: string | null = null;
+    if (anyInstructions && appends && workspaceId !== null && workspaceId !== "") {
+      try {
+        const time = { paseoMs: () => deps.limits.instructionsMs, cliMs: () => deps.limits.instructionsMs };
+        // The reads run at once, each under `instructionsMs`, so together they take no longer.
+        text = await readInstructions(deps.reads.on(api, time), workspaceId);
+      } catch (error) {
+        log(stage2Text.instructionsUnread(request.agentId, error));
+        text = null;
+      }
     }
+    // The last check before the start gets anything: the settings applied now, not those before the reads.
+    const held = badgeKeys();
+    if (held === null) return undefined;
+    const badged = { ...request, env: { ...request.env, [BADGE_VARIABLE]: badgeFor(held, request.agentId) } };
     return text === null ? badged : { ...badged, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), text] };
   }
 

@@ -140,6 +140,20 @@ test("reads that hang end at the instructions' time limit: the agent opens with 
   host.releaseSettingsReads();
 });
 
+test("switched back to Switchboard while the instructions are read: the agent's start is left as it is, without a badge", async (t) => {
+  const { host, open } = await ready(t, BASE, { instructionsMs: 1000 });
+  host.hang.workspace = true;
+  const reads = host.ops("workspace.refresh").length;
+  const opening = open("agent-1", ALPHA);
+  await waitFor(() => host.ops("workspace.refresh").length > reads, "the instructions are read");
+  // The owner moves the job back while the open waits for its reads; the badge is decided after them.
+  await host.setSettings({ ...BASE, activeIn: "switchboard" });
+  const opened = await opening;
+  assert.equal(opened.env[BADGE_VARIABLE], undefined, "a badge while Switchboard does the job");
+  assert.equal(textOf(opened), null);
+  assert.deepEqual(opened.env, openRequest("agent-1").env);
+});
+
 test("reads that fail, or a workspace Paseo does not know, give no text and never fail the open", async (t) => {
   const { host, open } = await ready(t);
   host.fail.workspace = true;
