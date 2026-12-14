@@ -17,6 +17,9 @@ import type { ListenerStatus } from "./stage2";
 
 const PREFIX = "switchboard:";
 
+/** Why the part did not make a write: from the moment the plugin's stop begins it makes none. */
+const STOP_BEGUN = "the plugin's stop has begun";
+
 /** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
@@ -103,9 +106,6 @@ export const partText = {
 };
 
 // ---- stage 1 ----
-
-/** Why stage 1 did not make a write: from the moment the plugin's stop begins it makes none. */
-const STOP_BEGUN = "the plugin's stop has begun";
 
 /** How a silent run's workspace fared. */
 export type WorkspaceResult =
@@ -609,7 +609,7 @@ function lateOutcomeText(outcome: LateOutcome, again: string): string {
     case "archived":
       return `was archived${again}`;
     case "stopped":
-      return `is not archived${again}, the plugin's stop has begun`;
+      return `is not archived${again}, ${STOP_BEGUN}`;
     case "failed":
       return `could not be archived${again}: ${failureOf(outcome.error)}`;
   }
@@ -640,7 +640,7 @@ export const detailText = {
   refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   /** A discarded message agent left as it is: from the stop's begin the part changes nothing in Paseo. */
-  notArchivedAtStop: (agentId: string) => `agent ${agentId} not archived, the plugin's stop has begun`,
+  notArchivedAtStop: (agentId: string) => `agent ${agentId} not archived, ${STOP_BEGUN}`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) => `thread record of agent ${agentId} not removed: ${failureOf(error)}`,
