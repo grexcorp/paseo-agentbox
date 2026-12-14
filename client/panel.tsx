@@ -20,6 +20,7 @@ import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { CATALOG_KEY, statusKey } from "./keys";
 import { ProjectServicesEditor } from "./project-services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
+import { resetOffered } from "./settings-update";
 import { StatusPill, type Tone } from "./visuals";
 
 function formatTime(iso: string | null): string {
@@ -197,7 +198,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
             <SettingsAction
               label="The settings cannot be read"
               hint={"error" in settings ? String(settings.error) : "Fix or reset them in the plugin settings"}
-              error={settings.status === "invalid" ? "Invalid settings" : "Not available"}
+              error={resetOffered(settings) !== null ? "Invalid settings" : "Not available"}
               actionLabel="Open Settings ›"
               onPress={openSettings}
             />

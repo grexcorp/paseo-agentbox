@@ -70,13 +70,44 @@ export async function updateChanged<Values>(
   return last.problem ?? (ok ? null : failed);
 }
 
+/** A settings document as a reset needs it: its status, and Paseo's reset. */
+export interface Resettable {
+  status: string;
+  reset(): Promise<boolean>;
+}
+
+/** The key under which an offer holds its document; not exported, so only `resetOffered` makes an offer (D5). */
+const offered: unique symbol = Symbol("reset offered");
+
 /**
- * Resets a whole settings document to its defaults (the one way the screens reset one). It never
- * rejects: it answers true once the reset took, false otherwise, also for a reset that throws or
- * rejects (Paseo's types promise a save never throws, not a reset), the error logged once. So a
- * caller that says false in one sentence says every failed reset.
+ * An offer to reset one settings document, made only by `resetOffered`: the one thing `resetDocument` and
+ * `resetAndSay` take, so a screen resets only the document it was offered, and only while it holds an offer.
  */
-export async function resetDocument(document: { reset(): Promise<boolean> }): Promise<boolean> {
+export interface ResetOffer {
+  readonly [offered]: Resettable;
+}
+
+/**
+ * Whether a screen offers to reset a settings document to its defaults: an offer only while it is invalid (read,
+ * but its values do not fit the schema), else null. A document that loads, or whose read failed (`error`, its values
+ * may be fine), is read again instead, never reset. A screen shows its reset exactly where it holds an offer (D5).
+ */
+export function resetOffered(document: Resettable): ResetOffer | null {
+  return document.status === "invalid" ? { [offered]: document } : null;
+}
+
+/**
+ * Resets the offered settings document to its defaults (the one way the screens reset one), only when it is still
+ * invalid at the moment this is called: a document read again, or whose read failed, since the reset was offered is
+ * not reset, and this answers false without writing (D5); so does an object that is no offer, or null. It never rejects: it
+ * answers true once the reset took, false otherwise, also for a reset that throws or rejects (Paseo's types promise
+ * a save never throws, not a reset), the error logged once. So a caller that says false in one sentence says every
+ * failed reset.
+ */
+export async function resetDocument(offer: ResetOffer): Promise<boolean> {
+  // An offer cast from something else (past the type checker) holds no document.
+  const document: Resettable | undefined = offer?.[offered];
+  if (document === undefined || document.status !== "invalid") return false;
   try {
     return (await document.reset()) === true;
   } catch (error) {
@@ -91,9 +122,9 @@ export const SETTINGS_TEXTS = {
   notReset: "Could not restore the default settings",
 } as const;
 
-/** Resets a whole settings document (`resetDocument`) for a screen's Reset, which says a failed reset in one toast. */
-export async function resetAndSay(document: { reset(): Promise<boolean> }, toast: { error(text: string): void }): Promise<void> {
-  if (!(await resetDocument(document))) toast.error(SETTINGS_TEXTS.notReset);
+/** Resets the offered settings document (`resetDocument`) for a screen's Reset, which says a failed reset in one toast. */
+export async function resetAndSay(offer: ResetOffer, toast: { error(text: string): void }): Promise<void> {
+  if (!(await resetDocument(offer))) toast.error(SETTINGS_TEXTS.notReset);
 }
 
 /**
@@ -101,6 +132,6 @@ export async function resetAndSay(document: { reset(): Promise<boolean> }, toast
  * message only, never the error itself, its cause or anything else thrown, which may hold values of
  * the document. Paseo's plugin client has no log of its own, so the app's console holds it.
  */
-function logFailure(what: "write" | "reset", error: unknown): void {
+export function logFailure(what: "write" | "reset", error: unknown): void {
   console.error(`Agent Vault: a settings ${what} failed: ${error instanceof Error ? error.message : "something that is no Error was thrown"}`);
 }

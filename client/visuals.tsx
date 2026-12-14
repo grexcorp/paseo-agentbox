@@ -620,12 +620,15 @@ export function CountPill({ count, accessibilityLabel, theme }: { count: number;
 export function Choice({
   label,
   chosen,
+  disabled = false,
   onChoose,
   theme,
   children,
 }: {
   label: string;
   chosen: boolean;
+  /** Not to be chosen now, such as while the dialog's write runs. */
+  disabled?: boolean;
   onChoose(): void;
   theme: PluginTheme;
   /** After the label on its line, such as a name field. */
@@ -637,7 +640,8 @@ export function Choice({
       <Pressable
         accessibilityRole="radio"
         accessibilityLabel={label}
-        accessibilityState={{ checked: chosen }}
+        accessibilityState={{ checked: chosen, disabled }}
+        disabled={disabled}
         onPress={onChoose}
         hitSlop={4}
         style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
