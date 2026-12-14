@@ -597,6 +597,72 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
   });
 }
 
+/**
+ * Every account full and agent-1, on a, waiting for one with room; then b has room again. `extra` goes to the
+ * plugin. Answers the plugin, and what the agents waiting are, as the data folder holds them.
+ */
+async function claudeWaiting(extra: Parameters<typeof createPlugin>[1] = {}) {
+  const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
+  const run = start(
+    { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} }, ...extra },
+    { providers: ["claude"], autoSwitch: true },
+  );
+  const { h } = run;
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  answers.a = usage(1, 0.7, 429);
+  answers.b = usage(1, 0.9, 429);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  await h.runHook("agent.turn.after", anyHook);
+  const waiting = () => Object.keys(JSON.parse(readFileSync(join(h.dir, "data", "claude-waiting.json"), "utf8")) as Record<string, unknown>);
+  assert.deepEqual(waiting(), ["agent-1"], "agent-1 waits");
+  answers.b = usage(0.2, 0.3);
+  return { ...run, waiting };
+}
+
+test("P2: a waiting agent whose resume the stop's begin refuses stays on the waiting list for the next start", async () => {
+  const { h, stop, waiting } = await claudeWaiting();
+  // The stop begins just as the resume opens agent-1 again: its reload is refused.
+  let stopping: Promise<void> | null = null;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => {
+    if (id === "agent-1" && !stopping) stopping = stop();
+    return ref(id);
+  };
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  assert.ok(stopping, "the resume opened agent-1 again");
+  await stopping;
+  assert.deepEqual(h.reloaded, [], "the reload was refused");
+  assert.deepEqual(h.sent, [], "not told to go on");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+});
+
+test("P2: a waiting agent opened again while the stop ends stays on the waiting list for the next start, not told to go on", async () => {
+  const { h, stop, waiting } = await claudeWaiting(stopAtOnce);
+  // Paseo opens agent-1 again only after the stop is over.
+  let reloading!: () => void;
+  const asked = new Promise<void>((resolve) => (reloading = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    reload: async () => {
+      reloading();
+      await released;
+      return ref(id).reload();
+    },
+  });
+  const checked = h.rpc("agent-vault.claude.check", { account: "b" });
+  await asked;
+  await stop();
+  release();
+  await checked;
+  assert.deepEqual(h.reloaded, ["agent-1"], "Paseo opened it again");
+  assert.deepEqual(h.sent, [], "not told to go on after the stop");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+});
+
 test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
   const ca = await fetchProxyCa(mock.url);
