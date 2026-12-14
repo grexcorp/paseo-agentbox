@@ -26,10 +26,11 @@ export interface Limits {
   /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
   rpcMs: number;
   /**
-   * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done):
-   * Paseo runs the plugin's turn handlers one after another, so this is the longest the part holds the next. A
-   * read started after it fails closed, so the handler ends within this and the limit of the one write that may be
-   * under way then.
+   * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done).
+   * A read started after it fails closed, so the handler ends within this and the limit of the one write that may
+   * be under way then (`paseoCallMs`). The handler runs after the Claude accounts' one of the same request and gets
+   * what that one's share leaves of the request budget (`HookShare` in server/stop.ts); this and one write stay
+   * below that share, so the part ends before its share runs out (test/call-budget.test.ts compares them).
    */
   turnAfterMs: number;
   /**
@@ -54,7 +55,7 @@ export const DEFAULT_LIMITS: Limits = {
   cliMs: CLI_LIMITS.cliMs,
   cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes,
   rpcMs: 20_000,
-  turnAfterMs: 20_000,
+  turnAfterMs: 3_000,
   instructionsMs: 2_000,
   portRetryMs: 2_000,
 };

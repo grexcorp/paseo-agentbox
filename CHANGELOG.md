@@ -8,6 +8,9 @@
   next start. A waiting agent that goes on opens on the account the log and the notification name, also when Paseo
   does not say its model at that open. An agent's open decides its account within 12 seconds, the read of the
   settings included, and goes on with what is known by then instead of failing the launch.
+- Messages: the handling of a scheduled run's end and of archive when done holds Paseo at most 3 seconds for its
+  reads (was 20), so with a write under way it ends within its share of Paseo's time; reads it has not done by then
+  leave the run as it is, as a read that does not answer does.
 - A start the plugin held back because it took too long to get it ready (an agent, a terminal or a command) now
   tells why in plain words and to start it again, instead of only *The plugin did not answer in time*.
 - Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field

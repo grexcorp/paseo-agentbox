@@ -7,6 +7,7 @@ import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
+import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -396,10 +397,10 @@ for (const onFailure of ["block", "start-without"] as const) {
 }
 
 /**
- * How far the bound of an agent's account decision stays below the open hook's share at least: room for a timer
- * that fires late on a busy daemon, and for what runs after the decision (the open's variables, handed back).
+ * How far a time limit inside a hook handler stays below the handler's share at least: room for a timer that fires
+ * late on a busy daemon, and for what runs after the limit (an open's variables, handed back; a turn handler's log).
  */
-const ACCOUNT_MARGIN_MS = 2_000;
+const SHARE_MARGIN_MS = 2_000;
 
 test("RB2: an agent's open decides its Claude account within a bound below the open hook's share, the read of the settings included, and goes on without one", async (t) => {
   // The Claude accounts' settings are never read; no vault is set up, so only the account is decided.
@@ -409,11 +410,32 @@ test("RB2: an agent's open decides its Claude account within a bound below the o
   const bound = () => timers.find((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
   await until(() => opened.done || bound() !== undefined, "the open answers, or its account decision has a bound");
   const share = budgets[0]!.ms;
-  assert.ok(share - OPEN_ACCOUNT_MS >= ACCOUNT_MARGIN_MS, `the bound (${OPEN_ACCOUNT_MS} ms) stays ${ACCOUNT_MARGIN_MS} ms or more below the open hook's share (${share} ms)`);
+  assert.ok(share - OPEN_ACCOUNT_MS >= SHARE_MARGIN_MS, `the bound (${OPEN_ACCOUNT_MS} ms) stays ${SHARE_MARGIN_MS} ms or more below the open hook's share (${share} ms)`);
   bound()!.run();
   await until(() => opened.done, "the open answers once its account decision's bound has passed");
   assert.equal(opened.error, undefined, `the launch is not refused: ${opened.error?.message}`);
   assert.equal((opened.value as { env?: Record<string, string> } | undefined)?.env?.CLAUDE_GATEWAY_ACCOUNT, undefined, "no account: none is known");
+});
+
+test("RB2: the Switchboard part's handler of agent.turn.after ends, with the one write that may be under way then, below its share", async (t) => {
+  const run = start(t, { vault: false });
+  const { h, budgets } = run;
+  const handlers = h.hookHandlers().filter(([name]) => name === "agent.turn.after").map(([, handler]) => handler);
+  // The Claude accounts' handler is registered first; the Switchboard part's gets what that one's share leaves.
+  const part = handlers.at(-1)!;
+  const reads = run.messagesReads();
+  const before = budgets.length;
+  const answer = watched(part(ANY_HOOK));
+  await until(() => answer.done, "the Switchboard part's turn handler answers");
+  assert.ok(run.messagesReads() > reads, "the last handler of agent.turn.after is the Switchboard part's: it read its settings");
+  assert.equal(budgets.length, before + 1, "the handler gets one share");
+  const share = budgets[before]!.ms;
+  // Its reads together end within `turnAfterMs`; a write started before that may take `paseoCallMs` more.
+  const bound = DEFAULT_LIMITS.turnAfterMs + DEFAULT_LIMITS.paseoCallMs;
+  assert.ok(
+    share - bound >= SHARE_MARGIN_MS,
+    `turnAfterMs (${DEFAULT_LIMITS.turnAfterMs} ms) and one write (paseoCallMs, ${DEFAULT_LIMITS.paseoCallMs} ms) stay ${SHARE_MARGIN_MS} ms or more below the part's share (${share} ms)`,
+  );
 });
 
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
