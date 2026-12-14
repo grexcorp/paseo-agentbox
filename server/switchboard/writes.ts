@@ -33,21 +33,23 @@
 // - archiving a message agent marked done whose turn completed, under its pair rule's archive when done
 //   (`archiveDone`): `decideDone` (reads: the agent, the settings last), on the `agent.turn.after` hook.
 //
-// Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`; reads: Paseo's schedule list, for an agent's
-// request the project list and the sender, and the settings last):
+// Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`, `decidePush`; reads: Paseo's schedule list, for an
+// agent's request the project list and the sender, and the settings last):
 // - `paseo schedule create` (`createSchedule`): `decideSchedule`; the name's signed mark is built between the
 //   decision and the create without anything awaited; it alone reads Paseo's answer;
 // - `paseo schedule delete` of an agent's own schedule (`deleteOwnSchedule`): `decideDelete`;
 // - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): `decideOwnerDelete`, the list and the
-//   settings (the part doing the job) only; the owner's own action needs no other rule.
+//   settings (the part doing the job) only; the owner's own action needs no other rule;
+// - the owner's push about a new agent schedule (`tellOwnerOfSchedule`): `decidePush`, the settings only, read after
+//   the create (valid, the part doing the job, and the push language they name). Premise: it reports a create that
+//   happened (the owner may have deleted the schedule since), so no other rule the owner can change makes it wrong to
+//   tell; settings that cannot be read or are invalid, or a switch back to Switchboard, send none.
 //
 // Writes that need no Paseo read, and why:
 // - archiving an agent a message created and now discards, and removing its thread record first
 //   (`discardMessageAgent`), also when its create or send completed after the time limit. Premise: it only undoes
-//   what this request did, and only makes the agent unable to act;
-// - the owner's push about a new agent schedule (`tellOwnerOfSchedule`). Premise: it reports a create that happened
-//   (the owner may have deleted the schedule since); no rule the owner can change makes it wrong to tell.
-// They still ask whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
+//   what this request did, and only makes the agent unable to act.
+// It still asks whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
 // change and sends no push (docs/invariants.md SX1), and an agent left so is one SX7 excuses.
 import type { Settings } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
