@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answer, prompt, reasoning, toolCall, type FakeAgent, type Host } from "./switchboard/harness";
-import { addRun, archivedAgents, archivedWorkspaces, runRecord, RUN_RECORD_KEY, NOW, start, turnAfter } from "./switchboard/runs";
+import { addRun, archivedAgents, archivedWorkspaces, fireTurn, runRecord, RUN_RECORD_KEY, NOW, start, turnAfter } from "./switchboard/runs";
 
 test("a silent run of an enabled schedule is archived with its workspace", async (t) => {
   const host = await start(t);
@@ -359,6 +359,57 @@ test("workspace protection: when the agents cannot be listed, the workspace stay
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
+});
+
+// The workspace protection counts every open agent, the run too: one opened again after its archive keeps its
+// workspace, and so does a change the reads before the workspace's archive see (review finding X-7).
+test("workspace protection: a run opened again right after its archive keeps its workspace", async (t) => {
+  const host = await start(t);
+  const run = addRun(host);
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const handle = ref(id);
+    const archive = handle.archive;
+    handle.archive = async () => {
+      const archived = await archive();
+      run.archivedAt = null;
+      return archived;
+    };
+    return handle;
+  };
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+  assert.deepEqual(archivedWorkspaces(host), []);
+  assert.equal(run.archivedAt, null, "the run stays open");
+});
+
+test("workspace protection: a run opened again after the open agents were listed keeps its workspace (opened-again)", async (t) => {
+  const host = await start(t);
+  const run = addRun(host);
+  let listed = false;
+  await fireTurn(host, turnAfter(run), (call) => {
+    if (call.op === "agents.list") listed = true;
+    else if (listed && call.op === "agent.refresh") run.archivedAt = null;
+  });
+  assert.deepEqual(archivedWorkspaces(host), []);
+  assert.deepEqual(
+    host.logs.filter((l) => l.includes("run-1")),
+    ["switchboard: run run-1 of schedule sched-1: archived; workspace not archived, the run decided again (opened-again)"],
+  );
+});
+
+test("workspace protection: a switch back to Switchboard while the open agents are listed keeps the workspace (inactive)", async (t) => {
+  const host = await start(t);
+  const run = addRun(host);
+  await fireTurn(host, turnAfter(run), (call) =>
+    call.op === "agents.list" ? host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }) : undefined,
+  );
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+  assert.deepEqual(archivedWorkspaces(host), []);
+  assert.deepEqual(
+    host.logs.filter((l) => l.includes("run-1")),
+    ["switchboard: run run-1 of schedule sched-1: archived; workspace not archived, the run decided again (inactive)"],
+  );
 });
 
 test("a silent run without a workspace: only the agent is archived", async (t) => {

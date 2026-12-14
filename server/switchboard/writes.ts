@@ -16,11 +16,12 @@
 // - the archive of a silent run (`archiveRun`): `decideRun` after the run record, "archive" for the same
 //   schedule (the last check);
 // - the archive of its workspace (`archiveRunWorkspace`): `decideRun` after the run's archive, again
-//   "archive" for the same schedule, then the list of open agents (workspace protection). Exception:
-//   it reads the run and the settings again but not the timeline, and keeps the last check's timeline
-//   read. Premise: the run is still archived. A closed, archived run's timeline cannot change, and
-//   reading it makes Paseo reload the archived agent and rebuild its timeline from the provider's
-//   history (turn IDs may differ, the provider may not replay it), which would keep every such workspace.
+//   "archive" for the same schedule, then the list of open agents (workspace protection), then `decideRun`
+//   once more, for the same workspace. Exception: it reads the run and the settings again but not the
+//   timeline, and keeps the last check's timeline read; a run no longer archived (opened again) keeps its
+//   workspace. A closed, archived run's timeline cannot change, and reading it makes Paseo reload the
+//   archived agent and rebuild its timeline from the provider's history (turn IDs may differ, the provider
+//   may not replay it), which would keep every such workspace.
 //
 // Stage 2 (`decideMessage`, `decideReply`; reads: the project list, the sender, the recipient, the settings last):
 // - creating a message's agent (`createMessageAgent`): `decideMessage`;
@@ -212,9 +213,10 @@ export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
 }
 
 /**
- * The archive of an archived run's workspace: the run decided again on the agent and the settings as
- * they are now and the timeline as the last check read it, still "archive" for the same schedule, then
- * the workspace only when no other non-archived agent is in it.
+ * The archive of an archived run's workspace: the run decided on the agent and the settings as they are
+ * now and the timeline as the last check read it, still "archive" for the same schedule; then the list of
+ * open agents, the run among them, must show none in the workspace; then the run is decided so again, on
+ * the agent and the settings read after the list, for the same workspace.
  */
 export async function archiveRunWorkspace(
   deps: RunWriteDeps,
@@ -223,14 +225,17 @@ export async function archiveRunWorkspace(
   archived: Extract<RunArchived, { kind: "archived" }>,
 ): Promise<WorkspaceResult> {
   const { scheduleId } = archived.decided;
-  const now = changed(await decideRun(deps, event, paseo, { archived: archived.decided }), scheduleId, "archive");
-  if (typeof now === "string") return { kind: "kept-decided", reason: now };
-  const { workspaceId } = now;
+  const decideNow = async () => changed(await decideRun(deps, event, paseo, { archived: archived.decided }), scheduleId, "archive");
+  const decided = await decideNow();
+  if (typeof decided === "string") return { kind: "kept-decided", reason: decided };
+  const { workspaceId } = decided;
   if (workspaceId === null) return { kind: "none" };
-  const runId = event.agent.id;
   const open = await deps.reads(paseo).openAgents(true);
   if (!open.ok) return { kind: "kept-unknown", workspaceId };
-  if (open.value.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) return { kind: "kept-shared", workspaceId };
+  if (open.value.some((e) => e.agent.workspaceId === workspaceId)) return { kind: "kept-shared", workspaceId };
+  const now = await decideNow();
+  if (typeof now === "string") return { kind: "kept-decided", reason: now };
+  if (now.workspaceId !== workspaceId) return { kind: "kept-decided", reason: "workspace-changed" };
   try {
     const result = await timedWrite(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
     if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };

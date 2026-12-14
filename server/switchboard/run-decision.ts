@@ -39,6 +39,7 @@ export type SkipReason =
   | "outcome-not-completed"
   | "pending-permission"
   | "archived"
+  | "opened-again"
   | "timeline-unreadable"
   | "more-than-one-turn"
   | "no-assistant-text";
@@ -60,7 +61,7 @@ type UnreadReason = "agent-unreadable" | "settings-unreadable";
  * Why a write after the run record does not happen: what the decision says now instead of the row the
  * write needs, for the same schedule. Fixed words for the log.
  */
-export type KeptReason = NothingReason | UnreadReason | SkipReason | "not-silent" | "not-report" | "schedule-changed";
+export type KeptReason = NothingReason | UnreadReason | SkipReason | "not-silent" | "not-report" | "schedule-changed" | "workspace-changed";
 
 export type RunDecision =
   | { row: "nothing"; reason: NothingReason }
@@ -74,8 +75,9 @@ export type RunDecision =
 /**
  * Where the run stands when it is decided: `first` before the run record; `marked` after this handler
  * wrote the run record itself, so row 3 is left out; `archived` after this handler archived the run
- * itself on the last check's decision, so row 4's check for an archived agent is left out too, and the
- * timeline is not read again: the last check's read stands for it. A closed, archived run's timeline
+ * itself on the last check's decision, so row 4's check for an archived agent turns around (the run must
+ * still be archived, `opened-again` otherwise), and the timeline is not read again: the last check's read
+ * stands for it. A closed, archived run's timeline
  * cannot change, and Paseo answers a timeline read of an archived agent by reloading it in history
  * mode and rebuilding the timeline from the provider's history, with turn IDs that may differ, or not
  * at all.
@@ -192,9 +194,10 @@ function decideOn(
     return skip(kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed");
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
-  // Premise of leaving this check and the timeline read out for `archived`: the run is still archived (one opened
-  // again between its archive and this decision is accepted).
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
+  // For `archived`, the timeline is not read again, which holds only while the run is still archived: one opened
+  // again is left to the owner, its workspace too.
+  if (typeof stage !== "string" && now.state === "open") return skip("opened-again");
   if (slow.turn === undefined) return { need: "timeline" };
   const turn = slow.turn;
   if (turn.kind === "unreadable") return skip("timeline-unreadable");
