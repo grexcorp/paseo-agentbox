@@ -130,6 +130,7 @@ test("a call under way when the stop begins is killed as the CLI's kill does", a
 test("the part's harness refuses a time limit below PROCESS_START_MS on a CLI call while a real paseo would start; the in-process fake takes any", async () => {
   const dir = mkdtempSync(join(tmpdir(), "av-sb-fake-paseo-"));
   const executable = { env: { PASEO_HOME: dir, PATH: installFakePaseo(dir).path } };
+  assert.ok(CLI_BOUNDS.includes("cliMs"), "the time limit of one CLI call is among the limits that bound a CLI call");
   for (const limit of CLI_BOUNDS) {
     const limits = { [limit]: PROCESS_START_MS - 1 };
     await assert.rejects(openPart({ ...executable, deps: { limits } }), new RegExp(`${limit} of ${PROCESS_START_MS - 1} ms`), limit);
