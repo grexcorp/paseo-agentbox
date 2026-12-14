@@ -13,6 +13,9 @@
 //   before each write is a decision: no other await lies between the decision's reads and the write (the class rule
 //   "the last read before a write decides", docs/invariants.md SR10). A function that awaits no decision makes one of
 //   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls.
+// - In `writes.ts`, in every function of stage 1's writes (one with a parameter typed `RunWriteDeps`), each write
+//   comes after a call of `stopped()` in the same function with no await between them, so stage 1 asks the stop right
+//   before its call and logs the stop's begin as such, not as a failed write (docs/invariants.md SR11).
 // A rule about a file that does not exist yet passes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -90,6 +93,34 @@ function undecidedWrites(code: string): string[] {
   return breaks;
 }
 
+/** Whether `fn` is one of stage 1's writes: it has a parameter typed `RunWriteDeps`. */
+const takesRunDeps = (fn: ts.FunctionLikeDeclaration) =>
+  fn.parameters.some((p) => p.type !== undefined && ts.isTypeReferenceNode(p.type) && ts.isIdentifier(p.type.typeName) && p.type.typeName.text === "RunWriteDeps");
+
+/** The writes in `code` (the part's `writes.ts`) of a stage 1 write function that does not ask `stopped()` after its last await before the write. */
+function unaskedWrites(code: string): string[] {
+  const source = parseSource(WRITES, code);
+  const nodes = nodesIn(source);
+  const awaits = nodes.filter(ts.isAwaitExpression);
+  const asks = nodes.filter((n) => ts.isCallExpression(n) && calleeName(n.expression) === "stopped");
+  const breaks: string[] = [];
+  for (const write of writesIn(new Map([[WRITES, code]]), CHANGES)) {
+    // `writesIn` parses the code itself, so a function is known by where it lies.
+    const inside = functionOf(write.node);
+    if (inside === null || !takesRunDeps(inside)) continue;
+    const own = (node: ts.Node) => {
+      const around = functionOf(node);
+      return around !== null && around.pos === inside.pos && around.end === inside.end;
+    };
+    const start = write.node.getStart();
+    const from = Math.max(inside.pos, ...awaits.filter((a) => own(a) && a.end <= start).map((a) => a.end));
+    if (!asks.some((a) => own(a) && a.pos >= from && a.end <= start)) {
+      breaks.push(`${WRITES}:${write.line}: ${write.write} in a stage 1 write without stopped() after the last await; ask the stop right before the write`);
+    }
+  }
+  return breaks;
+}
+
 /** Every break of the rules in `files` (name in the part's folder to code), as `file:line: why`. */
 function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
   const breaks: string[] = [];
@@ -98,7 +129,7 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
     if (write.file !== WRITES) add(write.file, write.line, `${write.write} changes Paseo or reaches the owner; make it in ${WRITES}`);
   }
   const writes = files.get(WRITES);
-  if (writes !== undefined) breaks.push(...undecidedWrites(writes));
+  if (writes !== undefined) breaks.push(...undecidedWrites(writes), ...unaskedWrites(writes));
   for (const read of writesIn(files, READ_CALLS)) {
     if (read.file !== READS) add(read.file, read.line, `${read.write} reads Paseo; make it in ${READS}, where it gets its time limit`);
   }
@@ -310,4 +341,45 @@ test(`in ${WRITES}, a function that awaits a decision awaits nothing else betwee
   assert.deepEqual(check({ [WRITES]: before }), [`${WRITES}:2: .notify( comes after an await that is not its decision; decide right before the write`]);
   // Elsewhere the rule does not apply: writes are refused there anyway.
   assert.ok(check({ "stage1.ts": between }).every((b) => !b.includes("its decision")));
+});
+
+test(`in ${WRITES}, a stage 1 write function asks stopped() after its last await, right before each write`, () => {
+  const asked = [
+    "export async function archiveIt(deps: RunWriteDeps, paseo: Paseo, id: string) {",
+    "  const { now, cutOff } = await decideAgain(deps, paseo, id);",
+    "  if (cutOff && deps.stopped()) return;",
+    "  await timedWrite(paseo.agents.ref(id).archive(), 10, 'decided-before');",
+    "}",
+    "export async function discard(ctx: RequestContext, paseo: Paseo, id: string) {",
+    "  await decideDiscard(ctx);",
+    "  await paseo.agents.ref(id).archive();",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [WRITES]: asked }), []);
+  const unasked = [
+    "export async function archiveIt(deps: RunWriteDeps, paseo: Paseo, id: string) {",
+    "  const { now } = await decideAgain(deps, paseo, id);",
+    "  await paseo.agents.ref(id).archive();",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [WRITES]: unasked }), [
+    `${WRITES}:3: .archive( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
+  ]);
+  // Asked before the decision's await only, or in a callback, the stop is not asked right before the write.
+  const early = [
+    "export async function pushIt(deps: RunWriteDeps, id: string) {",
+    "  if (deps.stopped()) return;",
+    "  const now = await decideAgain(deps, id);",
+    "  const later = () => deps.stopped();",
+    "  await deps.host.notify(now.push);",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(check({ [WRITES]: early }), [
+    `${WRITES}:5: .notify( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
+  ]);
+  // Without an await before the write, a call of stopped() anywhere before it in the function counts.
+  assert.deepEqual(check({ [WRITES]: "export async function markIt(deps: RunWriteDeps, paseo: Paseo) {\n  if (deps.stopped()) return;\n  await paseo.agents.ref('a').setMetadata({});\n}\n" }), []);
 });
