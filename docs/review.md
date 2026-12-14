@@ -6,31 +6,25 @@ Both have rules that make review rounds end.
 
 ## Review of every change
 
-Every pull request gets two reviews, which may run while its CI runs: a code review of the diff against the
-rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change set out to do, and a
-counter-check, a second review of the same diff. Neither review is done by the change's author: each reviewer
-(a person or a review agent) comes to the diff fresh, without having worked on the change, and the counter-check's
-reviewer has also not seen the first review's findings. The maintainer has both run; a contributor may have them
-run too and say so in the pull request.
+Every change is reviewed once it is committed and before its pull request is marked ready: one round, by a
+reviewer (a person or a review agent) who comes to the diff fresh, without having worked on the change. It checks
+the diff against the rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change
+set out to do.
 
-Each finding gets one of three levels: a blocker is wrong behavior, a broken invariant or anything the outside
-review's prompt below counts as a blocker; a should-fix finding is a broken rule this repository documents or a
-missing test; everything else is minor. The findings of both reviews are fixed in rounds:
-
-- Only blockers and should-fix findings are fixed in the rounds. Minor findings go on a list in the pull
-  request, and so does every finding the rounds leave open.
-- At most two fix rounds; three for the security-critical parts: the key handling (the Switchboard part's
-  secret, token hash and signatures, `server/switchboard/keys.ts`), the listener (the Switchboard part's
-  listener and its check of every request) and the takeover from Switchboard (importing its settings and keys,
-  switching which plugin does the job, and switching back).
+- A finding is fixed when it can be shown: a test that fails on the current code, a line of the spec the change
+  misses, or a rule it breaks. Security and data-loss findings are always fixed.
 - Each fix starts with a test that fails ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
-- The review of a fix round checks only the fix's diff and its direct surroundings, not the whole change again.
-  A new finding outside it goes on the list.
+- Everything else (smells, style, maybes) starts no further round. It is not listed in the pull request; the
+  maintainer keeps it in a notes file outside the repository.
+- A later round checks only the fixes and what they touch, not the whole change again.
 - When the same area brings new findings in two rounds, stop the rounds and handle it as a class
   ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
 - A fix that brings a new failure is reverted, not patched on top; then start that fix again.
 
 ## Outside review before a release
+
+Before a release the whole repository is reviewed with the prompt below, then counter-checked: a second
+review by a reviewer who has not seen the first review's findings.
 
 ### Prompt
 
@@ -197,5 +191,5 @@ existing structure did not prevent it. Order by severity. Keep it short.
 - Classify every fix as described in [CONTRIBUTING.md](../CONTRIBUTING.md). A finding in a known class means
   the structure has a gap: find the gap, not only the instance.
 - A round with no blockers ends the review.
-- The root fix of a bug class is a pull request of its own with its own review (a review and a counter-check,
-  at most two rounds of fixes); it does not count as a round of the pull request in which the class showed up.
+- The root fix of a bug class is a pull request of its own, reviewed as every change is (above); it does not
+  count as a round of the pull request in which the class showed up.
