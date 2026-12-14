@@ -381,11 +381,11 @@ token, a folder path or a credential, not even behind *More*.
 
 ### Project icons
 
-In every list of the Boxes and Connections tabs that names a project (the list by projects, the lists by account and
-by service, the map's projects and the Boxes tab's rows), its icon stands before its name: Paseo's own icon of the
-project, as its sidebar shows it, or the coloured initial Paseo shows while it has none. A screen reader skips it and
-reads the name. Paseo's icon loads the picture through Paseo's own cache, as for its sidebar: that is Paseo's read,
-not a call of the plugin.
+In every list of the Boxes, Connections and Scheduled runs tabs that names a project (the list by projects, the lists by
+account and by service, the map's projects, the Boxes tab's rows, and the Scheduled runs tab's rows and More), its icon
+stands before its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
+while it has none. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own
+cache, as for its sidebar: that is Paseo's read, not a call of the plugin.
 
 ### The map
 
