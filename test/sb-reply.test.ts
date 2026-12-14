@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { createHmac } from "node:crypto";
+import { settle } from "./harness";
 import type { FakeProject, Host } from "./switchboard/harness";
 import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start, stored } from "./switchboard/stage2";
 
@@ -345,8 +346,9 @@ test("replies sent at once on one thread are counted one after another: never mo
   const { host, thread, reply } = await ready(t);
   const holder = await thread();
   // Paseo answers after a while, so that requests overlap.
+  const ANSWER_MS = 10;
   const ref = host.paseo.agents.ref;
-  const later = <T>(value: Promise<T>) => new Promise<T>((resolve, reject) => setTimeout(() => value.then(resolve, reject), 10));
+  const later = <T>(value: Promise<T>) => settle(ANSWER_MS).then(() => value);
   host.paseo.agents.ref = (id: string) => {
     const inner = ref(id);
     return { ...inner, refresh: () => later(inner.refresh()), setMetadata: (patch) => later(inner.setMetadata(patch)) };

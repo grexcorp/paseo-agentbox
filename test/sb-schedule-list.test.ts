@@ -198,11 +198,8 @@ test("a slow agent list and an `ls` that never answers together stay within the 
   const RPC_MS = 1_200;
   const { host, cli, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } });
   cli.answer("ls", { kind: "hang" });
-  const list = host.paseo.agents.list.bind(host.paseo.agents);
-  host.paseo.agents.list = async (options?: any) => {
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    return list(options);
-  };
+  // The agent list answers within the limit for one call, and takes most of the RPC's limit.
+  host.slowMs.listAgents = 900;
   const started = Date.now();
   const answer = await read();
   const took = Date.now() - started;

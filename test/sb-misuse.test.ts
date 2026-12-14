@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { connect } from "node:net";
 import type { FakeProject } from "./switchboard/harness";
+import { waitAsLongAgain } from "./harness";
 import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
@@ -172,10 +173,16 @@ test("requests from one sending project are handled one at a time; other project
   const creates = () => host.ops("agent.create").map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
   // Alpha's first message hangs in Paseo's create until its time limit.
   host.hang.create = true;
+  const identified = (agentId: string) => host.ops("agent.refresh").some((c) => c.id === agentId);
   const first = allowed("agent-1");
+  await waitFor(() => identified("agent-1"), "Alpha's first sender read");
+  const started = Date.now();
   await waitFor(() => creates().length === 1, "Alpha's first create");
+  const tookMs = Date.now() - started;
   const second = allowed("agent-3");
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await waitFor(() => identified("agent-3"), "Alpha's second sender read");
+  // Twice as long as the first message took from its sender read to its create.
+  await waitAsLongAgain(tookMs, { times: 2, atLeastMs: 50 });
   assert.deepEqual(creates(), [ALPHA.projectId], "Alpha's second message waits for the first");
   host.hang.create = false;
   // Beta's message goes through while Alpha's first still hangs.
