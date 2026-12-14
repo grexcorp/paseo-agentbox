@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
-import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS } from "../server/claude-accounts";
+import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
+import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -32,6 +33,24 @@ import { ROOT, sourcesIn } from "./sources";
 const PASEO_REQUEST_TIMEOUT_MS = 30_000;
 /** What an RPC or a usage read answers once its budget has run out. */
 const LATE = "The plugin did not answer in time";
+/** The plugin's ID, which Paseo names in a hook's error. */
+const PLUGIN_ID = "agent-vault";
+
+/**
+ * Checks what the user reads when a handler of the launch hook `name` refuses the launch with `error`: Paseo shows
+ * "Plugin <id> <hook> failed: <message>" (`before` in `packages/server/src/server/plugins/runtime.ts`, `openSession`
+ * in `.../plugins/session-attachments.ts`, as of 0.21.2), and the message is one plain sentence that says what
+ * happened and what to do.
+ */
+function assertLaunchRefusal(name: string, error: Error | undefined) {
+  assert.ok(error, `a handler of ${name} refuses the launch once its share has run out`);
+  const sentence = error.message;
+  const shown = `Plugin ${PLUGIN_ID} ${name} failed: ${sentence}`;
+  assert.notEqual(sentence, LATE, `${shown}: more than that the plugin did not answer`);
+  assert.match(sentence, /^Agent Vault [^.!?]+\.$/, `${shown}: one sentence, naming the plugin`);
+  assert.match(sentence, /took too long/, `${shown}: says what happened`);
+  assert.match(sentence, /start it again/, `${shown}: says what to do`);
+}
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const HOUR = 3_600_000;
@@ -123,7 +142,7 @@ function start(t: TestContext, options: Options = {}) {
   const h = createHarness(
     options.vault === false
       ? { projectId: "" }
-      : { infisicalUrl: "http://192.0.2.10", defaultServices: ["test-b"], ...(options.onFailure ? { onFailure: options.onFailure } : {}) },
+      : { infisicalUrl: "https://192.0.2.10", defaultServices: ["test-b"], ...(options.onFailure ? { onFailure: options.onFailure } : {}) },
     {
       gatewayUrl: "http://192.0.2.10/account/{account}",
       probe: false,
@@ -271,7 +290,8 @@ test("RB1: with every outside call hanging, every RPC and usage read the plugin 
  * request, which it cancels once `PASEO_REQUEST_TIMEOUT_MS` have passed, so no handler after that is called. Time
  * passes here only with the budget timers the test fires: every handler is taken to need its whole share, as
  * when every outside call hangs. A handler with no budget is never answered: Paseo cancels the request. A handler
- * of a launch hook (`launch`) refuses once its share has run out, any other answers.
+ * of a launch hook (`launch`) refuses once its share has run out, and Paseo calls no handler after it (the
+ * launch fails: `invoke` and `openSession` let the error through); any other answers.
  */
 async function paseoInvoke(
   run: ReturnType<typeof start>,
@@ -295,10 +315,27 @@ async function paseoInvoke(
     elapsed += own[0]!.ms;
     own[0]!.fire();
     await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
-    if (launch) assert.equal(answer.error?.message, LATE, `a handler of ${name} refuses the launch once its share has run out`);
-    else assert.equal(answer.error, undefined, `a handler of ${name} answers, also when its share runs out`);
+    if (launch) {
+      assertLaunchRefusal(name, answer.error);
+      break;
+    }
+    assert.equal(answer.error, undefined, `a handler of ${name} answers, also when its share runs out`);
   }
   return { called, elapsed };
+}
+
+/**
+ * Calls each handler of the launch hook `name` as the first Paseo calls, as when those before it answered: each
+ * refuses the launch once its share has run out, and Paseo calls none after it. Answers their shares together.
+ */
+async function eachRefusesFirst(run: ReturnType<typeof start>, name: string, handlers: Array<(payload: unknown) => Promise<unknown>>) {
+  let shares = 0;
+  for (const [i, handler] of handlers.entries()) {
+    const { called, elapsed } = await paseoInvoke(run, name, [handler, ...handlers.slice(i + 1)], ANY_HOOK, true);
+    assert.equal(called, 1, `handler ${i + 1} of ${name} refuses the launch, and Paseo calls none after it`);
+    shares += elapsed;
+  }
+  return shares;
 }
 
 test("RB2: with every outside call hanging, the handlers of each hook answer within their shares, which together stay within the request budget, so Paseo calls every one", async (t) => {
@@ -312,7 +349,13 @@ test("RB2: with every outside call hanging, the handlers of each hook answer wit
   assert.ok((byName.get("agent.turn.after")?.length ?? 0) >= 2, "agent.turn.after has the Claude accounts' handler and the Switchboard part's");
   const launches = launchHooksOf([...byName.keys()]);
   for (const [name, handlers] of byName) {
-    const { called, elapsed } = await paseoInvoke(run, name, handlers, ANY_HOOK, launches.includes(name));
+    if (launches.includes(name)) {
+      // A launch hook's handler refuses the launch once its share has run out; Paseo calls none after it.
+      const shares = await eachRefusesFirst(run, name, handlers);
+      assert.ok(shares <= PASEO_REQUEST_BUDGET_MS, `the shares of ${name} together (${shares} ms) stay within the request budget`);
+      continue;
+    }
+    const { called, elapsed } = await paseoInvoke(run, name, handlers, ANY_HOOK);
     assert.equal(called, handlers.length, `Paseo calls every handler of ${name}`);
     assert.ok(elapsed <= PASEO_REQUEST_BUDGET_MS, `the shares of ${name} together (${elapsed} ms) stay within the request budget`);
   }
@@ -337,20 +380,63 @@ function launchHooksOf(names: readonly string[]): string[] {
 
 for (const onFailure of ["block", "start-without"] as const) {
   test(`RB2: a launch hook that runs out of its share refuses the launch, it never lets it go on without its session (onFailure ${onFailure})`, async (t) => {
-    // The Claude accounts' settings read never answers, so an agent's open waits for its account past its share; the
-    // vault never answers either. Each launch hook's share runs out as soon as it is called.
+    // The vault is set up and never answers, and the Claude accounts' settings read never answers either, so an
+    // agent's open waits for its session until the vault's own time and for its account until its bound, neither
+    // of which the test lets pass. Each launch hook's share runs out as soon as it is called.
     const run = start(t, { onFailure, claudeReadHangs: true });
     const { h } = run;
+    assert.equal(h.settings().infisicalUrl, "https://192.0.2.10", "the vault is set up");
     const names = [...new Set(h.hookHandlers().map(([name]) => name))];
     const launches = launchHooksOf(names);
     for (const name of ["agent.open.before", "terminal.create.before", "command.run.before"]) assert.ok(launches.includes(name), `${name} is a launch hook`);
     for (const name of launches) {
       const handlers = h.hookHandlers().filter(([registered]) => registered === name).map(([, handler]) => handler);
-      const { called } = await paseoInvoke(run, name, handlers, ANY_HOOK, true);
-      assert.equal(called, handlers.length, `every handler of ${name} refused the launch`);
+      await eachRefusesFirst(run, name, handlers);
     }
   });
 }
+
+/**
+ * How far a time limit inside a hook handler stays below the handler's share at least: room for a timer that fires
+ * late on a busy daemon, and for what runs after the limit (an open's variables, handed back; a turn handler's log).
+ */
+const SHARE_MARGIN_MS = 2_000;
+
+test("RB2: an agent's open decides its Claude account within a bound below the open hook's share, the read of the settings included, and goes on without one", async (t) => {
+  // The Claude accounts' settings are never read; no vault is set up, so only the account is decided.
+  const run = start(t, { vault: false, claudeReadHangs: true });
+  const { h, timers, budgets } = run;
+  const opened = watched(h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
+  const bound = () => timers.find((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
+  await until(() => opened.done || bound() !== undefined, "the open answers, or its account decision has a bound");
+  const share = budgets[0]!.ms;
+  assert.ok(share - OPEN_ACCOUNT_MS >= SHARE_MARGIN_MS, `the bound (${OPEN_ACCOUNT_MS} ms) stays ${SHARE_MARGIN_MS} ms or more below the open hook's share (${share} ms)`);
+  bound()!.run();
+  await until(() => opened.done, "the open answers once its account decision's bound has passed");
+  assert.equal(opened.error, undefined, `the launch is not refused: ${opened.error?.message}`);
+  assert.equal((opened.value as { env?: Record<string, string> } | undefined)?.env?.CLAUDE_GATEWAY_ACCOUNT, undefined, "no account: none is known");
+});
+
+test("RB2: the Switchboard part's handler of agent.turn.after ends, with the one write that may be under way then, below its share", async (t) => {
+  const run = start(t, { vault: false });
+  const { h, budgets } = run;
+  const handlers = h.hookHandlers().filter(([name]) => name === "agent.turn.after").map(([, handler]) => handler);
+  // The Claude accounts' handler is registered first; the Switchboard part's gets what that one's share leaves.
+  const part = handlers.at(-1)!;
+  const reads = run.messagesReads();
+  const before = budgets.length;
+  const answer = watched(part(ANY_HOOK));
+  await until(() => answer.done, "the Switchboard part's turn handler answers");
+  assert.ok(run.messagesReads() > reads, "the last handler of agent.turn.after is the Switchboard part's: it read its settings");
+  assert.equal(budgets.length, before + 1, "the handler gets one share");
+  const share = budgets[before]!.ms;
+  // Its reads together end within `turnAfterMs`; a write started before that may take `paseoCallMs` more.
+  const bound = DEFAULT_LIMITS.turnAfterMs + DEFAULT_LIMITS.paseoCallMs;
+  assert.ok(
+    share - bound >= SHARE_MARGIN_MS,
+    `turnAfterMs (${DEFAULT_LIMITS.turnAfterMs} ms) and one write (paseoCallMs, ${DEFAULT_LIMITS.paseoCallMs} ms) stay ${SHARE_MARGIN_MS} ms or more below the part's share (${share} ms)`,
+  );
+});
 
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
   const run = start(t, { vault: false });

@@ -215,7 +215,8 @@ its own once that is up. Once the plugin stops, every
 call from the app answers *The plugin stopped*; a call made before ends before the stop does. From the moment the
 stop begins, the plugin makes no call that changes anything in Paseo (workspace metadata or archive; an agent's
 create, reload, messages, metadata or archive; notifications), also not for work under way then: such a call fails
-with *The plugin stopped*. Work under way still writes its files until the stop is over; from then on the plugin
+with *The plugin stopped*. Paseo's CLI, through which the plugin creates, lists and deletes schedules, no longer
+starts then, and a run of it under way is ended, so no schedule is created or deleted after that moment. Work under way still writes its files until the stop is over; from then on the plugin
 writes or deletes no file (credentials, CA, untrusted workspaces, Claude account checks, the Switchboard part's
 keys).
 
