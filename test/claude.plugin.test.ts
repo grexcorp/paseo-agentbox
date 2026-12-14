@@ -548,8 +548,8 @@ test("C7: after a restart, an archive or a message that comes while the plugin s
   assert.deepEqual((await second.h.rpc("agent-vault.claude.status", {})).waiting, [], "neither waits");
   // b has room: nothing is opened again or told to go on.
   gateway.answers.b = usage(0.1, 0.9);
+  // The check answers once the waiting agents have been judged, so nothing is left to wait for.
   await second.h.rpc("agent-vault.claude.check", { account: "b" });
-  await settle(100);
   assert.deepEqual(second.h.reloaded, []);
   assert.deepEqual(second.h.sent, []);
   await second.stop();
