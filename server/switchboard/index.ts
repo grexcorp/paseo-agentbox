@@ -167,6 +167,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     host,
     now,
     paseoCallMs: limits.paseoCallMs,
+    stopped: () => deps.stop.begun,
     log,
   });
 

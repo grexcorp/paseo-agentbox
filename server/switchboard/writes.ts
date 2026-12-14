@@ -23,6 +23,12 @@
 //   workspace. A closed, archived run's timeline cannot change, and reading it makes Paseo reload the
 //   archived agent and rebuild its timeline from the provider's history (turn IDs may differ, the provider
 //   may not replay it), which would keep every such workspace.
+// Each of the four then asks whether the plugin's stop has begun (`stopped`), after its decision and right before its
+// call, with nothing awaited in between: from then on stage 1 makes no Paseo change and sends no push, and its log
+// line says that the stop has begun rather than report the refusal as a failure (docs/invariants.md SR11). The line
+// names the stop only when the decision still wanted the write or rests on a read the stop may have cut off
+// (`decideAgain`); a decision that wants no write (push off, no workspace, a workspace kept) is logged as without a
+// stop.
 //
 // Stage 2 (`decideMessage`, `decideReply`; reads: the project list, the sender, the recipient, the settings last):
 // - creating a message's agent (`createMessageAgent`): `decideMessage`;
@@ -74,7 +80,7 @@ import {
   type Refusal,
   type RequestContext,
 } from "./request-decision";
-import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
+import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type RunStage, type TurnAfter } from "./run-decision";
 import {
   RESPONSES,
   detailText,
@@ -121,6 +127,8 @@ export interface RunWriteDeps extends RunDecisionDeps {
   now: () => Date;
   /** Time limit for one Paseo call; a write over it counts as failed. */
   paseoCallMs: number;
+  /** Whether the plugin's stop has begun: from then on no write is made. */
+  stopped(): boolean;
 }
 
 /** What became of a run at its run record. */
@@ -130,19 +138,55 @@ export type Marked =
   /** A read failed; nothing done. */
   | { kind: "unread"; error: unknown }
   | { kind: "not-marked"; scheduleId: string; error: unknown }
+  /** The plugin's stop had begun: no run record, nothing done. */
+  | { kind: "stopped"; scheduleId: string }
   /** The run record is written; `decision` says what follows. */
   | { kind: "marked"; decision: Extract<RunDecision, { scheduleId: string }> };
 
+type Report = Extract<RunDecision, { row: "report" }>;
+type Archive = Extract<RunDecision, { row: "archive" }>;
+
 /**
- * The run decided now, compared with the row a write after the run record needs: the decision when it
- * is still that row for `scheduleId`, otherwise why not.
+ * A write after the run record: the row it needs (`pick` gives the decision in that row, else null, and `other` is
+ * why not) and whether the decision in that row still wants the write (`wants`).
  */
-function changed(now: RunDecision, scheduleId: string, row: "archive"): Extract<RunDecision, { row: "archive" }> | KeptReason;
-function changed(now: RunDecision, scheduleId: string, row: "report"): Extract<RunDecision, { row: "report" }> | KeptReason;
-function changed(now: RunDecision, scheduleId: string, row: "archive" | "report"): RunDecision | KeptReason {
+interface AfterRecord<D extends { scheduleId: string }> {
+  pick(now: RunDecision): D | null;
+  other: KeptReason;
+  wants(now: D): boolean;
+}
+
+const PUSH: AfterRecord<Report> = { pick: (now) => (now.row === "report" ? now : null), other: "not-report", wants: (now) => now.push !== null };
+const RUN_ARCHIVE: AfterRecord<Archive> = { pick: (now) => (now.row === "archive" ? now : null), other: "not-silent", wants: () => true };
+const WORKSPACE_ARCHIVE: AfterRecord<Archive> = { ...RUN_ARCHIVE, wants: (now) => workspaceToArchive(now).kind === "archive" };
+
+/**
+ * The run decided again for a write after the run record (`write`) for `scheduleId`: the decision when it is still
+ * the write's row for `scheduleId`, otherwise why not (`now`), and whether the plugin's stop, once begun, keeps a
+ * write from being made (`cutOff`): the decision still wants the write, or it rests on a read the stop may have cut
+ * off (a row before the schedule is known: the stop ends the CLI run that reads Paseo's schedule list). A decision
+ * that holds but wants no write (push off, no workspace, a workspace kept), or keeps the run for a reason a read gave
+ * in full, stays what it says. The caller asks the stop itself, right before its write, with nothing awaited between.
+ */
+async function decideAgain<D extends { scheduleId: string }>(
+  deps: RunWriteDeps,
+  event: TurnAfter,
+  paseo: PaseoCalls,
+  stage: RunStage,
+  scheduleId: string,
+  write: AfterRecord<D>,
+): Promise<{ now: D | KeptReason; cutOff: boolean }> {
+  const decided = await decideRun(deps, event, paseo, stage);
+  const now = changed(decided, scheduleId, write);
+  return { now, cutOff: typeof now === "string" ? decided.row === "nothing" || decided.row === "unread" : write.wants(now) };
+}
+
+/** The run decided now, compared with the row `write` needs: the decision when it is still that row for `scheduleId`, otherwise why not. */
+function changed<D extends { scheduleId: string }>(now: RunDecision, scheduleId: string, write: AfterRecord<D>): D | KeptReason {
   if (now.row === "nothing" || now.row === "unread" || now.row === "skip") return now.reason;
-  if (now.row !== row) return row === "archive" ? "not-silent" : "not-report";
-  return now.scheduleId === scheduleId ? now : "schedule-changed";
+  const picked = write.pick(now);
+  if (picked === null) return write.other;
+  return picked.scheduleId === scheduleId ? picked : "schedule-changed";
 }
 
 /** Decides the run and writes its run record before any action. */
@@ -150,6 +194,7 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   const decision = await decideRun(deps, event, paseo, "first");
   if (decision.row === "nothing") return { kind: "nothing" };
   if (decision.row === "unread") return { kind: "unread", error: decision.error };
+  if (deps.stopped()) return { kind: "stopped", scheduleId: decision.scheduleId };
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
     const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };
@@ -175,7 +220,8 @@ function pushStatus(status: unknown): PushResult {
  * never retried, never throws. Every answer of Paseo's counts as delivered, `suppressed` too.
  */
 export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<PushResult> {
-  const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "report");
+  const { now, cutOff } = await decideAgain(deps, event, paseo, "marked", scheduleId, PUSH);
+  if (cutOff && deps.stopped()) return { kind: "stopped" };
   if (typeof now === "string") return { kind: "not-sent", reason: now };
   if (now.push === null) return { kind: "off" };
   const runId = event.agent.id;
@@ -196,6 +242,8 @@ export type RunArchived =
   /** `decided` is the last check's decision the run was archived on. */
   | { kind: "archived"; decided: Extract<RunDecision, { row: "archive" }> }
   | { kind: "kept"; reason: KeptReason }
+  /** The plugin's stop had begun: not archived. */
+  | { kind: "stopped" }
   | { kind: "failed"; error: unknown };
 
 /**
@@ -204,7 +252,8 @@ export type RunArchived =
  * no lock on an agent: a change made after the last read of its kind is not seen (docs/invariants.md SR3).
  */
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<RunArchived> {
-  const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "archive");
+  const { now, cutOff } = await decideAgain(deps, event, paseo, "marked", scheduleId, RUN_ARCHIVE);
+  if (cutOff && deps.stopped()) return { kind: "stopped" };
   if (typeof now === "string") return { kind: "kept", reason: now };
   try {
     await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
@@ -225,12 +274,13 @@ export async function archiveRunWorkspace(
   paseo: PaseoCalls,
   archived: Extract<RunArchived, { kind: "archived" }>,
 ): Promise<WorkspaceResult> {
-  const now = changed(await decideRun(deps, event, paseo, { archived: archived.decided }), archived.decided.scheduleId, "archive");
+  const { scheduleId } = archived.decided;
+  const { now, cutOff } = await decideAgain(deps, event, paseo, { archived: archived.decided }, scheduleId, WORKSPACE_ARCHIVE);
+  if (cutOff && deps.stopped()) return { kind: "stopped" };
   if (typeof now === "string") return { kind: "kept-decided", reason: now };
-  const { workspaceId, open } = now;
-  if (workspaceId === null) return { kind: "none" };
-  if (open === null || !open.ok) return { kind: "kept-unknown", workspaceId };
-  if (open.value.some((e) => e.agent.workspaceId === workspaceId)) return { kind: "kept-shared", workspaceId };
+  const workspace = workspaceToArchive(now);
+  if (workspace.kind !== "archive") return workspace;
+  const { workspaceId } = workspace;
   try {
     const result = await timedWrite(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
     if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };
@@ -238,6 +288,18 @@ export async function archiveRunWorkspace(
   } catch (error) {
     return { kind: "failed", workspaceId, error };
   }
+}
+
+/**
+ * What an archived run's decision says of its workspace: the workspace to archive when no open agent, the run
+ * included, is in it, else how it fares instead.
+ */
+function workspaceToArchive(now: Archive): { kind: "archive"; workspaceId: string } | Extract<WorkspaceResult, { kind: "none" | "kept-unknown" | "kept-shared" }> {
+  const { workspaceId, open } = now;
+  if (workspaceId === null) return { kind: "none" };
+  if (open === null || !open.ok) return { kind: "kept-unknown", workspaceId };
+  if (open.value.some((e) => e.agent.workspaceId === workspaceId)) return { kind: "kept-shared", workspaceId };
+  return { kind: "archive", workspaceId };
 }
 
 // ---- stage 2 ----

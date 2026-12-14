@@ -17,6 +17,9 @@ import type { ListenerStatus } from "./stage2";
 
 const PREFIX = "switchboard:";
 
+/** Why the part did not make a write: from the moment the plugin's stop begins it makes none. */
+const STOP_BEGUN = "the plugin's stop has begun";
+
 /** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
@@ -112,6 +115,8 @@ export type WorkspaceResult =
   | { kind: "kept-unknown"; workspaceId: string }
   /** The run, decided again after its archive, is no longer "archive" for the same schedule. */
   | { kind: "kept-decided"; reason: KeptReason }
+  /** The plugin's stop had begun: not archived. */
+  | { kind: "stopped" }
   | { kind: "failed"; workspaceId: string; error: unknown };
 
 function workspaceText(result: WorkspaceResult): string {
@@ -126,6 +131,8 @@ function workspaceText(result: WorkspaceResult): string {
       return `workspace ${result.workspaceId} kept, its agents could not be listed`;
     case "kept-decided":
       return `workspace not archived, the run decided again (${result.reason})`;
+    case "stopped":
+      return `workspace not archived, ${STOP_BEGUN}`;
     case "failed":
       return `workspace ${result.workspaceId} archive failed: ${failureOf(result.error)}`;
   }
@@ -169,7 +176,7 @@ function pushResultText(result: PushResult): string {
     case "not-sent":
       return `push not sent, the run decided again (${result.reason})`;
     case "stopped":
-      return "push not sent, the plugin's stop has begun";
+      return `push not sent, ${STOP_BEGUN}`;
     case "refused":
       return `push not sent, decided again (${result.reason})`;
     case "failed":
@@ -190,6 +197,11 @@ export const stage1Text = {
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
+  /** The plugin's stop had begun before the run record: nothing done. */
+  stopped: (agentId: string, scheduleId: string) => `${PREFIX} run ${agentId} of schedule ${scheduleId}: nothing done, ${STOP_BEGUN}`,
+  /** The plugin's stop had begun after the run record, before the run's archive. */
+  archiveStopped: (agentId: string, scheduleId: string) =>
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but not archived, ${STOP_BEGUN}`,
   runRecordFailed: (agentId: string, scheduleId: string, error: unknown) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: the run record could not be written, nothing done: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${failureOf(error)}`,
@@ -597,7 +609,7 @@ function lateOutcomeText(outcome: LateOutcome, again: string): string {
     case "archived":
       return `was archived${again}`;
     case "stopped":
-      return `is not archived${again}, the plugin's stop has begun`;
+      return `is not archived${again}, ${STOP_BEGUN}`;
     case "failed":
       return `could not be archived${again}: ${failureOf(outcome.error)}`;
   }
@@ -628,7 +640,7 @@ export const detailText = {
   refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   /** A discarded message agent left as it is: from the stop's begin the part changes nothing in Paseo. */
-  notArchivedAtStop: (agentId: string) => `agent ${agentId} not archived, the plugin's stop has begun`,
+  notArchivedAtStop: (agentId: string) => `agent ${agentId} not archived, ${STOP_BEGUN}`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) => `thread record of agent ${agentId} not removed: ${failureOf(error)}`,
