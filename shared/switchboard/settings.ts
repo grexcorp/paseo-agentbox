@@ -1,7 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedArray, cappedListIn, cappedRecordOrEmpty } from "../capped";
-import { projectRecord, serviceNameSchema } from "../settings";
+import { projectRecord, serviceNameSchema, type Changed } from "../settings";
 
 /*
  * The messages settings document: Switchboard's settings document, moved into this plugin with every
@@ -296,4 +296,93 @@ export function agentUrl(values: Settings): string | null {
   const { listenAddress, listenPort } = values;
   if (listenAddress === null || listenAddress === "" || listenPort === null) return null;
   return agentOrigin(`http://${listenAddress.includes(":") ? `[${listenAddress}]` : listenAddress}:${listenPort}`);
+}
+
+/*
+ * The Scheduled runs tab's writes, each a change applied to the messages document as saved by then
+ * (`updateChanged` in client/settings-update.ts), so each is safe on any document: it gives back the same
+ * document (nothing written) when there is nothing to change, or when it is refused, with one sentence why;
+ * otherwise a document that reads back as written, changed only in `schedules` and `silentConfirmed`. Every
+ * one is refused while Switchboard does the job, so the tab never changes what Switchboard will import.
+ */
+
+/** Why a write of the Scheduled runs tab is refused. */
+export const SCHEDULE_WRITE_TEXTS = {
+  inactive: "Switchboard still does this job, so this can't be changed here",
+  full: `At most ${MAX_LIST} schedules can be listed here; switch another one off first`,
+  badId: "This schedule's ID can't be kept in the settings",
+  badTime: "This run's start can't be kept in the settings",
+} as const;
+
+/** Whether `id` is kept by the document as it is: not blank, trimmed, short enough (`scheduleSchema`). */
+const keptId = (id: string) => id.trim() !== "" && id.trim() === id && id.length <= 200;
+
+/** `doc` refused for `problem`. */
+const refused = (doc: Settings, problem: string): Changed<Settings> => ({ values: doc, problem });
+const changed = (values: Settings): Changed<Settings> => ({ values, problem: null });
+
+/**
+ * The document once schedule `scheduleId` is no longer tidied up here: its entries and its answer to the
+ * question about silent dropped. The same document when it has neither.
+ */
+export function removeSchedule(doc: Settings, scheduleId: string): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  const listed = doc.schedules.some((s) => s.scheduleId === scheduleId);
+  const answered = Object.hasOwn(doc.silentConfirmed, scheduleId);
+  if (!listed && !answered) return changed(doc);
+  const { [scheduleId]: _dropped, ...silentConfirmed } = doc.silentConfirmed;
+  return changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== scheduleId), silentConfirmed });
+}
+
+/**
+ * The document once the owner switched Tidy up of schedule `scheduleId` on or off at `now`: listed with push
+ * on and when it was switched on (kept as Switchboard keeps it; the tab does not read it), or not at all
+ * (`removeSchedule`); its answer to the question about silent is dropped either way, so the question is
+ * asked anew. An ID the document cannot keep, or a list at its cap, is refused.
+ */
+export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now: Date): Changed<Settings> {
+  if (!on) return removeSchedule(doc, scheduleId);
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
+  const listed = doc.schedules.some((s) => s.scheduleId === scheduleId);
+  if (!listed && doc.schedules.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
+  const schedules = listed ? doc.schedules : [...doc.schedules, { scheduleId, push: true, since: now.toISOString() }];
+  const { [scheduleId]: _dropped, ...silentConfirmed } = doc.silentConfirmed;
+  if (listed && !Object.hasOwn(doc.silentConfirmed, scheduleId)) return changed(doc);
+  return changed({ ...doc, schedules, silentConfirmed });
+}
+
+/**
+ * The document once the push of schedule `schedule` is switched to `push`, and nothing else changed: an
+ * owner's schedule keeps its entries with the new push (none, nothing changes); an agent schedule is listed
+ * with push off while its push is off, and not at all once it is on (`enabledSchedule`).
+ */
+export function setPush(doc: Settings, schedule: { id: string; agent: boolean }, push: boolean): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  const listed = doc.schedules.some((s) => s.scheduleId === schedule.id);
+  if (schedule.agent && push) return listed ? changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== schedule.id) }) : changed(doc);
+  if (!listed) {
+    if (!schedule.agent) return changed(doc);
+    if (!keptId(schedule.id)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
+    if (doc.schedules.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
+    return changed({ ...doc, schedules: [...doc.schedules, { scheduleId: schedule.id, push }] });
+  }
+  if (doc.schedules.every((s) => s.scheduleId !== schedule.id || s.push === push)) return changed(doc);
+  return changed({ ...doc, schedules: doc.schedules.map((s) => (s.scheduleId === schedule.id ? { ...s, push } : s)) });
+}
+
+/**
+ * The document once the owner answered the question about silent for schedule `scheduleId` with Hide
+ * Question: the start of its newest run (`lastRunAt`) is kept for it, and the answers for schedules not in
+ * `listed` (Paseo's list now) are dropped. An ID or a start the document cannot keep, or more answers than
+ * it holds, are refused.
+ */
+export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: string, listed: readonly string[]): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
+  if (lastRunAt.length > 64) return refused(doc, SCHEDULE_WRITE_TEXTS.badTime);
+  const ids = new Set(listed);
+  const kept = Object.entries(doc.silentConfirmed).filter(([id]) => ids.has(id) && id !== scheduleId);
+  if (kept.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
+  return changed({ ...doc, silentConfirmed: { ...Object.fromEntries(kept), [scheduleId]: lastRunAt } });
 }

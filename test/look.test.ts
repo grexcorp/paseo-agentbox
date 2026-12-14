@@ -49,6 +49,9 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   assert.deepEqual(drawn("client/boxes-screen.tsx", "Row"), [new Map([["facts", "row.more.facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
   assert.deepEqual(drawn("client/boxes-screen.tsx", "ProjectFacts"), [new Map([["facts", "all"], ["lines", '"strong"'], ["theme", "theme"]])]);
   assert.equal(drawn("client/connections-screen.tsx", "MoreDetails").length, 1);
+  // Scheduled runs: a run's More and the More of a Needs a look row are the same panel, in the strong line.
+  assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunLine"), [new Map([["facts", "facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
+  assert.deepEqual(drawn("client/sb-runs-screen.tsx", "LookLine").map((a) => [a.get("lines"), a.get("theme")]), [['"strong"', "theme"]]);
   for (const [file, code] of sourcesIn(["client"])) {
     const named = nodesIn(parseSource(file, code)).filter((n) => (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name !== undefined && n.name.getText() === "MoreLine");
     assert.deepEqual(named.map(printed), [], file);
@@ -162,9 +165,12 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   );
 }
 
-/** The client files of the Boxes and Connections screens that draw (`.tsx`), but for the shared pieces. */
+/** The screens whose More panels the check reads: Boxes, Connections and Scheduled runs. */
+const MORE_SCREENS = ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx"];
+
+/** The client files of the screens with a More that draw (`.tsx`), but for the shared pieces. */
 const TAB_DRAWINGS = (): string[] =>
-  [...new Set([...importGraph("client/boxes-screen.tsx").keys(), ...importGraph("client/connections-screen.tsx").keys()])]
+  [...new Set(MORE_SCREENS.flatMap((screen) => [...importGraph(screen).keys()]))]
     .filter((file) => file.startsWith("client/") && file.endsWith(".tsx") && file !== "client/visuals.tsx")
     .map((file) => file.slice("client/".length));
 
@@ -195,12 +201,12 @@ test("L1: the More check finds a hand-drawn More line: a view sized as one, a Mo
   assert.deepEqual(found.map((f) => f.replace(/:\d+:/, ":")), ["boxes-screen.tsx: row.more.facts", "connections-screen.tsx: card.more"]);
 });
 
-test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes and Connections is a Facts", () => {
+test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes, Connections and Scheduled runs is a Facts", () => {
   const sized = sourcesIn(["client"]).filter(([file]) => file !== "client/visuals.tsx").flatMap(([file, code]) => moreSizes(file, code));
   assert.deepEqual(sized, []);
   const program = clientProgram();
   const files = TAB_DRAWINGS();
-  for (const file of ["boxes-screen.tsx", "connections-screen.tsx"]) assert.ok(files.includes(file), file);
+  for (const file of ["boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx"]) assert.ok(files.includes(file), file);
   assert.deepEqual(morePanels(program, files.map((f) => clientFile(program, f))), []);
   // The two pieces that hand a More's lines on draw them as one Facts each.
   assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts\b/g)?.length, 1);
@@ -211,30 +217,40 @@ test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view a
 const styleKeys = (node: ts.Node, key: string) => nodesIn(node).filter((n) => (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && propertyName(n.name) === key);
 
 /**
- * L2's check, on the code of the Boxes screen and the visuals, or other code (the mutations), read as the compiler
- * parses it (CONTRIBUTING.md, "Known classes"): a comment or a string is no code to it, an attribute or a style key
- * counts by its name and a value as the compiler prints it.
+ * L2's check, on the code of the visuals and the screens that draw a summary line (Boxes, Scheduled runs), or other
+ * code (the mutations), read as the compiler parses it (CONTRIBUTING.md, "Known classes"): a comment or a string is no
+ * code to it, an attribute or a style key counts by its name and a value as the compiler prints it.
  */
-function summaryCheck(boxes: string, visuals: string): void {
-  const top = functionIn("client/boxes-screen.tsx", "TopLine", boxes);
-  // The counts, Updated, then Refresh as the quiet plain button, in one piece without a note.
-  const counts = nodesIn(top).filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.condition) === "view.note === null");
+function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): void {
+  const piece = functionIn("client/visuals.tsx", "SummaryLine", visuals);
+  // The counts, Updated, then Refresh as the quiet plain button, in one piece while there are counts.
+  const counts = nodesIn(piece).filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.condition) === "counts !== null");
   assert.equal(counts.length, 1);
-  const piece = childrenOf(counts[0]!.whenTrue);
-  assert.deepEqual(piece.children, ["<Text>", "{view.updated !== null ? <Text style={quiet}>{view.updated}</Text> : null}", "<Button>"]);
-  assert.deepEqual(piece.elements[0]!.children, ["{loading ? BOX_TEXTS.loading : view.counts}"]);
+  const trio = childrenOf(counts[0]!.whenTrue);
+  assert.deepEqual(trio.children, ["<Text>", "{updated !== null ? <Text style={quiet}>{updated}</Text> : null}", "<Button>"]);
+  assert.deepEqual(trio.elements[0]!.children, ["{counts}"]);
   assert.deepEqual(
-    [...piece.elements[1]!.attributes],
-    [["kind", '"plain"'], ["label", "refreshing ? BOX_TEXTS.refreshing : BOX_TEXTS.refresh"], ["disabled", "refreshing"], ["onPress", "onRefresh"], ["theme", "theme"]],
+    [...trio.elements[1]!.attributes],
+    [["kind", '"plain"'], ["label", "refreshing ? SUMMARY_TEXTS.refreshing : SUMMARY_TEXTS.refresh"], ["disabled", "refreshing"], ["onPress", "onRefresh"], ["theme", "theme"]],
   );
   // The tab's own buttons after them, at the end of the line.
-  const line = jsxIn(top, "View").filter((v) => v.children[0] === `{${printed(counts[0]!)}}`);
+  const line = jsxIn(piece, "View").filter((v) => v.children[0] === `{${printed(counts[0]!)}}`);
   assert.deepEqual(line.map((v) => v.children.slice(1)), [["<View>"]]);
   assert.equal(objectOf(line[0]!.elements[0]!.values.get("style")).get("marginLeft"), '"auto"');
+  assert.deepEqual(line[0]!.elements[0]!.children, ["{children}"]);
   // Never a text link: nothing underlined, nothing pressed but the button, Refresh said once.
-  assert.deepEqual(styleKeys(top, "textDecorationLine").map(printed), []);
-  assert.deepEqual(jsxIn(top).filter((e) => e.tag === "Pressable" || (e.tag === "Text" && e.attributes.has("onPress"))).map((e) => e.tag), []);
-  assert.equal(nodesIn(top).filter((n) => ts.isPropertyAccessExpression(n) && printed(n) === "BOX_TEXTS.refresh").length, 1);
+  assert.deepEqual(styleKeys(piece, "textDecorationLine").map(printed), []);
+  assert.deepEqual(jsxIn(piece).filter((e) => e.tag === "Pressable" || (e.tag === "Text" && e.attributes.has("onPress"))).map((e) => e.tag), []);
+  assert.equal(nodesIn(piece).filter((n) => ts.isPropertyAccessExpression(n) && printed(n) === "SUMMARY_TEXTS.refresh").length, 1);
+  // Each tab with a summary line draws it with the one piece, once, and says Refresh nowhere else.
+  for (const [file, code] of screens) {
+    const source = parseSource(file, code);
+    assert.equal(jsxIn(source, "SummaryLine").length, 1, file);
+    assert.deepEqual(nodesIn(source).filter((n) => ts.isPropertyAccessExpression(n) && /\.(refresh|refreshing)$/.test(printed(n))).map(printed), [], file);
+  }
+  // In Boxes the groups button and New Box are the tab's own, at the line's end.
+  const top = functionIn("client/boxes-screen.tsx", "TopLine", screens.get("client/boxes-screen.tsx"));
+  assert.deepEqual(jsxIn(top, "SummaryLine")[0]!.children.length, 2);
   // The plain button: 14 px, 32 px high at Paseo's default size, growing with its text; no underline.
   assert.deepEqual([ONE.base, ONE.px(32)], [14, 32]);
   const button = functionIn("client/visuals.tsx", "Button", visuals);
@@ -251,15 +267,25 @@ function summaryCheck(boxes: string, visuals: string): void {
   assert.deepEqual(styleKeys(button, "textDecorationLine").map(printed), []);
 }
 
-const L2_FILES = () => ["client/boxes-screen.tsx", "client/visuals.tsx"].map((file) => readFileSync(join(ROOT, file), "utf8")) as [string, string];
+/** The screens that draw a summary line. */
+const SUMMARY_SCREENS = ["client/boxes-screen.tsx", "client/sb-runs-screen.tsx"];
+const L2_FILES = (): [string, Map<string, string>] => [
+  readFileSync(join(ROOT, "client/visuals.tsx"), "utf8"),
+  new Map(SUMMARY_SCREENS.map((file) => [file, readFileSync(join(ROOT, file), "utf8")])),
+];
 
-test("L2's check reads code, not text: a rule kept only in a comment and replaced fails it", () => {
-  const [boxes, visuals] = L2_FILES();
-  summaryCheck(boxes, visuals);
-  assert.throws(() => summaryCheck(boxes, commentedOut(visuals, "height: scale.px(32),", "height: 32,")), assert.AssertionError);
+test("L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", () => {
+  const [visuals, screens] = L2_FILES();
+  summaryCheck(visuals, screens);
+  assert.throws(() => summaryCheck(commentedOut(visuals, "height: scale.px(32),", "height: 32,"), screens), assert.AssertionError);
+  const runs = screens.get("client/sb-runs-screen.tsx")!;
+  const drawn = "<SummaryLine counts={view.counts}";
+  assert.ok(runs.includes(drawn));
+  const byHand = new Map(screens).set("client/sb-runs-screen.tsx", runs.replace(drawn, '<Button label={SUMMARY_TEXTS.refresh} onPress={() => undefined} theme={theme} />\n      <View counts={view.counts}'));
+  assert.throws(() => summaryCheck(visuals, byHand), assert.AssertionError);
 });
 
-test("L2: Boxes' summary line: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
+test("L2: the summary line of Boxes and Scheduled runs: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
   summaryCheck(...L2_FILES());
 });
 
@@ -560,7 +586,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
   assert.ok(files.length > 20, String(files.length));
   assert.deepEqual(files.flatMap((file) => handTypeSizes(program, file)), []);
   // The pieces and screens that draw text read the scale from the theme they are given, so they redraw at a new size.
-  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx"]) {
+  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx"]) {
     const code = readFileSync(join(CLIENT, file), "utf8");
     assert.ok(code.includes("typeScale(theme.fontSize)"), file);
     assert.ok(nodesIn(parseSource(file, code)).some((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "fontSize"), file);
@@ -653,4 +679,54 @@ test("L10: every text field in client/ grows with its text: its height and its h
   assert.deepEqual(files.flatMap((file) => fixedFieldHeights(program, file)), []);
   // The fields the check read (their parents set by the checker): the search and the Boxes dialogs'.
   assert.ok(files.reduce((sum, file) => sum + jsxIn(file, "TextInput").length, 0) >= 5);
+});
+
+/** Pieces a person can press or focus. */
+const LIVE = new Set(["Button", "MoreToggle", "Pressable", "Switch", "Toggle", "TextInput"]);
+
+/**
+ * The sizers handed to `WordSlot` in `code` of `file` that a person could press or focus: every element of a piece in
+ * `LIVE` without a bare `disabled`, found in the `sizers` expression and in every const of the file it names, however
+ * deep (a list of pieces, an arrow that draws one).
+ */
+function liveSizers(file: string, code: string): string[] {
+  const source = parseSource(file, code);
+  const consts = new Map<string, ts.Node[]>();
+  for (const n of nodesIn(source)) {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined) consts.set(n.name.text, [...(consts.get(n.name.text) ?? []), n.initializer]);
+  }
+  const found: string[] = [];
+  for (const slot of jsxIn(source, "WordSlot")) {
+    const sizers = slot.values.get("sizers");
+    if (sizers === undefined) continue;
+    const seen = new Set<string>();
+    const reach = (node: ts.Node): ts.Node[] =>
+      nodesIn(node).flatMap((n) => {
+        if (!ts.isIdentifier(n) || seen.has(n.text) || !consts.has(n.text)) return [n];
+        seen.add(n.text);
+        return [n, ...consts.get(n.text)!.flatMap(reach)];
+      });
+    for (const n of reach(sizers)) {
+      if (!ts.isJsxElement(n) && !ts.isJsxSelfClosingElement(n)) continue;
+      const element = jsx(n);
+      if (LIVE.has(element.tag) && element.attributes.get("disabled") !== "true") found.push(`${file}: ${printed(n)}`);
+    }
+  }
+  return found;
+}
+
+test("a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or focused", () => {
+  const hidden = initializers(functionIn("client/visuals.tsx", "WordSlot"), "hidden");
+  assert.equal(hidden.length, 1);
+  const keys = objectOf(hidden[0]);
+  assert.deepEqual(
+    ["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden", "pointerEvents"].map((name) => keys.get(name)),
+    ["true", '"no-hide-descendants" as const', "true", '"none" as const'],
+  );
+  const files = sourcesIn(["client"]).filter(([file]) => file.endsWith(".tsx"));
+  assert.deepEqual(files.flatMap(([file, code]) => liveSizers(file, code)), []);
+  // The check finds a live button among the sizers, also drawn by an arrow the slot's list calls.
+  const shape = `const t = (o: boolean) => <MoreToggle open={o} onPress={f} />;\nconst x = <WordSlot sizers={[t(false)]} shown={null} align="flex-end" />;\n`;
+  assert.equal(liveSizers("client/x.tsx", shape).length, 1);
+  assert.deepEqual(liveSizers("client/x.tsx", shape.replace("<MoreToggle open={o}", "<MoreToggle disabled open={o}")), []);
 });

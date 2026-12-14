@@ -7,7 +7,7 @@ import type { Mark } from "./claude-view";
 import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColors, stateWordColor, strongerColors, type ButtonKind, type CardLines, type Tone } from "./colors";
 import { ACCOUNT_MARK, BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LINE, moreLabel, PHONE_MAX, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
 import { typeScale, type TypeScale } from "./type-scale";
-import { spokenLine } from "./ui-texts";
+import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
 
 export type { ButtonKind, CardLines, Tone };
 
@@ -131,6 +131,67 @@ export function Button({
       </Text>
       {icon === undefined ? null : <Icon name={icon} size={scale.px(BUTTON.icon)} color={colors.text} />}
     </Pressable>
+  );
+}
+
+/**
+ * A tab's summary line, the same in every tab: its counts, when what they count was read ("Updated …"), then Refresh
+ * right after it as the quiet plain button, never a text link, saying so while it reads again; the tab's own buttons
+ * (`children`) at the line's end. Without `counts` (a tab with nothing to count, such as Boxes without a box
+ * overview) only the tab's own buttons stand.
+ */
+export function SummaryLine({
+  counts,
+  updated,
+  refreshing,
+  onRefresh,
+  theme,
+  children,
+}: {
+  counts: string | null;
+  updated: string | null;
+  refreshing: boolean;
+  onRefresh(): void;
+  theme: PluginTheme;
+  children?: ReactNode;
+}) {
+  const scale = typeScale(theme.fontSize);
+  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: scale.smallPlus };
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 18, rowGap: 8, paddingHorizontal: 4 }}>
+      {counts !== null ? (
+        <>
+          <Text style={{ ...quiet, color: theme.colors.foreground }}>{counts}</Text>
+          {updated !== null ? <Text style={quiet}>{updated}</Text> : null}
+          <Button kind="plain" label={refreshing ? SUMMARY_TEXTS.refreshing : SUMMARY_TEXTS.refresh} disabled={refreshing} onPress={onRefresh} theme={theme} />
+        </>
+      ) : null}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>{children}</View>
+    </View>
+  );
+}
+
+/**
+ * A slot as wide as the widest of `sizers` (each drawn without height, hidden from screen readers on the web, iOS and
+ * Android, and from touches; a button among them is drawn disabled, so it cannot be focused either), so a
+ * word or pill that changes in it never moves what stands beside it. Empty (`shown` null), it keeps the height of the
+ * first sizer too, so a line that holds only it does not shrink or jump.
+ */
+export function WordSlot({ sizers, shown, align }: { sizers: readonly ReactNode[]; shown: ReactNode | null; align: "flex-start" | "flex-end" }) {
+  const hidden = { accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" as const, "aria-hidden": true, pointerEvents: "none" as const };
+  return (
+    <View style={{ alignItems: align, flexShrink: 0 }}>
+      {sizers.map((sizer, index) => (
+        <View key={index} {...hidden} style={{ height: 0, overflow: "hidden" }}>
+          {sizer}
+        </View>
+      ))}
+      {shown ?? (
+        <View {...hidden} style={{ opacity: 0 }}>
+          {sizers[0]}
+        </View>
+      )}
+    </View>
   );
 }
 

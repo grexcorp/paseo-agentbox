@@ -1,0 +1,591 @@
+// The Scheduled runs tab's view model (client/sb-runs-view.ts) and its writes (shared/switchboard/settings.ts), ported
+// from Switchboard's tests `schedule-rows`, `stage-rows` and `guide`: per schedule its name and project, its rhythm in
+// words (times in the schedule's time zone, named unless it is the device's), its last run with its result, its next
+// run or paused or finished; the questions about silent, about Archive on finish and about a failed run; waiting for a
+// first run; the enabled IDs Paseo's list does not show; the summary line and the setup guide. And the writes, applied
+// to the messages document as saved by then: safe on any document, and refused while Switchboard does the job.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, type ScheduleListRow } from "../shared/switchboard/rpc";
+import {
+  confirmSilent,
+  MAX_LIST,
+  removeSchedule,
+  SCHEDULE_WRITE_TEXTS,
+  setPush,
+  setSchedule,
+  settingsSchema,
+  type Settings,
+} from "../shared/switchboard/settings";
+import { openPushTab, SCHEDULE_PUSH_TAB, SETTINGS_TABS } from "../client/nav";
+import {
+  cadenceInWords,
+  doubtsFirst,
+  pushOn,
+  RUNS_TEXTS,
+  runsView,
+  scheduleDoubt,
+  scheduleEnabled,
+  scheduleWaiting,
+  unlistedIds,
+  waitingView,
+  type RunsInput,
+} from "../client/sb-runs-view";
+
+const BERLIN = "Europe/Berlin";
+/** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
+const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
+
+const ROW: ScheduleListRow = {
+  id: "0a1b2c3d",
+  name: "status report",
+  agent: false,
+  project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
+  cron: "0 9,12,17 * * *",
+  timezone: BERLIN,
+  everyMs: null,
+  status: "active",
+  nextRunAt: "2026-12-05T16:00:00.000Z",
+  lastRun: { at: "2026-12-05T11:00:00.000Z", result: "report" },
+  recent: ["report"],
+  lastSilentAt: null,
+};
+const NOW = new Date("2026-12-05T13:00:00.000Z");
+
+/** The messages document with `ROW` enabled, nothing confirmed, and the job moved here. */
+const VALUES: Settings = { ...settingsSchema.parse({}), schedules: [{ scheduleId: ROW.id, push: true }], activeIn: "agent-vault" };
+const OFF: Settings = { ...VALUES, schedules: [] };
+/** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
+const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
+const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
+const SILENT_DOUBT = {
+  kind: "silent",
+  text: "The last 5 runs all had news. If one had nothing new, add the sentence for silent runs to its prompt.",
+  confirm: true,
+};
+
+const input = (patch: Partial<RunsInput> = {}): RunsInput => ({
+  values: VALUES,
+  list: { listed: true, runsRead: true, schedules: [ROW] },
+  failed: null,
+  updatedAt: NOW.getTime(),
+  now: NOW,
+  zone: BERLIN,
+  ...patch,
+});
+const rowOf = (view: ReturnType<typeof runsView>, id = ROW.id) => view.runs.find((r) => r.id === id)!;
+
+/** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
+const cronWords = (cron: string, timezone: string | null = BERLIN, device = BERLIN) => cadenceInWords({ cron, timezone, everyMs: null }, device);
+
+// ---- schedule-rows: the rhythm in words -----------------------------------------------------------------
+
+test("fixed minutes and hours: daily, on weekdays, on weekends, on named days", () => {
+  assert.equal(cronWords("0 9,12,17 * * *"), "daily at 9:00, 12:00 and 17:00");
+  assert.equal(cronWords("0 17,9,12 * * *"), "daily at 9:00, 12:00 and 17:00");
+  assert.equal(cronWords("0 8 * * 1-5"), "on weekdays at 8:00");
+  assert.equal(cronWords("30 10 * * 0,6"), "on weekends at 10:30");
+  assert.equal(cronWords("30 10 * * 6,7"), "on weekends at 10:30");
+  assert.equal(cronWords("5 9 * * 1,4"), "on Monday and Thursday at 9:05");
+  assert.equal(cronWords("0 7 * * 0,3,5"), "on Wednesday, Friday and Sunday at 7:00");
+  assert.equal(cronWords("0 9 * * 0-6"), "daily at 9:00");
+});
+
+test("fixed days of the month: monthly on one day, else on the days of each month", () => {
+  assert.equal(cronWords("0 7 1 * *"), "monthly on day 1 at 7:00");
+  assert.equal(cronWords("0 7 15,1 * *"), "on days 1 and 15 of each month at 7:00");
+});
+
+test("every hour at a minute, every N minutes, every N hours, every minute", () => {
+  assert.equal(cronWords("5 * * * *"), "every hour at :05");
+  assert.equal(cronWords("*/15 * * * *"), "every 15 minutes");
+  assert.equal(cronWords("0 */2 * * *"), "every 2 hours");
+  assert.equal(cronWords("* * * * *"), "every minute");
+  assert.equal(cronWords("*/1 * * * *"), "every minute");
+  assert.equal(cronWords("0 */6 * * *"), "every 6 hours");
+});
+
+test("a step that does not divide the hour or the day is no even rhythm: cron starts it again each hour or day", () => {
+  assert.equal(cronWords("*/7 * * * *", BERLIN, "UTC"), "cron */7 * * * * (Europe/Berlin)");
+  assert.equal(cronWords("0 */5 * * *", BERLIN, "UTC"), "cron 0 */5 * * * (Europe/Berlin)");
+});
+
+test("an interval cadence in hours or minutes", () => {
+  const every = (everyMs: number) => cadenceInWords({ cron: null, timezone: null, everyMs }, BERLIN);
+  assert.equal(every(30 * 60_000), "every 30 minutes");
+  assert.equal(every(2 * 60 * 60_000), "every 2 hours");
+  assert.equal(every(60 * 60_000), "every hour");
+  assert.equal(every(90 * 60_000), "every 90 minutes");
+  assert.equal(every(60_000), "every minute");
+  assert.equal(every(45_000), "every 45 seconds");
+});
+
+test("any other cron expression as cron, with its time zone", () => {
+  for (const cron of ["0 9 * 1 *", "0 9 1 * 1", "0,30 9 * * *", "0 9-17 * * *", "*/15 9-17 * * *", "0 9 L * *", "0 0 9 * * *"]) {
+    assert.equal(cronWords(cron, BERLIN, "UTC"), `cron ${cron} (Europe/Berlin)`, cron);
+  }
+});
+
+test("the time zone in brackets unless it is the device's, UTC without one; not for rhythms without a time of day", () => {
+  assert.equal(cronWords("0 8 * * 1-5", BERLIN, "UTC"), "on weekdays at 8:00 (Europe/Berlin)");
+  assert.equal(cronWords("0 8 * * 1-5", null, BERLIN), "on weekdays at 8:00 (UTC)");
+  assert.equal(cronWords("0 8 * * 1-5", null, "UTC"), "on weekdays at 8:00");
+  assert.equal(cronWords("*/15 * * * *", BERLIN, "UTC"), "every 15 minutes");
+  assert.equal(cronWords("5 * * * *", BERLIN, "UTC"), "every hour at :05");
+});
+
+// ---- schedule-rows: a row ------------------------------------------------------------------------------
+
+test("a row: the name, the project apart (its mark is drawn before it), the rhythm and the last run with its result; the next run under More", () => {
+  const row = rowOf(runsView(input()));
+  assert.deepEqual([row.name, row.project, row.hint], ["status report", { id: ROW.project!.id, name: "Alpha" }, "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report"]);
+  assert.equal(row.more.nextRun, "in 3 h");
+  assert.deepEqual(row.more.project, { id: ROW.project!.id, name: "Alpha" });
+  assert.deepEqual(row.more.setUpBy, { text: "You, in Paseo", jump: false });
+});
+
+test("a row's name and project: the ID without a name, the project's ID without its name, no project without one", () => {
+  assert.equal(rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, name: null }] } }))).name, "0a1b2c3d");
+  const unnamed = rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, project: { id: "prj_b", name: null } }] } })));
+  assert.deepEqual(unnamed.project, { id: "prj_b", name: "prj_b" });
+  const none = rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, project: null }] } })));
+  assert.deepEqual([none.project, none.more.project], [null, null]);
+});
+
+test("a row's last run: each result, none known, not run yet", () => {
+  const last = (lastRun: ScheduleListRow["lastRun"]) =>
+    rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, lastRun }] } }))).hint.split(" · ")[1];
+  const at = "2026-12-05T12:55:00.000Z";
+  assert.equal(last({ at, result: "report" }), "last run 5 min ago: report");
+  assert.equal(last({ at, result: "nothing" }), "last run 5 min ago: nothing new");
+  assert.equal(last({ at, result: "running" }), "last run 5 min ago: running");
+  assert.equal(last({ at, result: "error" }), "last run 5 min ago: failed");
+  assert.equal(last({ at, result: "unchecked" }), "last run 5 min ago: archived before it was read");
+  assert.equal(last({ at: "2026-12-03T12:00:00.000Z", result: null }), "last run 2 days ago");
+  assert.equal(last(null), "not run yet");
+});
+
+test("a row's next run: in minutes, hours or days, due, paused or finished as Paseo's status says, or not known; an agent schedule says so", () => {
+  const view = (over: Partial<ScheduleListRow>) => rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, ...over }] } })));
+  assert.equal(view({ nextRunAt: "2026-12-05T13:20:00.000Z" }).more.nextRun, "in 20 min");
+  assert.equal(view({ nextRunAt: "2026-12-06T14:00:00.000Z" }).more.nextRun, "in 1 day");
+  assert.equal(view({ nextRunAt: "2026-12-08T14:00:00.000Z" }).more.nextRun, "in 3 days");
+  assert.equal(view({ nextRunAt: "2026-12-05T12:59:00.000Z" }).more.nextRun, "due now");
+  assert.equal(view({ status: "paused" }).more.nextRun, "paused in Paseo");
+  assert.equal(view({ status: "completed", nextRunAt: null }).more.nextRun, "finished");
+  assert.equal(view({ nextRunAt: null }).more.nextRun, "not known");
+  assert.equal(view({ agent: true }).hint, "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · set up by an agent");
+});
+
+test("a row without a rhythm the tab can tell leaves it out", () => {
+  const row = rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, cron: null, everyMs: null }] } })));
+  assert.equal(row.hint, "last run 2 h ago: report");
+});
+
+test("the enabled IDs Paseo's list does not show, each once, in the settings' order; blank IDs left out", () => {
+  assert.deepEqual(unlistedIds(["b", "0a1b2c3d", "Daily build check", "b", " "], [ROW]), ["b", "Daily build check"]);
+});
+
+// ---- schedule-rows: the questions ----------------------------------------------------------------------
+
+test("a question about silent once all five newest runs of an enabled schedule reported", () => {
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, VALUES, NOW), SILENT_DOUBT);
+  assert.equal(scheduleDoubt(runs("report", "report", "report", "report"), VALUES, NOW), null);
+  assert.equal(scheduleDoubt(runs("report", "report", "nothing", "report", "report"), VALUES, NOW), null);
+  assert.equal(scheduleDoubt(runs("report", "report", "report", "report", "running"), VALUES, NOW), null);
+  assert.equal(scheduleDoubt(FIVE_REPORTS, OFF, NOW), null);
+});
+
+test("a question about Archive on finish when the last run was archived before it was read", () => {
+  const text = 'Paseo archived the last run before it was read. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.';
+  assert.deepEqual(scheduleDoubt(runs("unchecked", "report", "report", "report"), VALUES, NOW), { kind: "archive", text, confirm: false });
+  assert.equal(scheduleDoubt(runs("report", "unchecked"), VALUES, NOW), null);
+  assert.equal(scheduleDoubt(runs("unchecked"), OFF, NOW), null);
+});
+
+test("a question when the last run of an enabled schedule failed", () => {
+  assert.deepEqual(scheduleDoubt(runs("error", "report"), VALUES, NOW), { kind: "error", text: "The last run failed. Open it in Paseo to see why.", confirm: false });
+  assert.equal(scheduleDoubt(runs("report", "error"), VALUES, NOW), null);
+  assert.equal(scheduleDoubt(runs("error"), OFF, NOW), null);
+});
+
+// "Already in the prompt": kept per schedule until a run of it that started after the confirmed streak's newest run is
+// silent, or the owner switches the schedule off or on.
+test("after Hide Question, no question about silent until a run that started later was silent, for 35 days at most", () => {
+  assert.deepEqual([RUNS_TEXTS.look.hide, RUNS_TEXTS.look.confirmHint], ["Hide Question", "Hides this question until a later run is silent, for 35 days at most."]);
+  assert.equal(RUNS_BACK_DAYS, 35);
+  const confirmed = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at } };
+  assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, NOW), null);
+  assert.equal(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: "2026-12-01T09:00:00.000Z" }, confirmed, NOW), null);
+  assert.equal(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: ROW.lastRun!.at }, confirmed, NOW), null);
+  assert.deepEqual(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: "2026-12-05T11:30:00.000Z" }, confirmed, NOW), SILENT_DOUBT);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, { ...VALUES, silentConfirmed: { [ROW.id]: "not a time" } }, NOW), SILENT_DOUBT);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, { ...VALUES, silentConfirmed: { other: ROW.lastRun!.at } }, NOW), SILENT_DOUBT);
+  // Runs are read back 35 days: an answer older than that no longer holds, since whether a run was silent since cannot be
+  // told (a weekly schedule's silent run has left those days by the time five reports followed it).
+  const day = 24 * 60 * 60 * 1000;
+  const edge = new Date(Date.parse(ROW.lastRun!.at) + 35 * day);
+  assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, edge), null);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, new Date(edge.getTime() + 1)), SILENT_DOUBT);
+  // It answers the question about silent only.
+  assert.deepEqual(scheduleDoubt(runs("error", "report"), confirmed, NOW)?.kind, "error");
+});
+
+test("a schedule is enabled when the owner switched it on, or when it is an agent schedule, whatever its project allows", () => {
+  const agent = { ...ROW, id: "agent1", agent: true };
+  assert.equal(scheduleEnabled(VALUES, ROW), true);
+  assert.equal(scheduleEnabled(VALUES, { ...ROW, id: "other" }), false);
+  assert.equal(scheduleEnabled(VALUES, agent), true);
+  assert.equal(scheduleEnabled({ ...VALUES, stage2Enabled: false }, agent), true);
+});
+
+// A decided change from Switchboard (spec of the Scheduled runs tab: a schedule that has run once has no wait line):
+// Switchboard waited for a run after Tidy up was switched on (the entry's `since`), so a schedule that had run waited
+// again after a switch on. Here a schedule waits only while it has never run; `since` no longer counts.
+test("RT5: a schedule waits for its first run only while it has never run, also when it ran before it was switched on", () => {
+  const on = (since?: string): Settings => ({ ...VALUES, schedules: [{ scheduleId: ROW.id, push: true, ...(since ? { since } : {}) }] });
+  const after = new Date(Date.parse(ROW.lastRun!.at) + 60_000).toISOString();
+  const before = new Date(Date.parse(ROW.lastRun!.at) - 60_000).toISOString();
+  assert.equal(scheduleWaiting(ROW, on(after), true), false);
+  assert.equal(scheduleWaiting(ROW, on(before), true), false);
+  assert.equal(scheduleWaiting(ROW, on(), true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), true), true);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(after), true), true);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, OFF, true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: true }, OFF, true), true);
+  // Not when the runs could not be read (then no run shows), nor for a schedule Paseo paused or finished: no run is due.
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), false), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "paused" }, on(), true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "completed" }, on(after), true), false);
+});
+
+test("a schedule that waits says a failed run sends no push, and the owner's own reminds of the two steps in Paseo", () => {
+  const on = VALUES;
+  const waiting: ScheduleListRow = { ...ROW, lastRun: null, recent: [] };
+  assert.deepEqual(waitingView(waiting, on, true, NOW), {
+    text: "No push comes for a failed run; this tab shows it.",
+    remind: 'Add the sentence for silent runs to its prompt, and turn off "Archive on finish" for it in Paseo.',
+  });
+  // An agent writes its own schedule's prompt: no reminder.
+  assert.equal(waitingView({ ...ROW, agent: true, lastRun: null, recent: [] }, OFF, true, NOW)?.remind, null);
+  // Not waiting, or a question to show instead: nothing.
+  assert.equal(waitingView(ROW, VALUES, true, NOW), null);
+  assert.equal(waitingView({ ...waiting, recent: ["error"] }, on, true, NOW), null);
+});
+
+test("the questions come first, otherwise Paseo's order", () => {
+  const values: Settings = { ...VALUES, schedules: ["a", "b", "c"].map((scheduleId) => ({ scheduleId, push: true })) };
+  const rows = [{ ...ROW, id: "a" }, { ...ROW, id: "b", recent: ["error"] as ScheduleListRow["recent"] }, { ...ROW, id: "c" }];
+  assert.deepEqual(doubtsFirst(values, rows, NOW).map((r) => r.id), ["b", "a", "c"]);
+});
+
+test("a schedule's push: as its entry says, else on (an agent schedule without one)", () => {
+  assert.equal(pushOn(VALUES, ROW.id), true);
+  assert.equal(pushOn({ ...VALUES, schedules: [{ scheduleId: ROW.id, push: false }] }, ROW.id), false);
+  assert.equal(pushOn(VALUES, "agent1"), true);
+});
+
+// ---- the tab's view: rows, Needs a look, the summary ------------------------------------------------------
+
+test("Needs a look: the questions of enabled schedules and the schedules that are gone, each with its pill; the summary counts them", () => {
+  const values: Settings = {
+    ...VALUES,
+    schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }, { scheduleId: "d", push: true }, { scheduleId: "gone1", push: true }],
+  };
+  const rows: ScheduleListRow[] = [
+    { ...ROW, id: "a", recent: ["unchecked"] },
+    { ...ROW, id: "b", recent: ["nothing", "report"] },
+    { ...ROW, id: "c", recent: ["error"] },
+    { ...FIVE_REPORTS, id: "d" },
+  ];
+  const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: rows } }));
+  assert.deepEqual(
+    view.looks.map((l) => [l.key, l.kind, l.pill.tone, l.pill.word]),
+    [
+      ["a", "archive", "warning", "Needs a look"],
+      ["d", "silent", "warning", "Needs a look"],
+      ["gone:gone1", "gone", "warning", "Gone"],
+    ],
+  );
+  assert.equal(view.counts, "3 tidied up · 0 waits for first run · 3 need a look");
+  const gone = view.looks[2]!;
+  assert.deepEqual([gone.title, gone.text], ["A schedule that is gone", "Set to tidy up here, but Paseo no longer has it (ID gone1). Remove only clears it here."]);
+  const confirmed = runsView(input({ values: { ...values, silentConfirmed: { d: ROW.lastRun!.at } }, list: { listed: true, runsRead: true, schedules: rows } }));
+  assert.equal(confirmed.looks.length, 2);
+  const failed = runsView(input({ values: { ...values, schedules: [{ scheduleId: "c", push: true }] }, list: { listed: true, runsRead: true, schedules: rows } }));
+  assert.deepEqual(failed.looks.map((l) => [l.kind, l.pill.tone, l.pill.word]), [["error", "danger", "Failed"]]);
+  assert.equal(failed.counts, "1 tidied up · 0 waits for first run · 1 needs a look");
+});
+
+test("RT5: a run row: the wait slot holds the pill while it waits, stays empty but kept while it never ran, and is gone once it ran", () => {
+  const values: Settings = { ...VALUES, schedules: [{ scheduleId: "w", push: true }, { scheduleId: "t", push: true, since: NOW.toISOString() }] };
+  const rows: ScheduleListRow[] = [
+    { ...ROW, id: "w", lastRun: null, recent: [] },
+    { ...ROW, id: "n", lastRun: null, recent: [] },
+    { ...ROW, id: "r" },
+    { ...ROW, id: "t" },
+  ];
+  const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: rows } }));
+  assert.deepEqual(view.runs.map((r) => [r.id, r.wait]), [["w", "pill"], ["n", "empty"], ["r", "none"], ["t", "none"]]);
+  assert.equal(RUNS_TEXTS.waitsFirstRun, "Waits for first run");
+  assert.equal(view.counts, "2 tidied up · 1 waits for first run · 0 need a look");
+  const waiting = rowOf(view, "w");
+  assert.deepEqual([waiting.more.firstRun, waiting.more.remind !== null], ["No push comes for a failed run; this tab shows it.", true]);
+});
+
+/** A schedule of Paseo's list with any status, last run (or none) and author, under ID `id`. */
+const anyRow = (id: string) =>
+  fc.record({
+    status: fc.constantFrom<ScheduleListRow["status"]>("active", "paused", "completed", null),
+    lastAt: fc.option(fc.integer({ min: Date.parse("2026-11-01T00:00:00.000Z"), max: Date.parse("2026-12-06T00:00:00.000Z") }), { nil: null }),
+    agent: fc.boolean(),
+  }).map(({ status, lastAt, agent }): ScheduleListRow => ({
+    ...ROW,
+    id,
+    status,
+    agent,
+    lastRun: lastAt === null ? null : { at: new Date(lastAt).toISOString(), result: "report" },
+    recent: lastAt === null ? [] : ["report"],
+  }));
+/** A messages document with the job here, the schedule `id` set to tidy up or not, since any time or none. */
+const anyValues = (id: string) =>
+  fc.record({
+    listed: fc.boolean(),
+    since: fc.option(fc.integer({ min: Date.parse("2026-11-01T00:00:00.000Z"), max: Date.parse("2026-12-06T00:00:00.000Z") }), { nil: null }),
+    push: fc.boolean(),
+  }).map(({ listed, since, push }): Settings => ({
+    ...VALUES,
+    schedules: listed ? [{ scheduleId: id, push, ...(since === null ? {} : { since: new Date(since).toISOString() }) }] : [],
+  }));
+
+test("RT5: a run row's wait slot neither comes nor goes when Tidy up is switched on or off; a schedule that has run never waits and has no slot", () => {
+  const slot = (values: Settings, row: ScheduleListRow, runsRead: boolean) =>
+    rowOf(runsView(input({ values, list: { listed: true, runsRead, schedules: [row] } })), row.id).wait;
+  fc.assert(
+    fc.property(anyRow("p"), anyValues("p"), fc.boolean(), (row, values, runsRead) => {
+      const now = slot(values, row, runsRead);
+      for (const on of [true, false]) {
+        const switched = slot(setSchedule(values, row.id, on, NOW).values, row, runsRead);
+        assert.equal(now === "none", switched === "none", `${now} -> ${switched} (switched ${on ? "on" : "off"})`);
+      }
+      if (row.lastRun !== null) {
+        assert.equal(scheduleWaiting(row, values, runsRead), false);
+        assert.equal(now, "none");
+      }
+    }),
+    params,
+  );
+});
+
+test("RT5: while Switchboard does the job a schedule that is not tidied up keeps no wait slot: no switch can fill it", () => {
+  const values: Settings = { ...VALUES, activeIn: "switchboard", schedules: [{ scheduleId: "w", push: true }] };
+  const rows: ScheduleListRow[] = [
+    { ...ROW, id: "w", lastRun: null, recent: [] },
+    { ...ROW, id: "n", lastRun: null, recent: [] },
+  ];
+  const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: rows } }));
+  assert.deepEqual(view.runs.map((r) => [r.id, r.wait]), [["w", "pill"], ["n", "none"]]);
+});
+
+test("with only the runs unread, the summary line says so and claims no count that needs them", () => {
+  const values: Settings = { ...VALUES, schedules: [{ scheduleId: "a", push: true }, { scheduleId: "gone1", push: true }] };
+  const view = runsView(input({ values, list: { listed: true, runsRead: false, schedules: [{ ...ROW, id: "a", lastRun: null, recent: [] }] } }));
+  assert.equal(view.counts, "1 tidied up · the runs can't be read");
+  assert.doesNotMatch(view.counts, /waits for first run|need/);
+  assert.match(view.updated ?? "", /^Updated \d{2}:\d{2}$/);
+});
+
+test("with Paseo's schedule list unread, the summary line says so and claims no counts or time", () => {
+  const values: Settings = { ...VALUES, schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }] };
+  const view = runsView(input({ values, list: { listed: false, runsRead: false, schedules: [] } }));
+  assert.deepEqual([view.counts, view.updated], ["Paseo's schedules can't be read", null]);
+});
+
+test("Tidy up: an owner's schedule switches, an agent's is always tidied up and locked; Push for reports only while it is tidied up", () => {
+  const agent = { ...ROW, id: "agent1", agent: true };
+  const view = runsView(input({ list: { listed: true, runsRead: true, schedules: [ROW, { ...ROW, id: "own2" }, agent] } }));
+  assert.deepEqual(rowOf(view).tidy, { on: true, word: "Tidy up", locked: false });
+  assert.deepEqual(rowOf(view, "own2").tidy, { on: false, word: "Tidy up", locked: false });
+  assert.deepEqual(rowOf(view, "agent1").tidy, { on: true, word: "Always tidied up", locked: true });
+  assert.deepEqual(rowOf(view).more.push, { on: true, text: "On: a push for each run with news. It never shows what the run wrote." });
+  assert.equal(rowOf(view, "own2").more.push, null);
+  assert.deepEqual(rowOf(view, "agent1").more.setUpBy, { text: "An agent of Alpha. Delete it in Connections.", jump: true });
+  const off = runsView(input({ values: { ...VALUES, schedules: [{ scheduleId: "agent1", push: false }] }, list: { listed: true, runsRead: true, schedules: [agent] } }));
+  assert.deepEqual(rowOf(off, "agent1").more.push, { on: false, text: "Off: no push; its runs are tidied up either way." });
+});
+
+test("RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change", () => {
+  const values: Settings = { ...VALUES, activeIn: "switchboard", schedules: [{ scheduleId: ROW.id, push: true }, { scheduleId: "gone1", push: true }] };
+  const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
+  assert.equal(view.active, false);
+  assert.equal(view.inactive, "Switchboard still does this job, so the runs are tidied up there and nothing here can be changed.");
+  assert.ok(view.runs.every((r) => r.tidy.locked));
+  // What it reads still shows: the rows, the question and the schedule that is gone.
+  assert.deepEqual(view.looks.map((l) => l.kind), ["silent", "gone"]);
+  assert.equal(runsView(input()).inactive, null);
+});
+
+test("the list: still reading, unread, Paseo's list unread, runs unread, empty; a failed read again keeps the rows read before", () => {
+  const reading = runsView(input({ list: null, updatedAt: null }));
+  assert.deepEqual([reading.counts, reading.updated, reading.notices, reading.runs, reading.empty], ["Reading Paseo's schedules…", null, [], [], null]);
+  const failed = runsView(input({ list: null, failed: "The schedules could not be read", updatedAt: null }));
+  assert.deepEqual([failed.counts, failed.notices.map((n) => n.text)], ["Paseo's schedules can't be read", ["The schedules could not be read"]]);
+  const unlisted = runsView(input({ list: { listed: false, runsRead: false, schedules: [] } }));
+  assert.deepEqual(unlisted.notices.map((n) => n.text), ["Paseo's schedule list can't be read right now; the plugin log says why."]);
+  assert.equal(unlisted.empty, null);
+  const noRuns = runsView(input({ list: { listed: true, runsRead: false, schedules: [{ ...ROW, lastRun: null, recent: [] }] } }));
+  assert.deepEqual(noRuns.notices.map((n) => n.text), ["The runs can't be read right now, so projects and results are missing; the plugin log says why."]);
+  // Without the runs no schedule counts as waiting, and none keeps a slot: whether it ran is not known.
+  assert.equal(noRuns.runs[0]!.wait, "none");
+  assert.equal(runsView(input({ list: { listed: true, runsRead: true, schedules: [] } })).empty, "Paseo lists no schedules.");
+  const again = runsView(input({ failed: "The schedules could not be read" }));
+  assert.deepEqual([again.runs.length, again.notices.length], [1, 1]);
+});
+
+test("the summary line says when the list was read, as a clock time of the reader's", () => {
+  const view = runsView(input());
+  assert.match(view.updated ?? "", /^Updated \d{2}:\d{2}$/);
+});
+
+// ---- stage-rows and guide: the stage and its setup, as the tab explains them -----------------------------------
+
+test("guide: the job by name, what it does in one line, and the three steps of setting up a schedule with the sentence for silent runs", () => {
+  assert.equal(SETTINGS_TABS.find((tab) => tab.id === "runs")?.title, "Scheduled runs");
+  assert.equal(RUNS_TEXTS.intro, "Runs with nothing new go to the archive. For runs with news, you get a push.");
+  assert.equal(RUNS_TEXTS.sentence, "If there is nothing new since the last run, reply with only the word silent.");
+  assert.deepEqual(RUNS_TEXTS.steps.lines, [
+    "Add this sentence to the schedule's prompt:",
+    'In Paseo, open the schedule and turn off "Archive on finish".',
+    'Turn on "Tidy up" for the schedule above.',
+  ]);
+  assert.equal(RUNS_TEXTS.copy, "Copy the Sentence");
+});
+
+test("stage row: the tab's info says agent schedules are tidied up as long as Paseo lists them, and what goes with an archived run", () => {
+  assert.match(RUNS_TEXTS.info, /Schedules set by agents are tidied up as long as Paseo lists them/);
+  assert.match(RUNS_TEXTS.info, /your project's files stay as they are/);
+});
+
+test("RT4: the tab's view holds schedule names, projects, rhythms and outcomes, never a prompt or an answer", () => {
+  const view = runsView(input({ list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS] } }));
+  const keys = JSON.stringify(view);
+  for (const word of ["prompt\":", "answer", "output"]) assert.ok(!keys.includes(word), word);
+});
+
+// ---- the push of a schedule set by an agent opens this tab -------------------------------------------------------
+
+test("RT3: the push about a schedule an agent set up opens the Scheduled runs tab; any other push is left to Paseo's own target", () => {
+  assert.equal(SCHEDULE_PUSH_TAB, "runs");
+  const opened: string[] = [];
+  const event = (data: Record<string, string> | undefined) => ({ event: { type: "opened" as const, notificationId: "n1", data }, openSettings: (id: string) => opened.push(id) });
+  openPushTab(event({ kind: SCHEDULE_PUSH_KIND }));
+  assert.deepEqual(opened, ["runs"]);
+  for (const data of [undefined, {}, { kind: "report" }] as (Record<string, string> | undefined)[]) assert.throws(() => openPushTab(event(data)));
+  assert.deepEqual(opened, ["runs"]);
+});
+
+// ---- the writes: on the document as saved by then, safe on any of them ---------------------------------------------
+
+test("Tidy up on lists the schedule with push on and when; off drops it and its Hide Question; the others stay", () => {
+  const values = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at, other: "2026-11-02T09:00:00.000Z" } };
+  const off = setSchedule(values, ROW.id, false, NOW);
+  assert.equal(off.problem, null);
+  assert.deepEqual(off.values.schedules, []);
+  assert.deepEqual(off.values.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
+  const on = setSchedule({ ...values, schedules: [] }, ROW.id, true, NOW);
+  assert.deepEqual(on.values.schedules, [{ scheduleId: ROW.id, push: true, since: NOW.toISOString() }]);
+  assert.deepEqual(on.values.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
+  assert.deepEqual(setSchedule(values, ROW.id, true, NOW).values, { ...values, silentConfirmed: { other: "2026-11-02T09:00:00.000Z" } });
+  // Nothing to change gives the same document back, so nothing is written.
+  assert.equal(setSchedule(OFF, ROW.id, false, NOW).values, OFF);
+  assert.equal(removeSchedule(OFF, "gone").values, OFF);
+});
+
+test("Hide Question keeps the start of the schedule's newest run, and drops those of schedules Paseo no longer lists", () => {
+  const values = { ...VALUES, silentConfirmed: { gone: "2026-11-01T09:00:00.000Z", kept: "2026-11-02T09:00:00.000Z" } };
+  const done = confirmSilent(values, ROW.id, ROW.lastRun!.at, [ROW.id, "kept"]);
+  assert.deepEqual(done.values.silentConfirmed, { kept: "2026-11-02T09:00:00.000Z", [ROW.id]: ROW.lastRun!.at });
+  assert.deepEqual(done.values.schedules, values.schedules);
+});
+
+test("Push for reports changes the push and nothing else: an agent schedule is listed with push off only while it is off", () => {
+  const list = [{ scheduleId: "own1", push: true }, { scheduleId: "x", push: false }];
+  const doc = { ...VALUES, schedules: list };
+  assert.deepEqual(setPush(doc, { id: "own1", agent: false }, false).values.schedules, [{ scheduleId: "own1", push: false }, { scheduleId: "x", push: false }]);
+  assert.deepEqual(setPush(doc, { id: "agent1", agent: true }, false).values.schedules, [...list, { scheduleId: "agent1", push: false }]);
+  const off = { ...doc, schedules: [...list, { scheduleId: "agent1", push: false }] };
+  assert.equal(setPush(off, { id: "agent1", agent: true }, false).values, off);
+  assert.deepEqual(setPush(off, { id: "agent1", agent: true }, true).values.schedules, list);
+});
+
+test("RT2: every write is refused while Switchboard does the job, with one sentence, and writes nothing", () => {
+  const away: Settings = { ...VALUES, activeIn: "switchboard" };
+  for (const changed of [
+    setSchedule(away, "new", true, NOW),
+    setSchedule(away, ROW.id, false, NOW),
+    removeSchedule(away, ROW.id),
+    setPush(away, { id: ROW.id, agent: false }, false),
+    confirmSilent(away, ROW.id, ROW.lastRun!.at, [ROW.id]),
+  ]) {
+    assert.equal(changed.values, away);
+    assert.equal(changed.problem, SCHEDULE_WRITE_TEXTS.inactive);
+  }
+});
+
+/** Schedule IDs: plain ones, one in use, blank, untrimmed, and one past the document's 200 characters. */
+const idArb = fc.constantFrom("s1", "s2", "s3", "agent1", "", " ", " s4 ", "s".repeat(200), "s".repeat(201));
+const atArb = fc.constantFrom("2026-12-04T08:00:00.000Z", "2026-12-05T08:00:00.000Z", "x".repeat(64), "x".repeat(65));
+/** Messages documents as Paseo hands them over: parsed, some at their caps, some with Switchboard doing the job. */
+const docArb: fc.Arbitrary<Settings> = fc
+  .record({
+    activeIn: fc.constantFrom("switchboard", "agent-vault", "agent-vault"),
+    schedules: fc.oneof(
+      fc.array(fc.record({ scheduleId: idArb.filter((id) => id.length <= 200), push: fc.boolean(), since: fc.option(atArb, { nil: undefined }) }), { maxLength: 4 }),
+      fc.constant(Array.from({ length: MAX_LIST }, (_, i) => ({ scheduleId: `full${i}`, push: true }))),
+      fc.constant(Array.from({ length: MAX_LIST - 1 }, (_, i) => ({ scheduleId: `full${i}`, push: true }))),
+    ),
+    silentConfirmed: fc.oneof(
+      fc.dictionary(fc.constantFrom("s1", "s2", "agent1"), fc.constantFrom("2026-12-04T08:00:00.000Z", "not a time"), { maxKeys: 3 }),
+      fc.constant(Object.fromEntries(Array.from({ length: MAX_LIST }, (_, i) => [`full${i}`, "2026-12-04T08:00:00.000Z"]))),
+    ),
+  })
+  .map((doc) => settingsSchema.parse(doc));
+type Write = { name: string; apply(doc: Settings): ReturnType<typeof setSchedule>; id: string };
+const writeArb: fc.Arbitrary<Write> = fc.oneof(
+  fc.tuple(idArb, fc.boolean()).map(([id, on]) => ({ name: `setSchedule ${on}`, id, apply: (doc: Settings) => setSchedule(doc, id, on, NOW) })),
+  idArb.map((id) => ({ name: "removeSchedule", id, apply: (doc: Settings) => removeSchedule(doc, id) })),
+  fc.tuple(idArb, fc.boolean(), fc.boolean()).map(([id, agent, push]) => ({ name: `setPush ${agent} ${push}`, id, apply: (doc: Settings) => setPush(doc, { id, agent }, push) })),
+  fc
+    .tuple(idArb, atArb, fc.subarray(["s1", "s2", "s3", "agent1", "full1", "full2"]))
+    .map(([id, at, listed]) => ({ name: "confirmSilent", id, apply: (doc: Settings) => confirmSilent(doc, id, at, [...listed, id]) })),
+);
+
+const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+
+test("RT1: every write is safe on any document: refused, it gives the same document back; else one that reads back as written, changed only in its schedules and answers", () => {
+  fc.assert(
+    fc.property(docArb, writeArb, (doc, write) => {
+      const changed = write.apply(doc);
+      if (changed.problem !== null) {
+        assert.equal(changed.values, doc, write.name);
+        return;
+      }
+      assert.equal(doc.activeIn, "agent-vault", write.name);
+      const out = changed.values;
+      // It reads back as written: within every cap, every ID and time as the document keeps it.
+      assert.deepEqual(json(settingsSchema.parse(json(out))), json(out), write.name);
+      assert.deepEqual({ ...out, schedules: [], silentConfirmed: {} }, { ...doc, schedules: [], silentConfirmed: {} }, write.name);
+      // What it says it does.
+      const listed = out.schedules.filter((s) => s.scheduleId === write.id);
+      if (write.name === "setSchedule true") assert.ok(listed.length >= 1, write.name);
+      if (write.name === "setSchedule false" || write.name === "removeSchedule") {
+        assert.equal(listed.length, 0, write.name);
+        assert.equal(Object.hasOwn(out.silentConfirmed, write.id), false, write.name);
+      }
+      if (write.name.startsWith("setPush") && listed.length > 0) assert.equal(pushOn(out, write.id), write.name.endsWith("true"), write.name);
+      if (write.name === "confirmSilent") assert.ok(Object.hasOwn(out.silentConfirmed, write.id), write.name);
+    }),
+    params,
+  );
+});
