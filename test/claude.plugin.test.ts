@@ -6,9 +6,10 @@ import { getEventListeners } from "node:events";
 import { probe } from "../server/claude-probe";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, HOOK_BUDGET_MS, LAUNCH_SHARE_MS } from "../server/plugin";
+import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
-import { UNTRUSTED_KEY } from "../shared/settings";
+import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, until, waitAsLongAgain } from "./harness";
@@ -134,11 +135,15 @@ interface StartOptions {
   timers?: Array<{ ms: number; run: () => void; cancelled?: true }>;
   /** Collects the timed rounds of checks instead of running them every 10 minutes. */
   rounds?: Array<() => void>;
+  /** The vault's settings beyond the connection; with `vault`. */
+  settings?: Partial<Settings>;
+  /** Paseo never answers a read of the Claude accounts' settings. */
+  claudeReadHangs?: boolean;
 }
 
 function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {}) {
   const h = createHarness(
-    options.vault ? { infisicalUrl: mock.url, defaultServices: ["test-a"] } : { infisicalUrl: mock.url, projectId: "" },
+    options.vault ? { infisicalUrl: mock.url, defaultServices: ["test-a"], ...options.settings } : { infisicalUrl: mock.url, projectId: "" },
     {
       gatewayUrl: `${gateway.url}/account/{account}`,
       probe: false,
@@ -153,6 +158,13 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
   h.workspaces.set("ws-b", { id: "ws-b", projectId: "prj-b", projectDisplayName: "Beta" });
   h.workspaces.set("ws-u", { id: "ws-u", projectId: "prj-a", projectDisplayName: "Alpha", metadata: { [UNTRUSTED_KEY]: true } });
+  if (options.claudeReadHangs) {
+    const register = h.server.registerSettings.bind(h.server);
+    h.server.registerSettings = ((definition: { id: string }) => {
+      const handle = register(definition as Parameters<typeof register>[0]);
+      return definition.id === "claude-accounts" ? { ...handle, read: () => new Promise(() => undefined) } : handle;
+    }) as typeof h.server.registerSettings;
+  }
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
@@ -279,6 +291,22 @@ test("an agent with a session gets the session's variables and its account", asy
   const out = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.ok(out.env.AGENT_VAULT_PROXY, "the session");
   assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "a");
+  await stop();
+});
+
+test("RB2: an agent's open gets its session within the open hook's share while its Claude account is not decided, so the launch's own failure handling decides", async () => {
+  // The session's bound and the account's both end before the share does.
+  assert.ok(HOOK_BUDGET_MS < LAUNCH_SHARE_MS, "the session's bound is below the open hook's share");
+  assert.ok(OPEN_ACCOUNT_MS < LAUNCH_SHARE_MS, "the account's bound is below the open hook's share");
+  const timers: NonNullable<StartOptions["timers"]> = [];
+  const { h, stop } = start({}, { vault: true, settings: { onFailure: "block" }, claudeReadHangs: true, timers });
+  const opening = h.runHook("agent.open.before", { request: claudeOpen() });
+  const bound = () => timers.find((t) => t.ms === OPEN_ACCOUNT_MS && !t.cancelled);
+  await until(() => bound() !== undefined, "the account's decision has a bound");
+  bound()!.run();
+  const out = await opening;
+  assert.ok(out?.env.AGENT_VAULT_PROXY, "the session");
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, undefined, "no account");
   await stop();
 });
 
