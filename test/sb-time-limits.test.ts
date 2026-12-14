@@ -247,3 +247,31 @@ test("reads that each answer within the limit for one call, but together run ove
   await waitAsLongAgain(took, { times: 2, atLeastMs: 3 * PACE_MS });
   assert.deepEqual(archivedAgents(host), []);
 });
+
+test("a wall clock set back during the turn gives its reads no more time: they still archive nothing", async (t) => {
+  const TURN_MS = 200;
+  const PACE_MS = 120;
+  const host = await start(t, undefined, { limits: { paseoCallMs: 5_000, turnAfterMs: TURN_MS } });
+  const run = addRun(host, { says: "silent" });
+  const realNow = Date.now;
+  t.after(() => {
+    Date.now = realNow;
+  });
+  // The first Paseo call sets the wall clock back by a minute; every call answers PACE_MS late.
+  let setBack = false;
+  host.paced.by = async () => {
+    if (!setBack) {
+      setBack = true;
+      Date.now = () => realNow() - 60_000;
+    }
+    await settle(PACE_MS);
+  };
+  const started = performance.now();
+  await fireSettles(host, turnAfter(run));
+  const took = performance.now() - started;
+  assert.ok(took < TURN_MS + 300, `the handler took ${took} ms`);
+  host.paced.by = null;
+  await waitAsLongAgain(took, { times: 2, atLeastMs: 6 * PACE_MS });
+  Date.now = realNow;
+  assert.deepEqual(archivedAgents(host), []);
+});

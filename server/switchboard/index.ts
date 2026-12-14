@@ -109,6 +109,15 @@ function timer(ms: number, run: () => void): () => void {
   return () => clearTimeout(handle);
 }
 
+/**
+ * What is left of a time limit of `ms` started now, at least 1 ms (a CLI time limit of 0 would mean none). It runs
+ * on the monotonic clock, as the timers of the request's share do: a wall clock set back never lengthens it.
+ */
+function timeLeft(ms: number): () => number {
+  const end = performance.now() + ms;
+  return () => Math.max(1, end - performance.now());
+}
+
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
   const { now } = deps;
   // Every line the part logs, whatever its modules put into it (an ID from the messages document or from
@@ -192,9 +201,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    * gets what is left of it (no more than its own limit), so the reads together never exceed it.
    */
   const turnTime = (): ReadTime => {
-    const end = Date.now() + limits.turnAfterMs;
-    // At least 1 ms: a CLI time limit of 0 would mean none.
-    const left = () => Math.max(1, Math.min(limits.paseoCallMs, end - Date.now()));
+    const total = timeLeft(limits.turnAfterMs);
+    const left = () => Math.min(limits.paseoCallMs, total());
     return { paseoMs: left, cliMs: left };
   };
 
@@ -236,9 +244,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    * of it (a Paseo call no more than its own limit), so the calls together never exceed it.
    */
   const rpcTime = (paseo: PaseoCalls): RpcTime => {
-    const end = Date.now() + limits.rpcMs;
-    // At least 1 ms: a CLI time limit of 0 would mean none.
-    const left = () => Math.max(1, end - Date.now());
+    const left = timeLeft(limits.rpcMs);
     return {
       reads: reads.on(paseo, { paseoMs: () => Math.min(limits.paseoCallMs, left()), cliMs: left }),
       cli: () => ({ cli: deps.cli, limits: { cliMs: left(), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
