@@ -1,4 +1,4 @@
-// What a long list from outside costs a read that looks items up in it: about one pass over the list, not one per item.
+// What long text or a long list from outside costs the plugin: linear in its length (CONTRIBUTING.md, "Known classes").
 import assert from "node:assert/strict";
 
 /** The milliseconds `run` takes, its promise awaited. */
@@ -6,6 +6,35 @@ async function timed(run: () => unknown): Promise<number> {
   const started = performance.now();
   await run();
   return performance.now() - started;
+}
+
+/**
+ * The text sizes `underOnLongText` reads at, each with its budget in milliseconds: growing, and tight at the small
+ * sizes, so that quadratic code fails at the first (a run of 10,000 characters tried from every start position takes
+ * tens of milliseconds) rather than holding the test for minutes at the last.
+ */
+const SIZES: ReadonlyArray<[number, number]> = [
+  [10_000, 10],
+  [100_000, 20],
+  [1_000_000, 100],
+];
+
+/**
+ * Asserts that `read` takes less than its budget on `text(n)` for each size of `SIZES` (up to a million characters,
+ * under 100 ms). Linear code takes a few milliseconds at the largest. Each size is read up to three times and counts
+ * at its best, so a pause of the machine (a garbage collection, a busy neighbour) does not fail it.
+ */
+export function underOnLongText(name: string, text: (n: number) => string, read: (text: string) => unknown): void {
+  for (const [n, budget] of SIZES) {
+    const input = text(n);
+    let best = Infinity;
+    for (let i = 0; i < 3 && best >= budget; i++) {
+      const started = performance.now();
+      read(input);
+      best = Math.min(best, performance.now() - started);
+    }
+    assert.ok(best < budget, `${name} on ${n} characters: ${best.toFixed(0)} ms, over ${budget} ms`);
+  }
 }
 
 /**

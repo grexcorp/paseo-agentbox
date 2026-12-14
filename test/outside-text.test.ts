@@ -4,11 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { boundText, trimAscii, withoutTrailing } from "../shared/outside-text";
+import { underOnLongText } from "./linear-cost";
 import { propertyOptions } from "./switchboard/property";
 
 /** Text of the characters the helpers tell apart: ASCII whitespace, other whitespace, slashes, a surrogate pair. */
 const text = fc
-  .array(fc.constantFrom(" ", "\t", "\n", "\v", "\f", "\r", " ", " ", "﻿", "/", "a", "Z", ".", "\u{1F600}"), { maxLength: 24 })
+  .array(fc.constantFrom(" ", "\t", "\n", "\v", "\f", "\r", "\u00a0", "\u2028", "\ufeff", "/", "a", "Z", ".", "\u{1F600}"), { maxLength: 24 })
   .map((parts) => parts.join(""));
 
 test("trimAscii takes exactly the ASCII whitespace `\\s` takes at both ends, and nothing else", () => {
@@ -48,18 +49,8 @@ test("boundText keeps text up to its bound as it is, and cuts longer text to its
   );
 });
 
-test("the helpers are linear: 1e6 characters of what each takes, between two words, under 100 ms each", () => {
-  const timed = (run: () => unknown) => {
-    const started = performance.now();
-    run();
-    return performance.now() - started;
-  };
-  for (const [name, run] of [
-    ["trimAscii", () => trimAscii(` x${" ".repeat(1_000_000)}y `)],
-    ["withoutTrailing", () => withoutTrailing(`x${"/".repeat(1_000_000)}y/`, "/")],
-    ["boundText", () => boundText("x".repeat(1_000_000), 64 * 1024)],
-  ] as const) {
-    const ms = timed(run);
-    assert.ok(ms < 100, `${name}: ${ms.toFixed(0)} ms`);
-  }
+test("the helpers are linear: up to 1e6 characters of what each takes, between two words, under 100 ms each", () => {
+  underOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii);
+  underOnLongText("withoutTrailing", (n) => `x${"/".repeat(n)}y/`, (t) => withoutTrailing(t, "/"));
+  underOnLongText("boundText", (n) => "x".repeat(n), (t) => boundText(t, 64 * 1024));
 });
