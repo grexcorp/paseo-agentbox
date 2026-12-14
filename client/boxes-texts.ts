@@ -31,10 +31,7 @@ export const BOX_TEXTS = {
   noBoxes: "No boxes yet",
   counts: (running: number, stopped: number, broken: number) =>
     [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),
-  updated: (time: string) => `Updated ${time}`,
   skipped: (n: number) => (n === 1 ? "1 entry of the box list was not readable" : `${n} entries of the box list were not readable`),
-  refresh: "Refresh",
-  refreshing: "Refreshing…",
   newBox: "New Box…",
 
   projects: "Projects",
