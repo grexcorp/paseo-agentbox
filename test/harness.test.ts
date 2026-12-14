@@ -24,7 +24,6 @@ test("until resolves once the condition holds, and fails with what it waited for
  * CONTRIBUTING.md, "Known classes", the row on tests that sleep a fixed time.
  */
 const FIXED_WAITS: Readonly<Record<string, number>> = {
-  "box-actions.test.ts": 12,
   "claude.plugin.test.ts": 10,
   "connection-test.test.ts": 7,
   "credentials.test.ts": 11,
