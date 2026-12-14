@@ -861,10 +861,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     }
   }
 
-  /** Drops an agent that closed: its account and its move. */
+  /**
+   * Drops an agent that closed: its account and its move. The move is taken off once the store has read
+   * its files, so a close right after a start takes off the move the file holds.
+   */
   function drop(agentId: string): void {
     agents.delete(agentId);
-    void store.setOverride(agentId, null);
+    void ready.then(() => store.setOverride(agentId, null));
   }
 
   /** An agent closed: counted as a change, unless it is a reopening's own (`reopening`). */

@@ -1678,6 +1678,25 @@ test("C12: the turn a moved agent's message to go on starts is its own, not some
   assert.ok(!logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${logs.join(" | ")}`);
 });
 
+test("C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold", async () => {
+  const first = start({ autoSwitch: true });
+  await first.h.rpc("agent-vault.claude.check", {});
+  await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429);
+  await first.h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(first.h);
+  await first.stop();
+  assert.notEqual(recordOf(first.dataDir, "agent-1").override, "null", "agent-1 is moved");
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  // Right at the start, with no await before: the plugin has not read claude-accounts.json yet.
+  await second.h.runHook("agent.close.after", { agent: hookAgent("agent-1") });
+  // The status answers once the plugin has read its files.
+  await second.h.rpc("agent-vault.claude.status", {});
+  await second.stop();
+  assert.equal(recordOf(second.dataDir, "agent-1").override, "null", "the close took the move off");
+});
+
 test("RB2: an open whose account decision runs past its bound gets the account known by then, and what its lookups answer later changes no record", async () => {
   const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
   const run = start({ autoSwitch: true }, { timers });
