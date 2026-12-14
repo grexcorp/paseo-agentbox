@@ -2,6 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { logPart } from "../shared/one-line";
+import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaStatus } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
 import { SharedRead } from "./shared-read";
@@ -43,7 +44,7 @@ export async function fetchProxyCa(
   signal?: AbortSignal,
   fetchImpl: typeof fetch = fetch,
 ): Promise<FetchedCa> {
-  const base = proxyUrl.replace(/\/+$/, "");
+  const base = withoutTrailing(proxyUrl, "/");
   let response: Response;
   try {
     response = await fetchImpl(`${base}/_agent-vault/ca`, {
@@ -129,7 +130,7 @@ const REFETCH_MS = 6 * 3_600_000;
 const RETRY_MS = 5 * 60_000;
 
 function normalize(proxyUrl: string): string {
-  return proxyUrl.trim().replace(/\/+$/, "");
+  return withoutTrailing(proxyUrl.trim(), "/");
 }
 
 /**

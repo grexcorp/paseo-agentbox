@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { withoutTrailing } from "../shared/outside-text";
 import type { CatalogService } from "../shared/rpc";
 import type { CredentialPair } from "./credentials";
 
@@ -80,7 +81,7 @@ export class InfisicalClient {
   constructor(private readonly options: InfisicalOptions) {
     this.fetchImpl = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
-    this.base = options.baseUrl.replace(/\/+$/, "");
+    this.base = withoutTrailing(options.baseUrl, "/");
   }
 
   /** Drops the cached access token, for example after the credential files changed. */
@@ -332,9 +333,15 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
   });
 }
 
+/** `method` and `path` for a message: the path without its query, and without the session's ID in a revoke. */
 function describe(method: string, path: string): string {
-  const clean = path.replace(/\?.*$/s, "").replace(/\/sessions\/[^/]+\/revoke$/, "/sessions/…/revoke");
-  return `${method} ${clean}`;
+  const query = path.indexOf("?");
+  const parts = (query === -1 ? path : path.slice(0, query)).split("/");
+  // `…/sessions/<id>/revoke`, with something before `/sessions` and an ID that is not empty.
+  if (parts.length >= 4 && parts.at(-1) === "revoke" && parts.at(-3) === "sessions" && parts.at(-2) !== "") {
+    parts.splice(-2, 1, "…");
+  }
+  return `${method} ${parts.join("/")}`;
 }
 
 /** `text` with every given value, also as escaped in JSON, replaced by `***`. */

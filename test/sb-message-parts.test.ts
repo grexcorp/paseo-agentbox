@@ -15,7 +15,7 @@ import { decideDone, type DoneDecision, type DoneDecisionDeps } from "../server/
 import { instructionsFor, readInstructions } from "../server/switchboard/instructions";
 import { THREAD_KEY, sealThread, type ThreadFields } from "../server/switchboard/keys";
 import { RATE_WINDOW_MS, createRateWindow } from "../server/switchboard/rate";
-import type { PaseoProject, Reads } from "../server/switchboard/reads";
+import type { PaseoProject } from "../server/switchboard/reads";
 import type { TurnAfter } from "../server/switchboard/run-decision";
 import { ThreadState } from "../server/switchboard/thread-state";
 import { DataFolder } from "../server/data-dir";
@@ -23,6 +23,7 @@ import { doneText } from "../server/switchboard/texts";
 import type { PaseoCalls } from "../server/stop";
 import { RATE_LIMIT_MAX, settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
+import { fakeReads } from "./switchboard/fake-reads";
 import { propertyOptions } from "./switchboard/property";
 
 // ---------------------------------------------------------------------------------------------
@@ -377,25 +378,6 @@ test("property: the text names the header variables, never a badge, the token or
     propertyOptions(),
   );
 });
-
-/** Reads that answer from fixed values; any other read fails the test. */
-function fakeReads(over: Partial<Reads>): Reads {
-  const unused = (name: string) => () => {
-    throw new Error(`unexpected read: ${name}`);
-  };
-  return {
-    agent: unused("agent"),
-    openAgents: unused("openAgents"),
-    recentAgents: unused("recentAgents"),
-    projects: unused("projects"),
-    workspaceProject: unused("workspaceProject"),
-    lists: unused("lists"),
-    firstTurn: unused("firstTurn"),
-    settings: unused("settings"),
-    scheduleList: unused("scheduleList"),
-    ...over,
-  } as Reads;
-}
 
 test("readInstructions reads the settings, the workspace's project and Paseo's projects, and gives null when any of them is not read", async () => {
   const values = settings();

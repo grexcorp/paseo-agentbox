@@ -332,14 +332,29 @@ export interface ModelView {
 /** A Claude model id an account can be checked with; `[1m]` and the like after it are dropped. */
 export const MODEL_ID = /^claude-[a-z0-9-]{1,64}$/;
 
+/** The longest model name from Paseo that is read: a model id and a suffix such as `[1m]` are far shorter. */
+const MODEL_TEXT_MAX = 128;
+
+/**
+ * `name` without a suffix in brackets at its end (`[1m]`): from the first `[` after the last `]` before the end.
+ * Linear in `name`, unlike a regex anchored only at the end, which tries every `[` (CONTRIBUTING.md, "Known classes").
+ */
+function withoutBracketSuffix(name: string): string {
+  if (!name.endsWith("]")) return name;
+  const open = name.indexOf("[", name.lastIndexOf("]", name.length - 2) + 1);
+  return open === -1 ? name : name.slice(0, open);
+}
+
 /**
  * The model to check an agent's account with, from Paseo's snapshot of the agent: the model it
  * runs with, else the one it was set to. Null when that is no model id (an alias such as `opus`,
- * or none), or the general check's own model, which the general check covers.
+ * a name longer than `MODEL_TEXT_MAX`, or none), or the general check's own model, which the
+ * general check covers.
  */
 export function modelOfAgent(agent: { model?: string | null; runtimeInfo?: { model?: string | null } | null }): string | null {
   for (const raw of [agent.runtimeInfo?.model, agent.model]) {
-    const model = raw?.replace(/\[[^\]]*\]$/, "");
+    if (!raw || raw.length > MODEL_TEXT_MAX) continue;
+    const model = withoutBracketSuffix(raw);
     if (model && MODEL_ID.test(model)) return model === PROBE_MODEL ? null : model;
   }
   return null;

@@ -3,6 +3,7 @@
 // a note never changes which rules count; `pairRule` and the request path decide that.
 import type { Lists, PairNoteKind, PairNotes } from "../../shared/switchboard/rpc";
 import type { PairRule } from "../../shared/switchboard/settings";
+import { firstBy } from "./first-by";
 import { pairNoteText } from "./texts";
 
 /** Paseo's lists looked up by ID, made once for all rules: the lists have no cap, so no rule walks them. */
@@ -25,13 +26,6 @@ function noteKinds(rule: PairRule, lists: Indexed): PairNoteKind[] {
   if (models === undefined) kinds.push("provider-not-offered");
   else if (!models.has(rule.model)) kinds.push("model-not-offered");
   return kinds;
-}
-
-/** The first entry for each key, as a walk with `find` would meet it. */
-function firstBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T> {
-  const map = new Map<string, T>();
-  for (const item of items) if (!map.has(key(item))) map.set(key(item), item);
-  return map;
 }
 
 /** Each rule, in order, with a note for every reason it cannot work. */
