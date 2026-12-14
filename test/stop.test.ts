@@ -361,6 +361,36 @@ test("P2: a hook under way when the stop begins ends before the stop does", asyn
   assert.deepEqual(files(h.dir), atStop, "nothing written after the stop ended");
 });
 
+test("P2: recording an untrusted workspace under way when the stop begins ends before the stop does, with its record landed", async () => {
+  const { h, stop } = start();
+  // Paseo takes its time with the metadata the hook asked for, so the hook is still under way at the stop.
+  let ask!: () => void;
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let askedAfterBegin = 0;
+  const ref = h.paseo.workspaces.ref;
+  h.paseo.workspaces.ref = (id: string) => ({
+    ...ref(id),
+    setMetadata: async (patch: Record<string, unknown>) => {
+      if (h.hookCount("workspace.create.after") === 0) askedAfterBegin++;
+      ask();
+      await released;
+      await ref(id).setMetadata(patch);
+    },
+  });
+  const ended: string[] = [];
+  const recording = h.runHook("workspace.create.after", untrustedFork).then(() => void ended.push("hook"));
+  await asked;
+  const stopping = stop().then(() => void ended.push("stop"));
+  assert.equal(h.hookCount("workspace.create.after"), 0, "the stop has begun");
+  release();
+  await Promise.all([recording, stopping]);
+  assert.deepEqual(ended, ["hook", "stop"]);
+  assert.equal(askedAfterBegin, 0, "no Paseo change asked for after the stop began");
+  assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n', "the record of the untrusted workspace landed before the stop was over");
+});
+
 /** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass on a timer. */
 function handLimit(...purposes: TimeLimitPurpose[]) {
   const byHand = new Map(purposes.map((purpose) => [purpose, new AbortController()]));
@@ -578,7 +608,6 @@ test("P1: a waiting agent whose resume the stop's begin refuses stays waiting fo
     { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } },
     { providers: ["claude"], autoSwitch: true },
   );
-  await settle(200);
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   // Every account full at agent-1's failed turn: it waits.
