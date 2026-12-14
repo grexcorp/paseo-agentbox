@@ -127,9 +127,9 @@ export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
  * The Claude accounts' shares of the request budget (`HookShare`). The failed turn's checks take up to
  * `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision; a switch's reopening
  * runs after the answer. Beyond its share, the handler runs on as work the stop counts, so Paseo is held
- * only for the share: the one of `agent.turn.after` is kept small, as it and the Switchboard part's
- * handler's share, after it (`hookShares` in server/switchboard/limits.ts), together are exactly the
- * request budget; raising either fails the registration at start.
+ * only for the share: the one of `agent.turn.after` is kept small, as it and the share of the Switchboard
+ * part's handler, registered after it, together fill that hook's request budget, so raising it fails the
+ * part's registration at start; see RB5 in docs/invariants.md.
  */
 const TURN_BEFORE_SHARE_MS = 3_000;
 const TURN_AFTER_SHARE_MS = 5_000;

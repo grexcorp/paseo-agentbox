@@ -151,8 +151,8 @@
   its check lets go on (with four waiting agents it took over 30 seconds), and an agent moved to another account
   after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
   telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. Starting an agent,
-  a terminal or a setup command that the plugin cannot decide within 15 seconds (for an agent, 4 more for the agent
-  instructions of the Switchboard part) fails with *The plugin did not answer in time*, whatever *When no session
+  a terminal or a setup command that the plugin cannot decide within 15 seconds (for an agent, 4 more for the
+  Switchboard part) fails with *The plugin did not answer in time*, whatever *When no session
   can be fetched* says, as it failed before once Paseo gave up after 30 seconds: it never starts without its
   services.
 

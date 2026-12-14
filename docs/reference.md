@@ -43,8 +43,8 @@ every call within 25 seconds: a call from the app whose work takes longer answer
 time* while the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not
 keep Paseo from calling the next (the scheduled runs' handler of a turn ending has 20 seconds). A start of an agent,
 a terminal or a setup command that the plugin cannot decide within its 15 seconds (for an agent, 4 more for the
-agent instructions of the Switchboard part) fails with that message, whatever *When no session can be fetched*
-says: it never starts without the services it should get.
+Switchboard part, which waits at most 2 of them for the agent instructions) fails with that message, whatever
+*When no session can be fetched* says: it never starts without the services it should get.
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
