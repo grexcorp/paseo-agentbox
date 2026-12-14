@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
-import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
+import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
@@ -1681,6 +1681,53 @@ test("C12: a reopening that fails once Paseo closed the agent is the resume's ow
   );
   assert.ok(run.h.notifications.some((n) => n.title === "Agent could not go on with Claude account Second"), "the failure is told");
   assert.ok(!run.logs.some((l) => /keeps waiting|not told to go on/.test(l)), `no log line takes the close for a change: ${run.logs.join(" | ")}`);
+});
+
+test("C12: a waiting agent closed while it is opened again, which then succeeds, is not told to go on, and the log says it was closed", async () => {
+  // Paseo 0.21.2 sends no agent.close.after for a reopening that succeeds (`reloadSession`): a close meanwhile is
+  // someone's (the user's, or Paseo's cleanup of idle agents), and a close leaves the wait as it is.
+  const run = await resumeWithSend((r) => r.h.runHook("agent.close.after", { agent: hookAgent("agent-1") }), "reload");
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(recordOf(run.dataDir, "agent-1").waiting, `a close leaves the wait: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 keeps waiting for a Claude account: it was closed"),
+    `the log says it keeps waiting, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /goes on with|could not be opened again/.test(l)), `no log line says it goes on or that it failed: ${run.logs.join(" | ")}`);
+});
+
+test("C12: a close after a reopening that never answered is a change: the next decision about the agent notices it", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  let closeAt: string | null = null;
+  const run = start({ autoSwitch: true }, {
+    timers,
+    awaited: async (step) => {
+      if (step !== closeAt) return;
+      closeAt = null;
+      await run.h.runHook("agent.close.after", { agent: hookAgent() });
+    },
+  });
+  const { h } = run;
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  await h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-1" });
+  gateway.answers.a = usage(1, 0.7, 429);
+  // Paseo never answers the reopening of the move to b, which gives up after its bound.
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({ ...ref(id), reload: () => new Promise<never>(() => undefined) });
+  await h.runHook("agent.turn.after", failedTurn());
+  const bound = () => timers.find((x) => x.ms === GO_ON_CALL_MS && !x.cancelled);
+  await until(() => bound() !== undefined, "the reopening has a bound");
+  bound()!.run();
+  await moveRecorded(h);
+  // b too is at its limit now: the next failed turn leaves agent-1 waiting, unless a close during it stops that.
+  gateway.answers.b = usage(1, 0.9, 429);
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  closeAt = "turn: model";
+  await h.runHook("agent.turn.after", { ...failedTurn(), turnId: "turn-2" });
+  await run.stop();
+  assert.equal(closeAt, null, "agent-1 was closed during the decision");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `the close stops the decision, nothing is left waiting: ${run.logs.join(" | ")}`);
 });
 
 test("C12: the turn a moved agent's message to go on starts is its own, not someone writing to it: a message that then fails is told as failed", async () => {

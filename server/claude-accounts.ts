@@ -206,11 +206,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /** The agents `goOn` tells to go on right now: the turn its message starts is the agent's own, not someone writing. */
   const telling = new Set<string>();
   /**
-   * The agents `goOn` opens again right now, with how many reopenings are under way, until Paseo answers:
-   * a close Paseo sends meanwhile is the reopening's own (it closes the agent's session first, and sends
-   * agent.close.after before the error when the opening then fails), not a change to the agent.
+   * The agents `goOn` opens again right now, each reopening with the closes Paseo sent meanwhile, held apart
+   * until it ends (`reopen`).
    */
-  const reopening = new Map<string, number>();
+  const reopening = new Map<string, Set<{ closes: number }>>();
 
   const changesOf = (agentId: string): AgentChanges => changes.get(agentId) ?? NO_CHANGES;
 
@@ -218,6 +217,27 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   function changed(agentId: string, kind: keyof AgentChanges): void {
     const was = changesOf(agentId);
     changes.set(agentId, { ...was, [kind]: was[kind] + 1 });
+  }
+
+  /**
+   * Holds apart the closes Paseo sends for `agentId` while `goOn` opens it again, until `end`, which counts
+   * them as a change unless Paseo refused the reopening: it closes the agent's session first and, when the
+   * opening then fails, sends agent.close.after before its error, so that close is the reopening's own. A
+   * reopening that succeeds sends none, so a close meanwhile is someone's; one that did not answer in time
+   * holds nothing back after `end`.
+   */
+  function reopen(agentId: string): { end: (refused: boolean) => void } {
+    const held = { closes: 0 };
+    const under = reopening.get(agentId) ?? new Set<{ closes: number }>();
+    under.add(held);
+    reopening.set(agentId, under);
+    return {
+      end: (refused) => {
+        under.delete(held);
+        if (under.size === 0) reopening.delete(agentId);
+        if (held.closes > 0 && !refused) changed(agentId, "closes");
+      },
+    };
   }
 
   /**
@@ -501,17 +521,18 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       // Once the stop has begun, Paseo refuses the reload (P1), and the refusal is this call's error.
       let why = staleBecause(decision);
       if (why) return { kind: "stale", why };
-      // A close Paseo sends until it answers is this reopening's own (`reopening`).
-      reopening.set(agentId, (reopening.get(agentId) ?? 0) + 1);
-      const reload = paseo.agents.ref(agentId).reload();
-      void reload
-        .catch(() => undefined)
-        .finally(() => {
-          const left = (reopening.get(agentId) ?? 1) - 1;
-          if (left > 0) reopening.set(agentId, left);
-          else reopening.delete(agentId);
+      // A close Paseo sends meanwhile is held apart, and is a change unless Paseo refused it (`reopen`).
+      const reopened = reopen(agentId);
+      let refused = false;
+      try {
+        const reload = paseo.agents.ref(agentId).reload().catch((error: unknown) => {
+          refused = true;
+          throw error;
         });
-      await step("go on: open again", bounded(reload));
+        await step("go on: open again", bounded(reload));
+      } finally {
+        reopened.end(refused);
+      }
       // Here the stop is asked too, so a message it would refuse (P1) is not tried.
       why = staleBecause(decision, true);
       if (why) return { kind: "stale", why };
@@ -874,9 +895,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     void ready.then(() => store.setOverride(agentId, null));
   }
 
-  /** An agent closed: counted as a change, unless it is a reopening's own (`reopening`). */
+  /** An agent closed: counted as a change, or held apart while it is opened again (`reopen`). */
   function untrack(agentId: string): void {
-    if (!reopening.has(agentId)) changed(agentId, "closes");
+    const under = reopening.get(agentId);
+    if (under) for (const held of under) held.closes += 1;
+    else changed(agentId, "closes");
     drop(agentId);
   }
 

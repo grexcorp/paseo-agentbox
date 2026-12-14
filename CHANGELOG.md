@@ -5,8 +5,8 @@
 - Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
   waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
   message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the
-  next start. Archiving or closing the agent meanwhile stops it too, also when the agent is opened again and written
-  to before the plugin is done (before, the move could go on, and Paseo, which un-archives an agent it opens again,
+  next start. Archiving or closing the agent meanwhile stops it too, also a close while the plugin opens it again
+  and the opening succeeds, and when the agent is opened again and written to before the plugin is done (before, the move could go on, and Paseo, which un-archives an agent it opens again,
   could bring an archived agent back); the log says what stopped it, and the agent's own turn after `Continue.` is not
   taken for a message. A waiting agent leaves the list once it was told to go on, or once its reopening or message failed
   with nothing changed (a notification says so); one whose message fails after a settings change or as the plugin
