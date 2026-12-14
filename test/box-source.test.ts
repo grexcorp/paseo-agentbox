@@ -8,7 +8,7 @@ import { BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxCommandArgv, type Run
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
-import { createHarness, PROCESS_START_MS } from "./harness";
+import { createHarness, PROCESS_START_MS, until } from "./harness";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -281,10 +281,11 @@ function starts(dir: string): number {
 
 test("B8: after a stop, a read queued behind the run under way starts no program", async () => {
   const dir = runDir();
-  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
+  // The programs are stopped, not meant to meet a limit: one their start does not reach.
+  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 60_000);
   const first = boxes.read();
   // Each read starts two runs: ls and profiles.
-  for (let i = 0; i < 100 && starts(dir) < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  await until(() => starts(dir) >= 2, "both runs of the first read noted their start");
   assert.equal(starts(dir), 2);
   const queued = boxes.read();
   command.stop();
@@ -299,7 +300,7 @@ test("B8: after a stop, a read queued behind the run under way starts no program
 
 test("B8: a read after a stop starts no program", async () => {
   const dir = runDir();
-  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 2000);
+  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 60_000);
   command.stop();
   const answer = await boxes.read();
   assert.equal(answer.available, false);
