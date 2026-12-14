@@ -335,7 +335,7 @@ async function oneRunMs(): Promise<number> {
   const dir = runDir();
   const { actions } = jobsWith(env(dir));
   const started = Date.now();
-  assert.deepEqual(actions.start({ action: "stop", name: "web-shop" }), { ok: true });
+  assert.deepEqual(actions.start({ action: "stop", name: "measured" }), { ok: true });
   await actions.settled();
   assert.equal(runs(dir).length, 1, "the measured action noted its start");
   return Date.now() - started;
