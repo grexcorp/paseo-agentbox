@@ -139,11 +139,17 @@ Paseo does not remove it when you uninstall the plugin.
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
 
+- `switchboard/takeover.json` (mode 600): written by the takeover from Switchboard: when, SHA-256 fingerprints of
+  Switchboard's settings file and keys then, and a hash and count of the schedules, pairs and project rules taken
+  over, so the app can say what changed since. Never a key or a settings value.
+
   Keys that do not belong together are refused at every start: the log says "the stored keys do not belong
-  together", and messages and schedules set by agents stay off until the keys are stored again. The way back
-  today: delete the `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks
-  of schedules set by agents made with the old secret then no longer verify, and a service token set before has to
-  be set again.
+  together", and messages and schedules set by agents stay off until the keys are stored again; while the job is
+  moved here and a listen address and port are set, scheduled runs are not tidied up either. The way back: take
+  the keys over from Switchboard again (the takeover, while Switchboard still does the job); they work at once.
+  Without Switchboard's keys at hand, delete the `switchboard/` folder; the next start makes a new secret. Badges,
+  thread records and the marks of schedules set by agents made with the old secret then no longer verify, and a
+  service token set before has to be set again.
 
 **Who can read the credentials.** The files belong to the daemon user. Every process of that user can read them,
 and that includes every agent Paseo starts as that user. So storing the credentials here only protects them from

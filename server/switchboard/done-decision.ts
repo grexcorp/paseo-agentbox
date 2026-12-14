@@ -7,6 +7,7 @@ import { pairRule, type Settings } from "../../shared/switchboard/settings";
 import type { PaseoCalls } from "../stop";
 import { THREAD_KEY, verifyThread } from "./keys";
 import type { Reads } from "./reads";
+import type { ThreadState } from "./thread-state";
 import type { TurnAfter } from "./run-decision";
 
 /**
@@ -51,6 +52,8 @@ export interface DoneDecisionDeps {
   reads(paseo: PaseoCalls): Reads;
   /** The secret thread records are sealed with, as the keys hold it now; null without them. */
   secret(): Buffer | null;
+  /** The part's count of thread replies; null without it. */
+  threads(): ThreadState | null;
   /** Whether the plugin has begun to stop. */
   stopped(): boolean;
   /** Whether the part does the job under `settings` (Switchboard does it while not). */
@@ -61,7 +64,7 @@ const keep = (reason: DoneReason): DoneDecision => ({ archive: false, reason, qu
 
 /**
  * Archive when done, decided now: the turn completed; the agent, read again, open, idle and holding a thread
- * record that verifies for it and is marked done by a reply, placed in the record's target project; then the
+ * record that verifies for it and, as fresh as the part knows it (`ThreadState.fresh`), is marked done by a reply, placed in the record's target project; then the
  * settings: valid, the part doing the job, stage 2 on, the record's pair allowed by its one rule, and that
  * rule's switch on. An agent whose snapshot in the event holds no verifying record (done or not) is left alone
  * without a read. Premise: a message agent's thread record is written before its message is sent, so before
@@ -74,7 +77,8 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   if (kind !== "completed") return keep("outcome-not-completed");
   // One secret for the whole decision, so both records are verified with the same one.
   const secret = deps.secret();
-  if (secret === null) return keep("no-store");
+  const threads = deps.threads();
+  if (secret === null || threads === null) return keep("no-store");
   const agentId = event.agent.id;
   if (verifyThread(secret, agentId, event.agent.metadata?.[THREAD_KEY]) === null) return keep("no-thread");
   if (deps.stopped()) return keep("plugin-stopped");
@@ -87,8 +91,10 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   // queued behind this one) or an error, and archiving would end it. Premise of archiving after this read: no
   // next turn starts before the archive, one Paseo call later; accepted (GLOSSARY "Archive when done").
   if (now.agent.status !== "idle") return keep("busy");
-  const record = verifyThread(secret, agentId, now.metadata[THREAD_KEY]);
-  if (record === null) return keep("no-thread");
+  const held = verifyThread(secret, agentId, now.metadata[THREAD_KEY]);
+  if (held === null) return keep("no-thread");
+  // A record the agent put back without `done` is still done once the part counted a reply that said so.
+  const record = threads.fresh(secret, agentId, held);
   if (record.done !== true) return keep("not-done");
   if (now.project?.id !== record.toProject) return keep("thread-elsewhere");
   const settings = await reads.settings();

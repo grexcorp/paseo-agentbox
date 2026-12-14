@@ -798,6 +798,8 @@ export interface PartOptions {
   deps?: Partial<Omit<SwitchboardDeps, "data" | "stop" | "cli">>;
   /** Fills the data folder (`<host folder>/data`, not made yet) before the start. */
   seed?: (dataDir: string) => void;
+  /** The fake host to start on, as a new plugin process on the same host and data; a new one by default. */
+  host?: Host;
 }
 
 /** The part started on a fake host, and how to stop it as the plugin's stop does. */
@@ -829,7 +831,7 @@ export async function startPart(t: TestContext, options: PartOptions = {}): Prom
  * close each before opening the next.
  */
 export async function openPart(options: PartOptions = {}): Promise<StartedPart> {
-  const host = createHost();
+  const host = options.host ?? createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
   const stop = new PluginStop();
   options.seed?.(join(host.dir, "data"));

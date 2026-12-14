@@ -5,7 +5,7 @@
 // Paseo's list with it. The cap, `GET /schedules`, deletes, the settings screen and stage 1 read the list each time
 // (`reads.ts`). Only schedule IDs reach the CLI, and never anything an agent sent. Deletes are writes, in
 // `writes.ts`.
-import type { CliLimits } from "../paseo-cli";
+import type { CliLimits, CliResult, PaseoArgv } from "../paseo-cli";
 import { agentScheduleOf, MARK_IN_NAME, type MarkedSchedule } from "./keys";
 import { oneLine, type ListedForAgent } from "./texts";
 
@@ -26,8 +26,14 @@ export interface ListedSchedule {
   lastRunAt: string | null;
 }
 
-/** What a CLI call started now needs beside the part's one runner (`PaseoCli`): its limits. */
+/** The part's one runner of Paseo's CLI, as a write uses it: arguments only its builders make. */
+export interface CliRunner {
+  run(argv: PaseoArgv, limits: CliLimits): Promise<CliResult>;
+}
+
+/** What a CLI call started now needs: the part's one runner and its limits. */
 export interface CliDeps {
+  cli: CliRunner;
   limits: CliLimits;
 }
 

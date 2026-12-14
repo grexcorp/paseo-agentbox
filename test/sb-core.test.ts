@@ -16,7 +16,21 @@ import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
-import { schedulesRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { rpcError } from "../server/switchboard/texts";
+import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
+  instructionsRpc,
+  listenerStatusRpc,
+  listsRpc,
+  pairNotesRpc,
+  schedulesRpc,
+  setTokenRpc,
+  takeoverImportRpc,
+  takeoverStatusRpc,
+  threadsRpc,
+  tokenStatusRpc,
+} from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until } from "./harness";
 import { createHost, prompt, startPart, type Host } from "./switchboard/harness";
@@ -128,10 +142,45 @@ function seedRun(host: Host): void {
 }
 
 /** The input each RPC the part registers is called with below; an RPC not named here fails those tests. */
-const RPC_INPUTS: Record<string, unknown> = { [schedulesRpc.name]: {} };
+const RPC_INPUTS: Record<string, unknown> = {
+  [schedulesRpc.name]: {},
+  [agentSchedulesRpc.name]: {},
+  [deleteAgentScheduleRpc.name]: { id: "a0000001" },
+  [tokenStatusRpc.name]: {},
+  [setTokenRpc.name]: { token: "service-token-1" },
+  [listenerStatusRpc.name]: {},
+  [instructionsRpc.name]: { projectId: "prj_aaaaaaaaaaaaaaaa" },
+  [listsRpc.name]: {},
+  [pairNotesRpc.name]: {},
+  [threadsRpc.name]: {},
+  [takeoverStatusRpc.name]: {},
+  [takeoverImportRpc.name]: {},
+};
+
+/** The RPCs that would change something: while Switchboard does the job, they refuse with one sentence. */
+const CHANGING_RPCS = new Set([setTokenRpc.name, deleteAgentScheduleRpc.name]);
+
+/**
+ * The takeover, the one change made while Switchboard does the job: with no Switchboard on this host it refuses with
+ * one sentence and writes nothing.
+ */
+const NOTHING_TO_TAKE_OVER = { [takeoverImportRpc.name]: rpcError.switchboardNotFound().message };
+
+/**
+ * The RPCs that read Paseo's schedule list, each through one run of the CLI's `schedule ls`; the delete reads it
+ * before its settings read, the last of its decision, refuses.
+ */
+const LISTING_RPCS = new Set([schedulesRpc.name, agentSchedulesRpc.name, deleteAgentScheduleRpc.name]);
 
 /** The payload each hook the part registers is fired with below, as Paseo fires it; a hook not named here fails those tests. */
 const HOOK_PAYLOADS: Record<string, unknown> = {
+  // An agent opened in a project of the pair rule.
+  "agent.open.before": {
+    request: {
+      agentId: "agent-3", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", reason: "create", purpose: "interactive",
+      title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: [],
+    },
+  },
   // A scheduled run's turn ended.
   "agent.turn.after": {
     agent: { id: "run-1", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", title: null, labels: { "paseo.schedule-id": "sched-1" } },
@@ -140,8 +189,12 @@ const HOOK_PAYLOADS: Record<string, unknown> = {
   },
 };
 
-/** The only Paseo calls the part may make while Switchboard does the job: the schedules RPC's agent and project list. */
-const INACTIVE_READS = new Set(["agents.list", "projects.list"]);
+/**
+ * The only Paseo calls the part may make here while Switchboard does the job: the agent and project list (the schedules
+ * and threads RPCs) and the provider list (the lists and pair-notes RPCs). No thread is open, so the threads RPC reads
+ * no origin agent.
+ */
+const INACTIVE_READS = new Set(["agents.list", "projects.list", "providers.snapshot"]);
 
 type Entry = { kind: "file" | "folder"; ino: number; mtimeMs: number; mode: number; content: string };
 
@@ -175,8 +228,8 @@ const TOKEN_HASH = join("switchboard", "token-sha256");
  * Starts the part while Switchboard does the job, on a data folder `seed` fills first, and waits until the
  * keys landed: the start may only make the data folder private, write the secret and fingerprint and remove a
  * token hash; every other entry `seed` left stays as it was. Then calls every RPC the part registers, fires every
- * hook it registers and an agent's start, stops the part and checks SC2: the CLI ran only the schedule list, once
- * per RPC; Paseo was only read through the agent and project list; no notification, no listener, the agent's start
+ * hook it registers and an agent's start, stops the part and checks SC2: an RPC that would change something refused;
+ * the CLI ran only the schedule list, once per RPC that lists the schedules; Paseo was only read through the agent, project and provider list; no notification, no listener, the agent's start
  * as it was; nothing in the data folder changed after the keys landed, not even a mode; the secret and fingerprint
  * stored belong together. Returns the data folder's path and what `seed` left there.
  */
@@ -216,7 +269,10 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   assert.ok(names.includes(schedulesRpc.name), "the part registers the schedules RPC");
   for (const name of names) {
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
-    await host.rpc(name, RPC_INPUTS[name]);
+    const called = host.rpc(name, RPC_INPUTS[name]);
+    if (CHANGING_RPCS.has(name)) await assert.rejects(called, /^Error: Switchboard still does this job/, `${name} refuses`);
+    else if (name in NOTHING_TO_TAKE_OVER) await assert.rejects(called, { message: NOTHING_TO_TAKE_OVER[name] }, `${name} finds nothing to take over`);
+    else await called;
   }
   const hooks = host.hookNames();
   assert.ok(hooks.includes("agent.turn.after"), "the part registers agent.turn.after");
@@ -231,8 +287,12 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   assert.deepEqual(opened.env, { KEPT: "1" }, "an agent's start is left as it is");
   await started.close();
 
-  assert.deepEqual(fake.calls.map((call) => call.argv), names.map(() => ["schedule", "ls", "--json"]), "the CLI ran only the schedule list, once per RPC");
-  assert.deepEqual(host.calls.filter((call) => !INACTIVE_READS.has(call.op)), [], "Paseo only read through the agent and project list");
+  assert.deepEqual(
+    fake.calls.map((call) => call.argv),
+    names.filter((name) => LISTING_RPCS.has(name)).map(() => ["schedule", "ls", "--json"]),
+    "the CLI ran only the schedule list, once per RPC that lists the schedules",
+  );
+  assert.deepEqual(host.calls.filter((call) => !INACTIVE_READS.has(call.op)), [], "Paseo only read through the agent, project and provider list");
   assert.deepEqual(host.notifications, [], "no notification");
   assert.equal(listeners(), before, "no listener");
   assert.deepEqual(entriesIn(dir), keys, "nothing in the data folder changed after the keys landed");
