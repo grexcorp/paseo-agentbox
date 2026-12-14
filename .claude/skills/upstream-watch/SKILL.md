@@ -214,14 +214,11 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
   (`cron:<expr>[ (<zone>)]`), status (`completed` no longer counts), next and last run. A change to any of these is
   a question for the cap, the mark or the minimum interval.
 - **Paseo, the schedule list** (the owner's schedules RPC, `readScheduleList` in
-  `server/switchboard/schedule-list.ts`): a schedule's runs are the agents with its label `paseo.schedule-id` in
-  the agent list (archived ones included, newest first), and `ls` gives `lastRunAt`, which Paseo sets only when a
-  run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`, as of 0.20.3 and 0.21.2), never when
-  it claims a run or creates the run's agent, also for a run that failed before it had an agent (its working
-  folder gone, its workspace or agent not created). Such a run moves `lastRunAt` but leaves no run agent, so the
-  list shows the run before it as the last: a known limit (docs/invariants.md, "Schedules set by agents", SS8).
-  Does Paseo still set `lastRunAt` only at a run's end, and can a run still end without an agent? A change of
-  either, or a run's agent ID in `ls`, is a question for the list's last run and that limit.
+  `server/switchboard/schedule-list.ts`): what it relies on, and the limit that the list can show the run before
+  the last, are in docs/invariants.md ("Schedules set by agents", SS8). Does Paseo still set `lastRunAt` only when a
+  run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
+  and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
+  question for the list's last run and that limit.
 - **Paseo, the takeover from Switchboard** (`server/switchboard/takeover.ts`): Paseo keeps a plugin's settings
   document as a file, `$PASEO_HOME/plugin-settings/<plugin id>/<settings id>.json` in the form
   `{"version":1,"values":{…}}`, mode 600, and resolves `PASEO_HOME` (unset or empty: `~/.paseo`) as the part's
