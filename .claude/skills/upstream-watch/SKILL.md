@@ -56,7 +56,9 @@ Kept here; a run does not derive them anew.
 `packages/server/src/server/plugins/runtime.ts`, `open` in `.../plugins/session-attachments.ts`, as of 0.21.2)
 and calling no handler after the one that threw (`invoke` and `openSession` in `.../plugins/lifecycle`, which
 `test/call-budget.test.ts` models), so a launch that goes on after its hook threw is a finding, as is a hook added to the SDK whose answer has `env`
-(the typecheck of `LAUNCH_HOOKS` fails on it). A shorter time, or a hook's handlers in requests of their
+(the typecheck of `LAUNCH_HOOKS` fails on it). Its message (`PluginLateLaunchError`) is written to follow what
+Paseo shows the user, "Plugin <id> <hook> failed: " and the error's message (`describeError` in those two files),
+so a launch error shown otherwise, or not shown, is a finding. A shorter time, or a hook's handlers in requests of their
   own or side by side, is a finding. The stop decides what it leaves
   to the next start from a read of the plugin's settings (`registerSettings(…).read()`) that it waits for only
   `STOP_READ_MS`, a small share of its time, cut short by the stop's time when its turn begins before that is up (`server/plugin.ts`, P5): it relies
