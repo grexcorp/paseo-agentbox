@@ -5,8 +5,10 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { setTokenRpc } from "../shared/switchboard/rpc";
-import type { PartOptions } from "./switchboard/harness";
+import { inProcessPaseo } from "./switchboard/fake-paseo";
+import type { PacedCall, PartOptions } from "./switchboard/harness";
 import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, freePort, listenOnFreePort, openRequest, send, start, stored, type Reply } from "./switchboard/stage2";
+import { ALPHA as ALPHA_PROJECT, BETA as BETA_PROJECT, ready as readyForSchedules } from "./switchboard/stage3";
 
 const ALPHA = { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" };
 const BETA = { id: "prj_bbbbbbbbbbbbbbbb", name: "Beta" };
@@ -149,6 +151,47 @@ test("after the token is replaced, the old token is refused and the new one pass
   await post({ authorization: "Bearer the-next-token" });
   assert.equal(identifiedLines(host).length, 1);
 });
+
+/** Holds the request's first settings read after its identification (the first call in its project's queue) while `held` runs. */
+function holdInQueue(held: () => Promise<void>) {
+  let phase: "idle" | "identified" | "done" = "idle";
+  return async (call: PacedCall): Promise<void> => {
+    if (phase === "idle" && call.op === "agent.refresh") phase = "identified";
+    else if (phase === "identified" && call.op === "settings.read") {
+      phase = "done";
+      await held();
+    }
+  };
+}
+
+for (const route of ["POST /message", "GET /schedules", "POST /schedules"] as const) {
+  test(`blocker: a ${route} that waited in its project's queue while the owner set a new token is refused as a wrong token is, and makes no write`, async (t) => {
+    const cli = inProcessPaseo({ now: () => NOW, begin: () => Promise.resolve() });
+    const pair = { fromProject: ALPHA_PROJECT.projectId, toProject: BETA_PROJECT.projectId, provider: "claude", model: "opus", mode: "plan" };
+    const part = await readyForSchedules(t, { pairs: [pair] }, {}, { exec: cli.exec });
+    // One schedule, so that a list has something to give out.
+    assert.equal((await part.create()).status, 202);
+    const writes = () => ({ schedules: cli.schedules.length, agents: part.host.ops("agent.create").length });
+    const before = writes();
+    const wrongToken = await send(part.port, { headers: { ...part.headers("agent-1"), authorization: "Bearer wrong" }, body: "{}" });
+    let replaced = false;
+    part.host.paced.by = holdInQueue(async () => {
+      assert.deepEqual(await part.host.rpc(setTokenRpc.name, { token: "a-new-token-after-a-leak" }), { set: true });
+      replaced = true;
+    });
+    const answer =
+      route === "GET /schedules"
+        ? await part.list()
+        : route === "POST /schedules"
+          ? await part.create()
+          : await send(part.port, { headers: part.headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello" }) });
+    part.host.paced.by = null;
+    assert.ok(replaced, "the token was set while the request waited");
+    assert.deepEqual([answer.status, answer.body], [wrongToken.status, wrongToken.body]);
+    assert.deepEqual(writes(), before);
+    assert.ok(part.host.logs.some((line) => line.includes("request from agent agent-1") && line.includes("(service-token)")), part.host.logs.join("\n"));
+  });
+}
 
 test("a wrong token or a wrong badge is refused without asking Paseo about the agent", async (t) => {
   const { host, post } = await ready(t);

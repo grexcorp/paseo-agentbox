@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
@@ -19,6 +19,7 @@ import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
 import { PluginStop } from "../../server/stop";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
+import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
 import type { Limits } from "../../server/switchboard/limits";
 import { PROCESS_START_MS } from "../harness";
 
@@ -198,6 +199,42 @@ export function withSwitchboard(host: { dir: string }, fixture: "valid" | "inval
   cpSync(join(SWITCHBOARD_FIXTURES, fixture), host.dir, { recursive: true });
   for (const dir of ["plugin-settings", "plugin-data", ...SWITCHBOARD_DIRS]) chmodSync(join(host.dir, dir), 0o700);
   for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
+}
+
+/** A change's check that allows it: for tests about the keys' files, not about the decision a change rests on. */
+export const allowed: KeyCheck = async () => undefined;
+
+/** A change of the keys that waits in their queue. */
+export type KeyChange = "importFrom" | "setTokenHash";
+
+/**
+ * Spies on a started part's keys until the test ends: each write of its data folder (`writeTogether`, by file names)
+ * goes to `onWrite` before it begins, where a test may hold it; each change of the keys goes to `onQueued` once it is
+ * queued, before its turn comes, so a test may act while it waits there.
+ */
+export function spyKeys(
+  t: TestContext,
+  part: { data: DataFolder },
+  spy: { onWrite?(names: string[]): Promise<void> | void; onQueued?(change: KeyChange): Promise<void> | void },
+): void {
+  const write = part.data.writeTogether.bind(part.data);
+  part.data.writeTogether = async (files) => {
+    await spy.onWrite?.(files.map((f) => basename(f.path)));
+    return write(files);
+  };
+  for (const method of ["importFrom", "setTokenHash"] as const) {
+    const change = SwitchboardKeys.prototype[method] as (...args: unknown[]) => Promise<void>;
+    Object.assign(SwitchboardKeys.prototype, {
+      async [method](this: SwitchboardKeys, ...args: unknown[]) {
+        const done = change.apply(this, args);
+        // A change refused while `onQueued` runs is no unhandled rejection: its caller still gets the refusal.
+        done.catch(() => undefined);
+        await spy.onQueued?.(method);
+        return done;
+      },
+    });
+    t.after(() => Object.assign(SwitchboardKeys.prototype, { [method]: change }));
+  }
 }
 
 export function createHost() {

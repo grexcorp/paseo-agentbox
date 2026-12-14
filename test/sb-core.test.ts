@@ -34,7 +34,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until } from "./harness";
-import { answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
+import { allowed, answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 
@@ -373,7 +373,6 @@ test("keys that do not belong together are logged as such, holding neither value
   // A token change cut off between its files: the token hash landed, its fingerprint did not.
   const keys = await SwitchboardKeys.open(new DataFolder(dir, { land: (write) => write() }));
   // The check allows each change: the test is about the files, not about the decision a change rests on.
-  const allowed = async () => {};
   await keys.setTokenHash(sha256("service-token-1"), allowed);
   const cut = new DataFolder(dir, { land: (write) => write() });
   const original = cut.writeTogether.bind(cut);

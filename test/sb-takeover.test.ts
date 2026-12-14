@@ -4,9 +4,9 @@
 // (`applyImport`, `switchTo`, `switchBack`) are safe on any document.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
-import { basename, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import fc from "fast-check";
 import { DataFolder } from "../server/data-dir";
 import { PluginStop } from "../server/stop";
@@ -25,13 +25,12 @@ import {
 import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type Imported, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { createHost, openPart, startPart, SWITCHBOARD_DIRS, SWITCHBOARD_FIXTURES, withSwitchboard, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
+import { createHost, openPart, spyKeys, startPart, SWITCHBOARD_DIRS, SWITCHBOARD_FIXTURES as FIXTURES, withSwitchboard, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
 import { propertyOptions } from "./switchboard/property";
 import { addRun, turnAfter } from "./switchboard/runs";
 import { freePort, openRequest, sha256 } from "./switchboard/stage2";
 
 const NOW = "2026-12-05T10:00:00.000Z";
-const FIXTURES = SWITCHBOARD_FIXTURES;
 const SOURCE_SECRET = readFileSync(join(FIXTURES, "valid", "plugin-data", "switchboard", "secret"), "utf8");
 const SOURCE_TOKEN_HASH = readFileSync(join(FIXTURES, "valid", "plugin-data", "switchboard", "token-sha256"), "utf8");
 const SOURCE_VALUES = (JSON.parse(readFileSync(join(FIXTURES, "valid", "plugin-settings", "switchboard", "switchboard.json"), "utf8")) as { values: unknown }).values;
@@ -524,7 +523,7 @@ test("TK6: the import is refused while the part does the job, and writes nothing
   assert.deepEqual(switchboardTree(host), before.switchboard);
 });
 
-// The import decides on the last settings read before it writes (K3b): a switch saved while it reads Switchboard's
+// The import decides on the last settings read before it writes (TK6): a switch saved while it reads Switchboard's
 // files refuses it, so it never replaces the keys of a part that does the job by then.
 test("TK6: a switch saved while the import reads Switchboard's files refuses the import, and it writes nothing", async (t) => {
   const host = createHost();
@@ -559,33 +558,23 @@ test("TK6: a switch saved while the import reads Switchboard's files refuses the
 
 /**
  * The part's writes of its data folder, by file names, with where the job was as each began; the next write `hold`
- * matches waits until `release`. And which of the keys' changes were queued so far (`queued`).
+ * matches waits until `release`. And how many of the keys' changes were queued so far (`queued`).
  */
 function keyWrites(t: TestContext, part: StartedPart, activeIn: () => string | null | undefined) {
   const writes: Array<{ names: string[]; activeIn: string | null | undefined }> = [];
-  const original = part.data.writeTogether.bind(part.data);
   let holding: ((names: string[]) => boolean) | null = null;
   let release: (() => void) | null = null;
-  part.data.writeTogether = async (files) => {
-    const names = files.map((f) => basename(f.path));
-    if (holding?.(names)) {
-      holding = null;
-      await new Promise<void>((resolve) => (release = resolve));
-    }
-    writes.push({ names, activeIn: activeIn() });
-    return original(files);
-  };
   const queued = { importFrom: 0, setTokenHash: 0 };
-  for (const method of ["importFrom", "setTokenHash"] as const) {
-    const change = SwitchboardKeys.prototype[method] as (...args: unknown[]) => Promise<void>;
-    Object.assign(SwitchboardKeys.prototype, {
-      [method](this: SwitchboardKeys, ...args: unknown[]) {
-        queued[method]++;
-        return change.apply(this, args);
-      },
-    });
-    t.after(() => Object.assign(SwitchboardKeys.prototype, { [method]: change }));
-  }
+  spyKeys(t, part, {
+    async onWrite(names) {
+      if (holding?.(names)) {
+        holding = null;
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      writes.push({ names, activeIn: activeIn() });
+    },
+    onQueued: (change) => void queued[change]++,
+  });
   return {
     writes,
     queued,
@@ -608,7 +597,7 @@ const isTokenWrite = (names: string[]) => names.includes("token-sha256") && !nam
 const isImportWrite = (names: string[]) => names.includes("secret");
 
 // The wait in the keys' queue is a wait like any other: the change's decision is the settings read when its turn
-// comes, right before its files (K3b, TK6, SL5). Each needs a second window to happen at all.
+// comes, right before its files (TK6, SL5). Each needs a change already in the queue to wait behind.
 test("TK6: a switch saved while the import waits in the keys' queue behind a token write refuses the import, and it writes no keys", async (t) => {
   const host = createHost();
   withSwitchboard(host);

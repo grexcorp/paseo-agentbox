@@ -129,7 +129,7 @@ function Messages({ theme }: PluginSurfaceProps) {
       try {
         if (action === "take-over" || action === "copy-again") {
           const answer = await importSettings({});
-          // A switch saved since the import answered keeps the document as it is: then nothing was copied, and the toast says so.
+          // A switch saved since the import answered keeps the document as it is: then only the keys were taken over, and the toast says so.
           const said = await updateChanged(update, (doc) => importedInto(doc, answer.values), SETTINGS_TEXTS.notSaved);
           if (said === null) toast.show(MESSAGES_TEXTS.takeover.copiedToast, { variant: "success" });
           else toast.error(said);

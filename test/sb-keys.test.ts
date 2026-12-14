@@ -29,9 +29,9 @@ import {
   signature,
   tokenMatches,
   verifyThread,
-  type KeyCheck,
   type ThreadFields,
 } from "../server/switchboard/keys";
+import { allowed } from "./switchboard/harness";
 
 const STOPPED = "The plugin stopped";
 
@@ -227,9 +227,6 @@ function folder(landing: { land<T>(write: () => Promise<T>): Promise<T> } = { la
     [Symbol.dispose]: () => rmSync(root, { recursive: true, force: true }),
   };
 }
-
-/** A change's check that allows it: these tests are about the files, not about the decision a change rests on. */
-const allowed: KeyCheck = async () => {};
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const HASH_1 = sha256("service-token-1");
