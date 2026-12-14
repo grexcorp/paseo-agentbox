@@ -15,7 +15,7 @@ import { known, useTakeoverStatus } from "./sb-messages-reads";
 import { LOOK_WORDS, RUNS_TEXTS, runsView, TIDY_WORDS, type LookRow, type RunProject, type RunRow } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { SMALL_RADIUS } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { typeScale } from "./type-scale";
 import {
@@ -25,7 +25,7 @@ import {
   FoldingSection,
   LearnMore,
   Notice,
-  ProjectMark,
+  ProjectName,
   Prose,
   QUIET_INSET,
   StatusPill,
@@ -196,22 +196,6 @@ function Section({ title, count, theme, children }: { title: string; count: numb
     <FoldingSection title={title} count={count} collapsed={collapsed} label={RUNS_TEXTS.sectionLabel(title, count)} onToggle={() => setCollapsed(!collapsed)} theme={theme}>
       {children}
     </FoldingSection>
-  );
-}
-
-/** A project's mark and name: quiet in a row's hint, as a value under More. */
-function ProjectName({ project, refs, theme, value = false }: { project: RunProject; refs: ProjectRefs; theme: PluginTheme; value?: boolean }) {
-  const scale = typeScale(theme.fontSize);
-  const style = value
-    ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
-    : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
-      <ProjectMark id={project.id} refs={refs} theme={theme} />
-      <Text numberOfLines={1} style={{ flexShrink: 1, ...style }}>
-        {project.name}
-      </Text>
-    </View>
   );
 }
 

@@ -18,6 +18,7 @@ import { count } from "./count";
 import { fromSwitchboard, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseView } from "./sb-phase";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
+import { openThread } from "./sb-threads-view";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -144,7 +145,7 @@ export const MESSAGES_TEXTS = {
     startsOnceOn: "Starts once Messages between projects is on.",
   },
   route: {
-    off: "Messages are off. Turn them on in the Messages tab.",
+    off: PHASE_TEXTS.messagesOff,
     switchboard: "Switchboard still sends these messages.",
     within: "Messages within the project are turned off.",
     twoRules: "This route has more than one rule, so none applies; remove one.",
@@ -582,9 +583,6 @@ export function unreadTiles(loading: boolean): SbTile[] {
       : { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.unreadSettings, tone: "danger", pill: "Problem" },
   );
 }
-
-/** A thread is finished once its message agent is archived, or at rest with its record done; else it is open. */
-const openThread = (row: ThreadRow): boolean => row.state !== "archived" && row.state !== "done";
 
 /**
  * The Messages tile (Switchboard's `overviewTiles`, its messages, agent schedules and threads parts, in one tile): off,

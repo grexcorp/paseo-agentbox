@@ -1,4 +1,4 @@
-import type { PluginClientContext, PluginSurfaceProps, PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { VaultBadge } from "./client/badge";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
@@ -9,6 +9,8 @@ import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
 import { SbMessagesScreen } from "./client/sb-messages-screen";
 import { SbRunsScreen } from "./client/sb-runs-screen";
+import { SbThreadsScreen, THREADS_ICON, THREADS_SCREEN, ThreadsSidebarRow } from "./client/sb-threads-screen";
+import { THREADS_TEXTS } from "./client/sb-threads-view";
 import { SettingsScreen } from "./client/settings-screen";
 
 const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Element> = {
@@ -23,7 +25,10 @@ const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Elemen
 
 export default function contribute(client: PluginClientContext) {
   // Paseo gives settings screens no navigation, so the tabs get the client's.
-  const nav: Nav = { openTab: (id) => client.openSettings(id) };
+  const nav: Nav = {
+    openTab: (id) => client.openSettings(id),
+    openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),
+  };
   const removers = SETTINGS_TABS.map(({ id, title, icon }) => {
     const Screen = TAB_SCREENS[id];
     return client.addSettingsScreen({
@@ -48,6 +53,27 @@ export default function contribute(client: PluginClientContext) {
       Component: (props: PluginWorkspacePanelProps) => (
         <VaultPanel {...props} openSettings={() => client.openSettings("vault")} />
       ),
+    }),
+  );
+  // The threads screen, opened from a row in the sidebar's footer and from the command center.
+  removers.push(
+    client.addScreen({
+      id: THREADS_SCREEN,
+      title: THREADS_TEXTS.title,
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <SbThreadsScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+    client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),
+    client.addCommandCenterItem({
+      id: THREADS_SCREEN,
+      context: "global",
+      title: THREADS_TEXTS.entry,
+      icon: THREADS_ICON,
+      keywords: ["threads", "messages", "switchboard"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
     }),
   );
   // The push about a schedule an agent set up opens the tab `SCHEDULE_PUSH_TAB` (client/nav.tsx); any other push

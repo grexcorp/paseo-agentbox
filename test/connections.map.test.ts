@@ -9,12 +9,14 @@ import ts from "typescript";
 import type { PluginFontSizes } from "@getpaseo/plugin";
 import { connectionsView, START } from "../client/connections-list";
 import { MAP, mapColumnMin, mapGaps, mapWidth, PROJECT_CARD } from "../client/connections-layout";
-import { mapView, placed, routes, select, type ColumnKey, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
+import { crossings, mapView, placed, projectIndex, routes, routesOnce, select, type ColumnKey, type Gap, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema } from "../shared/claude-settings";
-import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
-import { commentedOut, functionIn, jsxIn, objectOf, printed, returnedJsx } from "./source-code";
+import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
+import { answer, anyHost, component, inputs, NOW, params, stringsIn } from "./connections.fixtures";
+import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import { underOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
 
 const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) => mapView(connectionsModel(inputs(patch)), selection);
@@ -409,13 +411,12 @@ const anyLayout = fc
     });
     return { rects, gaps: { accounts: [x + wa, xp] as const, services: [xp + wp, xs] as const } };
   });
-const anyLines = fc.uniqueArray(
-  fc.oneof(
-    fc.record({ from: fc.constantFrom(...ACCOUNTS), to: fc.constantFrom(...PROJECTS), kind: fc.constant<"account">("account"), slot: fc.constantFrom(0, 1, 2), strong: fc.boolean() }),
-    fc.record({ from: fc.constantFrom(...PROJECTS), to: fc.constantFrom(...SERVICES), kind: fc.constant<"service">("service"), slot: fc.constant(null), strong: fc.boolean() }),
-  ),
-  { maxLength: 14, selector: (e) => `${e.from} ${e.to}` },
+/** One line of the map, with every field. */
+const anyLine: fc.Arbitrary<MapEdge> = fc.oneof(
+  fc.record({ from: fc.constantFrom(...ACCOUNTS), to: fc.constantFrom(...PROJECTS), kind: fc.constant<"account">("account"), slot: fc.constantFrom(0, 1, 2), strong: fc.boolean() }),
+  fc.record({ from: fc.constantFrom(...PROJECTS), to: fc.constantFrom(...SERVICES), kind: fc.constant<"service">("service"), slot: fc.constant(null), strong: fc.boolean() }),
 );
+const anyLines = fc.uniqueArray(anyLine, { maxLength: 14, selector: (e) => `${e.from} ${e.to}` });
 
 test("N11: every line runs only across and down: from its source's right edge, on an even row near its middle, to its owner's lane, along it, into its target's left edge on an odd row near its middle, for any rectangles", () => {
   fc.assert(
@@ -721,6 +722,339 @@ test("a node gone from the map does not move the lanes: they stay inside the gap
   assert.ok(toService!.lane > 550 && toService!.lane < 700, String(toService!.lane));
 });
 
+test("N11: a drawing again with the same data does not work the lines out again, though the screen makes the map anew on every drawing", () => {
+  const at = { accounts: { x: 0, y: 0 }, projects: { x: 300, y: 0 }, services: { x: 700, y: 0 } };
+  const pick = column(map(), "projects").nodes[0]!;
+  // One drawing as the screen makes it: the model at its time, the map of it and the nodes placed, each anew.
+  const drawing = (now: number, selection: Selection | null, moved: number) => {
+    const v = mapView(connectionsModel(inputs({ now })), selection);
+    const measured = Object.fromEntries(v.columns.flatMap((c) => c.nodes.map((n, i): [string, Rect] => [n.id, { x: 0, y: i * 40 + (n.id === pick.id ? moved : 0), width: 200, height: 32 }])));
+    return { edges: v.edges, nodes: placed(v.columns, at, measured) };
+  };
+  let worked = 0;
+  const linesOf = routesOnce((...args) => {
+    worked++;
+    return routes(...args);
+  });
+  const steps: [string, number, Selection | null, number, number, number][] = [
+    ["first", NOW, null, 0, 2, 1],
+    ["a poll later, nothing changed", NOW + 60_000, null, 0, 2, 1],
+    ["a node selected: its lines turn strong", NOW + 60_000, { kind: pick.kind, key: pick.key }, 0, 2, 2],
+    ["a poll later, still selected", NOW + 120_000, { kind: pick.kind, key: pick.key }, 0, 2, 2],
+    ["a node measured lower", NOW + 120_000, { kind: pick.kind, key: pick.key }, 8, 2, 3],
+    ["another screen's pixels", NOW + 120_000, { kind: pick.kind, key: pick.key }, 8, 1, 4],
+    ["a poll later again", NOW + 180_000, { kind: pick.kind, key: pick.key }, 8, 1, 4],
+  ];
+  let before: [Route[], number] | null = null;
+  for (const [what, now, selection, moved, ratio, times] of steps) {
+    const { edges, nodes } = drawing(now, selection, moved);
+    const lines = linesOf(edges, nodes, ratio);
+    assert.equal(worked, times, what);
+    assert.deepEqual(lines, routes(edges, nodes, ratio), what);
+    // Lines not worked out again are the very ones of the drawing before, so what is made of them can be kept too.
+    if (before !== null && before[1] === times) assert.equal(lines, before[0], what);
+    before = [lines, times];
+  }
+});
+
+/** The input of `routes` on one drawing: the lines, the placed nodes and the screen's density. */
+interface LinesInput {
+  edges: MapEdge[];
+  nodes: Map<string, Placed>;
+  ratio: number;
+}
+type Step = string | number;
+const RATIO = fc.constantFrom(1, 1.5, 2, 3);
+const IDS = [...ACCOUNTS, ...PROJECTS, ...SERVICES];
+/** The values a text field of the input may take, so a changed one is still a line or a node of the map. */
+const TEXTS: Record<string, readonly string[]> = { from: IDS, to: IDS, kind: ["account", "service"], column: ["accounts", "projects", "services"] };
+/** One change of the input: none, any leaf anywhere, a node added or removed, a line added, removed or moved, the density. */
+const anyChange = fc.oneof(
+  { arbitrary: fc.record({ kind: fc.constant("none" as const) }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant("leaf" as const), at: fc.nat(), pick: fc.nat(), number: ID }), weight: 6 },
+  { arbitrary: fc.record({ kind: fc.constant("node added" as const), id: fc.constantFrom(...IDS, "project:new"), y: ID, width: fc.double({ min: 0, max: 400, noNaN: true }) }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant("node removed" as const), at: fc.nat() }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant("line added" as const), at: fc.nat(), line: anyLine }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant("line removed" as const), at: fc.nat() }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant("line moved" as const), at: fc.nat(), to: fc.nat() }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant("density" as const), ratio: RATIO }), weight: 1 },
+);
+
+/** Every leaf of plain data with its path: an array's index, a Map's key or an object's key at each step. */
+function leavesOf(value: unknown, path: Step[] = [], out: [Step[], unknown][] = []): [Step[], unknown][] {
+  if (Array.isArray(value)) value.forEach((item, i) => leavesOf(item, [...path, i], out));
+  else if (value instanceof Map) for (const [key, item] of value) leavesOf(item, [...path, key], out);
+  else if (value !== null && typeof value === "object") for (const [key, item] of Object.entries(value)) leavesOf(item, [...path, key], out);
+  else out.push([path, value]);
+  return out;
+}
+
+/** What is under `step` in `container`, an array, a Map or an object. */
+const under = (container: unknown, step: Step): unknown => (container instanceof Map ? container.get(step) : (container as Record<Step, unknown>)[step]);
+
+/** The input with `change` made, as a copy: the input itself stays as it was. */
+function changed(input: LinesInput, change: typeof anyChange extends fc.Arbitrary<infer C> ? C : never): LinesInput {
+  const out = structuredClone(input);
+  const ids = [...out.nodes.keys()];
+  switch (change.kind) {
+    case "none":
+      break;
+    case "leaf": {
+      const leaves = leavesOf(out);
+      const [path, old] = leaves[change.at % leaves.length]!;
+      const key = path[path.length - 1]!;
+      const others = (TEXTS[key] ?? []).filter((t) => t !== old);
+      const value =
+        typeof old === "boolean" ? !old
+        : typeof old === "number" ? (Object.is(change.number, old) ? old + 1 : change.number)
+        : old === null ? change.pick % 3
+        : others.length > 0 ? others[change.pick % others.length]
+        : `${String(old)} changed`;
+      const container = path.slice(0, -1).reduce(under, out as unknown);
+      if (container instanceof Map) container.set(key, value);
+      else (container as Record<Step, unknown>)[key] = value;
+      break;
+    }
+    case "node added":
+      out.nodes.set(change.id, { column: columnOf(change.id), rect: { x: 0, y: change.y, width: change.width, height: 32 } });
+      break;
+    case "node removed":
+      if (ids.length > 0) out.nodes.delete(ids[change.at % ids.length]!);
+      break;
+    case "line added":
+      out.edges.splice(change.at % (out.edges.length + 1), 0, change.line);
+      break;
+    case "line removed":
+      if (out.edges.length > 0) out.edges.splice(change.at % out.edges.length, 1);
+      break;
+    case "line moved":
+      if (out.edges.length > 0) out.edges.splice(change.to % out.edges.length, 0, ...out.edges.splice(change.at % out.edges.length, 1));
+      break;
+    case "density":
+      out.ratio = change.ratio;
+      break;
+  }
+  return out;
+}
+
+test("N11: the lines are worked out again exactly when anything they read changed: any field of a line or a node, a node or a line added, removed or moved, the density; unchanged, the very lines before", () => {
+  fc.assert(
+    fc.property(anyLines, anyLayout, RATIO, anyChange, (lines, { rects: nodes }, ratio, change) => {
+      let worked = 0;
+      const linesOf = routesOnce((...args) => {
+        worked++;
+        return routes(...args);
+      });
+      // Lines as the screen makes them, object literals (`fc.record` may make one without a prototype, which
+      // `sameData` takes as no plain data, so the same only as itself).
+      const input: LinesInput = { edges: lines.map((e) => ({ ...e })), nodes, ratio };
+      const first = linesOf(input.edges, nodes, ratio);
+      // The same data made anew, as the screen does on every drawing: the very lines before, not worked out again.
+      const same = structuredClone(input);
+      assert.equal(linesOf(same.edges, same.nodes, same.ratio), first);
+      assert.equal(worked, 1);
+      // Changed anywhere: the lines of the changed input, exactly.
+      const next = changed(input, change);
+      assert.deepEqual(linesOf(next.edges, next.nodes, next.ratio), routes(next.edges, next.nodes, next.ratio), JSON.stringify(change));
+    }),
+    params,
+  );
+});
+
+// ---- What the lines cost (CONTRIBUTING.md, "More than linear work on text or lists from outside") ---------------
+
+/**
+ * The count of crossings as it was before it sorted the lanes: every piece across against every other owner's lane.
+ * Kept here only as the reference the count must equal exactly; its rows are `exitAt` and `entryAt` of the map.
+ */
+function crossingsPairwise(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, gap: Gap, lanes: ReadonlyMap<string, number>): number {
+  const row = 2 * MAP.ports.step;
+  const exitAt = (r: Rect) => row * Math.round((r.y + r.height / 2) / row);
+  const entryAt = (r: Rect) => row * Math.round((r.y + r.height / 2 - MAP.ports.step) / row) + MAP.ports.step;
+  const ownerOf = (e: MapEdge) => (e.kind === "account" ? e.from : e.to);
+  const spans = new Map<string, [number, number]>();
+  for (const e of lines) {
+    const ys = [exitAt(rects.get(e.from)!), entryAt(rects.get(e.to)!)];
+    const [lo, hi] = spans.get(ownerOf(e)) ?? [Infinity, -Infinity];
+    spans.set(ownerOf(e), [Math.min(lo, ...ys), Math.max(hi, ...ys)]);
+  }
+  const across = new Map<string, [string, number, number, number]>();
+  for (const e of lines) {
+    const own = ownerOf(e);
+    const x = lanes.get(own)!;
+    for (const piece of [[own, gap.left, x, exitAt(rects.get(e.from)!)], [own, x, gap.right, entryAt(rects.get(e.to)!)]] as const) {
+      across.set(piece.join(" "), [...piece]);
+    }
+  }
+  let count = 0;
+  for (const [own, a, b, y] of across.values()) {
+    for (const [other, [lo, hi]] of spans) {
+      const at = lanes.get(other)!;
+      if (other !== own && a < at && at < b && lo < y && y < hi) count++;
+    }
+  }
+  return count;
+}
+
+/** A coordinate, often a small whole number, so lanes, rows and the gap's edges often meet exactly. */
+const COORD = fc.oneof(fc.integer({ min: -20, max: 60 }), fc.double({ min: -100, max: 200, noNaN: true }));
+const anySpot = fc.tuple(COORD, fc.oneof(fc.integer({ min: 0, max: 40 }), fc.double({ min: 0, max: 80, noNaN: true })));
+/** The lines of one gap with their nodes anywhere down, each owner's lane anywhere across (ties too), and the gap's edges anywhere. */
+const anyGap = fc
+  .record({ kind: fc.constantFrom<"account" | "service">("account", "service"), owners: fc.integer({ min: 1, max: 8 }), others: fc.integer({ min: 1, max: 10 }) })
+  .chain(({ kind, owners, others }) =>
+    fc.record({
+      kind: fc.constant(kind),
+      pairs: fc.array(fc.tuple(fc.nat(owners - 1), fc.nat(others - 1)), { maxLength: 40 }),
+      ownerSpots: fc.array(anySpot, { minLength: owners, maxLength: owners }),
+      otherSpots: fc.array(anySpot, { minLength: others, maxLength: others }),
+      xs: fc.array(COORD, { minLength: owners, maxLength: owners }),
+      edges: fc.tuple(COORD, COORD),
+    }),
+  )
+  .map(({ kind, pairs, ownerSpots, otherSpots, xs, edges: [left, right] }) => {
+    const [ownerKind, otherKind] = kind === "account" ? ["account", "project"] : ["service", "project"];
+    const rects = new Map<string, Rect>([
+      ...ownerSpots.map(([y, height], i): [string, Rect] => [`${ownerKind}:${i}`, { x: 0, y, width: 10, height }]),
+      ...otherSpots.map(([y, height], i): [string, Rect] => [`${otherKind}:${i}`, { x: 0, y, width: 10, height }]),
+    ]);
+    const lines: MapEdge[] = pairs.map(([o, t]) =>
+      kind === "account"
+        ? { from: `account:${o}`, to: `project:${t}`, kind, slot: 0, strong: false }
+        : { from: `project:${t}`, to: `service:${o}`, kind, slot: null, strong: false },
+    );
+    const lanes = new Map(xs.map((x, i) => [`${ownerKind}:${i}`, x]));
+    return { lines, rects, gap: { left, right, from: left, to: right }, lanes };
+  });
+
+test("N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any lines, rows and lanes, ties too", () => {
+  fc.assert(
+    fc.property(anyGap, ({ lines, rects, gap, lanes }) => {
+      assert.equal(crossings(lines, rects, gap, lanes), crossingsPairwise(lines, rects, gap, lanes));
+    }),
+    params,
+  );
+});
+
+/**
+ * A map at `projects` projects with `MAX_ENTRIES` services each, none shared (a project's list may name services
+ * outside the catalog), and three accounts, laid out as the screen does: pills a node's height and gap apart, the
+ * columns the gaps of `mapGaps` apart. With the gap of its services and their lanes as `routes` places them.
+ */
+function bigMap(projects: number) {
+  const accounts = 3;
+  const services = projects * MAX_ENTRIES;
+  const gaps = mapGaps(accounts, services);
+  const [width, step] = [MAP.columnMin, MAP.node.minHeight + MAP.nodeGap];
+  const [xp, xs] = [width + gaps.projects, 2 * width + gaps.projects + gaps.services];
+  const nodes = new Map<string, Placed>();
+  const edges: MapEdge[] = [];
+  const at = (column: ColumnKey, x: number, i: number): Placed => ({ column, rect: { x, y: i * step, width, height: MAP.node.minHeight } });
+  for (let a = 0; a < accounts; a++) nodes.set(`account:a${a}`, at("accounts", 0, a));
+  for (let p = 0; p < projects; p++) {
+    nodes.set(`project:p${p}`, at("projects", xp, p));
+    edges.push({ from: `account:a${p % accounts}`, to: `project:p${p}`, kind: "account", slot: p % accounts, strong: false });
+    for (let k = 0; k < MAX_ENTRIES; k++) {
+      const s = p * MAX_ENTRIES + k;
+      nodes.set(`service:s${s}`, at("services", xs, s));
+      edges.push({ from: `project:p${p}`, to: `service:s${s}`, kind: "service", slot: null, strong: false });
+    }
+  }
+  const lines = edges.filter((e) => e.kind === "service");
+  const gap: Gap = { left: xp + width, right: xs, from: xp + width + MAP.lanes.margin + MAP.lanes.lead, to: xs - MAP.lanes.margin };
+  const lanes = new Map(lines.map((e, i) => [e.to, gap.from + ((i + 0.5) * (gap.to - gap.from)) / lines.length]));
+  const rects = new Map([...nodes].map(([id, n]) => [id, n.rect]));
+  return { edges, nodes, lines, rects, gap, lanes };
+}
+
+/**
+ * Projects with `MAX_ENTRIES` distinct services each, and the budget in milliseconds of `crossings` (one count) and of
+ * `routes` (both gaps, each counted for both orders, and every line's pieces). Measured on a quiet machine at the
+ * sizes: crossings about 2, 25 and 130 ms, routes about 11, 130 and 550 ms; counted pair by pair, crossings took 128
+ * ms and routes 323 ms already at 20 projects, minutes at 300. The budgets are tight at 20, so pair by pair fails
+ * there within a second.
+ */
+const CROSSINGS_BUDGETS: ReadonlyArray<[number, number]> = [
+  [20, 60],
+  [300, 400],
+  [MAX_PROJECTS, 1000],
+];
+const ROUTES_BUDGETS: ReadonlyArray<[number, number]> = [
+  [20, 150],
+  [300, 800],
+  [MAX_PROJECTS, 2000],
+];
+
+test("N11: the lines of a map at the schema's limits are worked out in a fixed budget: crossings and routes at 20, 300 and 1000 projects with 50 services each", () => {
+  const unit = `projects with ${MAX_ENTRIES} services each`;
+  underOnLongList("crossings", unit, CROSSINGS_BUDGETS, bigMap, (m) => crossings(m.lines, m.rects, m.gap, m.lanes));
+  underOnLongList("routes", unit, ROUTES_BUDGETS, bigMap, (m) => routes(m.edges, m.nodes, 2));
+});
+
+/**
+ * A model of `projects` projects with `MAX_ENTRIES` services each, none shared, all in the catalog, and three accounts,
+ * each project on one of them: what `mapView` gets with Map chosen at the schema's limits.
+ */
+function bigModel(projects: number): ConnectionsModel {
+  const accounts = Array.from({ length: 3 }, (_, slot) => ({ name: `a${slot}`, label: `A${slot}`, initial: "A", slot, active: slot === 0 }));
+  const entries = Array.from({ length: projects * MAX_ENTRIES }, (_, s) => ({ entry: `s${s}`, label: `s${s}` }));
+  return {
+    projects: Array.from({ length: projects }, (_, p) => ({
+      id: `p${p}`,
+      title: `p${p}`,
+      box: null,
+      account: accounts[p % accounts.length]!,
+      how: "",
+      entries: entries.slice(p * MAX_ENTRIES, (p + 1) * MAX_ENTRIES),
+    })),
+    boxes: "none",
+    claude: "ready",
+    vault: "ready",
+    accounts,
+    entries,
+    counts: { projects, accounts: accounts.length, services: entries.length },
+  };
+}
+
+/**
+ * Projects with `MAX_ENTRIES` distinct services each, and the budget in milliseconds of `mapView` three times (without a
+ * selection, a service and an account selected). Measured on a quiet machine at the sizes: about 19, 70 and 350 ms;
+ * with a walk over the projects for each node, 680 ms already at 100 and 4.6 s at 300, so it fails at the first.
+ */
+const MAP_VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
+  [100, 150],
+  [300, 400],
+  [MAX_PROJECTS, 1500],
+];
+
+test("N10: the map's view of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, with and without a selection", () => {
+  const unit = `projects with ${MAX_ENTRIES} services each`;
+  underOnLongList("mapView", unit, MAP_VIEW_BUDGETS, bigModel, (m) => {
+    mapView(m, null);
+    mapView(m, { kind: "service", key: "s0" });
+    mapView(m, { kind: "account", key: "a0" });
+  });
+});
+
+/** The projects a node stands for, by a walk over the projects for each node: the map's way before its index, kept only here as the reference. */
+const projectsByWalk = (m: ConnectionsModel) => ({ kind, key }: Selection) =>
+  m.projects.filter((p) => (kind === "project" ? p.id === key : kind === "account" ? p.account?.name === key : p.entries?.some((e) => e.entry === key)));
+
+test("N10: the map's projects per node come from one index: the map with it is exactly the map with a walk over the projects per node, for any model and selection", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      for (const sel of selections(m)) assert.deepEqual(mapView(m, sel), mapView(m, sel, projectsByWalk(m)), JSON.stringify(sel));
+    }),
+    params,
+  );
+  // A project that names a service twice, and an account and a service no project has.
+  const m = connectionsModel(inputs());
+  const twice = { ...m, projects: m.projects.map((p) => (p.entries === null ? p : { ...p, entries: [...p.entries, ...p.entries] })) };
+  const none: Selection[] = [{ kind: "service", key: "none" }, { kind: "account", key: "none" }];
+  for (const sel of [...selections(twice).filter((s) => s !== null), ...none]) assert.deepEqual(projectIndex(twice)(sel), projectsByWalk(twice)(sel), JSON.stringify(sel));
+});
+
 // ---- The screen, by its source -------------------------------------------------------------------
 
 test("the switch: List or Map, wide only, at the right of the title line; a phone shows the list", () => {
@@ -735,32 +1069,109 @@ test("the switch: List or Map, wide only, at the right of the title line; a phon
   assert.match(toggle, /onPress=\{\(\) => onChoose\(view\)\}/);
 });
 
-test("the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden from screen readers", () => {
-  const lines = component("MapLines");
-  assert.match(lines, /pointerEvents: "none"/);
-  assert.match(lines, /accessibilityElementsHidden/);
-  assert.match(lines, /importantForAccessibility="no-hide-descendants"/);
+/**
+ * The lines' check, on the screen's code or other code (the mutations), read as the compiler parses it
+ * (CONTRIBUTING.md, "Known classes"): a comment or a string is no code to it, a style key counts by its name and a
+ * value as the compiler prints it.
+ */
+function linesCheck(screen: string): void {
+  const file = "client/connections-screen.tsx";
+  const fn = functionIn(file, "MapLines", screen);
+  const only = (name: string) => {
+    const found = initializers(fn, name).map(printed);
+    assert.equal(found.length, 1, `MapLines: one ${name}`);
+    return found[0];
+  };
+  // Behind the nodes, never pressed, and hidden from screen readers.
+  const [layer, ...others] = returnedJsx(fn);
+  assert.ok(layer !== undefined && others.length === 0);
+  assert.deepEqual(
+    [layer.attributes.get("accessibilityElementsHidden"), layer.attributes.get("importantForAccessibility"), objectOf(layer.values.get("style")).get("pointerEvents")],
+    ["true", '"no-hide-descendants"', '"none"'],
+  );
   // On whole device pixels of this screen.
-  assert.match(lines, /routes\(edges, nodes, PixelRatio\.get\(\)\)/);
+  assert.equal(only("routed"), "routesOf(edges, nodes, PixelRatio.get())");
   // Nothing is turned: every bar lies across or down, and a corner is two borders with one round end.
-  assert.doesNotMatch(lines, /rotate/);
-  assert.match(lines, /left: piece\.left, top: piece\.top, width: piece\.width, height: piece\.height/);
-  assert.match(lines, /\[`border\$\{side\}Width`, line\.stroke\]/);
-  assert.match(lines, /\[`border\$\{piece\.corner\}Radius`\]: piece\.size/);
+  assert.doesNotMatch(printed(fn), /rotate/);
+  const pieces = jsxIn(fn, "View").filter((v) => v.attributes.has("key")).map((v) => objectOf(v.values.get("style")));
+  assert.deepEqual(
+    pieces.map((p) => ["left", "top", "width", "height", "backgroundColor", "borderColor"].map((key) => p.get(key))),
+    [
+      ["piece.left", "piece.top", "piece.width", "piece.height", "color", undefined],
+      ["piece.left", "piece.top", "piece.size", "piece.size", undefined, "color"],
+    ],
+  );
+  assert.deepEqual(
+    [...pieces[1]!].filter(([key]) => key.startsWith("...") || key.startsWith("[")),
+    [
+      ["...Object.fromEntries(CORNER_SIDES[piece.corner].map((side) => [`border${side}Width`, line.stroke]))", ""],
+      ["[`border${piece.corner}Radius`]", "piece.size"],
+    ],
+  );
   // An account's strong line in its mark's colour, a strong service line in the strong line colour, faint ones fainter.
-  assert.match(lines, /markColors\(line\.slot, theme\.colors\)\.fill/);
-  assert.match(lines, /const colors = mapLineColors\(theme\.colors\);/);
-  assert.match(lines, /colors\.strong/);
-  assert.match(lines, /colors\.faint/);
-  // Drawn before the columns, so the nodes lie on top; strong lines last, over the faint ones.
-  assert.match(lines, /\.sort\(\(a, b\) => Number\(a\.strong\) - Number\(b\.strong\)\)/);
-  const panel = component("MapPanel");
-  assert.ok(panel.indexOf("<MapLines") < panel.indexOf("<MapNodeButton"));
+  assert.equal(only("colors"), "mapLineColors(theme.colors)");
+  assert.equal(only("colorOf"), "(line: MapEdge) => (!line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong)");
+  // Strong lines last, over the faint ones.
+  assert.equal(only("lines"), "useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed])");
+  // Drawn before the columns, so the nodes lie on top.
+  const panel = functionIn(file, "MapPanel", screen);
+  const tags = jsxIn(panel).map((e) => e.tag);
+  assert.ok(tags.includes("MapLines") && tags.indexOf("MapLines") < tags.indexOf("MapNodeButton"), tags.join(" "));
   // The columns stand the gaps apart that the lanes are made for, in the header line too.
-  assert.match(panel, /const gaps = map\.gaps;/);
-  assert.equal(panel.match(/marginLeft: gaps\[column\.key\]/g)?.length, 2);
+  assert.deepEqual(initializers(panel, "gaps").map(printed), ["map.gaps"]);
+  assert.equal(jsxIn(panel).filter((e) => e.values.has("style") && objectOf(e.values.get("style")).get("marginLeft") === "gaps[column.key]").length, 2);
+}
+
+test("the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden from screen readers", () => {
+  linesCheck(readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"));
+  // No SVG anywhere in the client, by text: a comment naming it fails too.
   const dir = join(import.meta.dirname, "..", "client");
   for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
+});
+
+test("the lines' check reads code, not text: a rule kept only in a comment and replaced fails it", () => {
+  const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
+  linesCheck(screen);
+  const routed = "const routed = routesOf(edges, nodes, PixelRatio.get());";
+  assert.throws(() => linesCheck(commentedOut(screen, routed, "const routed = routesOf(edges, nodes, 1);")), assert.AssertionError);
+  const strong = "const lines = useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed]);";
+  assert.throws(() => linesCheck(commentedOut(screen, strong, "const lines = routed;")), assert.AssertionError);
+  const layer = 'style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" }}';
+  assert.throws(() => linesCheck(commentedOut(screen, layer, layer.replace('"none"', '"auto"'))), assert.AssertionError);
+});
+
+/**
+ * Where the lines run, on the screen's code or other code (the mutations), read as the compiler parses it: the screen
+ * never calls `routes` itself; `MapLines` keeps one `routesOnce` across drawings (made in a `useState`), so the lines
+ * are worked out again only when what they read changed, not on every drawing (CONTRIBUTING.md, "Known classes").
+ */
+function routesCheck(screen: string): void {
+  const file = "client/connections-screen.tsx";
+  const calls = (node: ts.Node, name: string) =>
+    nodesIn(node).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name);
+  assert.deepEqual(calls(parseSource(file, screen), "routes").map(printed), [], "the screen calls routes itself");
+  const fn = functionIn(file, "MapLines", screen);
+  const made = calls(fn, "routesOnce");
+  assert.equal(made.length, 1, "MapLines: one routesOnce");
+  const init = made[0]!.parent;
+  const state = init.parent;
+  assert.ok(
+    ts.isArrowFunction(init) && init.body === made[0] && ts.isCallExpression(state) && printed(state.expression) === "useState" && state.arguments[0] === init,
+    "MapLines: its routesOnce is made anew on every drawing, not once in a useState",
+  );
+  const kept = state.parent;
+  assert.ok(ts.isVariableDeclaration(kept) && ts.isArrayBindingPattern(kept.name) && kept.name.elements.length === 1, "MapLines: the useState of routesOnce is not kept by name");
+  const name = printed(kept.name.elements[0]!);
+  assert.equal(calls(fn, name).length, 1, `MapLines: ${name} is called once`);
+}
+
+test("N11: the lines are worked out once per change of what they read: MapLines keeps one routesOnce across drawings and the screen never calls routes itself", () => {
+  const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
+  routesCheck(screen);
+  const keep = "const [routesOf] = useState(() => routesOnce());";
+  assert.throws(() => routesCheck(commentedOut(screen, keep, "const routesOf = routesOnce();")), assert.AssertionError);
+  const call = "const routed = routesOf(edges, nodes, PixelRatio.get());";
+  assert.throws(() => routesCheck(commentedOut(screen, call, "const routed = routes(edges, nodes, PixelRatio.get());")), assert.AssertionError);
 });
 
 /**
