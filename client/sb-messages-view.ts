@@ -1,12 +1,11 @@
 import type { z } from "zod";
-import type { listenerStatusRpc, PairNotes, ScheduleListRow, TakeoverStatus, ThreadRow, tokenStatusRpc } from "../shared/switchboard/rpc";
+import type { Settings as VaultSettings } from "../shared/settings";
+import type { PairNotes, ScheduleListRow, TakeoverStatus, ThreadRow, tokenStatusRpc } from "../shared/switchboard/rpc";
 import {
   agentOrigin,
   agentScheduleRules,
   agentUrl,
   applyImport,
-  pairRule,
-  sameProjectAllowed,
   SCHEDULE_WRITE_TEXTS,
   type Imported,
   type PairRule,
@@ -19,6 +18,7 @@ import { fromSwitchboard, PHASE_TEXTS, phaseView, type Known, type Phase, type P
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
+import { notesOf, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -28,7 +28,7 @@ import { openThread } from "./sb-threads-view";
  * shown or sent back, only whether one is stored.
  */
 
-export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
+export type { ListenerStatus };
 export type TokenStatus = z.output<typeof tokenStatusRpc.output>;
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
@@ -131,7 +131,13 @@ export const MESSAGES_TEXTS = {
       label: "Every route works",
       notSwitched: "Checked once Agent Vault does this job.",
       none: "Allow one project to message another in Connections.",
-      unread: "The routes can't be checked right now.",
+      /** Why the routes can't be checked, by the read that keeps them from it (`uncheckedBy`). */
+      unread: {
+        listener: "Whether messages are received can't be read right now, so the routes can't be checked.",
+        notes: "Paseo's projects and providers can't be read right now, so the routes can't be checked.",
+        /** That tab says what is wrong: the item leads there. */
+        services: "The Agent Vault settings can't be read, so the routes can't be checked.",
+      } satisfies Record<RouteRead, string>,
       all: (n: number) => (n === 1 ? "1 route works." : `${n} routes work.`),
       some: (working: number, all: number) => `${working} of ${all} routes work.`,
     },
@@ -144,14 +150,7 @@ export const MESSAGES_TEXTS = {
     /** While messages are off, what needs them waits with this one sentence. */
     startsOnceOn: "Starts once Messages between projects is on.",
   },
-  route: {
-    off: PHASE_TEXTS.messagesOff,
-    switchboard: "Switchboard still sends these messages.",
-    within: "Messages within the project are turned off.",
-    twoRules: "This route has more than one rule, so none applies; remove one.",
-    incomplete: "The rule of this route is incomplete.",
-    notReceived: "Messages aren't received now.",
-  },
+  route: ROUTE_TEXTS,
   tile: {
     checking: "Checking…",
     unreadSettings: "The messages settings can't be read; the Messages tab says more",
@@ -351,49 +350,7 @@ export const TAKEOVER_PILL_WORDS: readonly string[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
 
-/** A route's state: its pill and why, when it does not work. One set of words plugin wide. */
-export interface RouteState {
-  tone: Tone;
-  word: "Working" | "Not working" | "Off" | "With Switchboard" | "Checking" | "Unknown";
-  reason: string | null;
-}
-
-/** The notes the server found for `rule` (by its fields, as the server read the document). */
-export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {
-  if (notes.state !== "read") return notes;
-  const checked = notes.value.find(
-    ({ rule: r }) => r.fromProject === rule.fromProject && r.toProject === rule.toProject && r.provider === rule.provider && r.model === rule.model && r.mode === rule.mode,
-  );
-  return { state: "read", value: checked?.notes.map((note) => note.text) ?? [] };
-}
-
-/**
- * Whether `rule` works now (Switchboard's `pairRuleState`): messages on, the job here (`active`), the rule the one that
- * allows its route (`pairRule`, the own-project switch included), the listener listening and no note on the rule.
- * What is still read or can't be read never counts as working.
- */
-export function routeState(
-  values: Settings,
-  rule: PairRule,
-  reads: { active: boolean; listener: Known<ListenerStatus>; notes: Known<readonly string[]> },
-): RouteState {
-  const R = MESSAGES_TEXTS.route;
-  const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
-  if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
-  if (!reads.active) return { tone: "muted", word: "With Switchboard", reason: R.switchboard };
-  const { fromProject, toProject } = rule;
-  if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);
-  if (pairRule(values, fromProject, toProject) === null) {
-    const forRoute = values.pairs.filter((r) => r.fromProject === fromProject && r.toProject === toProject).length;
-    return notWorking(forRoute > 1 ? R.twoRules : R.incomplete);
-  }
-  const { listener, notes } = reads;
-  if (listener.state === "reading" || notes.state === "reading") return { tone: "muted", word: "Checking", reason: null };
-  if (listener.state === "failed" || notes.state === "failed") return { tone: "muted", word: "Unknown", reason: null };
-  if (listener.value.state !== "listening") return notWorking(R.notReceived);
-  if (notes.value.length > 0) return notWorking(notes.value[0]!);
-  return { tone: "success", word: "Working", reason: null };
-}
+export { notesOf, routeState, type RouteState } from "./sb-routes";
 
 // ---- the checklist ---------------------------------------------------------------------------------------------
 
@@ -405,6 +362,8 @@ export interface MessagesReads {
   notes: Known<PairNotes>;
   /** The names of Agent Vault's services (this plugin's catalog). */
   services: Known<readonly string[]>;
+  /** The Agent Vault document, for whether a route's projects have the messages service, as Connections checks it. */
+  vault: Known<VaultSettings>;
 }
 
 export type CheckStep = "on" | "listener" | "address" | "token" | "routes" | "service";
@@ -427,13 +386,18 @@ export interface CheckItem {
   label: string;
   state: CheckState;
   hint: string | null;
-  /** The tab where it is done, for a jump at the row's right end. */
-  jump: TabId | null;
+  /** The tab where it is done or says what is wrong, for a jump at the row's right end. */
+  jump: CheckJump | null;
 }
 
-/** The routes' states under `values` and `reads`. */
+/** Every tab a checklist item can lead to, so the jump's slot is as wide as the widest. */
+export const CHECK_JUMPS = ["connections", "vault"] as const satisfies readonly TabId[];
+export type CheckJump = (typeof CHECK_JUMPS)[number];
+
+/** The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its ID). */
 function routeStates(values: Settings, reads: MessagesReads, active: boolean): RouteState[] {
-  return values.pairs.map((rule) => routeState(values, rule, { active, listener: reads.listener, notes: notesOf(reads.notes, rule) }));
+  const services: Known<RouteServices> = reads.vault.state === "read" ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } } : reads.vault;
+  return values.pairs.map((rule) => routeState(values, rule, { active, listener: reads.listener, notes: notesOf(reads.notes, rule), services }));
 }
 
 /** Where the job is, as the checklist needs it: from the status once read, else from the document alone. */
@@ -464,7 +428,7 @@ function listenerItem(listener: Known<ListenerStatus>): Pick<CheckItem, "state" 
 export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   const C = MESSAGES_TEXTS.check;
   const phase = phaseFor(values, reads.status);
-  const item = (step: CheckStep, label: string, { state, hint }: Pick<CheckItem, "state" | "hint">, jump: TabId | null = null): CheckItem => ({ step, label, state, hint, jump });
+  const item = (step: CheckStep, label: string, { state, hint }: Pick<CheckItem, "state" | "hint">, jump: CheckJump | null = null): CheckItem => ({ step, label, state, hint, jump });
   const on = values.stage2Enabled;
 
   const listener = !on
@@ -491,20 +455,25 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
             : { state: "todo" as const, hint: C.token.todo };
 
   let routes: Pick<CheckItem, "state" | "hint">;
+  // Where the routes item leads: to Connections for a route that does not work, to Agent Vault when only its settings
+  // keep the routes from being checked.
+  let routesJump: CheckJump | null = null;
   if (!on) routes = { state: "waiting", hint: C.startsOnceOn };
   else if (phase !== "done") routes = { state: "waiting", hint: C.routes.notSwitched };
   else if (values.pairs.length === 0) routes = { state: "todo", hint: C.routes.none };
   else {
     const states = routeStates(values, reads, true);
     const working = states.filter((s) => s.word === "Working").length;
+    const unchecked = uncheckedBy(states);
     routes =
       working === states.length
         ? { state: "done", hint: C.routes.all(working) }
         : states.some((s) => s.word === "Checking")
           ? { state: "checking", hint: null }
-          : states.some((s) => s.word === "Unknown")
-            ? { state: "unknown", hint: C.routes.unread }
+          : unchecked !== null
+            ? { state: "unknown", hint: C.routes.unread[unchecked] }
             : { state: "todo", hint: C.routes.some(working, states.length) };
+    routesJump = routes.state === "todo" ? "connections" : routes.state === "unknown" && unchecked === "services" ? "vault" : null;
   }
 
   const name = values.messagesService;
@@ -524,7 +493,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
     item("listener", C.listener.label, listener),
     item("address", C.address.label, agentUrl(values) === null ? { state: "todo", hint: C.address.todo } : { state: "done", hint: null }),
     item("token", C.token.label, token),
-    item("routes", C.routes.label, routes, routes.state === "todo" ? "connections" : null),
+    item("routes", C.routes.label, routes, routesJump),
     item("service", C.service.label, service),
   ];
 }

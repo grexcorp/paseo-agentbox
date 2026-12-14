@@ -18,6 +18,7 @@ import {
   afterDiscard,
   afterSave,
   changedFields,
+  CHECK_JUMPS,
   CHECK_PILLS,
   CHECK_WORDS,
   checklist,
@@ -33,6 +34,7 @@ import {
   tokenView,
   withEdit,
   type CheckItem,
+  type CheckJump,
   type Draft,
   type ListenerStatus,
   type TakeoverAction,
@@ -170,7 +172,7 @@ function Messages({ theme }: PluginSurfaceProps) {
       <SettingsSection title={MESSAGES_TEXTS.checklistTitle}>
         <AttentionCard theme={theme} lines="strong" tone="neutral">
           {items.map((item) => (
-            <CheckLine key={item.step} item={item} theme={theme} onJump={() => nav.openTab("connections")} />
+            <CheckLine key={item.step} item={item} theme={theme} onJump={nav.openTab} />
           ))}
         </AttentionCard>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
@@ -364,17 +366,19 @@ function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; bus
 }
 
 /** One item of the checklist: its label and what to do; at the right its pill and, in a slot every row keeps, its jump. */
-function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginTheme; onJump(): void }) {
-  const jumpLabel = CONNECTION_TEXTS.openIn("connections");
-  const sizer = <Button kind="plain" disabled label={jumpLabel} icon="ChevronRight" onPress={() => undefined} theme={theme} />;
-  const jump = item.jump === null ? null : <Button kind="plain" label={jumpLabel} icon="ChevronRight" onPress={onJump} theme={theme} />;
+function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginTheme; onJump(tab: CheckJump): void }) {
+  const sizers = CHECK_JUMPS.map((tab) => (
+    <Button key={tab} kind="plain" disabled label={CONNECTION_TEXTS.openIn(tab)} icon="ChevronRight" onPress={() => undefined} theme={theme} />
+  ));
+  const target = item.jump;
+  const jump = target === null ? null : <Button kind="plain" label={CONNECTION_TEXTS.openIn(target)} icon="ChevronRight" onPress={() => onJump(target)} theme={theme} />;
   return (
     <LineRow
       label={item.label}
       hint={item.hint}
       pill={CHECK_PILLS[item.state]}
       words={CHECK_WORDS}
-      end={<WordSlot sizers={[sizer]} shown={jump} align="flex-end" />}
+      end={<WordSlot sizers={sizers} shown={jump} align="flex-end" />}
       theme={theme}
     />
   );

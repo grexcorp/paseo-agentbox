@@ -6,7 +6,7 @@
 // Switchboard does the job.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
@@ -19,6 +19,7 @@ import {
   afterDiscard,
   afterSave,
   changedFields,
+  CHECK_JUMPS,
   CHECK_PILLS,
   importedInto,
   CHECK_WORDS,
@@ -39,6 +40,7 @@ import {
   type MessagesReads,
 } from "../client/sb-messages-view";
 import { PHASE_TEXTS, phaseView, type Known } from "../client/sb-phase";
+import { uncheckedBy, type RouteReads } from "../client/sb-routes";
 import { runsView } from "../client/sb-runs-view";
 import { TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
@@ -50,9 +52,12 @@ import {
   type PairRule,
   type Settings,
 } from "../shared/switchboard/settings";
-import { CLIENT, clientProgram } from "./client-program";
-import { functionIn, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import { CLIENT, clientProgram, declaredAt, resolved } from "./client-program";
+import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { ROOT } from "./sources";
+import { connectionsModel } from "../client/connections-model";
+import { settingsSchema as vaultSchema } from "../shared/settings";
+import { inputs as connectionInputs } from "./connections.fixtures";
 
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
 const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
@@ -85,6 +90,8 @@ const READS: MessagesReads = {
   token: read({ set: true, usable: true }),
   notes: read([{ rule: RULE, notes: [] }]),
   services: read(["github", "messages"]),
+  // Both projects of RULE have the messages service.
+  vault: read(vaultSchema.parse({ defaultServices: ["messages"] })),
 };
 const reads = (patch: Partial<MessagesReads> = {}): MessagesReads => ({ ...READS, ...patch });
 const items = (values: Settings, patch: Partial<MessagesReads> = {}) =>
@@ -234,23 +241,33 @@ test("the phase note in other tabs: Open in Messages wherever the Messages tab i
 // ---- routes and the checklist ----------------------------------------------------------------------------
 
 test("a route works only with messages on, the job here, its one rule, the listener listening and no note", () => {
-  const state = (values: Settings, patch: { listener?: MessagesReads["listener"]; notes?: Known<readonly string[]>; active?: boolean } = {}) =>
-    routeState(values, RULE, { active: patch.active ?? true, listener: patch.listener ?? READS.listener, notes: patch.notes ?? read([]) });
+  // Both projects of RULE have the messages service.
+  const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
+  const state = (values: Settings, patch: { listener?: MessagesReads["listener"]; notes?: Known<readonly string[]>; active?: boolean; services?: RouteReads["services"] } = {}) =>
+    routeState(values, RULE, { active: patch.active ?? true, listener: patch.listener ?? READS.listener, notes: patch.notes ?? read([]), services: patch.services ?? SERVICES });
   assert.deepEqual(state(ON), { tone: "success", word: "Working", reason: null });
   assert.deepEqual(state({ ...ON, stage2Enabled: false }), { tone: "muted", word: "Off", reason: "Messages are off. Turn them on in the Messages tab." });
   assert.deepEqual(state(ON, { active: false }), { tone: "muted", word: "With Switchboard", reason: "Switchboard still sends these messages." });
   assert.equal(state({ ...ON, pairs: [RULE, RULE] }).word, "Not working");
   assert.equal(state({ ...ON, pairs: [{ ...RULE, provider: "" }] }).word, "Not working");
   const within = { ...RULE, toProject: RULE.fromProject };
-  assert.deepEqual(routeState({ ...ON, pairs: [within] }, within, { active: true, listener: READS.listener, notes: read([]) }), {
+  assert.deepEqual(routeState({ ...ON, pairs: [within] }, within, { active: true, listener: READS.listener, notes: read([]), services: SERVICES }), {
     tone: "warning",
     word: "Not working",
     reason: "Messages within the project are turned off.",
   });
-  assert.deepEqual(state(ON, { listener: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null });
-  assert.deepEqual(state(ON, { notes: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null });
-  assert.equal(state(ON, { listener: { state: "failed" } }).word, "Unknown");
-  assert.equal(state(ON, { notes: { state: "failed" } }).word, "Unknown");
+  // A route not checked yet or not checkable names the read it waits for or lacks, the first in the order listener,
+  // notes, Agent Vault document, so a surface can point to the tab that says what is wrong.
+  assert.deepEqual(state(ON, { listener: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
+  assert.deepEqual(state(ON, { notes: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "notes" });
+  assert.deepEqual(state(ON, { listener: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "listener" });
+  assert.deepEqual(state(ON, { notes: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "notes" });
+  assert.deepEqual(state(ON, { listener: { state: "failed" }, services: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "listener" });
+  assert.deepEqual(state(ON, { notes: { state: "reading" }, services: { state: "failed" } }), { tone: "muted", word: "Checking", reason: null, unread: "notes" });
+  // The Agent Vault document still read or not readable, with a messages service chosen.
+  assert.deepEqual(state(ON, { services: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "services" });
+  assert.deepEqual(state(ON, { services: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "services" });
+  assert.equal(state({ ...ON, messagesService: null }, { services: { state: "failed" } }).word, "Working");
   assert.deepEqual(state(ON, { listener: read({ state: "off", text: "Off" }) }), { tone: "warning", word: "Not working", reason: "Messages aren't received now." });
   assert.deepEqual(state(ON, { notes: read(["Paseo no longer lists the receiving project."]) }), {
     tone: "warning",
@@ -282,6 +299,69 @@ test("the checklist: switched on, receives messages, agents know where to send, 
   assert.deepEqual(before.routes, ["waiting", "Checked once Agent Vault does this job."]);
   const waiting = items(ON, { status: read(statusOf({ state: "waiting-for-switchboard" })) });
   assert.deepEqual(waiting.listener, ["waiting", "Switchboard still receives them. This starts by itself once it stops."]);
+});
+
+test("one state per route in both tabs: the Messages checklist and tile count a route as working exactly when Connections shows it Working, a project without the messages service included", () => {
+  const lacking = vaultSchema.parse({ defaultServices: [], assignments: { prj_web: ["github"], prj_docs: ["messages"] } });
+  const routes = checklist(ON, reads({ vault: read(lacking) })).find((item) => item.step === "routes")!;
+  assert.deepEqual([routes.state, routes.hint, routes.jump], ["todo", "0 of 1 routes work.", "connections"]);
+  assert.deepEqual([messagesTile(ON, { ...reads({ vault: read(lacking) }), threads: read([]) }).pill], ["Needs a look"]);
+  // The Agent Vault document still read or not readable: the routes are checked or unknown, never done, and the tile
+  // never says Working. Without a messages service chosen the document is not needed for the routes.
+  assert.deepEqual(items(ON, { vault: { state: "reading" } }).routes, ["checking", null]);
+  // Not readable: the routes item names the Agent Vault settings and leads to that tab, which says what is wrong; the
+  // routes not checkable for a read of the Messages tab keep its own words, without a jump.
+  const vaultFailed = checklist(ON, reads({ vault: { state: "failed" } })).find((item) => item.step === "routes")!;
+  assert.deepEqual([vaultFailed.state, vaultFailed.hint, vaultFailed.jump], ["unknown", "The Agent Vault settings can't be read, so the routes can't be checked.", "vault"]);
+  // The routes not checkable for a read of the Messages tab name that read, without a jump: this tab says the rest.
+  const listenerFailed = checklist(ON, reads({ listener: { state: "failed" } })).find((item) => item.step === "routes")!;
+  assert.deepEqual([listenerFailed.state, listenerFailed.hint, listenerFailed.jump], ["unknown", "Whether messages are received can't be read right now, so the routes can't be checked.", null]);
+  const notesFailed = checklist(ON, reads({ notes: { state: "failed" } })).find((item) => item.step === "routes")!;
+  assert.deepEqual([notesFailed.state, notesFailed.hint, notesFailed.jump], ["unknown", "Paseo's projects and providers can't be read right now, so the routes can't be checked.", null]);
+  const bothFailed = checklist(ON, reads({ listener: { state: "failed" }, vault: { state: "failed" } })).find((item) => item.step === "routes")!;
+  assert.deepEqual([bothFailed.state, bothFailed.hint, bothFailed.jump], ["unknown", listenerFailed.hint, null]);
+  // Connections and the checklist go by one answer to which read keeps the routes from being checked (`uncheckedBy`).
+  const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
+  const stateWith = (patch: Partial<RouteReads>) => routeState(ON, RULE, { active: true, listener: READS.listener, notes: read([]), services: SERVICES, ...patch });
+  assert.equal(uncheckedBy([stateWith({})]), null);
+  assert.equal(uncheckedBy([stateWith({ services: { state: "reading" } })]), null);
+  assert.equal(uncheckedBy([stateWith({}), stateWith({ services: { state: "failed" } })]), "services");
+  assert.equal(uncheckedBy([stateWith({ notes: { state: "failed" }, services: { state: "failed" } })]), "notes");
+  assert.deepEqual([messagesTile(ON, { ...reads({ vault: { state: "reading" } }), threads: read([]) }).pill], ["Checking"]);
+  assert.deepEqual([messagesTile(ON, { ...reads({ vault: { state: "failed" } }), threads: read([]) }).pill], ["Problem"]);
+  assert.deepEqual(items({ ...ON, messagesService: null }, { vault: { state: "failed" } }).routes, ["done", "1 route works."]);
+  // For any Agent Vault document as each tab has it, messages service, listener and notes: the checklist's word for
+  // the one route is the one Connections gives it.
+  const PROJECTS = [
+    { id: "prj_web", rootPath: "/srv/web", title: "web" },
+    { id: "prj_docs", rootPath: "/srv/docs", title: "docs" },
+  ];
+  const entries = fc.subarray(["github", "messages", "bundle:tools"]);
+  const vaults = fc.oneof(
+    fc.record({ prj_web: entries, prj_docs: entries }).map((assignments) => vaultSchema.parse({ defaultServices: [], assignments })),
+    fc.constantFrom("loading" as const, "unreadable" as const),
+  );
+  const checked = { Working: "done", "Not working": "todo", Checking: "checking", Unknown: "unknown" } as const;
+  fc.assert(
+    fc.property(
+      vaults,
+      fc.constantFrom(null, "messages", "github"),
+      fc.constantFrom<MessagesReads["listener"]>(read(LISTENING), { state: "reading" }, { state: "failed" }, read({ state: "off", text: "Off" })),
+      fc.constantFrom<string[]>([], ["Paseo no longer lists the receiving project."]),
+      (vault, messagesService, listener, notes) => {
+        const values: Settings = { ...ON, messagesService };
+        const ruleNotes = read([{ rule: RULE, notes: notes.map((text) => ({ kind: "to-unlisted" as const, text })) }]);
+        const vaultRead: MessagesReads["vault"] = vault === "loading" ? { state: "reading" } : vault === "unreadable" ? { state: "failed" } : read(vault);
+        const item = checklist(values, reads({ vault: vaultRead, listener, notes: ruleNotes })).find((i) => i.step === "routes")!;
+        const shown = connectionsModel(connectionInputs({ projects: PROJECTS, vault, messages: values, listener, notes: ruleNotes })).routes!;
+        assert.equal(shown.length, 1);
+        assert.equal(item.state, checked[shown[0]!.state.word as keyof typeof checked], shown[0]!.state.word);
+        // What is still read or can't be read never counts as done (MT2), in either tab.
+        if (messagesService !== null && typeof vault === "string") assert.notEqual(item.state, "done", vault);
+      },
+    ),
+    params,
+  );
 });
 
 test("the checklist names what to do, never an address or the token, and says what it could not read", () => {
@@ -862,11 +942,11 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase: the
  * takeover card's Copy Again (only while Switchboard is found) and the copy's time; how often the status and the
- * listener are read again and the listener's query key; the writes' own guards on the document as saved; and the
- * checklist, which while the status is unread says what the document alone says.
+ * listener are read again (the listener's query key goes by `jobHere`, client/sb-route-reads.ts); the writes' own
+ * guards on the document as saved; and the checklist, which while the status is unread says what the document alone
+ * says.
  */
 const JOB_READS_ALLOWED = [
-  "sb-messages-reads.ts:useMessagesReads: activeIn",
   "sb-messages-reads.ts:useTakeoverStatus: activeIn",
   "sb-messages-reads.ts:useTakeoverStatus: state",
   "sb-messages-view.ts:importedInto: activeIn",
@@ -906,6 +986,119 @@ test("MT1: no client file but sb-phase.ts reads where the job is (the takeover's
   assert.deepEqual(files.flatMap((file) => jobReads(program, file)).sort(), JOB_READS_ALLOWED);
 });
 
+// ---- where the job is on the Connections tab: jobHere and nothing else --------------------------------------------
+
+/**
+ * The files of the Connections tab, which read no takeover status and go by `jobHere` alone: its own
+ * (`connections-*`), the one wording of a route's state and the one home of the routes' reads.
+ */
+const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts";
+
+/**
+ * Every use of `jobHere` (client/sb-phase.ts) in `file`, as `file:function`: a name that stands for it, followed by its
+ * symbol (imported under any name, through the module's namespace, indexed or destructured), wherever it stands:
+ * called, handed on as a callback or kept in a variable. Its own declaration and the import and export lines, which
+ * use nothing, do not count.
+ */
+function jobHereUses(program: ts.Program, file: ts.SourceFile): string[] {
+  const checker = program.getTypeChecker();
+  return nodesIn(file).flatMap((node) => {
+    let symbol: ts.Symbol | undefined;
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) return [];
+      if ((ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node) return [];
+      if (ts.isBindingElement(parent) && parent.propertyName === node && ts.isObjectBindingPattern(parent.parent)) {
+        symbol = checker.getNonNullableType(checker.getTypeAtLocation(parent.parent)).getProperty(node.text);
+      } else symbol = checker.getSymbolAtLocation(node);
+    } else if (ts.isStringLiteralLike(node) && ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node) {
+      symbol = checker.getSymbolAtLocation(node);
+    }
+    const declaration = resolved(checker, symbol)?.declarations?.[0];
+    return declaration !== undefined && declaredAt(declaration) === "sb-phase.ts:jobHere" ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`] : [];
+  });
+}
+
+/**
+ * Where the job is, decided in two places only (`phaseView` and `jobHere`, client/sb-phase.ts), on the client as it is
+ * or with `files` read instead (the mutations). The problems found; none when it holds.
+ */
+function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed: readonly string[] = JOB_READS_ALLOWED): string[] {
+  const program = clientProgram(files);
+  const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
+  const name = (f: ts.SourceFile) => f.fileName.slice(CLIENT.length + 1);
+  const problems: string[] = [];
+  // No Connections file reads where the job is itself, and none is allowed to.
+  for (const file of client.filter((f) => isConnectionsFile(name(f)))) problems.push(...jobReads(program, file).map((r) => `reads itself: ${r}`));
+  problems.push(...allowed.filter((r) => isConnectionsFile(r.slice(0, r.indexOf(":")))).map((r) => `allowed: ${r}`));
+  // jobHere is used by Connections files only, and in its own home.
+  for (const file of client.filter((f) => !isConnectionsFile(name(f)) && name(f) !== "sb-phase.ts")) problems.push(...jobHereUses(program, file).map((c) => `uses jobHere: ${c}`));
+  // In its home nothing but phaseOf and jobHere reads the document's activeIn.
+  const phase = client.find((f) => name(f) === "sb-phase.ts")!;
+  problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
+  return problems;
+}
+
+test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is used only by them, and in sb-phase.ts only phaseOf and jobHere read activeIn", () => {
+  assert.deepEqual(jobHomeProblems(), []);
+  // The Connections files go by jobHere, through the model and the listener's read.
+  const program = clientProgram();
+  const calls = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/")).flatMap((f) => jobHereUses(program, f));
+  assert.deepEqual(calls.sort(), ["connections-model.ts:connectionsModel", "sb-phase.ts:phaseView", "sb-route-reads.ts:useListenerStatus"]);
+});
+
+test("the check of where the job is on the Connections tab fails on each planted violation, however it is written", () => {
+  const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
+  const planted = new Map<string, string>();
+  const edit = (file: string, from: string, to: string) => {
+    const code = planted.get(join(CLIENT, file)) ?? read(file);
+    assert.ok(code.includes(from), `${file}: ${from}`);
+    planted.set(join(CLIENT, file), code.replace(from, to));
+  };
+  // A Connections file that reads activeIn itself, destructured or indexed too, or the takeover's status; a new one too.
+  edit("sb-route-reads.ts", "[jobHere(values), values.stage2Enabled", '[values.activeIn === "agent-vault", values.stage2Enabled');
+  edit("connections-model.ts", "const active = messages !== null && jobHere(messages);", 'let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }');
+  edit("sb-routes.ts", "export type ListenerStatus", 'export const also = (v: Settings) => v["activeIn"];\nexport type ListenerStatus');
+  planted.set(join(CLIENT, "connections-planted.ts"), 'import type { TakeoverStatus } from "../shared/switchboard/rpc";\nexport const planted = (s: TakeoverStatus) => s.switchboardFound;\n');
+  // jobHere used by the Messages tab, its tile, the Overview, Scheduled runs or the threads, under any name: called,
+  // handed on as a callback, kept in a variable first, or reached through the module's namespace.
+  const callers = ["sb-messages-view.ts", "overview.tsx", "sb-runs-view.ts", "sb-threads-view.ts", "sb-runs-screen.tsx"];
+  const uses = [
+    "export const planted = (v: Doc) => here(v);",
+    "export const planted = (v: Doc) => [v].some(here);",
+    "const kept = here;\nexport const planted = (v: Doc) => kept(v);",
+    "export const planted = (v: Doc) => phase.jobHere(v);",
+    'export const planted = (v: Doc) => phase["jobHere"](v);',
+    "const { jobHere: taken } = phase;\nexport const planted = (v: Doc) => taken(v);",
+  ];
+  callers.forEach((file, i) => {
+    const head = 'import { jobHere as here } from "./sb-phase";\nimport * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n';
+    planted.set(join(CLIENT, file), `${head}${read(file)}\n${uses[i]!}\n`);
+  });
+  // The one left over is planted in a sixth file, so every form is shown.
+  planted.set(join(CLIENT, "sb-planted.ts"), `import * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n${uses[5]!}\n`);
+  // In sb-phase.ts a third reader of activeIn.
+  edit("sb-phase.ts", "const settingsWritable = jobHere(values);", 'const settingsWritable = values.activeIn === "agent-vault";');
+  const problems = jobHomeProblems(planted);
+  const expected = [
+    "reads itself: sb-route-reads.ts:useListenerStatus: activeIn",
+    "reads itself: connections-model.ts:connectionsModel: activeIn",
+    "reads itself: sb-routes.ts:also: activeIn",
+    "reads itself: connections-planted.ts:planted: switchboardFound",
+    "uses jobHere: sb-messages-view.ts:planted",
+    "uses jobHere: overview.tsx:planted",
+    "uses jobHere: sb-runs-view.ts:(top)",
+    "uses jobHere: sb-threads-view.ts:planted",
+    "uses jobHere: sb-runs-screen.tsx:planted",
+    "uses jobHere: sb-planted.ts:(top)",
+    "in sb-phase.ts: sb-phase.ts:phaseView: activeIn",
+  ];
+  for (const problem of expected) assert.ok(problems.includes(problem), `${problem}\n${problems.join("\n")}`);
+  // A read of where the job is allowed for a Connections file.
+  const allowed = jobHomeProblems(new Map(), [...JOB_READS_ALLOWED, "connections-model.ts:connectionsModel: activeIn"]);
+  assert.deepEqual(allowed, ["allowed: connections-model.ts:connectionsModel: activeIn"]);
+});
+
 // ---- Check Again: everything ------------------------------------------------------------------------------------------
 
 /** A query key of client/keys.ts as `expression` builds it: a key, a key spread first, or a key function (given no status). */
@@ -917,9 +1110,9 @@ function keyValue(expression: ts.Expression): readonly unknown[] {
   throw new Error(`not a key of client/keys.ts: ${printed(expression)}`);
 }
 
-test("MT2: Check Again reads everything again: refresh invalidates the key of every query the Messages tab and its tile read", () => {
-  const file = parseSource("client/sb-messages-reads.ts", readFileSync(join(ROOT, "client/sb-messages-reads.ts"), "utf8"));
-  const read = nodesIn(file)
+/** The keys of the `useQuery` calls under `node`. */
+function queryKeys(node: ts.Node): (readonly unknown[])[] {
+  return nodesIn(node)
     .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "useQuery")
     .map((call) => {
       const options = call.arguments[0]!;
@@ -927,7 +1120,48 @@ test("MT2: Check Again reads everything again: refresh invalidates the key of ev
       if (key === undefined) throw new Error(`a query without a key: ${printed(call)}`);
       return keyValue(key.initializer);
     });
-  assert.equal(read.length, 6);
+}
+
+/**
+ * The keys of every query `node` reads, in `file`: its own `useQuery` calls, and those of each read hook (a `use…`
+ * function) it calls that `file` imports from another client file, followed there through the import, however deep.
+ * `code` holds files read instead of the repo's (the mutations).
+ */
+function keysRead(file: string, node: ts.Node, code: ReadonlyMap<string, string>, seen = new Set<string>()): (readonly unknown[])[] {
+  const source = node.getSourceFile();
+  const hooks = new Map<string, { file: string; name: string }>();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !statement.moduleSpecifier.text.startsWith("./")) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    const from = `client/${statement.moduleSpecifier.text.slice(2)}`;
+    const target = [`${from}.ts`, `${from}.tsx`].find((f) => code.has(f) || existsSync(join(ROOT, f)));
+    if (target === undefined) continue;
+    for (const element of bindings.elements) {
+      const name = (element.propertyName ?? element.name).text;
+      if (/^use[A-Z]/.test(name)) hooks.set(element.name.text, { file: target, name });
+    }
+  }
+  const followed = nodesIn(node)
+    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && hooks.has(n.expression.text))
+    .flatMap((call) => {
+      const hook = hooks.get((call.expression as ts.Identifier).text)!;
+      const at = `${hook.file}:${hook.name}`;
+      if (seen.has(at)) return [];
+      seen.add(at);
+      const fn = functionIn(hook.file, hook.name, code.get(hook.file) ?? readFileSync(join(ROOT, hook.file), "utf8"));
+      return keysRead(hook.file, fn, code, seen);
+    });
+  return [...queryKeys(node), ...followed];
+}
+
+/** MT2's check on the Messages reads as they are, or with `code` read instead (the mutations): Check Again reads every query again. */
+function checkAgainCheck(code: ReadonlyMap<string, string> = new Map()): void {
+  const name = "client/sb-messages-reads.ts";
+  const file = parseSource(name, code.get(name) ?? readFileSync(join(ROOT, name), "utf8"));
+  const read = keysRead(name, file, code);
+  // The status, the listener, the token, the notes, the threads and the catalog.
+  assert.equal(read.length, 6, JSON.stringify(read));
   const refresh = nodesIn(file).find((n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && n.name.getText() === "refresh");
   assert.ok(refresh !== undefined);
   const keys = KEYS as unknown as Record<string, unknown>;
@@ -936,4 +1170,50 @@ test("MT2: Check Again reads everything again: refresh invalidates the key of ev
     .map((n) => keys[n.text] as unknown[]);
   // React Query invalidates by prefix: each key read starts with a key refreshed.
   for (const key of read) assert.ok(refreshed.some((r) => r.every((part, i) => key[i] === part)), JSON.stringify(key));
+}
+
+test("MT2: Check Again reads everything again: refresh invalidates the key of every query the Messages tab and its tile read, also those of the read hooks it calls in another file", () => {
+  checkAgainCheck();
+  // The reads of a route's state live in client/sb-route-reads.ts and are followed there: without their keys in
+  // refresh, or with a query of their hooks that refresh misses, the check fails.
+  const reads = "client/sb-messages-reads.ts";
+  const code = readFileSync(join(ROOT, reads), "utf8");
+  const all = "[SB_TAKEOVER_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY]";
+  assert.ok(code.includes(all));
+  for (const key of ["SB_LISTENER_KEY, ", "SB_PAIR_NOTES_KEY, "]) {
+    assert.throws(() => checkAgainCheck(new Map([[reads, code.replace(all, all.replace(key, ""))]])), assert.AssertionError, key);
+  }
+  const hooks = "client/sb-route-reads.ts";
+  const hooksCode = readFileSync(join(ROOT, hooks), "utf8");
+  const listen = "queryKey: [...SB_LISTENER_KEY, applied],";
+  assert.ok(hooksCode.includes(listen));
+  assert.throws(() => checkAgainCheck(new Map([[hooks, hooksCode.replace(listen, "queryKey: [...SB_SCHEDULES_KEY, applied],").replace("import { SB_LISTENER_KEY,", "import { SB_SCHEDULES_KEY, SB_LISTENER_KEY,")]])), assert.AssertionError);
+  // A hook imported under another name is followed too.
+  const renamed = code.replace("useListenerStatus, usePairNotes }", "useListenerStatus as useListener, usePairNotes }").replace("const listener = useListenerStatus(", "const listener = useListener(");
+  assert.notEqual(renamed, code);
+  checkAgainCheck(new Map([[reads, renamed]]));
+  assert.throws(() => checkAgainCheck(new Map([[reads, renamed.replace(all, all.replace("SB_LISTENER_KEY, ", ""))]])), assert.AssertionError);
+});
+
+test("MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and the jump's slot is as wide as the widest of CHECK_JUMPS", () => {
+  const line = functionIn("client/sb-messages-screen.tsx", "CheckLine");
+  const openIn = nodesIn(line)
+    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "CONNECTION_TEXTS.openIn")
+    .map((call) => call.arguments.map(printed).join(", "));
+  assert.deepEqual(openIn.sort(), ["tab", "target"]);
+  assert.deepEqual(initializers(line, "target").map(printed), ["item.jump"]);
+  assert.ok(nodesIn(line).some((n) => ts.isCallExpression(n) && printed(n) === "onJump(target)"), "the press goes to the item's tab");
+  // The slot's sizers are one per jump of CHECK_JUMPS, all of them, handed to the slot as they are.
+  assert.deepEqual(initializers(line, "sizers").map((e) => (ts.isCallExpression(e) ? printed(e.expression) : printed(e))), ["CHECK_JUMPS.map"]);
+  assert.deepEqual(jsxIn(line, "WordSlot").map((e) => e.attributes.get("sizers")), ["sizers"]);
+  // No tab is named in the line or where the screen hands it its press: the item says where.
+  assert.deepEqual(nodesIn(line).filter((n) => ts.isStringLiteral(n) && SETTINGS_TABS.some((tab) => tab.id === n.text)).map(printed), []);
+  const screen = parseSource("client/sb-messages-screen.tsx", readFileSync(join(ROOT, "client/sb-messages-screen.tsx"), "utf8"));
+  const handed = jsxIn(screen, "CheckLine").map((e) => e.attributes.get("onJump"));
+  assert.deepEqual(handed, ["nav.openTab"]);
+  // Every jump an item can have is in CHECK_JUMPS.
+  const jumps = new Set<string | null>();
+  for (const patch of [{}, { vault: { state: "failed" as const } }, { listener: { state: "failed" as const } }]) for (const item of checklist(ON, reads(patch))) jumps.add(item.jump);
+  jumps.add(checklist(ON, reads({ vault: read(vaultSchema.parse({ defaultServices: [] })) })).find((i) => i.step === "routes")!.jump);
+  for (const jump of jumps) if (jump !== null) assert.ok((CHECK_JUMPS as readonly string[]).includes(jump), jump);
 });

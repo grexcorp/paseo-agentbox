@@ -20,12 +20,14 @@ import {
   type ProjectRow,
   type TabState,
 } from "../client/connections-list";
+import { mapView } from "../client/connections-map";
 import { connectionsModel, type Inputs } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { spokenLine } from "../client/ui-texts";
 import type { Fact } from "../client/visuals";
 import { claudeSettingsSchema } from "../shared/claude-settings";
-import { answer, anyHost, component, inputs, params, stringsIn } from "./connections.fixtures";
+import { pairNoteText } from "../server/switchboard/texts";
+import { answer, anyHost, component, inputs, params, read, ROUTES, stringsIn } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
 import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
 
@@ -53,12 +55,14 @@ test("three tiles count the projects, the Claude accounts and the services; Proj
       ["accounts", "Claude accounts", 3, "ready", "3", false],
       // A bundle counts once, like a service: github, stripe and the bundle observability.
       ["services", "Services", 3, "ready", "3", false],
+      // The routes of the messages document; none yet.
+      ["routes", "Routes", 0, "ready", "0", false],
     ],
   );
   assert.equal(START.pivot, "projects");
   assert.equal(START.search, "");
   assert.equal(START.opened.size, 0);
-  assert.deepEqual(view({}, { pivot: "services" }).tiles.map((t) => t.chosen), [false, false, true]);
+  assert.deepEqual(view({}, { pivot: "services" }).tiles.map((t) => t.chosen), [false, false, true, false]);
 });
 
 test("by projects: one section with its count, a row per project sorted by title, box, account and services on one line", () => {
@@ -103,6 +107,11 @@ test("More opens a row in place: the box, the Claude account and the services, e
       spoken: "bundle observability, github, stripe",
       jump: { label: "Open in Agent Vault", tab: "vault" },
     },
+    // No route yet: each direction says so; nothing within it.
+    routes: [
+      { key: "to", label: "Routes to", partner: null, text: "No project", pill: null, reason: null },
+      { key: "from", label: "Routes from", partner: null, text: "No project", pill: null, reason: null },
+    ],
   });
   const notes = row(v, "research-notes").more!;
   assert.equal(notes.account.how, BOX_TEXTS.ownAccount);
@@ -289,7 +298,8 @@ test("the search filters every list by project title, ignoring case and spaces a
     ["stripe", "1 project", null, ["web-shop"]],
   ]);
   // The tiles count the host, not the hits.
-  assert.deepEqual(view({}, { search: "shop" }).tiles.map((t) => t.count), [4, 3, 3]);
+  assert.deepEqual(view({}, { search: "shop" }).tiles.map((t) => t.count), [4, 3, 3, 0]);
+  assert.deepEqual(view(ROUTES, { search: "blog" }).tiles.map((t) => t.count), [4, 3, 4, 6]);
   assert.equal(view({}, { search: "   " }).sections[0]!.rows.length, 4);
 });
 
@@ -360,10 +370,13 @@ test("N4: with a search, every list shows exactly the projects whose title holds
 test("N5: the counts in the tiles are the model's and equal what the lists show", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given }) => {
-      const [projects, accounts, services] = list(given, state()).tiles;
+      const [projects, accounts, services, routes] = list(given, state()).tiles;
       const { counts } = connectionsModel(given);
-      assert.deepEqual([projects!.count, accounts!.count, services!.count], [counts.projects, counts.accounts, counts.services]);
+      assert.deepEqual([projects!.count, accounts!.count, services!.count, routes!.count], [counts.projects, counts.accounts, counts.services, counts.routes]);
       if (given.projects.length === 0) return;
+      // The routes listed by route are as many as the tile says.
+      const byRoutes = list(given, state({ pivot: "routes" })).sections.flatMap((s) => s.rows);
+      assert.equal(byRoutes.length, routes!.count ?? 0);
       assert.equal(list(given, state()).sections[0]!.rows.length, projects!.count);
       const accountSections = list(given, state({ pivot: "accounts" })).sections.filter((s) => s.mark !== null);
       assert.equal(accountSections.length, accounts!.count ?? 0);
@@ -385,7 +398,7 @@ test("N2: names only: no string of the list holds an address, a token-like value
   fc.assert(
     fc.property(anyCase, ({ s, input: given, tab }) => {
       const opened = { ...tab, opened: new Set(given.projects.map((p) => p.id)) };
-      for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
+      for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) {
         const all = stringsIn(list(given, { ...opened, pivot }));
         for (const secret of [...Object.values(s), s.path.slice(0, s.path.lastIndexOf("/")), "{account}", "https://", "http://"]) {
           const found = all.find((text) => text.includes(secret));
@@ -405,6 +418,7 @@ test("N8: by projects every row has the same columns: a box, an account and a se
         assert.equal(r.box !== null, v.columns.box !== null, r.title);
         assert.equal(r.account !== null, v.columns.account !== null, r.title);
         assert.equal(r.services !== null, v.columns.services !== null, r.title);
+        assert.equal(r.routes !== null, v.columns.routes !== null, r.title);
         if (r.more !== null) assert.deepEqual(r.more.box?.value ?? null, r.box);
       }
     }),
@@ -413,10 +427,10 @@ test("N8: by projects every row has the same columns: a box, an account and a se
 });
 
 test("the columns' names: each left out without its data (no box overview, no accounts, a document that cannot be read), kept while loading", () => {
-  assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services" });
-  assert.deepEqual(view({ boxes: "loading", claude: "loading", vault: "loading" }).columns, { box: "Box", account: "Claude account", services: "Services" });
-  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).columns, { box: null, account: null, services: null });
-  assert.deepEqual(view({ boxes: answer([], { available: false }), claude: claudeSettingsSchema.parse({}) }).columns, { box: null, account: null, services: "Services" });
+  assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services", routes: "Routes" });
+  assert.deepEqual(view({ boxes: "loading", claude: "loading", vault: "loading", messages: "loading" }).columns, { box: "Box", account: "Claude account", services: "Services", routes: "Routes" });
+  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable", messages: "unreadable" }).columns, { box: null, account: null, services: null, routes: null });
+  assert.deepEqual(view({ boxes: answer([], { available: false }), claude: claudeSettingsSchema.parse({}) }).columns, { box: null, account: null, services: "Services", routes: "Routes" });
 });
 
 test("N9: an unknown state never reads as none: while a document loads or cannot be read, nothing says there are no accounts or no services", () => {
@@ -439,10 +453,13 @@ const ROOT = join(import.meta.dirname, "..");
  */
 const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"], methods: ["save", "reset", "reload"] };
 
+/** The one home of the two reads a route's state needs (`usePairNotes`, `useListenerStatus`), shared with the Messages tab. */
+const ROUTE_READS = "client/sb-route-reads.ts";
+
 /**
  * What would let the Connections tab do more than read: a module of its import graph that is part of
- * the daemon, makes a request other than the box list, opens a link, reads another settings
- * document, or a connections module that writes. Empty when it only reads.
+ * the daemon, makes a request other than the box list and the routes' two reads, opens a link, reads
+ * another settings document, or a connections module that writes. Empty when it only reads.
  */
 function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
   const problems: string[] = [];
@@ -450,16 +467,17 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
   for (const [file, code] of graph) {
     if (!file.startsWith("client/") && !file.startsWith("shared/")) problems.push(`${file} is not client or shared code`);
     for (const [call, arg] of [...code.matchAll(/\buseRpc\((\w*)/g)].map((m) => [m[0], m[1]])) {
-      if (!(file === "client/box-list.ts" && arg === "boxesRpc")) problems.push(`${file}: ${call}`);
+      const allowed = (file === "client/box-list.ts" && arg === "boxesRpc") || (file === ROUTE_READS && (arg === "pairNotesRpc" || arg === "listenerStatusRpc"));
+      if (!allowed) problems.push(`${file}: ${call}`);
     }
-    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts") problems.push(`${file} runs a query`);
+    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS) problems.push(`${file} runs a query`);
     for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
       if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
     }
     for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
       const allowed =
         (file === "client/settings-store.ts" && (definition === "settingsDefinition" || definition === "deviceSettings")) ||
-        (file === "client/connections-screen.tsx" && definition === "claudeSettingsDefinition");
+        (file === "client/connections-screen.tsx" && (definition === "claudeSettingsDefinition" || definition === "messagesDefinition"));
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
     if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
@@ -478,7 +496,7 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay"));
     if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   }
-  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts"]) {
+  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts", "client/sb-routes.ts", ROUTE_READS]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
   }
   return problems;
@@ -626,7 +644,7 @@ test("N6: an account's mark is placed by its position in the settings, the same 
         const v = list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) }));
         const parts = [
           ...v.sections.flatMap((s) => (s.mark === null ? [] : [{ mark: s.mark, name: s.title }])),
-          ...v.sections.flatMap((s) => s.rows.flatMap((r) => (r.account === null ? [] : [r.account]))),
+          ...v.sections.flatMap((s) => s.rows.flatMap((r) => (r.kind === "route" || r.account === null ? [] : [r.account]))),
           ...projectRows(v).flatMap((r) => (r.more?.account.value ? [r.more.account.value] : [])),
         ];
         for (const part of parts) {
@@ -652,9 +670,13 @@ test("the Connections tab's texts write an ellipsis as one character", () => {
   }
 });
 
-test("a count and what follows it are joined in the texts module, for a section of the list and a card of the map alike", () => {
-  assert.equal(CONNECTION_TEXTS.countLine("2 projects", "The active account"), "2 projects · The active account");
-  assert.equal(CONNECTION_TEXTS.countLine("2 projects", null), "2 projects");
+test("a count and what follows it: the count pill, then what follows as its own quiet text, for a section of the list and a card of the map alike; never joined into one line", () => {
+  for (const name of ["ListSection", "MapCardView"]) {
+    const holder = functionIn("client/connections-screen.tsx", name);
+    assert.equal(jsxIn(holder, "CountPill").length, 1, name);
+    const extra = jsxIn(holder, "Text").filter((t) => t.children.some((c) => c.endsWith(".extra}")));
+    assert.equal(extra.length, 1, name);
+  }
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
   assert.deepEqual(screen.match(/·/g) ?? [], []);
 });
@@ -692,7 +714,7 @@ function headerCheck(screen: string): void {
   // The header line is drawn only in the wide layout; a row takes the set of its layout.
   const widths = jsxIn(source, "Cell").map((cell) => cell.attributes.get("width"));
   assert.ok(widths.length >= 7, String(widths.length));
-  const named = ["wide", "cols"].flatMap((set) => ["box", "account", "services", "toggle"].map((column) => `${set}.${column}`));
+  const named = ["wide", "cols"].flatMap((set) => ["box", "account", "services", "routes", "toggle"].map((column) => `${set}.${column}`));
   assert.deepEqual(widths.filter((width) => width === undefined || !named.includes(width)), []);
   const header = screenFunction(screen, "ColumnHeader");
   assert.deepEqual(initializers(header, "wide").map(printed), ["look.widths.wide"]);
@@ -700,6 +722,12 @@ function headerCheck(screen: string): void {
   assert.deepEqual(initializers(line, "cols").map(printed), ['look.widths[compact ? "compact" : "wide"]']);
   // Compact, the services column (the last) takes the rest of its line, from the same start in every row.
   assert.deepEqual(jsxIn(line, "Cell").filter((c) => c.attributes.get("width") === "cols.services").map((c) => c.attributes.get("grow")), ["compact"]);
+  // So do the routes, on a line of their own compact: their count after the slot of the mark of a route needing a look,
+  // the header's name after an empty slot of the same width.
+  assert.deepEqual(jsxIn(line, "Cell").filter((c) => c.attributes.get("width") === "cols.routes").map((c) => c.attributes.get("grow")), ["compact"]);
+  const markSlots = (node: ts.Node) => jsxIn(node, "View").filter((v) => v.values.has("style") && objectOf(v.values.get("style")).get("width") === "ROUTE_MARK");
+  assert.equal(markSlots(line).length, 1);
+  assert.deepEqual(holding(header, "Cell", ["<View>", "{label(columns.routes)}"]).map((c) => [c.attributes.get("width"), markSlots(c.node).length]), [["wide.routes", 1]]);
   // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
   const slots = jsxIn(line, "View").filter((v) => v.values.has("style") && styleOf(v.values.get("style")).get("width") === "cols.toggle");
   assert.deepEqual(slots.map((v) => [...styleOf(v.values.get("style"))]), [[["width", "cols.toggle"], ["alignItems", '"flex-end"']]]);
@@ -716,7 +744,8 @@ function thirdLineCheck(screen: string): void {
   assert.equal(cells.length, 1);
   assert.equal(childrenOf(cells[0]!).children.at(-1), "{below ? null : services}");
   const third = '{below && services !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View> : null}';
-  const stacked = holding(line, "View", ["<View>", "<View>", third]);
+  const routes = '{routesCell !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{routesCell}</View> : null}';
+  const stacked = holding(line, "View", ["<View>", "<View>", third, routes]);
   assert.deepEqual(stacked.map((v) => v.elements[1]!.children), [["{cells}"]]);
   // Drawn there and nowhere else.
   const reads = nodesIn(line).filter((n) => ts.isIdentifier(n) && n.text === "services" && !(ts.isPropertyAccessExpression(n.parent) || ts.isVariableDeclaration(n.parent)));
@@ -1045,4 +1074,268 @@ test("by projects each project is its own pill card: the opened one with a stron
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
   assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
   assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);
+});
+
+// ---- Routes ------------------------------------------------------------------------------------
+
+/** The rule of the route from web-shop to research-notes, which works. */
+const ROUTE_SHOP_NOTES = (ROUTES.messages as Exclude<Inputs["messages"], string>).pairs[0]!;
+
+test("routes: a fourth tile counts them and marks that one needs a look; each row says how many routes it has", () => {
+  const v = view(ROUTES);
+  assert.deepEqual(
+    v.tiles.map((t) => [t.pivot, t.label, t.value, t.attention]),
+    [
+      ["projects", "Projects", "4", false],
+      ["accounts", "Claude accounts", "3", false],
+      ["services", "Services", "4", false],
+      ["routes", "Routes", "6", true],
+    ],
+  );
+  // Read aloud: the number, the label, and that one needs a look.
+  assert.equal(CONNECTION_TEXTS.tileLabel(v.tiles[3]!), "6 Routes, needs a look");
+  assert.equal(CONNECTION_TEXTS.tileLabel(v.tiles[0]!), "4 Projects");
+  // A route touches both its projects; the one within web-shop counts once; one that does not work marks the row.
+  assert.deepEqual(
+    projectRows(v).map((r) => [r.title, r.routes]),
+    [
+      ["billing-api", { word: "1 route", attention: true }],
+      ["blog", { word: "1 route", attention: true }],
+      ["research-notes", { word: "3 routes", attention: true }],
+      ["web-shop", { word: "5 routes", attention: true }],
+    ],
+  );
+  // Without a route: no number to look at, said in words.
+  assert.deepEqual(row(view(), "web-shop").routes, { word: "No routes", attention: false });
+  const working = view({ ...ROUTES, messages: { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), pairs: [ROUTE_SHOP_NOTES] } });
+  assert.deepEqual([row(working, "web-shop").routes, working.tiles[3]!.attention], [{ word: "1 route", attention: false }, false]);
+});
+
+test("More shows a project's routes: out and in, each with the other project and its pill, why one does not work, and the one within it", () => {
+  const v = view(ROUTES, { opened: new Set(["p-shop", "p-notes"]) });
+  const working = { tone: "success", word: "Working" };
+  const broken = { tone: "warning", word: "Not working" };
+  assert.deepEqual(row(v, "web-shop").more!.routes, [
+    { key: "to:p-gone", label: "Routes to", partner: { id: "p-gone", title: "p-gone", listed: false }, text: null, pill: broken, reason: "Paseo no longer lists the receiving project." },
+    { key: "to:p-notes", label: "", partner: { id: "p-notes", title: "research-notes", listed: true }, text: null, pill: working, reason: null },
+    {
+      key: "from:p-blog",
+      label: "Routes from",
+      partner: { id: "p-blog", title: "blog", listed: true },
+      text: null,
+      pill: broken,
+      reason: "blog doesn't have the messages service, so its agents can't send or answer messages.",
+    },
+    { key: "from:p-notes", label: "", partner: { id: "p-notes", title: "research-notes", listed: true }, text: null, pill: working, reason: null },
+    { key: "within", label: "Within this project", partner: null, text: "Between its own agents", pill: working, reason: null },
+  ]);
+  assert.deepEqual(
+    row(v, "research-notes").more!.routes.map((line) => [line.key, line.label, line.partner?.title ?? line.text, line.pill?.word ?? null]),
+    [
+      ["to:p-shop", "Routes to", "web-shop", "Working"],
+      ["from:p-billing", "Routes from", "billing-api", "Not working"],
+      ["from:p-shop", "", "web-shop", "Working"],
+    ],
+  );
+});
+
+test("while messages are off or Switchboard still sends them: every route's pill says so, and one sentence above says it once, with the jump to the Messages tab", () => {
+  const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
+  const off = view({ ...ROUTES, messages: { ...values, stage2Enabled: false } }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual(off.notices, [
+    { key: "messages", text: "Messages between projects are off.", hint: "Turn them on in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
+  ]);
+  // The pill says it; the reason is not repeated on every line.
+  for (const line of row(off, "web-shop").more!.routes.filter((l) => l.pill !== null)) assert.deepEqual([line.pill, line.reason], [{ tone: "muted", word: "Off" }, null], line.key);
+  assert.equal(off.tiles[3]!.attention, false);
+  const switchboard = view({ ...ROUTES, messages: { ...values, activeIn: "switchboard" } });
+  assert.deepEqual(switchboard.notices, [
+    { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
+  ]);
+  // The routes could not be checked: said once, with where to look.
+  const unchecked = view({ ...ROUTES, notes: { state: "failed" } });
+  assert.deepEqual(unchecked.notices, [
+    { key: "messages", text: "The routes can't be checked right now.", hint: "The Messages tab says what is wrong.", jump: { label: "Open in Messages", tab: "messages" } },
+  ]);
+  // The Agent Vault settings can't be read, so no route can be checked: one sentence per source, the Agent Vault
+  // tab's, never a second one that sends the reader to the Messages tab, which cannot say it.
+  const vaultNotice = { key: "vault", text: "The Agent Vault settings can't be read.", hint: "The Agent Vault tab says what is wrong.", jump: { label: "Open in Agent Vault", tab: "vault" } };
+  const noVault = view({ ...ROUTES, vault: "unreadable" });
+  assert.ok(noVault.sections.flatMap((s) => s.rows).length > 0);
+  assert.ok(connectionsModel(inputs({ ...ROUTES, vault: "unreadable" })).routes!.some((r) => r.state.word === "Unknown"));
+  assert.deepEqual(noVault.notices, [vaultNotice]);
+  // A read of the Messages tab that fails too still has its own sentence.
+  assert.deepEqual(view({ ...ROUTES, vault: "unreadable", listener: { state: "failed" } }).notices, [vaultNotice, unchecked.notices[0]]);
+  // Without a route, nothing to say: off or with Switchboard holds up no route.
+  assert.deepEqual(view({ messages: { ...values, pairs: [], stage2Enabled: false } }).notices, []);
+  assert.deepEqual(view(ROUTES).notices, []);
+});
+
+test("inactive-safe: while Switchboard still does the job, one sentence says so above every list and the map, with routes or none, messages on or off; every route's pill says With Switchboard", () => {
+  const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
+  const switchboard = { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } };
+  for (const stage2Enabled of [true, false]) {
+    for (const pairs of [values.pairs, []]) {
+      const given = { ...ROUTES, messages: { ...values, activeIn: "switchboard" as const, stage2Enabled, pairs } };
+      const what = `messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
+      for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) assert.deepEqual(view(given, { pivot }).notices, [switchboard], `${what}, ${pivot}`);
+      const model = connectionsModel(inputs(given));
+      assert.deepEqual(mapView(model, null).notices, [switchboard], what);
+      for (const route of model.routes!) assert.deepEqual([route.state.word, route.state.tone], ["With Switchboard", "muted"], `${what}: ${route.key}`);
+    }
+  }
+});
+
+test("the messages document still loading or not readable: its tile, its column and More say so, never that there is no route", () => {
+  const loading = view({ ...ROUTES, messages: "loading" }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual([loading.tiles[3]!.count, loading.tiles[3]!.state, loading.tiles[3]!.value], [null, "loading", "…"]);
+  assert.equal(loading.columns.routes, "Routes");
+  assert.deepEqual(row(loading, "web-shop").routes, { word: "Checking…", attention: false });
+  assert.deepEqual(row(loading, "web-shop").more!.routes.map((l) => [l.label, l.text]), [["Routes to", "Checking…"], ["Routes from", "Checking…"]]);
+  assert.deepEqual(loading.notices, []);
+  assert.deepEqual(view({ ...ROUTES, messages: "loading" }, { pivot: "routes" }).empty, { label: "Checking…", hint: null });
+  const unreadable = view({ ...ROUTES, messages: "unreadable" }, { opened: new Set(["p-shop"]) });
+  assert.deepEqual([unreadable.tiles[3]!.state, unreadable.tiles[3]!.value], ["unreadable", "Can't be read"]);
+  assert.equal(unreadable.columns.routes, null);
+  for (const r of projectRows(unreadable)) assert.equal(r.routes, null, r.title);
+  assert.deepEqual(row(unreadable, "web-shop").more!.routes.map((l) => [l.label, l.text]), [["Routes to", "Can't be read right now"], ["Routes from", "Can't be read right now"]]);
+  assert.deepEqual(unreadable.notices, [
+    { key: "messages", text: "The messages settings can't be read.", hint: "The Messages tab says what is wrong.", jump: { label: "Open in Messages", tab: "messages" } },
+  ]);
+  const byRoutes = view({ ...ROUTES, messages: "unreadable" }, { pivot: "routes" });
+  assert.deepEqual([byRoutes.sections, byRoutes.empty], [[], null]);
+  for (const v of [loading, unreadable]) for (const none of ["No routes", "No project"]) assert.ok(!stringsIn(v).includes(none), none);
+});
+
+test("by routes: every route once, those that need a look first, each with its two projects, why it does not work or what it allows, and its pill", () => {
+  const v = view(ROUTES, { pivot: "routes" });
+  assert.deepEqual(v.tiles.map((t) => t.chosen), [false, false, false, true]);
+  assert.deepEqual(v.sections.map((s) => [s.key, s.title, s.count, s.empty]), [["routes", "Routes", "6", null]]);
+  assert.deepEqual(
+    v.sections[0]!.rows.map((r) => (r.kind === "route" ? [r.title, r.from.title, r.to.title, r.within, r.hint, r.pill.word] : r.kind)),
+    [
+      ["billing-api to research-notes", "billing-api", "research-notes", false, "This route has more than one rule, so none applies; remove one.", "Not working"],
+      ["blog to web-shop", "blog", "web-shop", false, "blog doesn't have the messages service, so its agents can't send or answer messages.", "Not working"],
+      ["web-shop to p-gone", "web-shop", "p-gone", false, "Paseo no longer lists the receiving project.", "Not working"],
+      ["research-notes to web-shop", "research-notes", "web-shop", false, "Agents in research-notes may message web-shop.", "Working"],
+      ["web-shop to research-notes", "web-shop", "research-notes", false, "Agents in web-shop may message research-notes.", "Working"],
+      ["web-shop within this project", "web-shop", "web-shop", true, "Agents in web-shop may message each other.", "Working"],
+    ],
+  );
+  // The search finds a route by either of its projects; nothing found is said in one sentence.
+  const blog = view(ROUTES, { pivot: "routes", search: " BLOG " });
+  assert.deepEqual(blog.sections[0]!.rows.map((r) => r.title), ["blog to web-shop"]);
+  assert.deepEqual(view(ROUTES, { pivot: "routes", search: "zz" }).empty, { label: "No route matches.", hint: null });
+  // No route yet: the section says so.
+  const none = view({}, { pivot: "routes" });
+  assert.deepEqual(none.sections.map((s) => [s.count, s.rows.length, s.empty]), [["0", 0, "No project may message another yet."]]);
+  // A host without projects says that, as every list does.
+  assert.deepEqual(view({ ...ROUTES, projects: [] }, { pivot: "routes" }).empty, { label: BOX_TEXTS.noProjects, hint: BOX_TEXTS.noProjectsHint });
+});
+
+test("N2 for routes: no address, port or token of the messages document or the listener reaches the list, in any order with every row opened", () => {
+  const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
+  const given = inputs({
+    ...ROUTES,
+    messages: { ...values, agentAddress: "http://agents.example:18787" },
+    notes: read(values.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({ rule: { fromProject, toProject, provider, model, mode }, notes: [{ kind: "to-no-root" as const, text: pairNoteText["to-no-root"] }] }))),
+  });
+  for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) {
+    const all = stringsIn(list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) })));
+    for (const secret of ["192.0.2.10", "8787", "agents.example", "tok_secret"]) assert.equal(all.find((text) => text.includes(secret)), undefined, `${pivot}: ${secret}`);
+  }
+});
+
+// ---- Routes on the screen ----------------------------------------------------------------------
+
+/**
+ * The screen's reads of the routes, on its code or other code (the mutations), read as the compiler parses it: the
+ * messages document, and the two reads of a route's state through their one home with the Messages tab's keys, each
+ * once, as often as the box list is read (its `pace`), handed to the model as the view models take them.
+ */
+function routeReadsCheck(screen: string): void {
+  const tab = screenFunction(screen, "Connections");
+  const declared = nodesIn(tab).filter((n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList()");
+  assert.deepEqual(declared.map((d) => printed(d.name)), ["{ answer, pace }"]);
+  const calls = (name: string) => nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
+  for (const hook of ["usePairNotes", "useListenerStatus"]) assert.deepEqual(calls(hook).map((c) => c.arguments.map(printed)), [["messagesValues", "pace"]], hook);
+  assert.deepEqual(initializers(tab, "messagesValues").map(printed), ['typeof messages === "string" ? null : messages']);
+  assert.deepEqual(initializers(tab, "messages").map(printed), ["loaded(useSettings(messagesDefinition))"]);
+  const model = calls("connectionsModel");
+  assert.equal(model.length, 1);
+  const given = objectOf(model[0]!.arguments[0]);
+  assert.deepEqual(["messages", "notes", "listener"].map((key) => given.get(key)), ["messages", "notesRead(notes)", "known(listener)"]);
+  // The hooks come from their one home, the screen makes no query of its own.
+  const source = parseSource(SCREEN_FILE, screen);
+  const from = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-route-reads"');
+  assert.ok(from !== undefined && printed(from.importClause!).includes("usePairNotes") && printed(from.importClause!).includes("useListenerStatus"));
+  assert.deepEqual(calls("useQuery").length + calls("useRpc").length, 0);
+}
+
+test("the screen reads the messages document and a route's two reads with the Messages tab's keys, as often as it reads the box list", () => {
+  const screen = SCREEN();
+  routeReadsCheck(screen);
+  for (const [line, instead] of [
+    ["const notes = usePairNotes(messagesValues, pace);", "const notes = usePairNotes(messagesValues, 2000);"],
+    ["const listener = useListenerStatus(messagesValues, pace);", "const listener = useListenerStatus(messagesValues);"],
+    ["const { answer, pace } = useBoxList();", "const { answer } = useBoxList();\n  const pace = 1000;"],
+  ]) {
+    assert.throws(() => routeReadsCheck(commentedOut(screen, line!, instead!)), assert.AssertionError, line);
+  }
+  // The box list's pace is the one its query reads at.
+  const hook = functionIn("client/box-list.ts", "useBoxList");
+  assert.deepEqual(initializers(hook, "pace").map(printed), ["paceOf(query.data)"]);
+  assert.equal(objectOf(nodesIn(hook).find((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery")!.arguments[0]).get("refetchInterval"), "(q) => paceOf(q.state.data)");
+});
+
+test("each kind of row is drawn by its own line, which takes that kind alone: a project's, a pick's and a route's", () => {
+  const rowType = (name: string) => {
+    const [props] = screenFunction(SCREEN(), name).parameters;
+    const type = props?.type;
+    assert.ok(type !== undefined && ts.isTypeLiteralNode(type), name);
+    const row = type.members.find((m): m is ts.PropertySignature => ts.isPropertySignature(m) && m.name.getText() === "row");
+    return row?.type === undefined ? null : printed(row.type);
+  };
+  assert.deepEqual(["ProjectLine", "PickLine", "RouteLine"].map(rowType), ["ProjectRow", "PickRow", "RouteRow"]);
+  const tab = screenFunction(SCREEN(), "Connections");
+  for (const line of ["ProjectLine", "PickLine", "RouteLine"]) assert.deepEqual(jsxIn(tab, line).map((e) => e.attributes.get("row")), ["row"], line);
+  // A route's line names both its projects in 14/600, each with its mark, and says what it is once, as its title.
+  const route = screenFunction(SCREEN(), "RouteLine");
+  assert.deepEqual(jsxIn(route, "RouteEnd").map((e) => e.attributes.get("end")), ["row.from", "row.to"]);
+  const end = screenFunction(SCREEN(), "RouteEnd");
+  assert.deepEqual(jsxIn(end, "ProjectMark").length, 1);
+  assert.deepEqual(
+    jsxIn(end, "Text").map((t) => [t.attributes.get("numberOfLines"), objectOf(t.values.get("style")).get("fontSize"), objectOf(t.values.get("style")).get("fontWeight")]),
+    [["1", "scale.base", '"600"']],
+  );
+  assert.ok(jsxIn(route).some((e) => e.attributes.get("accessibilityLabel") === "row.title"));
+});
+
+test("a route's pill stands in a slot as wide as the widest of the route words, wherever a route stands: More's lines and the list by routes", () => {
+  const screen = SCREEN();
+  const pill = screenFunction(screen, "RoutePill");
+  assert.deepEqual(initializers(pill, "sizers").map(printed), ['ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme}/>)']);
+  assert.deepEqual(returnedJsx(pill).map((e) => [e.tag, e.attributes.get("sizers"), e.attributes.get("align")]), [["WordSlot", "sizers", "align"]]);
+  const source = parseSource(SCREEN_FILE, screen);
+  const words = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-routes"');
+  assert.ok(words !== undefined && printed(words.importClause!).includes("ROUTE_WORDS"));
+  // No other slot or state pill on the screen: every route's pill is this one.
+  const own = source.statements.find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "RoutePill")!;
+  const outside = (tag: string) => jsxIn(source, tag).filter((e) => !nodesIn(own).includes(e.node));
+  assert.deepEqual([...outside("WordSlot"), ...outside("StatusPill")].map((e) => e.tag), []);
+  assert.ok(jsxIn(functionIn(SCREEN_FILE, "MoreDetails"), "RoutePill").length === 1 && jsxIn(functionIn(SCREEN_FILE, "RouteLine"), "RoutePill").length === 1);
+});
+
+test("the tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two", () => {
+  const tile = screenFunction(SCREEN(), "TileButton");
+  assert.deepEqual(jsxIn(tile, "LookMark").map((e) => e.attributes.get("theme")), ["theme"]);
+  assert.ok(nodesIn(tile).some((n) => ts.isConditionalExpression(n) && printed(n.condition) === "tile.attention"));
+  const mark = screenFunction(SCREEN(), "LookMark");
+  assert.deepEqual(initializers(mark, "warning").map(printed), ['pillColors("warning", theme.colors)']);
+  assert.deepEqual(returnedJsx(mark).map((e) => e.attributes.get("accessibilityLabel")), ["CONNECTION_TEXTS.needsLook"]);
+  // On a phone the tiles wrap two to a line, so no label is cut.
+  const tab = screenFunction(SCREEN(), "Connections");
+  const row = jsxIn(tab, "View").filter((v) => v.attributes.get("accessibilityRole") === '"tablist"');
+  assert.deepEqual(row.map((v) => objectOf(v.values.get("style")).get("flexWrap")), ['"wrap"']);
+  assert.deepEqual(returnedJsx(tile).map((p) => objectOf((p.values.get("style") as ts.ArrowFunction).body).get("flexBasis")), ['phone ? "40%" : 0']);
 });

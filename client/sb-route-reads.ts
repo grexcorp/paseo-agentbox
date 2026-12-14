@@ -1,0 +1,54 @@
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useRpc } from "@getpaseo/plugin/client";
+import { listenerStatusRpc, pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
+import type { Settings } from "../shared/switchboard/settings";
+import { SB_LISTENER_KEY, SB_PAIR_NOTES_KEY } from "./keys";
+import { jobHere, type Known } from "./sb-phase";
+import type { ListenerStatus } from "./sb-routes";
+
+/*
+ * The two reads a route's state needs besides the messages document (`routeState` in client/sb-routes.ts): the notes on
+ * the pair rules and the listener's state. One home for both, so the Messages tab and the Connections tab read them with
+ * one key each and share what was read. What one read before stays while it is read again, so nothing jumps.
+ */
+
+/** How often a read is made again: a fixed pace, one that follows what was read, or never by itself. */
+export type Pace<T> = number | false | ((data: T | undefined) => number | false);
+
+/** A query as the view models take it: read (also while it is read again), not readable, or still being read. */
+export function known<T>(query: UseQueryResult<T>): Known<T> {
+  if (query.data !== undefined) return { state: "read", value: query.data };
+  return query.isError ? { state: "failed" } : { state: "reading" };
+}
+
+/** The notes on the pair rules as the view models take them (`usePairNotes`): the rules' notes, not the answer around them. */
+export function notesRead(query: UseQueryResult<{ rules: PairNotes }>): Known<PairNotes> {
+  const read = known(query);
+  return read.state === "read" ? { state: "read", value: read.value.rules } : read;
+}
+
+/** The notes on the pair rules, read again when the rules change. */
+export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNotes }> = false): UseQueryResult<{ rules: PairNotes }> {
+  const getNotes = useRpc(pairNotesRpc);
+  return useQuery({
+    queryKey: [...SB_PAIR_NOTES_KEY, values === null ? null : JSON.stringify(values.pairs)],
+    queryFn: () => getNotes({}),
+    placeholderData: (previous) => previous,
+    refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data) : pace,
+  });
+}
+
+/**
+ * The listener as the part last applied the settings, read again when a setting it applies changes (whether the job is
+ * here, messages on, the address and the port): the part applies a change a moment after it is saved.
+ */
+export function useListenerStatus(values: Settings | null, pace: Pace<ListenerStatus> = false): UseQueryResult<ListenerStatus> {
+  const getListener = useRpc(listenerStatusRpc);
+  const applied = values === null ? null : [jobHere(values), values.stage2Enabled, values.listenAddress, values.listenPort];
+  return useQuery({
+    queryKey: [...SB_LISTENER_KEY, applied],
+    queryFn: () => getListener({}),
+    placeholderData: (previous) => previous,
+    refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data) : pace,
+  });
+}

@@ -50,8 +50,10 @@ tab's own groups (shared/box-groups.ts, client/box-groups-view.ts) only sort its
 saved in a settings document of their own; they are display only.
 The Connections tab (client/connections-model.ts, client/connections-list.ts,
 client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
-client/connections-screen.tsx, and client/box-list.ts, the one place the box list is requested,
-shared with the Boxes tab) only reads what the client already has and shows names, as a list or a
+client/connections-screen.tsx, client/sb-routes.ts, the one wording of a route's state, shared with
+the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
+Messages tab, and client/box-list.ts, the one place the box list is requested, shared with the Boxes
+tab) only reads what the client already has and shows names, as a list or a
 map; it changes nothing but which of the two this device shows (useViewChoice in
 client/settings-store.ts, device settings only). Every device setting (that view, the Overview's
 intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
@@ -94,9 +96,11 @@ Severity:
   the profile list), or is shown as anything but plain text; or a preview link that is not https
   can be opened. Any value of the groups (a group ID or name, a key, a membership) that reaches the
   box action path (an action request, the argv, the box command or its jobs).
-  For the Connections tab: it shows an address, a token, a folder path or a credential file
-  (also behind More or in the map's card), makes a request other than the box list, or changes a
-  setting (other than which view this device shows) or a box.
+  For the Connections tab: it shows an address, a port, a token, a folder path or a credential file
+  (also behind More or in the map's card), makes a request other than the box list and the two reads
+  of a route's state (`agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, through
+  client/sb-route-reads.ts), decides where the job of messages is other than by `jobHere`
+  (client/sb-phase.ts), or changes a setting (other than which view this device shows) or a box.
   For the Paseo CLI (server/paseo-cli.ts): the daemon starts a program other than `paseo` from its
   PATH, or through a shell, or with arguments other than `schedule ls --json`, `schedule delete ID
   --json` (an ID of `SCHEDULE_ID`) and Switchboard's `schedule create` shape; an option value other

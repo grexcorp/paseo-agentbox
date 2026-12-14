@@ -1,18 +1,23 @@
 import { BOX_TEXTS } from "./boxes-texts";
-import type { BoxPart, ConnectionsModel, Known, ModelAccount, ModelProject } from "./connections-model";
+import type { BoxPart, ConnectionsModel, Known, ModelAccount, ModelProject, ModelRoute, RouteEnd } from "./connections-model";
 import type { Mark } from "./claude-view";
+import type { Tone } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TabId } from "./nav";
+import { ROUTE_TEXTS, uncheckedBy } from "./sb-routes";
+
+/** Switchboard still does the job: the route's own words. */
+const ROUTE_SWITCHBOARD = ROUTE_TEXTS.switchboard;
 
 /*
- * The Connections tab as a list, made from the model (`client/connections-model.ts`): three tiles
- * that also choose what the list is sorted by (projects, Claude accounts, services), a search by
+ * The Connections tab as a list, made from the model (`client/connections-model.ts`): four tiles
+ * that also choose what the list is sorted by (projects, Claude accounts, services, routes), a search by
  * project title, and the rows, each project opened in place with More. View only: every line that
  * names something to change jumps to the tab where it is changed. Names only, as the model.
  */
 
 /** What the list is sorted by: the tile chosen. */
-export type Pivot = "projects" | "accounts" | "services";
+export type Pivot = "projects" | "accounts" | "services" | "routes";
 
 /** What the screen keeps: the tile chosen, the search as typed, and the projects opened with More. */
 export interface TabState {
@@ -52,6 +57,30 @@ export interface AccountPart {
 
 export type { BoxPart };
 
+/** A route's pill: its state word, coloured by its tone. */
+export interface RoutePill {
+  tone: Tone;
+  word: string;
+}
+
+/**
+ * A line of More about a project's routes: the other project with the route's pill and why it does not work, the
+ * route within it, or what a direction says without a route (or while the routes are not known). The label stands on
+ * the first line of a direction only.
+ */
+export interface RouteLine {
+  /** `to:ID`, `from:ID`, `within`, or `to` and `from` for a direction without a route. */
+  key: string;
+  label: string;
+  /** The other project; null within the project, and without a route. */
+  partner: RouteEnd | null;
+  /** What the line says without a partner. */
+  text: string | null;
+  pill: RoutePill | null;
+  /** Why it does not work; null while it works, or when the tab says it once above (`noticesOf`). */
+  reason: string | null;
+}
+
 /** What More shows of a project; each line with what its value says to a screen reader (`spoken`, see `spokenLine`). */
 export interface MoreView {
   /** Null without a box overview on the host. */
@@ -60,6 +89,8 @@ export interface MoreView {
   account: { label: string; value: AccountPart | null; how: string; spoken: string; jump: Jump };
   /** Spoken: the chips, or what it says without them ("None"). */
   services: { label: string; chips: string[]; none: string | null; spoken: string; jump: Jump };
+  /** Its routes out, its routes in, then the one within it. */
+  routes: RouteLine[];
 }
 
 export interface ProjectRow {
@@ -72,6 +103,8 @@ export interface ProjectRow {
   account: AccountPart | null;
   /** Null exactly when the list has no services column. */
   services: string | null;
+  /** How many routes it has, and whether one of them does not work; null exactly when the list has no routes column. */
+  routes: { word: string; attention: boolean } | null;
   open: boolean;
   toggle: { label: string; accessibilityLabel: string };
   /** What More shows; null while the row is closed. */
@@ -89,7 +122,21 @@ export interface PickRow {
   account: AccountPart | null;
 }
 
-export type Row = ProjectRow | PickRow;
+/** A route in the list by routes: its two projects, what it allows or why it does not work, and its pill. */
+export interface RouteRow {
+  kind: "route";
+  /** The route's key, `FROM>TO`. */
+  id: string;
+  /** Its name, read aloud: "web-shop to research-notes". */
+  title: string;
+  from: RouteEnd;
+  to: RouteEnd;
+  within: boolean;
+  hint: string;
+  pill: RoutePill;
+}
+
+export type Row = ProjectRow | PickRow | RouteRow;
 
 export interface Section {
   /** Tells sections apart: `projects`, `account:NAME`, `no-account`, `entry:ENTRY`, `no-services`. */
@@ -116,6 +163,8 @@ export interface Tile {
   state: Known;
   value: string;
   chosen: boolean;
+  /** Whether one of what it counts needs a look (a route that does not work). */
+  attention: boolean;
 }
 
 /** The columns of the rows by projects, named in the header line; a column left out is null in the header and in every row. */
@@ -123,11 +172,12 @@ export interface Columns {
   box: string | null;
   account: string | null;
   services: string | null;
+  routes: string | null;
 }
 
 /** What could not be read, in one sentence, with where to look. */
 export interface Notice {
-  key: "boxes" | "claude" | "vault";
+  key: "boxes" | "claude" | "vault" | "messages";
   text: string;
   hint: string;
   jump: Jump;
@@ -143,11 +193,12 @@ export interface ListView {
   empty: { label: string; hint: string | null } | null;
 }
 
-/** Every jump of the tab, list and map, each naming its tab: to see the box, to change the account or the services or see why their document cannot be read, to add an account. */
+/** Every jump of the tab, list and map, each naming its tab: to see the box, to change the account or the services or see why their document cannot be read, to add an account, to see the messages. */
 export const JUMPS = {
   boxes: { label: CONNECTION_TEXTS.openIn("boxes"), tab: "boxes" },
   claude: { label: CONNECTION_TEXTS.openIn("claude"), tab: "claude" },
   vault: { label: CONNECTION_TEXTS.openIn("vault"), tab: "vault" },
+  messages: { label: CONNECTION_TEXTS.openIn("messages"), tab: "messages" },
   addAccount: { label: CONNECTION_TEXTS.addAccount, tab: "claude" },
 } as const satisfies Record<string, Jump>;
 
@@ -172,29 +223,66 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
   if (model.vault === "unreadable") {
     notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vault });
   }
+  const messages = messagesNotice(model);
+  if (messages !== null) notices.push({ key: "messages", ...messages, jump: JUMPS.messages });
   return notices;
 }
 
+/**
+ * The one sentence about the routes, said once above them, where a pill alone would say it on every route: the messages
+ * document cannot be read; Switchboard still sends them (said with routes or none, messages on or off: the tab is
+ * inactive-safe); messages are off (every route then waits for it; without a route nothing does); or a read of the
+ * Messages tab keeps the routes from being checked. A route that only the Agent Vault settings keep from being checked
+ * is said by their notice, one sentence per source.
+ */
+function messagesNotice(model: ConnectionsModel): { text: string; hint: string } | null {
+  if (model.messages === "unreadable") return { text: CONNECTION_TEXTS.messagesUnreadable, hint: CONNECTION_TEXTS.saysWhy("messages") };
+  if (model.withSwitchboard) return { text: ROUTE_SWITCHBOARD, hint: CONNECTION_TEXTS.takeOver };
+  const states = (model.routes ?? []).map((r) => r.state);
+  if (states.some((s) => s.word === "Off")) return { text: CONNECTION_TEXTS.messagesOff, hint: CONNECTION_TEXTS.turnOn };
+  const unchecked = uncheckedBy(states);
+  if (unchecked !== null && unchecked !== "services") return { text: CONNECTION_TEXTS.unchecked, hint: CONNECTION_TEXTS.saysWhy("messages") };
+  return null;
+}
+
+/** Whether a route needs a look: it does not work for a reason of its own. */
+const needsLook = (route: ModelRoute) => route.state.tone === "warning";
+
+/** A route's pill, and why it does not work: not where the notice above says it once for every route (a muted pill). */
+const pillOf = (route: ModelRoute): { pill: RoutePill; reason: string | null } => ({
+  pill: { tone: route.state.tone, word: route.state.word },
+  reason: route.state.tone === "muted" ? null : route.state.reason,
+});
+
+/** Every route of a project, each once: out, in, and the one within it. */
+const routesOfProject = (p: ModelProject): ModelRoute[] => (p.routes === null ? [] : [...p.routes.out, ...p.routes.in, ...(p.routes.within === null ? [] : [p.routes.within])]);
+
+/** Whether a project has a route that needs a look: the mark in its row and on its map node. */
+export const projectNeedsLook = (p: ModelProject): boolean => routesOfProject(p).some(needsLook);
+
 export function connectionsView(model: ConnectionsModel, state: TabState): ListView {
   const { counts } = model;
-  const tile = (pivot: Pivot, n: number | null, known: Known): Tile => ({
+  const tile = (pivot: Pivot, n: number | null, known: Known, attention = false): Tile => ({
     pivot,
     label: CONNECTION_TEXTS.tiles[pivot],
     count: n,
     state: n === null ? known : "ready",
     value: n !== null ? String(n) : known === "unreadable" ? CONNECTION_TEXTS.tileCantRead : CONNECTION_TEXTS.unknown,
     chosen: state.pivot === pivot,
+    attention,
   });
   const tiles = [
     tile("projects", counts.projects, "ready"),
     tile("accounts", counts.accounts, model.claude),
     tile("services", counts.services, model.vault),
+    tile("routes", counts.routes, model.messages, (model.routes ?? []).some(needsLook)),
   ];
   const listed = model.accounts.length > 0;
   const columns: Columns = {
     box: model.boxes === "ready" || model.boxes === "loading" ? CONNECTION_TEXTS.box : null,
     account: listed || model.claude === "loading" ? CONNECTION_TEXTS.claude : null,
     services: model.vault === "unreadable" ? null : CONNECTION_TEXTS.services,
+    routes: model.messages === "unreadable" ? null : CONNECTION_TEXTS.routes,
   };
   const notices = noticesOf(model);
   if (model.projects.length === 0) {
@@ -211,6 +299,12 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   };
   const servicesLine = (p: ModelProject): string | null =>
     columns.services === null ? null : p.entries === null ? CONNECTION_TEXTS.checking : CONNECTION_TEXTS.serviceCount(p.entries.length);
+  const routesPart = (p: ModelProject): ProjectRow["routes"] => {
+    if (columns.routes === null) return null;
+    if (p.routes === null) return { word: CONNECTION_TEXTS.checking, attention: false };
+    const all = routesOfProject(p);
+    return { word: CONNECTION_TEXTS.routeCount(all.length), attention: projectNeedsLook(p) };
+  };
   const pick = (p: ModelProject, by: "accounts" | "services"): PickRow => ({
     kind: "pick",
     id: p.id,
@@ -245,8 +339,21 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   });
 
   if (state.pivot === "projects") {
-    const rows = shown.map((p) => projectRow(p, accountPart(p), servicesLine(p), state.opened.has(p.id), model.vault));
+    const rows = shown.map((p) => projectRow(p, accountPart(p), servicesLine(p), routesPart(p), state.opened.has(p.id), model));
     return finish([section("projects", CONNECTION_TEXTS.projects, rows, { count: String(rows.length) })]);
+  }
+  if (state.pivot === "routes") {
+    if (model.messages !== "ready" || model.routes === null) return unknown(model.messages);
+    const found = (end: RouteEnd) => end.title.toLowerCase().includes(needle);
+    // Those that need a look first, then those that work, then the rest; each kept in the model's order.
+    const rank = (r: ModelRoute) => (r.state.tone === "warning" ? 0 : r.state.tone === "success" ? 1 : 2);
+    const rows = model.routes
+      .filter((r) => found(r.from) || found(r.to))
+      .map((r, i) => ({ r, i }))
+      .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
+      .map(({ r }) => routeRow(r));
+    if (searching && rows.length === 0) return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noRouteMatch, hint: null } };
+    return { tiles, columns, notices, sections: [section("routes", CONNECTION_TEXTS.routes, rows, { count: String(rows.length), empty: rows.length === 0 ? CONNECTION_TEXTS.noRoutes : null })], empty: null };
   }
   if (state.pivot === "accounts") {
     if (model.claude !== "ready") return unknown(model.claude);
@@ -276,14 +383,57 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   return finish(none.rows.length > 0 ? [...sections, none] : sections);
 }
 
-function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, open: boolean, vault: Known): ProjectRow {
+function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, routes: ProjectRow["routes"], open: boolean, model: ConnectionsModel): ProjectRow {
   const toggle: ProjectRow["toggle"] = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
-  const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, open, toggle };
-  return { ...base, more: open ? moreView(p, vault) : null };
+  const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, routes, open, toggle };
+  return { ...base, more: open ? moreView(p, model) : null };
 }
 
-/** What More shows of a project: its box, its account and its services, each with the jump to where it is changed. The map shows the same. */
-export function moreView(p: ModelProject, vault: Known): MoreView {
+/** A route of the list by routes. */
+function routeRow(r: ModelRoute): RouteRow {
+  const other = r.within ? null : r.to.title;
+  const { pill, reason } = pillOf(r);
+  return {
+    kind: "route",
+    id: r.key,
+    title: CONNECTION_TEXTS.routeName(r.from.title, other),
+    from: r.from,
+    to: r.to,
+    within: r.within,
+    hint: reason ?? CONNECTION_TEXTS.routeAllows(r.from.title, other),
+    pill,
+  };
+}
+
+/**
+ * What More shows of a project's routes: each route out, then each in, each by the other project, the label on the
+ * first of a direction only; a direction without a route says so; then the route within it. While the messages
+ * document is not known, both directions say that instead.
+ */
+function routeLines(p: ModelProject, messages: Known): RouteLine[] {
+  const plain = (key: string, label: string, text: string): RouteLine => ({ key, label, partner: null, text, pill: null, reason: null });
+  if (p.routes === null) {
+    const text = messages === "unreadable" ? CONNECTION_TEXTS.cantRead : CONNECTION_TEXTS.checking;
+    return [plain("to", CONNECTION_TEXTS.routesTo, text), plain("from", CONNECTION_TEXTS.routesFrom, text)];
+  }
+  const direction = (key: "to" | "from", label: string, routes: readonly ModelRoute[]): RouteLine[] =>
+    routes.length === 0
+      ? [plain(key, label, CONNECTION_TEXTS.noRoute)]
+      : routes.map((r, i) => {
+          const partner = key === "to" ? r.to : r.from;
+          return { key: `${key}:${partner.id}`, label: i === 0 ? label : "", partner, text: null, ...pillOf(r) };
+        });
+  const within = p.routes.within;
+  return [
+    ...direction("to", CONNECTION_TEXTS.routesTo, p.routes.out),
+    ...direction("from", CONNECTION_TEXTS.routesFrom, p.routes.in),
+    ...(within === null ? [] : [{ key: "within", label: CONNECTION_TEXTS.within, partner: null, text: CONNECTION_TEXTS.ownAgents, ...pillOf(within) }]),
+  ];
+}
+
+/** What More shows of a project: its box, its account and its services, each with the jump to where it is changed, and its routes. The map shows the same. */
+export function moreView(p: ModelProject, model: Pick<ConnectionsModel, "vault" | "messages">): MoreView {
+  const { vault } = model;
   const account = p.account === null ? null : markOf(p.account);
   const chips = (p.entries ?? []).map((e) => e.label);
   const none =
@@ -306,5 +456,6 @@ export function moreView(p: ModelProject, vault: Known): MoreView {
     },
     // As the screen shows them: the chips, then what it says without them.
     services: { label: CONNECTION_TEXTS.services, chips, none, spoken: [...chips, ...(none === null ? [] : [none])].join(", "), jump: JUMPS.vault },
+    routes: routeLines(p, model.messages),
   };
 }

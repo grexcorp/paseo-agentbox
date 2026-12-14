@@ -8,13 +8,14 @@ import fc from "fast-check";
 import ts from "typescript";
 import type { PluginFontSizes } from "@getpaseo/plugin";
 import { connectionsView, START } from "../client/connections-list";
-import { MAP, mapColumnMin, mapGaps, mapWidth, PROJECT_CARD } from "../client/connections-layout";
-import { crossings, mapView, placed, projectIndex, routes, routesOnce, select, type ColumnKey, type Gap, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
-import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
+import { MAP, mapColumnMin, mapGaps, mapWidth, PROJECT_CARD, projectNodeHeight } from "../client/connections-layout";
+import { crossings, mapLeast, mapView, placed, projectIndex, routes, routesOnce, select, type ColumnKey, type Gap, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
+import { connectionsModel, type ConnectionsModel, type Inputs, type ModelRoute } from "../client/connections-model";
 import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
-import { answer, anyHost, component, inputs, NOW, params, stringsIn } from "./connections.fixtures";
+import { MAX_LIST } from "../shared/switchboard/settings";
+import { answer, anyHost, component, inputs, NOW, params, ROUTES, stringsIn } from "./connections.fixtures";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { underOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
@@ -63,7 +64,7 @@ test("the map: three columns, accounts in the settings' order, projects by title
     ],
   );
   assert.equal(v.dots, true);
-  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses" });
+  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses", route: null, notWorking: null });
   assert.deepEqual([v.hint, v.clear, v.card, v.selection, v.empty, v.notices], ["Pick anything to see what belongs to it.", null, null, null, null, []]);
 });
 
@@ -242,12 +243,18 @@ test("no projects: the list's empty sentence", () => {
 
 // ---- Properties ----------------------------------------------------------------------------------
 
-/** What the model relates: each project to its account and to each of its entries. */
+/** The routes the map draws: between two projects it shows, not within one. */
+const drawn = (m: ConnectionsModel) => (m.routes ?? []).filter((r) => !r.within && r.from.listed && r.to.listed);
+
+/** What the model relates: each project to its account and to each of its entries, and each project to those its routes go to. */
 function relations(m: ConnectionsModel): string[] {
-  return m.projects.flatMap((p) => [
-    ...(p.account === null ? [] : [`account:${p.account.name} > project:${p.id}`]),
-    ...(p.entries ?? []).map((e) => `project:${p.id} > service:${e.entry}`),
-  ]);
+  return [
+    ...m.projects.flatMap((p) => [
+      ...(p.account === null ? [] : [`account:${p.account.name} > project:${p.id}`]),
+      ...(p.entries ?? []).map((e) => `project:${p.id} > service:${e.entry}`),
+    ]),
+    ...drawn(m).map((r) => `project:${r.from.id} > project:${r.to.id}`),
+  ];
 }
 
 /** Every node of the map, as a selection, and one that has gone. */
@@ -261,7 +268,7 @@ function selections(m: ConnectionsModel): (Selection | null)[] {
   ];
 }
 
-/** The spec's words: for a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
+/** The spec's words: for a project its account, services and route partners; for an account its projects and their services; for a service its projects and their accounts. */
 function related(m: ConnectionsModel, sel: Selection): { nodes: Set<string>; lines: Set<string> } {
   const nodes = new Set<string>();
   const lines = new Set<string>();
@@ -281,6 +288,11 @@ function related(m: ConnectionsModel, sel: Selection): { nodes: Set<string>; lin
     nodes.add(`project:${p.id}`);
     withAccount(p);
     withServices(p);
+    // And the projects its routes go to or come from, with those routes.
+    for (const r of drawn(m).filter((q) => q.from.id === p.id || q.to.id === p.id)) {
+      nodes.add(`project:${r.from.id}`).add(`project:${r.to.id}`);
+      lines.add(`project:${r.from.id} > project:${r.to.id}`);
+    }
   } else if (sel.kind === "account") {
     nodes.add(`account:${sel.key}`);
     for (const p of m.projects.filter((q) => q.account?.name === sel.key)) {
@@ -989,6 +1001,9 @@ test("N11: the lines of a map at the schema's limits are worked out in a fixed b
   const unit = `projects with ${MAX_ENTRIES} services each`;
   underOnLongList("crossings", unit, CROSSINGS_BUDGETS, bigMap, (m) => crossings(m.lines, m.rects, m.gap, m.lanes));
   underOnLongList("routes", unit, ROUTES_BUDGETS, bigMap, (m) => routes(m.edges, m.nodes, 2));
+  // With the schema's most routes too (MAX_LIST, 40 of them out of one project), laid out as the screen does: measured
+  // about 10, 105 and 480 ms, as without them.
+  underOnLongList("routes with route lines", `${unit} and ${MAX_LIST} routes`, ROUTES_BUDGETS, (n) => laidOut(mapView(withRoutes(bigModel(n), MAX_LIST, 40), null)), (m) => routes(m.edges, m.nodes, 2));
 });
 
 /**
@@ -1006,14 +1021,37 @@ function bigModel(projects: number): ConnectionsModel {
       account: accounts[p % accounts.length]!,
       how: "",
       entries: entries.slice(p * MAX_ENTRIES, (p + 1) * MAX_ENTRIES),
+      routes: { out: [], in: [], within: null },
     })),
     boxes: "none",
     claude: "ready",
     vault: "ready",
+    messages: "ready",
     accounts,
     entries,
-    counts: { projects, accounts: accounts.length, services: entries.length },
+    routes: [],
+    withSwitchboard: false,
+    counts: { projects, accounts: accounts.length, services: entries.length, routes: 0 },
   };
+}
+
+/**
+ * `model` with `n` routes, the first `out` of them from its first project to the next ones in turn, the rest between
+ * projects spread over the list, each to the one some rows on, all working: what `mapView` gets with that many routes.
+ */
+function withRoutes(model: ConnectionsModel, n: number, out = 0): ConnectionsModel {
+  const ps = model.projects.map((p) => ({ ...p, routes: { out: [] as ModelRoute[], in: [] as ModelRoute[], within: null } }));
+  const end = (i: number) => ({ id: ps[i]!.id, title: ps[i]!.title, listed: true });
+  const routes: ModelRoute[] = [];
+  for (let k = 0; k < n; k++) {
+    const [a, b] = k < out && k + 1 < ps.length ? [0, 1 + k] : [(k * 7) % ps.length, (k * 7 + 1 + (k % 13)) % ps.length];
+    if (a === b || routes.some((r) => r.key === `${ps[a]!.id}>${ps[b]!.id}`)) continue;
+    const route: ModelRoute = { key: `${ps[a]!.id}>${ps[b]!.id}`, from: end(a), to: end(b), within: false, state: { tone: "success", word: "Working", reason: null } };
+    routes.push(route);
+    ps[a]!.routes.out.push(route);
+    ps[b]!.routes.in.push(route);
+  }
+  return { ...model, projects: ps, routes, counts: { ...model.counts, routes: routes.length } };
 }
 
 /**
@@ -1034,7 +1072,37 @@ test("N10: the map's view of a model at the schema's limits is made in a fixed b
     mapView(m, { kind: "service", key: "s0" });
     mapView(m, { kind: "account", key: "a0" });
   });
+  // With the schema's most routes too (MAX_LIST rules, each a route of its own), and a project selected: measured about
+  // 21, 50 and 215 ms, within the same budgets.
+  underOnLongList("mapView with routes", `${unit} and ${MAX_LIST} routes`, MAP_VIEW_BUDGETS, (n) => withRoutes(bigModel(n), MAX_LIST, 40), (m) => {
+    mapView(m, null);
+    mapView(m, { kind: "project", key: "p0" });
+    mapView(m, { kind: "account", key: "a0" });
+  });
 });
+
+/**
+ * A project with 4 routes out and one with 40, on a map of 41 projects, and the budget of the map's view in
+ * milliseconds: the ports are ordered by the partner's row and the lanes by the route's length, one sort each, never
+ * by trying orders (40 routes have 40! orders). Measured on a quiet machine: the view about 0.7 ms for 4 and 0.8 ms
+ * for 40, the route lines about 1 ms for 4 and 0.7 ms for 40.
+ */
+const PORT_BUDGETS: ReadonlyArray<[number, number]> = [
+  [4, 15],
+  [40, 15],
+];
+
+test("N13: a project with 40 routes out lays out its ports in a fixed small budget, as one with 4 does", () => {
+  underOnLongList("ports", "routes out of one project", PORT_BUDGETS, (n) => withRoutes(bigModelOf(41), n, n), (m) => mapView(m, { kind: "project", key: "p0" }));
+  // And the lines of those 40 placed on screen, as `routes` works them out.
+  underOnLongList("route lines", "routes out of one project", PORT_BUDGETS, (n) => laidOut(mapView(withRoutes(bigModelOf(41), n, n), null)), ({ edges, nodes }) => routes(edges, nodes, 2));
+});
+
+/** `bigModel` without its services: projects, three accounts. */
+const bigModelOf = (projects: number): ConnectionsModel => {
+  const m = bigModel(projects);
+  return { ...m, entries: [], projects: m.projects.map((p) => ({ ...p, entries: [] })), counts: { ...m.counts, services: 0 } };
+};
 
 /** The projects a node stands for, by a walk over the projects for each node: the map's way before its index, kept only here as the reference. */
 const projectsByWalk = (m: ConnectionsModel) => ({ kind, key }: Selection) =>
@@ -1110,7 +1178,11 @@ function linesCheck(screen: string): void {
   );
   // An account's strong line in its mark's colour, a strong service line in the strong line colour, faint ones fainter.
   assert.equal(only("colors"), "mapLineColors(theme.colors)");
-  assert.equal(only("colorOf"), "(line: MapEdge) => (!line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong)");
+  // A route's line in its state's colour: the warning colour where it does not work, strong in the text colour.
+  assert.equal(
+    only("colorOf"),
+    "(line: MapEdge) => (line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong)",
+  );
   // Strong lines last, over the faint ones.
   assert.equal(only("lines"), "useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed])");
   // Drawn before the columns, so the nodes lie on top.
@@ -1211,6 +1283,23 @@ function nodeCheck(screen: string): void {
   );
 }
 
+test("a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the others keep their least height; a route within a project shows by its mark in its state's colour", () => {
+  const panel = functionIn("client/connections-screen.tsx", "MapPanel");
+  assert.deepEqual(jsxIn(panel, "MapNodeButton").map((e) => e.attributes.get("height")), ['column.key === "projects" ? projectNodeHeight(map.ports, scale) : null']);
+  const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
+  const style = returnedJsx(node)[0]!.values.get("style") as ts.ArrowFunction;
+  assert.equal(objectOf(style.body).get("height"), "height ?? undefined");
+  const within = jsxIn(node, "Icon").filter((i) => i.attributes.get("name") === '"Repeat"');
+  assert.deepEqual(within.map((i) => i.attributes.get("color")), ["pillColors(node.within.tone, theme.colors).text"]);
+  // The legend says what a route's line and one that does not work look like, in their colours.
+  const legend = jsxIn(panel, "LegendLine").map((e) => [e.attributes.get("color"), e.attributes.get("label")]);
+  assert.deepEqual(legend, [
+    ["quiet", "map.legend.uses"],
+    ['routeLineColor("success", false, theme.colors)', "map.legend.route"],
+    ['routeLineColor("warning", false, theme.colors)', "map.legend.notWorking"],
+  ]);
+});
+
 test("the map node's check reads code, not text: a rule kept only in a comment and replaced fails it", () => {
   const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
   nodeCheck(screen);
@@ -1229,4 +1318,169 @@ test("the web announces what is selected: the List or Map switch sets aria-selec
   assert.match(toggle, /accessibilityRole="tab"/);
   assert.match(toggle, /aria-selected=\{chosen === view\}/);
   assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
+});
+
+// ---- Routes on the map ---------------------------------------------------------------------------
+
+/**
+ * `v` laid out as the screen does at scale 1: three columns of the least width, the gaps of `v.gaps` apart, the nodes
+ * stacked a node gap apart, a project as tall as its ports need (`projectNodeHeight`).
+ */
+function laidOut(v: MapView): { edges: MapEdge[]; nodes: Map<string, Placed> } {
+  const width = MAP.columnMin;
+  const x = { accounts: 0, projects: width + v.gaps.projects, services: 2 * width + v.gaps.projects + v.gaps.services };
+  const nodes = new Map<string, Placed>();
+  for (const c of v.columns) {
+    const height = c.key === "projects" ? projectNodeHeight(v.ports, typeScale(undefined)) : MAP.node.minHeight;
+    c.nodes.forEach((n, i) => nodes.set(n.id, { column: c.key, rect: { x: x[c.key], y: i * (height + MAP.nodeGap), width, height } }));
+  }
+  return { edges: v.edges, nodes };
+}
+
+test("routes on the map: a line from project to project for each route between two projects it shows, with its ports, its lane and its state", () => {
+  const v = mapView(connectionsModel(inputs(ROUTES)), null);
+  // The projects by title: billing-api, blog, research-notes, web-shop. No line within web-shop or to the removed project.
+  assert.deepEqual(
+    v.edges.filter((e) => e.kind === "route").map((e) => [edge(e), e.route]),
+    [
+      ["project:p-billing > project:p-notes", { exit: -1, entry: 1, lane: 2, tone: "warning" }],
+      ["project:p-blog > project:p-shop", { exit: -1, entry: 2, lane: 3, tone: "warning" }],
+      // research-notes takes the route from billing-api above it on its first port in, the one from web-shop below it next.
+      ["project:p-notes > project:p-shop", { exit: -1, entry: 1, lane: 0, tone: "success" }],
+      ["project:p-shop > project:p-notes", { exit: -1, entry: 2, lane: 1, tone: "success" }],
+    ],
+  );
+  // The other lines carry no route plan.
+  for (const e of v.edges.filter((f) => f.kind !== "route")) assert.equal(e.route, undefined, edge(e));
+  // Two routes reach research-notes and web-shop each: their nodes are as tall as two ports below the account's line need.
+  assert.equal(v.ports, 2);
+  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses", route: "Route", notWorking: "Not working" });
+  assert.deepEqual(v.gaps, mapGaps(3, 4, 4));
+  // A project's node says its routes, the one within it, and that one needs a look (each here has one that does not work).
+  assert.deepEqual(
+    column(v, "projects").nodes.map((n) => [n.label, n.within, n.accessibilityLabel]),
+    [
+      ["billing-api", null, "billing-api: No account, 1 service, Stopped, 1 route, needs a look"],
+      ["blog", null, "blog: Work, 1 service, No box yet, 1 route, needs a look"],
+      ["research-notes", null, "research-notes: personal, 1 service, Not working, 3 routes, needs a look"],
+      ["web-shop", { tone: "success", word: "Working" }, "web-shop: Work, 4 services, Running, 5 routes, within this project: Working, needs a look"],
+    ],
+  );
+  // Selected, web-shop lights the projects of its routes and its route lines; an account lights none.
+  const shop = mapView(connectionsModel(inputs(ROUTES)), { kind: "project", key: "p-shop" });
+  assert.deepEqual(strong(shop).filter((e) => e.endsWith("project:p-shop") || e.startsWith("project:p-shop > project")).sort(), [
+    "account:work > project:p-shop",
+    "project:p-blog > project:p-shop",
+    "project:p-notes > project:p-shop",
+    "project:p-shop > project:p-notes",
+  ]);
+  assert.ok(undimmed(shop).includes("project:p-blog") && undimmed(shop).includes("project:p-notes"));
+  const work = mapView(connectionsModel(inputs(ROUTES)), { kind: "account", key: "work" });
+  assert.deepEqual(work.edges.filter((e) => e.kind === "route" && e.strong), []);
+  // The messages document's sentence stands above the map, as above the list.
+  const off = mapView(connectionsModel(inputs({ ...ROUTES, messages: { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), stage2Enabled: false } })), null);
+  assert.deepEqual(off.notices.map((n) => n.key), ["messages"]);
+  assert.deepEqual(off.legend.notWorking, null);
+});
+
+test("a project with a route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route", () => {
+  const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
+  // billing-api's doubled rule, blog's route without the messages service, web-shop's route to a removed project.
+  const v = mapView(connectionsModel(inputs({ ...ROUTES, messages: { ...values, pairs: values.pairs.filter((r) => r.fromProject !== "p-billing") } })), null);
+  assert.deepEqual(
+    column(v, "projects").nodes.map((n) => [n.label, n.look, n.accessibilityLabel.endsWith(", needs a look")]),
+    [
+      ["billing-api", false, false],
+      ["blog", true, true],
+      ["research-notes", false, false],
+      ["web-shop", true, true],
+    ],
+  );
+  // Accounts and services have none; messages off: no route needs a look.
+  for (const c of ["accounts", "services"] as const) for (const n of column(v, c).nodes) assert.equal(n.look, false, n.id);
+  const off = mapView(connectionsModel(inputs({ ...ROUTES, messages: { ...values, stage2Enabled: false } })), null);
+  for (const n of column(off, "projects").nodes) assert.deepEqual([n.look, n.accessibilityLabel.includes("needs a look")], [false, false], n.id);
+  // On screen the mark stands on the node, read as its words by the node's label (the mark itself is hidden then).
+  const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
+  const marks = nodesIn(node).filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.condition) === "node.look");
+  assert.equal(marks.length, 1);
+  assert.equal(jsxIn(marks[0]!.whenTrue, "LookMark").length, 1);
+  assert.deepEqual(
+    jsxIn(marks[0]!.whenTrue, "View").map((e) => [e.attributes.get("accessibilityElementsHidden"), e.attributes.get("importantForAccessibility")]),
+    [["true", '"no-hide-descendants"']],
+  );
+});
+
+test("N13: route lines on screen: each leaves its sender's left edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own between the accounts' lanes and the projects, the shortest nearest them", () => {
+  const check = (v: MapView, ratio: number) => {
+    const { edges, nodes } = laidOut(v);
+    const lines = routes(edges, nodes, ratio);
+    const projectsLeft = Math.min(...[...nodes.values()].filter((n) => n.column === "projects").map((n) => n.rect.x));
+    const accountLanes = lines.filter((d) => d.kind === "account").map((d) => d.lane);
+    const routeLines = lines.filter((d) => d.kind === "route");
+    const step = MAP.ports.step;
+    for (const d of routeLines) {
+      const [from, to] = [nodes.get(d.from)!.rect, nodes.get(d.to)!.rect];
+      const [start, , , end] = d.points as [Point, Point, Point, Point];
+      // From and into a left edge, on odd rows, a port's rows (two steps) per place from the account line's row.
+      assert.deepEqual([start.x, end.x], [from.x, to.x]);
+      const accountRow = (r: Rect) => 2 * step * Math.round((r.y + r.height / 2 - step) / (2 * step)) + step;
+      assert.equal(start.y, accountRow(from) + d.route!.exit * 2 * step, edge(d));
+      assert.equal(end.y, accountRow(to) + d.route!.entry * 2 * step, edge(d));
+      assert.ok(d.route!.exit < 0 && d.route!.entry > 0, edge(d));
+      // Inside its node, away from its round ends.
+      for (const [y, r] of [[start.y, from], [end.y, to]] as const) assert.ok(y >= r.y + step && y <= r.y + r.height - step, `${edge(d)}: ${y} in ${r.y} to ${r.y + r.height}`);
+      assert.deepEqual(d.points, [start, { x: d.lane, y: start.y }, { x: d.lane, y: end.y }, end]);
+      // Left of the projects, right of every account lane, each lane its own and a spacing from the next.
+      assert.ok(d.lane <= projectsLeft - MAP.lanes.margin, `${d.lane}`);
+      for (const a of accountLanes) assert.ok(d.lane - a >= MAP.lanes.spacing - 1e-9, `${d.lane} ${a}`);
+      assert.equal(d.lane, projectsLeft - MAP.lanes.margin - (d.route!.lane + 0.5) * MAP.lanes.spacing);
+      // Drawn on whole device pixels, each piece meeting the next.
+      for (const p of d.pieces) for (const value of [p.left, p.top]) assert.ok(Math.abs(value * ratio - Math.round(value * ratio)) < 1e-6, `${value} at ${ratio}x`);
+      assert.ok(d.pieces.every((p) => p.left >= d.lane - d.stroke - 1 && p.left <= Math.max(start.x, end.x)), JSON.stringify(d.pieces));
+    }
+    // The shorter a route, the nearer its lane to the projects.
+    const span = (d: Route) => Math.abs(d.points[0]!.y - d.points[3]!.y);
+    for (const a of routeLines) for (const b of routeLines) if (span(a) + 2 * 2 * step * (v.ports + 1) < span(b)) assert.ok(a.lane > b.lane, `${edge(a)} ${edge(b)}`);
+    return routeLines.length;
+  };
+  for (const ratio of [1, 2, 2.625]) assert.equal(check(mapView(connectionsModel(inputs(ROUTES)), null), ratio), 4);
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const m = connectionsModel(given);
+      assert.equal(check(mapView(m, null), 2), drawn(m).length);
+    }),
+    params,
+  );
+  // 40 routes out of one project: its ports all within its node.
+  assert.equal(check(mapView(withRoutes(bigModelOf(41), 40, 40), null), 1), 40);
+});
+
+test("N8: the map's least width comes from the counts alone: the same counts with names of 4 and of 60 characters give the same width, at every Interface size", () => {
+  const named = (length: number) => {
+    const name = (i: number) => `${String.fromCharCode(97 + i)}`.repeat(length);
+    const projects = ["p-shop", "p-notes", "p-billing", "p-blog"].map((id, i) => ({ id, rootPath: `/srv/${i}`, title: name(i) }));
+    const claude = claudeSettingsSchema.parse({ accounts: [0, 1, 2].map((i) => ({ name: `a${i}`, label: name(i + 4) })), activeAccount: "a0" });
+    return connectionsModel(inputs({ ...ROUTES, projects, claude }));
+  };
+  const [short, long] = [named(4), named(60)];
+  assert.ok(long.projects.every((p) => p.title.length === 60) && short.projects.every((p) => p.title.length === 4));
+  for (const base of [10, 14, 15, 21]) {
+    const s = typeScale({ base } as PluginFontSizes);
+    assert.equal(mapLeast(long, s), mapLeast(short, s), String(base));
+    // The counts: three accounts, four services and four routes drawn.
+    assert.equal(mapLeast(short, s), mapWidth(3, 4, s, 4), String(base));
+  }
+});
+
+test("the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a margin between them", () => {
+  assert.deepEqual(mapGaps(3, 7, 0), mapGaps(3, 7));
+  assert.equal(mapGaps(3, 7, 4).projects, Math.max(MAP.gapMin.projects, 3 * MAP.lanes.margin + 7 * MAP.lanes.spacing));
+  assert.equal(mapGaps(3, 7, 40).projects, 3 * MAP.lanes.margin + 43 * MAP.lanes.spacing);
+  assert.equal(mapWidth(3, 7, typeScale(undefined), 40) - mapWidth(3, 7, typeScale(undefined)), mapGaps(3, 7, 40).projects - mapGaps(3, 7).projects);
+  // A project's node grows by a port's rows above and below for each port on its busier side.
+  for (const s of [typeScale(undefined), typeScale({ base: 21 } as PluginFontSizes)]) {
+    assert.equal(projectNodeHeight(0, s), s.px(MAP.node.minHeight));
+    assert.equal(projectNodeHeight(3, s), s.px(MAP.node.minHeight) + 3 * 4 * MAP.ports.step);
+  }
 });

@@ -271,6 +271,8 @@ export interface FactJump {
 /** What every line of a More panel has besides its value. */
 interface FactParts {
   label: string;
+  /** What tells the line apart where labels repeat or are empty (a direction's routes after its first); its label else. */
+  id?: string;
   /** A pill after the value, in a slot of its own. */
   pill?: ReactNode;
   /** A button that does something here ("Change…", "Copy"), with its words, at the line's right end. */
@@ -346,7 +348,7 @@ export function Facts({
         const chevron = fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale} /> : null;
         if (stacked) {
           return (
-            <View key={fact.label} style={divider}>
+            <View key={fact.id ?? fact.label} style={divider}>
               <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", gap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 8 }} spoken={spoken}>
                 <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                   <Text style={label}>{fact.label}</Text>
@@ -364,7 +366,7 @@ export function Facts({
           );
         }
         return (
-          <View key={fact.label} style={divider}>
+          <View key={fact.id ?? fact.label} style={divider}>
             <FactLine jump={fact.jump} theme={theme} style={{ flexDirection: "row", alignItems: "center", columnGap: MORE_GAP, minHeight: MORE_LINE, paddingVertical: 6 }} spoken={spoken}>
               <Text style={{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }}>{fact.label}</Text>
               <View style={{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }}>

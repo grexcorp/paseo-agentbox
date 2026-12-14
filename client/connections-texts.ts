@@ -6,6 +6,9 @@ import { SETTINGS_TABS, type TabId } from "./nav";
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 const SERVICES = "Services";
+const ROUTES = "Routes";
+const NEEDS_LOOK = "Needs a look";
+const WITHIN = "Within this project";
 
 /*
  * Every text of the Connections tab, in one place: the model (`client/connections-model.ts`), the
@@ -17,10 +20,10 @@ const SERVICES = "Services";
 
 export const CONNECTION_TEXTS = {
   intro: "What each project uses. Changes are made in the other tabs.",
-  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES },
-  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it. */
-  tileLabel: ({ value, label, state }: { value: string; label: string; state: string }) =>
-    state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`,
+  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES, routes: ROUTES },
+  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it, and that one needs a look. */
+  tileLabel: ({ value, label, state, attention }: { value: string; label: string; state: string; attention: boolean }) =>
+    `${state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`}${attention ? `, ${NEEDS_LOOK.toLowerCase()}` : ""}`,
   /** A tile's number while it is not known yet. */
   unknown: "…",
   /** In place of a tile's number when its settings cannot be read. */
@@ -36,8 +39,6 @@ export const CONNECTION_TEXTS = {
   services: SERVICES,
   serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
   projectCount: (n: number) => count(n, "project"),
-  /** A section's or a map card's count, and what follows it (that the account is the active one). */
-  countLine: (count: string, extra: string | null) => (extra === null ? count : `${count} · ${extra}`),
   none: "None",
   checking: BOX_TEXTS.checking,
   /** In a row or under More, where a document that cannot be read leaves a value unknown. */
@@ -71,6 +72,39 @@ export const CONNECTION_TEXTS = {
     return parts.length === 0 ? said : `${said}: ${parts.join(", ")}`;
   },
   service: "Service",
+
+  /**
+   * Routes: a route lets the agents of one project message those of another. The word stands on the tile, the column,
+   * the section, the More lines and the legend.
+   */
+  routes: ROUTES,
+  routeCount: (n: number) => (n === 0 ? "No routes" : count(n, "route")),
+  routesTo: "Routes to",
+  routesFrom: "Routes from",
+  /** In More, where a direction has no route. */
+  noRoute: "No project",
+  within: WITHIN,
+  /** A route within a project, where a line names the other project. */
+  ownAgents: "Between its own agents",
+  /** A route read aloud and in a row: "web-shop to research-notes", "web-shop within this project". */
+  routeName: (from: string, to: string | null) => (to === null ? `${from} ${WITHIN.toLowerCase()}` : `${from} to ${to}`),
+  /** What a route allows, where it works or waits. */
+  routeAllows: (from: string, to: string | null) => (to === null ? `Agents in ${from} may message each other.` : `Agents in ${from} may message ${to}.`),
+  /** A project's route within it, read aloud on the map: "within this project: Working". */
+  withinState: (word: string) => `${WITHIN.toLowerCase()}: ${word}`,
+  noRoutes: "No project may message another yet.",
+  noRouteMatch: "No route matches.",
+  /** A mark beside what does not work, read aloud. */
+  needsLook: NEEDS_LOOK,
+  messagesUnreadable: "The messages settings can't be read.",
+  /** Said once above the routes while they all wait for one thing. */
+  messagesOff: "Messages between projects are off.",
+  turnOn: "Turn them on in the Messages tab.",
+  takeOver: "Take over in the Messages tab.",
+  unchecked: "The routes can't be checked right now.",
+  /** The map's legend for the routes. */
+  route: "Route",
+  notWorking: "Not working",
 
   /** A jump to the tab where something is changed or explained: it always names the tab. */
   openIn: (id: TabId) => titleCase(`Open in ${tabTitle(id)}`),

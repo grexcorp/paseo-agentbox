@@ -1,14 +1,16 @@
 import { sameData } from "../shared/same-data";
 import type { Dot } from "./boxes-view";
-import { MAP, mapGaps } from "./connections-layout";
-import { accountFacts, JUMPS, markOf, moreView, NO_ACCOUNTS, noticesOf, type Jump, type Mark, type MoreView, type Notice } from "./connections-list";
-import type { ConnectionsModel, ModelProject } from "./connections-model";
+import type { Tone } from "./colors";
+import { MAP, mapGaps, mapWidth } from "./connections-layout";
+import { accountFacts, JUMPS, markOf, moreView, NO_ACCOUNTS, noticesOf, projectNeedsLook, type Jump, type Mark, type MoreView, type Notice, type RoutePill } from "./connections-list";
+import type { ConnectionsModel, ModelProject, ModelRoute } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
+import type { TypeScale } from "./type-scale";
 
 /*
  * The Connections tab as a map, made from the model (`client/connections-model.ts`), like the list:
  * three columns (Claude accounts, projects, services) with a line from each project to its account
- * and to each of its services. Pressing a node selects it: what belongs to it stays lit, its lines
+ * and to each of its services, and one from project to project for each route between them. Pressing a node selects it: what belongs to it stays lit, its lines
  * are drawn strong, the rest is dimmed, and a card below says what it is. View only, names only, as
  * the list; the details of a project are the list's More (`moreView`), its jumps the list's
  * (`JUMPS`). The screen only draws this; where a line runs comes from `routes`.
@@ -35,6 +37,10 @@ export interface MapNode {
   dot: Dot | null;
   /** How many projects an account or a service has; null for a project. */
   count: string | null;
+  /** A project's route within it, by its pill; null without one, and for the others. */
+  within: RoutePill | null;
+  /** Whether a project has a route that needs a look (the list's mark in its row); false for the others. */
+  look: boolean;
   selected: boolean;
   dimmed: boolean;
   /** What it is and what it relates to, for a screen reader. */
@@ -55,14 +61,32 @@ export interface MapColumn {
   note: MapNote | null;
 }
 
-/** A line, always from a node of a column to one of the next: an account to a project, a project to a service. */
+/**
+ * A line, from a node of a column to one of the next (an account to a project, a project to a service), or a route
+ * from a project to another.
+ */
 export interface MapEdge {
   from: string;
   to: string;
-  kind: "account" | "service";
-  /** An account line's colour: its account's mark slot; null for a service line. */
+  kind: "account" | "service" | "route";
+  /** An account line's colour: its account's mark slot; null for a service line and a route. */
   slot: number | null;
   strong: boolean;
+  /** A route's plan; none for the other lines. */
+  route?: RoutePlan;
+}
+
+/**
+ * Where a route runs, from the order of the projects alone: its port on each project's left edge, counted in ports
+ * from where the account's line arrives (routes out above it, so less than 0; routes in below it, more than 0), each
+ * project's ordered by the partner's row; and its lane, counted from the projects, the shortest route nearest them.
+ * Its state's tone colours it.
+ */
+export interface RoutePlan {
+  exit: number;
+  entry: number;
+  lane: number;
+  tone: Tone;
 }
 
 export type MapCard =
@@ -88,12 +112,15 @@ export interface MapView {
   /** Whether projects keep a place for a box dot: only with a box overview, also while it loads. */
   dots: boolean;
   edges: MapEdge[];
-  legend: { box: string | null; uses: string };
+  /** The words of the legend: a box running, a line of use, and, with routes, a route and one that does not work. */
+  legend: { box: string | null; uses: string; route: string | null; notWorking: string | null };
+  /** The most ports a project has on one side of its account's line: each project's node is as tall as they need. */
+  ports: number;
   /** What to do, without a selection. */
   hint: string | null;
   /** The words of the button that clears the selection; null without one. */
   clear: string | null;
-  /** The box list's sentence when it cannot be had; the settings' sentences stand in their columns. */
+  /** The box list's sentence when it cannot be had, and the routes' (`noticesOf`); the settings' sentences stand in their columns. */
   notices: Notice[];
   /** One plain sentence instead of the map: no projects. */
   empty: { label: string; hint: string | null } | null;
@@ -139,15 +166,61 @@ export function projectIndex(model: ConnectionsModel): ProjectsOf {
   return ({ kind, key }) => index[kind].get(key) ?? [];
 }
 
-/** For a project its account and services; for an account its projects and their services; for a service its projects and their accounts. */
+/** For a project its account, services and the projects of its routes; for an account its projects and their services; for a service its projects and their accounts. */
 function relatedTo(projectsOf: ProjectsOf, sel: Selection): Set<string> {
   const lit = new Set([idOf(sel.kind, sel.key)]);
   for (const p of projectsOf(sel)) {
     lit.add(idOf("project", p.id));
     if (sel.kind !== "account" && p.account !== null) lit.add(idOf("account", p.account.name));
     if (sel.kind !== "service") for (const e of p.entries ?? []) lit.add(idOf("service", e.entry));
+    if (sel.kind === "project") for (const r of drawnOf(p)) lit.add(idOf("project", r.from.id)).add(idOf("project", r.to.id));
   }
   return lit;
+}
+
+/** A route the map draws: between two projects it shows, not within one. */
+const isDrawn = (r: ModelRoute) => !r.within && r.from.listed && r.to.listed;
+/** A project's routes the map draws. */
+const drawnOf = (p: ModelProject): ModelRoute[] => (p.routes === null ? [] : [...p.routes.out, ...p.routes.in].filter(isDrawn));
+
+/** The routes the map draws, in the model's order. */
+export function drawnRoutes(model: Pick<ConnectionsModel, "routes">): ModelRoute[] {
+  return (model.routes ?? []).filter(isDrawn);
+}
+
+/** The least width the map of `model` needs at an Interface size (`mapWidth`), from its counts alone: accounts, services and routes drawn. */
+export function mapLeast(model: ConnectionsModel, s: TypeScale): number {
+  return mapWidth(model.accounts.length, model.entries?.length ?? 0, s, drawnRoutes(model).length);
+}
+
+/**
+ * Each drawn route's plan (`RoutePlan`) by its key, and the most ports a project has on one side, from the projects'
+ * order alone, never by trying orders: on each project, routes to or from projects above it first (the nearest at the
+ * top), then those below (the farthest first), so the routes of one node nest instead of crossing; the lanes by the
+ * route's length in rows, the shortest nearest the projects. One pass and a sort per project and one sort of the
+ * routes, so a project with 40 routes is planned as fast as one with 4.
+ */
+function routePlans(model: ConnectionsModel, routes: readonly ModelRoute[]): { plans: Map<string, RoutePlan>; ports: number } {
+  const row = new Map(model.projects.map((p, i) => [p.id, i]));
+  const plans = new Map<string, RoutePlan>(routes.map((r) => [r.key, { exit: 0, entry: 0, lane: 0, tone: r.state.tone }]));
+  let ports = 0;
+  for (const [i, p] of model.projects.entries()) {
+    if (p.routes === null) continue;
+    // Partners above first, the nearest first; then partners below, the farthest first.
+    const order = (partner: (r: ModelRoute) => string) => (a: ModelRoute, b: ModelRoute) => {
+      const [ja, jb] = [row.get(partner(a))!, row.get(partner(b))!];
+      return Number(ja > i) - Number(jb > i) || jb - ja;
+    };
+    const out = p.routes.out.filter(isDrawn).sort(order((r) => r.to.id));
+    const ins = p.routes.in.filter(isDrawn).sort(order((r) => r.from.id));
+    out.forEach((r, k) => (plans.get(r.key)!.exit = k - out.length));
+    ins.forEach((r, k) => (plans.get(r.key)!.entry = k + 1));
+    ports = Math.max(ports, out.length, ins.length);
+  }
+  const span = (r: ModelRoute) => Math.abs(row.get(r.from.id)! - row.get(r.to.id)!);
+  const low = (r: ModelRoute) => Math.min(row.get(r.from.id)!, row.get(r.to.id)!);
+  [...routes].sort((a, b) => span(a) - span(b) || low(a) - low(b) || (a.key < b.key ? -1 : 1)).forEach((r, lane) => (plans.get(r.key)!.lane = lane));
+  return { plans, ports };
 }
 
 /** The map of `model` with `wanted` selected. `projectsOf` is `projectIndex(model)`, or a reference one in a test. */
@@ -155,10 +228,15 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
   const listed = model.accounts.length > 0;
   const dots = model.boxes === "ready" || model.boxes === "loading";
 
-  const edges: Omit<MapEdge, "strong">[] = model.projects.flatMap((p) => [
-    ...(p.account === null ? [] : [{ from: idOf("account", p.account.name), to: idOf("project", p.id), kind: "account" as const, slot: p.account.slot }]),
-    ...(p.entries ?? []).map((e) => ({ from: idOf("project", p.id), to: idOf("service", e.entry), kind: "service" as const, slot: null })),
-  ]);
+  const drawn = drawnRoutes(model);
+  const { plans, ports } = routePlans(model, drawn);
+  const edges: Omit<MapEdge, "strong">[] = [
+    ...model.projects.flatMap((p) => [
+      ...(p.account === null ? [] : [{ from: idOf("account", p.account.name), to: idOf("project", p.id), kind: "account" as const, slot: p.account.slot }]),
+      ...(p.entries ?? []).map((e) => ({ from: idOf("project", p.id), to: idOf("service", e.entry), kind: "service" as const, slot: null })),
+    ]),
+    ...drawn.map((r) => ({ from: idOf("project", r.from.id), to: idOf("project", r.to.id), kind: "route" as const, slot: null, route: plans.get(r.key)! })),
+  ];
   const nodeIds = new Set([
     ...model.accounts.map((a) => idOf("account", a.name)),
     ...model.projects.map((p) => idOf("project", p.id)),
@@ -166,8 +244,14 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
   ]);
   const selection = wanted !== null && nodeIds.has(idOf(wanted.kind, wanted.key)) ? wanted : null;
   const lit = selection === null ? null : relatedTo(projectsOf, selection);
-  /** A line between two lit nodes is one of the selection's: by `relatedTo`, two lit nodes are joined only through it. */
-  const strongLine = (e: Omit<MapEdge, "strong">) => lit !== null && lit.has(e.from) && lit.has(e.to);
+  /**
+   * A project's lines are those it is an end of (the projects of its routes are lit, not their lines). For an account
+   * or a service a line between two lit nodes is one of the selection's: by `relatedTo`, two lit nodes are joined only
+   * through it; a route between its projects is not.
+   */
+  const selected = selection === null ? null : idOf(selection.kind, selection.key);
+  const strongLine = (e: Omit<MapEdge, "strong">) =>
+    lit !== null && (selection!.kind === "project" ? selected === e.from || selected === e.to : e.kind !== "route" && lit.has(e.from) && lit.has(e.to));
 
   const node = (kind: MapKind, key: string, label: string, patch: Partial<MapNode>, parts: string[]): MapNode => {
     const id = idOf(kind, key);
@@ -179,6 +263,8 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
       mark: null,
       dot: null,
       count: null,
+      within: null,
+      look: false,
       selected: same(selection, { kind, key }),
       dimmed: lit !== null && !lit.has(id),
       accessibilityLabel: CONNECTION_TEXTS.nodeLabel(KIND_WORDS[kind], label, parts),
@@ -214,12 +300,19 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
     key: "projects",
     title: CONNECTION_TEXTS.tiles.projects,
     nodes: model.projects.map((p) => {
+      const routes = p.routes === null ? 0 : p.routes.out.length + p.routes.in.length + (p.routes.within === null ? 0 : 1);
+      const within = p.routes?.within ?? null;
       const parts = [
         ...(model.claude === "ready" && listed ? [p.account?.label ?? CONNECTION_TEXTS.noAccount] : []),
         ...(p.entries === null ? [] : [CONNECTION_TEXTS.serviceCount(p.entries.length)]),
         ...(p.box === null ? [] : [p.box.word]),
+        ...(routes === 0 ? [] : [CONNECTION_TEXTS.routeCount(routes)]),
+        ...(within === null ? [] : [CONNECTION_TEXTS.withinState(within.state.word)]),
       ];
-      return node("project", p.id, p.title, { dot: p.box?.dot ?? null }, parts);
+      const look = projectNeedsLook(p);
+      if (look) parts.push(CONNECTION_TEXTS.needsLook.toLowerCase());
+      const pill = within === null ? null : { tone: within.state.tone, word: within.state.word };
+      return node("project", p.id, p.title, { dot: p.box?.dot ?? null, within: pill, look }, parts);
     }),
     note: null,
   };
@@ -242,12 +335,18 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
     columns: [accounts, projects, services],
     dots,
     edges: edges.map((e) => ({ ...e, strong: strongLine(e) })),
-    legend: { box: dots ? CONNECTION_TEXTS.boxRunning : null, uses: CONNECTION_TEXTS.uses },
+    legend: {
+      box: dots ? CONNECTION_TEXTS.boxRunning : null,
+      uses: CONNECTION_TEXTS.uses,
+      route: drawn.length > 0 ? CONNECTION_TEXTS.route : null,
+      notWorking: drawn.some((r) => r.state.tone === "warning") ? CONNECTION_TEXTS.notWorking : null,
+    },
+    ports,
     hint: selection === null ? CONNECTION_TEXTS.pick : null,
     clear: selection === null ? null : CONNECTION_TEXTS.showAll,
-    notices: notices.filter((n) => n.key === "boxes"),
+    notices: notices.filter((n) => n.key === "boxes" || n.key === "messages"),
     empty: model.projects.length === 0 ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } : null,
-    gaps: mapGaps(model.accounts.length, model.entries?.length ?? 0),
+    gaps: mapGaps(model.accounts.length, model.entries?.length ?? 0, drawn.length),
     card: selection === null ? null : cardOf(model, projectsOf, selection),
   };
 }
@@ -256,7 +355,7 @@ function cardOf(model: ConnectionsModel, projectsOf: ProjectsOf, sel: Selection)
   const users = projectsOf(sel);
   if (sel.kind === "project") {
     const p = users[0]!;
-    return { kind: "project", id: p.id, title: p.title, more: moreView(p, model.vault) };
+    return { kind: "project", id: p.id, title: p.title, more: moreView(p, model) };
   }
   const chips = users.map((p) => ({ id: p.id, title: p.title }));
   const count = CONNECTION_TEXTS.projectCount(chips.length);
@@ -327,8 +426,8 @@ export interface Gap {
   to: number;
 }
 
-/** Whose lane a line runs on: an account's (it fans out to its projects) or a service's (its projects come to it). */
-const ownerOf = (e: MapEdge) => (e.kind === "account" ? e.from : e.to);
+/** Whose lane a line runs on: an account's (it fans out to its projects) or a service's (its projects come to it); a route runs on its own. */
+const ownerOf = (e: MapEdge) => (e.kind === "account" ? e.from : e.kind === "service" ? e.to : `${e.from} > ${e.to}`);
 const middle = (r: Rect) => r.y + r.height / 2;
 const ROW = 2 * MAP.ports.step;
 /** Where a line leaves a node: the even row nearest its middle. */
@@ -341,12 +440,18 @@ const entryAt = (r: Rect) => ROW * Math.round((middle(r) - MAP.ports.step) / ROW
  * reaching its target on an odd one (`MAP.ports`): every account has a lane of its own between the
  * accounts and the projects, every service one near the services, so each reads as a small tree.
  * The lanes of a gap lie evenly apart inside it, a margin from the nodes, in the order of their
- * owners down the column or the reverse, whichever makes fewer lines cross. A line whose nodes are
- * not both measured yet is left out. Pieces lie on whole device pixels, `ratio` of them to a point.
+ * owners down the column or the reverse, whichever makes fewer lines cross. A route leaves its
+ * sender's left edge and reaches its receiver's, each on the odd row of its port (`RoutePlan`), and
+ * runs on a lane of its own right of the accounts' lanes, a spacing from the next, the first nearest
+ * the projects; the accounts' lanes keep a margin from them. A line whose nodes are not both measured
+ * yet is left out. Pieces lie on whole device pixels, `ratio` of them to a point.
  */
 export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>, ratio = 1): Route[] {
   const rects = new Map([...nodes].map(([id, n]) => [id, n.rect]));
   const measured = edges.filter((e) => rects.has(e.from) && rects.has(e.to));
+  // The routes' lanes, as many as the plan has (measured or not, so a node measured late moves no lane).
+  const routeLanes = edges.reduce((n, e) => (e.route === undefined ? n : Math.max(n, e.route.lane + 1)), 0);
+  const routeBand = routeLanes === 0 ? 0 : routeLanes * MAP.lanes.spacing + MAP.lanes.margin;
   const edgeOf = (column: ColumnKey, side: "left" | "right") => {
     const xs = [...nodes.values()].filter((n) => n.column === column).map(({ rect: r }) => (side === "right" ? r.x + r.width : r.x));
     return side === "right" ? Math.max(...xs) : Math.min(...xs);
@@ -356,9 +461,11 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
     const left = edgeOf(before, "right");
     const right = edgeOf(after, "left");
     const from = left + MAP.lanes.margin + (kind === "service" ? MAP.lanes.lead : 0);
-    return { left, right, from, to: right - MAP.lanes.margin };
+    return { left, right, from, to: right - MAP.lanes.margin - (kind === "account" ? routeBand : 0) };
   };
   const lanes = new Map<string, number>();
+  const projectsLeft = measured.some((e) => e.kind === "route") ? edgeOf("projects", "left") : 0;
+  for (const e of measured) if (e.route !== undefined) lanes.set(ownerOf(e), projectsLeft - MAP.lanes.margin - (e.route.lane + 0.5) * MAP.lanes.spacing);
   for (const kind of ["account", "service"] as const) {
     const lines = measured.filter((e) => e.kind === kind);
     if (lines.length === 0) continue;
@@ -371,11 +478,14 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
     for (const [owner, x] of chosen) lanes.set(owner, x);
   }
   return measured.map((e) => {
-    const start = { x: rects.get(e.from)!.x + rects.get(e.from)!.width, y: exitAt(rects.get(e.from)!) };
-    const end = { x: rects.get(e.to)!.x, y: entryAt(rects.get(e.to)!) };
+    const [from, to] = [rects.get(e.from)!, rects.get(e.to)!];
+    // A route from and into a left edge, on its ports' rows; the other lines from a right edge into a left one.
+    const start = e.route === undefined ? { x: from.x + from.width, y: exitAt(from) } : { x: from.x, y: entryAt(from) + e.route.exit * ROW };
+    const end = { x: to.x, y: entryAt(to) + (e.route?.entry ?? 0) * ROW };
     const lane = lanes.get(ownerOf(e))!;
     const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
-    return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, stroke: strokeOf(thickness, ratio), pieces: pieces(start, end, lane, thickness, ratio) };
+    const drawn = e.route === undefined ? pieces(start, end, lane, thickness, ratio) : leftPieces(start, end, lane, thickness, ratio);
+    return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, stroke: strokeOf(thickness, ratio), pieces: drawn };
   });
 }
 
@@ -499,6 +609,40 @@ function pieces(start: Point, end: Point, lane: number, thickness: number, ratio
   return [
     across(sx, turn, top1),
     { kind: "corner", left: turn, top: top1 + t - size, size, corner: "BottomRight" },
+    along(top2 + size, top1 + t - size),
+    { kind: "corner", left, top: top2, size, corner: "TopLeft" },
+    across(left + size, ex, top2),
+  ];
+}
+
+/**
+ * A route's line from `start` to `end`, both right of `lane`, as bars and corners on whole device pixels, made as
+ * `pieces` makes a line: across to the lane, a corner, along it, a corner, and across to the end, every piece at one
+ * stroke width and flush with the next; only its first stretch runs leftwards, so its first corner turns the other way.
+ */
+function leftPieces(start: Point, end: Point, lane: number, thickness: number, ratio: number): Piece[] {
+  const snap = (v: number) => Math.round(v * ratio) / ratio;
+  const floor = (v: number) => Math.floor(v * ratio + 1e-9) / ratio;
+  const t = strokeOf(thickness, ratio);
+  const [sx, ex] = [snap(start.x), snap(end.x)];
+  const [top1, top2] = [snap(start.y - thickness / 2), snap(end.y - thickness / 2)];
+  const left = snap(lane - thickness / 2);
+  const across = (x1: number, x2: number, top: number): Piece => ({ kind: "bar", left: Math.min(x1, x2), top, width: Math.abs(x2 - x1), height: t });
+  const along = (y1: number, y2: number): Piece => ({ kind: "bar", left, top: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) });
+  if (top1 === top2) return [across(left, Math.max(sx, ex), top1)];
+  const size = Math.max(t, floor(Math.min(MAP.lanes.radius + t / 2, (Math.abs(top2 - top1) + t) / 2)));
+  if (top2 > top1) {
+    return [
+      across(sx, left + size, top1),
+      { kind: "corner", left, top: top1, size, corner: "TopLeft" },
+      along(top1 + size, top2 + t - size),
+      { kind: "corner", left, top: top2 + t - size, size, corner: "BottomLeft" },
+      across(left + size, ex, top2),
+    ];
+  }
+  return [
+    across(sx, left + size, top1),
+    { kind: "corner", left, top: top1 + t - size, size, corner: "BottomLeft" },
     along(top2 + size, top1 + t - size),
     { kind: "corner", left, top: top2, size, corner: "TopLeft" },
     across(left + size, ex, top2),

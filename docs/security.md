@@ -166,9 +166,13 @@ and opens no port, and the way back is to switch the job back to Switchboard and
 
 ## Connections tab
 
-The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab
-reads, and the plugin's own settings documents, which every connected app gets anyway, and it changes nothing but
-whether this device shows the list or the map, kept in the plugin's device settings, never on the host. It shows
-names only: no address (Infisical, proxy, gateway, Git, preview), token, folder path or credential file, not
-even behind *More*. It reads no data of another plugin.
+The *Connections* tab adds no daemon code and no request of its own: it reads the project list, the box list the
+*Boxes* tab reads, the plugin's own settings documents (the Agent Vault, Claude account and messages documents), which
+every connected app gets anyway, and, for the state of the routes between projects, the two reads the *Messages* tab
+makes, with the same query keys: `agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, as often as the
+box list. It changes nothing but whether this device shows the list or the map, kept in the plugin's device settings,
+never on the host. It shows names and fixed words only: no address (Infisical, proxy, gateway, Git, preview, the
+listener's address or port, the address for agents), token, folder path or credential file, not even behind *More*
+or on the map; of the listener's answer only its state counts, and a note on a route is shown with the fixed text the
+server sends for its kind. It reads no data of another plugin.
 
