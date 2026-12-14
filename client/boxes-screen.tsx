@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -23,6 +23,7 @@ import {
   boxesView,
   changeDialog,
   claudeProjectView,
+  dialogShown,
   deleteDialog,
   newBoxCheck,
   NO_TAB_STATE,
@@ -45,7 +46,8 @@ import {
 import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
-import { resetDocument } from "./settings-update";
+import { useDialogWrite } from "./dialog-write";
+import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
 import { PROJECT_MARK, SMALL_RADIUS } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { typeScale } from "./type-scale";
@@ -117,8 +119,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
 
   const now = Date.now();
   const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
+  // Only invalid groups may be cleared, and only what was offered: the notice and the Clear dialog come from the
+  // offer alone; a failed read is read again (D5).
+  const clearOffer = resetOffered(groupSettings);
   const groups: GroupsState = {
-    saved: groupSettings.status === "invalid" || groupSettings.status === "error" ? "unreadable" : saved,
+    saved: groupSettings.status === "error" ? "unread" : saved,
+    clear: clearOffer,
     collapsed: collapsedIn(folded.value, host.id),
   };
   const view = boxesView(projects, answer, now, tab, groups);
@@ -144,11 +150,29 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
-  /** Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing. */
-  const changeGroups = (change: GroupsChange) => {
-    if (saved === null) return;
-    void writeGroups(saved, change, updateGroups).then((message) => (message === null ? undefined : toast.error(message)));
+  /**
+   * Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing.
+   * Answers true once it is written, so a dialog keeps its input until then.
+   */
+  const changeGroups = async (change: GroupsChange): Promise<boolean> => {
+    if (saved === null) return false;
+    const message = await writeGroups(saved, change, updateGroups);
+    if (message !== null) toast.error(message);
+    return message === null;
   };
+  /** Clears the groups offered (`resetDocument`); says so when it could not. Answers true once they are cleared. */
+  const clearGroups = async (offer: ResetOffer): Promise<boolean> => {
+    const ok = await resetDocument(offer);
+    if (!ok) toast.error(BOX_TEXTS.groupsNotSaved);
+    return ok;
+  };
+  // The Clear dialog is dropped once its offer is gone (`dialogShown`): cleared, read again, or written by another app;
+  // also after it unmounted during its own reset, so it never reopens unasked. Each render makes a new offer, so this
+  // runs when one comes or goes.
+  const offerGone = clearOffer === null;
+  useEffect(() => {
+    setDialog((d) => dialogShown(d, clearOffer));
+  }, [offerGone]);
   const toggle = (section: Section) => {
     if (section.id === null) return;
     const id = section.id;
@@ -170,7 +194,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         onNew={() => setDialog({ kind: "new" })}
         onGroups={() => setDialog({ kind: "groups" })}
       />
-      {view.groupsNotice !== null ? <GroupsNotice notice={view.groupsNotice} theme={theme} onClear={() => setDialog({ kind: "clearGroups" })} /> : null}
+      {view.groupsNotice !== null ? (
+        <GroupsNotice notice={view.groupsNotice} theme={theme} onClear={() => setDialog({ kind: "clearGroups" })} onReload={() => void groupSettings.reload()} />
+      ) : null}
       {view.sections.map((section) => (
         <ListSection key={section.id ?? section.title} section={section} theme={theme} onToggle={() => toggle(section)}>
           {section.rows.map((row) => (
@@ -187,12 +213,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       {dialog?.kind === "move" && saved !== null ? (
         <MoveModal key={dialog.group} saved={saved} group={dialog.group} title={dialog.title} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
       ) : null}
-      {dialog?.kind === "clearGroups" ? (
-        <ClearGroupsModal
-          theme={theme}
-          close={() => setDialog(null)}
-          clear={() => void resetDocument(groupSettings).then((ok) => (ok ? undefined : toast.error(BOX_TEXTS.groupsNotSaved)))}
-        />
+      {dialog?.kind === "clearGroups" && clearOffer !== null ? (
+        <ClearGroupsModal offer={clearOffer} theme={theme} close={() => setDialog(null)} clear={clearGroups} />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
@@ -256,13 +278,27 @@ function TopLine({
   );
 }
 
-/** Saved groups that cannot be read: one quiet sentence, and the one way out, Clear Groups. */
-function GroupsNotice({ notice, theme, onClear }: { notice: NonNullable<BoxesView["groupsNotice"]>; theme: PluginTheme; onClear(): void }) {
+/** Saved groups that cannot be read: one quiet sentence, and the one way out: Clear Groups when they are invalid, Reload when their read failed. */
+function GroupsNotice({
+  notice,
+  theme,
+  onClear,
+  onReload,
+}: {
+  notice: NonNullable<BoxesView["groupsNotice"]>;
+  theme: PluginTheme;
+  onClear(): void;
+  onReload(): void;
+}) {
   const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4, marginBottom: 10 }}>
       <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine, flexShrink: 1 }}>{notice.text}</Text>
-      <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
+      {"clear" in notice ? (
+        <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
+      ) : (
+        <Button kind="plain" label={notice.reload} onPress={onReload} theme={theme} />
+      )}
     </View>
   );
 }
@@ -620,24 +656,20 @@ function NewBoxModal({ projects, answer, tab, theme, close, send }: ModalProps &
   );
 }
 
-/** Asks before the saved groups that cannot be read are cleared; the boxes do not change. */
-function ClearGroupsModal({ theme, close, clear }: { theme: PluginTheme; close(): void; clear(): void }) {
+/**
+ * Asks before the saved groups that cannot be read are cleared; the boxes do not change. Closes once they are cleared
+ * (`useDialogWrite`, D4).
+ */
+function ClearGroupsModal({ offer, theme, close, clear }: { offer: ResetOffer; theme: PluginTheme; close(): void; clear(offer: ResetOffer): Promise<boolean> }) {
   const dialog = clearGroupsDialog();
+  const { busy, send: submit } = useDialogWrite(close);
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>
         <Body text={dialog.text} theme={theme} />
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="danger"
-            label={dialog.confirm}
-            onPress={() => {
-              close();
-              clear();
-            }}
-            theme={theme}
-          />
+          <Button kind="danger" label={dialog.confirm} disabled={busy} onPress={() => submit(() => clear(offer))} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>
@@ -648,8 +680,8 @@ interface GroupsModalProps {
   saved: BoxGroups;
   theme: PluginTheme;
   close(): void;
-  /** Writes a change to the groups as saved by then. */
-  apply(change: GroupsChange): void;
+  /** Writes a change to the groups as saved by then; answers true once it is written (D4: the input stays until then, `useDialogWrite`). */
+  apply(change: GroupsChange): Promise<boolean>;
 }
 
 /** Move a row to a group, to none, or to a new group named here. Only the list changes, never the box. */
@@ -658,23 +690,32 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
   const [choice, setChoice] = useState<string | null | "new">(dialog.current);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const { busy, send: submit } = useDialogWrite(close);
   const move = () => {
     const picked: MoveChoice = choice === "new" ? { kind: "new", name } : { kind: "group", id: choice };
     const check = moveCheck(saved, group, picked);
     if (check.change === null) return setError(check.error);
-    close();
-    apply(check.change);
+    const change = check.change;
+    submit(() => apply(change));
   };
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>
         <View accessibilityRole="radiogroup" style={{ gap: 2 }}>
           {dialog.choices.map((c) => (
-            <Choice key={c.id ?? "none"} label={c.label} chosen={choice === c.id} onChoose={() => (setChoice(c.id), setError(null))} theme={theme} />
+            <Choice
+              key={c.id ?? "none"}
+              label={c.label}
+              chosen={choice === c.id}
+              disabled={busy}
+              onChoose={() => (setChoice(c.id), setError(null))}
+              theme={theme}
+            />
           ))}
-          <Choice label={dialog.newChoice} chosen={choice === "new"} onChoose={() => (setChoice("new"), setError(null))} theme={theme}>
+          <Choice label={dialog.newChoice} chosen={choice === "new"} disabled={busy} onChoose={() => (setChoice("new"), setError(null))} theme={theme}>
             <TextInput
               value={name}
+              editable={!busy}
               onChangeText={(text) => (setName(text), setError(null))}
               onFocus={() => setChoice("new")}
               onSubmitEditing={move}
@@ -690,7 +731,7 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
         <FieldLine text={dialog.hint} error={false} theme={theme} />
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button kind="primary" label={dialog.confirm} onPress={move} theme={theme} />
+          <Button kind="primary" label={dialog.confirm} disabled={busy} onPress={move} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>
@@ -706,18 +747,20 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   const [addText, setAddText] = useState("");
   const [error, setError] = useState<{ text: string; field: string | null } | null>(null);
+  // One write at a time (the hook's `send`, here `submit`), every field and button but Cancel disabled meanwhile; the field is emptied and the dialog
+  // closed only once the write answered true, else they stay and the toast says why (`useDialogWrite`, D4).
+  const { busy, send: submit } = useDialogWrite(close);
   const add = () => {
     const check = addCheck(saved, addText);
     if (check.change === null) return setError({ text: check.error ?? "", field: "add" });
-    apply(check.change);
-    setAddText("");
-    setError(null);
+    const change = check.change;
+    submit(() => apply(change), { stay: true, then: () => (setAddText(""), setError(null)) });
   };
   const done = () => {
     const check = doneCheck(saved, drafts, addText);
     if (check.change === null) return setError({ text: check.error ?? "", field: check.field });
-    close();
-    apply(check.change);
+    const change = check.change;
+    submit(() => apply(change));
   };
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
@@ -729,6 +772,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
               <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <TextInput
                   value={drafts.get(g.id) ?? g.name}
+                  editable={!busy}
                   onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
                   accessibilityLabel={BOX_TEXTS.groupName}
                   maxLength={GROUP_NAME_FIELD_MAX}
@@ -738,7 +782,8 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
                   kind="redText"
                   label={BOX_TEXTS.deleteGroup}
                   accessibilityLabel={BOX_TEXTS.deleteGroupLabel(g.name)}
-                  onPress={() => apply((latest) => deleteGroup(latest, g.id))}
+                  disabled={busy}
+                  onPress={() => submit(() => apply((latest) => deleteGroup(latest, g.id)), { stay: true })}
                   theme={theme}
                 />
               </View>
@@ -748,6 +793,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <TextInput
             value={addText}
+            editable={!busy}
             onChangeText={(text) => (setAddText(text), setError(null))}
             onSubmitEditing={add}
             placeholder={dialog.addPlaceholder}
@@ -757,13 +803,13 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
             autoFocus={dialog.groups.length === 0}
             style={{ ...fieldStyle(theme, error?.field === "add"), flex: 1 }}
           />
-          <Button label={BOX_TEXTS.addGroup} onPress={add} theme={theme} />
+          <Button label={BOX_TEXTS.addGroup} disabled={busy} onPress={add} theme={theme} />
         </View>
         {error !== null ? <FieldLine text={error.text} error theme={theme} /> : null}
         {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
         <Actions>
           <Button label={dialog.cancel} onPress={close} theme={theme} />
-          <Button kind="primary" label={dialog.confirm} onPress={done} theme={theme} />
+          <Button kind="primary" label={dialog.confirm} disabled={busy} onPress={done} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>

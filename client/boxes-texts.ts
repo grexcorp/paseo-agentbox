@@ -177,6 +177,8 @@ export const BOX_TEXTS = {
   groupEmpty: "Empty. Pick this group for a box to put it here.",
   groupsUnreadable: "The saved groups can't be read, so the list shows no groups.",
   clearGroups: "Clear Groups…",
+  groupsUnread: "The saved groups couldn't be read just now, so the list shows no groups.",
+  readGroupsAgain: "Reload",
   clearGroupsTitle: "Clear groups",
   clearGroupsWhat: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
   clearGroupsConfirm: "Clear Groups",
