@@ -125,19 +125,28 @@ export function duringTimelineRead(host: Host, nth: number, meanwhile: () => Pro
 
 /** Set while a turn `fireTurn` fired is handled, so that the calls of other work of the part are told apart. */
 const inTurn = new AsyncLocalStorage<true>();
+/** How the turn `fireTurn` fires takes a call; nothing while none is fired. */
+let turnTakes: (call: PacedCall) => Promise<void> = async () => {};
+
+/**
+ * Hands a call the fake host does not pace (one of the in-process fake `paseo`'s, from its `begin`) to the turn
+ * `fireTurn` fires, as one of its calls; does nothing for a call outside that turn.
+ */
+export const turnCall = (call: PacedCall): Promise<void> => turnTakes(call);
 
 /**
  * Fires `agent.turn.after` with `event` and hands `each` every call its handlers make, with its index, before the
- * call takes effect: each call the fake host paces (`paced` in `harness.ts`, the settings reads included) and each
- * page of the agent list. The calls of other work of the part meanwhile (stage 2's start) are left out. Resolves
- * to the calls, in order.
+ * call takes effect: each call the fake host paces (`paced` in `harness.ts`, the settings reads included), each
+ * page of the agent list and each call handed in through `turnCall`. The calls of other work of the part meanwhile (stage 2's start, and what `each` sets
+ * off) are left out. Resolves to the calls, in order.
  */
 export async function fireTurn(host: Host, event: unknown, each: (call: PacedCall, index: number) => Promise<void> | void = () => {}): Promise<PacedCall[]> {
   const calls: PacedCall[] = [];
   const seen = async (call: PacedCall) => {
     if (inTurn.getStore() === undefined) return;
     calls.push(call);
-    await each(call, calls.length - 1);
+    // Outside the turn: what `each` sets off (the part following a settings change) is not the turn's.
+    await inTurn.exit(() => each(call, calls.length - 1));
   };
   const list = host.paseo.agents.list;
   host.paseo.agents.list = async (options?: Parameters<typeof list>[0]) => {
@@ -145,9 +154,11 @@ export async function fireTurn(host: Host, event: unknown, each: (call: PacedCal
     return list(options);
   };
   host.paced.by = seen;
+  turnTakes = seen;
   try {
     await inTurn.run(true, () => host.fire("agent.turn.after", event));
   } finally {
+    turnTakes = async () => {};
     host.paced.by = null;
     host.paseo.agents.list = list;
   }

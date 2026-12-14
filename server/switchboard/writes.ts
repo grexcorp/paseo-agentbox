@@ -2,7 +2,8 @@
 // GLOSSARY "Write"). `test/sb-rules.test.ts` keeps them out of every other module. The reads the decisions
 // make, the workspace protection's agent list included, go through `reads.ts`. Each write function calls its
 // decision itself, immediately before its Paseo call, and nothing else is awaited between the decision's
-// first read and the write; a caller hands in the event, never a decision. The decision is the one the
+// first read and the write (`test/sb-rules.test.ts` checks the last await before each write); a caller hands in
+// the event, never a decision. The decision is the one the
 // flow's first decision used, called in full. When it refuses, the flow's existing behaviour holds: a run is
 // kept, and the log line carries the reason word. Each stage adds its section.
 //
