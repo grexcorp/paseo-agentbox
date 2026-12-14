@@ -14,6 +14,7 @@ import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { PluginStop, type PaseoCalls } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
+import { ANSWER_MAX } from "../server/switchboard/answer";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { rpcError } from "../server/switchboard/texts";
@@ -33,7 +34,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until } from "./harness";
-import { createHost, prompt, startPart, type Host } from "./switchboard/harness";
+import { answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 
@@ -413,6 +414,39 @@ async function wrapped(host: Host, stop: PluginStop): Promise<PaseoCalls> {
   await host.rpc(tokenStatusRpc.name, {});
   return paseo;
 }
+
+// X-1, CONTRIBUTING.md "Known classes": an agent writes its answer and nothing else bounds it, so the read bounds it
+// before the protocol or anything else reads it.
+test("X-1: a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
+  const host = createHost();
+  const stop = new PluginStop();
+  t.after(() => stop.end());
+  const reads = createReads({
+    settings: stop.host(host.server).registerSettings(settingsDefinition),
+    cli: new PaseoCli({ stop, env: {}, exec: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).exec }),
+    limits: DEFAULT_LIMITS,
+  }).on(await wrapped(host, stop));
+  seedRun(host);
+  const run = host.agents.get("run-1")!;
+  const read = async (text: string) => {
+    run.timeline = [prompt("Write the status report.", "t1"), answer(text, "t1")];
+    const turn = await reads.firstTurn("run-1", "t1");
+    assert.equal(turn.kind, "one-turn");
+    return (turn as { answer: string | null }).answer;
+  };
+  // Compared by length and start, so that a failure does not print the whole answer.
+  const readsAs = async (text: string, expected: string) => {
+    const got = (await read(text)) ?? "";
+    assert.equal(got.length, expected.length);
+    assert.ok(got === expected, "the answer read is the start of the answer");
+  };
+  const long = "silent\n" + "x".repeat(3 * ANSWER_MAX);
+  await readsAs(long, long.slice(0, ANSWER_MAX));
+  const atBound = "y".repeat(ANSWER_MAX);
+  await readsAs(atBound, atBound);
+  // A character of two code units across the bound is left out whole.
+  await readsAs("z".repeat(ANSWER_MAX - 1) + "\u{1F600}" + "z", "z".repeat(ANSWER_MAX - 1));
+});
 
 test("a read over its time limit fails closed: Paseo or the CLI that never answers counts as not read", { timeout: 20_000 }, async (t: TestContext) => {
   const host = createHost();
