@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
+import { installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { createHost } from "./switchboard/harness";
 import { NOW, badgeOf, send, start } from "./switchboard/stage2";
 import {
@@ -25,6 +25,7 @@ import {
   callsOf,
   creates,
   identityRefusal,
+  inProcess,
   markIn,
   ready,
 } from "./switchboard/stage3";
@@ -32,46 +33,6 @@ import type { FakePaseo } from "./switchboard/fake-paseo";
 
 /** The IDs of Paseo's schedules, as the fake keeps them. */
 const inPaseo = (cli: FakePaseo) => cli.schedules().map((s) => s.id);
-
-/** How the in-process fake answers `ls` and `delete`: after `lsMs`, and "hang" never. */
-interface InProcessPlan {
-  lsMs: number;
-  ls: InProcessAnswer | "hang";
-  delete: InProcessAnswer | "hang";
-}
-
-/**
- * The fake `paseo` inside the test process for this test, answering as Paseo at once until the test
- * changes `plan`; its `exec` goes to `ready`. No call starts a process, so no call's duration grows with
- * the machine's load: an `ls` takes `plan.lsMs` by `Date.now()`, and only a call that hangs meets its time limit.
- */
-function inProcess() {
-  const plan: InProcessPlan = { lsMs: 0, ls: "paseo", delete: "paseo" };
-  const paseo = inProcessPaseo({
-    now: () => NOW,
-    begin: (call) => {
-      const sub = call.argv[1];
-      const answer = sub === "ls" ? plan.ls : sub === "delete" ? plan.delete : "paseo";
-      if (answer === "hang") return new Promise(() => undefined);
-      call.answer = answer;
-      return wallClockDelay(sub === "ls" ? plan.lsMs : 0);
-    },
-  });
-  return { paseo, plan, exec: paseo.exec };
-}
-
-/**
- * Resolves once `Date.now()`, the clock the RPC's one time limit is kept on, has moved `ms` on. A
- * plain `setTimeout(ms)` can fire when `Date.now()` has moved only `ms - 1`, which leaves the next
- * call 1 ms more of the RPC's limit than the test allows for.
- */
-function wallClockDelay(ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  return new Promise((resolve) => {
-    const step = () => (Date.now() >= until ? resolve() : setTimeout(step, until - Date.now()));
-    step();
-  });
-}
 
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CLI_LIMITS } from "../server/paseo-cli";
 import { inProcessPaseo, type InProcessCall } from "./switchboard/fake-paseo";
 import { createHost } from "./switchboard/harness";
 import { archivedAgents, turnAfter } from "./switchboard/runs";
@@ -33,6 +34,7 @@ import {
   ready,
 } from "./switchboard/stage3";
 
+/** A short CLI time limit, for a call meant to meet it; only with the in-process fake, as a process start can take longer. */
 const CLI_MS = 400;
 
 /** The names a schedule identical to Alpha's agent schedule `name` would carry without a valid mark. */
@@ -124,27 +126,41 @@ test("blocker: a mark that names Beta but is signed for Alpha verifies for nobod
 });
 
 test("a create with an unclear outcome counts toward the cap: in memory before Paseo's list shows it, through the list after", async (t) => {
-  const { create, list, cli, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  // In the test process, so that only the create meets the short time limit, however loaded the machine is.
+  let late: InProcessCall | null = null;
+  const paseo = inProcessPaseo({
+    now: () => NOW,
+    begin: (call) => {
+      if (call.argv[1] === "create" && late === null) {
+        late = call;
+        return new Promise(() => undefined);
+      }
+      // Paseo makes the late schedule after this list has printed.
+      if (call.argv[1] === "ls" && late !== null && !late.done) setImmediate(() => paseo.carryOut(late!));
+      return Promise.resolve();
+    },
+  });
+  const { create, list, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } }, { exec: paseo.exec });
   // The CLI gives up; Paseo makes the schedule only after the next `ls` has printed. Its name and
   // prompt are padded: Paseo's CLI trims both (#82, round trip), and the mark still verifies.
-  cli.answer("create", { kind: "late" });
   assert.equal((await create({ ...VALID, name: ` ${VALID.name}\n`, prompt: `${VALID.prompt}\n` })).status, 404);
-  cli.answer("create", { kind: "paseo" });
   assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429, "counted in memory: the list did not show it");
-  assert.deepEqual(cli.schedules().map((s) => [s.id, s.prompt]), [["a0000001", VALID.prompt]], "Paseo made it now, with the prompt trimmed");
+  assert.deepEqual(paseo.schedules.map((s) => [s.id, s.prompt]), [["a0000001", VALID.prompt]], "Paseo made it now, with the prompt trimmed");
   time.advance(2 * CLI_MS + 1000);
   assert.equal((await create({ ...VALID, cron: "0 19 * * *" })).status, 429, "counted through the list after the window");
-  assert.equal(creates(cli).length, 1);
+  assert.equal(paseo.calls.filter((c) => c.argv[1] === "create").length, 1);
   assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string; name: string }) => [s.id, s.name]), [["a0000001", "Switchboard: Daily build check"]]);
 });
 
 test("a create that fails without Paseo making anything frees its place after two CLI time limits", async (t) => {
-  const { create, cli, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  // The CLI's own time limit: no call is to meet it, so the executable fake's calls may take as long as a process
+  // start on a loaded machine does.
+  const { create, cli, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
   cli.answer("create", { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "x" } }) });
   assert.equal((await create()).status, 404);
   cli.answer("create", { kind: "paseo" });
   assert.equal((await create()).status, 429, "within the window");
-  time.advance(2 * CLI_MS);
+  time.advance(2 * CLI_LIMITS.cliMs);
   assert.equal((await create()).status, 202, "after the window, the list alone counts");
 });
 
@@ -202,7 +218,8 @@ test("a create Paseo carries out at any later time counts toward the cap once Pa
 // for after a failed create, and only a mark signed for the project makes a schedule an agent
 // schedule: the owner's is never listed, counted, deleted or enabled for stage 1.
 test("a schedule the owner makes after a failed create, with the same fields, is never deleted, listed, counted or enabled as an agent schedule", async (t) => {
-  const { host, create, list, remove, cli, time } = await ready(t, { schedules: [], agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  // The CLI's own time limit: no call is to meet it, and its two limits end before the owner's schedule appears.
+  const { host, create, list, remove, cli, time } = await ready(t, { schedules: [], agentSchedules: alphaWith({ cap: 1 }) });
   // Paseo refuses the create and makes nothing.
   cli.answer("create", {
     kind: "exit",
