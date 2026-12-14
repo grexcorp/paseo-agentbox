@@ -2,6 +2,7 @@
 // the part's deps; each module takes the ones it needs. The CLI's two come from the CLI's runner.
 
 import { CLI_LIMITS } from "../paseo-cli";
+import { HOOK_MARGIN_MS, type HookShare } from "../stop";
 
 export interface Limits {
   /** Time for a client to send its headers to the listener. */
@@ -28,15 +29,15 @@ export interface Limits {
   /**
    * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done).
    * A read started after it fails closed, so the handler ends within this and the limit of the one write that may
-   * be under way then (`paseoCallMs`). The handler runs after the Claude accounts' one of the same request and gets
-   * what that one's share (`TURN_AFTER_SHARE_MS`, 5 s) leaves of the request budget (`HookShare` in
-   * server/stop.ts), 20 s; this and one write are the handler's own bound (`HookShare.boundMs`), which registering
-   * checks stays `HOOK_MARGIN_MS` (2 s) below that share, so the part ends before its share runs out.
+   * be under way then (`paseoCallMs`). The two together are the handler's own bound (`HookShare.boundMs`), and with
+   * `HOOK_MARGIN_MS` its share of the request budget (`hookShares`), so a longer limit can fail the part's
+   * registration at start (RB2 in docs/invariants.md).
    */
   turnAfterMs: number;
   /**
    * Time limit for the reads of the agent instructions, all together, in `agent.open.before`: an agent's
-   * start waits at most this long for them, and gets no text when they take longer.
+   * start waits at most this long for them, and gets no text when they take longer. It is the handler's own bound,
+   * and with `HOOK_MARGIN_MS` its share of the request budget (`hookShares`).
    */
   instructionsMs: number;
   /**
@@ -60,3 +61,21 @@ export const DEFAULT_LIMITS: Limits = {
   instructionsMs: 2_000,
   portRetryMs: 2_000,
 };
+
+/**
+ * The part's hook handlers' shares of the request budget (`HookShare` in `server/stop.ts`), the one place they come
+ * from: each handler's own bound (`boundMs`) is its own time limit, for the turn handler with the limit of the one
+ * write that may be under way when its reads' limit ends (`paseoCallMs`), and its share is that bound and
+ * `HOOK_MARGIN_MS`, so that write ends within the share and the handler's own failure path (a read that fails closed,
+ * a start without the instructions) decides before its share runs out. A limit that does not fit the request budget
+ * beside the plugin's other handlers of the hook fails the part's registration.
+ */
+export function hookShares(
+  limits: Pick<Limits, "turnAfterMs" | "paseoCallMs" | "instructionsMs">,
+): { turnAfter: HookShare; openBefore: HookShare } {
+  const share = (boundMs: number): HookShare => ({ budgetMs: boundMs + HOOK_MARGIN_MS, boundMs });
+  return {
+    turnAfter: share(limits.turnAfterMs + limits.paseoCallMs),
+    openBefore: share(limits.instructionsMs),
+  };
+}

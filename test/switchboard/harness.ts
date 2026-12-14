@@ -19,6 +19,7 @@ import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
 import { PluginStop } from "../../server/stop";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
+import type { Limits } from "../../server/switchboard/limits";
 import { PROCESS_START_MS } from "../harness";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -806,10 +807,35 @@ export interface PartOptions {
 }
 
 /**
- * The part's limits that bound a call of Paseo's CLI: one call (`cliMs`), all calls of an RPC (`rpcMs`), and stage 1's
- * list (`paseoCallMs`, within `turnAfterMs`).
+ * For each of the part's limits, whether it bounds a call of Paseo's CLI. Every limit has its answer here, so a limit
+ * added to `Limits` fails the typecheck until it says whether a real `paseo` program's start may run into it.
  */
-export const CLI_BOUNDS = ["cliMs", "rpcMs", "paseoCallMs", "turnAfterMs"] as const;
+const BOUNDS_A_CLI_CALL: Readonly<Record<keyof Limits, boolean>> = {
+  // The listener's own: a client's request, not a call of the CLI.
+  headersTimeoutMs: false,
+  requestTimeoutMs: false,
+  checkIntervalMs: false,
+  keepAliveTimeoutMs: false,
+  // Stage 1's schedule list runs under it.
+  paseoCallMs: true,
+  // An agent's create is a call of Paseo's API, never of its CLI.
+  paseoCreateMs: false,
+  // One call.
+  cliMs: true,
+  // A size, not a time.
+  cliMaxBufferBytes: false,
+  // All calls of an RPC.
+  rpcMs: true,
+  // Stage 1's list, within the turn handler's time.
+  turnAfterMs: true,
+  // The CLI time of the reads `agent.open.before` makes for the agent instructions.
+  instructionsMs: true,
+  // How often the part tries the port again.
+  portRetryMs: false,
+};
+
+/** The part's limits that bound a call of Paseo's CLI, from `BOUNDS_A_CLI_CALL`. */
+export const CLI_BOUNDS: readonly (keyof Limits)[] = (Object.keys(BOUNDS_A_CLI_CALL) as (keyof Limits)[]).filter((name) => BOUNDS_A_CLI_CALL[name]);
 
 /**
  * Throws when the part would start a real `paseo` program under a limit of `CLI_BOUNDS` below `PROCESS_START_MS`, as
@@ -819,7 +845,7 @@ function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessE
   if (options.exec) return;
   const program = (env.PATH ?? "").split(":").some((dir) => dir !== "" && existsSync(join(dir, "paseo")));
   if (!program) return;
-  const limits: Partial<Record<(typeof CLI_BOUNDS)[number], number>> = options.deps?.limits ?? {};
+  const limits: Partial<Limits> = options.deps?.limits ?? {};
   for (const name of CLI_BOUNDS) {
     const ms = limits[name];
     if (ms !== undefined && ms < PROCESS_START_MS) {

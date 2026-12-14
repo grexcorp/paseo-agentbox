@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxCommandArgv, type RunLimits, type RunResult } from "../server/box-command";
+import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxCommandArgv, type RunLimits, type RunResult } from "../server/box-command";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
-import { createHarness, PROCESS_START_MS, until } from "./harness";
+import { createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -182,8 +182,7 @@ test("B5: a program left holding the output open cannot hold up the answer, and 
   for (const run of ["ls", "profiles"]) {
     const pid = Number(readFileSync(join(dir, `grandchild-${run}.pid`), "utf8"));
     assert.ok(pid > 0);
-    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 20));
-    assert.equal(alive(pid), false, `the program ${pid} of ${run} still runs`);
+    await until(() => !alive(pid), `the program ${pid} of ${run} is killed`);
   }
 });
 
@@ -248,7 +247,7 @@ test("B7: box reads asked during a run share the next run, never one that began 
   assert.notEqual(a, b);
   assert.equal(b, c);
   const first = boxes.read();
-  await new Promise((r) => setTimeout(r, 100));
+  await until(() => runs() === 3, "the first read's ls run noted its start");
   const asked = clock;
   const second = boxes.read();
   const [x, y] = await Promise.all([first, second]);
@@ -259,14 +258,17 @@ test("B7: box reads asked during a run share the next run, never one that began 
 });
 
 test("B8: a stop ends a box command under way at once", async () => {
-  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, 60_000);
-  const started = Date.now();
+  const dir = runDir();
+  // The programs are stopped, not meant to meet a limit: one their start does not reach.
+  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 60_000);
   const reading = boxes.read();
-  await new Promise((r) => setTimeout(r, 200));
+  // Each read starts two runs: ls and profiles.
+  await until(() => starts(dir) === 2, "both runs of the read noted their start");
+  const stopped = Date.now();
   command.stop();
   const answer = await reading;
   assert.equal(answer.available, false);
-  assert.ok(Date.now() - started < 1000);
+  assert.ok(Date.now() - stopped < 1000, `answered ${Date.now() - stopped} ms after the stop`);
   assert.deepEqual(logs, ["box command: stopped with the plugin"]);
 });
 
@@ -277,6 +279,18 @@ function starts(dir: string): number {
   } catch {
     return 0;
   }
+}
+
+/**
+ * How long a read whose two programs end at once takes now, from the read to its answer: the time a program started
+ * before it has had to note its start, on a machine as busy as now. For `waitAsLongAgain`, after a step that is to
+ * start no program.
+ */
+async function oneReadMs(): Promise<number> {
+  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
+  const started = Date.now();
+  assert.equal((await boxes.read()).available, true, logs.join(" | "));
+  return Date.now() - started;
 }
 
 test("B8: after a stop, a read queued behind the run under way starts no program", async () => {
@@ -292,8 +306,8 @@ test("B8: after a stop, a read queued behind the run under way starts no program
   const [a, b] = await Promise.all([first, queued]);
   assert.equal(a.available, false);
   assert.equal(b.available, false);
-  // Long enough for a program started by the queued read to note its start.
-  await new Promise((r) => setTimeout(r, 500));
+  // Long enough for a program started by the queued read to note its start: twice a whole read, measured now.
+  await waitAsLongAgain(await oneReadMs());
   assert.equal(starts(dir), 2, "the queued read started the program after the stop");
   assert.deepEqual(logs, ["box command: stopped with the plugin", "box command: stopped with the plugin"]);
 });
@@ -304,7 +318,8 @@ test("B8: a read after a stop starts no program", async () => {
   command.stop();
   const answer = await boxes.read();
   assert.equal(answer.available, false);
-  await new Promise((r) => setTimeout(r, 500));
+  // Long enough for a program started by the read to note its start: twice a whole read, measured now.
+  await waitAsLongAgain(await oneReadMs());
   assert.equal(starts(dir), 0, "a read after the stop started the program");
   assert.deepEqual(logs, ["box command: stopped with the plugin"]);
 });
@@ -350,14 +365,15 @@ test("boxes rpc: no box list without the variable; with a box command, its check
 });
 
 test("B8: a stop of the plugin ends a box command under way", async () => {
-  const { h, stop, logs } = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH });
-  const started = Date.now();
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir });
   const reading = h.rpc("agent-vault.boxes", {});
-  await new Promise((r) => setTimeout(r, 200));
+  await until(() => starts(dir) === 2, "both runs of the read noted their start");
+  const stopped = Date.now();
   await stop();
   const answer = await reading;
   assert.equal(answer.available, false);
-  assert.ok(Date.now() - started < 2000);
+  assert.ok(Date.now() - stopped < 2000, `answered ${Date.now() - stopped} ms after the stop began`);
   assert.ok(logs.includes("box command: stopped with the plugin"));
 });
 
@@ -449,21 +465,35 @@ test("B22: a profiles run that fails the same way on every read logs once; anoth
 });
 
 test("B8: a stop ends a profiles run under way at once, with what it started", async () => {
-  const { dir, boxes, command, logs } = withProfiles("grandchild", 60_000);
-  const started = Date.now();
+  const dir = runDir();
+  writeFileSync(join(dir, "profiles-mode"), "grandchild");
+  /** The runs whose end the runner has handed back. */
+  const ended = new Set<BoxCommandArgv>();
+  /** The real runner, noting each run whose end it hands back. */
+  class Noting extends BoxCommand {
+    override async run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
+      const result = await super.run(argv, limits);
+      ended.add(argv);
+      return result;
+    }
+  }
+  const logs: string[] = [];
+  // The profiles run is stopped, not meant to meet a limit: one its start does not reach.
+  const command = new Noting({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir } });
+  const boxes = new BoxSource({ command, log: (m) => logs.push(m), timeoutMs: 60_000 });
   const reading = boxes.read();
   const pidFile = join(dir, "grandchild-profiles.pid");
-  const lsEnded = () => existsSync(join(dir, "times")) && readFileSync(join(dir, "times"), "utf8").includes('"command":"ls","event":"end"');
-  for (let i = 0; i < 100 && !(existsSync(pidFile) && lsEnded()); i++) await new Promise((r) => setTimeout(r, 20));
-  // Time for the daemon to see the ls run close, so the stop finds only the profiles run under way.
-  await new Promise((r) => setTimeout(r, 200));
-  const pid = Number(readFileSync(pidFile, "utf8"));
-  assert.ok(pid > 0 && alive(pid));
+  const pidIn = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+  await until(() => pidIn() > 0, "the profiles run started its program");
+  // The daemon has seen the ls run end, so the stop finds only the profiles run under way.
+  await until(() => ended.has(BOX_LIST_ARGV), "the runner handed back the ls run's end");
+  const pid = pidIn();
+  assert.ok(alive(pid));
+  const stopped = Date.now();
   command.stop();
   const answer = await reading;
-  assert.ok(Date.now() - started < 3000);
+  assert.ok(Date.now() - stopped < 1000, `answered ${Date.now() - stopped} ms after the stop`);
   assert.deepEqual([answer.available, answer.profiles], [true, null]);
   assert.deepEqual(logs, ["box command: profiles: stopped with the plugin"]);
-  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(alive(pid), false, `the program ${pid} still runs`);
+  await until(() => !alive(pid), `the program ${pid} the profiles run started is killed`);
 });

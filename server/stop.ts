@@ -138,14 +138,17 @@ const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
  */
 export const HOOK_MARGIN_MS = 2_000;
 
-/** A hook handler's share of the request budget, with the handler's own bound within it. */
+/**
+ * A hook handler's share of the request budget, with the handler's own bound within it. Every registration names
+ * both: a share left to be what the handlers before it left fell below the handler's own time limit once another
+ * handler of the hook came first, and a share named with no bound beside it let a handler's own time limits pass
+ * it unnoticed. The Switchboard part takes both from its limits in one place (`hookShares` in
+ * `server/switchboard/limits.ts`); the vault's and the Claude accounts' handlers name them with the constants they
+ * follow.
+ */
 export interface HookShare {
-  /**
-   * How long the handler may take, in ms. Left out, it takes what the handlers of the same hook
-   * registered before it left of `PASEO_REQUEST_BUDGET_MS`, so a handler registered after it cannot
-   * get a share at all.
-   */
-  budgetMs?: number;
+  /** How long the handler may take, in ms. */
+  budgetMs: number;
   /**
    * The longest the handler awaits before it answers, in ms, by its own time limits (0 when it awaits
    * nothing): named with the constants it follows, so a raised one is checked here. Registering throws
@@ -160,8 +163,9 @@ export interface HookShare {
  * budget: once the share has run out, a launch hook (`LaunchHook`) throws `PluginLateLaunchError`, so Paseo
  * fails the launch, and any other hook gives Paseo `undefined` (the request left as it is); either way
  * the handler runs on as work the stop counts. Which a hook does follows from its name alone: no
- * registration chooses it. Throws when the shares of one hook's handlers would together pass
- * `PASEO_REQUEST_BUDGET_MS`.
+ * registration chooses it. Throws without a share of more than 0 ms, when the shares of one hook's
+ * handlers would together pass `PASEO_REQUEST_BUDGET_MS`, and unless the handler's own bound and
+ * `HOOK_MARGIN_MS` stay within its share.
  */
 export type AddHook = <Name extends keyof PluginHooks>(
   name: Name,
@@ -286,8 +290,10 @@ export class PluginStop implements Landing, StopState {
         ),
       addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
-        const budgetMs = share.budgetMs ?? PASEO_REQUEST_BUDGET_MS - given;
-        if (!(budgetMs > 0) || given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
+        // Checked here too: a caller the typecheck does not reach may leave it out.
+        const budgetMs: unknown = share?.budgetMs;
+        if (typeof budgetMs !== "number" || !(budgetMs > 0)) throw new Error(`The handler of ${name} has no share of the request budget`);
+        if (given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
           throw new Error(
             `The handlers of ${name} would take ${given + budgetMs} ms together, beyond the ${PASEO_REQUEST_BUDGET_MS} ms of a request`,
           );

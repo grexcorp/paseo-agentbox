@@ -305,7 +305,6 @@ const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
 const MARKER = "BOX-OUTPUT-MARKER-5c1e";
 const runDir = () => mkdtempSync(join(tmpdir(), "av-box-act-"));
 const env = (dir: string, program = FIXTURE): NodeJS.ProcessEnv => ({ AGENT_VAULT_BOX_COMMAND: program, PATH, XDG_RUNTIME_DIR: dir });
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What box-act.mjs was started with, one entry per start (the list's `ls` is not noted). */
 function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
@@ -325,6 +324,21 @@ function jobsWith(
   const command = new BoxCommand({ daemonEnv });
   const actions = new BoxActions({ command, log: (m) => logs.push(m), ...options });
   return { actions, command, logs };
+}
+
+/**
+ * How long an action whose program ends at once takes now, from its start to its end: the time a program started
+ * before it has had to note its start, on a machine as busy as now. For `waitAsLongAgain`, after a step that is to
+ * start no program.
+ */
+async function oneRunMs(): Promise<number> {
+  const dir = runDir();
+  const { actions } = jobsWith(env(dir));
+  const started = Date.now();
+  assert.deepEqual(actions.start({ action: "stop", name: "measured" }), { ok: true });
+  await actions.settled();
+  assert.equal(runs(dir).length, 1, "the measured action noted its start");
+  return Date.now() - started;
 }
 
 test("B12: an action runs the program the variable names with exactly the builder's argv, no shell, in /, with only the allowed variables", async () => {
@@ -411,7 +425,8 @@ test("B12: a request the builder refuses, or a host without the program, starts 
     assert.deepEqual(other.actions.list(), []);
   }
   await actions.settled();
-  await wait(200);
+  // Long enough for a program started by a refused request to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
   assert.deepEqual(runs(dir), []);
   assert.deepEqual(actions.list(), []);
 });
@@ -635,12 +650,12 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
 
 /** The boxes answer once no job runs. */
 async function untilIdle(h: ReturnType<typeof createHarness>) {
-  for (let i = 0; i < 200; i++) {
-    const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
-    if (!answer.jobs.some((j) => j.state === "running")) return answer;
-    await wait(25);
-  }
-  throw new Error("a job still runs");
+  let answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  await until(async () => {
+    answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+    return !answer.jobs.some((j) => j.state === "running");
+  }, "no job runs");
+  return answer;
 }
 
 test("B15: the action call answers before a slow program ends; the boxes answer shows the job, then its outcome", async () => {
@@ -685,17 +700,19 @@ test("B16: once the stop has begun no action starts a program; a job under way i
   const dir = runDir();
   const { actions, command, logs } = jobsWith(env(dir));
   assert.deepEqual(actions.start({ action: "new", name: "grandchild-web" }), { ok: true });
-  for (let i = 0; i < 100 && !existsSync(join(dir, "grandchild.pid")); i++) await wait(20);
-  const pid = Number(readFileSync(join(dir, "grandchild.pid"), "utf8"));
-  assert.ok(pid > 0 && alive(pid));
+  const pidFile = join(dir, "grandchild.pid");
+  const pidIn = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+  await until(() => pidIn() > 0, "the job's program started its own");
+  const pid = pidIn();
+  assert.ok(alive(pid));
   command.stop();
   await actions.settled();
   assert.deepEqual(actions.list().map((j) => [j.state, j.reason]), [["failed", "stopped with the plugin"]]);
   assert.deepEqual(logs, ["box action: new grandchild-web: failed (stopped with the plugin)"]);
-  for (let i = 0; i < 50 && alive(pid); i++) await wait(20);
-  assert.equal(alive(pid), false, `the program ${pid} still runs`);
+  await until(() => !alive(pid), `the program ${pid} the job started is killed`);
   assert.deepEqual(actions.start({ action: "start", name: "web-shop" }), { ok: false, reason: "stopping" });
-  await wait(300);
+  // Long enough for a program started by the refused action to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
   assert.equal(runs(dir).length, 1);
 });
 
@@ -710,7 +727,8 @@ test("B16: while the plugin's stop runs, the action call is rejected before it r
   assert.equal(error.message, "The plugin stopped");
   assert.deepEqual(refusalOf(error, 1), { id: 1, reason: "error", details: "The plugin stopped" });
   await stopping;
-  await wait(300);
+  // Long enough for a program started by the rejected call to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
   assert.deepEqual(runs(dir), []);
 });
 
@@ -718,12 +736,13 @@ test("B16: a stop of the plugin kills a job under way, and the action call start
   const dir = runDir();
   const { h, stop, logs } = startPlugin(env(dir));
   assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "hang-web-shop" }), { ok: true });
-  for (let i = 0; i < 100 && runs(dir).length === 0; i++) await wait(20);
+  await until(() => runs(dir).length === 1, "the job's program noted its start");
   const started = Date.now();
   await stop();
   assert.ok(Date.now() - started < 2000);
   await assert.rejects(Promise.resolve().then(() => h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" })), /The plugin stopped/);
-  await wait(300);
+  // Long enough for a program started by the rejected call to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
   assert.equal(runs(dir).length, 1);
   assert.ok(logs.includes("box action: new hang-web-shop: failed (stopped with the plugin)"));
 });
