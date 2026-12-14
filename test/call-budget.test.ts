@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
+import { createSwitchboard } from "../server/switchboard/index";
+import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS } from "../server/claude-accounts";
 import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
 import { boxesRpc, statusRpc } from "../shared/rpc";
@@ -20,7 +22,7 @@ import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 /*
- * Invariants RB1-RB4: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
+ * Invariants RB1-RB5: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
  * plugin's handlers of it) is answered within the request budget, whatever an outside call does; long work runs
  * on after the answer, counted by the stop. See docs/invariants.md.
  */
@@ -169,6 +171,8 @@ function start(t: TestContext, options: Options = {}) {
   const timers: Timer[] = [];
   const probes: string[] = [];
   const logs: string[] = [];
+  /** The Switchboard part's hook handlers: each by its hook's name and its place among that hook's handlers. */
+  const partHooks: Array<{ name: string; index: number }> = [];
   // Infisical and the proxy: no call answers.
   const nothingAnswers = () => new Proxy({}, { get: (_, key) => (key === "then" ? undefined : () => never()) }) as any;
   const stop = createPlugin(h.server, {
@@ -180,6 +184,17 @@ function start(t: TestContext, options: Options = {}) {
       XDG_RUNTIME_DIR: bin,
     },
     log: (m) => logs.push(m),
+    switchboard: (host, deps) =>
+      createSwitchboard(
+        {
+          ...host,
+          addHook: (name, handler, share) => {
+            partHooks.push({ name, index: h.hookHandlers().filter(([registered]) => registered === name).length });
+            return host.addHook(name, handler, share);
+          },
+        },
+        deps,
+      ),
     pruneIntervalMs: 60_000,
     hookBudgetMs: 100,
     dataDir: join(h.dir, "data"),
@@ -208,7 +223,7 @@ function start(t: TestContext, options: Options = {}) {
     },
   });
   t.after(stop);
-  return { h, state, budgets, timers, probes, logs, messagesReads: () => messagesReads };
+  return { h, state, budgets, timers, probes, logs, partHooks, messagesReads: () => messagesReads };
 }
 
 /** One input with the fields of every RPC's input, as P1's (test/stop.test.ts). */
@@ -377,6 +392,33 @@ test("RB2: a hook handler whose share would take its hook's shares past the requ
   assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: 1 }), /beyond the 25000 ms of a request/);
   // Another hook has a budget of its own.
   host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS });
+});
+
+/**
+ * The own time limit of each of the Switchboard part's hook handlers (`server/switchboard/limits.ts`): the turn
+ * handler's reads together, and the reads of the agent instructions an agent's start waits for.
+ */
+const PART_HOOK_LIMITS: Readonly<Record<string, number>> = {
+  "agent.turn.after": DEFAULT_LIMITS.turnAfterMs,
+  "agent.open.before": DEFAULT_LIMITS.instructionsMs,
+};
+
+test("RB5: every hook handler of the Switchboard part has a share of the request budget beyond its own time limit, so its own failure path decides first", async (t) => {
+  const run = start(t, { vault: false });
+  const { h, state, partHooks } = run;
+  assert.deepEqual(partHooks.map(({ name }) => name).sort(), Object.keys(PART_HOOK_LIMITS).sort(), "every hook the part registers has its limit here");
+  state.hang = true;
+  for (const { name, index } of partHooks) {
+    const handler = h.hookHandlers().filter(([registered]) => registered === name)[index]![1];
+    const before = run.budgets.length;
+    const answer = watched(handler(ANY_HOOK));
+    const own = run.budgets.slice(before);
+    assert.equal(own.length, 1, `the part's handler of ${name} gets one share`);
+    const limit = PART_HOOK_LIMITS[name]!;
+    assert.ok(own[0]!.ms > limit, `the part's share of ${name} (${own[0]!.ms} ms) is beyond its own limit (${limit} ms)`);
+    own[0]!.fire();
+    await until(() => answer.done, `the part's handler of ${name} answers once its share has run out`);
+  }
 });
 
 test("RB3: a check of one Claude account answers within the request budget while the waiting agents' resumes hang on their checks with the agents' model", async (t) => {

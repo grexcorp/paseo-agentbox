@@ -2,6 +2,7 @@
 // the part's deps; each module takes the ones it needs. The CLI's two come from the CLI's runner.
 
 import { CLI_LIMITS } from "../paseo-cli";
+import type { HookShare } from "../stop";
 
 export interface Limits {
   /** Time for a client to send its headers to the listener. */
@@ -29,12 +30,13 @@ export interface Limits {
    * Time limit for the part's `agent.turn.after` handler, all its reads together (stage 1 and archive when done):
    * Paseo runs the plugin's turn handlers one after another, so this is the longest the part holds the next. A
    * read started after it fails closed, so the handler ends within this and the limit of the one write that may be
-   * under way then.
+   * under way then. With `ANSWER_MS` it is the handler's share of the request budget (`hookShares`).
    */
   turnAfterMs: number;
   /**
    * Time limit for the reads of the agent instructions, all together, in `agent.open.before`: an agent's
-   * start waits at most this long for them, and gets no text when they take longer.
+   * start waits at most this long for them, and gets no text when they take longer. With `ANSWER_MS` it is
+   * the handler's share of the request budget (`hookShares`).
    */
   instructionsMs: number;
   /**
@@ -54,7 +56,30 @@ export const DEFAULT_LIMITS: Limits = {
   cliMs: CLI_LIMITS.cliMs,
   cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes,
   rpcMs: 20_000,
-  turnAfterMs: 20_000,
+  // 14 s and `ANSWER_MS` are the 15 s the Claude accounts' turn handler (10 s, registered first) leaves of the
+  // request budget (25 s); a longer limit fails the part's registration.
+  turnAfterMs: 14_000,
   instructionsMs: 2_000,
   portRetryMs: 2_000,
 };
+
+/**
+ * How long a hook handler of the part takes at most beyond its own time limit to answer: once its last read has
+ * failed closed, it only logs and answers.
+ */
+const ANSWER_MS = 1_000;
+
+/**
+ * The part's shares of the request budget (`HookShare` in `server/stop.ts`), the one place they come from: each is
+ * its handler's own time limit and `ANSWER_MS`, so the handler's own failure path (a read that fails closed, a
+ * start without the instructions) decides before its share runs out, and a limit that does not fit the request
+ * budget beside the plugin's other handlers of the hook fails the part's registration. A write under way when
+ * the turn handler's limit ends may run past its share: Paseo then gets `undefined`, as from the handler itself,
+ * and the write ends as work the stop counts.
+ */
+export function hookShares(limits: Pick<Limits, "turnAfterMs" | "instructionsMs">): { turnAfter: HookShare; openBefore: HookShare } {
+  return {
+    turnAfter: { budgetMs: limits.turnAfterMs + ANSWER_MS },
+    openBefore: { budgetMs: limits.instructionsMs + ANSWER_MS },
+  };
+}

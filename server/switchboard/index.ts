@@ -33,7 +33,7 @@ import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
 import { instructionsFor } from "./instructions";
 import { SwitchboardKeys, sha256 } from "./keys";
-import { DEFAULT_LIMITS, type Limits } from "./limits";
+import { DEFAULT_LIMITS, hookShares, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
 import { pairNotes } from "./pair-notes";
 import { readScheduleList } from "./schedule-list";
@@ -212,13 +212,16 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     }
   }
 
+  // Each of the part's hook handlers has the share of the request budget its own limit gives it (`hookShares`).
+  const shares = hookShares(limits);
+
   // The part's turn handler never throws, so Paseo calls the Claude accounts' handler of this hook whatever the part
   // meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed, so
   // the handler ends within that limit and the one write that may be under way then.
   host.addHook("agent.turn.after", async (event, { paseo }) => {
     stage2.keepPaseo(paseo);
     await turnAfter(event, paseo, turnTime());
-  });
+  }, shares.turnAfter);
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
   // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it.
@@ -226,7 +229,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     stage2.keepPaseo(paseo);
     if (request.purpose === "history") return undefined;
     return stage2.openBefore(request, paseo);
-  });
+  }, shares.openBefore);
 
   /**
    * The one time limit of an RPC, started when the RPC begins: each call it makes gets what is left
