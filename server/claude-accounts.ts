@@ -126,10 +126,12 @@ export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
 /**
  * The Claude accounts' shares of the request budget (`HookShare`). The failed turn's checks take up to
  * `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision; a switch's reopening
- * runs after the answer. Beyond its share, the handler runs on as work the stop counts.
+ * runs after the answer. Beyond its share, the handler runs on as work the stop counts, so Paseo is held
+ * only for the share: the one of `agent.turn.after` is kept small, as what it leaves is the Switchboard
+ * part's handler's share, after it (`turnAfterMs` in server/switchboard/limits.ts).
  */
 const TURN_BEFORE_SHARE_MS = 3_000;
-const TURN_AFTER_SHARE_MS = 10_000;
+const TURN_AFTER_SHARE_MS = 5_000;
 
 /** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
 const OPEN_CHECK_WAIT_MS = 5_000;
