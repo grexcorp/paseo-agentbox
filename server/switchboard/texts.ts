@@ -503,9 +503,12 @@ export type RefusalReason =
 
 /**
  * Why a request of an identified sender was refused; fixed words for the log. `inactive`: Switchboard does the job
- * again; `thread-unrecorded`: the part's own record of a thread's replies could not be written.
+ * again; `thread-unrecorded`: the part's own record of a thread's replies could not be written; `service-token` and
+ * `badge`: what the request was identified with no longer matches the part's keys (a token set while it waited).
  */
 export type DecisionReason =
+  | "service-token"
+  | "badge"
   | "bad-body"
   | "text-too-large"
   | "settings-unknown"

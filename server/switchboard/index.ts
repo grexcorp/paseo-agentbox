@@ -32,7 +32,7 @@ import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
 import { instructionsFor } from "./instructions";
-import { SwitchboardKeys, sha256 } from "./keys";
+import { SwitchboardKeys, sha256, type KeyCheck } from "./keys";
 import { DEFAULT_LIMITS, hookShares, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
 import { pairNotes } from "./pair-notes";
@@ -323,14 +323,19 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return answer;
   });
 
+  /** The settings as saved, for the RPC `name`: one that cannot be read (logged under that name) or is invalid refuses. */
+  async function savedFor(name: string, reads: Reads): Promise<Settings> {
+    const settings = await reads.settings();
+    if (settings.state === "unread") log(rpcText.failed(name, settings.error));
+    if (settings.state !== "ready") throw rpcError.settingsUnread();
+    return settings.values;
+  }
+
   // A read: every agent schedule, whatever project its mark names; Paseo's project list is not read.
   rpc(agentSchedulesRpc, "notAnswered", async (_input, { reads }) => {
     const opened = await keys;
     if (opened === null) return { schedules: [], usable: false, listed: false };
-    const state = await reads.settings();
-    if (state.state === "unread") log(rpcText.failed(agentSchedulesRpc.name, state.error));
-    if (state.state !== "ready") throw rpcError.settingsUnread();
-    const values = state.values;
+    const values = await savedFor(agentSchedulesRpc.name, reads);
     const read = await reads.scheduleList();
     if (!read.ok) {
       log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
@@ -397,14 +402,20 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // A change, so only while the part does the job: before that, Switchboard's token counts (task 10 takes it over).
   rpc(setTokenRpc, "tokenNotStored", async ({ token }, { reads, applied }) => {
+    // Refuses unless the settings as saved now give the part the job (`job`). Asked first, once the applies under way
+    // settled, with the listen port its own (`doesTheJob`); and again when the token's write has its turn in the keys'
+    // queue, right before it, where only a switch counts (`assigned`), as a port saved meanwhile is still to be bound
+    // by the part, not Switchboard's: that last read decides (SL5).
+    const ours =
+      (job: (settings: Settings) => boolean): KeyCheck =>
+      async () => {
+        if (!job(await savedFor(setTokenRpc.name, reads))) throw rpcError.tokenSetBySwitchboard();
+      };
     await applied();
-    const settings = await reads.settings();
-    if (settings.state === "unread") log(rpcText.failed(setTokenRpc.name, settings.error));
-    if (settings.state !== "ready") throw rpcError.settingsUnread();
-    if (!doesTheJob(settings.values)) throw rpcError.tokenSetBySwitchboard();
+    await ours(doesTheJob)();
     const opened = await keys;
     if (opened === null) throw rpcError.storeUnusable();
-    await opened.setTokenHash(sha256(token));
+    await opened.setTokenHash(sha256(token), ours(assigned));
     log(stage2Text.tokenSet);
     return { set: true as const };
   });
@@ -425,13 +436,13 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   /**
-   * Takes Switchboard's keys over: into the keys this start holds, or, when it refused them, in their place, so the
-   * part has keys again without a restart.
+   * Takes Switchboard's keys over, once `check` allows it right before they are written: into the keys this start
+   * holds, or, when it refused them, in their place, so the part has keys again without a restart.
    */
-  async function importKeys(secretHex: string, tokenHashHex: string | null): Promise<void> {
+  async function importKeys(secretHex: string, tokenHashHex: string | null, check: KeyCheck): Promise<void> {
     const held = await keys;
-    if (held !== null) return held.importFrom(secretHex, tokenHashHex);
-    const replaced = await SwitchboardKeys.replace(deps.data, secretHex, tokenHashHex);
+    if (held !== null) return held.importFrom(secretHex, tokenHashHex, check);
+    const replaced = await SwitchboardKeys.replace(deps.data, secretHex, tokenHashHex, check);
     opened = replaced;
     keys = Promise.resolve(replaced);
     threads = threadsOf(keys);
@@ -445,12 +456,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   rpc(takeoverImportRpc, "takeoverFailed", (_input, { reads }) =>
     takeovers.run("import", async () => {
       // Refuses unless the settings as saved now leave the job with Switchboard.
-      const stillSwitchboards = async (): Promise<void> => {
+      const stillSwitchboards: KeyCheck = async () => {
         await hostKnown;
-        const settings = await reads.settings();
-        if (settings.state === "unread") log(rpcText.failed(takeoverImportRpc.name, settings.error));
-        if (settings.state !== "ready") throw rpcError.settingsUnread();
-        if (assigned(settings.values)) {
+        if (assigned(await savedFor(takeoverImportRpc.name, reads))) {
           log(takeoverText.refused("active"));
           throw takeoverRefusalError.active();
         }
@@ -462,12 +470,11 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
         throw takeoverRefusalError[read.why]();
       }
       const { source } = read;
-      // The last read decides: a switch saved while Switchboard's files were read refuses the import, so it never
-      // replaces the keys of a part that does the job by then. The keys are open before it, so only the keys' own
-      // write follows it (the rest window, docs/invariants.md TK6).
-      await keys;
-      await stillSwitchboards();
-      await importKeys(source.secretHex, source.tokenHashHex);
+      // The last read decides: the keys ask it when their write has its turn in their queue, right before it, so a
+      // switch saved while Switchboard's files were read, or while the write waited for a token's, refuses the
+      // import, and it never replaces the keys of a part that does the job by then. Only the keys' own write follows
+      // that read (the rest window, docs/invariants.md TK6).
+      await importKeys(source.secretHex, source.tokenHashHex, stillSwitchboards);
       await writeRecord(deps.data, recordOf(source, now()));
       const counts = countsOf(source.values);
       log(takeoverText.imported(counts));

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Settings as VaultSettings } from "../shared/settings";
+import type { Changed, Settings as VaultSettings } from "../shared/settings";
 import type { PairNotes, ScheduleListRow, TakeoverStatus, ThreadRow, tokenStatusRpc } from "../shared/switchboard/rpc";
 import {
   agentOrigin,
@@ -97,6 +97,7 @@ export const MESSAGES_TEXTS = {
     part: (name: string, then: number, now: number) => `the ${name} (${then} at the copy, ${now} now)`,
     partNames: { schedules: "schedules", pairs: "routes", projectRules: "project rules" },
     copiedToast: "Settings copied",
+    notCopiedToast: "Keys taken over, settings not copied: Agent Vault does this job now",
     switchedToast: "Switched",
   },
   switch: {
@@ -339,10 +340,11 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
 /**
  * The document with Switchboard's values `imported` taken over (`applyImport`), only while the document still gives the
  * job to Switchboard: a switch saved since the import was answered keeps the document as it is, so a copy never
- * replaces what the part does the job with.
+ * replaces what the part does the job with, and says that only Switchboard's keys were taken over (the import's
+ * answer means they were), not its settings.
  */
-export function importedInto(doc: Settings, imported: Imported): Settings {
-  return doc.activeIn !== "agent-vault" ? applyImport(doc, imported) : doc;
+export function importedInto(doc: Settings, imported: Imported): Changed<Settings> {
+  return doc.activeIn !== "agent-vault" ? { values: applyImport(doc, imported), problem: null } : { values: doc, problem: MESSAGES_TEXTS.takeover.notCopiedToast };
 }
 
 /** The words of the takeover pill, so its slot is as wide as the widest. */

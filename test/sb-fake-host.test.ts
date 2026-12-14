@@ -145,6 +145,19 @@ test("Paseo 0.18.2: an open result with a key Paseo does not know, or a changed 
   await assert.rejects(other.open(OPEN), /can only change env/);
 });
 
+test("Paseo 0.21.2: an agent whose open fails at its create is never registered, and the create fails", async (t) => {
+  // createAgentSession (dist/server/server/agent/agent-manager.js:1407-1458) runs the open hooks in
+  // buildLaunchContext and registers the agent (registerSession) only after them.
+  const h = host(t);
+  hook(h, () => {
+    throw new Error("the open failed");
+  });
+  const before = [...h.agents.keys()];
+  await assert.rejects(h.paseo.agents.create({ cwd: "/projects/alpha", config: { provider: "claude/sonnet" } }), /the open failed/);
+  assert.deepEqual([...h.agents.keys()], before);
+  assert.equal(await h.paseo.agents.ref("created-1").refresh(), null);
+});
+
 test("Paseo 0.21.0: unknown keys are dropped, capabilities are frozen, kept when left out, and may not change", async (t) => {
   const h = host(t);
   let frozen = false;

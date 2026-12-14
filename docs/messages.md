@@ -114,8 +114,9 @@ Paseo lets a plugin set labels only on agents it creates, so runs get none. Each
 ### The path to the listener
 
 The listener speaks plain HTTP and has no TLS of its own. Every request carries the service token and the agent's
-badge, and whoever reads them can use them again: the token until you change it, the badge as long as that agent is
-open. The hop from Agent Vault's proxy to the listener must therefore stay
+badge, and whoever reads them can use them again: the token until you change it (a request still waiting then is
+refused too), the badge as long as that agent is open. The hop from Agent Vault's proxy to the listener must
+therefore stay
 
 - on the same host: the proxy runs on the daemon's host and the listen address is `127.0.0.1`; or
 - inside an encrypted tunnel (for example WireGuard or Tailscale): the listen address is the host's address in that

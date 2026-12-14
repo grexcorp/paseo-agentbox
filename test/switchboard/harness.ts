@@ -9,9 +9,9 @@
 // status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
 // `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
@@ -19,6 +19,7 @@ import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
 import { PluginStop } from "../../server/stop";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
+import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
 import type { Limits } from "../../server/switchboard/limits";
 import { PROCESS_START_MS } from "../harness";
 
@@ -187,6 +188,55 @@ function checkOpenResult(previous: Record<string, any>, result: Record<string, a
 /** Where a host keeps Switchboard's settings document and its private folder, under the host's folder (`createHost`). */
 export const SWITCHBOARD_DIRS = [join("plugin-settings", "switchboard"), join("plugin-data", "switchboard")] as const;
 
+/** Switchboard's files as the tests' fixtures hold them, by fixture. */
+export const SWITCHBOARD_FIXTURES = join(import.meta.dirname, "..", "fixtures", "switchboard");
+
+/**
+ * Copies a fixture of Switchboard's files into the host's Paseo home as Paseo and Switchboard leave it: the folders
+ * 0700, the files 0600 (git keeps no modes).
+ */
+export function withSwitchboard(host: { dir: string }, fixture: "valid" | "invalid-document" = "valid"): void {
+  cpSync(join(SWITCHBOARD_FIXTURES, fixture), host.dir, { recursive: true });
+  for (const dir of ["plugin-settings", "plugin-data", ...SWITCHBOARD_DIRS]) chmodSync(join(host.dir, dir), 0o700);
+  for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
+}
+
+/** A change's check that allows it: for tests about the keys' files, not about the decision a change rests on. */
+export const allowed: KeyCheck = async () => undefined;
+
+/** A change of the keys that waits in their queue. */
+export type KeyChange = "importFrom" | "setTokenHash";
+
+/**
+ * Spies on a started part's keys until the test ends: each write of its data folder (`writeTogether`, by file names)
+ * goes to `onWrite` before it begins, where a test may hold it; each change of the keys goes to `onQueued` once it is
+ * queued, before its turn comes, so a test may act while it waits there.
+ */
+export function spyKeys(
+  t: TestContext,
+  part: { data: DataFolder },
+  spy: { onWrite?(names: string[]): Promise<void> | void; onQueued?(change: KeyChange): Promise<void> | void },
+): void {
+  const write = part.data.writeTogether.bind(part.data);
+  part.data.writeTogether = async (files) => {
+    await spy.onWrite?.(files.map((f) => basename(f.path)));
+    return write(files);
+  };
+  for (const method of ["importFrom", "setTokenHash"] as const) {
+    const change = SwitchboardKeys.prototype[method] as (...args: unknown[]) => Promise<void>;
+    Object.assign(SwitchboardKeys.prototype, {
+      async [method](this: SwitchboardKeys, ...args: unknown[]) {
+        const done = change.apply(this, args);
+        // A change refused while `onQueued` runs is no unhandled rejection: its caller still gets the refusal.
+        done.catch(() => undefined);
+        await spy.onQueued?.(method);
+        return done;
+      },
+    });
+    t.after(() => Object.assign(SwitchboardKeys.prototype, { [method]: change }));
+  }
+}
+
 export function createHost() {
   const dir = mkdtempSync(join(tmpdir(), "av-sb-test-"));
   const hooks = new Map<string, Handler[]>();
@@ -236,6 +286,8 @@ export function createHost() {
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
+  /** The IDs of agents whose open failed at their create, so Paseo never registered them. */
+  const failedOpens = new Set<string>();
   const fail: Failures = {
     refresh: false,
     setMetadata: false,
@@ -504,8 +556,10 @@ export function createHost() {
         };
         agents.set(id, agent);
         // As Paseo: creating an agent opens its session, which runs `agent.open.before` while the
-        // create call is still waiting.
-        const opened = await openSession({
+        // create call is still waiting. Paseo registers the agent only after its open (0.21.2
+        // agent-manager.js:1407-1458, `registerSession` after `buildLaunchContext`), so an open that
+        // fails leaves no agent behind.
+        const opening = openSession({
           agentId: id,
           workspaceId: workspaceId ?? "",
           provider: agent.provider,
@@ -520,6 +574,14 @@ export function createHost() {
           env: {},
           mcpServers: [],
         });
+        let opened: Record<string, any>;
+        try {
+          opened = await opening;
+        } catch (error) {
+          agents.delete(id);
+          failedOpens.add(id);
+          throw error;
+        }
         agent.env = opened.env;
         return paseo.agents.ref(id);
       },
@@ -718,6 +780,7 @@ export function createHost() {
     paseo,
     agents,
     workspaces,
+    failedOpens,
     projects,
     providers,
     placement: placement_,

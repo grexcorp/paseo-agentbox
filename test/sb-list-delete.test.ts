@@ -5,13 +5,14 @@
 // Real HTTP requests to 127.0.0.1, and a fake `paseo` first on the PATH the part hands to its CLI
 // runner. The fake's `ls` rows carry each schedule's prompt, so a prompt passed on would show.
 // Tests whose time limits must not depend on how fast a process starts use the in-process fake instead.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
+import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { createHost } from "./switchboard/harness";
-import { NOW, badgeOf, send, start } from "./switchboard/stage2";
+import { until } from "./harness";
+import { NOW, addAgent, badgeOf, send, start } from "./switchboard/stage2";
 import {
   ALPHA,
   ALPHA_ON,
@@ -97,6 +98,76 @@ test("blocker: GET /schedules lists only the sender project's agent schedules, n
   cli.add({ id: "0a1b2c3d", name: "Owner's own", cwd: ALPHA.rootPath });
   assert.deepEqual(ids(await list()), ["a0000001"]);
   assert.deepEqual(ids(await list("agent-2")), ["a0000002"]);
+});
+
+/**
+ * The part with one agent schedule of Alpha's (made by agent-1), agent-3 also in Alpha, stage 3 on for Alpha and
+ * Beta, and the in-process fake `paseo`, whose next `ls` calls the test can hold (`hold`) and answer one by one
+ * (`release`).
+ */
+async function heldLists(t: TestContext) {
+  const held: Array<() => void> = [];
+  let holding = 0;
+  const cli = inProcessPaseo({
+    now: () => NOW,
+    begin: (call) => {
+      if (call.argv[1] !== "ls" || holding === 0) return Promise.resolve();
+      holding--;
+      return new Promise<void>((resolve) => held.push(resolve));
+    },
+  });
+  const part = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } }, {}, { exec: cli.exec });
+  addAgent(part.host, "agent-3", { id: ALPHA.projectId, name: ALPHA.name });
+  assert.equal((await part.create()).status, 202);
+  assert.deepEqual(
+    cli.schedules.map((s) => s.id),
+    ["a0000001"],
+  );
+  return {
+    ...part,
+    cli,
+    /** Holds the next `n` calls of `ls`. */
+    hold: (n: number) => void (holding = n),
+    held: () => held.length,
+    release: () => held.shift()!(),
+    lookups: (id: string) => part.host.ops("agent.refresh").filter((c) => c.id === id).length,
+    moveToBeta: (id: string) => Object.assign(part.host.workspaces.get(`ws-${id}`)!, { projectId: BETA.projectId, projectName: BETA.name }),
+  };
+}
+
+// The sender is looked up again after Paseo's list, as for a delete (SS1, SX1 for a write): a sender moved to another
+// project while its request waited in the old one's queue, or while its own `ls` ran, gets nothing of the old project.
+test("blocker: an agent moved to another project while its GET /schedules waited in its project's queue gets the identity refusal's 404, not the old project's schedules", async (t) => {
+  const part = await heldLists(t);
+  const row = part.cli.schedules.splice(0, 1)[0]!;
+  part.hold(2);
+  const first = part.list("agent-1");
+  await until(() => part.held() === 1, "agent-1's ls is held");
+  const looked = part.lookups("agent-3");
+  const second = part.list("agent-3");
+  await until(() => part.lookups("agent-3") === looked + 1, "agent-3 is identified, in Alpha");
+  part.moveToBeta("agent-3");
+  part.release();
+  assert.deepEqual(ids(await first), []);
+  await until(() => part.held() === 1, "agent-3's ls is held");
+  // Only now, with agent-3 in Beta, does Paseo list Alpha's schedule.
+  part.cli.schedules.push(row);
+  part.release();
+  const answer = await second;
+  assert.deepEqual([answer.status, answer.body], [404, (await identityRefusal(part.port)).body]);
+  assert.ok(part.host.logs.some((l) => l.includes("agent-3") && l.includes("list of schedules") && l.includes("(sender-moved)")), part.host.logs.join("\n"));
+});
+
+test("blocker: an agent moved to another project while its own GET /schedules lists gets the identity refusal's 404", async (t) => {
+  const part = await heldLists(t);
+  part.hold(1);
+  const answer = part.list("agent-3");
+  await until(() => part.held() === 1, "agent-3's ls is held");
+  part.moveToBeta("agent-3");
+  part.release();
+  assert.deepEqual([(await answer).status, (await answer).body], [404, (await identityRefusal(part.port)).body]);
+  // In Beta from the start, it gets Beta's list: none.
+  assert.deepEqual(ids(await part.list("agent-3")), []);
 });
 
 test("GET /schedules for a project without agent schedules answers 200 with an empty list, after one ls", async (t) => {

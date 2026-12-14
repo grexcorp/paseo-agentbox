@@ -229,22 +229,25 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   a field the client sends itself. So faking a scheduled run takes the owner's rights on the daemon. Does Paseo
   still reserve `paseo.` labels against agent callers, and does the client still set `callerAgentId` itself? A
   change is a question for stage 1, which takes `paseo.schedule-id` as it is for a schedule the owner listed.
-- **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`,
-  `listener.ts`, `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered after the
-  vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order added)
-  and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
-  reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies
-  no appended text, absent counts as true) without returning it changed; a sender is identified by
-  `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is
-  not the exact ID asked for (Paseo resolves prefixes and titles there) counts as unknown. The listener is the part's own `node:http` server, bound only while the part does the
-  job; Paseo knows nothing of it. A message (`writes.ts`) creates its agent with `agents.create({ cwd, config:
-  { provider: "<provider>/<model>", modeId }, title, labels })` and relies on Paseo placing it in the project whose
-  root path is `cwd`; it writes the thread record with `setMetadata({ "switchboard/thread": … })` (a key set to
-  `null` is removed) and relies on Paseo applying one agent's changes in the order they come; it sends a message or
-  a reply with `send(text, { activeTurnBehavior: "queue" })` and no sending agent ID, which waits behind a running
-  turn and leaves an open permission as it is. The threads screen lists agents with `filter.includeArchived` sorted
-  by `created_at` descending; the pair notes read `providers.snapshot`. A change to any of these is a question for
-  the message path.
+- **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`, `listener.ts`,
+  `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered
+  after the vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order
+  added) and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
+  reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies no
+  appended text, absent counts as true) without returning it changed; a sender is identified by
+  `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is not
+  the exact ID asked for (Paseo resolves prefixes and titles there) counts as unknown. The listener is the part's own
+  `node:http` server, bound only while the part does the job; Paseo knows nothing of it. A message (`writes.ts`)
+  creates its agent with `agents.create({ cwd, config: { provider: "<provider>/<model>", modeId }, title, labels })`
+  and relies on Paseo placing it in the project whose root path is `cwd`, and on a create whose launch fails (an
+  `agent.open.before` handler that throws, as the part's own does once its share ran out) leaving no agent, as Paseo
+  registers it only after its open (`createAgentSession` in `agent-manager.ts`, `paseo-agent-lifecycle.diff`), so a
+  failed create archives nothing; it writes the thread record with `setMetadata({ "switchboard/thread": … })` (a key
+  set to `null` is removed) and relies on Paseo applying one agent's changes in the order they come; it sends a
+  message or a reply with `send(text, { activeTurnBehavior: "queue" })` and no sending agent ID, which waits behind a
+  running turn and leaves an open permission as it is. The threads screen lists agents with `filter.includeArchived`
+  sorted by `created_at` descending; the pair notes read `providers.snapshot`. A change to any of these is a question
+  for the message path.
 - **Paseo, schedules set by agents** (the Switchboard part's stage 3: `server/switchboard/cron.ts`,
   `schedule-request.ts`, `request-decision.ts`, `writes.ts`, `agent-schedules.ts`): the minimum interval sees the
   runs Paseo starts only while the part reads cron as Paseo does: the five-field grammar of

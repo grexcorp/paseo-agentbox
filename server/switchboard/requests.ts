@@ -1,18 +1,20 @@
 // The listener's requests, ported from Switchboard's `server/requests.ts`: first authenticate (the service token, the
 // agent ID and its badge, and the agent as Paseo has it), then, in the sending project's queue, the rate count and the
-// route. `/message` and `/reply` sequence their writes (`writes.ts`), and every write decides the request again
-// (`request-decision.ts`). Every request is answered from `RESPONSES` or `refusalFor` (`texts.ts`) and logged in one
-// line from `requestText`; a route sets the fields of the line's subject. An exception anywhere is a 404. The
-// schedules' routes (stage 3) create, list and delete agent schedules in the sender's own project through Paseo's CLI.
+// route. `/message` and `/reply` sequence their writes (`writes.ts`), every write decides the request again, the token
+// and the badge included (`RequestContext.credentials`), and a route that gives out Paseo's data answers from a
+// decision made after its last read of that data (`request-decision.ts`). Every request is answered from `RESPONSES` or
+// `refusalFor` (`texts.ts`) and logged in one line from `requestText`; a route sets the fields of the line's subject.
+// An exception anywhere is a 404. The schedules' routes (stage 3) create, list and delete agent schedules in the
+// sender's own project through Paseo's CLI.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
-import { agentSchedulesOf, createUnclearCreates, scheduleRow, type CliRunner } from "./agent-schedules";
+import { createUnclearCreates, scheduleRow, type CliRunner } from "./agent-schedules";
 import { bodyFields, parseObject, readBody } from "./body";
 import { badgeMatches, tokenMatches, type SwitchboardKeys } from "./keys";
 import { createRateWindow, type Counted } from "./rate";
 import type { Reads, ReadsModule } from "./reads";
-import { admitStage3, isRefusal, refuse, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
+import { admitStage3, decideList, isRefusal, refuse, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
@@ -173,14 +175,16 @@ async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields:
   return answered(RESPONSES.scheduled(created.id), detailText.push(push));
 }
 
-/** GET /schedules: the sender project's agent schedules, as one `ls` shows them. */
+/**
+ * GET /schedules: the sender project's agent schedules, as one `ls` shows them, decided after that list on the sender
+ * and the settings read again (`decideList`). Fail closed: without Paseo's list the part cannot tell which schedules
+ * are the project's.
+ */
 async function listSchedules(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
-  const listed = await ctx.reads.scheduleList();
-  // Fail closed: without Paseo's list the part cannot tell which schedules are the project's.
-  if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));
-  const own = agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId);
-  subject.listed = own.length;
-  return answered(RESPONSES.listed(own.map(scheduleRow)));
+  const decided = await decideList(ctx);
+  if (!decided.ok) return decided;
+  subject.listed = decided.schedules.length;
+  return answered(RESPONSES.listed(decided.schedules.map(scheduleRow)));
 }
 
 /** DELETE /schedules/<id>: only an agent schedule of the sender's project reaches the CLI. */
@@ -228,6 +232,13 @@ function bearer(req: IncomingMessage): string | null {
 
 type Identified = { sender: Sender; keys: SwitchboardKeys; threads: ThreadState } | { refused: RefusalReason };
 
+/** What a request presents to be identified: the service token, and the agent ID with its badge; null for one missing. */
+interface Presented {
+  token: string | null;
+  agentId: string | null;
+  badge: string | null;
+}
+
 interface Decision {
   response: Response;
   line: string;
@@ -239,14 +250,23 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   /** Stage 3's creates with an unclear outcome, in memory only. */
   const unclear = createUnclearCreates();
 
-  /** The service token, the badge, and an agent that exists, is not archived and has a project. */
-  async function identify(req: IncomingMessage, reads: Reads): Promise<Identified> {
+  /**
+   * The service token and the badge `presented`, against the part's keys as held now: the keys and the agent ID while
+   * both match. From memory, nothing awaited: asked before Paseo is, and again by every decision after its last read
+   * (`RequestContext.credentials`), so a token set or keys taken over while the request waited count.
+   */
+  function credentialsOf({ token, agentId, badge }: Presented): { keys: SwitchboardKeys; agentId: string } | { refused: "service-token" | "badge" } {
     const keys = deps.threads() === null ? null : deps.keys();
-    const token = bearer(req);
     if (keys === null || token === null || !tokenMatches(keys.tokenHash(), token)) return { refused: "service-token" };
-    const agentId = header(req, "x-switchboard-agent");
-    const badge = header(req, "x-switchboard-badge");
     if (agentId === null || badge === null || !badgeMatches(keys, agentId, badge)) return { refused: "badge" };
+    return { keys, agentId };
+  }
+
+  /** The service token, the badge, and an agent that exists, is not archived and has a project. */
+  async function identify(presented: Presented, reads: Reads): Promise<Identified> {
+    const matched = credentialsOf(presented);
+    if ("refused" in matched) return matched;
+    const { keys, agentId } = matched;
     // Only the exact agent the badge was made for counts.
     const now = await reads.agent(agentId);
     if (now.state === "unread") return { refused: "lookup-failed" };
@@ -274,7 +294,8 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     const body = await readBody(req);
     if (body.kind === "too-large") return refuseEarly("body-too-large");
     const reads = deps.reads.on(paseo);
-    const identified = await identify(req, reads);
+    const presented: Presented = { token: bearer(req), agentId: header(req, "x-switchboard-agent"), badge: header(req, "x-switchboard-badge") };
+    const identified = await identify(presented, reads);
     if ("refused" in identified) return refuseEarly(identified.refused);
     const { sender, keys, threads } = identified;
     // The rest, one request at a time per sending project: the rate limit depends on it.
@@ -282,7 +303,10 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       // Every request that passed the checks above counts, refused or not.
       const counted = rate.count(sender.projectId, deps.now().getTime());
       const subject: RequestSubject = { route: routed.route, targetProject: null, thread: null, schedule: routed.schedule, textBytes: null, listed: null };
-      const ctx = contextFor(paseo, reads, sender, counted, keys.secret, threads);
+      const ctx = contextFor(paseo, reads, sender, counted, keys.secret, threads, () => {
+        const now = credentialsOf(presented);
+        return "refused" in now ? now.refused : null;
+      });
       const answer = await ROUTES[routed.route](ctx, subject, body.bytes);
       return {
         response: answer.response,
@@ -292,9 +316,18 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   }
 
   /** What every decision and write of the request needs. */
-  function contextFor(paseo: PaseoCalls, reads: Reads, sender: Sender, counted: Counted, secret: Buffer, threads: ThreadState): RequestContext {
+  function contextFor(
+    paseo: PaseoCalls,
+    reads: Reads,
+    sender: Sender,
+    counted: Counted,
+    secret: Buffer,
+    threads: ThreadState,
+    credentials: RequestContext["credentials"],
+  ): RequestContext {
     return {
       sender,
+      credentials,
       paseo,
       reads,
       stopped: deps.stopped,

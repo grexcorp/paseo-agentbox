@@ -8,7 +8,9 @@
 // keeps them; no `token-sha256` while no token is set) and `fingerprint`, a SHA-256 of the two, written with
 // every change in one `writeTogether` and checked on every open, so a set whose change was cut off between
 // its files is refused rather than used. They are written only through `DataFolder` (folder 0700, files
-// 0600). They are read once at the start, so the hooks can compute badges without waiting.
+// 0600). They are read once at the start, so the hooks can compute badges without waiting. Every change but a
+// first start's carries the decision it rests on (`KeyCheck`) and runs it when its turn in the queue comes, right
+// before its files (`writeSet`).
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { REPLY_LIMIT, THREAD_DAYS } from "../../shared/switchboard/rpc";
@@ -211,6 +213,13 @@ function fingerprintOf(secretHex: string, tokenHashHex: string | null): string {
 }
 
 /**
+ * The decision a change of the keys rests on: it reads what the change needs (the settings) and throws to refuse
+ * it. A change runs it when its turn comes, right before its files are written, so a wait for the changes queued
+ * before it counts as a wait like any other (docs/invariants.md SK7).
+ */
+export type KeyCheck = () => Promise<void>;
+
+/**
  * The secret and the token hash, held in memory once read. Neither shows when the keys are logged,
  * inspected or turned into JSON; what they hand out is a copy. Changes run one after another, so the
  * files of one never interleave with another's, and the values held change only once the files landed.
@@ -264,25 +273,26 @@ export class SwitchboardKeys implements BadgeKey {
     return this.#tokenHashHex === null ? null : Buffer.from(this.#tokenHashHex, "hex");
   }
 
-  /** Stores the hash of a new service token, replacing the old one. */
-  setTokenHash(hash: Buffer): Promise<void> {
+  /** Stores the hash of a new service token, replacing the old one, once `check` allows it when its turn comes. */
+  setTokenHash(hash: Buffer, check: KeyCheck): Promise<void> {
     if (hash.length !== 32) return Promise.reject(storeError.notStorable("token hash"));
     const hex = hash.toString("hex");
     return this.#change(async () => {
-      await this.#data.writeTogether(filesOf(this.#dir, this.#secretHex, hex, { secret: false }));
+      await writeSet(this.#data, this.#dir, check, this.#secretHex, hex, { secret: false });
       this.#tokenHashHex = hex;
     });
   }
 
   /**
    * Replaces both values with Switchboard's (task 10's takeover): the secret and the token hash (null: none)
-   * as 64 lower-case hex digits each. Allowed only while the part is inactive; the caller checks.
+   * as 64 lower-case hex digits each, once `check` allows it when its turn comes. Allowed only while the part is
+   * inactive; `check` asks.
    */
-  importFrom(secretHex: string, tokenHashHex: string | null): Promise<void> {
+  importFrom(secretHex: string, tokenHashHex: string | null, check: KeyCheck): Promise<void> {
     const refused = notImportable(secretHex, tokenHashHex);
     if (refused !== null) return Promise.reject(refused);
     return this.#change(async () => {
-      await writeSet(this.#data, this.#dir, secretHex, tokenHashHex);
+      await writeSet(this.#data, this.#dir, check, secretHex, tokenHashHex);
       this.#secretHex = secretHex;
       this.#tokenHashHex = tokenHashHex;
     });
@@ -290,13 +300,13 @@ export class SwitchboardKeys implements BadgeKey {
 
   /**
    * Writes Switchboard's values over keys `open` refused (task 10's way back, for keys that do not belong
-   * together) and returns them, held: the same files and checks as `importFrom`, without opening what is there.
-   * Allowed only while the part is inactive and holds no keys; the caller checks.
+   * together), once `check` allows it, and returns them, held: the same files and checks as `importFrom`, without
+   * opening what is there. Allowed only while the part is inactive and holds no keys; `check` asks.
    */
-  static async replace(data: DataFolder, secretHex: string, tokenHashHex: string | null): Promise<SwitchboardKeys> {
+  static async replace(data: DataFolder, secretHex: string, tokenHashHex: string | null, check: KeyCheck): Promise<SwitchboardKeys> {
     const refused = notImportable(secretHex, tokenHashHex);
     if (refused !== null) throw refused;
-    await writeSet(data, join(data.dir, FOLDER), secretHex, tokenHashHex);
+    await writeSet(data, join(data.dir, FOLDER), check, secretHex, tokenHashHex);
     return new SwitchboardKeys(data, secretHex, tokenHashHex);
   }
 
@@ -323,10 +333,22 @@ function notImportable(secretHex: string, tokenHashHex: string | null): Error | 
   return null;
 }
 
-/** Writes a whole set into `dir`: a token hash left from before removed first when there is none. */
-async function writeSet(data: DataFolder, dir: string, secretHex: string, tokenHashHex: string | null): Promise<void> {
+/**
+ * Writes a set into `dir` once `check` allowed it, with nothing else awaited between the check's end and the write:
+ * a token hash left from before removed first when there is none; the secret's file left as it is without `secret`.
+ * Every change of the keys but a first start's (`open`) writes through here.
+ */
+async function writeSet(
+  data: DataFolder,
+  dir: string,
+  check: KeyCheck,
+  secretHex: string,
+  tokenHashHex: string | null,
+  { secret = true } = {},
+): Promise<void> {
+  await check();
   if (tokenHashHex === null) await data.remove(join(dir, TOKEN_HASH_FILE));
-  await data.writeTogether(filesOf(dir, secretHex, tokenHashHex));
+  await data.writeTogether(filesOf(dir, secretHex, tokenHashHex, { secret }));
 }
 
 /**

@@ -215,12 +215,17 @@ test("MT6: the first change on a new host without Switchboard sets where the job
   assert.equal(writableDocument(set, ALONE), set);
 });
 
-test("a copy is written only while the document still gives the job to Switchboard: a switch saved meanwhile keeps it as it is", () => {
+test("a copy is written only while the document still gives the job to Switchboard: a switch saved meanwhile keeps it as it is, and says only the keys were taken over", () => {
   const imported = { ...settingsSchema.parse({}), pairs: [RULE, RULE] } as Parameters<typeof importedInto>[1];
   const before: Settings = { ...settingsSchema.parse({}), messagesService: "messages" };
   const copied = importedInto(before, imported);
-  assert.deepEqual([copied.pairs.length, copied.activeIn, copied.messagesService], [2, "switchboard", "messages"]);
-  assert.equal(importedInto(ON, imported), ON);
+  assert.equal(copied.problem, null);
+  assert.deepEqual([copied.values.pairs.length, copied.values.activeIn, copied.values.messagesService], [2, "switchboard", "messages"]);
+  // Not "Settings copied": the toast says that only the keys were taken over, and why.
+  const kept = importedInto(ON, imported);
+  assert.equal(kept.values, ON);
+  assert.equal(kept.problem, MESSAGES_TEXTS.takeover.notCopiedToast);
+  assert.notEqual(kept.problem, MESSAGES_TEXTS.takeover.copiedToast);
 });
 
 test("the takeover card while the status is read or can't be read: no button, one sentence", () => {
