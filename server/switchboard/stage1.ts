@@ -19,6 +19,7 @@ export function createStage1(stage: Stage1Deps) {
     if (marked.kind === "nothing") return null;
     if (marked.kind === "unread") return stage1Text.unexpected(runId, marked.error);
     if (marked.kind === "not-marked") return stage1Text.runRecordFailed(runId, marked.scheduleId, marked.error);
+    if (marked.kind === "stopped") return stage1Text.stopped(runId, marked.scheduleId);
     const { decision } = marked;
     const { scheduleId } = decision;
     switch (decision.row) {
@@ -30,6 +31,7 @@ export function createStage1(stage: Stage1Deps) {
         const archived = await archiveRun(deps, event, paseo, scheduleId);
         if (archived.kind === "kept") return stage1Text.notArchived(runId, scheduleId, archived.reason);
         if (archived.kind === "failed") return stage1Text.archiveFailed(runId, scheduleId, archived.error);
+        if (archived.kind === "stopped") return stage1Text.archiveStopped(runId, scheduleId);
         return stage1Text.archived(runId, scheduleId, await archiveRunWorkspace(deps, event, paseo, archived));
       }
     }

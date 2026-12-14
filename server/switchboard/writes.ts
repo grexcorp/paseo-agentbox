@@ -21,6 +21,9 @@
 //   read. Premise: the run is still archived. A closed, archived run's timeline cannot change, and
 //   reading it makes Paseo reload the archived agent and rebuild its timeline from the provider's
 //   history (turn IDs may differ, the provider may not replay it), which would keep every such workspace.
+// Each of the four then asks whether the plugin's stop has begun (`stopped`), after its decision and right before its
+// call, with nothing awaited in between: from then on stage 1 makes no Paseo change and sends no push, and its log
+// line says that the stop has begun rather than report the refusal as a failure (docs/invariants.md SR9).
 //
 // Stage 2 (`decideMessage`, `decideReply`; reads: the project list, the sender, the recipient, the settings last):
 // - creating a message's agent (`createMessageAgent`): `decideMessage`;
@@ -118,6 +121,8 @@ export interface RunWriteDeps extends RunDecisionDeps {
   now: () => Date;
   /** Time limit for one Paseo call; a write over it counts as failed. */
   paseoCallMs: number;
+  /** Whether the plugin's stop has begun: from then on no write is made. */
+  stopped(): boolean;
 }
 
 /** What became of a run at its run record. */
@@ -127,6 +132,8 @@ export type Marked =
   /** A read failed; nothing done. */
   | { kind: "unread"; error: unknown }
   | { kind: "not-marked"; scheduleId: string; error: unknown }
+  /** The plugin's stop had begun: no run record, nothing done. */
+  | { kind: "stopped"; scheduleId: string }
   /** The run record is written; `decision` says what follows. */
   | { kind: "marked"; decision: Extract<RunDecision, { scheduleId: string }> };
 
@@ -147,6 +154,7 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   const decision = await decideRun(deps, event, paseo, "first");
   if (decision.row === "nothing") return { kind: "nothing" };
   if (decision.row === "unread") return { kind: "unread", error: decision.error };
+  if (deps.stopped()) return { kind: "stopped", scheduleId: decision.scheduleId };
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
     const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };
@@ -172,7 +180,9 @@ function pushStatus(status: unknown): PushResult {
  * never retried, never throws. Every answer of Paseo's counts as delivered, `suppressed` too.
  */
 export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<PushResult> {
-  const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "report");
+  const decided = await decideRun(deps, event, paseo, "marked");
+  if (deps.stopped()) return { kind: "stopped" };
+  const now = changed(decided, scheduleId, "report");
   if (typeof now === "string") return { kind: "not-sent", reason: now };
   if (now.push === null) return { kind: "off" };
   const runId = event.agent.id;
@@ -193,6 +203,8 @@ export type RunArchived =
   /** `decided` is the last check's decision the run was archived on. */
   | { kind: "archived"; decided: Extract<RunDecision, { row: "archive" }> }
   | { kind: "kept"; reason: KeptReason }
+  /** The plugin's stop had begun: not archived. */
+  | { kind: "stopped" }
   | { kind: "failed"; error: unknown };
 
 /**
@@ -203,7 +215,9 @@ export type RunArchived =
  * archive call.
  */
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<RunArchived> {
-  const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "archive");
+  const decided = await decideRun(deps, event, paseo, "marked");
+  if (deps.stopped()) return { kind: "stopped" };
+  const now = changed(decided, scheduleId, "archive");
   if (typeof now === "string") return { kind: "kept", reason: now };
   try {
     await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
@@ -225,7 +239,9 @@ export async function archiveRunWorkspace(
   archived: Extract<RunArchived, { kind: "archived" }>,
 ): Promise<WorkspaceResult> {
   const { scheduleId } = archived.decided;
-  const now = changed(await decideRun(deps, event, paseo, { archived: archived.decided }), scheduleId, "archive");
+  const decided = await decideRun(deps, event, paseo, { archived: archived.decided });
+  if (deps.stopped()) return { kind: "stopped" };
+  const now = changed(decided, scheduleId, "archive");
   if (typeof now === "string") return { kind: "kept-decided", reason: now };
   const { workspaceId } = now;
   if (workspaceId === null) return { kind: "none" };
@@ -233,6 +249,7 @@ export async function archiveRunWorkspace(
   const open = await deps.reads(paseo).openAgents(true);
   if (!open.ok) return { kind: "kept-unknown", workspaceId };
   if (open.value.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) return { kind: "kept-shared", workspaceId };
+  if (deps.stopped()) return { kind: "stopped" };
   try {
     const result = await timedWrite(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
     if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };
