@@ -1454,10 +1454,11 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
 });
 
 /**
- * The resume of `FLOWS` ("a resume"), with Paseo's `send` replaced by `send(run)`: agent-1 waits on a, b has room for
- * its model, and the resume opens it again and tells it to go on. Answers the run, ended.
+ * The resume of `FLOWS` ("a resume"), with Paseo's `send` (or, with `call`, its `reload`) replaced by `send(run)` and
+ * then the call itself: agent-1 waits on a, b has room for its model, and the resume opens it again and tells it to
+ * go on. Answers the run, ended.
  */
-async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<void>) {
+async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<void>, call: "send" | "reload" = "send") {
   const flow = FLOWS.find((f) => f.name === "a resume")!;
   gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
   gateway.modelAnswers = {};
@@ -1468,10 +1469,19 @@ async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<v
   const ref = agents.ref;
   agents.ref = (id: string) => ({
     ...ref(id),
-    send: async (text: string) => {
-      await send(run);
-      return ref(id).send(text);
-    },
+    ...(call === "send"
+      ? {
+          send: async (text: string) => {
+            await send(run);
+            return ref(id).send(text);
+          },
+        }
+      : {
+          reload: async () => {
+            await send(run);
+            return ref(id).reload();
+          },
+        }),
   });
   await flow.act(run, (ms) => (t += ms));
   await run.stop();
@@ -1494,6 +1504,20 @@ test("C12: a waiting agent whose message to go on fails after the settings chang
     `the log says it keeps waiting, and why: ${run.logs.join(" | ")}`,
   );
   assert.ok(!run.logs.some((l) => /goes on|could not be opened again/.test(l)), `no log line says it goes on or that it failed: ${run.logs.join(" | ")}`);
+});
+
+test("C7: a waiting agent whose message to go on fails while nothing its resume was decided on changed leaves the list, and a notification says it could not go on", async () => {
+  const run = await resumeWithSend(async () => {
+    throw new Error("the connection to Paseo closed");
+  });
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `no longer waiting: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 could go on with Claude account b but could not be opened again and told to: the connection to Paseo closed"),
+    `the log says it failed: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(run.h.notifications.some((n) => n.title === "Agent could not go on with Claude account Second"), "the failure is told");
+  assert.ok(!run.logs.some((l) => /keeps waiting/.test(l)), `no log line says it keeps waiting: ${run.logs.join(" | ")}`);
 });
 
 test("C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it", async () => {

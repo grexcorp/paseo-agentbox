@@ -128,9 +128,10 @@ automatically* off is never chosen, neither recommended nor switched to.
   agents are kept in a file, so a restart of the plugin or the daemon does not lose them; after a restart they
   go on once Paseo has called the plugin for anything (an agent, a terminal, a command, the tab), as timers get
   no access to the agents. Writing to the agent (any new turn, also while the plugin still checks after the
-  failed one) or archiving it ends the wait. A waiting agent leaves the list only once it was told to go on, so
-  one whose message fails keeps waiting; when the plugin stops before Paseo answers that message, the next start
-  finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *Automatic
+  failed one) or archiving it ends the wait. A waiting agent leaves the list once it
+  was told to go on, or once opening it again or the message failed (the notification above); one whose message
+  fails after a settings change or as the plugin stops keeps waiting; when the plugin stops before Paseo answers
+  that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *Automatic
   switching*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
   last 100 are kept): when, which agent and project, from which account to which, and whether the agent could be

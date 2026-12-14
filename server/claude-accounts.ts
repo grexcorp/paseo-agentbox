@@ -442,9 +442,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * Opens the agent of `decision` again, so it starts with its account now, and tells it to go on,
    * checking right before each that the decision still holds, and before telling it also that the
    * stop has not begun. A waiting agent (`decision.waiting`) is taken off the list only once it was
-   * told, and only the wait the decision saw (`leave`): a message that fails leaves it waiting, and a
-   * wait its new turn wrote meanwhile stays. Once the stop is over that write is refused (P3), so the
-   * next start finds it waiting and tells it once more. Each of the two calls gets `GO_ON_CALL_MS`, so
+   * told, and only the wait the decision saw (`leave`): a message that fails leaves it waiting here (its
+   * caller ends that wait while the decision still holds), and a wait its new turn wrote meanwhile
+   * stays. Once the stop is over that write is refused (P3), so the next start finds it waiting and
+   * tells it once more. Each of the two calls gets `GO_ON_CALL_MS`, so
    * one Paseo does not answer holds up no resume after it. Answers what happened: done, failed with
    * its error, or nothing done from then on as the decision no longer held.
    */
