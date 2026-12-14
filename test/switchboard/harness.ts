@@ -249,6 +249,8 @@ export function createHost() {
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
+  /** The IDs of agents whose open failed at their create, so Paseo never registered them. */
+  const failedOpens = new Set<string>();
   const fail: Failures = {
     refresh: false,
     setMetadata: false,
@@ -517,8 +519,10 @@ export function createHost() {
         };
         agents.set(id, agent);
         // As Paseo: creating an agent opens its session, which runs `agent.open.before` while the
-        // create call is still waiting.
-        const opened = await openSession({
+        // create call is still waiting. Paseo registers the agent only after its open (0.21.2
+        // agent-manager.js:1407-1458, `registerSession` after `buildLaunchContext`), so an open that
+        // fails leaves no agent behind.
+        const opening = openSession({
           agentId: id,
           workspaceId: workspaceId ?? "",
           provider: agent.provider,
@@ -533,6 +537,14 @@ export function createHost() {
           env: {},
           mcpServers: [],
         });
+        let opened: Record<string, any>;
+        try {
+          opened = await opening;
+        } catch (error) {
+          agents.delete(id);
+          failedOpens.add(id);
+          throw error;
+        }
         agent.env = opened.env;
         return paseo.agents.ref(id);
       },
@@ -731,6 +743,7 @@ export function createHost() {
     paseo,
     agents,
     workspaces,
+    failedOpens,
     projects,
     providers,
     placement: placement_,

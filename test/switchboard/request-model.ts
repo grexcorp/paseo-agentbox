@@ -39,7 +39,9 @@
 // is disposed"), while calls already made complete; a `schedule create` the CLI gave up on is carried
 // out, if at all, within one CLI time limit after the kill, inside the window in which the plugin
 // counts it in memory (#115). A restart forgets that count (the README's remaining window), so the
-// model checks the cap at each create (I3), not the number of schedules Paseo holds afterwards.
+// model checks the cap at each create (I3), not the number of schedules Paseo holds afterwards. An
+// agent whose open fails at its create (a launch hook that ran out of its share) is never registered,
+// so it is no agent the plugin created (I7).
 //
 // Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
@@ -1233,6 +1235,8 @@ export class World {
   private checkThreads(): void {
     const secret = Buffer.from(stored(this.host).secret, "hex");
     for (const [id, thread] of this.threads) {
+      // Paseo never registered it: its open failed at the create.
+      if (this.host.failedOpens.has(id)) continue;
       const agent: FakeAgent | undefined = this.host.agents.get(id);
       if (!agent) {
         this.violate("I7", `message agent ${id} is unknown to Paseo`);
