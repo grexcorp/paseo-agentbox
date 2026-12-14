@@ -43,12 +43,12 @@ import { HostLock, SerialQueue } from "./host-lock";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
-import { ACCOUNT_ENV, createClaudeAccounts } from "./claude-accounts";
+import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import { PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
+import { answerWithin, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -58,11 +58,12 @@ const HOOK_BUDGET_MS = 10_000;
  * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, `OPEN_ACCOUNT_MS` for the
  * Claude account (its settings read, workspace lookup, model lookup and checks); its share leaves
  * room beyond both, so the launch's own failure (`onFailure`) and the account decided with what is
- * known still decide. The others only note or forget what they are told, and write a file or
- * Paseo's metadata.
+ * known still decide. The others only note or forget what they are told; the one that writes a file
+ * and Paseo's metadata answers within `NOTE_BOUND_MS` and leaves the writes to run on, counted by the stop.
  */
 const LAUNCH_SHARE_MS = 15_000;
 const NOTE_SHARE_MS = 5_000;
+const NOTE_BOUND_MS = 3_000;
 const STOP_BUDGET_MS = 1_800;
 /**
  * The share of the stop's time its read of the settings may take (reads take a few tens of
@@ -594,7 +595,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!granted && !account) return undefined;
     const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
     return { ...request, env };
-  }, { budgetMs: LAUNCH_SHARE_MS });
+  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) });
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
   host.addHook("terminal.create.before", async ({ request }, { paseo }) => {
@@ -603,38 +604,40 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!granted) return undefined;
     manager.trackTerminal(granted.projectId, granted.session.id);
     return { ...request, env: granted.env };
-  }, { budgetMs: LAUNCH_SHARE_MS });
+  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget });
   host.addHook("command.run.before", async ({ request }, { paseo }) => {
     claude.seen(paseo);
     const granted = await grant(paseo, request.workspaceId, request.env);
     if (!granted) return undefined;
     return { ...request, env: granted.env };
-  }, { budgetMs: LAUNCH_SHARE_MS });
+  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget });
   host.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
     claude.seen(paseo);
     if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-    // Remember it across restarts in two places; Paseo tells plugins only at creation.
-    const [file, metadata] = await Promise.allSettled([
-      untrusted.add(workspace.id),
-      paseo.workspaces.ref(workspace.id).setMetadata({ [UNTRUSTED_KEY]: true }),
-    ]);
-    if (file.status === "rejected" && metadata.status === "rejected") {
-      log(
-        `could not record workspace ${logPart(workspace.id)} as untrusted; it gets no session until the plugin restarts: ` +
-          `${logPart((file.reason as Error).message)}`,
-      );
-    }
-  }, { budgetMs: NOTE_SHARE_MS });
+    await answerWithin(stop, deps.later ?? later, NOTE_BOUND_MS, async () => {
+      // Remember it across restarts in two places; Paseo tells plugins only at creation.
+      const [file, metadata] = await Promise.allSettled([
+        untrusted.add(workspace.id),
+        paseo.workspaces.ref(workspace.id).setMetadata({ [UNTRUSTED_KEY]: true }),
+      ]);
+      if (file.status === "rejected" && metadata.status === "rejected") {
+        log(
+          `could not record workspace ${logPart(workspace.id)} as untrusted; it gets no session until the plugin restarts: ` +
+            `${logPart((file.reason as Error).message)}`,
+        );
+      }
+    });
+  }, { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS });
   host.addHook("agent.close.after", async ({ agent }, { paseo }) => {
     claude.seen(paseo);
     manager.untrackAgent(agent.id);
     claude.untrack(agent.id);
-  }, { budgetMs: NOTE_SHARE_MS });
+  }, { budgetMs: NOTE_SHARE_MS, boundMs: 0 });
   host.addHook("agent.archive.after", async ({ agent }, { paseo }) => {
     claude.seen(paseo);
     manager.untrackAgent(agent.id);
     claude.forget(agent.id);
-  }, { budgetMs: NOTE_SHARE_MS });
+  }, { budgetMs: NOTE_SHARE_MS, boundMs: 0 });
   // The Switchboard part, after the vault's hooks: Paseo chains one plugin's handlers in the order they
   // were registered, so the part's handlers get the request the vault's made and only add to it.
   const switchboard = (deps.switchboard ?? createSwitchboard)(host, {

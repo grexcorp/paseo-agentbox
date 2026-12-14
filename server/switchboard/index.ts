@@ -222,11 +222,12 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     }
   }
 
-  // Each of the part's hook handlers has the share of the request budget its own limit gives it (`hookShares`).
+  // Each of the part's hook handlers has its own bound and its share of the request budget, both from its limits
+  // (`hookShares`).
   const shares = hookShares(limits);
 
   // The part's turn handler runs after the Claude accounts' one (registered before it in server/plugin.ts); its share
-  // comes from `hookShares` (RB5 in docs/invariants.md). It never throws, so Paseo goes on with the hook whatever the
+  // comes from `hookShares` (RB2 in docs/invariants.md). It never throws, so Paseo goes on with the hook whatever the
   // part meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed,
   // so the handler ends within that limit and the one write that may be under way then, below its share.
   host.addHook("agent.turn.after", async (event, { paseo }) => {

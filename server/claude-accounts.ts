@@ -39,7 +39,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import type { PaseoCalls, PluginHost, StopState } from "./stop";
+import { answerWithin, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -83,19 +83,34 @@ interface AgentRecord {
   projectName: string | null;
 }
 
+/**
+ * What happened to an agent from outside while the plugin runs, each counted on: a message to it (a turn
+ * Paseo starts that is not the plugin's own `Continue.`), a close and an archive. Nothing resets or
+ * deletes a count, so a close or an archive followed by an opening and a new turn still shows as a
+ * change. One record per agent changed since the start; replaced at each change, never changed.
+ */
+interface AgentChanges {
+  readonly messages: number;
+  readonly closes: number;
+  readonly archives: number;
+}
+
+const NO_CHANGES: AgentChanges = Object.freeze({ messages: 0, closes: 0, archives: 0 });
+
 declare const decided: unique symbol;
 
 /**
  * A decision about an agent (to move it, leave it waiting, open it again and tell it to go on), as
- * `decidedNow` made it: the settings it read, the agent's turns and its wait then. Only `decidedNow`
- * makes one (a source check sees to it), and what acts on a decision (`move`, `wait`, `goOn`) takes one
- * and does nothing once it no longer holds (`staleBecause`).
+ * `decidedNow` made it: the settings it read, what had happened to the agent and its wait then. Only
+ * `decidedNow` makes one (a source check sees to it), and what acts on a decision (`move`, `wait`,
+ * `goOn`) takes one and does nothing once it no longer holds (`staleBecause`).
  */
 interface Decided {
   readonly agentId: string;
   /** The settings the decision read: the object `settings` held, which a change replaces, never changes. */
   readonly settings: ClaudeSettings;
-  readonly turn: number;
+  /** What had happened to the agent, the record itself: any message, close or archive since replaces it. */
+  readonly changes: AgentChanges;
   /**
    * The agent's wait as the decision saw it, the record itself (undefined: it did not wait): the one
    * record `wait` and `leave` replace (`ClaudeStore.replaceWaiting`), so a wait written since stays.
@@ -124,15 +139,18 @@ export const GO_ON_CALL_MS = 10_000;
 export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
 
 /**
- * The Claude accounts' shares of the request budget (`HookShare`). The failed turn's checks take up to
- * `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision; a switch's reopening
- * runs after the answer. Beyond its share, the handler runs on as work the stop counts, so Paseo is held
- * only for the share: the one of `agent.turn.after` is kept small, as it and the share of the Switchboard
- * part's handler, registered after it, together fill that hook's request budget, so raising it fails the
- * part's registration at start; see RB5 in docs/invariants.md.
+ * The Claude accounts' shares of the request budget (`HookShare`), and the bounds the handlers answer within
+ * (`HookShare.boundMs`). A message's end of a wait waits for the store's first read of its files; the failed
+ * turn's checks take up to `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision, and a
+ * switch's reopening runs after that. Each handler answers within its bound and hands the rest on as work the
+ * stop counts (`answerWithin`), so Paseo is held only for the bound: the share of `agent.turn.after` is kept small,
+ * as it and the share of the Switchboard part's handler, registered after it, together fill that hook's request
+ * budget, so raising it fails the part's registration at start; see RB2 in docs/invariants.md.
  */
 const TURN_BEFORE_SHARE_MS = 3_000;
+const TURN_BEFORE_BOUND_MS = 1_000;
 const TURN_AFTER_SHARE_MS = 5_000;
+const TURN_AFTER_BOUND_MS = 3_000;
 
 /** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
 const OPEN_CHECK_WAIT_MS = 5_000;
@@ -178,27 +196,69 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /** Paseo as the latest hook or call handed it in; timers have none of their own. */
   let paseoApi: PaseoCalls | null = null;
   let resuming: Promise<void> = Promise.resolve();
-  /** Turns started per agent, so a message that comes while a failed turn is handled is noticed. */
-  const turns = new Map<string, number>();
-  /** The waiting agents `goOn` tells to go on right now: the turn its message starts is not someone writing. */
+  /**
+   * What happened to each agent from outside while the plugin runs (`AgentChanges`), so a message, a
+   * close or an archive that comes while a decision about it is made is noticed. Never deleted: one
+   * small record per agent changed since the start, and a record dropped and made again would look
+   * like no change to a decision that saw none.
+   */
+  const changes = new Map<string, AgentChanges>();
+  /** The agents `goOn` tells to go on right now: the turn its message starts is the agent's own, not someone writing. */
   const telling = new Set<string>();
+  /**
+   * The agents `goOn` opens again right now, each reopening with the closes Paseo sent meanwhile, held apart
+   * until it ends (`reopen`).
+   */
+  const reopening = new Map<string, Set<{ closes: number }>>();
+
+  const changesOf = (agentId: string): AgentChanges => changes.get(agentId) ?? NO_CHANGES;
+
+  /** Counts one `kind` of change on for `agentId`. */
+  function changed(agentId: string, kind: keyof AgentChanges): void {
+    const was = changesOf(agentId);
+    changes.set(agentId, { ...was, [kind]: was[kind] + 1 });
+  }
+
+  /**
+   * Holds apart the closes Paseo sends for `agentId` while `goOn` opens it again, until `end`, which counts
+   * them as a change unless Paseo refused the reopening: it closes the agent's session first and, when the
+   * opening then fails, sends agent.close.after before its error, so that close is the reopening's own. A
+   * reopening that succeeds sends none, so a close meanwhile is someone's; one that did not answer in time
+   * holds nothing back after `end`.
+   */
+  function reopen(agentId: string): { end: (refused: boolean) => void } {
+    const held = { closes: 0 };
+    const under = reopening.get(agentId) ?? new Set<{ closes: number }>();
+    under.add(held);
+    reopening.set(agentId, under);
+    return {
+      end: (refused) => {
+        under.delete(held);
+        if (under.size === 0) reopening.delete(agentId);
+        if (held.closes > 0 && !refused) changed(agentId, "closes");
+      },
+    };
+  }
 
   /**
    * A decision about `agentId` from what holds now: its reads take the settings from it, in the same
    * run of code, with no await between.
    */
   function decidedNow(agentId: string): Decided {
-    return { agentId, settings, turn: turns.get(agentId) ?? 0, waiting: store.waitingOf(agentId) } as Decided;
+    return { agentId, settings, changes: changesOf(agentId), waiting: store.waitingOf(agentId) } as Decided;
   }
 
   /**
-   * Why `decision` no longer holds, or null while it does: the settings changed since, someone wrote
-   * to the agent, or its wait is no longer `waiting` (by default the one the decision saw); for a
-   * change to Paseo (`paseo`), also once the stop has begun.
+   * Why `decision` no longer holds, or null while it does: the settings changed since, the agent was
+   * archived, closed or written to, or its wait is no longer `waiting` (by default the one the decision
+   * saw); for a change to Paseo (`paseo`), also once the stop has begun.
    */
   function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): string | null {
     if (decision.settings !== settings) return "the Claude accounts settings changed";
-    if ((turns.get(decision.agentId) ?? 0) !== decision.turn) return "it got a message";
+    const now = changesOf(decision.agentId);
+    if (now.archives !== decision.changes.archives) return "it was archived";
+    if (now.closes !== decision.changes.closes) return "it was closed";
+    if (now.messages !== decision.changes.messages) return "it got a message";
     if (store.waitingOf(decision.agentId) !== waiting) return waiting ? "it no longer waits as it did" : "it was left waiting meanwhile";
     if (paseo && deps.stop.begun) return "the plugin is stopping";
     return null;
@@ -461,12 +521,23 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       // Once the stop has begun, Paseo refuses the reload (P1), and the refusal is this call's error.
       let why = staleBecause(decision);
       if (why) return { kind: "stale", why };
-      await step("go on: open again", bounded(paseo.agents.ref(agentId).reload()));
+      // A close Paseo sends meanwhile is held apart, and is a change unless Paseo refused it (`reopen`).
+      const reopened = reopen(agentId);
+      let refused = false;
+      try {
+        const reload = paseo.agents.ref(agentId).reload().catch((error: unknown) => {
+          refused = true;
+          throw error;
+        });
+        await step("go on: open again", bounded(reload));
+      } finally {
+        reopened.end(refused);
+      }
       // Here the stop is asked too, so a message it would refuse (P1) is not tried.
       why = staleBecause(decision, true);
       if (why) return { kind: "stale", why };
       // The turn the message starts is the agent's own, not someone writing to it (`telling`).
-      if (decision.waiting) telling.add(agentId);
+      telling.add(agentId);
       try {
         await step("go on: tell", bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT)));
       } finally {
@@ -717,7 +788,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const record = agents.get(agentId);
     if (!record || background || deps.stop.begun) return;
     const from = record.account;
-    const turn = turns.get(agentId) ?? 0;
+    const before = changesOf(agentId);
     const model = await step("turn: model", learnModel(paseo, agentId));
     // A check of its own after the failure, and one with its model, whose own limit the general
     // check does not show; agents that stop at once share them.
@@ -736,10 +807,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         ),
       );
     }
-    // Decided from here on on one read of the settings. Someone wrote to it meanwhile: the new turn
-    // is theirs, and the agent is left alone.
+    // Decided from here on on one read of the settings. Someone wrote to it, closed or archived it
+    // meanwhile: the agent is left alone.
     const decided = decidedNow(agentId);
-    if (decided.turn !== turn) return;
+    if (decided.changes !== before) return;
     const decidedOn = decided.settings;
     const at = now();
     const override = store.override(agentId);
@@ -815,15 +886,27 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     }
   }
 
-  function untrack(agentId: string): void {
+  /**
+   * Drops an agent that closed: its account and its move. The move is taken off once the store has read
+   * its files, so a close right after a start takes off the move the file holds.
+   */
+  function drop(agentId: string): void {
     agents.delete(agentId);
-    turns.delete(agentId);
-    void store.setOverride(agentId, null);
+    void ready.then(() => store.setOverride(agentId, null));
+  }
+
+  /** An agent closed: counted as a change, or held apart while it is opened again (`reopen`). */
+  function untrack(agentId: string): void {
+    const under = reopening.get(agentId);
+    if (under) for (const held of under) held.closes += 1;
+    else changed(agentId, "closes");
+    drop(agentId);
   }
 
   /** An agent archived: it no longer waits either. */
   function forget(agentId: string): void {
-    untrack(agentId);
+    changed(agentId, "archives");
+    drop(agentId);
     agentModels.delete(agentId);
     void endWait(agentId);
   }
@@ -848,19 +931,23 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   // Someone wrote to a waiting agent (or another plugin did, or `goOn` told it to go on): it is no longer left to wait.
   host.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
     seen(paseo);
-    turns.set(agent.id, (turns.get(agent.id) ?? 0) + 1);
     const own = telling.has(agent.id);
-    if (!(await endWait(agent.id)) || own) return;
-    log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
-  }, { budgetMs: TURN_BEFORE_SHARE_MS });
+    if (!own) changed(agent.id, "messages");
+    await answerWithin(deps.stop, deps.later, TURN_BEFORE_BOUND_MS, async () => {
+      if (!(await endWait(agent.id)) || own) return;
+      log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
+    });
+  }, { budgetMs: TURN_BEFORE_SHARE_MS, boundMs: TURN_BEFORE_BOUND_MS });
 
   host.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     seen(paseo);
     if (outcome.kind !== "failed") return;
-    await onTurnFailed(agent.id, agent.background, paseo).catch((error: Error) =>
-      log(`could not handle the failed turn of agent ${logPart(agent.id)}: ${logPart(error.message)}`),
+    await answerWithin(deps.stop, deps.later, TURN_AFTER_BOUND_MS, () =>
+      onTurnFailed(agent.id, agent.background, paseo).catch((error: Error) =>
+        log(`could not handle the failed turn of agent ${logPart(agent.id)}: ${logPart(error.message)}`),
+      ),
     );
-  }, { budgetMs: TURN_AFTER_SHARE_MS });
+  }, { budgetMs: TURN_AFTER_SHARE_MS, boundMs: TURN_AFTER_BOUND_MS });
 
   host.handle(claudeStatusRpc, async (_input, { paseo }) => {
     seen(paseo);

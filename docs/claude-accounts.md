@@ -136,8 +136,9 @@ automatically* off is never chosen, neither recommended nor switched to.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
   last 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
   told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
-  (a settings change, a message to the agent) is only in *Recent switches*: no notification says it
-  goes on. No text of the agent is kept.
+  (a settings change, a message to the agent, closing or archiving it) is only in *Recent switches*: no
+  notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
+  move off. No text of the agent is kept.
 - **Off:** at the limit a notification says how long until the account is free again and which other account
   has room. The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
   once switching is on again. Switching off also stops a move or a resume the plugin is still checking for: an

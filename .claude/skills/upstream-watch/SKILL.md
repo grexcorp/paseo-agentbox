@@ -47,7 +47,7 @@ Kept here; a run does not derive them anew.
   the plugin makes then: it refuses its own RPCs, hooks and usage reads, its changing Paseo calls and its
   notifications once the stop has begun, also those of work under way, and its writes once the stop is over
   (docs/invariants.md, P1-P3). It answers every request within `PASEO_REQUEST_BUDGET_MS` (25 s, `server/stop.ts`,
-  RB1-RB5), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
+  RB1-RB4), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
   `packages/server/src/server/plugins/runtime.ts` as of 0.21.2, also for usage reads and hooks): it relies on
   Paseo calling one plugin's handlers of a hook one after another in one request and checking for its cancel
   (`throwIfAborted`) before each (`invoke` in `packages/server/src/server/plugins/lifecycle`), so the shares of
@@ -170,7 +170,17 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `registerUsageSource` (global and session scope with the agent's `env`, `cacheTtlMs`, the report fields
   `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`; since 0.21 Paseo keeps the account list of
   `discover` for 60 s and clears it when a plugin setting, the plugin switch or the providers change); the open
-  hook seeing a reload as a new open.
+  hook seeing a reload as a new open. A decision about an agent counts its messages, closes and archives
+  (`AgentChanges`) and relies on how Paseo sends them (as of 0.21.2, in `packages/server/src/server/agent/agent-manager.ts`
+  and `session.ts`): an archive of an open agent sends `agent.archive.after` and then, as it closes the agent,
+  `agent.close.after` (`archiveAgentUnlocked`, `persistArchivedRecord`, `closeAgentRuntime`, `emitClosedAgent`); a
+  reload (`refreshAgentFromPersistence`) un-archives the agent first, sends no `agent.close.after` when it succeeds,
+  and when the opening fails after the agent's session was closed sends `agent.close.after` before its error reaches
+  the plugin (`reopenAgentSession`), so a close while the plugin's own reload is under way is held apart until the
+  reload answers: that reload's own when it fails, someone's (the user's, Paseo's cleanup of idle agents) when it
+  succeeds; and an agent's reloads, closes and archives run one after another (`runLifecycleMutation`). A reload that
+  closes the agent on success, a close.after sent after the reload's error, or an agent's lifecycle steps no longer
+  run one after another is a finding.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
