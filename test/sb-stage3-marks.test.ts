@@ -263,7 +263,8 @@ test("a schedule the owner makes after a failed create, with the same fields, is
 // signed with the same secret, and that is what counts (#83, lost intent).
 test("a create under way when the plugin stops: after the restart the schedule Paseo made still counts toward the cap", async (t) => {
   const over = { agentSchedules: alphaWith({ cap: 1 }) };
-  const first = await ready(t, over, { limits: { cliMs: 4000 } });
+  // The CLI's own time limit: no call is to meet it, the stop ends the create under way.
+  const first = await ready(t, over);
   // Paseo makes the schedule; the CLI's answer never reaches the plugin.
   first.cli.answer("create", { kind: "created-then", then: "hang" });
   const under = first.create().catch(() => null);
@@ -271,7 +272,7 @@ test("a create under way when the plugin stops: after the restart the schedule P
   await first.stop();
   await under;
 
-  const again = await ready(t, over, { limits: { cliMs: 4000 } }, { host: first.host, cli: first.cli });
+  const again = await ready(t, over, {}, { host: first.host, cli: first.cli });
   first.cli.answer("create", { kind: "paseo" });
   const second = await again.create({ ...VALID, cron: "0 18 * * *" });
   const alpha = first.cli.schedules().filter((s) => s.cwd === ALPHA.rootPath).map((s) => s.id);

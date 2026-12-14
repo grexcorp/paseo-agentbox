@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { CLI_LIMITS, PaseoCli, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
 import { inProcessPaseo, installFakePaseo, type InProcessCall } from "./switchboard/fake-paseo";
+import { CLI_BOUNDS, openPart, PROCESS_START_MS } from "./switchboard/harness";
 
 function fake(_t: TestContext) {
   const cli = installFakePaseo(mkdtempSync(join(tmpdir(), "av-sb-fake-paseo-")));
@@ -118,4 +119,21 @@ test("a call under way when the stop begins is killed as the CLI's kill does", a
   stop.begin();
   assert.deepEqual(await running, { ok: false, why: { kind: "stopped" } });
   assert.equal(fake.calls[0]?.killed, true);
+});
+
+test("the part's harness refuses a time limit below PROCESS_START_MS on a CLI call while a real paseo would start; the in-process fake takes any", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "av-sb-fake-paseo-"));
+  const executable = { env: { PASEO_HOME: dir, PATH: installFakePaseo(dir).path } };
+  for (const limit of CLI_BOUNDS) {
+    const limits = { [limit]: PROCESS_START_MS - 1 };
+    await assert.rejects(openPart({ ...executable, deps: { limits } }), new RegExp(`${limit} of ${PROCESS_START_MS - 1} ms`), limit);
+    for (const options of [
+      { ...executable, deps: { limits: { [limit]: PROCESS_START_MS } } },
+      { ...executable, deps: { limits }, exec: inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async () => undefined }).exec },
+      { env: { PASEO_HOME: dir, PATH: mkdtempSync(join(tmpdir(), "av-sb-no-paseo-")) }, deps: { limits } },
+    ]) {
+      const part = await openPart(options);
+      await part.close();
+    }
+  }
 });

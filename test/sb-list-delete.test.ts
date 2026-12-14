@@ -546,6 +546,13 @@ test("right after a restart, the settings screen's delete waits for the first bi
 });
 
 /**
+ * Far over an RPC's limit in these tests and far under the CLI's own limit of 60 s, which a call
+ * would get if the RPC's limit did not apply: a bound on the RPC's duration that holds on a loaded
+ * machine. That each call gets no more than what is left of the limit shows in its log line.
+ */
+const FAR_BELOW_CLI_MS = 10_000;
+
+/**
  * Asserts the one log line of `rpc` about a `paseo schedule <command>` call that gave no answer, and
  * that the time limit it names is the RPC's own, `rpcMs`, or less. An RPC hands each CLI call what is
  * left of its limit when the call starts, so the line names `rpcMs` minus the milliseconds the RPC
@@ -562,14 +569,17 @@ function assertStoppedWithin(logs: readonly string[], rpc: string, command: "ls"
 }
 
 test("when Paseo's list cannot be read, the settings screen lists nothing and says so, within its own CLI time limit", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 300 } });
+  // A short RPC limit for the ls that hangs; the create before it runs in the test process, so only that ls meets it.
+  const RPC_MS = 300;
+  const { plan, exec } = inProcess();
+  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } }, { exec });
   assert.equal((await create()).status, 202);
-  cli.answer("ls", { kind: "hang" });
+  plan.ls = "hang";
   const started = Date.now();
   const listed = await host.rpc(LIST_RPC, {});
-  assert.ok(Date.now() - started < 5000, "the RPC's own CLI time limit applies");
+  assert.ok(Date.now() - started < FAR_BELOW_CLI_MS, "the RPC's own CLI time limit applies");
   assert.deepEqual(listed, { schedules: [], usable: true, listed: false });
-  assertStoppedWithin(host.logs, LIST_RPC, "ls", 300);
+  assertStoppedWithin(host.logs, LIST_RPC, "ls", RPC_MS);
 });
 
 test("with the private folder refused, the RPCs list nothing, delete nothing and say so", async (t) => {
@@ -613,13 +623,6 @@ test("blocker: the delete RPC refuses any ID that is not an agent schedule with 
   assert.deepEqual(callsOf(cli, "delete"), []);
   assert.deepEqual(inPaseo(cli), ["a0000001", "0a1b2c3d"]);
 });
-
-/**
- * Far over an RPC's limit in these tests and far under the CLI's own limit of 60 s, which a call
- * would get if the RPC's limit did not apply: a bound on the RPC's duration that holds on a loaded
- * machine. That each call gets no more than what is left of the limit shows in its log line.
- */
-const FAR_BELOW_CLI_MS = 10_000;
 
 /** The log lines of `rpc` saying it failed. */
 const failures = (logs: readonly string[], rpc: string) => logs.filter((l) => l.startsWith(`switchboard: ${rpc} failed: `));

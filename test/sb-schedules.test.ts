@@ -662,7 +662,8 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       // A short CLI time limit only for the create that hangs; there the ls before it runs in the test process,
       // so it does not depend on how fast a process starts. Every other case runs the executable fake.
       const hang = answer !== "no-paseo" && answer.kind === "hang" ? inProcess() : null;
-      const deps: PartOptions["deps"] = hang ? { limits: { cliMs: CLI_MS } } : {};
+      const cliMs = hang ? CLI_MS : CLI_LIMITS.cliMs;
+      const deps: PartOptions["deps"] = { limits: { cliMs } };
       const env = answer === "no-paseo" ? { env: { PASEO_HOME: host.dir, PATH: empty } } : {};
       const { create, cli, port } = await ready(t, {}, deps, { host, ...env, ...(hang ? { exec: hang.exec } : {}) });
       if (hang) hang.plan.create = "hang";
@@ -671,7 +672,8 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       const reply = await create();
       assert.equal(reply.status, 404, what);
       assert.equal(reply.body, (await identityRefusal(port)).body);
-      assert.ok(Date.now() - started < 5000, "the request did not wait on the CLI beyond its time limit");
+      // The create's time limit and a margin for the steps around it.
+      assert.ok(Date.now() - started < cliMs + 5000, "the request did not wait on the CLI beyond its time limit");
       assert.deepEqual(host.notifications, []);
       const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404"));
       assert.ok(line?.includes("cli-failed"), `log line: ${line}`);
