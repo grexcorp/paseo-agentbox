@@ -304,7 +304,7 @@ function workspaceToArchive(now: Archive): { kind: "archive"; workspaceId: strin
 
 // ---- stage 2 ----
 
-const failed = (reason: DecisionReason, detail: string | null): Refusal => refuse(reason, RESPONSES.notFound, detail);
+const failed = (reason: DecisionReason, detail: string | null): Refusal => refuse(reason, detail);
 
 /** The label on every agent a message started; its value is the sending project's ID. */
 export const FROM_PROJECT_LABEL = "switchboard.from-project";

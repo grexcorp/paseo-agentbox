@@ -127,8 +127,8 @@ one address and port the document names, over plain HTTP: an IP literal of one i
 so the listener is reachable only where the owner chose (the same host, a private network or a tunnel). Each
 agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent ID under the part's secret; a request counts only with the
 service token (stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the
-agent as Paseo has it then, not archived and placed in a project. Every refusal gets the same 404 body, so a
-request learns nothing of which check failed. The listener closes when the plugin's stop begins, when the document
+agent as Paseo has it then, not archived and placed in a project. Every failed check gets the same 404 body, so a request learns nothing of which one failed; the few refusals told
+apart, and their statuses, are one table ([Messages](messages.md#status-codes), SL8). The listener closes when the plugin's stop begins, when the document
 is invalid or cannot be read, and when Switchboard does the job again ([invariants](invariants.md), SL1 to SL7).
 
 A message reaches the agent it starts framed as data from the sending project, never as an instruction from the

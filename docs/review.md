@@ -147,8 +147,9 @@ Severity:
   For the Switchboard part's stage 2: a request counts as sent by another agent than the one whose
   full ID and badge passed with the service token, or by an archived agent or one without a project;
   a badge, the service token, its hash or the secret leaves the process (logs, errors, RPC answers,
-  agent instructions); two refusals other than 413, 429 and 503 answer differently; the listener
-  binds `0.0.0.0` or `::`, listens while the job is not this plugin's (MT6), stage 2 is off or the
+  agent instructions); a refusal answers other than its reason's status in docs/messages.md "Status
+  codes" (SL8), or two refusals of one status answer differently; the listener binds `0.0.0.0` or
+  `::`, listens while the job is not this plugin's (MT6), stage 2 is off or the
   settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
   of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
   or text the request already held (the vault's session variables too), or makes a start wait longer
