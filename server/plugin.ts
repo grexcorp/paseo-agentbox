@@ -48,11 +48,20 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import { PluginStop, PluginStoppedError, type PaseoCalls } from "./stop";
+import { PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
+/**
+ * The shares of the request budget (`HookShare`) of the vault's hooks. A launch's hook waits at most
+ * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, the Claude account's
+ * workspace lookup, model lookup and checks (about 12 s); its share leaves room beyond both, so the
+ * launch's own failure (`onFailure`) still decides. The others only note or forget what they are
+ * told, and write a file or Paseo's metadata.
+ */
+const LAUNCH_SHARE_MS = 15_000;
+const NOTE_SHARE_MS = 5_000;
 const STOP_BUDGET_MS = 1_800;
 /**
  * The share of the stop's time its read of the settings may take (reads take a few tens of
@@ -92,6 +101,8 @@ export interface PluginDeps {
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
+  /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
+  budgetTimer?: Timer;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -225,7 +236,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new PluginStop();
+  const stop = new PluginStop({ timer: deps.budgetTimer });
   const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
@@ -579,7 +590,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!granted && !account) return undefined;
     const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
     return { ...request, env };
-  });
+  }, { budgetMs: LAUNCH_SHARE_MS });
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
   host.addHook("terminal.create.before", async ({ request }, { paseo }) => {
@@ -588,13 +599,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!granted) return undefined;
     manager.trackTerminal(granted.projectId, granted.session.id);
     return { ...request, env: granted.env };
-  });
+  }, { budgetMs: LAUNCH_SHARE_MS });
   host.addHook("command.run.before", async ({ request }, { paseo }) => {
     claude.seen(paseo);
     const granted = await grant(paseo, request.workspaceId, request.env);
     if (!granted) return undefined;
     return { ...request, env: granted.env };
-  });
+  }, { budgetMs: LAUNCH_SHARE_MS });
   host.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
     claude.seen(paseo);
     if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
@@ -609,17 +620,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           `${logPart((file.reason as Error).message)}`,
       );
     }
-  });
+  }, { budgetMs: NOTE_SHARE_MS });
   host.addHook("agent.close.after", async ({ agent }, { paseo }) => {
     claude.seen(paseo);
     manager.untrackAgent(agent.id);
     claude.untrack(agent.id);
-  });
+  }, { budgetMs: NOTE_SHARE_MS });
   host.addHook("agent.archive.after", async ({ agent }, { paseo }) => {
     claude.seen(paseo);
     manager.untrackAgent(agent.id);
     claude.forget(agent.id);
-  });
+  }, { budgetMs: NOTE_SHARE_MS });
   // The Switchboard part, after the vault's hooks: Paseo chains one plugin's handlers in the order they
   // were registered, so the part's handlers get the request the vault's made and only add to it.
   const switchboard = (deps.switchboard ?? createSwitchboard)(host, {

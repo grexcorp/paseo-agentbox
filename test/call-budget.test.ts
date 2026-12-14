@@ -1,0 +1,474 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import ts from "typescript";
+import { createPlugin } from "../server/plugin";
+import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS } from "../server/claude-accounts";
+import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
+import { boxesRpc, statusRpc } from "../shared/rpc";
+import { claudeCheckRpc } from "../shared/claude-rpc";
+import { schedulesRpc } from "../shared/switchboard/rpc";
+import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
+import type { CheckAnswer } from "../shared/claude-model";
+import type { ClaudeSettings } from "../shared/claude-settings";
+import { programOf } from "./client-program";
+import { createHarness, openRequest, until } from "./harness";
+import { nodesIn } from "./source-code";
+import { ROOT, sourcesIn } from "./sources";
+
+/*
+ * Invariants RB1-RB4: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
+ * plugin's handlers of it) is answered within the request budget, whatever an outside call does; long work runs
+ * on after the answer, counted by the stop. See docs/invariants.md.
+ */
+
+/**
+ * How long Paseo waits for one request before it gives up on it and, for a hook, calls none of the plugin's
+ * handlers it has not called yet: `REQUEST_TIMEOUT_MS` in Paseo 0.21.2 (see `PASEO_REQUEST_BUDGET_MS`).
+ */
+const PASEO_REQUEST_TIMEOUT_MS = 30_000;
+/** What an RPC or a usage read answers once its budget has run out. */
+const LATE = "The plugin did not answer in time";
+
+const FIXTURES = join(import.meta.dirname, "fixtures");
+const HOUR = 3_600_000;
+const MODEL = "claude-fable-5-2";
+
+/** A promise that never settles: an outside call that never answers. */
+const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+/**
+ * `target` with every call hanging while `hangs()` says so; `ref` hands out a handle (it is no call to Paseo),
+ * whose calls hang the same way.
+ */
+function hanging<T extends object>(target: T, hangs: () => boolean): T {
+  return new Proxy(target, {
+    get(object, key, receiver) {
+      const value: unknown = Reflect.get(object, key, receiver);
+      if (typeof value === "function") {
+        return (...args: unknown[]) => {
+          if (key === "ref") return hanging(value.apply(object, args) as object, hangs);
+          return hangs() ? never() : value.apply(object, args);
+        };
+      }
+      return value !== null && typeof value === "object" ? hanging(value, hangs) : value;
+    },
+  });
+}
+
+/** The budget timers the stop sets, fired by the test: a fake clock for the request budget. */
+interface Budget {
+  ms: number;
+  fire: () => void;
+  cancelled: boolean;
+}
+
+/** A timer the test fires by hand (`fire`), or never. */
+interface Timer {
+  ms: number;
+  run: () => void;
+  cancelled: boolean;
+}
+
+/** A promise's outcome, readable without awaiting it. */
+function watched<T>(promise: Promise<T>) {
+  const state: { done: boolean; value?: T; error?: Error } = { done: false };
+  promise.then(
+    (value) => Object.assign(state, { done: true, value }),
+    (error: Error) => Object.assign(state, { done: true, error }),
+  );
+  return state;
+}
+
+function usage(fiveHour: number, week: number, status = 200): CheckAnswer {
+  const now = Date.now();
+  return {
+    status,
+    headers: {
+      "anthropic-ratelimit-unified-5h-utilization": String(fiveHour),
+      "anthropic-ratelimit-unified-5h-reset": String(Math.round((now + 2 * HOUR) / 1000)),
+      "anthropic-ratelimit-unified-7d-utilization": String(week),
+      "anthropic-ratelimit-unified-7d-reset": String(Math.round((now + 72 * HOUR) / 1000)),
+      "anthropic-ratelimit-unified-status": status === 429 ? "rejected" : "allowed",
+    },
+  };
+}
+
+const ROOM = () => usage(0.1, 0.2);
+const FULL = () => usage(1, 0.9, 429);
+
+interface Options {
+  /** The plugin's settings; a vault whose every call hangs unless `vault` is false. */
+  vault?: boolean;
+  claude?: Partial<ClaudeSettings>;
+  /** The answer of a Claude account check, by account and model (null for the general check); undefined hangs. */
+  answer?: (account: string, model: string | null) => CheckAnswer | undefined;
+  now?: () => number;
+}
+
+/**
+ * The plugin with a stand-in Paseo whose calls (its API, settings reads, notifications) hang once `hang` is set,
+ * an Infisical, a proxy, a box command and a Paseo CLI that never answer, and Claude account checks as
+ * `options.answer` says. The request budget's timers and the plugin's other timers (`later`) fire only when the
+ * test fires them.
+ */
+function start(t: TestContext, options: Options = {}) {
+  const h = createHarness(
+    options.vault === false ? { projectId: "" } : { infisicalUrl: "http://192.0.2.10", defaultServices: ["test-b"] },
+    {
+      gatewayUrl: "http://192.0.2.10/account/{account}",
+      probe: false,
+      autoSwitch: true,
+      accounts: [
+        { name: "a", label: "Personal", tokenCreated: "", autoSelect: true },
+        { name: "b", label: "Second", tokenCreated: "", autoSelect: true },
+      ],
+      activeAccount: "a",
+      ...options.claude,
+    },
+  );
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  const state = { hang: false };
+  const hangs = () => state.hang;
+  h.paseo.agents = hanging(h.paseo.agents, hangs);
+  h.paseo.workspaces = hanging(h.paseo.workspaces, hangs);
+  h.paseo.projects = hanging(h.paseo.projects, hangs);
+  h.paseo.providers = hanging(h.paseo.providers, hangs);
+  const server = h.server as any;
+  const send = server.notifications.send;
+  server.notifications.send = (input: unknown) => (state.hang ? never() : send(input));
+  const register = server.registerSettings.bind(server);
+  let messagesReads = 0;
+  server.registerSettings = (definition: { id: string }) => {
+    const handle = register(definition);
+    return {
+      ...handle,
+      read: () => {
+        if (definition.id === messagesDefinition.id) messagesReads++;
+        return state.hang ? never() : handle.read();
+      },
+    };
+  };
+  // Paseo's CLI: the fixture, told to hang.
+  const bin = mkdtempSync(join(tmpdir(), "av-cli-"));
+  symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
+  const paseoHome = join(bin, "home");
+  mkdirSync(paseoHome);
+  writeFileSync(join(paseoHome, "behavior"), "hang");
+  const budgets: Budget[] = [];
+  const timers: Timer[] = [];
+  const probes: string[] = [];
+  const logs: string[] = [];
+  // Infisical and the proxy: no call answers.
+  const nothingAnswers = () => new Proxy({}, { get: (_, key) => (key === "then" ? undefined : () => never()) }) as any;
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {
+      AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang.mjs"),
+      PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PASEO_HOME: paseoHome,
+      XDG_RUNTIME_DIR: bin,
+    },
+    log: (m) => logs.push(m),
+    pruneIntervalMs: 60_000,
+    hookBudgetMs: 100,
+    dataDir: join(h.dir, "data"),
+    ...(options.now ? { now: options.now } : {}),
+    createApi: nothingAnswers,
+    fetchCa: () => never(),
+    connectionTest: { createApi: nothingAnswers, fetchCa: () => never() },
+    every: () => () => undefined,
+    later: (ms, run) => {
+      const timer: Timer = { ms, run, cancelled: false };
+      timers.push(timer);
+      return () => void (timer.cancelled = true);
+    },
+    budgetTimer: (ms, fire) => {
+      const budget: Budget = { ms, fire, cancelled: false };
+      budgets.push(budget);
+      return () => void (budget.cancelled = true);
+    },
+    claudeProbe: (url: string, signal?: AbortSignal, model?: string) => {
+      const account = /\/account\/([^/]+)\//.exec(url)?.[1] ?? "";
+      probes.push(`${account} ${model ?? "general"}`);
+      const answer = options.answer ? options.answer(account, model ?? null) : state.hang ? undefined : ROOM();
+      if (answer) return Promise.resolve(answer);
+      // Hangs until the plugin's stop, as a real check would end then.
+      return new Promise<CheckAnswer>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true }));
+    },
+  });
+  t.after(stop);
+  return { h, state, budgets, timers, probes, logs, messagesReads: () => messagesReads };
+}
+
+/** One input with the fields of every RPC's input, as P1's (test/stop.test.ts). */
+const ANY_INPUT = {
+  projectId: "prj-a",
+  workspaceId: "ws-a",
+  refresh: true,
+  dismissChange: true,
+  clientId: "id-new",
+  clientSecret: "secret-new",
+  account: "a",
+};
+
+/** One payload with the fields of every hook's payload: a failed turn of agent-1, which is open on account a. */
+const ANY_HOOK = {
+  request: openRequest({ agentId: "agent-2", provider: "claude" }),
+  workspace: { id: "ws-new", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} },
+  agent: { id: "agent-1", workspaceId: "ws-a", parentAgentId: null, provider: "claude", cwd: "/p", title: null, background: false, metadata: {} },
+  turnId: "turn-1",
+  outcome: { kind: "failed", error: { message: "Claude AI usage limit reached" } },
+};
+
+/**
+ * Calls `request` as Paseo does and fires the budget it gets; answers what the plugin answered. Fails unless the
+ * request got exactly one budget timer, of `ms` when given, and answered once it ran out.
+ */
+async function withinBudget(run: ReturnType<typeof start>, what: string, request: () => Promise<unknown>, ms?: number) {
+  const before = run.budgets.length;
+  const answer = watched(Promise.resolve().then(request));
+  await until(() => answer.done || run.budgets.length > before, `${what} answers or gets a budget`);
+  const own = run.budgets.slice(before);
+  assert.equal(own.length, 1, `${what} gets one budget of the request`);
+  if (ms !== undefined) assert.equal(own[0]!.ms, ms, `${what}'s budget`);
+  if (!answer.done) own[0]!.fire();
+  await until(() => answer.done, `${what} answers once its budget has run out`);
+  return answer;
+}
+
+test("RB1: with every outside call hanging, every RPC and usage read the plugin registered answers within the request budget", async (t) => {
+  assert.ok(PASEO_REQUEST_BUDGET_MS < PASEO_REQUEST_TIMEOUT_MS, "the budget is below Paseo's time for a request");
+  const run = start(t);
+  const { h, state } = run;
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }).catch(() => undefined);
+  state.hang = true;
+  const names = h.rpcNames();
+  // Every RPC the plugin registers: the vault's, the Claude accounts', the boxes' and the Switchboard part's.
+  for (const { name } of [statusRpc, claudeCheckRpc, boxesRpc, schedulesRpc]) assert.ok(names.includes(name), `${name} is registered`);
+  for (const name of names) {
+    const answer = await withinBudget(run, name, () => h.rpc(name, ANY_INPUT), PASEO_REQUEST_BUDGET_MS);
+    if (answer.error && answer.error.message !== LATE) assert.ok(answer.error.message.length > 0, `${name} answers an error with a message`);
+  }
+  const usage = h.usageSource();
+  await withinBudget(run, "the usage discovery", () => usage.discover({ kind: "global" }), PASEO_REQUEST_BUDGET_MS);
+  const read = await withinBudget(run, "the usage read", () => usage.fetch({ account: "a" }), PASEO_REQUEST_BUDGET_MS);
+  assert.equal(read.error?.message, LATE, "a usage read whose check hangs answers that the plugin did not answer in time");
+});
+
+/**
+ * Calls the handlers of one hook as Paseo 0.21.2 does (`PluginHookHandlers.invoke`): one after another in one
+ * request, which it cancels once `PASEO_REQUEST_TIMEOUT_MS` have passed, so no handler after that is called. Time
+ * passes here only with the budget timers the test fires: every handler is taken to need its whole share, as
+ * when every outside call hangs. A handler with no budget is never answered: Paseo cancels the request.
+ */
+async function paseoInvoke(run: ReturnType<typeof start>, name: string, handlers: Array<(payload: unknown) => Promise<unknown>>, payload: unknown) {
+  let elapsed = 0;
+  let called = 0;
+  for (const handler of handlers) {
+    if (elapsed >= PASEO_REQUEST_TIMEOUT_MS) break;
+    called++;
+    const before = run.budgets.length;
+    const answer = watched(handler(payload));
+    const own = run.budgets.slice(before);
+    if (own.length !== 1) {
+      elapsed = PASEO_REQUEST_TIMEOUT_MS;
+      continue;
+    }
+    elapsed += own[0]!.ms;
+    own[0]!.fire();
+    await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
+    assert.equal(answer.error, undefined, `a handler of ${name} answers, also when its share runs out`);
+  }
+  return { called, elapsed };
+}
+
+test("RB2: with every outside call hanging, the handlers of each hook answer within their shares, which together stay within the request budget, so Paseo calls every one", async (t) => {
+  const run = start(t);
+  const { h, state } = run;
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }).catch(() => undefined);
+  state.hang = true;
+  const byName = new Map<string, Array<(payload: unknown) => Promise<unknown>>>();
+  for (const [name, handler] of h.hookHandlers()) byName.set(name, [...(byName.get(name) ?? []), handler]);
+  for (const name of ["agent.open.before", "agent.turn.after", "workspace.create.after"]) assert.ok(byName.has(name), `${name} is registered`);
+  assert.ok((byName.get("agent.turn.after")?.length ?? 0) >= 2, "agent.turn.after has the Claude accounts' handler and the Switchboard part's");
+  for (const [name, handlers] of byName) {
+    const { called, elapsed } = await paseoInvoke(run, name, handlers, ANY_HOOK);
+    assert.equal(called, handlers.length, `Paseo calls every handler of ${name}`);
+    assert.ok(elapsed <= PASEO_REQUEST_BUDGET_MS, `the shares of ${name} together (${elapsed} ms) stay within the request budget`);
+  }
+});
+
+test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
+  const run = start(t, { vault: false });
+  const { h, state } = run;
+  h.setMessages({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  // The failed turn's checks and Paseo's description of the agent never answer.
+  state.hang = true;
+  const handlers = h.hookHandlers().filter(([name]) => name === "agent.turn.after").map(([, handler]) => handler);
+  const reads = run.messagesReads();
+  const { called } = await paseoInvoke(run, "agent.turn.after", handlers, ANY_HOOK);
+  assert.equal(called, handlers.length, "Paseo calls the Switchboard part's handler after the Claude accounts' one");
+  assert.ok(run.messagesReads() > reads, "the Switchboard part's handler ran: it read its settings");
+});
+
+test("RB2: a hook handler whose share would take its hook's shares past the request budget cannot be registered", () => {
+  const host = new PluginStop().host(createHarness({}).server);
+  const handler = async () => undefined;
+  host.addHook("agent.turn.after", handler, { budgetMs: 10_000 });
+  assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 9_999 }), /beyond the 25000 ms of a request/);
+  // Left out, a share is what the handlers before it left; then nothing is left for another.
+  host.addHook("agent.turn.after", handler);
+  assert.throws(() => host.addHook("agent.turn.after", handler), /beyond the 25000 ms of a request/);
+  assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: 1 }), /beyond the 25000 ms of a request/);
+  // Another hook has a budget of its own.
+  host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS });
+});
+
+test("RB3: a check of one Claude account answers within the request budget while the waiting agents' resumes hang on their checks with the agents' model", async (t) => {
+  const names = ["a", "b", "c", "d", "e"];
+  let offset = 0;
+  const general: Record<string, CheckAnswer> = Object.fromEntries(names.map((n) => [n, FULL()]));
+  let modelHangs = false;
+  const run = start(t, {
+    vault: false,
+    now: () => Date.now() + offset,
+    claude: {
+      accounts: names.map((name) => ({ name, label: name.toUpperCase(), tokenCreated: "", autoSelect: true })),
+      activeAccount: "e",
+      projectAccounts: { p1: "a", p2: "b", p3: "c", p4: "d" },
+    },
+    // The checks with the agents' model fail at first; once the accounts have room again, those of a to d hang.
+    answer: (account, model) => (model ? (modelHangs && account !== "e" ? undefined : { status: 529, headers: {} }) : general[account]),
+  });
+  const { h, timers } = run;
+  const agents = ["ag1", "ag2", "ag3", "ag4"];
+  agents.forEach((id, i) => {
+    h.workspaces.set(`ws${i + 1}`, { id: `ws${i + 1}`, projectId: `p${i + 1}`, projectDisplayName: `P${i + 1}` });
+    h.agentModels.set(id, MODEL);
+  });
+  // Every account full: the four agents wait, each on its own account.
+  await h.rpc("agent-vault.claude.check", {});
+  for (const [i, id] of agents.entries()) {
+    const workspaceId = `ws${i + 1}`;
+    await h.runHook("agent.open.before", { request: openRequest({ agentId: id, workspaceId, provider: "claude" }) });
+    await h.runHook("agent.turn.after", { ...ANY_HOOK, agent: { ...ANY_HOOK.agent, id, workspaceId } });
+  }
+  const waiting = (await h.rpc("agent-vault.claude.status", {})).waiting.map((w: { agentId: string }) => w.agentId);
+  assert.deepEqual(waiting.sort(), agents);
+  // Later, a to d have room again by their general checks; the checks with the agents' model hang.
+  offset = 15 * 60_000;
+  for (const n of ["a", "b", "c", "d"]) general[n] = ROOM();
+  modelHangs = true;
+  const asked = run.probes.length;
+  await h.usageSource().fetch({ account: "a" });
+  await until(() => run.probes.slice(asked).includes(`a ${MODEL}`), "the resume of the first waiting agent checks a with its model");
+  // Someone checks account e on the page. The test never lets the request budget run out here.
+  const answer = watched(h.rpc("agent-vault.claude.check", { account: "e" }));
+  const resumeWait = () => timers.find((x) => x.ms === CHECK_WAITS_FOR_RESUMES_MS && !x.cancelled);
+  await until(() => answer.done || resumeWait() !== undefined, "the check answers, or waits for the resumes no longer than a bound");
+  resumeWait()?.run();
+  await until(() => answer.done, "the check answers once its wait for the resumes has passed");
+  assert.equal(answer.error, undefined, `the check answers its status: ${answer.error?.message}`);
+  assert.ok((answer.value as { histories: Record<string, unknown[]> }).histories.e!.length > 0, "with account e checked");
+  assert.deepEqual(h.reloaded, [], "the resumes still wait for their checks");
+});
+
+test("RB3: a waiting agent whose opening again never answers gives up after its bound, and the next waiting agent goes on", async (t) => {
+  const general: Record<string, CheckAnswer> = { a: ROOM(), b: ROOM() };
+  const run = start(t, { vault: false, answer: (account) => general[account] });
+  const { h, timers, logs } = run;
+  // Both agents on a; every account full at their failed turns, so both wait.
+  await h.rpc("agent-vault.claude.check", {});
+  for (const id of ["ag1", "ag2"]) await h.runHook("agent.open.before", { request: openRequest({ agentId: id, provider: "claude" }) });
+  general.a = FULL();
+  general.b = FULL();
+  await h.rpc("agent-vault.claude.check", { account: "b" });
+  for (const id of ["ag1", "ag2"]) await h.runHook("agent.turn.after", { ...ANY_HOOK, agent: { ...ANY_HOOK.agent, id } });
+  const status = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(status.waiting.map((w: { agentId: string }) => w.agentId), ["ag1", "ag2"]);
+  // Paseo never answers the reload of ag1.
+  const agentsApi = h.paseo.agents;
+  const ref = agentsApi.ref.bind(agentsApi);
+  agentsApi.ref = (id: string) => (id === "ag1" ? { ...ref(id), reload: () => never() } : ref(id));
+  general.b = ROOM();
+  void h.rpc("agent-vault.claude.check", { account: "b" });
+  const bound = () => timers.find((x) => x.ms === GO_ON_CALL_MS && !x.cancelled);
+  await until(() => bound() !== undefined, "opening ag1 again has a bound");
+  bound()!.run();
+  await until(() => h.reloaded.includes("ag2"), "the next waiting agent goes on");
+  assert.ok(
+    logs.some((line) => line.includes("agent ag1 could go on with Claude account b but could not be opened again and told to")),
+    `the first one's failure is logged: ${logs.join(" | ")}`,
+  );
+});
+
+/** The calls that register with Paseo for a request: they belong only on the `PluginHost` of server/stop.ts. */
+const REGISTRATIONS = ["handle", "addHook"];
+const STOP = join(ROOT, "server", "stop.ts");
+
+/**
+ * Every place in the server's code (index.server.ts, server/ and shared/, and `held` files) where a registration
+ * of `REGISTRATIONS` is reached on anything but the `PluginHost` of server/stop.ts: as a property (`x.handle`,
+ * `x["handle"]`) or by destructuring (`const { handle } = x`). server/stop.ts itself is the choke point.
+ */
+function registrationsOffHost(held: ReadonlyMap<string, string> = new Map()): string[] {
+  const roots = [join(ROOT, "index.server.ts"), ...sourcesIn(["server", "shared"]).map(([path]) => join(ROOT, path))].filter((f) => /\.tsx?$/.test(f));
+  const program = programOf([...roots, ...held.keys()], held);
+  const checker = program.getTypeChecker();
+  const ours = new Set([...roots, ...held.keys()]);
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!ours.has(file.fileName) || file.fileName === STOP) continue;
+    for (const node of nodesIn(file)) {
+      let name: string | undefined;
+      let receiver: ts.Node | undefined;
+      if (ts.isPropertyAccessExpression(node)) [name, receiver] = [node.name.text, node.expression];
+      else if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) [name, receiver] = [node.argumentExpression.text, node.expression];
+      else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+        const key = node.propertyName ?? node.name;
+        name = ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined;
+        receiver = node.parent;
+      }
+      if (name === undefined || receiver === undefined || !REGISTRATIONS.includes(name)) continue;
+      const type = checker.getTypeAtLocation(receiver);
+      const symbol = type.aliasSymbol ?? type.getSymbol();
+      if (symbol?.name === "PluginHost" && symbol.declarations?.some((d: ts.Declaration) => d.getSourceFile().fileName === STOP)) continue;
+      const { line } = file.getLineAndCharacterOfPosition(node.getStart());
+      found.push(`${relative(ROOT, file.fileName)}:${line + 1}: ${name} on ${checker.typeToString(type)}`);
+    }
+  }
+  return found;
+}
+
+test("RB4: RPCs and hooks are registered only on the PluginHost of server/stop.ts, where every one gets its budget", () => {
+  assert.deepEqual(registrationsOffHost(), []);
+});
+
+test("RB4: the source check finds a registration on Paseo's own context, as a call, by key and by destructuring", () => {
+  const file = join(ROOT, "server", "held-registration.ts");
+  const held = new Map([
+    [
+      file,
+      [
+        'import type { PluginServerContext } from "@getpaseo/plugin/server";',
+        'import type { PluginHost } from "./stop";',
+        "export function register(server: PluginServerContext, host: PluginHost) {",
+        '  server.addHook("agent.turn.after", async () => undefined);',
+        '  const late = server["handle"];',
+        "  const { addHook, handle: answer } = server;",
+        '  host.addHook("agent.turn.after", async () => undefined);',
+        "  const { handle } = host;",
+        "  return [late, addHook, answer, handle];",
+        "}",
+      ].join("\n"),
+    ],
+  ]);
+  assert.deepEqual(
+    registrationsOffHost(held).map((line) => line.replace(/ on .*/, "")),
+    ["server/held-registration.ts:4: addHook", "server/held-registration.ts:5: handle", "server/held-registration.ts:6: addHook", "server/held-registration.ts:6: handle"],
+  );
+});
