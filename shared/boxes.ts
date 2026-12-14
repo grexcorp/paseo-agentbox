@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withoutTrailing } from "./outside-text";
 
 /*
  * The box overview: the list of boxes an outside program (the box command, see
@@ -176,7 +177,7 @@ export interface BoxOverview {
 
 /** The box name a project's folder stands for: its last path segment, or null when that is no box name. */
 export function boxNameOf(rootPath: string): string | null {
-  const segment = rootPath.replace(/\/+$/, "").split("/").at(-1) ?? "";
+  const segment = withoutTrailing(rootPath, "/").split("/").at(-1) ?? "";
   return BOX_NAME_PATTERN.test(segment) ? segment : null;
 }
 

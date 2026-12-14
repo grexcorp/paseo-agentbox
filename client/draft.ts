@@ -1,3 +1,4 @@
+import { withoutTrailing } from "../shared/outside-text";
 import type { Settings } from "../shared/settings";
 
 /**
@@ -85,11 +86,11 @@ export function applyDraft(v: Settings, draft: Draft, fields: readonly Field[]):
   const edited = (key: Field) => fields.includes(key);
   return {
     ...v,
-    ...(edited("infisicalUrl") ? { infisicalUrl: draft.infisicalUrl.trim().replace(/\/+$/, "") } : {}),
+    ...(edited("infisicalUrl") ? { infisicalUrl: withoutTrailing(draft.infisicalUrl.trim(), "/") } : {}),
     ...(edited("projectId") ? { projectId: draft.projectId.trim() } : {}),
     ...(edited("clientIdFile") ? { clientIdFile: draft.clientIdFile.trim() } : {}),
     ...(edited("clientSecretFile") ? { clientSecretFile: draft.clientSecretFile.trim() } : {}),
-    ...(edited("proxyUrl") ? { proxyUrl: draft.proxyUrl.trim().replace(/\/+$/, "") } : {}),
+    ...(edited("proxyUrl") ? { proxyUrl: withoutTrailing(draft.proxyUrl.trim(), "/") } : {}),
     ...(edited("caFile") ? { caFile: draft.caFile.trim() } : {}),
     ...(edited("gitUrls") ? { gitUrls: parseGitUrls(draft.gitUrls) } : {}),
     ...(edited("sessionTtlHours") ? { sessionTtlHours: Number(draft.sessionTtlHours) } : {}),

@@ -4,6 +4,7 @@
 import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleListRow, type ScheduleRun } from "../../shared/switchboard/rpc";
 import type { CliFailure } from "../paseo-cli";
 import { withoutMark } from "./agent-schedules";
+import { firstBy } from "./first-by";
 import { agentScheduleOf } from "./keys";
 import type { Reads } from "./reads";
 import { RUN_RECORD_KEY, runScheduleOf } from "./run-decision";
@@ -47,7 +48,9 @@ export async function readScheduleList(
     reads.recentAgents(new Date(now.getTime() - RUNS_BACK_MS)),
     reads.projects(),
   ]);
-  const nameOf = (id: string) => (projects.ok ? (projects.value.find((p) => p.projectId === id)?.projectDisplayName ?? null) : null);
+  // One per row, so looked up through one map made once: Paseo's project list has no cap.
+  const byId = firstBy(projects.ok ? projects.value : [], (p) => p.projectId);
+  const nameOf = (id: string) => byId.get(id)?.projectDisplayName ?? null;
   // The newest runs of each schedule, at most `RECENT_RUNS` of them, and its newest silent run: the list comes newest first.
   const runs = new Map<string, Entry[]>();
   const lastSilentAt = new Map<string, string>();

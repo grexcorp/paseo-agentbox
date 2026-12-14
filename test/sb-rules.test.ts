@@ -11,7 +11,7 @@
 // - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
 // - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
 //   before each write is a decision: no other await lies between the decision's reads and the write (the class rule
-//   "the last read before a write decides", docs/invariants.md SR9). A function that awaits no decision makes one of
+//   "the last read before a write decides", docs/invariants.md SR10). A function that awaits no decision makes one of
 //   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls.
 // A rule about a file that does not exist yet passes.
 import { test } from "node:test";

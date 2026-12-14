@@ -3,6 +3,7 @@
 // schedules set by agents. It only tells the agent how to use the listener; every request is still decided
 // on its own, so a text that is out of date (pairs changed since the agent opened) costs a 404 at most.
 import { agentUrl, pairRule, stage3Rules, type Settings } from "../../shared/switchboard/settings";
+import { firstBy } from "./first-by";
 import type { PaseoProject, Reads } from "./reads";
 import { instructionsText, oneLine } from "./texts";
 
@@ -27,9 +28,11 @@ export function instructionsFor(values: Settings, projectId: string, projects: r
   const replies = allowed.some((rule) => rule.toProject === projectId);
   const names = new Map<string, number>();
   for (const p of projects) names.set(p.projectDisplayName, (names.get(p.projectDisplayName) ?? 0) + 1);
+  // One target per rule, so looked up through one map made once: Paseo's project list has no cap.
+  const byId = firstBy(projects, (p) => p.projectId);
   const targets = allowed
     .filter((rule) => rule.fromProject === projectId)
-    .map((rule) => projects.find((p) => p.projectId === rule.toProject)?.projectDisplayName)
+    .map((rule) => byId.get(rule.toProject)?.projectDisplayName)
     .filter((name): name is string => name !== undefined && nameable(name) && names.get(name) === 1)
     .sort((a, b) => a.localeCompare(b));
   const schedules = stage3Rules(values, projectId);

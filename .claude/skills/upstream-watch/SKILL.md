@@ -123,16 +123,16 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
   `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
-- **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes and Connections tabs):
-  `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least Paseo is
-  0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its props:
-  `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default; the
-  plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It fetches the icon
-  through Paseo's own cache (`packages/app/src/plugins/react-native/project-icon.tsx`,
+- **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes, Connections and Scheduled
+  runs tabs): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least
+  Paseo is 0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its
+  props: `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default;
+  the plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It
+  fetches the icon through Paseo's own cache (`packages/app/src/plugins/react-native/project-icon.tsx`,
   `packages/app/src/components/project-icon-view.tsx`), no request of the plugin's, and falls back to a coloured
   initial drawn as a `Text`, which a screen reader would read, so the plugin hides the whole mark. A change of its
-  props, of what it reads of the reference, of its size or fallback, or a request it makes in the plugin's name is
-  a question for `ProjectMark` and for N7 and L9 (docs/invariants.md).
+  props, of what it reads of the reference, of its size or fallback, or a request it makes in the plugin's name is a
+  question for `ProjectMark` and for N7 and L9 (docs/invariants.md).
 - **Paseo, type scale** (`typeScale` in `client/type-scale.ts`, which every text size of `client/` and the Connections
   tab's widths come from): `theme.fontSize` (`PluginFontSizes`: `sm`, `base`, `lg`, `xl`, `2xl`, `3xl`, `4xl`,
   `content`, `code`, plain numbers), optional in the plugin SDK and missing before Paseo 0.21, where the plugin
@@ -179,6 +179,15 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
   for the decision table.
+- **Paseo, the Scheduled runs tab** (`client/sb-runs-screen.tsx`, `client/nav.tsx`): `client.onNotificationOpen`
+  gets a tapped push's `data` as the server sent it (`{ kind: "agent-schedule" }` for a schedule an agent set up,
+  `SCHEDULE_PUSH_KIND`) and may call `openSettings(<id>)`; a handler that throws lets Paseo fall back to the push's
+  own `open` target (a report run's agent). The tab's switches are React Native's `Switch` (`value`, `disabled`,
+  `trackColor`, `onValueChange`), since a switch inside a row of the plugin's own has no Paseo component. It copies
+  the sentence for silent runs with `copyText` from `@getpaseo/plugin/client/ui` (a promise that rejects when the
+  device cannot copy; the tab then says so in a toast) and shows Paseo's `Loading` while the messages document is
+  read. A handler whose throw no longer falls back, or `data` that no longer reaches it, is a question for
+  `openPushTab`; a `copyText` that no longer answers by its promise is a question for the tab's Copy the Sentence.
 - **Paseo, labels a client sets** (a premise of stage 1, docs/security.md "Scheduled runs"): Paseo refuses labels
   starting with `paseo.` only from callers that name a calling agent (`callerAgentId`; `agent-caller-policy.ts`,
   used by the agent tools), while an agent create without `callerAgentId` gets the owner's policy and keeps its
@@ -325,4 +334,5 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
 
 A pull request that changes the plugin's use of Paseo or Infisical (API call, hook, CLI call, setting, security
 premise) updates "Surface and premises" here and the paths and patterns in `collect.sh` (`PASEO_ANY`,
-`INFISICAL_ANY`, the diff paths) in the same pull request (CONTRIBUTING.md).
+`INFISICAL_ANY`, the diff paths) in the same pull request (CONTRIBUTING.md). `PASEO_ANY` takes every name the
+shipped code imports from Paseo's SDK; a test fails on one it does not take (`test/upstream-watch.test.ts`).

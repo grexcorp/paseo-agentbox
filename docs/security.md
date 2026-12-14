@@ -115,6 +115,10 @@ stage 1 does not mount the socket either. This is a boundary of Paseo, not a che
 checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
 ([invariants](invariants.md), stage 1).
 
+A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first 64 KiB and
+reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon or the next turn handler
+(SR9 in [invariants](invariants.md)).
+
 ## Messages listener
 
 Once the messages document says `activeIn: "agent-vault"` and stage 2 is on, the Switchboard part listens on the

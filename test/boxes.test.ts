@@ -5,6 +5,7 @@ import { MAX_PROFILES, parseProfiles, type BoxProfile } from "../shared/box-prof
 import {
   BOX_MEMORIES,
   boxesForProjects,
+  boxNameOf,
   boxSchema,
   MAX_BOXES,
   MEMORY_SIZES,
@@ -14,6 +15,7 @@ import {
   STANDARD_MEMORY,
   type Box,
 } from "../shared/boxes";
+import { underOnLongText } from "./linear-cost";
 
 /*
  * Invariants B1, B2, B6 and B21 of the box overview: the box list and the profile list the box
@@ -402,6 +404,14 @@ test("B6: examples of folder names", () => {
     projects: [{ id: "a", match: { kind: "ambiguous" } }],
     unmatched: [box, other],
   });
+});
+
+// CONTRIBUTING.md, "Known classes": a project's folder comes from Paseo, so its trailing slashes are dropped at a cost
+// linear in it.
+test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes under 100 ms", () => {
+  underOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf);
+  underOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf);
+  assert.equal(boxNameOf(`/srv/web${"/".repeat(1_000)}`), "web");
 });
 
 // ---- The profile list (`profiles --json`) ---------------------------------------------------------

@@ -53,6 +53,7 @@
 //   what this request did, and only makes the agent unable to act.
 // It still asks whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
 // change and sends no push (docs/invariants.md SX1), and an agent left so is one SX7 excuses.
+import { SCHEDULE_PUSH_KIND } from "../../shared/switchboard/rpc";
 import type { Settings } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
@@ -547,7 +548,7 @@ export async function tellOwnerOfSchedule(ctx: RequestContext, id: string): Prom
   if (!decided.ok) return decided.reason === "plugin-stopped" ? { kind: "stopped" } : { kind: "refused", reason: decided.reason };
   try {
     const result = await timedWrite(
-      ctx.host.notify({ ...schedulePushText(decided.language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
+      ctx.host.notify({ ...schedulePushText(decided.language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: SCHEDULE_PUSH_KIND } }),
       ctx.limits.paseoCallMs,
       "late-push",
     );
