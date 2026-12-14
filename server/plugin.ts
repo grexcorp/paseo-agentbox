@@ -99,6 +99,8 @@ export interface PluginDeps {
   later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
+  /** Called after each await of a Claude account decision about an agent (`ClaudeDeps.awaited`), for tests. */
+  claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
   /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
@@ -270,6 +272,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     every: deps.every ?? every,
     later: deps.later ?? later,
     probe: deps.claudeProbe,
+    ...(deps.claudeAwaited ? { awaited: deps.claudeAwaited } : {}),
     // Answered the way launches answer it; a workspace that cannot be told gets no account.
     workspace: async (paseo, workspaceId) => {
       try {

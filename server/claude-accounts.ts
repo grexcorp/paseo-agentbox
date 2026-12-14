@@ -61,6 +61,11 @@ export interface ClaudeDeps {
   every: (ms: number, round: () => void) => () => void;
   /** Runs `run` once after `ms`; returns what cancels it. */
   later: (ms: number, run: () => void) => () => void;
+  /**
+   * Called after each await of a decision about an agent (`step`), with the step's name: for tests, which
+   * change there what the decision read. Nothing by default.
+   */
+  awaited?: (step: string) => void | Promise<void>;
 }
 
 /** The parts of an agent's open request this module reads. */
@@ -319,6 +324,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return model;
   }
 
+  /**
+   * `work`, awaited as one step of a decision about an agent: every await of `onTurnFailed`,
+   * `resumeWaiting`, `accountForOpen` and `goOn` goes through here (a source check sees to it), so a
+   * test can change the settings, write to the agent or begin the stop after each (`ClaudeDeps.awaited`).
+   */
+  async function step<T>(name: string, work: Promise<T>): Promise<T> {
+    const result = await work;
+    await deps.awaited?.(name);
+    return result;
+  }
+
   /** `call`, or an error once `GO_ON_CALL_MS` have passed. */
   function bounded<T>(call: Promise<T>): Promise<T> {
     let cancel = () => {};
@@ -335,8 +351,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   async function goOn(paseo: PaseoCalls, agentId: string): Promise<Error | null> {
     try {
-      await bounded(paseo.agents.ref(agentId).reload());
-      await bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT));
+      await step("go on: open again", bounded(paseo.agents.ref(agentId).reload()));
+      await step("go on: tell", bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT)));
       return null;
     } catch (error) {
       return error as Error;
@@ -351,7 +367,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   function resumeWaiting(): void {
     resuming = resuming.then(async () => {
-      await ready;
+      await step("resume: settings", ready);
       if (!paseoApi || deps.stop.begun || !settings.autoSwitch) return;
       const paseo = paseoApi;
       for (const agentId of Object.keys(store.waiting())) {
@@ -376,8 +392,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         if (account && model && !modelRoom(account, model)) {
           // Only a check with its model shows whether the account has room for it, as at an open.
           const name = account;
-          await check(name, CHECK_EVERY_MS - MINUTE, model).catch((error: Error) =>
-            log(`could not check Claude account ${logPart(name)} with ${logPart(model)} before agent ${logPart(agentId)} goes on: ${logPart(error.message)}`),
+          await step(
+            "resume: check with the model",
+            check(name, CHECK_EVERY_MS - MINUTE, model).catch((error: Error) =>
+              log(`could not check Claude account ${logPart(name)} with ${logPart(model)} before agent ${logPart(agentId)} goes on: ${logPart(error.message)}`),
+            ),
           );
           if (!store.waiting()[agentId] || deps.stop.begun) continue;
           account = judge();
@@ -385,8 +404,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         }
         if (!account) continue;
         // Off the list first, so the turn the message starts is not taken for someone writing.
-        await store.setWaiting(agentId, null);
-        const failed = await goOn(paseo, agentId);
+        await step("resume: off the waiting list", store.setWaiting(agentId, null));
+        const failed = await step("resume: go on", goOn(paseo, agentId));
         if (failed) {
           log(`agent ${logPart(agentId)} could go on with Claude account ${logPart(account)} but could not be opened again and told to: ${logPart(failed.message)}`);
           notify(`resume:${agentId}:${waiting.since}`, notifications.resumeFailed(label(account)), agentId);
@@ -432,21 +451,21 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
-    await ready;
+    await step("open: settings", ready);
     if (deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
       agents.delete(request.agentId);
       return null;
     }
     let facts: WorkspaceFacts | null = null;
     if (request.workspaceId) {
-      facts = await deps.workspace(paseo, request.workspaceId);
+      facts = await step("open: workspace", deps.workspace(paseo, request.workspaceId));
       if (!facts || facts.untrusted) {
         agents.delete(request.agentId);
         return null;
       }
     }
     const chosen = chosenAccount(settings, facts?.projectId ?? null);
-    const model = await learnModel(paseo, request.agentId);
+    const model = await step("open: model", learnModel(paseo, request.agentId));
     // Checked first, side by side and not for long: an account whose limit ended since its last
     // check, so a start right after the reset gets it rather than another account or a full one;
     // and, for an agent whose model has limits of its own, the accounts it may get, with that model.
@@ -461,7 +480,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     }
     if (fresh.length > 0) {
       let cancel = () => {};
-      await Promise.race([
+      await step("open: checks", Promise.race([
         Promise.all(
           fresh.map(([name, maxAge, m]) =>
             check(name, maxAge, m).catch((error: Error) =>
@@ -470,7 +489,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           ),
         ),
         new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
-      ]);
+      ]));
       cancel();
     }
     const at = now();
@@ -534,17 +553,20 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (!record || background || deps.stop.begun) return;
     const from = record.account;
     const turn = turns.get(agentId) ?? 0;
-    const model = await learnModel(paseo, agentId);
+    const model = await step("turn: model", learnModel(paseo, agentId));
     // A check of its own after the failure, and one with its model, whose own limit the general
     // check does not show; agents that stop at once share them.
-    await Promise.all([check(from, 0), model ? check(from, 0, model) : null]);
+    await step("turn: check", Promise.all([check(from, 0), model ? check(from, 0, model) : null]));
     if (settings.autoSwitch && model && stateFor(store.histories(), from, now(), { model, checks: store.modelChecks() }).kind === "limited") {
       // Only a check with its model shows whether another account has room for it.
       const others = settings.accounts.filter((a) => a.autoSelect && a.name !== from).map((a) => a.name);
-      await Promise.all(
-        others.map((name) =>
-          check(name, roundAge(name, model, CHECK_EVERY_MS - MINUTE), model).catch((error: Error) =>
-            log(`could not check Claude account ${logPart(name)} with ${logPart(model)} after agent ${logPart(agentId)} stopped: ${logPart(error.message)}`),
+      await step(
+        "turn: check the others with the model",
+        Promise.all(
+          others.map((name) =>
+            check(name, roundAge(name, model, CHECK_EVERY_MS - MINUTE), model).catch((error: Error) =>
+              log(`could not check Claude account ${logPart(name)} with ${logPart(model)} after agent ${logPart(agentId)} stopped: ${logPart(error.message)}`),
+            ),
           ),
         ),
       );
@@ -581,23 +603,23 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         return;
       }
       case "all-full":
-        await store.setWaiting(agentId, { projectId: record.projectId, projectName: record.projectName, from, since: at, ...(model ? { model } : {}) });
+        await step("turn: wait", store.setWaiting(agentId, { projectId: record.projectId, projectName: record.projectName, from, since: at, ...(model ? { model } : {}) }));
         notify(`full:${agentId}:${decision.limitedUntil}`, notifications.allFull(label(from), decision.firstFree && { name: label(decision.firstFree.name), at: decision.firstFree.at }, at), agentId);
         return;
       case "switch": {
-        await store.setOverride(agentId, {
+        await step("turn: move", store.setOverride(agentId, {
           account: decision.to,
           from,
           until: decision.limitedUntil,
           at,
           ...limitModel(store.histories(), from, at, model ? { model, checks: forModel.modelChecks } : null),
-        });
+        }));
         deps.stop.background(async () => {
-          const failed = await goOn(paseo, agentId);
+          const failed = await step("turn: go on", goOn(paseo, agentId));
           if (failed) log(`agent ${logPart(agentId)} moved to Claude account ${logPart(decision.to)} but could not be opened again and told to go on: ${logPart(failed.message)}`);
           const continued = failed === null;
           try {
-            await store.addSwitch({ at, agentId, projectName: record.projectName, from, to: decision.to, reason: "limit", continued });
+            await step("turn: record the switch", store.addSwitch({ at, agentId, projectName: record.projectName, from, to: decision.to, reason: "limit", continued }));
           } catch (error) {
             log(`could not handle the failed turn of agent ${logPart(agentId)}: ${logPart((error as Error).message)}`);
             return;
