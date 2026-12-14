@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- The plugin now does the jobs of the Switchboard plugin, which it replaces (do not install both;
+  docs/limits.md, "Messages and scheduled runs"): it tidies up scheduled runs (a run that answers `silent` is
+  archived with its workspace, a report stays open and sends one push), carries messages between projects through a
+  listener that agents reach through Agent Vault, and lets agents set schedules for their own project within the
+  limits you set. Everything an agent already uses stays as Switchboard had it (the variable `SWITCHBOARD_BADGE`, the
+  headers, the requests and their answers, the marks of agent schedules), so agents keep working across the move. On
+  a host with Switchboard, the *Messages* tab takes its settings and keys over and switches the job here, and back
+  ([Moving from Switchboard](docs/switchboard-move.md)); see [Messages and scheduled runs](docs/messages.md).
+- On a new host without Switchboard, the job of messages and scheduled runs is this plugin's from the start: the
+  *Scheduled runs*, *Messages* and *Connections* tabs, the threads screen and the Overview's tiles allow changes
+  right away, instead of asking to turn the job on first. The plugin checks at each start whether Switchboard is on
+  the host (its settings file or its own folder); until it knows, and where it cannot tell (a folder it cannot look
+  at, which the log names), the job stays Switchboard's. The first change saved on such a host keeps the job here
+  for later starts; *Turn Off* gives it back.
+- A new *Scheduled runs* tab lists every schedule Paseo has, those that need a look first, each with its rhythm
+  in words, its last run and a *Tidy up* switch, and under *More* its next run and its push; *Learn More* has the setup steps, with the
+  sentence for silent runs to copy. A schedule waits for its first run only while it has never run. A run's push
+  opens this tab. The tab never shows a prompt or a run's answer.
+- A new *Messages* tab: a card that takes the job over from Switchboard (*Take Over From Switchboard*, then *Switch to
+  Agent Vault*, with *Switch Back to Switchboard* under *More*), or turns it on and off on a host without
+  Switchboard; a checklist of what messages still need, with *Check Again*; a *Threads* card; and under *Advanced*
+  the listen address and port, the address for agents, the service token (only *Stored* or *Not stored* is ever
+  shown), requests per hour, the push language and the messages service. The Overview gets a *Scheduled runs* and a
+  *Messages* tile. Every tab says the same about where the job is, from one table; while Switchboard does the job
+  they show what they read and offer no change.
+- A threads screen, opened from *Messages* at the foot of Paseo's sidebar and from the command center, lists the
+  threads of the last 7 days with their state (*Busy*, *Needs a look*, *Done*, *Failed*, *Archived*; finished ones folded) and opens a thread's
+  agent. It never shows a message or a reply, and a thread list that could not be read shows the error, not an older
+  list.
+- The *Connections* tab shows which projects may message each other: a fourth big number and a list by routes, each
+  project's routes under *More* and on the map, each with the state the *Messages* tab gives it and why it does not
+  work. Once this plugin does the job of messages, *Change…* opens a project's sheet: the projects it may message,
+  schedules set by agents, and under *Details* each route's agent and archive when done, messages within the
+  project, the limits and approvals, its agent schedules with *Delete* and what its agents are told; *Add the
+  Service* adds the messages service to a project without it.
 - The Connections map no longer freezes the tab with many projects and services: where its lines cross is counted
   with sorted lanes instead of pair by pair (300 projects with 50 services each took about two minutes, now well
   under a second), where the lines run is worked out once per change, not on every drawing, and each account's and

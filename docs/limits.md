@@ -26,3 +26,38 @@
 - Claude accounts: a limit is seen only after an agent's turn has failed, subagents' limits are not seen on their
   own, the first answer after a move takes longer, and each check starts an idle account's 5-hour window. See
   [Claude accounts](claude-accounts.md#what-is-not-reliable).
+
+## Messages and scheduled runs
+
+- This plugin replaces Switchboard: do not install Switchboard on a host where this plugin runs, and where Switchboard
+  was there first, move its job here and deactivate it ([Moving from Switchboard](switchboard-move.md)).
+- Whether Switchboard is on the host is checked once at each start: its settings file
+  (`$PASEO_HOME/plugin-settings/switchboard/switchboard.json`) or its own folder (`$PASEO_HOME/plugin-data/switchboard`).
+  On a new host without either, the job of messages and scheduled runs is this plugin's from the start. A Switchboard
+  installed later is not seen before the next start, and not at all once a change was saved here, since that keeps
+  the job here: both plugins would then do it.
+- Right after a start, until that check is done, the job counts as Switchboard's: for that moment no run is tidied up,
+  no agent gets a badge and the listener waits.
+- A folder the daemon cannot look at (for example `$PASEO_HOME/plugin-data` without the right to read it) counts as
+  Switchboard on the host: until the next start, the job stays Switchboard's wherever the messages settings do not
+  say where it is, and the log says why.
+- A leftover `plugin-data/switchboard` folder, also an empty one, counts as Switchboard: the *Messages* tab then
+  offers only *Take Over From Switchboard*, which says that nothing was found to take over, and no *Turn On*. Once
+  Switchboard is removed and its keys are no longer needed (they are this plugin's after the takeover), delete the
+  folder and restart the daemon.
+- Each scheduled run is handled at most once, also across restarts; right before each step (the push, the archive
+  of the run, the archive of its workspace) the run is read again, and when anything changed or Paseo does not answer
+  in time the step is not taken and the log says why. Paseo has no lock, so two short windows remain: a change made
+  after that last read (a schedule switched off, a reply sent to the run) is not seen, and an agent that starts in a
+  run's workspace right before the workspace is archived is not seen.
+- Paseo's *Archive on finish* of a schedule cannot be read by a plugin. While it is on, Paseo archives every run
+  itself, also a report, and no push comes; the *Scheduled runs* tab asks about it once Paseo archived a run before
+  this plugin read it.
+- A reply waiting behind a running turn of the agent that sent the message reopens that agent if it was archived
+  meanwhile.
+- A create of an agent schedule whose outcome is unclear (no answer in time) counts toward the project's cap for two
+  of the CLI's time limits, then only once Paseo's list shows it. A project can therefore go over its cap until the
+  list shows the schedule: when Paseo carries out a create after that time, and when one is under way while the
+  plugin restarts.
+- Rarely, an agent a message started stays open in the target project: when the plugin stops while it handles the
+  message, or when Paseo refuses to archive it (the log says so). It cannot reply; archive it by hand.

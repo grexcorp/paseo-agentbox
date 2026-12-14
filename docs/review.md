@@ -38,7 +38,7 @@ missing test; everything else is minor. The findings of both reviews are fixed i
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
 to agents). Do not change any file; report only.
 
-Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts), CONTRIBUTING.md (the "Known classes" table), docs/invariants.md.
+Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages, switchboard-move), CONTRIBUTING.md (the "Known classes" table), docs/invariants.md.
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
@@ -64,6 +64,14 @@ deletes one of its agent schedules. Every device setting (that view, the Overvie
 intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
 client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
 as stored and keeps the rest as it is.
+The screens of the messages job (client/sb-runs-view.ts and client/sb-runs-screen.tsx for the
+Scheduled runs tab, client/sb-messages-view.ts, client/sb-messages-reads.ts and
+client/sb-messages-screen.tsx for the Messages tab, client/sb-threads-view.ts and
+client/sb-threads-screen.tsx for the threads screen, and their tiles in client/overview.tsx) read
+through the part's RPCs and say where the job is from one table (`phaseView` and `jobHere` in
+client/sb-phase.ts); while the job is here, they change the messages document only through the
+named functions in shared/switchboard/settings.ts, on the document as saved by then and in the form
+`writableDocument` gives (`PinnedDocument`), and store the service token through its RPC.
 The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `paseo`, for the
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
@@ -114,6 +122,12 @@ Severity:
   `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
   `withoutProject` and `addSingleService`, offers a change while Switchboard does the job, deletes
   anything but one agent schedule through `agent-vault.sb.agent-schedules.delete`, or changes a box.
+  For the screens of the messages job (Scheduled runs, Messages, the threads screen and their
+  tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also
+  behind More), offers or makes a change while the job is not this plugin's (MT6), decides where the
+  job is other than through client/sb-phase.ts, writes the messages document other than through the
+  functions of shared/switchboard/settings.ts on a `PinnedDocument`, or shows a thread list read only
+  in part.
   For the Paseo CLI (server/paseo-cli.ts): the daemon starts a program other than `paseo` from its
   PATH, or through a shell, or with arguments other than `schedule ls --json`, `schedule delete ID
   --json` (an ID of `SCHEDULE_ID`) and Switchboard's `schedule create` shape; an option value other
