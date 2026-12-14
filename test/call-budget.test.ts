@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
-import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS } from "../server/claude-accounts";
+import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
@@ -362,8 +362,8 @@ function launchHooksOf(names: readonly string[]): string[] {
 for (const onFailure of ["block", "start-without"] as const) {
   test(`RB2: a launch hook that runs out of its share refuses the launch, it never lets it go on without its session (onFailure ${onFailure})`, async (t) => {
     // The vault is set up and never answers, and the Claude accounts' settings read never answers either, so an
-    // agent's open waits for its session until the vault's own time and for its account past its share. Each
-    // launch hook's share runs out as soon as it is called.
+    // agent's open waits for its session until the vault's own time and for its account until its bound, neither
+    // of which the test lets pass. Each launch hook's share runs out as soon as it is called.
     const run = start(t, { onFailure, claudeReadHangs: true });
     const { h } = run;
     assert.equal(h.settings().infisicalUrl, "https://192.0.2.10", "the vault is set up");
@@ -376,6 +376,27 @@ for (const onFailure of ["block", "start-without"] as const) {
     }
   });
 }
+
+/**
+ * How far the bound of an agent's account decision stays below the open hook's share at least: room for a timer
+ * that fires late on a busy daemon, and for what runs after the decision (the open's variables, handed back).
+ */
+const ACCOUNT_MARGIN_MS = 2_000;
+
+test("RB2: an agent's open decides its Claude account within a bound below the open hook's share, the read of the settings included, and goes on without one", async (t) => {
+  // The Claude accounts' settings are never read; no vault is set up, so only the account is decided.
+  const run = start(t, { vault: false, claudeReadHangs: true });
+  const { h, timers, budgets } = run;
+  const opened = watched(h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
+  const bound = () => timers.find((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
+  await until(() => opened.done || bound() !== undefined, "the open answers, or its account decision has a bound");
+  const share = budgets[0]!.ms;
+  assert.ok(share - OPEN_ACCOUNT_MS >= ACCOUNT_MARGIN_MS, `the bound (${OPEN_ACCOUNT_MS} ms) stays ${ACCOUNT_MARGIN_MS} ms or more below the open hook's share (${share} ms)`);
+  bound()!.run();
+  await until(() => opened.done, "the open answers once its account decision's bound has passed");
+  assert.equal(opened.error, undefined, `the launch is not refused: ${opened.error?.message}`);
+  assert.equal((opened.value as { env?: Record<string, string> } | undefined)?.env?.CLAUDE_GATEWAY_ACCOUNT, undefined, "no account: none is known");
+});
 
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
   const run = start(t, { vault: false });

@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
+import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
@@ -1432,4 +1433,47 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
   assert.deepEqual(broken, []);
   // Every step in the code is reached by one of the decisions above, so a new await is changed after too.
   assert.deepEqual(stepNames().filter((name) => !reached.has(name)), [], "steps no decision here reaches");
+});
+
+test("RB2: an open whose account decision runs past its bound gets the account known by then, and what its lookups answer later changes no record", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  const run = start({ autoSwitch: true }, { timers });
+  const { h } = run;
+  await h.rpc("agent-vault.claude.check", {});
+  // Paseo does not say which model agent-1 uses at its first open until the test lets it.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let answered = false;
+  let held = false;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => {
+    const r = ref(id);
+    if (id !== "agent-1" || held) return r;
+    held = true;
+    return {
+      ...r,
+      refresh: async () => {
+        await released;
+        answered = true;
+        return { agent: { id, model: FABLE }, project: null } as never;
+      },
+    };
+  };
+  const bounds = () => timers.filter((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
+  const first = h.runHook("agent.open.before", { request: claudeOpen() });
+  await until(() => held && bounds().length === 1, "the open's account decision has its bound, and the model is asked for");
+  bounds()[0]!.run();
+  assert.equal((await first).env.CLAUDE_GATEWAY_ACCOUNT, "a", "decided at its bound with what is known: a has room");
+  // b becomes the active account; the next open of agent-1 gets it.
+  await changeSettings(run, { activeAccount: "b" });
+  const second = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(second.env.CLAUDE_GATEWAY_ACCOUNT, "b");
+  const before = { status: await h.rpc("agent-vault.claude.status", {}), record: recordOf(run.dataDir, "agent-1") };
+  release();
+  await until(() => answered, "Paseo answers the first open's question");
+  const after = await h.rpc("agent-vault.claude.status", {});
+  assert.deepEqual(after.agents, before.status.agents, "the agent stays on the account its latest open gave it");
+  assert.deepEqual(after.switches, before.status.switches, "no move recorded");
+  await run.stop();
+  assert.deepEqual(recordOf(run.dataDir, "agent-1"), before.record, "its record is as the latest open left it");
 });

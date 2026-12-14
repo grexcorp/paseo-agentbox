@@ -129,6 +129,17 @@ const TURN_AFTER_SHARE_MS = 10_000;
 /** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
 const OPEN_CHECK_WAIT_MS = 5_000;
 
+/**
+ * How long an agent's open waits at most for its account, from its start, the read of the settings
+ * included; once it has passed, the account is decided with what is known by then, and what the
+ * lookups and checks answer later changes nothing of the agent's record. The open hook's share
+ * (`LAUNCH_SHARE_MS` in server/plugin.ts) leaves room beyond it.
+ */
+export const OPEN_ACCOUNT_MS = 12_000;
+
+/** What a step of an open's account decision answers once `OPEN_ACCOUNT_MS` has passed. */
+const TIME_UP = Symbol("time up");
+
 const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict();
 
 /**
@@ -531,105 +542,120 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * The account an agent gets as it opens, or null to leave its variables as they are (no
    * account set, another provider, a history view, an untrusted workspace, or a workspace that
-   * cannot be told). Opening while the chosen account is at its limit, with automatic switching
-   * on, gives it the account that lasts longest instead.
+   * cannot be told, or settings not read, within `OPEN_ACCOUNT_MS`). Opening while the chosen
+   * account is at its limit, with automatic switching on, gives it the account that lasts longest
+   * instead.
    */
   async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
-    await step("open: settings", ready);
-    if (deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
-      agents.delete(request.agentId);
-      return null;
-    }
-    let facts: WorkspaceFacts | null = null;
-    if (request.workspaceId) {
-      facts = await step("open: workspace", deps.workspace(paseo, request.workspaceId));
-      if (!facts || facts.untrusted) {
+    // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`), and the account is decided
+    // with what is known then, so nothing of this open is left to run later.
+    let cancelBound = () => {};
+    const timeUp = new Promise<typeof TIME_UP>((resolve) => (cancelBound = deps.later(OPEN_ACCOUNT_MS, () => resolve(TIME_UP))));
+    const within = <T>(work: Promise<T>) => Promise.race([work, timeUp]);
+    try {
+      // Not read in time: no account is known.
+      if ((await step("open: settings", within(ready))) === TIME_UP || deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
         agents.delete(request.agentId);
         return null;
       }
-    }
-    const model = await step("open: model", learnModel(paseo, request.agentId));
-    // Checked first, side by side and not for long: an account whose limit ended since its last
-    // check, so a start right after the reset gets it rather than another account or a full one;
-    // and, for an agent whose model has limits of its own, the accounts it may get, with that model.
-    const override = store.override(request.agentId);
-    const near = [...new Set([chosenAccount(settings, facts?.projectId ?? null), override?.account, override?.from])].filter((n): n is string => !!n);
-    const fresh: Array<[string, number, string | null]> = near
-      .filter((name) => limitEnded(store.history(name), now()))
-      .map((name) => [name, 0, null]);
-    const far = settings.autoSwitch ? settings.accounts.filter((a) => a.autoSelect).map((a) => a.name) : [];
-    for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
-      for (const name of new Set([...near, ...far])) fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
-    }
-    if (fresh.length > 0) {
-      let cancel = () => {};
-      await step("open: checks", Promise.race([
-        Promise.all(
-          fresh.map(([name, maxAge, m]) =>
-            check(name, maxAge, m).catch((error: Error) =>
-              log(`could not check Claude account ${logPart(name)}${m ? ` with ${logPart(m)}` : ""} before agent ${logPart(request.agentId)} opens: ${logPart(error.message)}`),
+      let facts: WorkspaceFacts | null = null;
+      if (request.workspaceId) {
+        const found = await step("open: workspace", within(deps.workspace(paseo, request.workspaceId)));
+        // Not told in time, as when it cannot be told.
+        if (found === TIME_UP || !found || found.untrusted) {
+          agents.delete(request.agentId);
+          return null;
+        }
+        facts = found;
+      }
+      const learned = await step("open: model", within(learnModel(paseo, request.agentId)));
+      // Not said in time: the one noted before, as when Paseo does not answer.
+      const model = learned === TIME_UP ? modelFor(request.agentId) : learned;
+      // Checked first, side by side and not for long: an account whose limit ended since its last
+      // check, so a start right after the reset gets it rather than another account or a full one;
+      // and, for an agent whose model has limits of its own, the accounts it may get, with that model.
+      const override = store.override(request.agentId);
+      const near = [...new Set([chosenAccount(settings, facts?.projectId ?? null), override?.account, override?.from])].filter((n): n is string => !!n);
+      const fresh: Array<[string, number, string | null]> = near
+        .filter((name) => limitEnded(store.history(name), now()))
+        .map((name) => [name, 0, null]);
+      const far = settings.autoSwitch ? settings.accounts.filter((a) => a.autoSelect).map((a) => a.name) : [];
+      for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
+        for (const name of new Set([...near, ...far])) fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
+      }
+      if (fresh.length > 0) {
+        let cancel = () => {};
+        await step("open: checks", Promise.race([
+          Promise.all(
+            fresh.map(([name, maxAge, m]) =>
+              check(name, maxAge, m).catch((error: Error) =>
+                log(`could not check Claude account ${logPart(name)}${m ? ` with ${logPart(m)}` : ""} before agent ${logPart(request.agentId)} opens: ${logPart(error.message)}`),
+              ),
             ),
           ),
-        ),
-        new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
-      ]));
-      cancel();
-    }
-    // Decided from here on, without an await, on one read of the settings: they may have changed
-    // during the lookups and checks.
-    const decision = decidedNow(request.agentId);
-    const decidedOn = decision.settings;
-    if (!decidedOn.providers.includes(request.provider) || decidedOn.accounts.length === 0) {
-      agents.delete(request.agentId);
-      return null;
-    }
-    const chosen = chosenAccount(decidedOn, facts?.projectId ?? null);
-    const at = now();
-    const { account, newOverride, endOverride } = accountAtOpen({
-      chosen,
-      override: store.override(request.agentId),
-      autoSwitch: decidedOn.autoSwitch,
-      accounts: decidedOn.accounts,
-      histories: store.histories(),
-      model,
-      modelChecks: store.modelChecks(),
-      now: at,
-    });
-    if (endOverride && !newOverride) {
-      void store.setOverride(request.agentId, null);
-      log(`agent ${logPart(request.agentId)} is back on its usual Claude account: the one it was moved off has room again`);
-    }
-    if (!account) {
-      agents.delete(request.agentId);
-      return null;
-    }
-    agents.set(request.agentId, { account, projectId: facts?.projectId ?? null, projectName: facts?.projectName ?? null });
-    if (newOverride && chosen) {
-      void move(decision, newOverride);
-      void store.addSwitch({
-        at,
-        agentId: request.agentId,
-        projectName: facts?.projectName ?? null,
-        from: chosen,
-        to: account,
-        reason: "open",
-        continued: null,
+          new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
+          timeUp,
+        ]));
+        cancel();
+      }
+      // Decided from here on, without an await, on one read of the settings: they may have changed
+      // during the lookups and checks.
+      const decision = decidedNow(request.agentId);
+      const decidedOn = decision.settings;
+      if (!decidedOn.providers.includes(request.provider) || decidedOn.accounts.length === 0) {
+        agents.delete(request.agentId);
+        return null;
+      }
+      const chosen = chosenAccount(decidedOn, facts?.projectId ?? null);
+      const at = now();
+      const { account, newOverride, endOverride } = accountAtOpen({
+        chosen,
+        override: store.override(request.agentId),
+        autoSwitch: decidedOn.autoSwitch,
+        accounts: decidedOn.accounts,
+        histories: store.histories(),
+        model,
+        modelChecks: store.modelChecks(),
+        now: at,
       });
-      log(`agent ${logPart(request.agentId)} opens with Claude account ${logPart(account)}: ${logPart(chosen)} is at its limit`);
-      notify(
-        `open:${request.agentId}:${newOverride.until}`,
-        notifications.switched(label(chosen), label(account), newOverride.until, at),
-        request.agentId,
-      );
+      if (endOverride && !newOverride) {
+        void store.setOverride(request.agentId, null);
+        log(`agent ${logPart(request.agentId)} is back on its usual Claude account: the one it was moved off has room again`);
+      }
+      if (!account) {
+        agents.delete(request.agentId);
+        return null;
+      }
+      agents.set(request.agentId, { account, projectId: facts?.projectId ?? null, projectName: facts?.projectName ?? null });
+      if (newOverride && chosen) {
+        void move(decision, newOverride);
+        void store.addSwitch({
+          at,
+          agentId: request.agentId,
+          projectName: facts?.projectName ?? null,
+          from: chosen,
+          to: account,
+          reason: "open",
+          continued: null,
+        });
+        log(`agent ${logPart(request.agentId)} opens with Claude account ${logPart(account)}: ${logPart(chosen)} is at its limit`);
+        notify(
+          `open:${request.agentId}:${newOverride.until}`,
+          notifications.switched(label(chosen), label(account), newOverride.until, at),
+          request.agentId,
+        );
+      }
+      // Also at a limit found before the failed check: a recent failure is told as without the limit.
+      const failed = failedCheck(accountState(store.history(account), at));
+      if (failed) {
+        notify(`warn:${account}:${failed.error}`, notifications.openWarning(label(account), failed.error), request.agentId);
+      }
+      return account;
+    } finally {
+      cancelBound();
     }
-    // Also at a limit found before the failed check: a recent failure is told as without the limit.
-    const failed = failedCheck(accountState(store.history(account), at));
-    if (failed) {
-      notify(`warn:${account}:${failed.error}`, notifications.openWarning(label(account), failed.error), request.agentId);
-    }
-    return account;
   }
 
   /**
