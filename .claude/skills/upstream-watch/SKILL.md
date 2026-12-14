@@ -47,7 +47,7 @@ Kept here; a run does not derive them anew.
   the plugin makes then: it refuses its own RPCs, hooks and usage reads, its changing Paseo calls and its
   notifications once the stop has begun, also those of work under way, and its writes once the stop is over
   (docs/invariants.md, P1-P3). It answers every request within `PASEO_REQUEST_BUDGET_MS` (25 s, `server/stop.ts`,
-  RB1-RB4), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
+  RB1-RB5), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
   `packages/server/src/server/plugins/runtime.ts` as of 0.21.2, also for usage reads and hooks): it relies on
   Paseo calling one plugin's handlers of a hook one after another in one request and checking for its cancel
   (`throwIfAborted`) before each (`invoke` in `packages/server/src/server/plugins/lifecycle`), so the shares of

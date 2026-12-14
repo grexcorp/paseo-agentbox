@@ -132,14 +132,18 @@ const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
   "command.run.before": true,
 };
 
-/** A hook handler's share of the request budget. */
+/**
+ * A hook handler's share of the request budget. Every registration names it: a share left to be what the
+ * handlers before it left fell below the handler's own time limit once another handler of the hook came
+ * first. The registration checks only that a share is named and that one hook's shares together stay within
+ * the budget; it does not know a handler's own time limit. The Switchboard part takes its shares from its limits
+ * in one place (`hookShares`), so for its handlers a limit beyond the share cannot be registered (RB5); the
+ * vault's and the Claude accounts' handlers name their shares as constants, which nothing checks against the
+ * time limits inside those handlers.
+ */
 export interface HookShare {
-  /**
-   * How long the handler may take, in ms. Left out, it takes what the handlers of the same hook
-   * registered before it left of `PASEO_REQUEST_BUDGET_MS`, so a handler registered after it cannot
-   * get a share at all.
-   */
-  budgetMs?: number;
+  /** How long the handler may take, in ms. */
+  budgetMs: number;
 }
 
 /**
@@ -147,13 +151,13 @@ export interface HookShare {
  * budget: once the share has run out, a launch hook (`LaunchHook`) throws `PluginLateLaunchError`, so Paseo
  * fails the launch, and any other hook gives Paseo `undefined` (the request left as it is); either way
  * the handler runs on as work the stop counts. Which a hook does follows from its name alone: no
- * registration chooses it. Throws when the shares of one hook's handlers would together pass
- * `PASEO_REQUEST_BUDGET_MS`.
+ * registration chooses it. Throws without a share of more than 0 ms, and when the shares of one hook's
+ * handlers would together pass `PASEO_REQUEST_BUDGET_MS`.
  */
 export type AddHook = <Name extends keyof PluginHooks>(
   name: Name,
   handler: (payload: PluginHookPayload<Name>, context: HookContext) => Promise<PluginHookResult<Name>>,
-  share?: HookShare,
+  share: HookShare,
 ) => () => void;
 
 /** The plugin's way to Paseo: what its parts register and call, all of it behind the stop. */
@@ -251,10 +255,12 @@ export class PluginStop implements Landing, StopState {
         server.handle(contract, (input, context) =>
           this.run(() => handler(input, { paseo: this.paseo(context.paseo) }), stopped, PASEO_REQUEST_BUDGET_MS, late),
         ),
-      addHook: (name, handler, share = {}) => {
+      addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
-        const budgetMs = share.budgetMs ?? PASEO_REQUEST_BUDGET_MS - given;
-        if (!(budgetMs > 0) || given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
+        // Checked here too: a caller the typecheck does not reach may leave it out.
+        const budgetMs: unknown = share?.budgetMs;
+        if (typeof budgetMs !== "number" || !(budgetMs > 0)) throw new Error(`The handler of ${name} has no share of the request budget`);
+        if (given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
           throw new Error(
             `The handlers of ${name} would take ${given + budgetMs} ms together, beyond the ${PASEO_REQUEST_BUDGET_MS} ms of a request`,
           );

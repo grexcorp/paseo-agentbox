@@ -33,7 +33,7 @@ import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
 import { instructionsFor } from "./instructions";
 import { SwitchboardKeys, sha256 } from "./keys";
-import { DEFAULT_LIMITS, type Limits } from "./limits";
+import { DEFAULT_LIMITS, hookShares, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
 import { pairNotes } from "./pair-notes";
 import { readScheduleList } from "./schedule-list";
@@ -107,6 +107,16 @@ function timer(ms: number, run: () => void): () => void {
   const handle = setTimeout(run, ms);
   handle.unref();
   return () => clearTimeout(handle);
+}
+
+/**
+ * What is left of a time limit of `ms` started now, in whole ms rounded down (the logs name it), at least 1 ms (a CLI
+ * time limit of 0 would mean none). It runs on the monotonic clock, as the timers of the request's share do: a wall
+ * clock set back never lengthens it.
+ */
+function timeLeft(ms: number): () => number {
+  const end = performance.now() + ms;
+  return () => Math.max(1, Math.floor(end - performance.now()));
 }
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
@@ -193,9 +203,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    * gets what is left of it (no more than its own limit), so the reads together never exceed it.
    */
   const turnTime = (): ReadTime => {
-    const end = Date.now() + limits.turnAfterMs;
-    // At least 1 ms: a CLI time limit of 0 would mean none.
-    const left = () => Math.max(1, Math.min(limits.paseoCallMs, end - Date.now()));
+    const total = timeLeft(limits.turnAfterMs);
+    const left = () => Math.min(limits.paseoCallMs, total());
     return { paseoMs: left, cliMs: left };
   };
 
@@ -213,14 +222,17 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     }
   }
 
-  // The part's turn handler runs after the Claude accounts' one (registered before it in server/plugin.ts) and gets
-  // what that one's share leaves of the request budget (20 s of 25). It never throws, so Paseo goes on with the hook
-  // whatever the part meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that
-  // fails closed, so the handler ends within that limit and the one write that may be under way then, below its share.
+  // Each of the part's hook handlers has the share of the request budget its own limit gives it (`hookShares`).
+  const shares = hookShares(limits);
+
+  // The part's turn handler runs after the Claude accounts' one (registered before it in server/plugin.ts); its share
+  // comes from `hookShares` (RB5 in docs/invariants.md). It never throws, so Paseo goes on with the hook whatever the
+  // part meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed,
+  // so the handler ends within that limit and the one write that may be under way then, below its share.
   host.addHook("agent.turn.after", async (event, { paseo }) => {
     stage2.keepPaseo(paseo);
     await turnAfter(event, paseo, turnTime());
-  });
+  }, shares.turnAfter);
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
   // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it.
@@ -228,16 +240,14 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     stage2.keepPaseo(paseo);
     if (request.purpose === "history") return undefined;
     return stage2.openBefore(request, paseo);
-  });
+  }, shares.openBefore);
 
   /**
    * The one time limit of an RPC, started when the RPC begins: each call it makes gets what is left
    * of it (a Paseo call no more than its own limit), so the calls together never exceed it.
    */
   const rpcTime = (paseo: PaseoCalls): RpcTime => {
-    const end = Date.now() + limits.rpcMs;
-    // At least 1 ms: a CLI time limit of 0 would mean none.
-    const left = () => Math.max(1, end - Date.now());
+    const left = timeLeft(limits.rpcMs);
     return {
       reads: reads.on(paseo, { paseoMs: () => Math.min(limits.paseoCallMs, left()), cliMs: left }),
       cli: () => ({ cli: deps.cli, limits: { cliMs: left(), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),

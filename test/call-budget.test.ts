@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
+import { createSwitchboard } from "../server/switchboard/index";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { PASEO_REQUEST_BUDGET_MS, PluginStop } from "../server/stop";
-import { DEFAULT_LIMITS } from "../server/switchboard/limits";
+import { DEFAULT_LIMITS, hookShares } from "../server/switchboard/limits";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -21,7 +22,7 @@ import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 /*
- * Invariants RB1-RB4: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
+ * Invariants RB1-RB5: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
  * plugin's handlers of it) is answered within the request budget, whatever an outside call does; long work runs
  * on after the answer, counted by the stop. See docs/invariants.md.
  */
@@ -188,6 +189,8 @@ function start(t: TestContext, options: Options = {}) {
   const timers: Timer[] = [];
   const probes: string[] = [];
   const logs: string[] = [];
+  /** The Switchboard part's hook handlers: each by its hook's name and its place among that hook's handlers. */
+  const partHooks: Array<{ name: string; index: number }> = [];
   // Infisical and the proxy: no call answers.
   const nothingAnswers = () => new Proxy({}, { get: (_, key) => (key === "then" ? undefined : () => never()) }) as any;
   const stop = createPlugin(h.server, {
@@ -199,6 +202,17 @@ function start(t: TestContext, options: Options = {}) {
       XDG_RUNTIME_DIR: bin,
     },
     log: (m) => logs.push(m),
+    switchboard: (host, deps) =>
+      createSwitchboard(
+        {
+          ...host,
+          addHook: (name, handler, share) => {
+            partHooks.push({ name, index: h.hookHandlers().filter(([registered]) => registered === name).length });
+            return host.addHook(name, handler, share);
+          },
+        },
+        deps,
+      ),
     pruneIntervalMs: 60_000,
     hookBudgetMs: 100,
     dataDir: join(h.dir, "data"),
@@ -227,7 +241,7 @@ function start(t: TestContext, options: Options = {}) {
     },
   });
   t.after(stop);
-  return { h, state, budgets, timers, probes, logs, messagesReads: () => messagesReads };
+  return { h, state, budgets, timers, probes, logs, partHooks, messagesReads: () => messagesReads };
 }
 
 /** One input with the fields of every RPC's input, as P1's (test/stop.test.ts). */
@@ -417,27 +431,6 @@ test("RB2: an agent's open decides its Claude account within a bound below the o
   assert.equal((opened.value as { env?: Record<string, string> } | undefined)?.env?.CLAUDE_GATEWAY_ACCOUNT, undefined, "no account: none is known");
 });
 
-test("RB2: the Switchboard part's handler of agent.turn.after ends, with the one write that may be under way then, below its share", async (t) => {
-  const run = start(t, { vault: false });
-  const { h, budgets } = run;
-  const handlers = h.hookHandlers().filter(([name]) => name === "agent.turn.after").map(([, handler]) => handler);
-  // The Claude accounts' handler is registered first; the Switchboard part's gets what that one's share leaves.
-  const part = handlers.at(-1)!;
-  const reads = run.messagesReads();
-  const before = budgets.length;
-  const answer = watched(part(ANY_HOOK));
-  await until(() => answer.done, "the Switchboard part's turn handler answers");
-  assert.ok(run.messagesReads() > reads, "the last handler of agent.turn.after is the Switchboard part's: it read its settings");
-  assert.equal(budgets.length, before + 1, "the handler gets one share");
-  const share = budgets[before]!.ms;
-  // Its reads together end within `turnAfterMs`; a write started before that may take `paseoCallMs` more.
-  const bound = DEFAULT_LIMITS.turnAfterMs + DEFAULT_LIMITS.paseoCallMs;
-  assert.ok(
-    share - bound >= SHARE_MARGIN_MS,
-    `turnAfterMs (${DEFAULT_LIMITS.turnAfterMs} ms) and one write (paseoCallMs, ${DEFAULT_LIMITS.paseoCallMs} ms) stay ${SHARE_MARGIN_MS} ms or more below the part's share (${share} ms)`,
-  );
-});
-
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
   const run = start(t, { vault: false });
   const { h, state } = run;
@@ -457,12 +450,85 @@ test("RB2: a hook handler whose share would take its hook's shares past the requ
   const handler = async () => undefined;
   host.addHook("agent.turn.after", handler, { budgetMs: 10_000 });
   assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 9_999 }), /beyond the 25000 ms of a request/);
-  // Left out, a share is what the handlers before it left; then nothing is left for another.
-  host.addHook("agent.turn.after", handler);
-  assert.throws(() => host.addHook("agent.turn.after", handler), /beyond the 25000 ms of a request/);
+  // A share of what the handlers before it left fits; then nothing is left for another.
+  host.addHook("agent.turn.after", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS - 10_000 });
   assert.throws(() => host.addHook("agent.turn.after", handler, { budgetMs: 1 }), /beyond the 25000 ms of a request/);
   // Another hook has a budget of its own.
   host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS });
+});
+
+test("RB2: a hook handler cannot be registered without its share: the typecheck refuses it, and so does the registration", () => {
+  const file = join(ROOT, "test", "held-hook-share.ts");
+  const code = [
+    'import type { PluginHost } from "../server/stop";',
+    "declare const host: PluginHost;",
+    'host.addHook("agent.turn.after", async () => undefined);',
+    'host.addHook("agent.turn.after", async () => undefined, {});',
+    'host.addHook("agent.turn.after", async () => undefined, { budgetMs: 1 });',
+  ].join("\n");
+  const program = programOf([file], new Map([[file, code]]));
+  const source = program.getSourceFile(file)!;
+  const refused = program.getSemanticDiagnostics(source).map((d) => source.getLineAndCharacterOfPosition(d.start!).line + 1);
+  assert.deepEqual([...new Set(refused)], [3, 4], "the typecheck refuses a registration without a share, and only those");
+  const host = new PluginStop().host(createHarness({}).server);
+  const unchecked = host.addHook as (name: string, handler: () => Promise<undefined>, share?: object) => () => void;
+  for (const share of [undefined, {}, { budgetMs: 0 }, { budgetMs: Number.NaN }]) {
+    assert.throws(() => unchecked("agent.turn.after", async () => undefined, share), /has no share of the request budget/, `share ${JSON.stringify(share)}`);
+  }
+  host.addHook("agent.turn.after", async () => undefined, { budgetMs: PASEO_REQUEST_BUDGET_MS });
+});
+
+/**
+ * What each of the Switchboard part's hook handlers may take at most before it answers, by its own limits
+ * (`server/switchboard/limits.ts`): the turn handler's reads together and the one write that may be under way when
+ * they end, and the reads of the agent instructions an agent's start waits for.
+ */
+const PART_HOOK_LIMITS: Readonly<Record<string, number>> = {
+  "agent.turn.after": DEFAULT_LIMITS.turnAfterMs + DEFAULT_LIMITS.paseoCallMs,
+  "agent.open.before": DEFAULT_LIMITS.instructionsMs,
+};
+
+test("RB5: each hook handler of the Switchboard part has the share hookShares gives it, beyond its own time limit (the turn handler's with one write under way) by a margin, and its hook's shares stay within the request budget", async (t) => {
+  const run = start(t, { vault: false });
+  const { h, state, partHooks } = run;
+  assert.deepEqual(partHooks.map(({ name }) => name).sort(), Object.keys(PART_HOOK_LIMITS).sort(), "every hook the part registers has its limit here");
+  const shares = hookShares(DEFAULT_LIMITS);
+  const fromHookShares: Readonly<Record<string, number>> = {
+    "agent.turn.after": shares.turnAfter.budgetMs,
+    "agent.open.before": shares.openBefore.budgetMs,
+  };
+  state.hang = true;
+  for (const { name, index } of partHooks) {
+    // Every handler of the hook, as Paseo calls them: each gets its share, and the test lets it run out.
+    const handlers = h.hookHandlers().filter(([registered]) => registered === name).map(([, handler]) => handler);
+    const own: number[] = [];
+    const readSettings: boolean[] = [];
+    for (const handler of handlers) {
+      const before = run.budgets.length;
+      const reads = run.messagesReads();
+      const answer = watched(handler(ANY_HOOK));
+      const given = run.budgets.slice(before);
+      assert.equal(given.length, 1, `a handler of ${name} gets one share`);
+      own.push(given[0]!.ms);
+      given[0]!.fire();
+      await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
+      readSettings.push(run.messagesReads() > reads);
+    }
+    if (name === "agent.turn.after") {
+      // The Claude accounts' handler is registered first and the part's last, so Paseo calls the part's after it.
+      assert.equal(index, handlers.length - 1, "the Switchboard part's handler is the last handler of agent.turn.after");
+      assert.ok(readSettings.at(-1), "the last handler of agent.turn.after is the Switchboard part's: it read its settings");
+    }
+    const share = own[index]!;
+    assert.equal(share, fromHookShares[name], `the part's share of ${name} is the one hookShares gives it`);
+    const limit = PART_HOOK_LIMITS[name]!;
+    assert.ok(
+      share - limit >= SHARE_MARGIN_MS,
+      `the part's limit of ${name} (${limit} ms) stays ${SHARE_MARGIN_MS} ms or more below its share (${share} ms)`,
+    );
+    const together = own.reduce((sum, ms) => sum + ms, 0);
+    assert.ok(together <= PASEO_REQUEST_BUDGET_MS, `the shares of ${name} together (${together} ms) stay within the request budget`);
+  }
 });
 
 test("RB3: a check of one Claude account answers within the request budget while the waiting agents' resumes hang on their checks with the agents' model", async (t) => {
