@@ -421,13 +421,16 @@ test("PC5: once the stop has begun no run starts, also with a runner made after 
 // --- PC6: no output in a failure -------------------------------------------------------------------
 
 test("PC6: neither output reaches a failure: an exit, a signal, output that is not JSON, too much output, the time limit", async () => {
+  // A short time limit only for the program that never ends; the others keep a limit a program's start on a loaded
+  // machine does not reach.
+  const hangMs = 1000;
   const cases: Array<[string, CliResult]> = [
     ["fail", { ok: false, why: { kind: "exit", code: 1, signal: null, error: "SCHEDULE_FAILED" } }],
     ["fail-odd-code", { ok: false, why: { kind: "exit", code: 3, signal: null, error: null } }],
     ["signal", { ok: false, why: { kind: "exit", code: null, signal: "SIGTERM", error: null } }],
     ["not-json", { ok: false, why: { kind: "not-json" } }],
     ["big-stdout", { ok: false, why: { kind: "too-much-output" } }],
-    ["hang", { ok: false, why: { kind: "timed-out", ms: 1000 } }],
+    ["hang", { ok: false, why: { kind: "timed-out", ms: hangMs } }],
   ];
   const logged: unknown[] = [];
   const original = { log: console.log, error: console.error, warn: console.warn };
@@ -436,7 +439,7 @@ test("PC6: neither output reaches a failure: an exit, a signal, output that is n
     for (const [behavior, expected] of cases) {
       const { env } = host(behavior);
       const { cli: runner } = cli(env);
-      const result = await runner.run(scheduleListArgv(), limits({ cliMs: 1000 }));
+      const result = await runner.run(scheduleListArgv(), behavior === "hang" ? limits({ cliMs: hangMs }) : limits());
       assert.deepEqual(result, expected, behavior);
       assert.ok(!JSON.stringify(result).includes(MARKER.slice(0, 12)), behavior);
     }

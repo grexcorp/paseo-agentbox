@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxCommandArgv, type RunLimits, type RunResult } from "../server/box-command";
-import { BoxSource } from "../server/box-source";
+import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
@@ -122,6 +122,12 @@ test("B4: the box command gets exactly ls --json and profiles --json, no shell, 
 
 const MARKER = "BOX-OUTPUT-MARKER-5c1e";
 
+/**
+ * A short deadline, for a run meant to meet it: only a program that never ends gets it. A program's start on a loaded
+ * machine can take longer, so a run not meant to meet a deadline keeps the read's own, `BOX_TIMEOUT_MS`.
+ */
+const HANG_MS = 1000;
+
 test("B3: a box command that fails gives no box list, no error, and a log line without its output", async () => {
   const dir = runDir();
   const notExecutable = join(dir, "not-executable.mjs");
@@ -135,13 +141,15 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
     [FIXTURES, "box command: cannot start (EACCES)"],
     [fixture("box-exit.mjs"), "box command: exit 2"],
     [fixture("box-signal.mjs"), "box command: ended by SIGTERM"],
-    [fixture("box-hang.mjs"), "box command: timeout after 1000 ms"],
+    [fixture("box-hang.mjs"), `box command: timeout after ${HANG_MS} ms`],
     [fixture("box-big.mjs"), "box command: output over 1 MiB"],
     [fixture("box-not-json.mjs"), "box command: output is not valid JSON"],
     [fixture("box-object.mjs"), "box command: output is not a JSON array"],
   ];
   for (const [command, line] of cases) {
-    const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: command, PATH, XDG_RUNTIME_DIR: dir }, 1000);
+    // A short deadline only for the program that never ends; the others keep the read's own.
+    const timeoutMs = command === fixture("box-hang.mjs") ? HANG_MS : undefined;
+    const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: command, PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
     const answer = await boxes.read();
     // The profiles run fails alike; without a box list it is not looked at, and not logged.
     assert.deepEqual({ ...answer, checkedAt: "" }, { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" }, command);
@@ -188,7 +196,8 @@ test("B5: a program that never ends is killed at the deadline", async () => {
 
 test("B23: after a normal end the program's process group is not killed; what it started there runs on", async () => {
   const dir = runDir();
-  const timeoutMs = 1000;
+  // The read's own deadline: the runs are to end normally, however long their start takes on a loaded machine.
+  const timeoutMs = BOX_TIMEOUT_MS;
   const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
   const answer = await boxes.read();
   const started: { pid: number; program: number }[] = [];
@@ -382,14 +391,15 @@ test("B22: a profiles run that fails gives no profiles, the box list still, and 
   const cases: Array<[string, string]> = [
     ["exit-two", "box command: profiles: exit 2"],
     ["signal", "box command: profiles: ended by SIGTERM"],
-    ["hang", "box command: profiles: timeout after 1000 ms"],
+    ["hang", `box command: profiles: timeout after ${BOX_TIMEOUT_MS} ms`],
     ["big", "box command: profiles: output over 1 MiB"],
     ["not-json", "box command: profiles: output is not valid JSON"],
     ["object", "box command: profiles: output is not a JSON array"],
     ["over", "box command: profiles: output has more than 50 entries"],
   ];
   for (const [mode, line] of cases) {
-    const { boxes, logs } = withProfiles(mode, 1000);
+    // The read's own deadline, also for the profiles run that never ends: the box list's run beside it is to answer.
+    const { boxes, logs } = withProfiles(mode);
     const answer = await boxes.read();
     assert.equal(answer.available, true, mode);
     assert.deepEqual(answer.boxes, ONE_BOX, mode);
