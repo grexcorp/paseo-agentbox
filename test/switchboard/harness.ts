@@ -19,6 +19,7 @@ import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
 import { PluginStop } from "../../server/stop";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
+import { PROCESS_START_MS } from "../harness";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => Promise<any> | any;
@@ -803,19 +804,15 @@ export interface PartOptions {
 }
 
 /**
- * The shortest time limit a test may set on a call of Paseo's CLI while a real `paseo` program would start: on a
- * loaded machine a program's start alone can take seconds, so a shorter limit is met by calls not meant to meet it.
- * A test that needs a shorter limit runs the in-process fake (`exec`), whose calls start no program.
- */
-export const PROCESS_START_MS = 10_000;
-
-/**
  * The part's limits that bound a call of Paseo's CLI: one call (`cliMs`), all calls of an RPC (`rpcMs`), and stage 1's
  * list (`paseoCallMs`, within `turnAfterMs`).
  */
 export const CLI_BOUNDS = ["cliMs", "rpcMs", "paseoCallMs", "turnAfterMs"] as const;
 
-/** Throws when the part would start a real `paseo` program under a limit of `CLI_BOUNDS` below `PROCESS_START_MS`. */
+/**
+ * Throws when the part would start a real `paseo` program under a limit of `CLI_BOUNDS` below `PROCESS_START_MS`, as
+ * calls not meant to meet it would: a test that needs a shorter limit runs the in-process fake (`exec`).
+ */
 function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessEnv): void {
   if (options.exec) return;
   const program = (env.PATH ?? "").split(":").some((dir) => dir !== "" && existsSync(join(dir, "paseo")));

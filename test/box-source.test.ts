@@ -8,7 +8,7 @@ import { BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxCommandArgv, type Run
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
-import { createHarness } from "./harness";
+import { createHarness, PROCESS_START_MS } from "./harness";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -169,7 +169,8 @@ function alive(pid: number): boolean {
 
 test("B5: a program left holding the output open cannot hold up the answer, and is killed", async () => {
   const dir = runDir();
-  const timeoutMs = 1000;
+  // The program is to start its own before the deadline: a deadline its start does not reach.
+  const timeoutMs = PROCESS_START_MS;
   const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-grandchild.mjs"), PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
   const started = Date.now();
   const answer = await boxes.read();

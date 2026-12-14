@@ -11,8 +11,8 @@ import { join } from "node:path";
 import { CLI_LIMITS, PaseoCli, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
 import { inProcessPaseo, installFakePaseo, type InProcessCall } from "./switchboard/fake-paseo";
-import { until } from "./harness";
-import { CLI_BOUNDS, openPart, PROCESS_START_MS } from "./switchboard/harness";
+import { PROCESS_START_MS, until } from "./harness";
+import { CLI_BOUNDS, openPart } from "./switchboard/harness";
 
 function fake(_t: TestContext) {
   const cli = installFakePaseo(mkdtempSync(join(tmpdir(), "av-sb-fake-paseo-")));

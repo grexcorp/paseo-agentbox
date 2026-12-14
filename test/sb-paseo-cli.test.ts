@@ -22,7 +22,7 @@ import {
   type ScheduleCreateInput,
 } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
-import { until, waitAsLongAgain } from "./harness";
+import { PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
 import { shippedSources } from "./sources";
 
 /*
@@ -78,7 +78,7 @@ function cli(env: NodeJS.ProcessEnv, exec?: Exec) {
   return { stop, cli: new PaseoCli({ stop, env, ...(exec ? { exec } : {}) }) };
 }
 
-const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, cliMs: 10_000, ...over });
+const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, cliMs: PROCESS_START_MS, ...over });
 
 const VALID: ScheduleCreateInput = {
   cwd: "/home/user/web-shop",
@@ -306,7 +306,8 @@ test("PC2: a program that cannot start fails with its error code only", async ()
 test("PC3: a program left holding the output open cannot hold up the answer: at the time limit its whole group is killed", async () => {
   const { home, env } = host("grandchild");
   const { cli: runner } = cli(env);
-  const cliMs = 1000;
+  // The program is to start its own before the limit: a limit its start does not reach.
+  const cliMs = PROCESS_START_MS;
   const started = Date.now();
   const result = await runner.run(scheduleListArgv(), limits({ cliMs }));
   const took = Date.now() - started;
@@ -320,8 +321,10 @@ test("PC3: a program left holding the output open cannot hold up the answer: at 
 test("PC3: a program that never ends is killed at the time limit", async () => {
   const { home, env } = host("hang");
   const { cli: runner } = cli(env);
-  const result = await runner.run(scheduleListArgv(), limits({ cliMs: 500 }));
-  assert.deepEqual(result, { ok: false, why: { kind: "timed-out", ms: 500 } });
+  // The program is to note its pid before the limit: a limit its start does not reach.
+  const cliMs = PROCESS_START_MS;
+  const result = await runner.run(scheduleListArgv(), limits({ cliMs }));
+  assert.deepEqual(result, { ok: false, why: { kind: "timed-out", ms: cliMs } });
   const pid = Number(readFileSync(join(home, "pid"), "utf8"));
   await until(() => !alive(pid), `the program ${pid} is killed`);
 });
