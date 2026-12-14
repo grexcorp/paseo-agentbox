@@ -168,6 +168,12 @@ export const agentSchedulesRpc = defineRpc({
 });
 export type AgentScheduleRow = z.output<typeof agentSchedulesRpc.output>["schedules"][number];
 
+/**
+ * The `data` kind of the push about a schedule an agent set up: the client opens the Scheduled runs tab for it
+ * (`openPushTab` in client/nav.tsx). Any other push opens what its own target says.
+ */
+export const SCHEDULE_PUSH_KIND = "agent-schedule";
+
 /** Deletes one agent schedule, as Paseo's list shows it now with a valid mark, through Paseo's CLI. Any other ID is refused. */
 export const deleteAgentScheduleRpc = defineRpc({
   name: "agent-vault.sb.agent-schedules.delete",

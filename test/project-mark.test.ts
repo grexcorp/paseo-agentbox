@@ -111,15 +111,16 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-/** The four lists that name a project, with the project's ID each hands to `ProjectMark`, and the name after it. */
+/** The lists that name a project (four, and the Scheduled runs tab's rows and More), with the project's ID each hands to `ProjectMark`, and the name after it. */
 const PLACES = [
   { file: "client/connections-screen.tsx", fn: "ProjectLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "PickLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "MapNodeButton", id: "node.key", name: "{node.label}" },
   { file: "client/boxes-screen.tsx", fn: "Row", id: "row.projectId", name: "{row.title}" },
+  { file: "client/sb-runs-screen.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
 ] as const;
 
-test("L9: ProjectMark stands before a project's name in the four lists: Connections' rows, its pick lines, the map's project nodes and Boxes' rows", () => {
+test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, Boxes' rows and Scheduled runs' rows", () => {
   for (const place of PLACES) {
     const fn = functionIn(place.file, place.fn);
     const marks = jsxIn(fn, "ProjectMark");
@@ -142,7 +143,7 @@ test("L9: ProjectMark stands before a project's name in the four lists: Connecti
   assert.ok(ts.isConditionalExpression(condition) && printed(condition.condition) === 'node.kind === "project"', printed(condition));
   const dot = jsxIn(node, "StateDot")[0]!;
   assert.ok(dot.node.getStart() < mark!.node.getStart());
-  // And nowhere else: the four lists are every use.
+  // And nowhere else: these lists are every use.
   const uses = sourcesIn(["client"]).flatMap(([file, code]) => jsxIn(parseSource(file, code), "ProjectMark").map(() => file));
   assert.equal(uses.length, PLACES.length, uses.join());
 });

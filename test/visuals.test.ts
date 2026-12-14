@@ -409,10 +409,11 @@ test("the card line check finds the theme's border however it is written, and on
 /** The line a client file's cards take (L7): the strong line, Paseo's border, or, in a file both kinds reach, the tab's as passed on. */
 type LineKind = "strong" | "paseo" | "shared";
 
-/** The tab screens, each with the line its cards take: Boxes and Connections are made of plugin cards alone. */
+/** The tab screens, each with the line its cards take: Boxes, Connections and Scheduled runs are made of plugin cards alone. */
 const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/boxes-screen.tsx": "strong",
   "client/connections-screen.tsx": "strong",
+  "client/sb-runs-screen.tsx": "strong",
   "client/claude-screen.tsx": "paseo",
   "client/settings-screen.tsx": "paseo",
   "client/overview.tsx": "paseo",
@@ -576,7 +577,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("visuals.tsx", 'const line = cardLineColor(theme.colors, "paseo");'), 1);
 });
 
-test("L7: the strong tabs are the import graphs of the Boxes and Connections screens: a file only they import is theirs, one both kinds import is shared", () => {
+test("L7: the strong tabs are the import graphs of the Boxes, Connections and Scheduled runs screens: a file only they import is theirs, one both kinds import is shared", () => {
   // Every client file index.client.tsx imports is a screen or a known piece that is no screen, and every screen is imported.
   const entry = parseSource("index.client.tsx", readFileSync(join(ROOT, "index.client.tsx"), "utf8"));
   const imported = entry.statements
@@ -589,6 +590,7 @@ test("L7: the strong tabs are the import graphs of the Boxes and Connections scr
   const kinds = lineKinds();
   assert.equal(kinds.get("client/boxes-view.ts"), "strong");
   assert.equal(kinds.get("client/connections-list.ts"), "strong");
+  assert.equal(kinds.get("client/sb-runs-view.ts"), "strong");
   assert.equal(kinds.get("client/claude-screen.tsx"), "paseo");
   assert.equal(kinds.get("client/visuals.tsx"), "shared");
   // A new file imported by boxes-screen.tsx alone counts as Boxes: a card in it without the strong line is found.
@@ -599,7 +601,7 @@ test("L7: the strong tabs are the import graphs of the Boxes and Connections scr
   assert.equal(cardLineFindings("boxes-cards.tsx", card, added.get("client/boxes-cards.tsx")!).length, 1);
 });
 
-test("L7: the strong card line only in Boxes and Connections, Paseo's border on the plugin's cards in every other tab", async () => {
+test("L7: the strong card line only in Boxes, Connections and Scheduled runs, Paseo's border on the plugin's cards in every other tab", async () => {
   const { readdir } = await import("node:fs/promises");
   const files = (await readdir("client", { recursive: true })).filter((file) => /\.tsx?$/.test(file));
   const kinds = lineKinds();
@@ -610,10 +612,10 @@ test("L7: the strong card line only in Boxes and Connections, Paseo's border on 
 });
 
 test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to controls and to rows inside Paseo's own cards", () => {
-  const graph = new Map([...importGraph("client/boxes-screen.tsx"), ...importGraph("client/connections-screen.tsx")]);
+  const graph = new Map([...importGraph("client/boxes-screen.tsx"), ...importGraph("client/connections-screen.tsx"), ...importGraph("client/sb-runs-screen.tsx")]);
   const files = [...graph.keys()].filter((file) => file.startsWith("client/"));
   // Every client file the two screens reach, however deep, not only the screens and the shared pieces.
-  for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
+  for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
     assert.ok(files.includes(file), file);
   }
   // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a service chip, the

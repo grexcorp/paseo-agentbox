@@ -22,7 +22,7 @@ import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { ButtonKind } from "./colors";
-import { titleCase } from "./ui-texts";
+import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
@@ -387,7 +387,7 @@ function countsOf(boxes: readonly Box[]): string {
 
 function updatedOf(checkedAt: string, now: number): string | null {
   const at = Date.parse(checkedAt);
-  return Number.isNaN(at) ? null : BOX_TEXTS.updated(clock(at, now));
+  return Number.isNaN(at) ? null : SUMMARY_TEXTS.updated(clock(at, now));
 }
 
 /**

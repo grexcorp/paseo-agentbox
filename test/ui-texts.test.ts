@@ -387,7 +387,7 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
   const texts = new Set(found.map((f) => f.text));
   // The check reaches the labels made in the view models and the texts modules, not only literals at the button.
   // "X" is a label made by `titleCase`, as the jumps that name their tab.
-  for (const text of ["Set Up Again…", "Move to Group…", "Group: X…", "X", "Less", "More", "Show All", "Learn More", "Details", "Check Again"]) {
+  for (const text of ["Set Up Again…", "Move to Group…", "Group: X…", "X", "Less", "More", "Show All", "Learn More", "Details", "Check Again", "Copy the Sentence", "Hide Question", "Refresh"]) {
     assert.ok(texts.has(text), text);
   }
   assert.deepEqual(found.filter((f) => f.text === null).map((f) => f.where), [], "labels the check cannot follow to their text");
@@ -443,7 +443,7 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one, one
   assert.deepEqual(found.filter((f) => f.text === null).map((f) => f.where.replace(/^.*:/, "")), ["9"]);
 });
 
-test("L6: every disclosure toggle says Less while open, checked in each screen: Boxes' More and Advanced too", () => {
+test("L6: every disclosure toggle says Less while open, checked in each screen: Boxes' More and Advanced, Scheduled runs' More too", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const words = openWords(found);
   const lessOnly = Object.fromEntries(Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]));
@@ -451,6 +451,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/boxes-screen.tsx": ["Less", "Less", "Less"],
     "client/bundle-picker.tsx": ["Less"],
     "client/connections-screen.tsx": ["Less"],
+    "client/sb-runs-screen.tsx": ["Less"],
     "client/settings-screen.tsx": ["Less"],
     "client/visuals.tsx": ["Less"],
   });
