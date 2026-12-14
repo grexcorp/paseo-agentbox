@@ -6,9 +6,9 @@ import { dirname, join } from "node:path";
 import ts from "typescript";
 import { ROOT } from "./sources";
 
-/** `source` of `file` as the compiler parses it (TSX for a `.tsx` file), with parents set. */
+/** `source` of `file` as the compiler parses it (TSX for a `.tsx` or `.jsx` file), with parents set. */
 export function parseSource(file: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 }
 
 /** Every node under `node`, itself included, in source order. */
