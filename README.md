@@ -79,6 +79,23 @@ them; pressing one shows what belongs to it. Once this plugin sends the messages
 which projects it may message, its schedules set by agents, and the messages service it needs. Everything else is
 changed in its own tab; the tab shows names only, never an address, a token or a path.
 
+## Messages and scheduled runs
+
+This plugin replaces the Switchboard plugin and does its three jobs. **Scheduled runs**: a run of a Paseo schedule
+you switch on (or one set by an agent) that has nothing to say (its answer is `silent`) is archived (with its
+workspace, when no other agent works there), and a run with news stays open and sends you one push, on the
+*Scheduled runs* tab. **Messages between projects**: an agent asks an agent in another project for help and gets
+replies, only between projects you allow; agents reach the plugin's listener through Agent Vault, set up on the
+*Messages* tab, and a threads screen shows what runs. **Schedules set by agents**: an agent sets up a schedule for
+its own project when you ask, within limits you set per project in the *Connections* tab. Messages and schedules set
+by agents are off until you set them up. On a host without Switchboard the plugin does these jobs from the start; on
+a host with Switchboard, the *Messages* tab takes its settings over and switches the job here.
+
+[Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md) has
+each step and what agents can send;
+[Moving from Switchboard](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/switchboard-move.md)
+the switch without a gap.
+
 ## Documentation
 
 - [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview and actions
@@ -87,7 +104,12 @@ changed in its own tab; the tab shows names only, never an address, a token or a
   keeps, sessions in Infisical
 - [Claude accounts](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/claude-accounts.md): the
   gateway it needs, the usage checks, automatic switching and their limits
-- [Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md)
+- [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md):
+  the three jobs moved in from Switchboard, their tabs, what agents can send
+- [Moving from Switchboard](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/switchboard-move.md):
+  taking over Switchboard's settings and keys, switching the job here and back
+- [Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md): among them, this plugin
+  replaces Switchboard, so Switchboard is not installed beside it
 - [CHANGELOG](CHANGELOG.md) and [CONTRIBUTING](CONTRIBUTING.md)
 
 ## License

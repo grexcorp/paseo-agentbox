@@ -28,4 +28,10 @@ weekly limits on its own tab and in Paseo's usage list, recommends the account t
 switched on, moves an agent that stopped at its limit to another account, or lets it go on once an account has
 room again. It holds no token.
 
+It also does the jobs of the Switchboard plugin, which it replaces: a scheduled run with nothing to say is archived
+with its workspace and one with news sends a push; agents in projects you allow message each other through a
+listener they reach through Agent Vault; and agents set schedules for their own project within your limits. On a
+host with Switchboard, the Messages tab takes its settings and keys over and switches the job here. Do not install
+Switchboard beside it.
+
 Community plugin, not affiliated with or endorsed by Infisical.

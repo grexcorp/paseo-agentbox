@@ -219,6 +219,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   undefined on older apps (the rows are then no buttons). A footer row hidden beside a sidebar view, an `openAgent`
   that needs the host's `serverId`, or `navigation` given to settings screens too, is a question for the screen and
   its registration.
+- **Paseo, what docs/messages.md tells the owner** (no code relies on it): Paseo's agent tools are switched off with
+  `"daemon": { "tools": { "enabled": false } }` in its `config.json` (`resolveDaemonToolsFromMutableConfig` in
+  `server/tools-config.ts`, open by default). A renamed or moved switch is a question for that page's "Why".
 - **Paseo, labels a client sets** (a premise of stage 1, docs/security.md "Scheduled runs"): Paseo refuses labels
   starting with `paseo.` only from callers that name a calling agent (`callerAgentId`; `agent-caller-policy.ts`,
   used by the agent tools), while an agent create without `callerAgentId` gets the owner's policy and keeps its
