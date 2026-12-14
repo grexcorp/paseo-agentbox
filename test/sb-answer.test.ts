@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { firstLine, isSilent, reportLine } from "../server/switchboard/answer";
 import { underOnLongText } from "./linear-cost";
 
-// X-1: a trim anchored only at the line's end tried every start position in a run of spaces and read to its end
+// A long run of spaces in a run's answer: a trim anchored only at the line's end tried every start position in a run of spaces and read to its end
 // from each, so `"x" + 76,000 spaces + "y"` held the daemon about 8 s per reading.
-test("X-1: firstLine, isSilent and reportLine stay under 100 ms on an answer of up to 1e6 spaces between two words", () => {
+test("firstLine, isSilent and reportLine stay under 100 ms on an answer of up to 1e6 spaces between two words", () => {
   for (const space of [" ", "\t", "\r", "\v", "\f"]) {
     for (const [name, read] of [
       ["firstLine", firstLine],
@@ -20,7 +20,7 @@ test("X-1: firstLine, isSilent and reportLine stay under 100 ms on an answer of 
   }
 });
 
-test("X-1: firstLine keeps the whitespace inside a line and trims it around, also on a long line", () => {
+test("firstLine keeps the whitespace inside a line and trims it around, also on a long line", () => {
   const inside = " ".repeat(100_000);
   assert.equal(firstLine(`\n \t\n\v x${inside}y \r\f\nz`), `x${inside}y`);
   assert.equal(isSilent(`${inside}SILENT.${inside}\nmore`), true);

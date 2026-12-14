@@ -14,8 +14,8 @@
 // literal, a string, a template or `String.raw`, or held in a name declared once in the file as a `const` of these;
 // each substitution is read as its value, which must be such a constant, a number, or `+` and `-` of them. A `RegExp`
 // built from anything else, a substitution too, fails it, as a pattern it cannot read. What it does not read: a string
-// handed to `match`, `search` or `split`, which JavaScript also turns into a regex; whitespace written as a code
-// (`\x20`) or a negated class.
+// handed to `match`, `matchAll` or `search`, which JavaScript turns into a regex (`split` and `replace` take a string
+// as plain text); whitespace written as a code (`\x20`) or a negated class.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";

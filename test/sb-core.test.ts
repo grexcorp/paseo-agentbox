@@ -415,9 +415,9 @@ async function wrapped(host: Host, stop: PluginStop): Promise<PaseoCalls> {
   return paseo;
 }
 
-// X-1, CONTRIBUTING.md "Known classes": an agent writes its answer and nothing else bounds it, so the read bounds it
+// CONTRIBUTING.md "Known classes", more than linear work on text from outside: an agent writes its answer and nothing else bounds it, so the read bounds it
 // before the protocol or anything else reads it.
-test("X-1: a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
+test("a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
   const host = createHost();
   const stop = new PluginStop();
   t.after(() => stop.end());
