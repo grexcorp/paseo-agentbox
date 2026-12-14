@@ -133,10 +133,11 @@ the started agent's title. A reply is bound to the thread record in the replying
 the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
 sealed for it; the part therefore keeps its own count of each thread's replies and done in
 `switchboard/threads.json`, and a record counts for no more than that ([invariants](invariants.md), SN1 to SN6).
-That count starts at the switch: for a thread open then, Switchboard counted the replies, so its agent can put back
-the first record Switchboard sealed for it and get up to 5 replies more than the limit, within the thread's 7 days.
-Only such threads have this window, until the part counts a reply of theirs; every thread the part counts itself
-keeps its limit without exception (SN4).
+What holds without exception: the part itself sends at most 5 replies per thread, over all switches, since its count
+only grows; replies Switchboard sent do not count against it. Neither plugin knows the other's count, so while the
+job moves between the two within a thread's 7 days, its agent can put back an older record (one Switchboard sealed,
+or one the part sealed before Switchboard counted on), and the thread can get at most 5 replies beyond its limit from
+this plugin, plus whatever Switchboard allowed (SN4).
 
 ## Taking over from Switchboard
 

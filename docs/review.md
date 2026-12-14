@@ -125,8 +125,10 @@ Severity:
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
   while its pair is not allowed, also with an older record put back into the agent's metadata
-  (except the rest window SN4 in docs/invariants.md names: a thread open at the switch, of which
-  the part has counted no reply, with a record Switchboard sealed put back); or the turn handler's
+  (except the rest window SN4 in docs/invariants.md names: while the job moves between the two
+  plugins within a thread's 7 days, an older record put back gets the thread at most 5 replies
+  beyond its limit from this plugin, plus whatever Switchboard allowed; the part itself sending a
+  sixth reply on one thread is a blocker without exception); or the turn handler's
   reads together run past `turnAfterMs`.
   For the Switchboard part's stage 3: a schedule is created, listed or deleted in another project
   than the requesting agent's own; a schedule without a mark that verifies for its project is counted,

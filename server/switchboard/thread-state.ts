@@ -4,10 +4,12 @@
 // fewer replies or without `done`. Every reply's count is therefore also kept here, in
 // `<data dir>/switchboard/threads.json`, and every decision takes the record as fresh as the part knows it: the higher
 // count of the two, and done once either says so (`fresh`). The record in the metadata keeps Switchboard's format, so
-// Switchboard reads it as before. A thread whose replies were all counted by Switchboard counts here from its record
-// as it stands, until its first reply here: its agent can put back the first record Switchboard sealed for it, so
-// such a thread can take up to `REPLY_LIMIT` replies more, within its lifetime (the rest window, docs/invariants.md
-// SN4). A thread with a reply counted here has no such window.
+// Switchboard reads it as before. What holds without exception: the part itself sends at most `REPLY_LIMIT` replies
+// per thread, over all switches, since its count only grows; replies Switchboard sent do not count against it.
+// Neither plugin knows the other's count, so while the job moves between the two within a thread's lifetime, its
+// agent can put back an older record (one Switchboard sealed, or one the part sealed before Switchboard counted on),
+// and the thread can get at most `REPLY_LIMIT` replies beyond its limit from this plugin, plus whatever Switchboard
+// allowed (the rest window, docs/invariants.md SN4).
 //
 // The file is written only through `DataFolder` and read once, when the part starts, as the keys are. A thread past
 // its lifetime takes no replies, so its count is dropped with the next write.
