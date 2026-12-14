@@ -3,7 +3,9 @@
 // Expected values come from issue #55 ("Settings page notes pair rules that cannot work").
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { pairNotesRpc } from "../shared/switchboard/rpc";
+import { pairNotes } from "../server/switchboard/pair-notes";
+import { pairNotesRpc, type Lists } from "../shared/switchboard/rpc";
+import { MAX_LIST, type PairRule } from "../shared/switchboard/settings";
 import { createHost, startPart, type Host } from "./switchboard/harness";
 
 const ALPHA = "prj_aaaaaaaaaaaaaaaa";
@@ -144,4 +146,43 @@ test("checking the rules reads Paseo's lists only: no settings write, no agent c
   assert.deepEqual(host.calls.map((c) => c.op).sort(), ["projects.list", "providers.snapshot"]);
   assert.equal(host.agents.size, 0);
   assert.deepEqual(host.notifications, []);
+});
+
+// CONTRIBUTING.md, "Known classes": work on outside lists stays linear. Paseo's project and provider lists have no
+// cap, so the rules (at most `MAX_LIST`) must not each walk them.
+test("checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000 projects and 20,000 models", () => {
+  const projects: Lists["projects"] = Array.from({ length: 20_000 }, (_, i) => ({ projectId: `prj-${i}`, name: `Project ${i}`, rootPath: `/projects/${i}` }));
+  const models = Array.from({ length: 20_000 }, (_, i) => ({ id: `model-${i}`, label: `Model ${i}`, isDefault: false }));
+  const providers: Lists["providers"] = Array.from({ length: 1_000 }, (_, i) => ({ provider: `provider-${i}`, label: `Provider ${i}`, models: i === 0 ? models : [], modes: [] }));
+  const lists: Lists = { projects, providers };
+  // Every rule names projects the lists do not hold, and a provider without the rule's model or none the lists hold,
+  // so a walk per rule reads them to the end.
+  const rules: PairRule[] = Array.from({ length: MAX_LIST }, (_, i) => ({
+    fromProject: `gone-${i}`,
+    toProject: `gone-to-${i}`,
+    provider: i % 2 === 0 ? "provider-0" : "codex",
+    model: "m",
+    mode: "plan",
+    archiveWhenDone: false,
+  }));
+  assert.equal(pairNotes(rules, lists).length, MAX_LIST);
+  const timed = (run: () => unknown) => {
+    const started = performance.now();
+    run();
+    return performance.now() - started;
+  };
+  // One pass: every project and provider looked up by its ID once. Timed in turn and at their best of five, so a
+  // busy machine slows both alike.
+  const onePass = () => {
+    const byId = new Map(projects.map((p) => [p.projectId, p]));
+    const byName = new Map(providers.map((p) => [p.provider, new Set(p.models.map((m) => m.id))]));
+    return byId.size + byName.size;
+  };
+  let [pass, ms] = [Infinity, Infinity];
+  for (let i = 0; i < 5; i++) {
+    pass = Math.min(pass, timed(onePass));
+    ms = Math.min(ms, timed(() => pairNotes(rules, lists)));
+    if (ms > 10 * pass + 1000) break;
+  }
+  assert.ok(ms <= 2 * pass + 20, `checked in ${ms.toFixed(0)} ms, one pass over the lists took ${pass.toFixed(0)} ms`);
 });
