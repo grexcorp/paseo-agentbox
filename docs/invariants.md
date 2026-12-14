@@ -492,7 +492,7 @@ the part last counted. Tests in `test/sb-message.test.ts`, `test/sb-subject.test
 | SN6 | `lists`, `pair-notes` and `threads` only read, also while Switchboard does the job; the threads screen never carries a text. | "checking the rules reads Paseo's lists only: no settings write, no agent created, no text sent", "the overview writes nothing", "a new thread is listed with its title, projects, age, replies left, and both agents' states; never its text" |
 | SN7 | Checking the pair rules costs about one pass over Paseo's project and provider lists, which have no cap, whatever the number of rules: each list is looked up by ID through a map made once (`pairNotes`), never walked per rule. | "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000 projects and 20,000 models" |
 
-## Schedules set by agents (stage 3: `server/switchboard/requests.ts`, `request-decision.ts`, `schedule-request.ts`, `cron.ts`, `writes.ts`, `agent-schedules.ts`)
+## Schedules set by agents (stage 3: `server/switchboard/requests.ts`, `request-decision.ts`, `schedule-request.ts`, `cron.ts`, `writes.ts`, `agent-schedules.ts`, `schedule-list.ts`)
 
 Switchboard's `POST /schedules`, `GET /schedules` and `DELETE /schedules/<id>`, the mark, the cap, the owner's push
 and the RPCs `agent-schedules` and `agent-schedules.delete` (its `docs/stage-3.md`), moved into the part. Two
@@ -501,6 +501,13 @@ cannot be read), and the minimum interval's wall clock is read from the zone's o
 instead of a formatted clock time (C9). Tests in `test/sb-schedules.test.ts`, `test/sb-list-delete.test.ts`,
 `test/sb-stage3-marks.test.ts`, `test/sb-bounds.test.ts`, `test/sb-cron-property.test.ts` and
 `test/sb-schedule-list.test.ts`, on the helpers of `test/switchboard/stage3.ts`.
+
+Not covered, a limit of Paseo ([upstream watch](../.claude/skills/upstream-watch/SKILL.md), "Paseo, the schedule
+list"): Paseo sets a schedule's `lastRunAt` only when a run ends, also when the run failed before it had an agent
+(its working folder is gone, which also completes the schedule, or its workspace or agent could not be created).
+The schedule list takes the last run from the schedule's newest run agent (SS8), and such a run has none, so the
+list then shows the run before it, with that run's result, as the last. The time shown is a run agent's creation;
+only a schedule without a run agent in the last 35 days shows Paseo's `lastRunAt`, the end of its last run.
 
 | ID | Invariant | Test |
 |---|---|---|
@@ -511,6 +518,7 @@ instead of a formatted clock time (C9). Tests in `test/sb-schedules.test.ts`, `t
 | SS5 | A prompt reaches the CLI only as its last argument, after `--`, and never a list, a log line, a push or an answer; a log line carries IDs, the prompt's length, codes and fixed words, one per request. | "blocker: a prompt starting with - or holding shell syntax arrives as exactly one argument, the last, after --, and nothing runs it", "blocker: prompt text reaches no argument but the last, also when the name is left out", "one log line per request: time, sender agent and project, the schedule, prompt length and code; never the prompt", "GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", "the settings screen's RPC lists every project's agent schedules with Paseo's name, cron, next run and status and the mark's expiry, never a prompt" |
 | SS6 | Fail closed: without Paseo's list no create, list or delete; without the settings no delete on the settings screen; while Switchboard does the job the settings screen still lists agent schedules, and its delete refuses with one sentence and no CLI delete. | "fail closed: a list that cannot be read refuses the create: 404 and no create call", "fail closed: when Paseo's list cannot be read, GET /schedules gets the identity refusal's 404", "fail closed: when Paseo's list cannot be read, a create and a delete are refused and stage 1 leaves an agent schedule's run alone", "when the settings cannot be read, the settings screen's list and delete both fail, without a CLI delete", "while Switchboard does the job, the settings screen lists agent schedules but its delete refuses, without a CLI delete" |
 | SS7 | Each new agent schedule sends the owner at most one push, the project name as title and a fixed body, decided again on the settings read right after the create (`decidePush`, SX1): none when they cannot be read or are invalid, when Switchboard does the job again, or once the plugin's stop has begun; a push that fails or is rate limited leaves the schedule as created, and so does a push not sent. The settings screen's two RPCs keep within their one time limit, the list and the delete together. | "the owner gets one push: the project name as title, the fixed body, opening the settings screen", "a push that fails or is rate limited does not undo the schedule: still 202, kept, logged", "switched back to Switchboard while paseo schedule create runs: the schedule stays, the owner's push is not sent" (`test/sb-fresh-decision.test.ts`), "the settings screen's delete: the ls before it and the delete together stay within the RPC's one time limit", "when Paseo's list cannot be read, the settings screen lists nothing and says so, within its own CLI time limit" |
+| SS8 | The schedules RPC (`readScheduleList`) gives each schedule `ls` lists the last run it knows: the newest run of the last 35 days (an agent with the schedule's label `paseo.schedule-id`, archived ones included, never a background agent or a subagent) with its creation time and result; only without such a run Paseo's `lastRunAt`, with no result, or none. A run Paseo ended without an agent is not seen (the limit above). | "a schedule with its name, cadence, status and next run; project and last run from its newest run", "without a run in the last 35 days: no project, and the last run only as Paseo's time, or none", "background agents and subagents with the schedule's label are not its runs" |
 
 ## Across stages 2 and 3 (`server/switchboard/writes.ts`, `request-decision.ts`, `requests.ts`)
 
