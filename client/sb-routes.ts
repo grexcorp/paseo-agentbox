@@ -78,9 +78,18 @@ function lackingOf(values: Settings, rule: PairRule, services: RouteServices): {
   const service = values.messagesService;
   if (service === null) return null;
   for (const id of new Set([rule.fromProject, rule.toProject])) {
-    if (!assignedServices(services.vault, id).some((e) => e === service || isBundleEntry(e))) return { project: services.nameOf(id), service };
+    if (lacksService(services.vault, id, service)) return { project: services.nameOf(id), service };
   }
   return null;
+}
+
+/**
+ * Whether `projectId`'s entries name neither `service` nor a bundle (which may hold it: the bundles' services are not
+ * read here): the one test of a project lacking the messages service, for a route's state and the sheet's Add the
+ * Service.
+ */
+export function lacksService(vault: VaultSettings, projectId: string, service: string): boolean {
+  return !assignedServices(vault, projectId).some((e) => e === service || isBundleEntry(e));
 }
 
 /**

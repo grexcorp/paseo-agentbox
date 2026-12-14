@@ -992,7 +992,7 @@ test("MT1: no client file but sb-phase.ts reads where the job is (the takeover's
  * The files of the Connections tab, which read no takeover status and go by `jobHere` alone: its own
  * (`connections-*`), the one wording of a route's state and the one home of the routes' reads.
  */
-const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts";
+const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts" || name === "route-pill.tsx";
 
 /**
  * Every use of `jobHere` (client/sb-phase.ts) in `file`, as `file:function`: a name that stands for it, followed by its
@@ -1041,10 +1041,10 @@ function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed
 
 test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is used only by them, and in sb-phase.ts only phaseOf and jobHere read activeIn", () => {
   assert.deepEqual(jobHomeProblems(), []);
-  // The Connections files go by jobHere, through the model and the listener's read.
+  // The Connections files go by jobHere, through the model, the sheet's view and the listener's read.
   const program = clientProgram();
   const calls = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/")).flatMap((f) => jobHereUses(program, f));
-  assert.deepEqual(calls.sort(), ["connections-model.ts:connectionsModel", "sb-phase.ts:phaseView", "sb-route-reads.ts:useListenerStatus"]);
+  assert.deepEqual(calls.sort(), ["connections-model.ts:connectionsModel", "connections-sheet-view.ts:sheetView", "sb-phase.ts:phaseView", "sb-route-reads.ts:useListenerStatus"]);
 });
 
 test("the check of where the job is on the Connections tab fails on each planted violation, however it is written", () => {

@@ -21,6 +21,25 @@ export function known<T>(query: UseQueryResult<T>): Known<T> {
   return query.isError ? { state: "failed" } : { state: "reading" };
 }
 
+/**
+ * A query as a list that decides what is gone takes it (Switchboard's rule for its removed projects): the answer
+ * shown, also while it is read again, but none after a read that failed, so nothing counts as gone on a list that
+ * could not be read again.
+ */
+export function latest<T>(query: UseQueryResult<T>): Known<T> {
+  if (query.isError) return { state: "failed" };
+  return query.data !== undefined ? { state: "read", value: query.data } : { state: "reading" };
+}
+
+/**
+ * A query as a check that must not act on an old answer takes it: read only once its last read answered and none runs
+ * now; an answer shown while it is read again, or kept after a read that failed, is not read here.
+ */
+export function settled<T>(query: UseQueryResult<T>): Known<T> {
+  if (query.isError) return { state: "failed" };
+  return query.data !== undefined && !query.isFetching ? { state: "read", value: query.data } : { state: "reading" };
+}
+
 /** The notes on the pair rules as the view models take them (`usePairNotes`): the rules' notes, not the answer around them. */
 export function notesRead(query: UseQueryResult<{ rules: PairNotes }>): Known<PairNotes> {
   const read = known(query);

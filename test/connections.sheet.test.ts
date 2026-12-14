@@ -1,0 +1,616 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import fc from "fast-check";
+import ts from "typescript";
+import { connectionsModel, type Inputs } from "../client/connections-model";
+import {
+  agentOptions,
+  defaultAgent,
+  leftOf,
+  limitValue,
+  removedProjects,
+  withoutAddresses,
+  removeWaits,
+  sheetView,
+  type AgentSchedulesAnswer,
+  type SheetInputs,
+} from "../client/connections-sheet-view";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
+import type { Known } from "../client/sb-phase";
+import type { AgentScheduleRow, Lists } from "../shared/switchboard/rpc";
+import {
+  AGENT_SCHEDULE_DEFAULTS,
+  MAX_APPROVED,
+  MAX_LIST,
+  ROUTE_WRITE_TEXTS,
+  setAgentScheduleRules,
+  setSameProject,
+  settingsSchema as messagesSchema,
+  type Settings as MessagesSettings,
+} from "../shared/switchboard/settings";
+import { MAX_PROJECTS, OWN_LISTS_FULL } from "../shared/settings";
+import { addSingleService, notInCatalog } from "../shared/assignment";
+import { anyHost, inputs, pair, params, read, ROUTES, stringsIn } from "./connections.fixtures";
+import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import { instructionsFor } from "../server/switchboard/instructions";
+import type { PaseoProject } from "../server/switchboard/reads";
+
+/*
+ * The sheet "Change" of a project (task 16): what it offers and says, from the tab's model and the sheet's own reads.
+ * Switchboard's tests `projects` (removed projects, Remove waiting, targets with a root path) and `rule-state` (a rule's
+ * state) are ported here and in test/sb-messages-view.test.ts ("a route works only with …"), where the one route state
+ * of both tabs is tested.
+ */
+
+const T = CONNECTION_TEXTS.sheet;
+const LISTS: Lists = {
+  projects: [
+    { projectId: "p-shop", name: "web-shop", rootPath: "/srv/shop" },
+    { projectId: "p-notes", name: "research-notes", rootPath: "/srv/notes" },
+    { projectId: "p-billing", name: "billing-api", rootPath: "" },
+    { projectId: "p-blog", name: "blog", rootPath: "/srv/blog" },
+  ],
+  providers: [
+    {
+      provider: "claude",
+      label: "Claude",
+      models: [
+        { id: "opus", label: "Opus", isDefault: false },
+        { id: "sonnet", label: "Sonnet", isDefault: true },
+      ],
+      modes: [
+        { id: "auto", label: "Auto" },
+        { id: "plan", label: "Plan" },
+      ],
+    },
+  ],
+};
+const row = (id: string, projectId: string, patch: Partial<AgentScheduleRow> = {}): AgentScheduleRow => ({
+  id,
+  projectId,
+  expiresAt: "2027-01-10T00:00:00.000Z",
+  name: `nightly ${id}`,
+  cron: "0 3 * * *",
+  timezone: "UTC",
+  nextRunAt: "2026-12-15T03:00:00.000Z",
+  status: "active",
+  stage3On: true,
+  ...patch,
+});
+const SCHEDULES: AgentSchedulesAnswer = { schedules: [row("s1", "p-shop"), row("s2", "p-notes")], usable: true, listed: true };
+const given = (patch: Partial<Inputs> = {}) => inputs({ ...ROUTES, ...patch });
+const messagesOf = (i: Inputs) => i.messages as MessagesSettings;
+/** The sheet of `projectId` on the example host with routes, its reads read. */
+function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<SheetInputs> = {}) {
+  const i = given(patch);
+  const model = connectionsModel(i);
+  return sheetView({
+    projectId,
+    projects: i.projects,
+    messages: messagesOf(i),
+    vault: typeof i.vault === "string" ? (i.vault === "loading" ? { state: "reading" } : { state: "failed" }) : read(i.vault),
+    routes: model.routes ?? [],
+    lists: read(LISTS),
+    listsLatest: read(LISTS),
+    schedules: read(SCHEDULES),
+    settled: { lists: read(LISTS), schedules: read(SCHEDULES) },
+    instructions: read("You may send a message to: research-notes. Send it with the header X-Switchboard-Badge from $SWITCHBOARD_BADGE."),
+    catalog: read(["github", "messages"]),
+    ...own,
+  });
+}
+
+test("the projects a project may message: every other project with a root path, ticked while the route is set with its pill, and those it has a route to that Paseo no longer lists, only to untick", () => {
+  const view = sheet("p-shop");
+  assert.equal(view.title, "web-shop");
+  assert.deepEqual(
+    view.ticks.map((t) => [t.title, t.on, t.pill?.word ?? null, t.hint, t.disabled]),
+    [
+      ["research-notes", true, "Working", null, false],
+      ["billing-api", false, null, null, false],
+      ["blog", false, null, null, false],
+      ["p-gone", true, "Not working", T.notListed, false],
+    ],
+  );
+  // A project without a root path is no target (Switchboard #75), unless a route to it is set: then only to untick.
+  const noRoot = sheet("p-shop", { projects: given().projects.map((p) => (p.id === "p-billing" ? { ...p, rootPath: "" } : p)) });
+  assert.deepEqual(noRoot.ticks.map((t) => t.title), ["research-notes", "blog", "p-gone"]);
+  const routed = sheet("p-billing", { projects: given().projects.map((p) => (p.id === "p-notes" ? { ...p, rootPath: "" } : p)) });
+  assert.deepEqual(routed.ticks.find((t) => t.id === "p-notes")!.hint, T.noRootPath);
+  // A route that does not work says why on its tick.
+  assert.deepEqual(sheet("p-billing").ticks.find((t) => t.id === "p-notes")!.hint, "This route has more than one rule, so none applies; remove one.");
+});
+
+test("no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered; one set can still be unticked", () => {
+  const full = messagesSchema.parse({ ...messagesOf(given()), pairs: [...messagesOf(given()).pairs, ...Array.from({ length: MAX_LIST - 7 }, (_, i) => pair(`f${i}`, "z"))] });
+  const view = sheet("p-shop", { messages: full });
+  assert.equal(view.addProblem, T.full);
+  assert.deepEqual(view.ticks.map((t) => [t.title, t.disabled]), [["research-notes", false], ["billing-api", true], ["blog", true], ["p-gone", false]]);
+  assert.equal(sheet("p-shop", {}, { lists: { state: "reading" } }).addProblem, T.listsReading);
+  assert.equal(sheet("p-shop", {}, { lists: { state: "failed" } }).addProblem, T.listsUnread);
+  assert.equal(sheet("p-shop", {}, { lists: read({ ...LISTS, providers: [] }) }).addProblem, T.noProvider);
+  assert.equal(sheet("p-shop").addProblem, null);
+  // A new route starts the first provider's default model, in plan mode where it has it.
+  assert.deepEqual(sheet("p-shop").newAgent, { provider: "claude", model: "sonnet", mode: "plan" });
+  assert.deepEqual(defaultAgent({ ...LISTS, providers: [{ ...LISTS.providers[0]!, modes: [{ id: "auto", label: "Auto" }] }] }, "claude"), { provider: "claude", model: "sonnet", mode: "auto" });
+});
+
+test("inactive-safe: while Switchboard still does the job, the sheet says so in one sentence and offers no change; while messages are off it says that, and changes stay possible", () => {
+  const away = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "switchboard" } });
+  assert.deepEqual([away.editable, away.notice], [false, { text: T.inactive, jump: "messages" }]);
+  assert.ok(away.ticks.every((t) => t.disabled));
+  const off = sheet("p-shop", { messages: { ...messagesOf(given()), stage2Enabled: false } });
+  assert.deepEqual([off.editable, off.notice], [true, { text: "Messages are off. Turn them on in the Messages tab.", jump: "messages" }]);
+  assert.equal(sheet("p-shop").notice, null);
+});
+
+test("a project without the messages service: one sentence above Add the Service, and why it can't be added while the catalog is read, can't be read or does not list it; none with it, through a bundle, without a service chosen or while the Agent Vault settings are not known", () => {
+  assert.deepEqual(sheet("p-blog").lacking, { text: T.lacking("blog", "messages"), problem: null });
+  assert.deepEqual(sheet("p-blog", {}, { catalog: { state: "reading" } }).lacking?.problem, T.catalogReading);
+  assert.deepEqual(sheet("p-blog", {}, { catalog: { state: "failed" } }).lacking?.problem, T.catalogUnread);
+  assert.deepEqual(sheet("p-blog", {}, { catalog: read(["github"]) }).lacking?.problem, notInCatalog("messages"));
+  assert.equal(sheet("p-shop").lacking, null);
+  const vault = given().vault as Exclude<Inputs["vault"], string>;
+  assert.equal(sheet("p-blog", { vault: { ...vault, defaultServices: ["bundle:team"] } }).lacking, null);
+  assert.equal(sheet("p-blog", { messages: { ...messagesOf(given()), messagesService: null } }).lacking, null);
+  assert.equal(sheet("p-blog", { vault: "unreadable" }).lacking, null);
+  // The record of projects with their own list full: a project without one can't get one, as the write refuses it.
+  const own = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, ["github"]]));
+  const full = { ...vault, assignments: own };
+  assert.equal(sheet("p-blog", { vault: full }).lacking?.problem, `${OWN_LISTS_FULL}.`);
+  assert.equal(addSingleService(full, "p-blog", "messages", [{ name: "messages", bundles: [], hostPattern: "messages.example.com" }, { name: "github", bundles: [], hostPattern: "github.example.com" }]).problem, OWN_LISTS_FULL);
+});
+
+test("Details: each route out with its agent and the options Paseo offers (a value it no longer offers kept), locked while doubled; within the project; the rules for agent schedules", () => {
+  const view = sheet("p-shop");
+  assert.deepEqual(
+    view.routes.map((r) => [r.title, r.agent, r.archive, r.locked]),
+    [
+      ["research-notes", { provider: "claude", model: "sonnet", mode: "plan" }, false, null],
+      ["p-gone", { provider: "claude", model: "sonnet", mode: "plan" }, false, null],
+    ],
+  );
+  assert.deepEqual(view.routes[0]!.models, [{ value: "opus", label: "Opus" }, { value: "sonnet", label: "Sonnet (default)" }]);
+  assert.deepEqual(agentOptions(LISTS, { provider: "codex", model: "gpt", mode: "x" }), {
+    providers: [{ value: "claude", label: "Claude" }, { value: "codex", label: "codex" }],
+    models: [{ value: "gpt", label: "gpt" }],
+    modes: [{ value: "x", label: "x" }],
+  });
+  assert.equal(sheet("p-billing").routes[0]!.locked, T.twoRules);
+  assert.deepEqual(view.within, { on: true, hint: `${T.withinHint} ${T.agent}: Claude · haiku · Plan.`, problem: null });
+  assert.deepEqual(sheet("p-notes").within, { on: false, hint: T.withinHint, problem: null });
+  assert.deepEqual([view.schedulesOn, view.schedulesHint, view.rules], [false, T.agentSchedulesOff, AGENT_SCHEDULE_DEFAULTS]);
+  const on = { ...messagesOf(given()), agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, cap: 5, allowed: [{ provider: "claude/opus", mode: "plan" }] } } };
+  const ruled = sheet("p-shop", { messages: on });
+  assert.deepEqual([ruled.schedulesOn, ruled.schedulesHint], [true, T.agentSchedulesOn(5, 30, 30)]);
+  assert.deepEqual(ruled.approved.map((a) => a.label), ["Claude · Opus · Plan"]);
+});
+
+test("its agent schedules with Delete, what keeps them from showing, and what its agents are told", () => {
+  assert.deepEqual(sheet("p-shop").agentSchedules, { lines: [{ id: "s1", name: "nightly s1", hint: "Next run 2026-12-15 03:00 UTC · Ends 2027-01-10" }], note: null });
+  assert.deepEqual(sheet("p-blog").agentSchedules, { lines: [], note: T.noSchedules });
+  assert.deepEqual(sheet("p-shop", {}, { schedules: { state: "failed" } }).agentSchedules, { lines: [], note: T.schedulesUnread });
+  assert.deepEqual(sheet("p-shop", {}, { schedules: read({ ...SCHEDULES, usable: false }) }).agentSchedules, { lines: [], note: T.schedulesUnusable });
+  assert.deepEqual(sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { status: "paused" })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint, "Paused · Ends 2027-01-10");
+  assert.deepEqual(sheet("p-shop").told.hint, T.toldHint);
+  assert.deepEqual(sheet("p-shop", {}, { instructions: read(null) }).told, { hint: T.toldNone, text: null });
+  assert.deepEqual(sheet("p-shop", {}, { instructions: { state: "failed" } }).told, { hint: T.toldUnread, text: null });
+});
+
+test("removed projects (Switchboard's projects test): an ID with settings left that Paseo's project list, read, does not hold; none while that list is not read; Remove waits while the project has agent schedules or they are not read", () => {
+  const doc = messagesSchema.parse({
+    activeIn: "agent-vault",
+    pairs: [pair("p-shop", "gone-a"), pair("gone-b", "p-shop")],
+    allowSameProject: { "gone-c": false },
+    agentSchedules: { "gone-d": AGENT_SCHEDULE_DEFAULTS },
+  });
+  assert.deepEqual(removedProjects(doc, read(LISTS), []), ["gone-a", "gone-b", "gone-c", "gone-d"]);
+  assert.deepEqual(removedProjects(doc, { state: "reading" }, []), []);
+  assert.deepEqual(removedProjects(doc, { state: "failed" }, []), []);
+  // A project made since the list was read is listed by the tab's projects: never removed, and its sheet stays the editor.
+  const made = [{ id: "gone-a", title: "new", rootPath: "/srv/new" }];
+  assert.deepEqual(removedProjects(doc, read(LISTS), made), ["gone-b", "gone-c", "gone-d"]);
+  const fresh = messagesSchema.parse({ activeIn: "agent-vault", pairs: [pair("p-new", "p-shop")] });
+  const newer = sheet("p-new", { messages: fresh, projects: [...given().projects, { id: "p-new", title: "new", rootPath: "/srv/new" }] });
+  assert.deepEqual([newer.removed, newer.title], [null, "new"]);
+  const schedules = (rows: AgentScheduleRow[]): Known<AgentSchedulesAnswer> => read({ schedules: rows, usable: true, listed: true });
+  assert.equal(removeWaits("gone-a", read(LISTS), schedules([row("x", "p-shop"), row("y", "gone-a")])), T.removeWaitsRows);
+  assert.equal(removeWaits("gone-a", read(LISTS), schedules([row("x", "p-shop")])), null);
+  assert.equal(removeWaits("gone-a", read(LISTS), { state: "failed" }), T.removeWaitsUnread);
+  assert.equal(removeWaits("gone-a", read(LISTS), read({ schedules: [], usable: true, listed: false })), T.removeWaitsUnread);
+  assert.equal(removeWaits("gone-a", { state: "reading" }, schedules([])), T.removeWaitsProjects);
+  assert.equal(removeWaits("p-shop", read(LISTS), schedules([])), T.removeWaitsListed);
+  // Its sheet shows what is left and Remove Its Settings.
+  const view = sheet("p-gone", {}, { schedules: schedules([]), settled: { lists: read(LISTS), schedules: schedules([]) } });
+  assert.deepEqual(
+    [view.title, view.removed],
+    ["p-gone", { text: T.removedText, summary: "May message no project · receives from web-shop · within the project off · schedules set by agents off, 0 of at most 3", waits: null }],
+  );
+  assert.equal(sheet("p-shop").removed, null);
+  // Remove waits on the schedule list as read now: a list from before shown while it is read again, or kept after a
+  // read that failed, holds no answer for it, though the sheet shows its lines.
+  for (const now of [{ state: "reading" }, { state: "failed" }] as const) {
+    const stale = sheet("p-gone", {}, { schedules: schedules([]), settled: { lists: read(LISTS), schedules: now } });
+    assert.equal(stale.removed?.waits, T.removeWaitsUnread);
+  }
+  assert.equal(sheet("p-gone", {}, { schedules: schedules([]), settled: { lists: { state: "reading" }, schedules: schedules([]) } }).removed?.waits, T.removeWaitsProjects);
+  // A project Paseo's list, as read, still holds is no removed project, also while the tab's projects lack it.
+  assert.equal(sheet("p-shop", { projects: [] }).removed, null);
+  // The empty ID a document may hold is a removed project too, named in words.
+  const empty = messagesSchema.parse({ activeIn: "agent-vault", pairs: [pair("", "p-shop")] });
+  assert.deepEqual(removedProjects(empty, read(LISTS), []), [""]);
+  assert.equal(sheet("", { messages: empty }).title, T.emptyId);
+});
+
+test("what is left of a removed project, as Switchboard's summary said it (its projects test)", () => {
+  const names = [
+    { id: "a", title: "Alpha", rootPath: "/srv/a" },
+    { id: "b", title: "Beta", rootPath: "" },
+    { id: "c", title: "Gamma", rootPath: "/srv/c" },
+  ];
+  const rules = { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [{ provider: "claude/opus", mode: "plan" }] };
+  const doc = messagesSchema.parse({
+    activeIn: "agent-vault",
+    pairs: [pair("a", "c"), pair("a", "b"), pair("b", "a"), pair("a", "a")],
+    allowSameProject: { a: true },
+    agentSchedules: { a: rules },
+  });
+  assert.equal(leftOf(doc, "a", names, 1), "May message Beta, Gamma · receives from Beta · within the project on · schedules set by agents on, 1 of at most 3");
+  assert.equal(
+    leftOf(messagesSchema.parse({ activeIn: "agent-vault" }), "c", names, 0),
+    "May message no project · receives from no project · within the project off · schedules set by agents off, 0 of at most 3",
+  );
+  assert.equal(leftOf(doc, "a", names, null).endsWith("schedules set by agents on, at most 3"), true);
+});
+
+test("caps where something is added: the control says why before it is pressed, as the write would refuse it", () => {
+  const base = messagesOf(given());
+  // The approvals' cap.
+  const approvals = Array.from({ length: MAX_APPROVED }, (_, n) => ({ provider: `claude/m${n}`, mode: "plan" }));
+  const full = { ...base, agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, allowed: approvals } } };
+  assert.equal(sheet("p-shop", { messages: full }).approveProblem, `${ROUTE_WRITE_TEXTS.approvedFull}.`);
+  assert.equal(setAgentScheduleRules(full, "p-shop", (r) => ({ ...r, allowed: [...r.allowed, { provider: "claude/x", mode: "plan" }] })).problem, ROUTE_WRITE_TEXTS.approvedFull);
+  assert.equal(sheet("p-shop").approveProblem, null);
+  assert.equal(sheet("p-shop", {}, { lists: { state: "failed" } }).approveProblem, T.listsUnread);
+  // The record of projects with rules for agent schedules: a project without its own entry can't get one.
+  const record = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, AGENT_SCHEDULE_DEFAULTS]));
+  const crowded = { ...base, agentSchedules: record };
+  const crowdedView = sheet("p-shop", { messages: crowded });
+  assert.deepEqual([crowdedView.rulesProblem, crowdedView.approveProblem], [`${ROUTE_WRITE_TEXTS.projectsFull}.`, `${ROUTE_WRITE_TEXTS.projectsFull}.`]);
+  assert.equal(setAgentScheduleRules(crowded, "p-shop", (r) => ({ ...r, enabled: true })).problem, ROUTE_WRITE_TEXTS.projectsFull);
+  // One approval held twice: every change of the rules is refused, so the controls say so before they are pressed.
+  const twice = { ...base, agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, allowed: [{ provider: "claude/opus", mode: "plan" }, { provider: "claude/opus", mode: "plan" }] } } };
+  const twiceView = sheet("p-shop", { messages: twice });
+  assert.deepEqual([twiceView.rulesProblem, twiceView.approveProblem], [T.approvedTwice, T.approvedTwice]);
+  assert.notEqual(setAgentScheduleRules(twice, "p-shop", (r) => ({ ...r, enabled: true })).problem, null);
+  // Messages within the project: the rule list's cap and the switches' record; switching off always works.
+  const pairs = Array.from({ length: MAX_LIST }, (_, n) => pair(`x${n}`, `y${n}`));
+  const routesFull = { ...base, pairs, allowSameProject: {} };
+  assert.equal(sheet("p-notes", { messages: routesFull }).within.problem, T.full);
+  assert.equal(setSameProject(routesFull, "p-notes", true, { provider: "claude", model: "opus", mode: "plan" }).problem, ROUTE_WRITE_TEXTS.full);
+  const switches = { ...base, allowSameProject: Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, true])) };
+  assert.equal(sheet("p-notes", { messages: switches }).within.problem, `${ROUTE_WRITE_TEXTS.projectsFull}.`);
+  // Switched on, it can always be switched off, also with the rule list full.
+  const withinOn = { ...routesFull, pairs: [...pairs.slice(1), pair("p-notes", "p-notes")], allowSameProject: { "p-notes": true } };
+  assert.deepEqual([sheet("p-notes", { messages: withinOn }).within.on, sheet("p-notes", { messages: withinOn }).within.problem], [true, null]);
+  assert.equal(setSameProject(withinOn, "p-notes", false, null).problem, null);
+  assert.equal(sheet("p-notes", {}, { lists: { state: "reading" } }).within.problem, T.listsReading);
+});
+
+test("what agents are told shows no address: the address for agents, or the listen address and port, in fixed words", () => {
+  const told = sheet("p-shop", {}, { instructions: read('POST http://192.0.2.10:8787/message {"to": "<project>"} and https://agents.example:443/reply') }).told;
+  assert.equal(told.text, `POST ${T.agentAddress}/message {"to": "<project>"} and ${T.agentAddress}/reply`);
+  assert.equal(withoutAddresses("POST http://[2001:db8::1]:8787/schedules"), `POST ${T.agentAddress}/schedules`);
+});
+
+test("a limit typed into its field is kept only as a whole number within its range", () => {
+  assert.deepEqual(limitValue("cap", " 5 "), { value: 5 });
+  for (const text of ["0", "21", "2.5", "", "x", "-1"]) assert.deepEqual(limitValue("cap", text), { problem: T.bounds(1, 20) }, text);
+  assert.deepEqual(limitValue("minIntervalMinutes", "4"), { problem: T.bounds(5, 10080) });
+  assert.deepEqual(limitValue("maxExpiryDays", "90"), { value: 90 });
+});
+
+test("N2 for the sheet: no address, port, token or folder path of any document or read reaches what the sheet shows, for any project of any host", () => {
+  fc.assert(
+    fc.property(anyHost, fc.nat(), fc.boolean(), ({ s, inputs: i }, pick, agentAddress) => {
+      if (typeof i.messages === "string") return;
+      const model = connectionsModel(i);
+      const ids = [...i.projects.map((p) => p.id), ...i.messages.pairs.map((r) => r.toProject)];
+      const projectId = ids.length === 0 ? "p" : ids[pick % ids.length]!;
+      const lists: Lists = { projects: i.projects.map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })), providers: LISTS.providers };
+      const view = sheetView({
+        projectId,
+        projects: i.projects,
+        messages: i.messages,
+        vault: typeof i.vault === "string" ? { state: "failed" } : read(i.vault),
+        routes: model.routes ?? [],
+        lists: read(lists),
+        listsLatest: read(lists),
+        schedules: read({ schedules: [row("s1", projectId)], usable: true, listed: true }),
+        settled: { lists: read(lists), schedules: read({ schedules: [], usable: true, listed: true }) },
+        // What the server tells its agents, made as the server makes it, with messages on so it names the address:
+        // the address for agents, or without one the listen address and port.
+        instructions: read(
+          instructionsFor({ ...i.messages, stage2Enabled: true, agentAddress: agentAddress ? i.messages.agentAddress : null }, projectId, paseoProjects(i.projects)),
+        ),
+        catalog: read([i.messages.messagesService ?? "switchboard"]),
+      });
+      const all = stringsIn(view);
+      for (const secret of [s.url, s.proxy, s.gateway, s.path, s.token, s.preview, s.listen, s.agent, s.port]) {
+        assert.equal(all.find((text) => text.includes(secret)), undefined, secret);
+      }
+    }),
+    params,
+  );
+});
+
+const ROOT = join(import.meta.dirname, "..");
+const SHEET = "client/connections-sheet.tsx";
+
+/** The tab's projects as Paseo's list holds them for the server: the fields `instructionsFor` reads. */
+function paseoProjects(projects: readonly { id: string; title: string }[]): PaseoProject[] {
+  return projects.map((p) => ({ projectId: p.id, projectDisplayName: p.title }) as unknown as PaseoProject);
+}
+
+/** What the sheet may write, by the function that makes the change, for each of its writes (`useSheetWrites`). */
+const SHEET_WRITES: Record<string, { from: string; names: readonly string[] }> = {
+  messages: { from: "../shared/switchboard/settings", names: ["setRoute", "removeRoute", "setRouteDetails", "setSameProject", "setAgentScheduleRules"] },
+  forget: { from: "../shared/switchboard/settings", names: ["withoutProject"] },
+  vault: { from: "../shared/assignment", names: ["addSingleService"] },
+};
+
+/**
+ * The projects each function is given after the document: the sheet's own (`id`), then, for a route, the project it
+ * goes to (the tick's, or the route's `to` in Details).
+ */
+const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
+  setRoute: [["id"], ["tick.id"]],
+  removeRoute: [["id"], ["tick.id"]],
+  setRouteDetails: [["id"], ["to"]],
+  setSameProject: [["id"]],
+  setAgentScheduleRules: [["id"]],
+  withoutProject: [["id"]],
+  addSingleService: [["id"]],
+};
+
+/**
+ * Where the sheet's code (as the compiler parses it) writes anything but what `SHEET_WRITES` names: a call of a write
+ * of `useSheetWrites` whose change is not `(doc) => one of its functions(doc, …)` with the projects `PROJECT_ARGUMENTS`
+ * names, an `id` that is not the sheet's project (every binding of `id` is `projectId: id`, every `projectId` handed to
+ * a piece of the sheet is `id`), a function of those not imported from its module, the writes handed on under another
+ * name or kept in a variable, the reads' delete used but as `useSheetWrites`' own, `useSheetWrites` exported or called
+ * more than once, or an updater of `useSheetWrites` used but in its one `updateChanged` with the change it was given.
+ * Also the functions the sheet's writes call (`used`).
+ */
+function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
+  const source = parseSource(SHEET, code);
+  const problems: string[] = [];
+  const used = new Set<string>();
+  for (const node of nodesIn(source)) {
+    if (ts.isIdentifier(node) && node.text === "id") {
+      const parent = node.parent;
+      const declared = (ts.isParameter(parent) || ts.isBindingElement(parent) || ts.isVariableDeclaration(parent)) && parent.name === node;
+      if (declared && !(ts.isBindingElement(parent) && parent.propertyName !== undefined && printed(parent.propertyName) === "projectId")) problems.push(`id declared as ${printed(parent)}`);
+    }
+    if (ts.isJsxAttribute(node) && printed(node.name) === "projectId" && (node.initializer === undefined || printed(node.initializer) !== "{id}")) problems.push(`projectId handed on as ${printed(node)}`);
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "remove" && printed(node.expression) === "reads") {
+      const call = node.parent;
+      const ok = ts.isCallExpression(call) && call.arguments.includes(node) && printed(call.expression) === "useSheetWrites";
+      if (!ok) problems.push(`reads.remove used as ${printed(call)}`);
+    }
+  }
+  const imported = new Map<string, string>();
+  for (const d of source.statements.filter(ts.isImportDeclaration)) {
+    const bindings = d.importClause?.namedBindings;
+    if (bindings !== undefined && ts.isNamedImports(bindings)) for (const e of bindings.elements) imported.set(e.name.text, `${(e.propertyName ?? e.name).text} from ${printed(d.moduleSpecifier).slice(1, -1)}`);
+  }
+  for (const node of nodesIn(source)) {
+    if (!ts.isIdentifier(node) || node.text !== "writes") continue;
+    const parent = node.parent;
+    // Declared (a parameter, a destructured prop or the hook's result), handed to a component as `writes={writes}`, or a member read.
+    if ((ts.isParameter(parent) || ts.isBindingElement(parent) || ts.isVariableDeclaration(parent)) && parent.name === node) continue;
+    if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent) && printed(parent.parent.name) === "writes") continue;
+    if ((ts.isPropertySignature(parent) || ts.isJsxAttribute(parent)) && parent.name === node) continue;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+      const write = parent.name.text;
+      if (write === "busy") continue;
+      const call = parent.parent;
+      if (write === "remove" && ts.isCallExpression(call) && call.expression === parent) continue;
+      const allowed = SHEET_WRITES[write];
+      if (allowed === undefined || !ts.isCallExpression(call) || call.expression !== parent) {
+        problems.push(`writes.${write} used as ${printed(call)}`);
+        continue;
+      }
+      const change = call.arguments[0];
+      const body = change !== undefined && ts.isArrowFunction(change) && change.parameters.length === 1 && !ts.isBlock(change.body) ? change.body : null;
+      const doc = change !== undefined && ts.isArrowFunction(change) ? printed(change.parameters[0]!.name) : null;
+      const made = body !== null && ts.isCallExpression(body) && ts.isIdentifier(body.expression) ? body : null;
+      const callee = made === null ? null : (made.expression as ts.Identifier).text;
+      const projects = callee === null ? undefined : PROJECT_ARGUMENTS[callee];
+      const fits =
+        made !== null &&
+        callee !== null &&
+        allowed.names.includes(callee) &&
+        printed(made.arguments[0] ?? made) === doc &&
+        projects !== undefined &&
+        projects.every((names, at) => made.arguments[at + 1] !== undefined && names.includes(printed(made.arguments[at + 1]!)));
+      if (!fits) {
+        problems.push(`writes.${write}: ${change === undefined ? "nothing" : printed(change)}`);
+      } else if (imported.get(callee!) !== `${callee} from ${allowed.from}`) problems.push(`${callee} is not imported from ${allowed.from}`);
+      else used.add(callee!);
+      continue;
+    }
+    problems.push(`writes handed on: ${printed(parent)}`);
+  }
+  // useSheetWrites: one, not exported, called once; its two updaters used only in updateChanged, with the change it was given.
+  const hooks = source.statements.filter((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "useSheetWrites");
+  if (hooks.length !== 1) return { problems: [...problems, `useSheetWrites declared ${hooks.length} times`], used };
+  const hook = hooks[0]!;
+  if (hook.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) problems.push("useSheetWrites is exported");
+  const calls = nodesIn(source).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useSheetWrites");
+  if (calls.length !== 1) problems.push(`useSheetWrites called ${calls.length} times`);
+  const updaters = nodesIn(hook).filter(
+    (n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.initializer !== undefined && ts.isCallExpression(n.initializer) && printed(n.initializer.expression).startsWith("useSettingsUpdater"),
+  );
+  if (updaters.length !== 2) problems.push(`useSheetWrites holds ${updaters.length} updaters`);
+  for (const updater of updaters) {
+    const name = printed(updater.name);
+    for (const use of nodesIn(source).filter((n): n is ts.Identifier => ts.isIdentifier(n) && n.text === name && n !== updater.name)) {
+      const call = use.parent;
+      const ok = ts.isCallExpression(call) && printed(call.expression) === "updateChanged" && call.arguments[0] === use && printed(call.arguments[1]!) === "change";
+      if (!ok) problems.push(`${name} used as ${printed(call)}`);
+    }
+  }
+  return { problems, used };
+}
+
+const sheetWriteProblems = (code: string) => sheetWrites(code).problems;
+
+test("N7: the sheet writes only the project's routes, messages within it, its rules for agent schedules and Add the Service, each through its named function, from its one writer", () => {
+  const code = readFileSync(join(ROOT, SHEET), "utf8");
+  assert.deepEqual(sheetWriteProblems(code), []);
+  // Every write the sheet has is found: the named functions, each of them used.
+  assert.deepEqual([...sheetWrites(code).used].sort(), Object.values(SHEET_WRITES).flatMap((w) => w.names).sort());
+});
+
+test("N7: the check of the sheet's writes fails on each planted write of something else, however it is written", () => {
+  const code = readFileSync(join(ROOT, SHEET), "utf8");
+  // The sheet as it is passes, so each planted write is what fails.
+  assert.deepEqual(sheetWriteProblems(code), []);
+  const plant = (from: string, to: string) => {
+    assert.ok(code.includes(from), from);
+    return sheetWriteProblems(code.replace(from, to));
+  };
+  const remove = "writes.messages((doc) => removeRoute(doc, id, tick.id))";
+  const cases = [
+    // A change of its own, another document's function, a block body, another argument than the document.
+    plant(remove, "writes.messages((doc) => ({ values: { ...doc, stage2Enabled: false }, problem: null }))"),
+    plant(remove, "writes.messages((doc) => switchBack(doc))"),
+    plant(remove, "writes.messages((doc) => { return removeRoute(doc, id, tick.id); })"),
+    plant(remove, "writes.messages((doc) => removeRoute(props.messages, id, tick.id))"),
+    plant("writes.vault((doc) => addSingleService(doc, id, service, services))", "writes.vault((doc) => setAssignment(doc, id, null))"),
+    plant("writes.forget((doc) => withoutProject(doc, id))", "writes.forget((doc) => removeRoute(doc, id, id))"),
+    // A function of that name from elsewhere, the writes kept or handed on under another name.
+    plant('import { addSingleService } from "../shared/assignment";', 'import { addSingleService } from "../shared/settings";'),
+    plant(remove, "((w) => w.messages((doc) => removeRoute(doc, id, tick.id)))(writes)"),
+    plant(remove, "(() => { const w = writes; return w; })()"),
+    // The updater used beside updateChanged, or with another change; a second hook call.
+    plant("const toast = useToast();", "const toast = useToast();\n  void updateMessages((doc) => doc);"),
+    plant("updateChanged(updateVault, change, SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, (doc) => ({ values: doc, problem: null }), SETTINGS_TEXTS.notSaved)"),
+    plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, close, reads.remove);"),
+    // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
+    plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),
+    plant("writes.messages((doc) => setRouteDetails(doc, id, to, { model }))", "writes.messages((doc) => setRouteDetails(doc, to, id, { model }))"),
+    plant("writes.forget((doc) => withoutProject(doc, id))", "writes.forget((doc) => withoutProject(doc, view.ticks[0]!.id))"),
+    plant("const { projectId: id, theme, close } = props;", "const { theme, close } = props;\n  const id = props.routes[0]!.to.id;"),
+    plant("<Details view={view} projectId={id}", "<Details view={view} projectId={view.ticks[0]!.id}"),
+    // The reads' delete used beside the one writer, which skips its lock.
+    plant("onPress={() => writes.remove(line.id, () => setAsking(null))}", "onPress={() => void reads.remove(line.id)}"),
+  ];
+  for (const problems of cases) assert.notDeepEqual(problems, []);
+});
+
+/** An attribute's value, printed, parsed back as one expression. */
+function expressionOf(text: string): ts.Expression {
+  const file = parseSource("attribute.tsx", `(${text});`);
+  const statement = file.statements[0];
+  assert.ok(statement !== undefined && ts.isExpressionStatement(statement), text);
+  let expression = statement.expression;
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  return expression;
+}
+
+/** The operands of a chain of `operator` at the top of `expression` (itself when it is not such a chain). */
+function operandsOf(expression: ts.Expression, operator: ts.SyntaxKind): ts.Expression[] {
+  let at = expression;
+  while (ts.isParenthesizedExpression(at)) at = at.expression;
+  return ts.isBinaryExpression(at) && at.operatorToken.kind === operator
+    ? [...operandsOf(at.left, operator), ...operandsOf(at.right, operator)]
+    : [at];
+}
+
+const isLocked = (e: ts.Expression) => ts.isIdentifier(e) && e.text === "locked";
+const isNotLocked = (e: ts.Expression) => ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.ExclamationToken && isLocked(e.operand);
+
+/** Whether a control's attributes lock it while `locked`: `disabled` or `locked` that is `locked` or has it as an
+ * operand of a top-level `||`, or `editable` that is `!locked` or has it as an operand of a top-level `&&`. */
+function lockedBy(attributes: ReadonlyMap<string, string>): boolean {
+  const held = (name: string, operator: ts.SyntaxKind, holds: (e: ts.Expression) => boolean) => {
+    const value = attributes.get(name);
+    return value !== undefined && operandsOf(expressionOf(value), operator).some(holds);
+  };
+  return held("disabled", ts.SyntaxKind.BarBarToken, isLocked) || held("locked", ts.SyntaxKind.BarBarToken, isLocked) || held("editable", ts.SyntaxKind.AmpersandAmpersandToken, isNotLocked);
+}
+
+/**
+ * The controls of the sheet's code that write (any `on…` handler that calls a write of `useSheetWrites`, itself or
+ * through a name of its function, however many names deep) without being locked by `locked` (`lockedBy`). Each as
+ * `Tag: handler`.
+ */
+function unlockedWrites(code: string): string[] {
+  const source = parseSource(SHEET, code);
+  const out: string[] = [];
+  const holder = (node: ts.Node): ts.Node => {
+    let at = node.parent;
+    while (at !== undefined && !ts.isFunctionDeclaration(at)) at = at.parent;
+    return at ?? source;
+  };
+  /** Whether the handler calls a write, itself or through the names of its function it uses, however deep. */
+  const writes = (value: string, fn: ts.Node): boolean => {
+    const names = new Map(
+      nodesIn(fn).flatMap((n) => (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined ? [[n.name.text, n.initializer] as const] : [])),
+    );
+    const seen = new Set<string>();
+    const todo: ts.Node[] = [expressionOf(value)];
+    for (let node = todo.pop(); node !== undefined; node = todo.pop()) {
+      for (const inner of nodesIn(node)) {
+        if (ts.isPropertyAccessExpression(inner) && ts.isIdentifier(inner.expression) && inner.expression.text === "writes" && ["messages", "vault", "remove", "forget"].includes(inner.name.text)) return true;
+        if (ts.isIdentifier(inner) && !seen.has(inner.text) && names.has(inner.text)) {
+          seen.add(inner.text);
+          todo.push(names.get(inner.text)!);
+        }
+      }
+    }
+    return false;
+  };
+  for (const element of jsxIn(source)) {
+    for (const [handler, value] of element.attributes) {
+      if (/^on[A-Z]/.test(handler) && writes(value, holder(element.node)) && !lockedBy(element.attributes)) out.push(`${element.tag}: ${value}`);
+    }
+  }
+  return out;
+}
+
+test("D4: while a write of the sheet runs, and while Switchboard does the job, every control of the sheet that writes is locked", () => {
+  const code = readFileSync(join(ROOT, SHEET), "utf8");
+  assert.deepEqual(unlockedWrites(code), []);
+  // The lock is the write's busy flag or the job not here, and the tick's row and every field take it.
+  const sheet = nodesIn(parseSource(SHEET, code)).find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "ConnectionsSheet")!;
+  assert.deepEqual(initializers(sheet, "locked").map(printed), ["writes.busy || !view.editable"]);
+  const row = nodesIn(parseSource(SHEET, code)).find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "TickRow")!;
+  assert.deepEqual(jsxIn(row, "Pressable").map((e) => e.attributes.get("disabled")), ["locked"]);
+  // And the check sees a control that writes without it.
+  const planted = code.replace("disabled={locked || view.removed.waits !== null}", "disabled={view.removed.waits !== null}");
+  assert.notEqual(planted, code);
+  assert.deepEqual(unlockedWrites(planted).length, 1);
+  const field = code.replace("editable={!locked && view.rulesProblem === null}", "editable");
+  assert.notEqual(field, code);
+  assert.deepEqual(unlockedWrites(field).length, 2);
+  // A write reached through a name of its function, and one on another handler.
+  const named = code
+    .replace("onPress={() => writes.forget((doc) => withoutProject(doc, id))}", "onPress={() => forgetIt()}")
+    .replace("const service = props.messages.messagesService;", "const service = props.messages.messagesService;\n  const forgetIt = () => writes.forget((doc) => withoutProject(doc, id));")
+    .replace("disabled={locked || view.removed.waits !== null}", "disabled={view.removed.waits !== null}");
+  assert.notEqual(named, code);
+  assert.deepEqual(unlockedWrites(named).length, 1);
+  assert.deepEqual(unlockedWrites(field.replace("onBlur={keep}", "onFocus={keep}")).length, 2);
+  // A lock that does not hold it: `locked` under `&&` for disabled, `!locked` under `||` for editable.
+  const weak = code.replace("disabled={locked || view.removed.waits !== null}", "disabled={locked && view.removed.waits !== null}");
+  assert.notEqual(weak, code);
+  assert.deepEqual(unlockedWrites(weak).length, 1);
+  const weakField = code.replace("editable={!locked && view.rulesProblem === null}", "editable={!locked || view.rulesProblem === null}");
+  assert.notEqual(weakField, code);
+  assert.deepEqual(unlockedWrites(weakField).length, 2);
+});

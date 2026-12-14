@@ -47,6 +47,11 @@ export function loaded<T>(settings: { status: string; values?: T }): Loaded<T> {
   return settings.status === "ready" && settings.values ? settings.values : "unreadable";
 }
 
+/** A document's state (`loaded`) as a read the route and sheet views take: reading, failed, or read with its values. */
+export function readOf<T>(value: Loaded<T>): Read<T> {
+  return value === "loading" ? { state: "reading" } : value === "unreadable" ? { state: "failed" } : { state: "read", value };
+}
+
 /** A box's state word with its dot; no dot for a project without a box, or while the list loads. */
 export interface BoxPart {
   word: string;
@@ -219,8 +224,8 @@ function routesOf(list: readonly ModelProject[], messages: MessagesSettings, act
     return { id, title: p?.title ?? id, listed: p !== undefined };
   };
   const { vault } = inputs;
-  const services: Read<RouteServices> =
-    vault === "loading" ? { state: "reading" } : vault === "unreadable" ? { state: "failed" } : { state: "read", value: { vault, nameOf: (id) => end(id).title } };
+  const read = readOf(vault);
+  const services: Read<RouteServices> = read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
   const routes: ModelRoute[] = [...first].map(([key, rule]) => ({
     key,
     from: end(rule.fromProject),

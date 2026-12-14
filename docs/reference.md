@@ -31,8 +31,8 @@
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
 - **Connections:** a *Connections* tab that shows what each project uses (box, Claude account, Agent Vault
-  services), as a list sorted by project, by account or by service, or as a map, and changes nothing ([The
-  Connections tab](#the-connections-tab)).
+  services) and its routes, as a list sorted by project, by account, by service or by route, or as a map, and
+  changes a project's routes in its sheet *Change…* ([The Connections tab](#the-connections-tab)).
 - **Boxes:** an optional *Boxes* tab with each project's box and the boxes no project uses, read from a program
   the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
   same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
@@ -333,14 +333,14 @@ What the box command is called with, and what its exit codes mean, is in [Setup]
 
 ## The Connections tab
 
-The tab only reads: Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
+The tab reads Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
 through Paseo's own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes
 tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads it, and shared with it), the plugin's
 settings documents `agent-vault`, `claude-accounts` and `messages`, and, for the state of the routes, the notes on the
 pair rules (`agent-vault.sb.pair-notes`) and the listener's state (`agent-vault.sb.listener.status`), the Messages
-tab's two reads, shared with it and read as often as the box list. It makes no other call and changes nothing; every
-change is made in the other tabs. The one thing
-it keeps is whether this device shows the list or the map, in the plugin's device settings (`device`), never on
+tab's two reads, shared with it and read as often as the box list. It changes a project's routes in its sheet
+[*Change…*](#changing-a-projects-routes) while the job of messages is here; everything else is changed in the other
+tabs. It keeps whether this device shows the list or the map, in the plugin's device settings (`device`), never on
 the host.
 
 A route lets the agents of one project message those of another (or of their own, *Within this project*): one per
@@ -402,6 +402,42 @@ such as that the account is the active one, after the pill.
   and its pill (on a phone at the left of its own line). *Find a project* finds a route by either of its projects.
 
 Pressing a project in the lists by account or by service shows it opened in the list by projects.
+
+### Changing a project's routes
+
+While the job of messages is here (not with Switchboard), *Change…* stands at the right end below a project's *More*
+lines, in its card in the list and in its card below the map, and at the right of each line in the list by routes,
+where it opens the sheet of the route's sending project. The sheet changes only what is the project's own in the
+messages settings, and saves each change right away; a change that can't be made says why in one line and changes
+nothing. While a change is saved, every control of the sheet waits.
+
+- **Routes:** every other project Paseo lists with a root path, each with a tick and the route's pill: ticked, its
+  agents may message that project; ticking starts there the first provider's default model, in plan mode where it has
+  one. A route to a project without a root path, or one Paseo no longer lists, stands below, only to untick. No route
+  can be added while the most routes are set, or while Paseo's providers are read, can't be read or offer none.
+- **Schedules set by agents:** the switch *Agents may set up schedules here*, with its limits in one line.
+- **Details:** for each route its agent (provider, model and mode; a new provider starts at its default model) and
+  *Archive when done*, which can't be changed while the route has two rules (remove it and set it again); *Within this
+  project*, the switch *Agents here may message each other*; the limits for schedules set by agents (each kept when its
+  field is left with a whole number in its range); the providers, models and modes approved for them, each with
+  *Remove*, and *Approve* for one more; the project's current agent schedules, each with *Delete*, asked once more; and
+  *More* shows what agents here are told, with every address in it as `<address for agents>`.
+- A project without the messages service gets one sentence above *Add the Service*, which adds that one service to
+  its list as the Agent Vault tab's switch would, or says why it can't (Agent Vault's catalog is read, can't be read or
+  does not list the service, or the service clashes with one the project uses).
+
+Where something would pass a limit (the most routes, the most approvals, the most projects with settings for
+messages), the control is off and says why before it is pressed.
+
+While Switchboard still does the job, the sheet says so with *Open in Messages ›* and changes nothing; while messages
+are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
+neither the tab's project list nor a fresh read of Paseo's lists has, stand in a card *Removed projects* below the
+list by projects and below the map, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May
+message … · receives from … · within the project on or off · schedules set by agents on or off, at most 3*) and
+*Change…*: its sheet shows the same (with how many are kept, *1 of at most 3*), its agent schedules and *Remove Its
+Settings*, which removes its routes from and to it, its switch within it and its rules for schedules set by agents in
+one save. The sheet reads Paseo's lists again when it opens. Remove waits while Paseo lists the project again, while it
+has agent schedules (delete them first) and while Paseo's project or schedule list is being read or can't be read.
 
 While a source is being read, what it gives says *Checking…* and its big number shows *…*. Without a box overview (no
 box command set, or it failed) or when the box list could not be read, the box column is left out and one sentence

@@ -172,7 +172,24 @@ every connected app gets anyway, and, for the state of the routes between projec
 makes, with the same query keys: `agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, as often as the
 box list. It changes nothing but whether this device shows the list or the map, kept in the plugin's device settings,
 never on the host. It shows names and fixed words only: no address (Infisical, proxy, gateway, Git, preview, the
-listener's address or port, the address for agents), token, folder path or credential file, not even behind *More*
-or on the map; of the listener's answer only its state counts, and a note on a route is shown with the fixed text the
-server sends for its kind. It reads no data of another plugin.
+listener's address or port, the address for agents), token, folder path or credential file, not even behind *More*,
+on the map or in the sheet (what agents are told is shown with every address in it in fixed words); of the
+listener's answer only its state counts, and a note on a route is shown with the
+fixed text the server sends for its kind. It reads no data of another plugin.
+
+While the job of messages is here, a project's sheet *Change…* is the tab's one place that writes host settings, and
+only these (N7, checked on the parsed code): in the messages document the project's routes out, its messages within
+it, its rules for schedules set by agents and, for a project Paseo no longer lists, its whole entry, each through its
+named function (`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
+`withoutProject` in `shared/switchboard/settings.ts`), and in the Agent Vault settings one service added to the
+project's list (`addSingleService` in `shared/assignment.ts`, the picker's own switch-on, A8). Each is applied to the
+document as saved by then; the route writes refuse while Switchboard does the job (RW1), and the sheet offers no
+change then, *Add the Service* neither. Its one other action deletes one of the
+project's agent schedules in Paseo, through the plugin's own `agent-vault.sb.agent-schedules.delete`, whose server
+side deletes only an agent schedule Paseo lists with a valid mark, and only while the job is here. For its choices it reads, only while a sheet is open, the agent schedules
+(`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
+Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose
+projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own
+RPCs, which its server part already offers (the catalog is the one the *Agent Vault* tab reads); the sheet adds no
+request to Paseo or Infisical of its own.
 

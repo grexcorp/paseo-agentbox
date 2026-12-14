@@ -48,7 +48,7 @@ import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useDialogWrite } from "./dialog-write";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
-import { PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { PROJECT_MARK } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { typeScale } from "./type-scale";
 import {
@@ -58,6 +58,7 @@ import {
   Choice,
   Facts,
   type Fact,
+  fieldStyle,
   FoldingSection,
   Meter,
   Notice,
@@ -595,21 +596,6 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
       </Modal.Content>
     </Modal>
   );
-}
-
-/** A one-line text field of the dialogs, outlined in the danger color while what it holds is refused. */
-function fieldStyle(theme: PluginTheme, error: boolean) {
-  const scale = typeScale(theme.fontSize);
-  return {
-    height: scale.px(36),
-    borderRadius: SMALL_RADIUS.field,
-    borderWidth: 1,
-    borderColor: error ? theme.colors.statusDanger : theme.colors.border,
-    backgroundColor: theme.colors.surface1,
-    color: theme.colors.foreground,
-    paddingHorizontal: 12,
-    fontSize: scale.base,
-  };
 }
 
 /** A sentence under a field: what is wrong in the danger color, else a quiet hint. */

@@ -18,3 +18,7 @@ export const SB_THREADS_KEY = ["agent-vault", "sb", "threads"];
  * Switchboard's token over; nothing else of the takeover's status changes it.
  */
 export const tokenKey = (status: { imported: { at: string } | null } | undefined) => [...SB_TOKEN_KEY, status?.imported?.at ?? null];
+/** The Switchboard part's reads for the Connections tab's sheet: Paseo's lists (projects with root paths, providers), the agent schedules, a project's instructions. */
+export const SB_LISTS_KEY = ["agent-vault", "sb", "lists"];
+export const SB_AGENT_SCHEDULES_KEY = ["agent-vault", "sb", "agent-schedules"];
+export const sbInstructionsKey = (projectId: string, revision: string | null) => ["agent-vault", "sb", "instructions", projectId, revision];

@@ -1,5 +1,6 @@
 import { conflictsWith } from "./hosts";
 import type { CatalogService } from "./rpc";
+import { assignedServices, setAssignment, type Changed, type Settings } from "./settings";
 
 /**
  * A project's assignment is a list of entries: a service name, or `bundle:<name>` for a whole
@@ -239,6 +240,19 @@ export function setSingleService(
 }
 
 /**
+ * Switches one service on in a list: the one switch-on rule, for the Agent Vault tab's picker and `addSingleService`.
+ * The list with it added as a single entry (`setSingleService`), or, when it clashes with a service the list uses
+ * (`switchOnClash`), the list as it is with that clash, which the caller says in the picker's words.
+ */
+export function switchServiceOn(entries: readonly string[], name: string, catalog: readonly Listed[]): { entries: string[]; clash: SwitchOnClash | null } {
+  // setSingleService leaves the list as it is on a clash; the clash is handed back so the caller can say it.
+  return { entries: setSingleService(entries, name, true, catalog), clash: switchOnClash(entries, name, catalog) };
+}
+
+/** Why a service can't be added: the catalog does not list it. */
+export const notInCatalog = (name: string) => `${name} isn't in Agent Vault's catalog, so it can't be added.`;
+
+/**
  * Takes a service a bundle leaves out as a single service, so it wins its host. Single entries it
  * clashes with are removed; services from other bundles that clash with it are then left out instead.
  */
@@ -252,4 +266,27 @@ export function preferService(entries: readonly string[], name: string, catalog:
     ).map((c) => c.b),
   );
   return tidy([...entries.filter((e) => !rivals.has(e)), name]);
+}
+
+/**
+ * The settings with `name` switched on in `projectId`'s list, as the Agent Vault tab's picker switches it on
+ * (`switchServiceOn` on the list the project has now, the defaults without its own, saved through `changeProjectList`):
+ * the one way another tab adds a service to a project (the Connections tab's "Add the Service"). A clash with a service
+ * the list uses is refused with the picker's words, and a service the catalog does not list with one sentence; a
+ * service the list reaches already changes nothing.
+ */
+export function addSingleService(settings: Settings, projectId: string, name: string, catalog: readonly Listed[]): Changed<Settings> {
+  if (!catalog.some((s) => s.name === name)) return { values: settings, problem: notInCatalog(name) };
+  if (expandEntries(assignedServices(settings, projectId), catalog).services.includes(name)) return { values: settings, problem: null };
+  const { clash } = switchServiceOn(assignedServices(settings, projectId), name, catalog);
+  if (clash !== null) return { values: settings, problem: describeSwitchOnClash(clash) };
+  return changeProjectList(settings, projectId, (list) => switchServiceOn(list, name, catalog).entries);
+}
+
+/**
+ * The settings with `projectId`'s own list made `next` of the list it has now (its own, or the defaults it follows):
+ * the one place a project's list is changed from what it is, for the Agent Vault tab's picker and `addSingleService`.
+ */
+export function changeProjectList(settings: Settings, projectId: string, next: (entries: string[]) => readonly string[]): Changed<Settings> {
+  return setAssignment(settings, projectId, next(assignedServices(settings, projectId)));
 }

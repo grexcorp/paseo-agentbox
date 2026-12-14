@@ -21,7 +21,6 @@ import {
   type PickRow,
   type ProjectRow,
   type RouteLine as MoreRoute,
-  type RoutePill as Pill,
   type RouteRow,
   type Section,
   type TabState,
@@ -30,27 +29,31 @@ import {
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
 import { columns, columnsShown, MAP, moreColumns, PROJECT_CARD, projectNodeHeight, ROUTE_MARK, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
 import { mapLeast, mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
-import { connectionsModel, loaded, type RouteEnd as End } from "./connections-model";
+import { connectionsModel, loaded, readOf, type RouteEnd as End } from "./connections-model";
+import { ConnectionsSheet } from "./connections-sheet";
+import { useSbLists } from "./connections-sheet-reads";
+import { idLabel, leftOf, removedProjects } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
-import { ROUTE_WORDS } from "./sb-routes";
+import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { CARD_RADIUS, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
 import { typeScale, type TypeScale } from "./type-scale";
-import { AccountMark, AccountPiece, AttentionCard, Button, CountPill, Facts, type FactJump, ProjectMark, ProjectName, StateDot, StateLine, StatusPill, usePhone, WordSlot } from "./visuals";
+import { AccountMark, AccountPiece, AttentionCard, Button, CountPill, Facts, type FactJump, ProjectMark, ProjectName, StateDot, StateLine, usePhone } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
  * Agent Vault services) and which projects may message each other (its routes), as a list sorted by
- * project, by account, by service or by route, or, on a wide screen, as a map. View only: it reads
- * what the other tabs read (the box list with the Boxes tab's query, the settings documents, the
- * notes on the pair rules and the listener's state with the Messages tab's keys, Paseo's project
- * list) and changes nothing but which view this device shows; each line jumps to the tab where it is
- * changed. What it shows comes from the model (`client/connections-model.ts`) and the list and the
- * map made of it (`client/connections-list.ts`, `client/connections-map.ts`), names only, as plain
- * text.
+ * project, by account, by service or by route, or, on a wide screen, as a map. It reads what the
+ * other tabs read (the box list with the Boxes tab's query, the settings documents, the notes on the
+ * pair rules and the listener's state with the Messages tab's keys, Paseo's project list) and changes
+ * which view this device shows; each line jumps to the tab where it is changed. While the job of
+ * messages is here, "Change…" opens a project's sheet (`client/connections-sheet.tsx`), the one place
+ * the tab writes: its routes, its rules for schedules set by agents and its service list. What it
+ * shows comes from the model (`client/connections-model.ts`) and the list and the map made of it
+ * (`client/connections-list.ts`, `client/connections-map.ts`), names only, as plain text.
  */
 export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
@@ -89,11 +92,15 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   const views = useViewChoice();
+  // The project whose sheet "Change" is open; null while none is.
+  const [sheet, setSheet] = useState<string | null>(null);
 
+  const vaultLoaded = loaded(vaultSettings);
+  const vaultKnown = readOf(vaultLoaded);
   const model = connectionsModel({
     projects,
     boxes: answer,
-    vault: loaded(vaultSettings),
+    vault: vaultLoaded,
     claude: loaded(claudeSettings),
     messages,
     notes: notesRead(notes),
@@ -101,6 +108,13 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     now: Date.now(),
   });
   const view = connectionsView(model, state);
+  // Changes are offered only while the job is here (`jobHere`, through the model); Paseo's lists are read only then,
+  // for the projects Paseo no longer lists and the sheet's choices.
+  const editable = messagesValues !== null && !model.withSwitchboard;
+  const { latest } = useSbLists(editable);
+  // What is left of each project Paseo no longer lists, as Switchboard's list of removed projects said it.
+  const removed = editable ? removedProjects(messagesValues, latest, projects).map((id) => ({ id, label: idLabel(id), left: leftOf(messagesValues, id, projects, null) })) : [];
+  const change = editable ? (id: string) => setSheet(id) : undefined;
   // Paseo's Interface size, worked out once per drawing: the text and every width that holds text follow it.
   const scale = typeScale(theme.fontSize);
   const compact = layout.compact || (width !== null && width < wideMin(scale, view.columns.routes !== null));
@@ -162,7 +176,15 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
             onJump={jump}
           />
           {map.card !== null ? (
-            <MapCardView card={map.card} columns={view.columns} refs={refs} look={look} onPick={(id) => setSelection({ kind: "project", key: id })} onJump={jump} />
+            <MapCardView
+              card={map.card}
+              columns={view.columns}
+              refs={refs}
+              look={look}
+              onPick={(id) => setSelection({ kind: "project", key: id })}
+              onJump={jump}
+              onChange={change}
+            />
           ) : null}
         </>
       ) : null}
@@ -179,6 +201,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
               <ProjectLine
                 key={row.id}
                 row={row}
+                onChange={change}
                 refs={refs}
                 compact={compact}
                 columns={view.columns}
@@ -189,11 +212,66 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
             ) : row.kind === "pick" ? (
               <PickLine key={row.id} row={row} refs={refs} look={look} onPress={() => setState((s) => showProject(s, row.id))} />
             ) : (
-              <RouteLine key={row.id} row={row} refs={refs} look={look} />
+              <RouteLine key={row.id} row={row} refs={refs} look={look} onChange={change} />
             ),
           )}
         </ListSection>
       ))}
+      {(map !== null || state.pivot === "projects") && removed.length > 0 && change !== undefined ? <RemovedCard rows={removed} look={look} onChange={change} /> : null}
+      {sheet !== null && messagesValues !== null ? (
+        <ConnectionsSheet
+          key={sheet}
+          projectId={sheet}
+          projects={projects}
+          messages={messagesValues}
+          vault={vaultKnown}
+          routes={model.routes ?? []}
+          theme={theme}
+          close={() => setSheet(null)}
+          onJump={(tab) => {
+            setSheet(null);
+            nav.openTab(tab);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * The projects Paseo no longer lists that the messages document still holds settings for, below the list by projects
+ * and below the map, each by its ID with what is left of it and "Change…", whose sheet offers only Remove Its Settings.
+ */
+function RemovedCard({ rows, look, onChange }: { rows: ReadonlyArray<{ id: string; label: string; left: string }>; look: Look; onChange(id: string): void }) {
+  const { theme, quiet, scale } = look;
+  return (
+    <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <SettingsRow label={CONNECTION_TEXTS.removedTitle} hint={CONNECTION_TEXTS.removedHint} />
+      {rows.map((row) => (
+        <View key={row.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: ROW_PADDING, paddingVertical: 8 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base }}>
+              {row.label}
+            </Text>
+            <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.left}</Text>
+          </View>
+          <ChangeButton title={row.label} theme={theme} onPress={() => onChange(row.id)} />
+        </View>
+      ))}
+    </AttentionCard>
+  );
+}
+
+/** "Change…", read with the project it changes. */
+function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginTheme; onPress(): void }) {
+  return <Button kind="plain" label={CONNECTION_TEXTS.change} accessibilityLabel={CONNECTION_TEXTS.changeLabel(title)} onPress={onPress} theme={theme} />;
+}
+
+/** "Change…" below a project's More panel, at its right end. */
+function ChangeLine({ title, card, look, onPress }: { title: string; card: CardShape; look: Look; onPress(): void }) {
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: card.paddingX, paddingVertical: 6 }}>
+      <ChangeButton title={title} theme={look.theme} onPress={onPress} />
     </View>
   );
 }
@@ -421,6 +499,7 @@ function ProjectLine({
   look,
   onToggle,
   onJump,
+  onChange,
 }: {
   row: ProjectRow;
   refs: ProjectRefs;
@@ -429,6 +508,8 @@ function ProjectLine({
   look: Look;
   onToggle(): void;
   onJump(jump: Jump): void;
+  /** Opens a project's sheet "Change"; absent while nothing can be changed here. */
+  onChange?(id: string): void;
 }) {
   const { theme, quiet, scale } = look;
   const more = row.more;
@@ -519,6 +600,7 @@ function ProjectLine({
         </View>
       )}
       {more !== null ? <MoreDetails more={more} card={card} compact={compact} columns={columns} refs={refs} look={look} onJump={onJump} /> : null}
+      {more !== null && onChange !== undefined ? <ChangeLine title={row.title} card={card} look={look} onPress={() => onChange(row.id)} /> : null}
     </View>
   );
 }
@@ -612,12 +694,6 @@ function RouteValue({ line, refs, look }: { line: MoreRoute; refs: ProjectRefs; 
   );
 }
 
-/** A route's state on its pill, in a slot as wide as the widest of the route words, so a pill that changes moves nothing beside it. */
-function RoutePill({ pill, align, theme }: { pill: Pill; align: "flex-start" | "flex-end"; theme: PluginTheme }) {
-  const sizers = ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
-  return <WordSlot sizers={sizers} shown={<StatusPill tone={pill.tone} label={pill.word} theme={theme} />} align={align} />;
-}
-
 /** A service or bundle name as a small tag, on one line: it never shrinks, so its words never wrap inside it. */
 function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
   const scale = typeScale(theme.fontSize);
@@ -663,7 +739,7 @@ function PickLine({ row, refs, look, onPress }: { row: PickRow; refs: ProjectRef
  * it does not work, and its pill at the right; on a phone the text across the width, then the pill at the left of its
  * own line.
  */
-function RouteLine({ row, refs, look }: { row: RouteRow; refs: ProjectRefs; look: Look }) {
+function RouteLine({ row, refs, look, onChange }: { row: RouteRow; refs: ProjectRefs; look: Look; onChange?(id: string): void }) {
   const { theme, quiet, scale } = look;
   const phone = usePhone();
   return (
@@ -687,6 +763,7 @@ function RouteLine({ row, refs, look }: { row: RouteRow; refs: ProjectRefs; look
       <View style={phone ? { marginRight: "auto" } : {}}>
         <RoutePill pill={row.pill} align={phone ? "flex-start" : "flex-end"} theme={theme} />
       </View>
+      {onChange !== undefined ? <ChangeButton title={row.from.title} theme={theme} onPress={() => onChange(row.from.id)} /> : null}
     </View>
   );
 }
@@ -1003,6 +1080,7 @@ function MapCardView({
   look,
   onPick,
   onJump,
+  onChange,
 }: {
   card: MapCard;
   columns: Columns;
@@ -1010,6 +1088,7 @@ function MapCardView({
   look: Look;
   onPick(id: string): void;
   onJump(jump: Jump): void;
+  onChange?(id: string): void;
 }) {
   const { theme, quiet, scale } = look;
   const shape = PROJECT_CARD.wide;
@@ -1025,6 +1104,7 @@ function MapCardView({
       <View style={frame}>
         {head(title)}
         <MoreDetails more={card.more} card={shape} compact={false} columns={columns} refs={refs} look={look} onJump={onJump} />
+        {onChange !== undefined ? <ChangeLine title={card.title} card={shape} look={look} onPress={() => onChange(card.id)} /> : null}
       </View>
     );
   }

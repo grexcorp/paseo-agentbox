@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import ts from "typescript";
 import {
+  addSingleService,
+  notInCatalog,
+  switchServiceOn,
   bundleEntry,
   bundleOf,
   describeAssignment,
@@ -14,8 +18,11 @@ import {
   switchOnClash,
 } from "../shared/assignment";
 import { conflictsWith, findConflicts, hostKeys } from "../shared/hosts";
+import { assignedServices, setAssignment, settingsSchema as vaultSettingsSchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { nth } from "./harness";
+import { nodesIn, parseSource, printed } from "./source-code";
+import { sourcesIn } from "./sources";
 
 /*
  * Invariants A1-A7 of the assignment logic, checked over generated catalogs and entry lists. Pools
@@ -474,4 +481,55 @@ test("final review: switching on a service that clashes with one saved meanwhile
   assert.match(describeSwitchOnClash(switchOnClash(whole, "svc-api2", catalog)!), /Use “Use svc-api2 instead”/);
   // Without a clash it is switched on as before.
   assert.deepEqual(setSingleService([], "svc-api2", true, catalog), ["svc-api2"]);
+});
+
+test("A8: Add the Service (the Connections tab) is the picker's switch-on applied to the project's list: the same list, refused with the picker's words on a clash or with one sentence when the catalog does not list it, and no write when the project has it already", () => {
+  const vaultArb = validCaseArb.chain(({ catalog, entries }) =>
+    fc.record({
+      catalog: fc.constant(catalog),
+      own: fc.boolean(),
+      entries: fc.constant(entries),
+      name: fc.constantFrom(...SERVICE_POOL),
+    }),
+  );
+  fc.assert(
+    fc.property(vaultArb, ({ catalog, own, entries, name }) => {
+      const vault = vaultSettingsSchema.parse(own ? { assignments: { p: entries } } : { defaultServices: entries });
+      const added = addSingleService(vault, "p", name, catalog);
+      const listed = assignedServices(vault, "p");
+      const clash = switchOnClash(listed, name, catalog);
+      if (catalog.every((s) => s.name !== name)) {
+        assert.deepEqual(added, { values: vault, problem: notInCatalog(name) });
+      } else if (expandEntries(listed, catalog).services.includes(name)) {
+        assert.deepEqual(added, { values: vault, problem: null });
+        assert.equal(added.values, vault);
+      } else if (clash !== null) {
+        assert.deepEqual(added, { values: vault, problem: describeSwitchOnClash(clash) });
+        // The picker's switch-on on a clash: the list reaches what it reached, with the clash to say.
+        const switched = switchServiceOn(listed, name, catalog);
+        assert.deepEqual(switched.clash, clash);
+        assert.deepEqual(expandEntries(switched.entries, catalog).services, expandEntries(listed, catalog).services);
+      } else {
+        assert.deepEqual(added, setAssignment(vault, "p", setSingleService(listed, name, true, catalog)));
+        // The picker's switch-on, the one rule both take.
+        assert.deepEqual(switchServiceOn(listed, name, catalog), { entries: setSingleService(listed, name, true, catalog), clash: null });
+        assert.ok(expandEntries(assignedServices(added.values, "p"), catalog).services.includes(name));
+      }
+    }),
+    params,
+  );
+});
+
+test("A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list (null); a list made from the one a project has goes through changeProjectList", () => {
+  const calls = (name: string) =>
+    sourcesIn(["client"]).flatMap(([file, code]) =>
+      nodesIn(parseSource(file, code))
+        .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name)
+        .map((call): [string, string[]] => [file, call.arguments.map(printed)]),
+    );
+  assert.deepEqual(calls("setSingleService").map(([file, args]) => [file, args[2]]), [["client/bundle-picker.tsx", "false"]]);
+  assert.deepEqual(calls("switchServiceOn").map(([file]) => file), ["client/bundle-picker.tsx"]);
+  assert.deepEqual(new Set(calls("addSingleService").map(([file]) => file)), new Set(["client/connections-sheet.tsx"]));
+  assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
+  assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });

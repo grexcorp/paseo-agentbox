@@ -457,9 +457,38 @@ const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "
 const ROUTE_READS = "client/sb-route-reads.ts";
 
 /**
- * What would let the Connections tab do more than read: a module of its import graph that is part of
- * the daemon, makes a request other than the box list and the routes' two reads, opens a link, reads
- * another settings document, or a connections module that writes. Empty when it only reads.
+ * The one home of the sheet's requests: Paseo's lists while the job is here, and while a sheet is open the agent
+ * schedules, the project's instructions, Agent Vault's catalog and the delete of one agent schedule.
+ */
+const SHEET_READS = "client/connections-sheet-reads.ts";
+const SHEET_RPCS = ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "catalogRpc", "deleteAgentScheduleRpc"];
+
+/** The one place the tab writes: the sheet, through `useSheetWrites` (what it may write: test/connections.sheet.test.ts). */
+const SHEET = "client/connections-sheet.tsx";
+
+/** A settings write, or a reload of a query (however the query client or the query's answer is reached). */
+const WRITES_OR_RELOADS =
+  /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|resetQueries|removeQueries|fetchQuery|prefetchQuery|setQueryData|ensureQueryData|\.refetch\b/g;
+const RELOADS = ["invalidateQueries", "refetchQueries", "resetQueries", "removeQueries", "fetchQuery", "prefetchQuery", "setQueryData", "ensureQueryData", "refetch"];
+
+/** Whether the code's one reload, read from its parsed code, is `….invalidateQueries({ queryKey: SB_AGENT_SCHEDULES_KEY })`. */
+function onlySchedulesReload(code: string): boolean {
+  const reloads = nodesIn(parseSource(SHEET_READS, code)).filter((n): n is ts.PropertyAccessExpression => ts.isPropertyAccessExpression(n) && RELOADS.includes(n.name.text));
+  if (reloads.length !== 1 || reloads[0]!.name.text !== "invalidateQueries") return false;
+  const call = reloads[0]!.parent;
+  if (!ts.isCallExpression(call) || call.expression !== reloads[0] || call.arguments.length !== 1) return false;
+  const argument = call.arguments[0]!;
+  if (!ts.isObjectLiteralExpression(argument) || argument.properties.length !== 1) return false;
+  const key = argument.properties[0]!;
+  return ts.isPropertyAssignment(key) && propertyName(key.name) === "queryKey" && ts.isIdentifier(key.initializer) && key.initializer.text === "SB_AGENT_SCHEDULES_KEY";
+}
+
+/**
+ * What would let the Connections tab do more than read, and write from the sheet: a module of its import graph that
+ * is part of the daemon, makes a request other than the box list, the routes' two reads and the sheet's, opens a
+ * link, reads another settings document, or a connections module that writes, but the sheet's one writer of the
+ * messages document and the Agent Vault settings and the sheet reads' one reload of the agent schedules after a
+ * delete. Empty when it holds.
  */
 function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
   const problems: string[] = [];
@@ -467,21 +496,31 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
   for (const [file, code] of graph) {
     if (!file.startsWith("client/") && !file.startsWith("shared/")) problems.push(`${file} is not client or shared code`);
     for (const [call, arg] of [...code.matchAll(/\buseRpc\((\w*)/g)].map((m) => [m[0], m[1]])) {
-      const allowed = (file === "client/box-list.ts" && arg === "boxesRpc") || (file === ROUTE_READS && (arg === "pairNotesRpc" || arg === "listenerStatusRpc"));
+      const allowed =
+        (file === "client/box-list.ts" && arg === "boxesRpc") ||
+        (file === ROUTE_READS && (arg === "pairNotesRpc" || arg === "listenerStatusRpc")) ||
+        (file === SHEET_READS && SHEET_RPCS.includes(arg!));
       if (!allowed) problems.push(`${file}: ${call}`);
     }
-    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS) problems.push(`${file} runs a query`);
+    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS && file !== SHEET_READS) {
+      problems.push(`${file} runs a query`);
+    }
     for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
       if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
     }
     for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
       const allowed =
         (file === "client/settings-store.ts" && (definition === "settingsDefinition" || definition === "deviceSettings")) ||
-        (file === "client/connections-screen.tsx" && (definition === "claudeSettingsDefinition" || definition === "messagesDefinition"));
+        (file === "client/connections-screen.tsx" && (definition === "claudeSettingsDefinition" || definition === "messagesDefinition")) ||
+        (file === SHEET && definition === "messagesDefinition");
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
-    if (/^client\/connections-/.test(file) && /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|refetch\(/.test(code)) {
-      problems.push(`${file} writes or reloads`);
+    if (/^client\/connections-/.test(file) || file === ROUTE_READS) {
+      for (const [found] of code.matchAll(WRITES_OR_RELOADS)) {
+        // The sheet reads' one reload: the agent schedules' key, after a delete.
+        const allowed = (file === SHEET && found === "useSettingsUpdater") || (file === SHEET_READS && found === "invalidateQueries" && onlySchedulesReload(code));
+        if (!allowed) problems.push(`${file} writes or reloads: ${found}`);
+      }
     }
     for (const [call, key] of [...code.matchAll(/\buseDeviceSetting\("(\w+)"\)/g)].map((m) => [m[0], m[1]])) {
       if (key !== "connectionsView") problems.push(`${file}: ${call} writes ${key} of the device settings`);
@@ -493,16 +532,17 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS)) {
     const allowed =
       (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
-      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay"));
+      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay")) ||
+      (file === SHEET && inside === "useSheetWrites");
     if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   }
-  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts", "client/sb-routes.ts", ROUTE_READS]) {
+  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts", "client/sb-routes.ts", ROUTE_READS, SHEET, SHEET_READS, "client/connections-sheet-view.ts"]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
   }
   return problems;
 }
 
-test("N7: the Connections tab only reads: no module it imports, however deep, sends a request but the box list, reads another settings document, opens a link or is daemon code", () => {
+test("N7: the Connections tab reads, and writes only from its sheet: no module it imports, however deep, sends a request but the box list's, the routes' and the sheet's, reads another settings document, opens a link, writes elsewhere or is daemon code", () => {
   assert.deepEqual(readOnlyProblems(), []);
 });
 
@@ -523,6 +563,28 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   }
   // A write in the screen itself, too.
   assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
+  // The sheet's allowances stay where they are: another request in its reads, a reload or a save in the sheet, the
+  // updater outside its one writer, the updater or a reload in the screen.
+  const sheet = readFileSync(join(ROOT, SHEET), "utf8");
+  const reads = readFileSync(join(ROOT, SHEET_READS), "utf8");
+  const planted: Array<[string, string, string]> = [
+    [SHEET_READS, `${reads}\nimport { setTokenRpc } from "../shared/switchboard/rpc";\nexport const useSet = () => useRpc(setTokenRpc);\n`, `${SHEET_READS}: useRpc(setTokenRpc`],
+    [SHEET, `${sheet}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`, `${SHEET} writes or reloads: invalidateQueries`],
+    [SHEET_READS, `${reads}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`, `${SHEET_READS} writes or reloads: invalidateQueries`],
+    [SHEET, `${sheet}\nexport const put = (d: { save(): void }) => d.save();\n`, `${SHEET} writes or reloads: .save(`],
+    [SHEET, `${sheet}\nexport function useOther() { return useSettingsUpdater(useVaultSettings()); }\n`, `${SHEET} writes settings in useOther`],
+    [file, `${real}\nimport { useSettingsUpdater } from "./settings-store";\nexport const useW = () => useSettingsUpdater(useVaultSettings());\n`, `${file} writes or reloads: useSettingsUpdater`],
+    [file, `${real}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`, `${file} writes or reloads: invalidateQueries`],
+    // The sheet reads' reload of another key, a second reload beside it, and reloads under other names.
+    [SHEET_READS, reads.replace("invalidateQueries({ queryKey: SB_AGENT_SCHEDULES_KEY })", "invalidateQueries({ queryKey: SB_LISTS_KEY })"), `${SHEET_READS} writes or reloads: invalidateQueries`],
+    [SHEET_READS, `${reads}\nexport const again = (c: { resetQueries(): void }) => c.resetQueries();\n`, `${SHEET_READS} writes or reloads: resetQueries`],
+    [file, `${real}\nexport const again = (q: { refetch(): void }) => { const r = q.refetch; r(); };\n`, `${file} writes or reloads: .refetch`],
+    [ROUTE_READS, `${readFileSync(join(ROOT, ROUTE_READS), "utf8")}\nexport const again = (c: { removeQueries(): void }) => c.removeQueries();\n`, `${ROUTE_READS} writes or reloads: removeQueries`],
+  ];
+  for (const [where, code, expected] of planted) {
+    const problems = readOnlyProblems(new Map([[where, code]]));
+    assert.ok(problems.some((p) => p.startsWith(expected)), `${expected}\n${problems.join("\n")}`);
+  }
 });
 
 test("N7: the read-only check fails on a settings write anywhere in the tab's graph, not only in its own modules", () => {
@@ -663,7 +725,7 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 
 test("the Connections tab's texts write an ellipsis as one character", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx"]) {
+  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx", "connections-sheet.tsx", "connections-sheet-view.ts", "connections-sheet-reads.ts"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
@@ -1311,19 +1373,27 @@ test("each kind of row is drawn by its own line, which takes that kind alone: a 
   assert.ok(jsxIn(route).some((e) => e.attributes.get("accessibilityLabel") === "row.title"));
 });
 
-test("a route's pill stands in a slot as wide as the widest of the route words, wherever a route stands: More's lines and the list by routes", () => {
-  const screen = SCREEN();
-  const pill = screenFunction(screen, "RoutePill");
+const PILL_FILE = "client/route-pill.tsx";
+const SHEET_FILE = "client/connections-sheet.tsx";
+
+test("a route's pill stands in a slot as wide as the widest of the route words, wherever a route stands: More's lines, the list by routes and the sheet's ticks", () => {
+  const code = readFileSync(join(ROOT, PILL_FILE), "utf8");
+  const pill = functionIn(PILL_FILE, "RoutePill", code);
   assert.deepEqual(initializers(pill, "sizers").map(printed), ['ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme}/>)']);
   assert.deepEqual(returnedJsx(pill).map((e) => [e.tag, e.attributes.get("sizers"), e.attributes.get("align")]), [["WordSlot", "sizers", "align"]]);
-  const source = parseSource(SCREEN_FILE, screen);
+  const source = parseSource(PILL_FILE, code);
   const words = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-routes"');
   assert.ok(words !== undefined && printed(words.importClause!).includes("ROUTE_WORDS"));
-  // No other slot or state pill on the screen: every route's pill is this one.
-  const own = source.statements.find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "RoutePill")!;
-  const outside = (tag: string) => jsxIn(source, tag).filter((e) => !nodesIn(own).includes(e.node));
-  assert.deepEqual([...outside("WordSlot"), ...outside("StatusPill")].map((e) => e.tag), []);
+  // No other slot or state pill on the screen or the sheet: every route's pill is this one, imported from its one home.
+  for (const file of [SCREEN_FILE, SHEET_FILE]) {
+    const own = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
+    assert.deepEqual([...jsxIn(own, "WordSlot"), ...jsxIn(own, "StatusPill")].map((e) => e.tag), [], file);
+    const from = own.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./route-pill"');
+    assert.ok(from !== undefined && printed(from.importClause!).includes("RoutePill"), file);
+    assert.ok(!nodesIn(own).some((n) => ts.isFunctionDeclaration(n) && n.name?.text === "RoutePill"), file);
+  }
   assert.ok(jsxIn(functionIn(SCREEN_FILE, "MoreDetails"), "RoutePill").length === 1 && jsxIn(functionIn(SCREEN_FILE, "RouteLine"), "RoutePill").length === 1);
+  assert.deepEqual(jsxIn(functionIn(SHEET_FILE, "TickRow"), "RoutePill").map((e) => e.attributes.get("pill")), ["tick.pill"]);
 });
 
 test("the tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two", () => {

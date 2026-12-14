@@ -12,9 +12,9 @@ import {
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
-import { describeAssignment, entryLabel } from "../shared/assignment";
+import { changeProjectList, describeAssignment, entryLabel } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignedServices, setAssignment, setDefaultServices, type Settings } from "../shared/settings";
+import { assignedServices, setAssignment, setDefaultServices, type Changed, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
@@ -114,9 +114,9 @@ export function ProjectServicesEditor({
   const entries = assignedServices(values, projectId);
 
   const change = useCallback(
-    async (next: (v: Settings) => string[] | null) => {
+    async (write: (v: Settings) => Changed<Settings>) => {
       setBusy(true);
-      const said = await updateChanged(update, (v) => setAssignment(v, projectId, next(v)), "Could not save the assignment");
+      const said = await updateChanged(update, write, "Could not save the assignment");
       setBusy(false);
       if (said !== null) toast.error(said);
       // The server applies the change a moment later; then the status shows the revocation.
@@ -146,7 +146,7 @@ export function ProjectServicesEditor({
             }
             value={ownEntry === undefined}
             disabled={off}
-            onValueChange={(defaults) => void change((v) => (defaults ? null : assignedServices(v, projectId)))}
+            onValueChange={(defaults) => void change((v) => (defaults ? setAssignment(v, projectId, null) : changeProjectList(v, projectId, (entries) => entries)))}
           />
         </SettingsCard>
       </SettingsSection>
@@ -154,7 +154,7 @@ export function ProjectServicesEditor({
         services={services}
         entries={entries}
         catalogError={catalogError ?? null}
-        onChange={(next) => change((v) => next(assignedServices(v, projectId)))}
+        onChange={(next) => change((v) => changeProjectList(v, projectId, next))}
         disabled={off}
         theme={theme}
       />

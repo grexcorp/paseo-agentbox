@@ -71,12 +71,13 @@ has the contract.
 ## Connections
 
 The *Connections* tab shows on one page what each project uses: its box, its Claude account and its Agent Vault
-services. Three big numbers (projects, Claude accounts, services) also choose how the list is sorted: by project,
-by account or by service; a search finds a project by its title. *More* opens a project in place, and each of its
-lines jumps to the tab where that is changed. On a wide screen, *List | Map* switches to a map: Claude accounts,
-projects and services in three columns with lines between them; pressing one shows what belongs to it. The tab only
-reads what the other tabs read and changes nothing but which view this device shows; it shows names only, never an
-address, a token or a path.
+services, and which projects may message each other. Four big numbers (projects, Claude accounts, services, routes)
+also choose how the list is sorted: by project, by account, by service or by route; a search finds a project by its
+title. *More* opens a project in place, and each of its lines jumps to the tab where that is changed. On a wide
+screen, *List | Map* switches to a map: Claude accounts, projects and services in three columns with lines between
+them; pressing one shows what belongs to it. Once this plugin sends the messages, *Change…* opens a project's sheet:
+which projects it may message, its schedules set by agents, and the messages service it needs. Everything else is
+changed in its own tab; the tab shows names only, never an address, a token or a path.
 
 ## Documentation
 

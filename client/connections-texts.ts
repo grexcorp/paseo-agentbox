@@ -1,5 +1,9 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
+import { ROUTE_WRITE_TEXTS, SCHEDULE_WRITE_TEXTS } from "../shared/switchboard/settings";
+
+/** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
+export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
 import { titleCase } from "./ui-texts";
 import { SETTINGS_TABS, type TabId } from "./nav";
@@ -19,7 +23,7 @@ const WITHIN = "Within this project";
  */
 
 export const CONNECTION_TEXTS = {
-  intro: "What each project uses. Changes are made in the other tabs.",
+  intro: "What each project uses and which projects may message each other. Routes and schedules set by agents change here, the rest in its own tab.",
   tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES, routes: ROUTES },
   /** A tile read aloud: the number before its label, a sentence (cannot be read) after it, and that one needs a look. */
   tileLabel: ({ value, label, state, attention }: { value: string; label: string; state: string; attention: boolean }) =>
@@ -105,6 +109,99 @@ export const CONNECTION_TEXTS = {
   /** The map's legend for the routes. */
   route: "Route",
   notWorking: "Not working",
+
+  /** Opens a project's sheet in place (no chevron: it does not leave the tab), below its More panel and on a route's row. */
+  change: titleCase("Change…"),
+  changeLabel: (title: string) => `Change ${title}…`,
+  /** Projects Paseo no longer lists that still have settings for messages here. */
+  removedTitle: "Removed projects",
+  removedHint: "Paseo no longer lists these projects. Their settings for messages are still here.",
+
+  /** The sheet "Change" of a project (client/connections-sheet.tsx). */
+  sheet: {
+    sub: "Messages and schedules set by agents",
+    inactive: sentence(SCHEDULE_WRITE_TEXTS.inactive),
+    routes: ROUTES,
+    routesHint: "A route lets agents here send messages to that project.",
+    noTargets: "No other project has a root path, so no route can be set.",
+    notListed: "No longer listed by Paseo",
+    noRootPath: "No root path: no agent can be started there",
+    full: sentence(ROUTE_WRITE_TEXTS.full),
+    listsReading: "Reading Paseo's providers…",
+    listsUnread: "Paseo's providers can't be read right now, so no route can be added.",
+    noProvider: "Paseo offers no provider, so no route can be added.",
+    agentSchedules: "Schedules set by agents",
+    agentSchedulesSwitch: "Agents may set up schedules here",
+    agentSchedulesOn: (cap: number, minutes: number, days: number) =>
+      `At most ${cap} at a time, runs at least ${minutes} minutes apart, ending within ${days} days. Each new one sends you a push.`,
+    agentSchedulesOff: "Off: agents here can't set up schedules.",
+    details: "Details",
+    routeTo: (title: string) => `Route to ${title}`,
+    agent: "Agent started there",
+    agentHint: "Provider, model, and what it may do on its own.",
+    provider: "Provider",
+    model: "Model",
+    mode: "Mode",
+    archive: "Archive when done",
+    archiveHint: "Archives the started agent once it marks its answer done.",
+    twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),
+    approvedTwice: "This project approves one provider, model and mode twice; remove one of them first.",
+    within: WITHIN,
+    withinSwitch: "Agents here may message each other",
+    withinHint: "For agents of one project that run in separate containers.",
+    limits: "Limits for schedules set by agents",
+    cap: "Schedules at a time",
+    interval: "Least time between runs",
+    expiry: "Must end within",
+    minutes: "minutes",
+    days: "days",
+    bounds: (min: number, max: number) => `From ${min} to ${max}.`,
+    approved: "Approved for schedules set by agents",
+    noneApproved: "None approved yet",
+    noneApprovedHint: "Agents can't set up schedules here until you approve a provider, model and mode.",
+    approve: titleCase("Approve"),
+    remove: titleCase("Remove"),
+    current: "Current schedules set by agents",
+    noSchedules: "No schedule set up by agents.",
+    schedulesReading: "Reading Paseo's schedules…",
+    schedulesUnread: "Paseo's schedules can't be read right now.",
+    schedulesUnusable: "The plugin's private folder can't be used, so the agent schedules can't be shown; the plugin log says why.",
+    deleteHint: "Delete removes the schedule from Paseo. Turning the switch off stops new ones, not these.",
+    delete: titleCase("Delete"),
+    notDeleted: "The schedule couldn't be deleted.",
+    cancel: titleCase("Cancel"),
+    nextRun: (when: string) => `Next run ${when} UTC`,
+    paused: "Paused",
+    ends: (date: string) => `Ends ${date}`,
+    told: "What agents here are told",
+    toldHint: "Added to the instructions of every agent here. It names the variables that hold the secrets, never their values.",
+    toldNone: "Nothing: no route starts or ends here and agent schedules are off.",
+    toldReading: "Reading the instructions…",
+    toldUnread: "The instructions can't be read right now.",
+    lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
+    catalogReading: "Reading Agent Vault's catalog…",
+    catalogUnread: "Agent Vault's catalog can't be read right now, so the service can't be added.",
+    agentAddress: "<address for agents>",
+    emptyId: "(empty project ID)",
+    left: {
+      none: "no project",
+      to: (names: string) => `May message ${names}`,
+      from: (names: string) => `receives from ${names}`,
+      within: (on: boolean) => `within the project ${on ? "on" : "off"}`,
+      schedules: (on: boolean, recorded: number | null, cap: number) =>
+        `schedules set by agents ${on ? "on" : "off"}, ${recorded === null ? `at most ${cap}` : `${recorded} of at most ${cap}`}`,
+    },
+    addService: titleCase("Add the Service"),
+    removedText: "Paseo no longer lists this project. Its settings for messages are still here.",
+    removeSettings: titleCase("Remove Its Settings"),
+    removeWaitsRows: "Remove waits until the project's agent schedules, listed below, are deleted.",
+    removeWaitsUnread: "Remove waits until Paseo's schedule list can be read.",
+    removeWaitsProjects: "Remove waits until Paseo's project list can be read.",
+    removeWaitsListed: "Paseo lists this project again, so its settings stay.",
+    saving: "Saving…",
+    saved: "Changes save right away.",
+    done: titleCase("Done"),
+  },
 
   /** A jump to the tab where something is changed or explained: it always names the tab. */
   openIn: (id: TabId) => titleCase(`Open in ${tabTitle(id)}`),
