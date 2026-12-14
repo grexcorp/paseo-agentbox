@@ -386,3 +386,34 @@ export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: stri
   if (kept.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
   return changed({ ...doc, silentConfirmed: { ...Object.fromEntries(kept), [scheduleId]: lastRunAt } });
 }
+
+/*
+ * The Messages tab's writes, each a change applied to the messages document as saved by then, as the Scheduled runs
+ * tab's above: the same document (nothing written) when there is nothing to change or when it is refused, with one
+ * sentence why; refused while Switchboard does the job. The listener's typed fields are saved by `saveDraft` in
+ * client/sb-messages-view.ts, and the takeover's writes are `applyImport`, `switchTo` and `switchBack`.
+ */
+
+/** Why a write of the Messages tab is refused, besides `SCHEDULE_WRITE_TEXTS.inactive`. */
+export const MESSAGES_WRITE_TEXTS = {
+  badService: "This isn't a name of an Agent Vault service",
+} as const;
+
+/** The document with messages between projects (stage 2) switched `on`. */
+export function setMessagesOn(doc: Settings, on: boolean): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  return changed(doc.stage2Enabled === on ? doc : { ...doc, stage2Enabled: on });
+}
+
+/** The document with the push texts in `language`. */
+export function setPushLanguage(doc: Settings, language: PushLanguage): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  return changed(doc.pushLanguage === language ? doc : { ...doc, pushLanguage: language });
+}
+
+/** The document with the messages service `name` (none for null); a name the document cannot keep is refused. */
+export function setMessagesService(doc: Settings, name: string | null): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (name !== null && !serviceNameSchema.safeParse(name).success) return refused(doc, MESSAGES_WRITE_TEXTS.badService);
+  return changed(doc.messagesService === name ? doc : { ...doc, messagesService: name });
+}

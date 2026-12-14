@@ -11,6 +11,7 @@ import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
+import { known, useTakeoverStatus } from "./sb-messages-reads";
 import { LOOK_WORDS, RUNS_TEXTS, runsView, TIDY_WORDS, type LookRow, type RunProject, type RunRow } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
@@ -71,6 +72,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
+  const takeover = useTakeoverStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
   // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
   const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");
@@ -129,6 +131,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     updatedAt: list.dataUpdatedAt > 0 ? list.dataUpdatedAt : null,
     now: new Date(),
     zone: deviceZone(),
+    status: known(takeover),
   });
   const shared: Shared = {
     theme,
@@ -142,9 +145,14 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       {header}
-      {view.inactive !== null ? (
+      {view.phase !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
-          <SettingsRow label={view.inactive} />
+          <SettingsRow label={view.phase.text}>
+            {/* Where the Messages tab is the way on (`phaseView`); while waiting or switched back Paseo's plugin list is. */}
+            {view.phase.jump ? (
+              <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
+            ) : null}
+          </SettingsRow>
         </AttentionCard>
       ) : null}
       <SummaryLine counts={view.counts} updated={view.updated} refreshing={list.isFetching} onRefresh={() => void list.refetch()} theme={theme} />

@@ -443,7 +443,7 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one, one
   assert.deepEqual(found.filter((f) => f.text === null).map((f) => f.where.replace(/^.*:/, "")), ["9"]);
 });
 
-test("L6: every disclosure toggle says Less while open, checked in each screen: Boxes' More and Advanced, Scheduled runs' More too", () => {
+test("L6: every disclosure toggle says Less while open, checked in each screen: Boxes' More and Advanced, Scheduled runs' More, Messages' More and Advanced too", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const words = openWords(found);
   const lessOnly = Object.fromEntries(Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]));
@@ -451,6 +451,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/boxes-screen.tsx": ["Less", "Less", "Less"],
     "client/bundle-picker.tsx": ["Less"],
     "client/connections-screen.tsx": ["Less"],
+    "client/sb-messages-screen.tsx": ["Less", "Less"],
     "client/sb-runs-screen.tsx": ["Less"],
     "client/settings-screen.tsx": ["Less"],
     "client/visuals.tsx": ["Less"],

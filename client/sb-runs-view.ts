@@ -1,7 +1,8 @@
-import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleListRow, type schedulesRpc } from "../shared/switchboard/rpc";
+import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleListRow, type schedulesRpc, type TakeoverStatus } from "../shared/switchboard/rpc";
 import { enabledSchedule, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
+import { phaseView, type Known } from "./sb-phase";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
 /*
@@ -26,7 +27,6 @@ export const RUNS_TEXTS = {
     "A run with nothing new is archived together with its workspace when no other agent works there. A worktree Paseo " +
     "made for the run goes with it, as when you archive it yourself; your project's files stay as they are. Schedules " +
     "set by agents are tidied up as long as Paseo lists them, also once their project no longer allows new ones.",
-  inactive: "Switchboard still does this job, so the runs are tidied up there and nothing here can be changed.",
   sentence: SENTENCE,
   copy: "Copy the Sentence",
   copied: "Copied",
@@ -378,10 +378,13 @@ export type LookRow =
   | { key: string; kind: "gone"; scheduleId: string; title: string; project: null; hint: null; text: string; pill: Pill; silent: null };
 
 export interface RunsView {
-  /** Whether this plugin does the job; else the tab shows what it reads and offers no change. */
+  /** Whether the phase lets the tab change the document (`phaseView`); else it shows what it reads and offers no change. */
   active: boolean;
-  /** The one sentence while Switchboard does the job. */
-  inactive: string | null;
+  /**
+   * The takeover phase's one sentence, the same as in every tab (`phaseView`), and whether it offers Open in Messages:
+   * while this plugin does not do the job, or while the takeover's status is read or can't be read; null once done.
+   */
+  phase: { text: string; jump: boolean } | null;
   counts: string;
   updated: string | null;
   notices: { key: string; text: string }[];
@@ -405,6 +408,8 @@ export interface RunsInput {
   now: Date;
   /** The device's time zone. */
   zone: string;
+  /** The takeover's status, for the phase's sentence. */
+  status: Known<TakeoverStatus>;
 }
 
 const projectOf = (row: ScheduleListRow): RunProject | null => (row.project === null ? null : { id: row.project.id, name: row.project.name ?? row.project.id });
@@ -427,8 +432,9 @@ export function summaryClaim(
 }
 
 /** The tab as `input` shows it. */
-export function runsView({ values, list, failed, updatedAt, now, zone }: RunsInput): RunsView {
-  const active = values.activeIn === "agent-vault";
+export function runsView({ values, list, failed, updatedAt, now, zone, status }: RunsInput): RunsView {
+  const phase = phaseView(values, status);
+  const active = phase.settingsWritable;
   const rows = list?.listed === true ? list.schedules : [];
   const runsRead = list?.runsRead === true;
   const notices: { key: string; text: string }[] = [];
@@ -505,7 +511,7 @@ export function runsView({ values, list, failed, updatedAt, now, zone }: RunsInp
   const at = updatedAt === null || !timed ? null : updatedAt;
   return {
     active,
-    inactive: active ? null : RUNS_TEXTS.inactive,
+    phase: phase.note,
     counts,
     updated: at === null ? null : SUMMARY_TEXTS.updated(clock(at, now.getTime())),
     notices,
