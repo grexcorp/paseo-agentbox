@@ -559,10 +559,10 @@ function reachesOutput(file: string, node: ts.Node): boolean {
 /**
  * The Node built-ins the shipped code may import, by either of their names (with or without `node:`): those it
  * uses. Any other is a finding, in any import form: so also `cluster` and `worker_threads`, whose workers and threads
- * write to the daemon's output by default, `vm`, which runs code made from a text, and `module`, which makes a
- * `require`. `child_process` is allowed only in `CHILD_RUN`.
+ * write to the daemon's output by default, `util`, whose `debuglog` writes to its error output, `vm`, which runs code
+ * made from a text, and `module`, which makes a `require`. `child_process` is allowed only in `CHILD_RUN`.
  */
-const SHIPPED_BUILTINS = new Set(["crypto", "fs", "fs/promises", "http", "os", "path"]);
+const SHIPPED_BUILTINS = new Set(["crypto", "fs", "fs/promises", "http", "net", "os", "path"]);
 /**
  * The packages (a module name that is neither the plugin's own, `./` or `../`, nor a built-in) the shipped code may
  * import values from, by their exact name: those it uses. Any other only by `import type` or `export type`: so not
@@ -849,13 +849,14 @@ const SHIPPED_FILES = ["server/x.ts", "server/switchboard/x.ts", "shared/x.ts", 
 test("source check of the shipped code: a Node built-in only from the allowlist, child_process only in server/child-run.ts as a named spawn", () => {
   const breaks = (code: string, file = "server/x.ts") => shippedCodeBreaks(file, code).length;
   // The built-ins the plugin uses, by either name and any form, in any file.
-  const allowed = ["crypto", "fs", "fs/promises", "http", "os", "path"];
+  const allowed = ["crypto", "fs", "fs/promises", "http", "net", "os", "path"];
   for (const file of SHIPPED_FILES) {
     assert.equal(breaks('import { join } from "node:path"; import { readFile } from "node:fs/promises"; import { readFileSync } from "fs";', file), 0, file);
     assert.equal(breaks('import { createHash } from "crypto"; import * as os from "node:os"; import http from "node:http"; const p = await import("node:path");', file), 0, file);
+    assert.equal(breaks('import { BlockList, isIP } from "node:net";', file), 0, file);
   }
   // Every other built-in Node has, by either name and any import form: so also cluster and worker_threads, whose
-  // workers write to the daemon's output, vm, wasi and module.
+  // workers write to the daemon's output, util, whose debuglog writes to its error output, vm, wasi and module.
   const forms = (name: string) => [
     `import m from "${name}";`,
     `import * as m from "${name}";`,
@@ -867,13 +868,13 @@ test("source check of the shipped code: a Node built-in only from the allowlist,
     `import m = require("${name}");`,
   ];
   const others = builtinModules.filter((name) => !allowed.includes(name.replace(/^node:/, "")) && name.replace(/^node:/, "") !== "child_process");
-  for (const name of ["cluster", "worker_threads", "vm", "wasi", "module", "inspector", "node:test", "node:sqlite"]) assert.ok(builtinModules.includes(name), name);
+  for (const name of ["cluster", "worker_threads", "util", "vm", "wasi", "module", "inspector", "node:test", "node:sqlite"]) assert.ok(builtinModules.includes(name), name);
   for (const name of others) {
     for (const spelled of name.startsWith("node:") ? [name] : [name, `node:${name}`]) {
       for (const form of forms(spelled)) assert.equal(breaks(form), 1, form);
     }
   }
-  for (const name of ["cluster", "node:worker_threads", "node:vm", "wasi"]) {
+  for (const name of ["cluster", "node:worker_threads", "node:util", "node:vm", "wasi"]) {
     for (const file of SHIPPED_FILES) assert.equal(breaks(`import m from "${name}";`, file), 1, `${name} in ${file}`);
   }
   // child_process, anywhere else, by any form.

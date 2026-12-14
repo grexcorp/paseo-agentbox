@@ -315,6 +315,25 @@ export async function until(
 }
 
 /**
+ * Fails the test when `promise` has not settled within `deadlineMs`; a rejection counts as settled. For a
+ * claim that something ends by itself (a time limit, a hang cut off), not to wait for background work (`until`).
+ */
+export async function settlesWithin<T>(promise: Promise<T>, what: string, deadlineMs: number): Promise<{ value: T } | { error: unknown }> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), deadlineMs);
+  });
+  const outcome = promise.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  const result = await Promise.race([outcome, late]);
+  clearTimeout(timer);
+  assert.notEqual(result, "late", `${what} did not settle within ${deadlineMs} ms`);
+  return result as { value: T } | { error: unknown };
+}
+
+/**
  * Waits `times` as long as `tookMs`, the time the expected effect took in this run, and at least
  * `atLeastMs`: for asserting afterwards that nothing more happened (see `until`).
  */

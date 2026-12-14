@@ -1,0 +1,602 @@
+// Task 10: taking over from Switchboard, switching and switching back. The import reads Switchboard's settings file
+// and keys read-only (fixtures in `test/fixtures/switchboard/`, copied into the fake host's Paseo home) and refuses
+// anything it cannot read safely, writing nothing; the port is the lock between the two plugins; the client's writes
+// (`applyImport`, `switchTo`, `switchBack`) are safe on any document.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo, type Server } from "node:net";
+import { join, relative } from "node:path";
+import fc from "fast-check";
+import { DataFolder } from "../server/data-dir";
+import { PluginStop } from "../server/stop";
+import { SwitchboardKeys, agentScheduleOf, badgeFor, newMark, sealThread, verifyThread } from "../server/switchboard/keys";
+import { rpcError } from "../server/switchboard/texts";
+import { MAX_SETTINGS_BYTES } from "../server/switchboard/takeover";
+import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
+  listenerStatusRpc,
+  setTokenRpc,
+  takeoverImportRpc,
+  takeoverStatusRpc,
+  tokenStatusRpc,
+} from "../shared/switchboard/rpc";
+import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type Imported, type Settings } from "../shared/switchboard/settings";
+import { until } from "./harness";
+import { inProcessPaseo } from "./switchboard/fake-paseo";
+import { createHost, openPart, startPart, type Host, type PartOptions } from "./switchboard/harness";
+import { propertyOptions } from "./switchboard/property";
+import { addRun, turnAfter } from "./switchboard/runs";
+import { freePort, openRequest } from "./switchboard/stage2";
+
+const NOW = "2026-12-05T10:00:00.000Z";
+const FIXTURES = join(import.meta.dirname, "fixtures", "switchboard");
+const SOURCE_SECRET = readFileSync(join(FIXTURES, "valid", "plugin-data", "switchboard", "secret"), "utf8");
+const SOURCE_TOKEN_HASH = readFileSync(join(FIXTURES, "valid", "plugin-data", "switchboard", "token-sha256"), "utf8");
+const SOURCE_VALUES = (JSON.parse(readFileSync(join(FIXTURES, "valid", "plugin-settings", "switchboard", "switchboard.json"), "utf8")) as { values: unknown }).values;
+
+/** Switchboard's folders under a Paseo home. */
+const SWITCHBOARD_DIRS = [join("plugin-settings", "switchboard"), join("plugin-data", "switchboard")];
+
+/**
+ * Copies a fixture into the host's Paseo home as Paseo and Switchboard leave it: the folders 0700, the files 0600
+ * (git keeps no modes).
+ */
+function withSwitchboard(host: Host, fixture: "valid" | "invalid-document" = "valid"): void {
+  cpSync(join(FIXTURES, fixture), host.dir, { recursive: true });
+  for (const dir of ["plugin-settings", "plugin-data", ...SWITCHBOARD_DIRS]) chmodSync(join(host.dir, dir), 0o700);
+  for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
+}
+
+type Entry = { kind: string; ino: number; mtimeMs: number; mode: number; content: string };
+
+/** Everything under `dir` (nothing when it does not exist), symlinks not followed, by relative path. */
+function tree(dir: string): Record<string, Entry> {
+  const found: Record<string, Entry> = {};
+  if (!existsSync(dir)) return found;
+  const entry = (path: string): Entry => {
+    const st = lstatSync(path);
+    const kind = st.isSymbolicLink() ? "symlink" : st.isDirectory() ? "folder" : "file";
+    return { kind, ino: st.ino, mtimeMs: st.mtimeMs, mode: st.mode & 0o7777, content: kind === "file" ? readFileSync(path).toString("base64") : "" };
+  };
+  found["."] = entry(dir);
+  for (const item of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(item.parentPath, item.name);
+    found[relative(dir, path)] = entry(path);
+  }
+  return found;
+}
+
+/** Switchboard's files under the host's Paseo home, byte for byte, with modes and times. */
+const switchboardTree = (host: Host) => ({ settings: tree(join(host.dir, SWITCHBOARD_DIRS[0]!)), data: tree(join(host.dir, SWITCHBOARD_DIRS[1]!)) });
+
+/** The part's data folder. */
+const partTree = (host: Host) => tree(join(host.dir, "data"));
+
+const TAKEOVER_RECORD = (host: Host) => join(host.dir, "data", "switchboard", "takeover.json");
+
+/** A retry timer the test runs by hand: `later` as the part gets it, and the runs due. */
+function manualLater() {
+  const due: Array<{ run: () => void }> = [];
+  return {
+    later(_ms: number, run: () => void): () => void {
+      const entry = { run };
+      due.push(entry);
+      return () => {
+        const i = due.indexOf(entry);
+        if (i >= 0) due.splice(i, 1);
+      };
+    },
+    get due(): number {
+      return due.length;
+    },
+    /** Runs every retry due now. */
+    runDue(): number {
+      const now = due.splice(0);
+      for (const entry of now) entry.run();
+      return now.length;
+    },
+  };
+}
+
+async function started(t: TestContext, host: Host, settings: unknown = {}, deps: PartOptions["deps"] = {}, options: Partial<PartOptions> = {}) {
+  const part = await startPart(t, { host, settings, deps: { now: () => new Date(NOW), ...deps }, ...options });
+  // The keys are open (or refused) once the token status answers.
+  await host.rpc(tokenStatusRpc.name, {});
+  return part;
+}
+
+const status = (host: Host) => host.rpc(takeoverStatusRpc.name, {});
+
+/** The messages document as the host holds it now, parsed. */
+const savedDocument = (host: Host, raw: unknown): Settings => settingsSchema.parse(raw);
+
+/** A port another server holds, as Switchboard's listener does. */
+async function holdPort(): Promise<{ port: number; server: Server; close(): Promise<void> }> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { port, server, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+}
+
+/** Whether a new server can bind 127.0.0.1:port now. */
+async function bindable(port: number): Promise<boolean> {
+  const probe = createServer();
+  return new Promise((resolve) => {
+    probe.once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+}
+
+/** One sentence for the screen: starts with a capital letter and holds no full stop or line break. */
+const ONE_SENTENCE = /^[A-Z][^.\n]*$/;
+
+test("TK1: a valid import answers Switchboard's values and counts, takes its keys over, records when, and changes nothing of Switchboard's", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  const before = switchboardTree(host);
+  await started(t, host);
+  assert.deepEqual((await status(host)).switchboardFound, true);
+  assert.equal((await status(host)).imported, null);
+
+  const answer = await host.rpc(takeoverImportRpc.name, {});
+  const expected = importedSchema.parse(SOURCE_VALUES);
+  assert.deepEqual(answer.values, expected, "the values as the moved schema reads Switchboard's document");
+  assert.deepEqual(answer.counts, { schedules: 2, pairs: 1, agentScheduleProjects: 1, listenAddressSet: true });
+  assert.equal(readFileSync(join(host.dir, "data", "switchboard", "secret"), "utf8"), SOURCE_SECRET, "Switchboard's secret");
+  assert.equal(readFileSync(join(host.dir, "data", "switchboard", "token-sha256"), "utf8"), SOURCE_TOKEN_HASH, "Switchboard's token hash");
+  assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: true, usable: true });
+  assert.equal(statSync(TAKEOVER_RECORD(host)).mode & 0o777, 0o600, "the takeover record is private");
+  const record = readFileSync(TAKEOVER_RECORD(host), "utf8");
+  assert.ok(!record.includes(SOURCE_SECRET) && !record.includes(SOURCE_TOKEN_HASH), "the record holds neither key");
+
+  const after = await status(host);
+  assert.deepEqual(after.imported, { at: NOW });
+  assert.equal(after.state, "inactive", "the import leaves the job with Switchboard");
+  // The client writes the values on the document saved by then; then nothing differs from the import.
+  await host.setSettings(applyImport(savedDocument(host, {}), answer.values));
+  assert.equal((await status(host)).changedSinceImport.changed, false);
+
+  // Repeatable.
+  await host.rpc(takeoverImportRpc.name, {});
+  assert.deepEqual(switchboardTree(host), before, "Switchboard's files are as they were, byte for byte");
+  assert.ok(host.logs.some((line) => line.includes("took over Switchboard's settings and keys")), host.logs.join("\n"));
+  for (const line of host.logs) assert.ok(!line.includes(SOURCE_SECRET) && !line.includes(SOURCE_TOKEN_HASH), "no key in the log");
+});
+
+/** A case the import refuses, with what it does to the copied fixture first, and the sentence the screen gets. */
+const REFUSALS: Array<[string, "valid" | "invalid-document" | null, (host: Host) => void, () => Error]> = [
+  ["an invalid document", "invalid-document", () => undefined, rpcError.switchboardInvalid],
+  ["a settings file that is no JSON", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json"), "{", { mode: 0o600 }), rpcError.switchboardInvalid],
+  ["a settings file of another version", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json"), JSON.stringify({ version: 2, values: {} }), { mode: 0o600 }), rpcError.switchboardInvalid],
+  [
+    "a symlinked settings file",
+    "valid",
+    (host) => {
+      const file = join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json");
+      renameSync(file, join(host.dir, "elsewhere.json"));
+      symlinkSync(join(host.dir, "elsewhere.json"), file);
+    },
+    rpcError.switchboardUnsafe,
+  ],
+  [
+    "a symlinked secret",
+    "valid",
+    (host) => {
+      const file = join(host.dir, SWITCHBOARD_DIRS[1]!, "secret");
+      renameSync(file, join(host.dir, "elsewhere-secret"));
+      symlinkSync(join(host.dir, "elsewhere-secret"), file);
+    },
+    rpcError.switchboardUnsafe,
+  ],
+  [
+    "a symlinked folder",
+    "valid",
+    (host) => {
+      const dir = join(host.dir, SWITCHBOARD_DIRS[1]!);
+      renameSync(dir, join(host.dir, "elsewhere-data"));
+      symlinkSync(join(host.dir, "elsewhere-data"), dir);
+    },
+    rpcError.switchboardUnsafe,
+  ],
+  ["a settings file others can read", "valid", (host) => chmodSync(join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json"), 0o644), rpcError.switchboardUnsafe],
+  [
+    "a settings file too large",
+    "valid",
+    (host) => {
+      const file = join(host.dir, SWITCHBOARD_DIRS[0]!, "switchboard.json");
+      writeFileSync(file, readFileSync(file, "utf8") + " ".repeat(MAX_SETTINGS_BYTES), { mode: 0o600 });
+    },
+    rpcError.switchboardTooLarge,
+  ],
+  ["a malformed secret", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[1]!, "secret"), "not a secret", { mode: 0o600 }), rpcError.switchboardKeysMalformed],
+  ["a malformed token hash", "valid", (host) => writeFileSync(join(host.dir, SWITCHBOARD_DIRS[1]!, "token-sha256"), "AB".repeat(32), { mode: 0o600 }), rpcError.switchboardKeysMalformed],
+  ["a missing data folder", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[1]!), { recursive: true }), rpcError.switchboardNotFound],
+  ["a missing settings folder", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[0]!), { recursive: true }), rpcError.switchboardNotFound],
+  ["a missing secret", "valid", (host) => rmSync(join(host.dir, SWITCHBOARD_DIRS[1]!, "secret")), rpcError.switchboardNotFound],
+  ["no Switchboard at all", null, () => undefined, rpcError.switchboardNotFound],
+];
+
+for (const [name, fixture, change, sentence] of REFUSALS) {
+  test(`TK2: ${name} is refused with one sentence, and nothing is written or changed`, async (t) => {
+    const host = createHost();
+    if (fixture !== null) withSwitchboard(host, fixture);
+    change(host);
+    await started(t, host);
+    const before = { part: partTree(host), switchboard: switchboardTree(host) };
+    const expected = sentence().message;
+    assert.match(expected, ONE_SENTENCE);
+    await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: expected });
+    assert.deepEqual(partTree(host), before.part, "nothing in the part's data folder changed");
+    assert.deepEqual(switchboardTree(host), before.switchboard, "Switchboard's files are as they were");
+    assert.equal(existsSync(TAKEOVER_RECORD(host)), false);
+    assert.equal((await status(host)).imported, null);
+    assert.equal((await status(host)).switchboardFound, fixture !== null);
+  });
+}
+
+test("TK3: a badge, a thread record and a schedule mark made with Switchboard's secret verify after the import", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  const source: { secret: Buffer } = { secret: Buffer.from(SOURCE_SECRET, "hex") };
+  const fake = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
+  const { mark } = newMark(source.secret, "prj_aaaaaaaaaaaaaaaa", new Date("2026-12-20T00:00:00.000Z"));
+  fake.schedules.push({
+    id: "a0000009", name: `Switchboard: Build check #${mark}`, cadence: "cron:0 9 * * *", target: "new-agent:claude", status: "active",
+    nextRunAt: "2026-12-06T09:00:00.000Z", lastRunAt: null, prompt: "Check the build.", cwd: "/projects/alpha", expiresAt: null,
+  });
+  await started(t, host, {}, {}, { exec: fake.exec });
+  assert.equal((await host.rpc(agentSchedulesRpc.name, {})).schedules.length, 0, "before: the mark is not this part's");
+
+  const { values } = await host.rpc(takeoverImportRpc.name, {});
+  const listed = await host.rpc(agentSchedulesRpc.name, {});
+  assert.deepEqual(listed.schedules.map((s: { id: string }) => s.id), ["a0000009"], "the mark verifies with the part's secret now");
+
+  const keys = await SwitchboardKeys.open(new DataFolder(join(host.dir, "data"), new PluginStop()));
+  const record = sealThread(source.secret, "agent-7", {
+    v: 1, fromAgent: "agent-1", fromProject: "prj_aaaaaaaaaaaaaaaa", toProject: "prj_bbbbbbbbbbbbbbbb", created: NOW, replies: 2,
+  });
+  assert.deepEqual(verifyThread(keys.secret, "agent-7", record), record);
+  assert.ok(agentScheduleOf(keys.secret, { name: `Switchboard: Build check #${mark}` }));
+
+  // Switched over (on a free port), the part hands out the badge Switchboard would.
+  const port = await freePort();
+  await host.setSettings(switchTo({ ...applyImport(savedDocument(host, {}), values), listenPort: port }));
+  await until(async () => (await status(host)).state === "active", "the part does the job");
+  const opened = await host.open(openRequest("agent-5"));
+  assert.equal(opened.env.SWITCHBOARD_BADGE, badgeFor(source, "agent-5"));
+});
+
+test("TK3: keys this start refused (they did not belong together) are taken over from Switchboard again, and work at once", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await started(t, host, {}, {}, {
+    seed: (data) => {
+      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
+      writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+    },
+  });
+  assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: false, usable: false }, "the keys are refused");
+  await host.rpc(takeoverImportRpc.name, {});
+  assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: true, usable: true });
+  const keys = await SwitchboardKeys.open(new DataFolder(join(host.dir, "data"), new PluginStop()));
+  assert.equal(keys.secret.toString("hex"), SOURCE_SECRET, "a next start opens them");
+});
+
+test("TK4: while another server holds the port, nothing of the part acts, whatever happens; it does the job within one retry after that server closes", async () => {
+  const EVENTS = ["silent-run", "report-run", "open", "token", "delete", "import", "resave", "retry"] as const;
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.constantFrom(...EVENTS), { maxLength: 8 }), async (events) => {
+      const switchboard = await holdPort();
+      const timer = manualLater();
+      const fake = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
+      const settings = {
+        activeIn: "agent-vault",
+        stage2Enabled: true,
+        listenAddress: "127.0.0.1",
+        listenPort: switchboard.port,
+        schedules: [{ scheduleId: "sched-1", push: true }],
+        pairs: [{ fromProject: "prj-a", toProject: "prj-b", provider: "claude", model: "sonnet", mode: "plan" }],
+        agentSchedules: { "prj-a": { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "plan" }] } },
+      };
+      const { host, close } = await openPart({ settings, exec: fake.exec, deps: { now: () => new Date(NOW), later: timer.later } });
+      try {
+        await until(() => timer.due > 0, "the first bind found the port taken and a retry is due");
+        let runs = 0;
+        for (const event of events) {
+          switch (event) {
+            case "silent-run":
+            case "report-run": {
+              const run = addRun(host, { id: `run-${++runs}`, says: event === "silent-run" ? "silent" : "The build failed on main." });
+              await host.fire("agent.turn.after", turnAfter(run));
+              break;
+            }
+            case "open": {
+              const opened = await host.open(openRequest("agent-1"));
+              assert.equal(opened.env.SWITCHBOARD_BADGE, undefined, "no badge while waiting");
+              assert.equal(opened.appendSystemPrompt, undefined, "no instructions while waiting");
+              break;
+            }
+            case "token":
+              await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenSetBySwitchboard().message });
+              break;
+            case "delete":
+              await assert.rejects(host.rpc(deleteAgentScheduleRpc.name, { id: "a0000001" }));
+              break;
+            case "import":
+              await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: rpcError.takeoverWhileActive().message });
+              break;
+            case "resave":
+              await host.setSettings(settings);
+              break;
+            case "retry":
+              assert.equal(timer.runDue(), 1, "one retry was due");
+              await until(() => timer.due > 0, "the retry found the port taken again and the next is due");
+              break;
+          }
+        }
+        const changes = host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
+        assert.deepEqual(changes, [], "no Paseo call but reads");
+        assert.deepEqual(host.notifications, [], "no notification");
+        assert.ok(fake.calls.every((call) => call.argv[1] === "ls"), "the CLI ran only the schedule list");
+        assert.equal((await status(host)).state, "waiting-for-switchboard");
+        const listener = await host.rpc(listenerStatusRpc.name, {});
+        assert.equal(listener.code, "EADDRINUSE");
+
+        // Switchboard stops: one retry later the part does the job.
+        await switchboard.close();
+        assert.equal(timer.runDue(), 1, "one retry was due");
+        await until(async () => (await status(host)).state === "active", "the part does the job after one retry");
+        assert.ok((await host.open(openRequest("agent-2"))).env.SWITCHBOARD_BADGE, "a badge once it does the job");
+        assert.equal(timer.due, 0, "no further retry once the port is the part's");
+      } finally {
+        await close();
+        await switchboard.close().catch(() => undefined);
+      }
+    }),
+    propertyOptions(),
+  );
+});
+
+test("TK4: the waiting part logs the taken port once, not at every retry", async (t) => {
+  const switchboard = await holdPort();
+  t.after(() => switchboard.close().catch(() => undefined));
+  const timer = manualLater();
+  const host = createHost();
+  await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: switchboard.port }, { later: timer.later });
+  await until(() => timer.due > 0, "a retry is due");
+  for (let i = 0; i < 3; i++) {
+    timer.runDue();
+    await until(() => timer.due > 0, "the next retry is due");
+  }
+  assert.equal(host.logs.filter((line) => line.includes("EADDRINUSE")).length, 1, host.logs.join("\n"));
+});
+
+// Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether Switchboard
+// holds it. With a listen target set it does no job at all (fail closed) and opens no port, whoever holds it, and
+// its status names the way back.
+for (const held of [true, false]) {
+  test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by Switchboard" : "free"}); the way back works`, async (t) => {
+    const switchboard = held ? await holdPort() : null;
+    t.after(() => switchboard?.close().catch(() => undefined));
+    const port = switchboard?.port ?? (await freePort());
+    const timer = manualLater();
+    const host = createHost();
+    withSwitchboard(host);
+    const settings = {
+      activeIn: "agent-vault",
+      stage2Enabled: true,
+      listenAddress: "127.0.0.1",
+      listenPort: port,
+      schedules: [{ scheduleId: "sched-1", push: true }],
+      pairs: [{ fromProject: "prj-a", toProject: "prj-b", provider: "claude", model: "sonnet", mode: "plan" }],
+    };
+    await started(t, host, settings, { later: timer.later }, {
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+        writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
+        writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+      },
+    });
+    assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: false, usable: false }, "the keys are refused");
+    await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
+
+    const taken = await status(host);
+    assert.equal(taken.state, "keys-refused");
+    const listener = await host.rpc(listenerStatusRpc.name, {});
+    assert.equal(listener.reason, "keys-refused");
+    assert.match(listener.text, /switch the job back to Switchboard and take its keys over again/);
+    const silent = addRun(host, { id: "run-1", says: "silent" });
+    await host.fire("agent.turn.after", turnAfter(silent));
+    const opened = await host.open(openRequest("agent-1"));
+    assert.equal(opened.env.SWITCHBOARD_BADGE, undefined, "no badge");
+    await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenSetBySwitchboard().message });
+    const changes = host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
+    assert.deepEqual(changes, [], "no Paseo change: stage 1 does nothing either");
+    assert.deepEqual(host.notifications, [], "no notification");
+    assert.equal(timer.due, 0, "no retry: the part never binds the port");
+    if (!held) assert.equal(await bindable(port), true, "the part opened no port");
+
+    // The way back: switch back to Switchboard, take its keys over again, then switch here once Switchboard is gone.
+    await host.setSettings(switchBack(savedDocument(host, settings)));
+    await host.rpc(takeoverImportRpc.name, {});
+    assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: true, usable: true });
+    await switchboard?.close();
+    await host.setSettings(settings);
+    await until(async () => (await status(host)).state === "active", "the part does the job with the keys taken over");
+    assert.equal(await bindable(port), false, "the part holds the port");
+  });
+}
+
+test("TK4: with the count of thread replies refused and a listen target set, the part does no job and opens no port; without one stage 1 runs", async (t) => {
+  const port = await freePort();
+  const timer = manualLater();
+  const host = createHost();
+  const settings = { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, schedules: [{ scheduleId: "sched-1", push: true }] };
+  await started(t, host, settings, { later: timer.later }, {
+    seed: (data) => {
+      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
+    },
+  });
+  await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
+  assert.equal((await status(host)).state, "keys-refused");
+  assert.equal((await host.rpc(listenerStatusRpc.name, {})).reason, "store-refused");
+  await host.fire("agent.turn.after", turnAfter(addRun(host, { id: "run-1", says: "silent" })));
+  const changes = () => host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
+  assert.deepEqual(changes(), [], "no Paseo change: stage 1 does nothing either");
+  assert.equal(timer.due, 0, "no retry: the part never binds the port");
+  assert.equal(await bindable(port), true, "the part opened no port");
+  // Without a listen target nothing changes: stage 1 tidies the silent run.
+  await host.setSettings({ ...settings, listenPort: 0 });
+  await until(async () => (await status(host)).state === "active", "the part does the job");
+  await host.fire("agent.turn.after", turnAfter(addRun(host, { id: "run-2", says: "silent" })));
+  assert.ok(changes().length > 0, "stage 1 acted");
+});
+
+test("TK5: without a listen target the part does the job at once after the switch", async (t) => {
+  const host = createHost();
+  await started(t, host);
+  const before = await status(host);
+  assert.deepEqual(before, { switchboardFound: false, imported: null, state: "inactive", changedSinceImport: null });
+  await host.setSettings(switchTo(savedDocument(host, {})));
+  assert.equal((await status(host)).state, "active");
+});
+
+test("TK5: switching back closes the listener and frees the port; the part does nothing then", async (t) => {
+  const host = createHost();
+  const port = await freePort();
+  const on = { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port };
+  await started(t, host, on);
+  await until(async () => (await status(host)).state === "active", "the part does the job");
+  assert.equal(await bindable(port), false, "the part holds the port");
+  await host.setSettings(switchBack(savedDocument(host, on)));
+  await until(() => bindable(port), "the port is free");
+  assert.equal((await status(host)).state, "inactive");
+  const opened = await host.open(openRequest("agent-1"));
+  assert.equal(opened.env.SWITCHBOARD_BADGE, undefined);
+});
+
+test("TK6: the import is refused while the part does the job, and writes nothing", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await started(t, host, { activeIn: "agent-vault" });
+  const before = { part: partTree(host), switchboard: switchboardTree(host) };
+  await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: rpcError.takeoverWhileActive().message });
+  assert.deepEqual(partTree(host), before.part);
+  assert.deepEqual(switchboardTree(host), before.switchboard);
+});
+
+// The import decides on the last settings read before it writes (K3b): a switch saved while it reads Switchboard's
+// files refuses it, so it never replaces the keys of a part that does the job by then.
+test("TK6: a switch saved while the import reads Switchboard's files refuses the import, and it writes nothing", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  // The first settings read after `armed` answers the document as it was, and the switch (no listen target, so the
+  // part does the job at once) is saved before that answer reaches the import.
+  let armed = false;
+  const server = host.server as unknown as { registerSettings(definition: unknown): { read(): Promise<unknown> } };
+  const register = server.registerSettings.bind(server);
+  server.registerSettings = (definition) => {
+    const settings = register(definition);
+    return {
+      ...settings,
+      read: async () => {
+        const state = await settings.read();
+        if (armed) {
+          armed = false;
+          await host.setSettings(switchTo(savedDocument(host, {})));
+        }
+        return state;
+      },
+    };
+  };
+  await started(t, host);
+  const before = partTree(host);
+  armed = true;
+  await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: rpcError.takeoverWhileActive().message });
+  assert.equal(armed, false, "the switch was saved during the import");
+  assert.equal((await status(host)).state, "active");
+  assert.deepEqual(partTree(host), before);
+});
+
+test("TK7: what changed since the import: a pair added is counted, the parts left alone are not", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await started(t, host);
+  const { values } = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
+  const imported = applyImport(savedDocument(host, {}), values);
+  await host.setSettings(imported);
+  const pair = { fromProject: "prj_bbbbbbbbbbbbbbbb", toProject: "prj_aaaaaaaaaaaaaaaa", provider: "claude", model: "sonnet", mode: "plan", archiveWhenDone: false };
+  await host.setSettings({ ...imported, pairs: [...imported.pairs, pair] });
+  assert.deepEqual((await status(host)).changedSinceImport, {
+    changed: true,
+    schedules: { changed: false, atImport: 2, now: 2 },
+    pairs: { changed: true, atImport: 1, now: 2 },
+    projectRules: { changed: false, atImport: 2, now: 2 },
+  });
+  // A project rule changed counts there.
+  await host.setSettings({ ...imported, allowSameProject: {} });
+  const projectRules = (await status(host)).changedSinceImport.projectRules;
+  assert.deepEqual(projectRules, { changed: true, atImport: 2, now: 2 }, "prj_aaaaaaaaaaaaaaaa still has agent schedule rules");
+});
+
+/** A project ID as the settings hold one. */
+const projectId = fc.constantFrom("prj_aaaaaaaaaaaaaaaa", "prj_bbbbbbbbbbbbbbbb", "prj-c");
+const text = fc.string({ maxLength: 12 });
+
+/** Any messages document Paseo can hold, as raw values the schema reads (defaults and leniency included). */
+const rawDocument = fc.record(
+  {
+    schedules: fc.array(fc.record({ scheduleId: text, push: fc.boolean(), since: fc.oneof(text, fc.integer()) }, { requiredKeys: ["scheduleId"] }), { maxLength: 3 }),
+    pushLanguage: fc.constantFrom("en", "de"),
+    stage2Enabled: fc.boolean(),
+    listenAddress: fc.option(fc.constantFrom("127.0.0.1", "192.0.2.10", "", "::1")),
+    listenPort: fc.option(fc.integer({ min: -5, max: 70000 })),
+    agentAddress: fc.option(fc.constantFrom("http://192.0.2.10:17400", "not an address")),
+    allowSameProject: fc.dictionary(projectId, fc.oneof(fc.boolean(), text)),
+    pairs: fc.array(
+      fc.record({ fromProject: projectId, toProject: projectId, provider: text, model: text, mode: text, archiveWhenDone: fc.oneof(fc.boolean(), text) }, { requiredKeys: ["fromProject", "toProject", "provider", "model"] }),
+      { maxLength: 3 },
+    ),
+    rateLimitPerHour: fc.integer({ min: 1, max: 1000 }),
+    agentSchedules: fc.dictionary(projectId, fc.oneof(fc.record({ enabled: fc.boolean(), cap: fc.integer({ min: 0, max: 30 }) }, { requiredKeys: [] }), text)),
+    silentConfirmed: fc.dictionary(text, text, { maxKeys: 3 }),
+    activeIn: fc.constantFrom("switchboard", "agent-vault"),
+    messagesService: fc.option(fc.constantFrom("web-shop", "research-notes")),
+  },
+  { requiredKeys: [] },
+);
+const anyDocument = rawDocument.map((raw) => settingsSchema.parse(raw));
+const anyImport = rawDocument.map((raw) => importedSchema.parse(raw));
+
+/** Everything but the two settings of the move. */
+const withoutMove = ({ activeIn: _a, messagesService: _m, ...rest }: Settings) => rest;
+
+test("TK8: applyImport, switchTo and switchBack are safe on any document: valid, idempotent, and they change only what they name", () => {
+  fc.assert(
+    fc.property(anyDocument, anyImport, (doc, imported) => {
+      const to = switchTo(doc);
+      assert.equal(settingsSchema.safeParse(to).success, true);
+      assert.equal(to.activeIn, "agent-vault");
+      assert.deepEqual({ ...to, activeIn: doc.activeIn }, doc, "switchTo changes only activeIn");
+      assert.equal(switchTo(to), to, "switching to again writes nothing");
+
+      const back = switchBack(doc);
+      assert.equal(settingsSchema.safeParse(back).success, true);
+      assert.equal(back.activeIn, "switchboard");
+      assert.deepEqual({ ...back, activeIn: doc.activeIn }, doc, "switchBack changes only activeIn");
+      assert.equal(switchBack(back), back, "switching back again writes nothing");
+
+      const applied = applyImport(doc, imported);
+      assert.deepEqual(settingsSchema.parse(applied), applied, "the result is a valid document as it is");
+      assert.equal(applied.activeIn, doc.activeIn, "the import leaves activeIn as it is");
+      assert.equal(applied.messagesService, doc.messagesService, "and the messages service");
+      assert.deepEqual(withoutMove(applied), imported, "everything else is Switchboard's");
+      assert.deepEqual(applyImport(applied, imported), applied, "repeatable");
+    }),
+    propertyOptions(),
+  );
+});

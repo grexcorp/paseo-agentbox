@@ -151,6 +151,33 @@ export const settingsSchema = z.object({
 export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
 
+/**
+ * Switchboard's own values: the messages document without the two settings of the move. The takeover
+ * reads Switchboard's document with `settingsSchema` and answers these; the client writes them with
+ * `applyImport`.
+ */
+export const importedSchema = settingsSchema.omit({ activeIn: true, messagesService: true });
+export type Imported = z.output<typeof importedSchema>;
+
+/**
+ * The document with Switchboard's values taken over: everything but `activeIn` and `messagesService`,
+ * which stay as they are. Applied to the document as saved by then, so it is safe on any of them, and
+ * repeatable.
+ */
+export function applyImport(doc: Settings, imported: Imported): Settings {
+  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn, messagesService: doc.messagesService };
+}
+
+/** The document with the job moved to this plugin; the same document when it is there already, so nothing is written. */
+export function switchTo(doc: Settings): Settings {
+  return doc.activeIn === "agent-vault" ? doc : { ...doc, activeIn: "agent-vault" };
+}
+
+/** The document with the job given back to Switchboard; the same document when it is there already. */
+export function switchBack(doc: Settings): Settings {
+  return doc.activeIn === "switchboard" ? doc : { ...doc, activeIn: "switchboard" };
+}
+
 export const settingsDefinition = defineSettings({
   id: "messages",
   scope: "host",
@@ -176,7 +203,7 @@ export function enabledSchedule(
 }
 
 /** A project's stage-3 rules while its switch is on, else null. Only the value `true` turns it on. */
-export function agentScheduleRules(settings: Settings, projectId: string): AgentScheduleRules | null {
+export function agentScheduleRules(settings: Pick<Settings, "agentSchedules">, projectId: string): AgentScheduleRules | null {
   if (projectId === "" || !Object.hasOwn(settings.agentSchedules, projectId)) return null;
   const rules = settings.agentSchedules[projectId]!;
   return rules.enabled === true ? rules : null;

@@ -168,6 +168,46 @@ Kept here; a run does not derive them anew.
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
   for the decision table.
+- **Paseo, labels a client sets** (a premise of stage 1, docs/security.md "Scheduled runs"): Paseo refuses labels
+  starting with `paseo.` only from callers that name a calling agent (`callerAgentId`; `agent-caller-policy.ts`,
+  used by the agent tools), while an agent create without `callerAgentId` gets the owner's policy and keeps its
+  labels as sent (`resolveSessionCreateAgentIntent` in `session.ts`, `create-agent/intent.ts`); `callerAgentId` is
+  a field the client sends itself. So faking a scheduled run takes the owner's rights on the daemon. Does Paseo
+  still reserve `paseo.` labels against agent callers, and does the client still set `callerAgentId` itself? A
+  change is a question for stage 1, which takes `paseo.schedule-id` as it is for a schedule the owner listed.
+- **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`,
+  `listener.ts`, `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered after the
+  vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order added)
+  and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
+  reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies
+  no appended text, absent counts as true) without returning it changed; a sender is identified by
+  `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is
+  not the exact ID asked for (Paseo resolves prefixes and titles there) counts as unknown. The listener is the part's own `node:http` server, bound only while the part does the
+  job; Paseo knows nothing of it. A message (`writes.ts`) creates its agent with `agents.create({ cwd, config:
+  { provider: "<provider>/<model>", modeId }, title, labels })` and relies on Paseo placing it in the project whose
+  root path is `cwd`; it writes the thread record with `setMetadata({ "switchboard/thread": … })` (a key set to
+  `null` is removed) and relies on Paseo applying one agent's changes in the order they come; it sends a message or
+  a reply with `send(text, { activeTurnBehavior: "queue" })` and no sending agent ID, which waits behind a running
+  turn and leaves an open permission as it is. The threads screen lists agents with `filter.includeArchived` sorted
+  by `created_at` descending; the pair notes read `providers.snapshot`. A change to any of these is a question for
+  the message path.
+- **Paseo, schedules set by agents** (the Switchboard part's stage 3: `server/switchboard/cron.ts`,
+  `schedule-request.ts`, `request-decision.ts`, `writes.ts`, `agent-schedules.ts`): the minimum interval sees the
+  runs Paseo starts only while the part reads cron as Paseo does: the five-field grammar of
+  `@getpaseo/protocol/schedule/cron-expression` (numbers, `*`, ranges, steps, lists; a field starting with `*` is a
+  wildcard, and with either day field one both must match), runs on whole local minutes after the creation, and the
+  zone's offset from UTC read with `Intl`'s `timeZoneName: "longOffset"` floored to whole minutes
+  (`createCronOffsetReader` in `packages/server/src/server/schedule/cron.ts`, the same in 0.20.3 and 0.21.2); a
+  schedule completes at its expiry before a run due at the same moment; `create` trims the name and prompt at both
+  ends only, so the mark at the name's end arrives whole; `ls` lists every schedule unpaged with its name, cadence
+  (`cron:<expr>[ (<zone>)]`), status (`completed` no longer counts), next and last run. A change to any of these is
+  a question for the cap, the mark or the minimum interval.
+- **Paseo, the takeover from Switchboard** (`server/switchboard/takeover.ts`): Paseo keeps a plugin's settings
+  document as a file, `$PASEO_HOME/plugin-settings/<plugin id>/<settings id>.json` in the form
+  `{"version":1,"values":{…}}`, mode 600, and resolves `PASEO_HOME` (unset or empty: `~/.paseo`) as the part's
+  `paseoHome` does; disabling a plugin stops it (its listener closes) and keeps that folder, removing it deletes
+  the folder. Does Paseo still store plugin settings at this path and in this shape? A change is a question for the
+  takeover, which then refuses with one sentence and changes nothing.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
