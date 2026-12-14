@@ -222,17 +222,13 @@ get a `404` from a check made before it is read.
 
 | Status | Body | Reasons |
 |---|---|---|
-| `400` | `{"error":"bad request"}` | `bad-body`: the body is not a JSON object, or one of the few fields below is not of its type |
+| `400` | `{"error":"bad request"}` | `bad-body`: a body its route cannot read (below) |
 | `404` | `{"error":"not found"}` | every other reason: each failed check gets the same answer, so a request learns nothing of which one failed |
 | `413` | `{"error":"too large"}` | `body-too-large`, a body over 16 KB; `text-too-large`, a message's or a reply's text over 4096 bytes |
 | `429` | `{"error":"too many requests"}` | `rate-limited`, over the project's requests per hour; `over-cap`, a schedule at the project's cap |
 | `503` | `{"error":"unavailable"}` | `no-paseo-api`: any request, whatever its path, until a hook or a call from Paseo has handed the plugin its handle on Paseo after a start |
 
-`bad-body` is a body to `/message`, `/reply` or `POST /schedules` that is not a JSON object, has no string `text`
-(`/message`, `/reply`) or `prompt` (`/schedules`), or has a `/message`'s `subject` that is not a string or a
-`/reply`'s `done` other than `true` or `false` (an absent `subject` or `done` is fine). A wrong value in another field
-a route reads (`to`, `name`, `timezone`, `cron` and the rest) fails a check and gets the `404`; fields no route reads
-are ignored, and `GET` and `DELETE /schedules` read no body.
+Which bodies are `bad-body` is SM1 in [invariants](invariants.md).
 
 ## Schedules set by agents
 
