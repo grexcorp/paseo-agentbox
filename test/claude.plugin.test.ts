@@ -1506,6 +1506,17 @@ test("C12: a waiting agent whose message to go on fails after the settings chang
   assert.ok(!run.logs.some((l) => /goes on|could not be opened again/.test(l)), `no log line says it goes on or that it failed: ${run.logs.join(" | ")}`);
 });
 
+test("C12: a waiting agent written to while it is opened again is not told to go on, and the log says it no longer waits", async () => {
+  const run = await resumeWithSend((r) => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }), "reload");
+  assert.deepEqual(run.h.sent, [], "not told");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `the message ended its wait: ${run.logs.join(" | ")}`);
+  assert.ok(
+    run.logs.includes("agent agent-1 is not told to go on: it got a message"),
+    `the log says it is not told, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /keeps waiting|goes on with/.test(l)), `no log line says it keeps waiting or goes on: ${run.logs.join(" | ")}`);
+});
+
 test("C7: a waiting agent whose message to go on fails while nothing its resume was decided on changed leaves the list, and a notification says it could not go on", async () => {
   const run = await resumeWithSend(async () => {
     throw new Error("the connection to Paseo closed");
