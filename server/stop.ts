@@ -124,8 +124,11 @@ const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
 /**
  * A hook handler's share of the request budget. Every registration names it: a share left to be what the
  * handlers before it left fell below the handler's own time limit once another handler of the hook came
- * first. A handler with a time limit of its own takes its share from that limit, in the one place it is set
- * (the Switchboard part's `hookShares`), so a limit beyond the share cannot be registered.
+ * first. The registration checks only that a share is named and that one hook's shares together stay within
+ * the budget; it does not know a handler's own time limit. The Switchboard part takes its shares from its limits
+ * in one place (`hookShares`), so for its handlers a limit beyond the share cannot be registered (RB5); the
+ * vault's and the Claude accounts' handlers name their shares as constants, which nothing checks against the
+ * time limits inside those handlers.
  */
 export interface HookShare {
   /** How long the handler may take, in ms. */
