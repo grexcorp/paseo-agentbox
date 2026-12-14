@@ -32,6 +32,24 @@ import { ROOT, sourcesIn } from "./sources";
 const PASEO_REQUEST_TIMEOUT_MS = 30_000;
 /** What an RPC or a usage read answers once its budget has run out. */
 const LATE = "The plugin did not answer in time";
+/** The plugin's ID, which Paseo names in a hook's error. */
+const PLUGIN_ID = "agent-vault";
+
+/**
+ * Checks what the user reads when a handler of the launch hook `name` refuses the launch with `error`: Paseo shows
+ * "Plugin <id> <hook> failed: <message>" (`before` in `packages/server/src/server/plugins/runtime.ts`, `openSession`
+ * in `.../plugins/session-attachments.ts`, as of 0.21.2), and the message is one plain sentence that says what
+ * happened and what to do.
+ */
+function assertLaunchRefusal(name: string, error: Error | undefined) {
+  assert.ok(error, `a handler of ${name} refuses the launch once its share has run out`);
+  const sentence = error.message;
+  const shown = `Plugin ${PLUGIN_ID} ${name} failed: ${sentence}`;
+  assert.notEqual(sentence, LATE, `${shown}: more than that the plugin did not answer`);
+  assert.match(sentence, /^Agent Vault [^.!?]+\.$/, `${shown}: one sentence, naming the plugin`);
+  assert.match(sentence, /took too long/, `${shown}: says what happened`);
+  assert.match(sentence, /start it again/, `${shown}: says what to do`);
+}
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const HOUR = 3_600_000;
@@ -297,7 +315,7 @@ async function paseoInvoke(
     own[0]!.fire();
     await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
     if (launch) {
-      assert.equal(answer.error?.message, LATE, `a handler of ${name} refuses the launch once its share has run out`);
+      assertLaunchRefusal(name, answer.error);
       break;
     }
     assert.equal(answer.error, undefined, `a handler of ${name} answers, also when its share runs out`);
