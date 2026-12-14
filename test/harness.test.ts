@@ -25,11 +25,11 @@ test("until resolves once the condition holds, and fails with what it waited for
  */
 const FIXED_WAITS: Readonly<Record<string, number>> = {
   "claude.plugin.test.ts": 10,
-  "connection-test.test.ts": 7,
+  "connection-test.test.ts": 8,
   "credentials.test.ts": 11,
   "plugin.test.ts": 114,
   "proxy-ca.test.ts": 5,
-  "session-model.ts": 11,
+  "session-model.ts": 14,
   "session.model.test.ts": 2,
   "stop.test.ts": 43,
 };
@@ -69,30 +69,25 @@ function isFixedSleep(node: ts.Node): boolean {
   return node.arguments.length === 0 || (node.arguments.length === 1 && last !== undefined && fixedNumber(last));
 }
 
-const COMPARISONS = [ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken];
-
-/**
- * A fixed polling loop: a loop bounded by a count (a `for` that counts with its third part, or any loop whose condition
- * compares with a number written in place) with a timer inside, whatever its time; its count times its sleep is a fixed
- * deadline. A loop over items (`for … of`) is not one, and neither is `until`, which waits by the time that passed.
- */
-function isFixedLoop(node: ts.Node): boolean {
-  let condition: ts.Expression | undefined;
-  if (ts.isForStatement(node)) {
-    if (node.incrementor !== undefined) return nodesIn(node.statement).some(isTimer) || (node.condition !== undefined && nodesIn(node.condition).some(isTimer));
-    condition = node.condition;
-  } else if (ts.isWhileStatement(node) || ts.isDoStatement(node)) condition = node.expression;
-  else return false;
-  if (condition === undefined) return false;
-  const counted = nodesIn(condition).some(
-    (n) => ts.isBinaryExpression(n) && COMPARISONS.includes(n.operatorToken.kind) && (fixedNumber(n.left) || fixedNumber(n.right)),
-  );
-  return counted && nodesIn(node).some(isTimer);
+/** The one wait loop the tests share: the loop of `until` in test/harness.ts, which waits by the time that passed. */
+function isUntilsOwnLoop(file: string, loop: ts.Node): boolean {
+  const fn = ts.findAncestor(loop.parent, (n) => ts.isFunctionLike(n) || ts.isSourceFile(n));
+  return file === "test/harness.ts" && fn !== undefined && ts.isFunctionDeclaration(fn) && fn.name?.text === "until" && ts.isSourceFile(fn.parent);
 }
 
-/** The fixed waits in `source` of `file`, read as the compiler parses it: fixed sleeps and fixed polling loops, each once. */
+/**
+ * A polling loop: any `for`, `while` or `do` loop with a timer inside, whatever its time and however it ends (a count
+ * written or named, up or down, in its head or by a break, or the clock); a test waits with `until` instead. A loop over
+ * items (`for … of`, `for … in`) is not one, and neither is the loop of `until` itself.
+ */
+function isPollingLoop(file: string, node: ts.Node): boolean {
+  if (!ts.isForStatement(node) && !ts.isWhileStatement(node) && !ts.isDoStatement(node)) return false;
+  return nodesIn(node).some(isTimer) && !isUntilsOwnLoop(file, node);
+}
+
+/** The fixed waits in `source` of `file`, read as the compiler parses it: fixed sleeps and polling loops, each once. */
 function fixedWaits(file: string, source: string): number {
-  return nodesIn(parseSource(file, source)).filter((node) => isFixedSleep(node) || isFixedLoop(node)).length;
+  return nodesIn(parseSource(file, source)).filter((node) => isFixedSleep(node) || isPollingLoop(file, node)).length;
 }
 
 test("a fixed sleep is counted whatever the timer runs, a measured one is not, and code in a string or a comment is no sleep", () => {
@@ -104,20 +99,31 @@ test("a fixed sleep is counted whatever the timer runs, a measured one is not, a
   assert.equal(count("const text = 'await settle(100)'; // await wait(400)\n/* setTimeout(r, 20) */"), 0);
 });
 
-test("a fixed polling loop is counted like a fixed sleep: a loop bounded by a count with a timer inside; until is not", () => {
-  const count = (source: string) => fixedWaits("probe.ts", source);
+test("a polling loop is counted like a fixed sleep: any for, while or do with a timer inside, however it ends; until's own is not", () => {
+  const count = (source: string, file = "probe.ts") => fixedWaits(file, source);
   // The shapes the box tests had, each a loop and a fixed sleep inside it.
   assert.equal(count("for (let i = 0; i < 100 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));"), 2);
   assert.equal(count("for (let i = 0; i < 50 && alive(pid); i++) await wait(20);"), 2);
-  // The count and the sleep need not be numbers in place, nor the loop a for.
+  // However the loop ends: by a count written or named, counted up or down, in its head or by a break, or by the clock.
   assert.equal(count("for (let i = 0; i < tries; i++) { if (done()) break; await settle(everyMs); }"), 1);
   assert.equal(count("let n = 0;\nwhile (!done() && n++ < 200) await wait(pace);"), 1);
   assert.equal(count("let n = 0;\ndo { await delay(pace); } while (++n <= 3 && !done());"), 1);
-  // Waiting by the time that passed, or a loop over items or without a timer, is no fixed loop.
+  assert.equal(count("const TRIES = 100;\nlet n = 0;\nwhile (!done() && n++ < TRIES) await settle(everyMs);"), 1);
+  assert.equal(count("let n = 0;\ndo { await wait(pace); } while (!done() && ++n < TRIES);"), 1);
+  assert.equal(count("for (let i = 0; i < TRIES; ) { if (done()) break; await settle(everyMs); i++; }"), 1);
+  assert.equal(count("let tries = 100;\nwhile (tries-- && !done()) await settle(everyMs);"), 1);
+  assert.equal(count("let i = 0;\nfor (;;) { if (done() || ++i > 100) break; await settle(everyMs); }"), 1);
+  assert.equal(count("while (Date.now() < deadline) await settle(everyMs);"), 1);
+  assert.equal(count("for (let i = 0; i < steps.length; i++) await settle(measured);"), 1);
+  // until waits for what a test names, and its own loop in test/harness.ts is the one wait loop the tests share.
+  const ownLoop = "export async function until() {\n  while (!(await holds())) await settle(everyMs);\n}";
   assert.equal(count("await until(() => done(), 'done');"), 0);
+  assert.equal(count(ownLoop, "test/harness.ts"), 0);
+  assert.equal(count(ownLoop), 1);
+  assert.equal(count(ownLoop.replace("until", "poll"), "test/harness.ts"), 1);
+  // A loop over items, or one without a timer, is no polling loop.
   assert.equal(count("for (const step of steps) await settle(everyMs);"), 0);
   assert.equal(count("for (let i = 0; i < 3; i++) assert.equal(await read(), null);"), 0);
-  assert.equal(count("while (Date.now() < deadline) await settle(everyMs);"), 0);
 });
 
 test("no new fixed waits in the tests: they wait until what they assert holds", () => {
