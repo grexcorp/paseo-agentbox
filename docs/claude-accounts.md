@@ -128,7 +128,10 @@ automatically* off is never chosen, neither recommended nor switched to.
   agents are kept in a file, so a restart of the plugin or the daemon does not lose them; after a restart they
   go on once Paseo has called the plugin for anything (an agent, a terminal, a command, the tab), as timers get
   no access to the agents. Writing to the agent (any new turn, also while the plugin still checks after the
-  failed one) or archiving it ends the wait. The tab lists the waiting agents under *Automatic switching*.
+  failed one) or archiving it ends the wait. A waiting agent leaves the list only once it was told to go on, so
+  one whose message fails keeps waiting; when the plugin stops before Paseo answers that message, the next start
+  finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *Automatic
+  switching*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
   last 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
   told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
@@ -138,7 +141,8 @@ automatically* off is never chosen, neither recommended nor switched to.
   has room. The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
   once switching is on again. Switching off also stops a move or a resume the plugin is still checking for: an
   agent is opened again and told to go on only while the settings it was decided on, and the agent's turns, are
-  as they were (any settings change, or a message to the agent, stops it; a waiting agent then stays on the list).
+  as they were (any settings change, a message to the agent or archiving it stops it; after a settings change a
+  waiting agent stays on the list).
 - **Times:** notifications and Paseo's usage cards are made on the daemon, whose time zone need not be yours, so
   they say how long (*in 2 h 5 min*) and never a clock time; the usage card's reset times and the tab are written
   in the app, in your time.
