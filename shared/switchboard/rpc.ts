@@ -188,7 +188,10 @@ export const RECENT_RUNS = 5;
 export const RUNS_BACK_DAYS = 35;
 export const RUNS_BACK_MS = RUNS_BACK_DAYS * 24 * 60 * 60 * 1000;
 
-/** A schedule's last run on the schedule list: when Paseo started it, and its result when one is known. */
+/**
+ * A schedule's last run on the schedule list: when its run agent was created, else when Paseo ended the run (its
+ * `lastRunAt`), and its result when one is known.
+ */
 const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error", "unchecked"]).nullable() });
 export type ScheduleRun = z.output<typeof scheduleRun>;
 
