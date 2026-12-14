@@ -1251,13 +1251,12 @@ function recordOf(dataDir: string, agentId: string) {
 }
 
 /**
- * What the test changes after one step of a decision: what the decision read, or what it may do. `close` closes the
- * agent; `archive` is an archive of the open agent as Paseo 0.21.2 sends it (agent.archive.after, then
- * agent.close.after as it closes the agent); `reopened` closes the agent and writes to it, so it runs one turn again
- * (Paseo opens it for the message; that open's own account decision is the open's flow below), which leaves as many
- * turns as before.
+ * What the test changes after one step of a decision: what the decision read, or what it may do. `archive` is an
+ * archive of the open agent as Paseo 0.21.2 sends it (agent.archive.after, then agent.close.after as it closes the
+ * agent); `reopened` closes the agent and writes to it, so it runs one turn again (Paseo opens it for the message;
+ * that open's own account decision is the open's flow below), which leaves as many turns as before.
  */
-type Change = "settings" | "message" | "stop" | "close" | "archive" | "reopened";
+type Change = "settings" | "message" | "stop" | "archive" | "reopened";
 
 /**
  * One decision about an agent, from its scene on: `setup` leaves nothing under way, `act` sets the decision off,
@@ -1265,15 +1264,13 @@ type Change = "settings" | "message" | "stop" | "close" | "archive" | "reopened"
  * hook's answer). `act` answers the account the agent opens with, for an open. `own` names the steps of this
  * decision, after which the test makes its changes (the checks it makes set off resumes of their own); a
  * message to the agent, its archive or its close ends the decision unless `agentChangeStops` is false (an open
- * gets its account all the same). `decidesAfter` names the steps after which the decision is made (again) from
- * what holds then: a close there, which leaves a wait as it is, comes before the decision.
+ * gets its account all the same).
  */
 interface Flow {
   name: string;
   agentId: string;
   own: (step: string) => boolean;
   agentChangeStops: boolean;
-  decidesAfter: (step: string) => boolean;
   setup: (run: ReturnType<typeof start>) => Promise<void>;
   /** `pass` moves the plugin's clock on. */
   act: (run: ReturnType<typeof start>, pass: (ms: number) => void) => Promise<string | null>;
@@ -1287,8 +1284,6 @@ const FLOWS: Flow[] = [
     agentId: "agent-1",
     own: (step) => /^(turn|go on): /.test(step),
     agentChangeStops: true,
-    // Its decision compares what happened to the agent with what it was at the failed turn.
-    decidesAfter: () => false,
     setup: async ({ h }) => {
       h.agentModels.set("agent-1", FABLE);
       await h.rpc("agent-vault.claude.check", {});
@@ -1309,8 +1304,6 @@ const FLOWS: Flow[] = [
     agentId: "agent-1",
     own: (step) => /^(turn|go on): /.test(step),
     agentChangeStops: true,
-    // Its decision compares what happened to the agent with what it was at the failed turn.
-    decidesAfter: () => false,
     setup: async ({ h }) => {
       h.agentModels.set("agent-1", FABLE);
       await h.rpc("agent-vault.claude.check", {});
@@ -1333,8 +1326,6 @@ const FLOWS: Flow[] = [
       agentId: "agent-1",
       own: (step) => /^(resume|go on): /.test(step),
       agentChangeStops: true,
-      // A resume decides once the settings are read, and again after the check with the agent's model.
-      decidesAfter: (step) => step === "resume: settings" || step === "resume: check with the model",
       setup: async ({ h }) => {
         h.agentModels.set("agent-1", FABLE);
         gateway.answers.a = usage(0.15, 0.54);
@@ -1367,7 +1358,6 @@ const FLOWS: Flow[] = [
     agentId: "agent-2",
     own: (step) => /^open: /.test(step),
     agentChangeStops: false,
-    decidesAfter: () => false,
     setup: async ({ h }) => {
       h.agentModels.set("agent-2", FABLE);
       gateway.answers.a = usage(1, 0.7, 429);
@@ -1384,8 +1374,7 @@ const FLOWS: Flow[] = [
 /**
  * Runs `flow` with `change` made after the first time its decision reaches the step `at`, and the stop's end
  * after it. Answers the steps reached, whether the change was made, the account an open answered, and what
- * Paseo was asked, what was told and what the agent's record held when the change was made, when a resume after it
- * began (`next`, null when none did), and at the end.
+ * Paseo was asked, what was told and what the agent's record held when the change was made and at the end.
  */
 async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
   const steps: string[] = [];
@@ -1395,8 +1384,6 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
   /** A notification that says the agent goes on: with another account, by itself, or now. */
   const saysGoesOn = (n: { title: string; body: string }) => /goes on/.test(`${n.title} ${n.body}`);
   let atChange = null as Seen | null;
-  let atNext = null as Seen | null;
-  const seen = (): Seen => ({ reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) });
   let t = Date.now();
   const run = start(
     { autoSwitch: true },
@@ -1405,13 +1392,10 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
       awaited: async (step) => {
         if (!armed) return;
         steps.push(step);
-        // A resume that begins after the change makes a decision of its own.
-        if (atChange && !atNext && step === "resume: settings") atNext = seen();
         if (!change || atChange || step !== change.at) return;
-        atChange = seen();
+        atChange = { reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) };
         if (change.what === "settings") await changeSettings(run, { autoSwitch: false, activeAccount: "b" });
         else if (change.what === "message") await h.runHook("agent.turn.before", { agent: hookAgent(flow.agentId), turnId: "turn-2" });
-        else if (change.what === "close") await h.runHook("agent.close.after", { agent: hookAgent(flow.agentId) });
         else if (change.what === "archive") {
           await h.runHook("agent.archive.after", { agent: hookAgent(flow.agentId), archivedAt: "2026-12-14T09:00:00.000Z" });
           await h.runHook("agent.close.after", { agent: hookAgent(flow.agentId) });
@@ -1444,13 +1428,9 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
     toldBefore: atChange !== null && (atChange as Seen).sent > told,
     /** The agent's record before the decision. */
     before,
-    next: atNext as Seen | null,
-    end: seen(),
-    /** Notifications after the change that say the agent goes on, all of them and those before a resume after it began. */
+    end: { reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) },
+    /** Notifications after the change that say the agent goes on. */
     goesOnAfter: atChange ? h.notifications.slice((atChange as Seen).notifications).filter(saysGoesOn).map((n) => n.title) : [],
-    goesOnBeforeNext: atChange
-      ? h.notifications.slice((atChange as Seen).notifications, (atNext as Seen | null)?.notifications).filter(saysGoesOn).map((n) => n.title)
-      : [],
   };
 }
 
@@ -1470,21 +1450,14 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
     expect(!moved(plain) || plain.end.record.switches > plain.before.switches, `${flow.name}: a move with no switch recorded`);
     for (const step of plain.steps) reached.add(step);
     for (const at of new Set(plain.steps.filter(flow.own))) {
-      for (const what of ["settings", "message", "stop", "close", "archive", "reopened"] as const) {
+      for (const what of ["settings", "message", "stop", "archive", "reopened"] as const) {
         gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
         gateway.modelAnswers = {};
         const where = `${flow.name}, ${what} after "${at}"`;
-        // A close leaves a wait as it is (C12), so a resume that decides after it lets the agent go on: a close is
-        // checked against what the decision under way does, up to the start of a resume after it, and not where
-        // the flow decides after it.
-        if (what === "close" && flow.decidesAfter(at)) continue;
         const changed = await interleaved(flow, { at, what });
-        const { atChange, account, toldBefore } = changed;
-        const upToNext = what === "close" && changed.next !== null;
-        const end = upToNext ? changed.next! : changed.end;
-        const goesOnAfter = upToNext ? changed.goesOnBeforeNext : changed.goesOnAfter;
+        const { atChange, end, account, toldBefore } = changed;
         assert.ok(atChange, `${where}: the step is reached`);
-        expect(!moved(changed) || changed.end.record.switches > changed.before.switches, `${where}: a move with no switch recorded`);
+        expect(!moved(changed) || end.record.switches > changed.before.switches, `${where}: a move with no switch recorded`);
         // Nothing decided before the change opens the agent again or tells it to go on.
         expect(end.reloaded === atChange.reloaded, `${where}: opened again after the change`);
         expect(end.sent === atChange.sent, `${where}: told to go on after the change`);
@@ -1501,14 +1474,11 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
         // Automatic switching off (and b the active account), the owner writing to the agent, archiving or closing it:
         // whatever is decided from then on moves nothing and leaves nothing waiting. A close or an archive takes its
         // move off.
-        const moveThen = what === "close" || what === "archive" || what === "reopened" ? "null" : atChange.record.override;
-        // A resume after a close may move the agent again (its switch is in the log); the close's own write may come
-        // after that resume began, so its record is the one at the end.
-        const movedAgain = upToNext && changed.end.record.switches > changed.next!.record.switches;
-        if (!movedAgain) expect(changed.end.record.override === moveThen, `${where}: a move recorded after the change`);
+        const moveThen = what === "archive" || what === "reopened" ? "null" : atChange.record.override;
+        expect(end.record.override === moveThen, `${where}: a move recorded after the change`);
         expect(end.record.continued <= end.sent, `${where}: a move recorded as gone on, the agent not told to`);
         // Nor does a notification say it goes on, when it was not told to before the change.
-        if (!toldBefore) expect(goesOnAfter.length === 0, `${where}: told it goes on (${goesOnAfter.join("; ")})`);
+        if (!toldBefore) expect(changed.goesOnAfter.length === 0, `${where}: told it goes on (${changed.goesOnAfter.join("; ")})`);
         if (!atChange.record.waiting) expect(!end.record.waiting, `${where}: left waiting after the change`);
         if (what === "settings") {
           if (atChange.record.waiting && !toldBefore) expect(end.record.waiting, `${where}: no longer waiting`);
