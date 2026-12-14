@@ -17,6 +17,7 @@ import {
   limitedUntil,
   limitEnded,
   MINUTE,
+  MODEL_ID,
   modelOfAgent,
   overrideHolds,
   PROBE_MODEL,
@@ -30,6 +31,7 @@ import {
   type ModelChecks,
   type Reading,
 } from "../shared/claude-model";
+import { underOnLongText } from "./linear-cost";
 import {
   chosenAccount,
   claudeSettingsSchema,
@@ -515,6 +517,26 @@ test("C10: the model an agent is checked with: its model as Paseo reports it, on
   assert.equal(modelOfAgent({ model: null }), null);
   assert.equal(modelOfAgent({ model: PROBE_MODEL }), null, "the general check is made with that model already");
   assert.equal(modelOfAgent({ model: "claude-x\"; rm" }), null);
+});
+
+// CONTRIBUTING.md, "Known classes": the model name comes from Paseo, so its suffix is dropped at a cost linear in it.
+test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters, under 100 ms", () => {
+  underOnLongText("modelOfAgent on brackets", (n) => `${FABLE}${"[".repeat(n)}`, (model) => modelOfAgent({ model }));
+  underOnLongText("modelOfAgent on a long suffix", (n) => `${FABLE}[${"x".repeat(n)}`, (model) => modelOfAgent({ model }));
+  assert.equal(modelOfAgent({ model: `${FABLE}[${"x".repeat(1_000)}]` }), null, "a name past its length is no model id");
+  assert.equal(modelOfAgent({ model: `${FABLE}[a[b]` }), FABLE, "the suffix starts at the first [ after the last ]");
+  assert.equal(modelOfAgent({ model: `${FABLE}[a]b]` }), null);
+  assert.equal(modelOfAgent({ model: `${FABLE}]` }), null);
+  // The suffix is the one the regex it replaces took off, on names short enough for that regex.
+  fc.assert(
+    fc.property(fc.array(fc.constantFrom("claude-a", "-1", "[", "]", "1m", "x"), { maxLength: 12 }), (parts) => {
+      const model = parts.join("");
+      const stripped = model.replace(/\[[^\]]*\]$/, "");
+      const expected = model !== "" && MODEL_ID.test(stripped) && stripped !== PROBE_MODEL ? stripped : null;
+      assert.equal(modelOfAgent({ model }), expected, model);
+    }),
+    params,
+  );
 });
 
 test("C11: a move ends once the account it left has room again by a check, not only at the reset it named", () => {

@@ -217,8 +217,8 @@ export function createHost() {
   const heldSends: Array<() => void> = [];
   const heldCreates: Array<() => void> = [];
   /**
-   * When set, the Paseo calls stages 2 and 3 make and every settings read wait on it after their
-   * call-time checks, before they take effect and answer; a rejection fails the call there. A model
+   * When set, the Paseo calls stages 2 and 3 make, stage 1's but the agent list, and every settings read wait on it
+   * after their call-time checks, before they take effect and answer; a rejection fails the call there. A model
    * test lets fast-check's scheduler decide here when each call answers.
    */
   const paced: { by: ((call: PacedCall) => Promise<void>) | null } = { by: null };
@@ -327,10 +327,11 @@ export function createHost() {
     };
   }
 
-  function archiveWorkspaceNow(id: string) {
+  async function archiveWorkspaceNow(id: string) {
     calls.push({ op: "workspace.archive", id });
     if (fail.archiveWorkspace) throw new Error("workspace archive failed");
     if (hang.archiveWorkspace) return new Promise<never>(() => {});
+    await pace({ op: "workspace.archive", id });
     const ws = workspaces.get(id);
     if (!ws) throw new Error(`Workspace not found: ${id}`);
     const at = "2026-12-04T09:00:00.000Z";
@@ -420,6 +421,7 @@ export function createHost() {
               if (!a) throw new Error(`Agent not found: ${id}`);
               if (a.timeline === "unreadable") throw new Error("timeline unavailable");
               if (hang.timeline) return new Promise<never>(() => {});
+              await pace({ op: "agent.timeline", id, arg: { ...options } });
               assert.equal(options.direction ?? "tail", "tail", "the fake host serves tail pages only");
               // An archived agent stays readable. Paseo 0.18.2 reloads it in history mode and rebuilds
               // its timeline from the provider's history without turn IDs (session.ts:8983-9010,

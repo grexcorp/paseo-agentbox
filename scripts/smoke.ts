@@ -89,8 +89,17 @@ function throughProxy(url: string, token: string, caFile: string): Promise<Proxy
       { env: { PATH: env.PATH ?? "/usr/bin:/bin", https_proxy: proxy, http_proxy: proxy, no_proxy: "" } },
       (error, stdout, stderr) => {
         const statuses = [...stdout.matchAll(/^HTTP\/[\d.]+ (\d{3})/gm)].map((m) => Number(m[1]));
-        const header = (name: string) =>
-          [...stdout.matchAll(new RegExp(`^${name}:\\s*(.+?)\\s*$`, "gim"))].map((m) => m[1]).pop() ?? null;
+        // The last value of header `name` (in any ASCII case), trimmed; a line ends at any line terminator, as `^` and
+        // `$` read it with the `m` flag. No regex: one with `.+?` before `\s*$` tries every split of a run of spaces.
+        const header = (name: string) => {
+          const prefix = `${name}:`;
+          const values = stdout
+            .split(/[\n\r\u2028\u2029]/)
+            .filter((line) => line.slice(0, prefix.length).replace(/[A-Z]/g, (c) => c.toLowerCase()) === prefix)
+            .map((line) => line.slice(prefix.length).trim())
+            .filter((value) => value !== "");
+          return values.pop() ?? null;
+        };
         resolve({
           status: statuses.pop() ?? null,
           decision: header("x-agent-vault-decision"),
