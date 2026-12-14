@@ -500,6 +500,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         // Its move is kept, with its model, so its open after the reload gets the account named here.
         if (newOverride && !(await step("resume: move", move(decision, newOverride)))) continue;
         const outcome = await step("resume: go on", goOn(paseo, decision, true));
+        // The move holds whatever came of it, so it is in the switch log, with whether the agent was told.
+        if (newOverride) {
+          const continued = outcome.kind === "done";
+          await step("resume: record the move", store.addSwitch({ at: newOverride.at, agentId, projectName: waiting.projectName, from: newOverride.from, to: account, reason: "limit", continued }));
+        }
         // A failure ends the wait, and is told, only while the decision holds; otherwise the agent
         // keeps waiting, for the next resume or the next start.
         const stale = outcome.kind === "stale" ? outcome.why : outcome.kind === "failed" ? staleBecause(decision, true) : null;
@@ -514,6 +519,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           continue;
         }
         log(`agent ${logPart(agentId)} goes on with Claude account ${logPart(account)}`);
+        if (newOverride) notify(`switch:${agentId}:${newOverride.until}`, notifications.switched(label(newOverride.from), label(account), newOverride.until, newOverride.at), agentId);
         notify(`resume:${agentId}:${waiting.since}`, notifications.resumed(label(account)), agentId);
       }
     }).catch((error: Error) => log(`could not go on with waiting agents: ${logPart(error.message)}`));
@@ -733,6 +739,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       case "all-full": {
         const waiting = { projectId: record.projectId, projectName: record.projectName, from, since: at, ...(model ? { model } : {}) };
         if (!(await step("turn: wait", wait(decided, waiting)))) return;
+        // Told only while what it says still holds: the agent waits, on the settings it was left waiting by.
+        if (staleBecause(decided) || !store.waiting()[agentId]) return;
         notify(`full:${agentId}:${decision.limitedUntil}`, notifications.allFull(label(from), decision.firstFree && { name: label(decision.firstFree.name), at: decision.firstFree.at }, at), agentId);
         return;
       }
@@ -764,6 +772,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             return;
           }
           log(`agent ${logPart(agentId)} moved from Claude account ${logPart(from)} to ${logPart(decision.to)}`);
+          // The notification says it goes on: not when it was not told for the decision no longer held.
+          if (outcome.kind === "stale") return;
           notify(`switch:${agentId}:${decision.limitedUntil}`, notifications.switched(label(from), label(decision.to), decision.limitedUntil, at), agentId);
         });
         return;

@@ -1209,7 +1209,10 @@ function stepNames(): string[] {
   return [...new Set(names)];
 }
 
-/** What one agent's record holds, as the data folder has it: its move, its moves that went on, whether it waits. */
+/**
+ * What one agent's record holds, as the data folder has it: its move, its moves recorded and those that went on,
+ * whether it waits.
+ */
 function recordOf(dataDir: string, agentId: string) {
   const read = (name: string): any => {
     try {
@@ -1221,6 +1224,7 @@ function recordOf(dataDir: string, agentId: string) {
   const accounts = read("claude-accounts.json");
   return {
     override: JSON.stringify(accounts?.overrides?.[agentId] ?? null),
+    switches: ((accounts?.switches ?? []) as Array<{ agentId: string }>).filter((s) => s.agentId === agentId).length,
     continued: ((accounts?.switches ?? []) as Array<{ agentId: string; continued: boolean | null }>).filter((s) => s.agentId === agentId && s.continued === true).length,
     waiting: agentId in (read("claude-waiting.json") ?? {}),
   };
@@ -1347,6 +1351,8 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
   let armed = false;
   let stopping: Promise<void> | null = null;
   type Seen = { reloaded: number; sent: number; notifications: number; record: ReturnType<typeof recordOf> };
+  /** A notification that says the agent goes on: with another account, by itself, or now. */
+  const saysGoesOn = (n: { title: string; body: string }) => /goes on/.test(`${n.title} ${n.body}`);
   let atChange = null as Seen | null;
   let t = Date.now();
   const run = start(
@@ -1369,6 +1375,7 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
   await flow.setup(run);
   armed = true;
   const told = h.sent.length;
+  const before = recordOf(run.dataDir, flow.agentId);
   // Once the stop has begun, a request the test makes answers that the plugin stopped.
   const account = await flow.act(run, (ms) => (t += ms)).catch((error: Error) => {
     if (!stopping) throw error;
@@ -1382,7 +1389,11 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
     atChange,
     /** Whether the agent was told to go on before the change. */
     toldBefore: atChange !== null && (atChange as Seen).sent > told,
+    /** The agent's record before the decision. */
+    before,
     end: { reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) },
+    /** Notifications after the change that say the agent goes on. */
+    goesOnAfter: atChange ? h.notifications.slice((atChange as Seen).notifications).filter(saysGoesOn).map((n) => n.title) : [],
   };
 }
 
@@ -1397,14 +1408,19 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
     gateway.modelAnswers = {};
     const plain = await interleaved(flow);
     assert.ok(plain.steps.some(flow.own), `${flow.name} reaches a step of its own`);
+    // Every move is visible in the switch log.
+    const moved = (run: typeof plain) => run.end.record.override !== run.before.override && run.end.record.override !== "null";
+    expect(!moved(plain) || plain.end.record.switches > plain.before.switches, `${flow.name}: a move with no switch recorded`);
     for (const step of plain.steps) reached.add(step);
     for (const at of new Set(plain.steps.filter(flow.own))) {
       for (const what of ["settings", "message", "stop"] as const) {
         gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
         gateway.modelAnswers = {};
         const where = `${flow.name}, ${what} after "${at}"`;
-        const { atChange, end, account, toldBefore } = await interleaved(flow, { at, what });
+        const changed = await interleaved(flow, { at, what });
+        const { atChange, end, account, toldBefore } = changed;
         assert.ok(atChange, `${where}: the step is reached`);
+        expect(!moved(changed) || end.record.switches > changed.before.switches, `${where}: a move with no switch recorded`);
         // Nothing decided before the change opens the agent again or tells it to go on.
         expect(end.reloaded === atChange.reloaded, `${where}: opened again after the change`);
         expect(end.sent === atChange.sent, `${where}: told to go on after the change`);
@@ -1422,6 +1438,8 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
         // from then on moves nothing and leaves nothing waiting.
         expect(end.record.override === atChange.record.override, `${where}: a move recorded after the change`);
         expect(end.record.continued <= end.sent, `${where}: a move recorded as gone on, the agent not told to`);
+        // Nor does a notification say it goes on, when it was not told to before the change.
+        if (!toldBefore) expect(changed.goesOnAfter.length === 0, `${where}: told it goes on (${changed.goesOnAfter.join("; ")})`);
         if (!atChange.record.waiting) expect(!end.record.waiting, `${where}: left waiting after the change`);
         if (what === "settings") {
           if (atChange.record.waiting && !toldBefore) expect(end.record.waiting, `${where}: no longer waiting`);
