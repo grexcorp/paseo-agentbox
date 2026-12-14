@@ -38,7 +38,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import { PluginStoppedError, type PaseoCalls, type PluginHost, type StopState } from "./stop";
+import type { PaseoCalls, PluginHost, StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -387,13 +387,6 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         // Off the list first, so the turn the message starts is not taken for someone writing.
         await store.setWaiting(agentId, null);
         const failed = await goOn(paseo, agentId);
-        if (failed instanceof PluginStoppedError) {
-          // The stop began meanwhile and refused the reopening or the message: back on the list,
-          // which still lands until the stop is over, so the next start goes on with it.
-          await store.setWaiting(agentId, waiting);
-          log(`agent ${logPart(agentId)} still waits for a Claude account: the plugin stopped before it could go on`);
-          continue;
-        }
         if (failed) {
           log(`agent ${logPart(agentId)} could go on with Claude account ${logPart(account)} but could not be opened again and told to: ${logPart(failed.message)}`);
           notify(`resume:${agentId}:${waiting.since}`, notifications.resumeFailed(label(account)), agentId);

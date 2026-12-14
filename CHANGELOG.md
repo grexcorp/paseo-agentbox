@@ -111,8 +111,6 @@
   under way: an agent whose turn failed at a limit during the stop is no longer opened again and told to go on (it
   then opened without the plugin's hooks, on the default account). Its move to the other account is still recorded,
   so it gets that account at its next open; the log says it could not be opened again because the plugin stopped.
-  An agent waiting for an account with room whose resume the stop cuts off stays waiting, so the next start goes on
-  with it.
 - Every call Paseo makes of the plugin is answered within 25 seconds, below the 30 Paseo waits: a call from the app
   whose work takes longer answers *The plugin did not answer in time* while the work goes on, and a slow handler of
   an event no longer keeps Paseo from calling the next one (a failed turn's Claude account checks kept the scheduled

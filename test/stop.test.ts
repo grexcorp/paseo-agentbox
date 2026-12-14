@@ -597,50 +597,6 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
   });
 }
 
-/** The agents waiting for a Claude account, as the record the next start reads holds them. */
-function waitingRecord(h: ReturnType<typeof createHarness>): string[] {
-  return Object.keys(JSON.parse(readFileSync(join(h.dir, "data", "claude-waiting.json"), "utf8")) as Record<string, unknown>);
-}
-
-test("P1: a waiting agent whose resume the stop's begin refuses stays waiting for the next start", async () => {
-  const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
-  const { h, stop, logs } = start(
-    { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } },
-    { providers: ["claude"], autoSwitch: true },
-  );
-  await h.rpc("agent-vault.claude.check", {});
-  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
-  // Every account full at agent-1's failed turn: it waits.
-  answers.a = usage(1, 0.7, 429);
-  answers.b = usage(1, 0.7, 429);
-  await h.rpc("agent-vault.claude.check", {});
-  await h.runHook("agent.turn.after", anyHook);
-  assert.deepEqual(waitingRecord(h), ["agent-1"]);
-  // Paseo answers the reload of the resume only after the stop has begun, so telling the agent to go on is refused.
-  let ask!: () => void;
-  const asked = new Promise<void>((resolve) => (ask = resolve));
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const ref = h.paseo.agents.ref;
-  h.paseo.agents.ref = (id: string) => ({
-    ...ref(id),
-    reload: async () => {
-      ask();
-      await released;
-      return ref(id).reload();
-    },
-  });
-  answers.b = usage(0.2, 0.3);
-  void h.rpc("agent-vault.claude.check", { account: "b" }).catch(() => undefined);
-  await asked;
-  const stopping = stop();
-  assert.equal(h.hookCount("agent.open.before"), 0, "the stop has begun");
-  release();
-  await stopping;
-  assert.deepEqual(h.sent, [], "the agent was not told to go on after the stop began");
-  assert.deepEqual(waitingRecord(h), ["agent-1"], `the agent still waits, so the next start resumes it: ${logs.join(" | ")}`);
-});
-
 test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
   const ca = await fetchProxyCa(mock.url);
