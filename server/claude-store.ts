@@ -196,13 +196,24 @@ export class ClaudeStore {
     return this.waitingAgents;
   }
 
-  setWaiting(agentId: string, waiting: Waiting | null): Promise<void> {
-    const next = { ...this.waitingAgents };
-    if (waiting) next[agentId] = waiting;
-    else if (!(agentId in next)) return Promise.resolve();
-    else delete next[agentId];
-    this.waitingAgents = next;
-    return this.write(this.waitingPath, () => this.waitingAgents);
+  /** The wait of `agentId`, the record itself, or undefined when it does not wait. */
+  waitingOf(agentId: string): Waiting | undefined {
+    return Object.hasOwn(this.waitingAgents, agentId) ? this.waitingAgents[agentId] : undefined;
+  }
+
+  /**
+   * The one writer of the waiting agents, a compare and set: replaces the wait of `agentId` with `next` (null
+   * takes it off) only while the record there is `expected`, the same object (undefined: none), and does
+   * nothing when another is there, so a wait written since the caller read it stays. Decided in the same run of
+   * code as the compare; answers, once the file is written, whether the record changed.
+   */
+  replaceWaiting(agentId: string, expected: Waiting | undefined, next: Waiting | null): Promise<boolean> {
+    if (this.waitingOf(agentId) !== expected || (expected === undefined && next === null)) return Promise.resolve(false);
+    const agents = { ...this.waitingAgents };
+    if (next) agents[agentId] = next;
+    else delete agents[agentId];
+    this.waitingAgents = agents;
+    return this.write(this.waitingPath, () => this.waitingAgents).then(() => true);
   }
 
   /** Resolves once every write handed in so far has ended. */

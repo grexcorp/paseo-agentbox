@@ -87,15 +87,20 @@ declare const decided: unique symbol;
 
 /**
  * A decision about an agent (to move it, leave it waiting, open it again and tell it to go on), as
- * `decidedNow` made it: the settings it read and the agent's turns then. Only `decidedNow` makes one
- * (a source check sees to it), and what acts on a decision (`move`, `wait`, `goOn`) takes one and does
- * nothing once it no longer holds (`staleBecause`).
+ * `decidedNow` made it: the settings it read, the agent's turns and its wait then. Only `decidedNow`
+ * makes one (a source check sees to it), and what acts on a decision (`move`, `wait`, `goOn`) takes one
+ * and does nothing once it no longer holds (`staleBecause`).
  */
 interface Decided {
   readonly agentId: string;
   /** The settings the decision read: the object `settings` held, which a change replaces, never changes. */
   readonly settings: ClaudeSettings;
   readonly turn: number;
+  /**
+   * The agent's wait as the decision saw it, the record itself (undefined: it did not wait): the one
+   * record `wait` and `leave` replace (`ClaudeStore.replaceWaiting`), so a wait written since stays.
+   */
+  readonly waiting: Waiting | undefined;
   readonly [decided]: true;
 }
 
@@ -178,16 +183,18 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * run of code, with no await between.
    */
   function decidedNow(agentId: string): Decided {
-    return { agentId, settings, turn: turns.get(agentId) ?? 0 } as Decided;
+    return { agentId, settings, turn: turns.get(agentId) ?? 0, waiting: store.waitingOf(agentId) } as Decided;
   }
 
   /**
-   * Why `decision` no longer holds, or null while it does: the settings changed since, or someone
-   * wrote to the agent; for a change to Paseo (`paseo`), also once the stop has begun.
+   * Why `decision` no longer holds, or null while it does: the settings changed since, someone wrote
+   * to the agent, or its wait is no longer `waiting` (by default the one the decision saw); for a
+   * change to Paseo (`paseo`), also once the stop has begun.
    */
-  function staleBecause(decision: Decided, paseo = false): string | null {
+  function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): string | null {
     if (decision.settings !== settings) return "the Claude accounts settings changed";
     if ((turns.get(decision.agentId) ?? 0) !== decision.turn) return "it got a message";
+    if (store.waitingOf(decision.agentId) !== waiting) return waiting ? "it no longer waits as it did" : "it was left waiting meanwhile";
     if (paseo && deps.stop.begun) return "the plugin is stopping";
     return null;
   }
@@ -202,11 +209,30 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return true;
   }
 
-  /** Records that the agent waits for an account with room, unless `decision` no longer holds. */
+  /**
+   * Records that the agent waits for an account with room, in place of the wait `decision` saw, unless
+   * the decision no longer holds; whether it did.
+   */
   async function wait(decision: Decided, waiting: Waiting): Promise<boolean> {
     if (staleBecause(decision)) return false;
-    await store.setWaiting(decision.agentId, waiting);
-    return true;
+    return store.replaceWaiting(decision.agentId, decision.waiting, waiting);
+  }
+
+  /**
+   * Takes the agent off the waiting list: only the wait `decision` saw, so a wait written since (its
+   * own new turn stopped at a limit again) stays. Needs no decision that still holds otherwise: what
+   * ends a wait here (told to go on, or failed to) holds whatever changed. Whether it did.
+   */
+  function leave(decision: Decided): Promise<boolean> {
+    return store.replaceWaiting(decision.agentId, decision.waiting, null);
+  }
+
+  /**
+   * Ends whatever wait the agent has, whichever record it is: only for what ends any wait, a message
+   * to the agent and its archive (a source check sees to it). Whether it waited.
+   */
+  function endWait(agentId: string): Promise<boolean> {
+    return store.replaceWaiting(agentId, store.waitingOf(agentId), null);
   }
 
   /** Keeps Paseo's handle for work that no hook starts, and goes on with agents that waited for it. */
@@ -411,7 +437,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * Opens the agent of `decision` again, so it starts with its account now, and tells it to go on,
    * checking right before each that the decision still holds, and before telling it also that the
-   * stop has not begun; a waiting agent (`waiting`) is taken off the list right before it is told,
+   * stop has not begun; a waiting agent (`decision.waiting`) is taken off the list right before it is told,
    * while it still waits. Each of the two calls gets `GO_ON_CALL_MS`, so one Paseo does not answer
    * holds up no resume after it. Answers what happened: done, failed with its error, or nothing done
    * from then on as the decision no longer held.
@@ -419,21 +445,19 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   async function goOn(
     paseo: PaseoCalls,
     decision: Decided,
-    waiting = false,
   ): Promise<{ kind: "done" } | { kind: "failed"; error: Error } | { kind: "stale"; why: string }> {
     const agentId = decision.agentId;
-    const stale = (paseoToo: boolean) => staleBecause(decision, paseoToo) ?? (waiting && !store.waiting()[agentId] ? "it no longer waits" : null);
     try {
       // Once the stop has begun, Paseo refuses the reload (P1), and the refusal is this call's error.
-      let why = stale(false);
+      let why = staleBecause(decision);
       if (why) return { kind: "stale", why };
       await step("go on: open again", bounded(paseo.agents.ref(agentId).reload()));
       // Here the stop is asked too: a refused message would come after the agent left the list.
-      why = stale(true);
+      why = staleBecause(decision, true);
       if (why) return { kind: "stale", why };
       // Off the list first, so the turn the message starts is not taken for someone writing; the
       // file is written while the message goes out.
-      const left = waiting ? store.setWaiting(agentId, null) : Promise.resolve();
+      const left = decision.waiting ? leave(decision) : Promise.resolve(false);
       await step("go on: tell", bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT)));
       await step("go on: off the waiting list", left);
       return { kind: "done" };
@@ -457,12 +481,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       for (const agentId of Object.keys(store.waiting())) {
         // Read again for each one: opening an earlier one takes a while, and this one may have
         // been written to or archived meanwhile.
-        const waiting = store.waiting()[agentId];
-        if (!waiting || deps.stop.begun) continue;
+        if (!store.waitingOf(agentId) || deps.stop.begun) continue;
         const model = modelFor(agentId);
-        // The account it goes on with, by the settings of one decision; none with switching off.
+        // The account it goes on with, by the settings and the wait of one decision; none with switching off.
         const judge = () => {
           const decision = decidedNow(agentId);
+          const waiting = decision.waiting;
+          if (!waiting) return null;
           const pick = resumeAccount({
             waiting,
             chosen: chosenAccount(decision.settings, waiting.projectId),
@@ -474,7 +499,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             modelChecks: store.modelChecks(),
             now: now(),
           });
-          return pick && { ...pick, decision };
+          return pick && { ...pick, decision, waiting };
         };
         let pick = judge();
         if (pick && model && !modelRoom(pick.account, model)) {
@@ -486,15 +511,15 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
               log(`could not check Claude account ${logPart(name)} with ${logPart(model)} before agent ${logPart(agentId)} goes on: ${logPart(error.message)}`),
             ),
           );
-          if (!store.waiting()[agentId] || deps.stop.begun) continue;
+          if (deps.stop.begun) continue;
           pick = judge();
           if (pick && !modelRoom(pick.account, model)) pick = null;
         }
         if (!pick) continue;
-        const { account, newOverride, decision } = pick;
+        const { account, newOverride, decision, waiting } = pick;
         // Its move is kept, with its model, so its open after the reload gets the account named here.
         if (newOverride && !(await step("resume: move", move(decision, newOverride)))) continue;
-        const outcome = await step("resume: go on", goOn(paseo, decision, true));
+        const outcome = await step("resume: go on", goOn(paseo, decision));
         // The move holds whatever came of it, so it is in the switch log, with whether the agent was told.
         if (newOverride) {
           const continued = outcome.kind === "done";
@@ -508,7 +533,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           continue;
         }
         if (outcome.kind === "failed") {
-          await step("resume: off the waiting list", store.setWaiting(agentId, null));
+          await step("resume: off the waiting list", leave(decision));
           log(`agent ${logPart(agentId)} could go on with Claude account ${logPart(account)} but could not be opened again and told to: ${logPart(outcome.error.message)}`);
           notify(`resume:${agentId}:${waiting.since}`, notifications.resumeFailed(label(account)), agentId);
           continue;
@@ -735,7 +760,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const waiting = { projectId: record.projectId, projectName: record.projectName, from, since: at, ...(model ? { model } : {}) };
         if (!(await step("turn: wait", wait(decided, waiting)))) return;
         // Told only while what it says still holds: the agent waits, on the settings it was left waiting by.
-        if (staleBecause(decided) || !store.waiting()[agentId]) return;
+        if (staleBecause(decided, false, waiting)) return;
         notify(`full:${agentId}:${decision.limitedUntil}`, notifications.allFull(label(from), decision.firstFree && { name: label(decision.firstFree.name), at: decision.firstFree.at }, at), agentId);
         return;
       }
@@ -786,7 +811,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   function forget(agentId: string): void {
     untrack(agentId);
     agentModels.delete(agentId);
-    void store.setWaiting(agentId, null);
+    void endWait(agentId);
   }
 
   function status(): ClaudeStatus {
@@ -810,8 +835,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   host.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
     seen(paseo);
     turns.set(agent.id, (turns.get(agent.id) ?? 0) + 1);
-    if (!store.waiting()[agent.id]) return;
-    await store.setWaiting(agent.id, null);
+    if (!(await endWait(agent.id))) return;
     log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
   }, { budgetMs: TURN_BEFORE_SHARE_MS });
 
