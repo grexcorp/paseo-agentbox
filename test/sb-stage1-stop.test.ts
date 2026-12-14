@@ -101,12 +101,14 @@ async function walk(t: TestContext, start: (t: TestContext, cli: { tick: () => v
   }
 }
 
-const SETTINGS = active({ schedules: [{ scheduleId: "sched-1", push: true }] });
-
-/** A run of an enabled schedule that answers `says`, on the part with its own stop. */
-const ownerRun = (says: string) => async (t: TestContext): Promise<Flow> => {
-  const { host, stop } = await startPart(t, { settings: SETTINGS, deps: { now: () => new Date(NOW) } });
-  const run = addRun(host, { says });
+/**
+ * A run of an enabled schedule that answers `says`, on the part with its own stop: the schedule with push on unless
+ * `push` says otherwise, the run in a workspace of its own unless `placed` is false.
+ */
+const ownerRun = (says: string, over: { push?: boolean; placed?: boolean } = {}) => async (t: TestContext): Promise<Flow> => {
+  const settings = active({ schedules: [{ scheduleId: "sched-1", push: over.push ?? true }] });
+  const { host, stop } = await startPart(t, { settings, deps: { now: () => new Date(NOW) } });
+  const run = addRun(host, { says, ...(over.placed === false ? { workspaceId: undefined } : {}) });
   return { host, begin: () => stop.begin(), fire: () => host.fire("agent.turn.after", turnAfter(run)) };
 };
 
@@ -116,6 +118,14 @@ test("SR9: a report run's push is not sent once the stop has begun, wherever in 
 
 test("SR9: a silent run and its workspace are not archived once the stop has begun, wherever in stage 1 it begins, and the log says so", async (t) => {
   await walk(t, ownerRun("silent"), true);
+});
+
+test("SR9: a report run of a schedule with push off: a stop that cut nothing off changes no log line", async (t) => {
+  await walk(t, ownerRun("2", { push: false }), true);
+});
+
+test("SR9: a silent run without a workspace: a stop that cut nothing off changes no log line", async (t) => {
+  await walk(t, ownerRun("silent", { placed: false }), true);
 });
 
 /**

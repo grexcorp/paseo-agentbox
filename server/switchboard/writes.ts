@@ -23,7 +23,9 @@
 //   history (turn IDs may differ, the provider may not replay it), which would keep every such workspace.
 // Each of the four then asks whether the plugin's stop has begun (`stopped`), after its decision and right before its
 // call, with nothing awaited in between: from then on stage 1 makes no Paseo change and sends no push, and its log
-// line says that the stop has begun rather than report the refusal as a failure (docs/invariants.md SR9).
+// line says that the stop has begun rather than report the refusal as a failure (docs/invariants.md SR9). The line
+// names the stop only when the decision still wanted the write or rests on a read the stop may have cut off
+// (`decideAgain`); a decision that wants no write (push off, no workspace) is logged as without a stop.
 //
 // Stage 2 (`decideMessage`, `decideReply`; reads: the project list, the sender, the recipient, the settings last):
 // - creating a message's agent (`createMessageAgent`): `decideMessage`;
@@ -74,7 +76,7 @@ import {
   type Refusal,
   type RequestContext,
 } from "./request-decision";
-import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
+import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type RunStage, type TurnAfter } from "./run-decision";
 import {
   RESPONSES,
   detailText,
@@ -138,15 +140,33 @@ export type Marked =
   | { kind: "marked"; decision: Extract<RunDecision, { scheduleId: string }> };
 
 /**
- * The run decided now, compared with the row a write after the run record needs: the decision when it
- * is still that row for `scheduleId`, otherwise why not.
+ * The run decided again for a write after the run record, compared with the `row` it needs for `scheduleId`, and
+ * the stop's check right after, with nothing awaited between it and the caller's write: the decision when it is
+ * still that row for `scheduleId`, otherwise why not. `stopped` when the plugin's stop has begun and either the
+ * decision still wants the write (`wants`) or it rests on a read the stop may have cut off (a row before the
+ * schedule is known: the stop ends the CLI run that reads Paseo's schedule list). A decision that holds but wants no
+ * write (push off, no workspace), or keeps the run for a reason a read gave in full, stays what it says.
  */
-function changed(now: RunDecision, scheduleId: string, row: "archive"): Extract<RunDecision, { row: "archive" }> | KeptReason;
-function changed(now: RunDecision, scheduleId: string, row: "report"): Extract<RunDecision, { row: "report" }> | KeptReason;
-function changed(now: RunDecision, scheduleId: string, row: "archive" | "report"): RunDecision | KeptReason {
+async function decideAgain<R extends "archive" | "report">(
+  deps: RunWriteDeps,
+  event: TurnAfter,
+  paseo: PaseoCalls,
+  stage: RunStage,
+  scheduleId: string,
+  row: R,
+  wants: (now: Extract<RunDecision, { row: R }>) => boolean,
+): Promise<Extract<RunDecision, { row: R }> | KeptReason | "stopped"> {
+  const decided = await decideRun(deps, event, paseo, stage);
+  const now = changed(decided, scheduleId, row);
+  const cutOff = typeof now === "string" ? decided.row === "nothing" || decided.row === "unread" : wants(now);
+  return cutOff && deps.stopped() ? "stopped" : now;
+}
+
+/** The run decided now, compared with the row a write after the run record needs: the decision when it is still that row for `scheduleId`, otherwise why not. */
+function changed<R extends "archive" | "report">(now: RunDecision, scheduleId: string, row: R): Extract<RunDecision, { row: R }> | KeptReason {
   if (now.row === "nothing" || now.row === "unread" || now.row === "skip") return now.reason;
   if (now.row !== row) return row === "archive" ? "not-silent" : "not-report";
-  return now.scheduleId === scheduleId ? now : "schedule-changed";
+  return now.scheduleId === scheduleId ? (now as Extract<RunDecision, { row: R }>) : "schedule-changed";
 }
 
 /** Decides the run and writes its run record before any action. */
@@ -180,9 +200,8 @@ function pushStatus(status: unknown): PushResult {
  * never retried, never throws. Every answer of Paseo's counts as delivered, `suppressed` too.
  */
 export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<PushResult> {
-  const decided = await decideRun(deps, event, paseo, "marked");
-  if (deps.stopped()) return { kind: "stopped" };
-  const now = changed(decided, scheduleId, "report");
+  const now = await decideAgain(deps, event, paseo, "marked", scheduleId, "report", (decided) => decided.push !== null);
+  if (now === "stopped") return { kind: "stopped" };
   if (typeof now === "string") return { kind: "not-sent", reason: now };
   if (now.push === null) return { kind: "off" };
   const runId = event.agent.id;
@@ -215,9 +234,8 @@ export type RunArchived =
  * archive call.
  */
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<RunArchived> {
-  const decided = await decideRun(deps, event, paseo, "marked");
-  if (deps.stopped()) return { kind: "stopped" };
-  const now = changed(decided, scheduleId, "archive");
+  const now = await decideAgain(deps, event, paseo, "marked", scheduleId, "archive", () => true);
+  if (now === "stopped") return { kind: "stopped" };
   if (typeof now === "string") return { kind: "kept", reason: now };
   try {
     await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
@@ -239,9 +257,8 @@ export async function archiveRunWorkspace(
   archived: Extract<RunArchived, { kind: "archived" }>,
 ): Promise<WorkspaceResult> {
   const { scheduleId } = archived.decided;
-  const decided = await decideRun(deps, event, paseo, { archived: archived.decided });
-  if (deps.stopped()) return { kind: "stopped" };
-  const now = changed(decided, scheduleId, "archive");
+  const now = await decideAgain(deps, event, paseo, { archived: archived.decided }, scheduleId, "archive", (decided) => decided.workspaceId !== null);
+  if (now === "stopped") return { kind: "stopped" };
   if (typeof now === "string") return { kind: "kept-decided", reason: now };
   const { workspaceId } = now;
   if (workspaceId === null) return { kind: "none" };
