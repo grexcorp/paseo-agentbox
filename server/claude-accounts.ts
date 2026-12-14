@@ -177,10 +177,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /** Paseo as the latest hook or call handed it in; timers have none of their own. */
   let paseoApi: PaseoCalls | null = null;
   let resuming: Promise<void> = Promise.resolve();
-  /**
-   * Turns started per agent, and its archive, so a message or an archive that comes while a failed turn
-   * is handled is noticed: an archive counts on, never resets the count (`forget`).
-   */
+  /** Turns started per agent, so a message that comes while a failed turn is handled is noticed. */
   const turns = new Map<string, number>();
   /** The waiting agents `goOn` tells to go on right now: the turn its message starts is not someone writing. */
   const telling = new Set<string>();
@@ -200,7 +197,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): string | null {
     if (decision.settings !== settings) return "the Claude accounts settings changed";
-    if ((turns.get(decision.agentId) ?? 0) !== decision.turn) return "it got a message or was archived";
+    if ((turns.get(decision.agentId) ?? 0) !== decision.turn) return "it got a message";
     if (store.waitingOf(decision.agentId) !== waiting) return waiting ? "it no longer waits as it did" : "it was left waiting meanwhile";
     if (paseo && deps.stop.begun) return "the plugin is stopping";
     return null;
@@ -820,15 +817,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     void store.setOverride(agentId, null);
   }
 
-  /**
-   * An agent archived: it no longer waits either. Its count of turns goes on (one entry per archived
-   * agent, in memory until the plugin stops), so a decision made before the archive no longer holds;
-   * deleting it would look like no change to a decision that saw none.
-   */
+  /** An agent archived: it no longer waits either. */
   function forget(agentId: string): void {
-    const turn = (turns.get(agentId) ?? 0) + 1;
     untrack(agentId);
-    turns.set(agentId, turn);
     agentModels.delete(agentId);
     void endWait(agentId);
   }

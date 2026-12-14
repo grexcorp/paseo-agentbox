@@ -1231,15 +1231,14 @@ function recordOf(dataDir: string, agentId: string) {
 }
 
 /** What the test changes after one step of a decision: what the decision read, or what it may do. */
-type Change = "settings" | "message" | "stop" | "archive";
+type Change = "settings" | "message" | "stop";
 
 /**
  * One decision about an agent, from its scene on: `setup` leaves nothing under way, `act` sets the decision off,
  * and `done` says, from the steps reached, when what it set off has ended (a move's reopening runs after the
  * hook's answer). `act` answers the account the agent opens with, for an open. `own` names the steps of this
  * decision, after which the test makes its changes (the checks it makes set off resumes of their own); a
- * message to the agent, or its archive, ends the decision unless `messageStops` is false (an open gets its
- * account all the same).
+ * message to the agent ends the decision unless `messageStops` is false (an open gets its account all the same).
  */
 interface Flow {
   name: string;
@@ -1367,7 +1366,6 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
         atChange = { reloaded: h.reloaded.length, sent: h.sent.length, notifications: h.notifications.length, record: recordOf(run.dataDir, flow.agentId) };
         if (change.what === "settings") await changeSettings(run, { autoSwitch: false, activeAccount: "b" });
         else if (change.what === "message") await h.runHook("agent.turn.before", { agent: hookAgent(flow.agentId), turnId: "turn-2" });
-        else if (change.what === "archive") await h.runHook("agent.archive.after", { agent: hookAgent(flow.agentId) });
         // Not waited for here: the stop waits for the work under way, this decision among it.
         else stopping = run.stop();
       },
@@ -1399,7 +1397,7 @@ async function interleaved(flow: Flow, change?: { at: string; what: Change }) {
   };
 }
 
-test("C12: at every await of a decision about an agent, a settings change, a message to it, its archive or the stop's begin keeps what was decided before from moving it, opening it again, telling it to go on or leaving it waiting", async () => {
+test("C12: at every await of a decision about an agent, a settings change, a message to it or the stop's begin keeps what was decided before from moving it, opening it again, telling it to go on or leaving it waiting", async () => {
   const reached = new Set<string>();
   // Every case that does not hold, so one run shows all of them.
   const broken: string[] = [];
@@ -1415,7 +1413,7 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
     expect(!moved(plain) || plain.end.record.switches > plain.before.switches, `${flow.name}: a move with no switch recorded`);
     for (const step of plain.steps) reached.add(step);
     for (const at of new Set(plain.steps.filter(flow.own))) {
-      for (const what of ["settings", "message", "stop", "archive"] as const) {
+      for (const what of ["settings", "message", "stop"] as const) {
         gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
         gateway.modelAnswers = {};
         const where = `${flow.name}, ${what} after "${at}"`;
@@ -1432,16 +1430,13 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
           if (atChange.record.waiting && !toldBefore) expect(end.record.waiting, `${where}: no longer waiting`);
           continue;
         }
-        if ((what === "message" || what === "archive") && !flow.messageStops) {
+        if (what === "message" && !flow.messageStops) {
           expect(account === plain.account, `${where}: the open got ${account}, not ${plain.account} as without the message`);
           continue;
         }
-        // Automatic switching off (and b the active account), the owner writing to the agent or archiving it: whatever
-        // is decided from then on moves nothing and leaves nothing waiting. An archive takes its move and wait off.
-        if (what === "archive") {
-          expect(end.record.override === "null", `${where}: a move kept after the archive`);
-          expect(!end.record.waiting, `${where}: waiting after the archive`);
-        } else expect(end.record.override === atChange.record.override, `${where}: a move recorded after the change`);
+        // Automatic switching off (and b the active account), or the owner writing to the agent: whatever is decided
+        // from then on moves nothing and leaves nothing waiting.
+        expect(end.record.override === atChange.record.override, `${where}: a move recorded after the change`);
         expect(end.record.continued <= end.sent, `${where}: a move recorded as gone on, the agent not told to`);
         // Nor does a notification say it goes on, when it was not told to before the change.
         if (!toldBefore) expect(changed.goesOnAfter.length === 0, `${where}: told it goes on (${changed.goesOnAfter.join("; ")})`);

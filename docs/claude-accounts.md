@@ -141,7 +141,7 @@ automatically* off is never chosen, neither recommended nor switched to.
   has room. The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
   once switching is on again. Switching off also stops a move or a resume the plugin is still checking for: an
   agent is opened again and told to go on only while the settings it was decided on, and the agent's turns, are
-  as they were (any settings change, a message to the agent or archiving it stops it; after a settings change a
+  as they were (any settings change or a message to the agent stops it; after a settings change a
   waiting agent stays on the list).
 - **Times:** notifications and Paseo's usage cards are made on the daemon, whose time zone need not be yours, so
   they say how long (*in 2 h 5 min*) and never a clock time; the usage card's reset times and the tab are written
