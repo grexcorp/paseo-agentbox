@@ -14,11 +14,10 @@
   when such a change stopped it. An agent's open decides its account within 12 seconds, the read of the
   settings included, and goes on with what is known by then instead of failing the launch.
 - Messages: the handling of a scheduled run's end and of archive when done holds Paseo at most 8 seconds for its
-  reads (was 20), so with a write under way it ends within its share of Paseo's time; reads it has not done by then
-  leave the run as it is, as a read that does not answer does. The Claude accounts hold Paseo at most 5 seconds
-  after a failed turn (was 10); their checks, and a move to another account, go on after that.
-- Messages: a wall clock set back during a turn no longer gives the handling of a scheduled run's end more than its
-  8 seconds of reads, and an agent's start waits at most 4 seconds for the agent instructions (was up to 10).
+  reads (was 20), also when a wall clock is set back during the turn, so with a write under way it ends within its
+  share of Paseo's time; reads it has not done by then leave the run as it is, as a read that does not answer does.
+  An agent's start waits at most 2 seconds for the agent instructions (was up to 10). The Claude accounts hold Paseo
+  at most 5 seconds after a failed turn (was 10); their checks, and a move to another account, go on after that.
 - A start the plugin held back because it took too long to get it ready (an agent, a terminal or a command) now
   tells why in plain words and to start it again, instead of only *The plugin did not answer in time*.
 - Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
