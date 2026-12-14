@@ -26,7 +26,7 @@ test("the messages document is a host document of its own", () => {
   assert.equal(settingsDefinition.version, 1);
 });
 
-test("an empty document gives Switchboard's defaults, Switchboard still doing the job and no messages service", () => {
+test("an empty document gives Switchboard's defaults, where the job is not set (the part decides it by the host, MT6) and no messages service", () => {
   assert.deepEqual(settingsSchema.parse({}), {
     schedules: [],
     pushLanguage: "en",
@@ -39,7 +39,7 @@ test("an empty document gives Switchboard's defaults, Switchboard still doing th
     rateLimitPerHour: 6,
     agentSchedules: {},
     silentConfirmed: {},
-    activeIn: "switchboard",
+    activeIn: null,
     messagesService: null,
   });
 });
@@ -74,15 +74,16 @@ const SWITCHBOARD_DOCUMENT = {
   silentConfirmed: { sch_1: "2026-12-04T08:00:00.000Z" },
 };
 
-test("a document Switchboard saved parses unchanged, with Switchboard still doing the job", () => {
+test("a document Switchboard saved parses unchanged, with where the job is not set (the copy sets it, MT6)", () => {
   const parsed = settingsSchema.parse(SWITCHBOARD_DOCUMENT);
-  assert.deepEqual(parsed, { ...SWITCHBOARD_DOCUMENT, activeIn: "switchboard", messagesService: null });
+  assert.deepEqual(parsed, { ...SWITCHBOARD_DOCUMENT, activeIn: null, messagesService: null });
   // What the app saves again parses to the same document.
   assert.deepEqual(settingsSchema.parse(JSON.parse(JSON.stringify(parsed))), parsed);
 });
 
-test("activeIn takes only switchboard and agent-vault; messagesService a service name or null", () => {
+test("activeIn takes only switchboard, agent-vault or null (not set); messagesService a service name or null", () => {
   assert.equal(settingsSchema.parse({ activeIn: "agent-vault" }).activeIn, "agent-vault");
+  assert.equal(settingsSchema.parse({ activeIn: null }).activeIn, null);
   assert.equal(settingsSchema.parse({ messagesService: "web-shop" }).messagesService, "web-shop");
   for (const bad of [{ activeIn: "both" }, { activeIn: true }, { messagesService: "Web Shop" }, { messagesService: "" }, { messagesService: 7 }]) {
     assert.equal(settingsSchema.safeParse(bad).success, false, JSON.stringify(bad));
@@ -207,7 +208,7 @@ test("a document Switchboard takes is read here the same way, unless it is past 
       assert.equal(after.success, withinMovedLimits(doc));
       if (!after.success) return;
       const { activeIn, messagesService, ...rest } = after.data;
-      assert.deepEqual([activeIn, messagesService], ["switchboard", null]);
+      assert.deepEqual([activeIn, messagesService], [null, null]);
       assert.deepEqual(rest, before.data);
     }),
     params,

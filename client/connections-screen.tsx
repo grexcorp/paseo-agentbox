@@ -36,6 +36,7 @@ import { idLabel, leftOf, removedProjects } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
+import { useTakeoverStatus } from "./sb-takeover-reads";
 import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
@@ -83,10 +84,13 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const claudeSettings = useSettings(claudeSettingsDefinition);
   // The routes: the messages document, and what a route's state reads besides it, with the Messages tab's keys, as
   // often as the box list is read.
-  const messages = loaded(useSettings(messagesDefinition));
+  const messagesDocument = useSettings(messagesDefinition);
+  const messages = loaded(messagesDocument);
   const messagesValues = typeof messages === "string" ? null : messages;
+  // Where the job is, with the other tabs' key and pace (MT6: where the document does not set it, the part says).
+  const takeover = known(useTakeoverStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null));
   const notes = usePairNotes(messagesValues, pace);
-  const listener = useListenerStatus(messagesValues, pace);
+  const listener = useListenerStatus(messagesValues, takeover, pace);
   const { projects, refs } = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -105,6 +109,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     messages,
     notes: notesRead(notes),
     listener: known(listener),
+    takeover,
     now: Date.now(),
   });
   const view = connectionsView(model, state);

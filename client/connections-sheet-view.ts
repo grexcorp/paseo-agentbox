@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { canAddProject, OWN_LISTS_FULL } from "../shared/settings";
-import type { agentSchedulesRpc, Lists } from "../shared/switchboard/rpc";
+import type { agentSchedulesRpc, Lists, TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
@@ -51,6 +51,8 @@ export interface SheetInputs {
   vault: Known<VaultSettings>;
   /** Every route with its state, as the tab's model has them. */
   routes: readonly ModelRoute[];
+  /** Where the job is, as the part says it (MT6); read only through `jobHere`. */
+  takeover: Known<TakeoverStatus>;
   lists: Known<Lists>;
   /** Paseo's lists as what is gone needs them (`latest`): none after a read that failed. */
   listsLatest: Known<Lists>;
@@ -217,7 +219,7 @@ function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>
 
 export function sheetView(inputs: SheetInputs): SheetView {
   const { projectId: id, messages, projects } = inputs;
-  const editable = jobHere(messages);
+  const editable = jobHere(messages, inputs.takeover);
   const project = projects.find((p) => p.id === id);
   const title = project?.title ?? idLabel(id);
   const lists = inputs.lists.state === "read" ? inputs.lists.value : null;

@@ -5,11 +5,13 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
 import { createHarness, openRequest } from "./harness";
-import { answer, openPart, prompt } from "./switchboard/harness";
+import { answer, createHost, openPart, prompt, SWITCHBOARD_DIRS } from "./switchboard/harness";
+import { takeoverStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { propertyOptions } from "./switchboard/property";
 import { addRun, archivedAgents, NOW, RUN_RECORD_KEY, runRecord, start, turnAfter } from "./switchboard/runs";
@@ -20,6 +22,7 @@ const CHANGES = new Set(["agent.setMetadata", "agent.archive", "agent.send", "ag
 test("property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is logged", async (t) => {
   const options = propertyOptions();
   const runCase = fc.record({
+    // Set to Switchboard's, or not set on a host with Switchboard (not set on a host without it gives the job here, MT6).
     activeIn: fc.constantFrom<"switchboard" | undefined>("switchboard", undefined),
     says: fc.constantFrom("silent", "Silent.", "2 reply", "Found two new items.", "", "silently"),
     outcome: fc.constantFrom("completed", "failed", "canceled"),
@@ -43,8 +46,13 @@ test("property: while Switchboard still does the job, no run gets a run record, 
         pushLanguage: c.pushLanguage,
         ...(c.agentSchedules ? { agentSchedules: { "prj-a": { enabled: true } } } : {}),
       };
-      const { host, close } = await openPart({ settings, exec: fake.exec, deps: { now: () => new Date(NOW) } });
+      const host = createHost();
+      // Not set means Switchboard's only on a host with Switchboard: its private folder, as it leaves it (MT6).
+      if (c.activeIn === undefined) mkdirSync(join(host.dir, SWITCHBOARD_DIRS[1]), { recursive: true, mode: 0o700 });
+      const { close } = await openPart({ host, settings, exec: fake.exec, deps: { now: () => new Date(NOW) } });
       try {
+        // Once the part knows whether Switchboard is on the host, so the case does not pass only by coming first.
+        assert.equal((await host.rpc(takeoverStatusRpc.name, {})).state, "inactive");
         const run = addRun(host, {
           says: c.says,
           scheduleId: c.scheduleId,

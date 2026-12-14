@@ -12,7 +12,7 @@ import type { Box } from "../shared/boxes";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { settingsSchema, type Settings } from "../shared/settings";
-import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, type PairNotes } from "../shared/switchboard/rpc";
+import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, TAKEOVER_STATES, type PairNotes, type TakeoverStatus } from "../shared/switchboard/rpc";
 import { settingsSchema as messagesSchema, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
 import type { Known } from "../client/sb-phase";
@@ -58,9 +58,13 @@ const CLAUDE: ClaudeSettings = claudeSettingsSchema.parse({
 const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault", stage2Enabled: true });
 export const read = <T>(value: T): Known<T> => ({ state: "read", value });
 export const LISTENING: ListenerStatus = { state: "listening", address: "192.0.2.10", port: 8787, text: "Listening on 192.0.2.10:8787." };
+/** Where the job is, as the part answers on a host without Switchboard where it does the job. */
+export const TAKEOVER_ALONE: Known<TakeoverStatus> = read({ switchboardFound: false, imported: null, state: "active", changedSinceImport: null });
+/** The same on a host with Switchboard, nothing copied: Switchboard's (MT6). */
+export const TAKEOVER_BESIDE: Known<TakeoverStatus> = read({ switchboardFound: true, imported: null, state: "inactive", changedSinceImport: null });
 
 /** The example host. */
-export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), now: NOW };
+export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), takeover: TAKEOVER_ALONE, now: NOW };
 
 /** A pair rule from one project to another, by their IDs, with an agent the form offers. */
 export const pair = (fromProject: string, toProject: string, patch: Partial<MessagesSettings["pairs"][number]> = {}) => ({
@@ -214,7 +218,7 @@ const anyMessages = (s: Secrets) =>
     NOT_READY,
     fc
       .record({
-        activeIn: fc.constantFrom("switchboard", "agent-vault"),
+        activeIn: fc.constantFrom("switchboard", "agent-vault", null),
         stage2Enabled: fc.boolean(),
         messagesService: fc.constantFrom(null, "github", "stripe", "messages"),
         allowSameProject: fc.dictionary(fc.constantFrom(...ROUTE_ENDS), fc.boolean(), { maxKeys: 4 }),
@@ -247,12 +251,16 @@ const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
       fc.constantFrom(...NOT_LISTENING_REASONS).map((reason): ListenerStatus => ({ state: "not-listening", reason, code: s.token, text: `Not on ${s.agent}` })),
     ),
   );
+/** Where the job is, as the part answers it (MT6): any state, with Switchboard on the host or not. */
+const anyTakeover: fc.Arbitrary<Known<TakeoverStatus>> = anyRead(
+  fc.record({ switchboardFound: fc.boolean(), imported: fc.constant(null), state: fc.constantFrom(...TAKEOVER_STATES), changedSinceImport: fc.constant(null) }),
+);
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
   fc
-    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s))
-    .chain(([projects, boxes, vault, claude, messages, listener]) =>
-      anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, now: NOW } as Inputs })),
+    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyTakeover)
+    .chain(([projects, boxes, vault, claude, messages, listener, takeover]) =>
+      anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, takeover, now: NOW } as Inputs })),
     ),
 );
 export const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 400) };

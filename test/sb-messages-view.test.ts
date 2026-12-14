@@ -39,7 +39,8 @@ import {
   type Draft,
   type MessagesReads,
 } from "../client/sb-messages-view";
-import { PHASE_TEXTS, phaseView, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseView, writableDocument, type Known } from "../client/sb-phase";
+import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { uncheckedBy, type RouteReads } from "../client/sb-routes";
 import { runsView } from "../client/sb-runs-view";
 import { TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
@@ -105,7 +106,7 @@ const CHANGED = { changed: true, schedules: UNCHANGED, pairs: { changed: true, a
 
 test("the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not, copied or not, changed or not", () => {
   const rows: string[] = [];
-  for (const activeIn of ["switchboard", "agent-vault"] as const) {
+  for (const activeIn of ["switchboard", "agent-vault", null] as const) {
     for (const state of TAKEOVER_STATES) {
       for (const switchboardFound of [true, false]) {
         for (const imported of [null, { at: "2026-12-05T10:42:00.000Z" }]) {
@@ -120,6 +121,8 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     }
   }
   const expected = (activeIn: string, state: string, found: string, copy: string): string => {
+    // Not set: where the part, at its start, put the job (MT6): with Switchboard while it says inactive, else here.
+    if (activeIn === "null") return expected(state === "inactive" ? "switchboard" : "agent-vault", state, found, copy);
     if (activeIn === "switchboard") {
       if (copy === "new") return found === "found" ? "before: take-over" : "fresh: turn-on";
       if (copy === "changed") return "back: switch";
@@ -136,7 +139,80 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     const [activeIn, state, found, copy] = given.split(" ") as [string, string, string, string];
     assert.equal(got, expected(activeIn, state, found, copy), given);
   }
-  assert.equal(rows.length, 2 * TAKEOVER_STATES.length * 2 * 3);
+  assert.equal(rows.length, 3 * TAKEOVER_STATES.length * 2 * 3);
+});
+
+// MT6: a new host never had Switchboard. The document as Paseo creates it does not set where the job is; the part
+// decides at its start (here unless Switchboard is on the host) and every surface follows what it says.
+const FRESH: Settings = settingsSchema.parse({});
+const ALONE = read(statusOf({ switchboardFound: false, imported: null, changedSinceImport: null, state: "active" }));
+const BESIDE = read(statusOf({ switchboardFound: true, imported: null, changedSinceImport: null, state: "inactive" }));
+
+test("MT6: on a new host without Switchboard every surface lets the job be changed; on one with Switchboard it stays Switchboard's and locked", () => {
+  assert.equal(FRESH.activeIn, null, "Paseo's document does not set where the job is");
+  // Messages, Scheduled runs, Threads and the Overview's tiles: the one table.
+  const here = phaseView(FRESH, ALONE);
+  assert.deepEqual([here.key, here.settingsWritable, here.locked, here.note, here.tiles], ["done", true, null, null, null]);
+  assert.equal(takeoverView(FRESH, ALONE, NOW.getTime()).more?.action, "turn-off");
+  const there = phaseView(FRESH, BESIDE);
+  assert.deepEqual([there.key, there.settingsWritable, there.locked], ["before", false, PHASE_TEXTS.locked]);
+  assert.deepEqual(takeoverView(FRESH, BESIDE, NOW.getTime()).actions, ["take-over"]);
+  // While the part has not said where the job is, nothing is changed.
+  for (const status of [{ state: "reading" }, { state: "failed" }] as const) assert.equal(phaseView(FRESH, status).settingsWritable, false);
+  // Connections: the routes can be changed here, not beside Switchboard.
+  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: ALONE })).withSwitchboard, false);
+  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: BESIDE })).withSwitchboard, true);
+  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: { state: "reading" } })).withSwitchboard, true);
+});
+
+test("MT6: the type checker takes the messages document for writing only through writableDocument, however the writer is written", () => {
+  const head = [
+    'import { useSettings } from "@getpaseo/plugin/client";',
+    'import { settingsDefinition, type Settings } from "../shared/switchboard/settings";',
+    'import { useSettingsUpdater } from "./settings-store";',
+    'import { updateDocument, type Updatable } from "./settings-update";',
+    'import { writableDocument, type Known } from "./sb-phase";',
+    'import type { TakeoverStatus } from "../shared/switchboard/rpc";',
+    "declare const status: Known<TakeoverStatus>;",
+    "",
+  ].join("\n");
+  const errors = (body: string) => {
+    const file = join(CLIENT, "writer-case.tsx");
+    const program = clientProgram(new Map([[file, head + body]]));
+    return program.getSemanticDiagnostics(program.getSourceFile(file)).length;
+  };
+  const wrong = [
+    "export function useW() { const settings = useSettings(settingsDefinition); return useSettingsUpdater<Settings>(settings); }",
+    "export function useW() { const settings = useSettings(settingsDefinition); return useSettingsUpdater(settings); }",
+    "const useU = useSettingsUpdater;\nexport function useW() { const settings = useSettings(settingsDefinition); return useU<Settings>(settings); }",
+    "function useHelper<V>(d: Updatable<V>) { return useSettingsUpdater<V>(d); }\nexport function useW() { return useHelper<Settings>(useSettings(settingsDefinition)); }",
+    "export const write = (d: Updatable<Settings>, change: (v: Settings) => Settings) => updateDocument(() => d, change);",
+  ];
+  for (const body of wrong) assert.ok(errors(body) > 0, body);
+  const right = [
+    "export function useW() { const settings = useSettings(settingsDefinition); return useSettingsUpdater<Settings>(writableDocument(settings, status)); }",
+    "export const write = (d: Updatable<Settings>, change: (v: Settings) => Settings) => updateDocument(() => writableDocument(d, status), change);",
+  ];
+  for (const body of right) assert.equal(errors(body), 0, body);
+});
+
+test("MT6: the first change on a new host without Switchboard sets where the job is to this plugin, so it stays here; beside Switchboard it is refused and nothing is written", async () => {
+  const saves: Settings[] = [];
+  const handle: Updatable<Settings> = { status: "ready", values: FRESH, revision: "r1", save: async (values) => (saves.push(values), true), reload: async () => undefined };
+  const write = (status: Known<TakeoverStatus>) =>
+    updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle, status), change), (doc) => setMessagesOn(doc, true), "not saved");
+  assert.equal(await write(BESIDE), SCHEDULE_WRITE_TEXTS.inactive);
+  assert.equal(await write({ state: "reading" }), SCHEDULE_WRITE_TEXTS.inactive);
+  assert.deepEqual(saves, []);
+  assert.equal(await write(ALONE), null);
+  assert.deepEqual(saves, [{ ...FRESH, activeIn: "agent-vault", stage2Enabled: true }]);
+  // A change that changes nothing writes nothing, not even where the job is.
+  saves.length = 0;
+  assert.equal(await updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle, ALONE), change), (doc) => setMessagesOn(doc, false), "not saved"), null);
+  assert.deepEqual(saves, []);
+  // A document that sets it is handed on as it is.
+  const set = { ...handle, values: { ...FRESH, activeIn: "switchboard" as const } };
+  assert.equal(writableDocument(set, ALONE), set);
 });
 
 test("a copy is written only while the document still gives the job to Switchboard: a switch saved meanwhile keeps it as it is", () => {
@@ -941,14 +1017,14 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase: the
- * takeover card's Copy Again (only while Switchboard is found) and the copy's time; how often the status and the
- * listener are read again (the listener's query key goes by `jobHere`, client/sb-route-reads.ts); the writes' own
- * guards on the document as saved; and the checklist, which while the status is unread says what the document alone
- * says.
+ * takeover card's Copy Again (only while Switchboard is found) and the copy's time; how often the listener is read
+ * again (its query key goes by `jobHere`, client/sb-route-reads.ts; the status's pace is `statusPollMs` in
+ * sb-phase.ts); the writes' own guards on the document as saved, and the copy's; and the checklist, which while the
+ * status is unread says what the document alone says. A document that does not set where the job is was never
+ * written to but its defaults (the first write sets it, `writableDocument`; the copy sets it, `applyImport`), so these
+ * reads lose nothing by taking it as not here (MT6).
  */
 const JOB_READS_ALLOWED = [
-  "sb-messages-reads.ts:useTakeoverStatus: activeIn",
-  "sb-messages-reads.ts:useTakeoverStatus: state",
   "sb-messages-view.ts:importedInto: activeIn",
   "sb-messages-view.ts:listenerPollMs: activeIn",
   "sb-messages-view.ts:phaseFor: activeIn",
@@ -989,7 +1065,7 @@ test("MT1: no client file but sb-phase.ts reads where the job is (the takeover's
 // ---- where the job is on the Connections tab: jobHere and nothing else --------------------------------------------
 
 /**
- * The files of the Connections tab, which read no takeover status and go by `jobHere` alone: its own
+ * The files of the Connections tab, which read no field of the takeover's status and go by `jobHere` alone: its own
  * (`connections-*`), the one wording of a route's state and the one home of the routes' reads.
  */
 const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts" || name === "route-pill.tsx";
@@ -1007,7 +1083,7 @@ function jobHereUses(program: ts.Program, file: ts.SourceFile): string[] {
     if (ts.isIdentifier(node)) {
       const parent = node.parent;
       if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) return [];
-      if ((ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node) return [];
+      if ((ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isFunctionDeclaration(parent)) && parent.name === node) return [];
       if (ts.isBindingElement(parent) && parent.propertyName === node && ts.isObjectBindingPattern(parent.parent)) {
         symbol = checker.getNonNullableType(checker.getTypeAtLocation(parent.parent)).getProperty(node.text);
       } else symbol = checker.getSymbolAtLocation(node);
@@ -1033,18 +1109,26 @@ function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed
   problems.push(...allowed.filter((r) => isConnectionsFile(r.slice(0, r.indexOf(":")))).map((r) => `allowed: ${r}`));
   // jobHere is used by Connections files only, and in its own home.
   for (const file of client.filter((f) => !isConnectionsFile(name(f)) && name(f) !== "sb-phase.ts")) problems.push(...jobHereUses(program, file).map((c) => `uses jobHere: ${c}`));
-  // In its home nothing but phaseOf and jobHere reads the document's activeIn.
+  // In its home nothing but phaseOf, jobHere and writableDocument (the first write's pin, MT6) reads the document's activeIn.
   const phase = client.find((f) => name(f) === "sb-phase.ts")!;
-  problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
+  problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn", "sb-phase.ts:writableDocument: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
   return problems;
 }
 
-test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is used only by them, and in sb-phase.ts only phaseOf and jobHere read activeIn", () => {
+test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is used only by them, and in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", () => {
   assert.deepEqual(jobHomeProblems(), []);
   // The Connections files go by jobHere, through the model, the sheet's view and the listener's read.
   const program = clientProgram();
   const calls = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/")).flatMap((f) => jobHereUses(program, f));
-  assert.deepEqual(calls.sort(), ["connections-model.ts:connectionsModel", "connections-sheet-view.ts:sheetView", "sb-phase.ts:phaseView", "sb-route-reads.ts:useListenerStatus"]);
+  assert.deepEqual(calls.sort(), [
+    "connections-model.ts:connectionsModel",
+    "connections-sheet-view.ts:sheetView",
+    "sb-phase.ts:phaseOf",
+    "sb-phase.ts:phaseView",
+    "sb-phase.ts:statusPollMs",
+    "sb-phase.ts:writableDocument",
+    "sb-route-reads.ts:useListenerStatus",
+  ]);
 });
 
 test("the check of where the job is on the Connections tab fails on each planted violation, however it is written", () => {
@@ -1056,8 +1140,8 @@ test("the check of where the job is on the Connections tab fails on each planted
     planted.set(join(CLIENT, file), code.replace(from, to));
   };
   // A Connections file that reads activeIn itself, destructured or indexed too, or the takeover's status; a new one too.
-  edit("sb-route-reads.ts", "[jobHere(values), values.stage2Enabled", '[values.activeIn === "agent-vault", values.stage2Enabled');
-  edit("connections-model.ts", "const active = messages !== null && jobHere(messages);", 'let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }');
+  edit("sb-route-reads.ts", "[jobHere(values, takeover), values.stage2Enabled", '[values.activeIn === "agent-vault", values.stage2Enabled');
+  edit("connections-model.ts", "const active = messages !== null && jobHere(messages, inputs.takeover);", 'let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }');
   edit("sb-routes.ts", "export type ListenerStatus", 'export const also = (v: Settings) => v["activeIn"];\nexport type ListenerStatus');
   planted.set(join(CLIENT, "connections-planted.ts"), 'import type { TakeoverStatus } from "../shared/switchboard/rpc";\nexport const planted = (s: TakeoverStatus) => s.switchboardFound;\n');
   // jobHere used by the Messages tab, its tile, the Overview, Scheduled runs or the threads, under any name: called,
@@ -1078,7 +1162,7 @@ test("the check of where the job is on the Connections tab fails on each planted
   // The one left over is planted in a sixth file, so every form is shown.
   planted.set(join(CLIENT, "sb-planted.ts"), `import * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n${uses[5]!}\n`);
   // In sb-phase.ts a third reader of activeIn.
-  edit("sb-phase.ts", "const settingsWritable = jobHere(values);", 'const settingsWritable = values.activeIn === "agent-vault";');
+  edit("sb-phase.ts", "const settingsWritable = jobHere(values, status);", 'const settingsWritable = values.activeIn === "agent-vault";');
   const problems = jobHomeProblems(planted);
   const expected = [
     "reads itself: sb-route-reads.ts:useListenerStatus: activeIn",

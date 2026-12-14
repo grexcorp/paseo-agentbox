@@ -1,6 +1,7 @@
 import type { TakeoverStatus } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
+import type { Updatable } from "./settings-update";
 
 /*
  * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
@@ -14,7 +15,7 @@ export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "re
 
 /**
  * Where the job of messages and schedules set by agents is, from the document (which plugin it names) and the
- * takeover's status: `fresh`, a host without Switchboard where it was never turned on; `before`, with Switchboard
+ * takeover's status: `fresh`, a host without Switchboard where it was turned off; `before`, with Switchboard
  * and nothing copied; `copied`, Switchboard's settings copied, not switched; `back`, switched back after changes made
  * here (only the part changes the document, and only while it does the job, so a change since the copy means the job
  * was here); `waiting` for Switchboard to free the port (also before the part has seen the switch); `starting`, the
@@ -33,15 +34,49 @@ export type PhaseKey = Phase | "reading" | "failed";
 export const fromSwitchboard = (status: TakeoverStatus): boolean => status.switchboardFound || status.imported !== null;
 
 /**
- * Whether the document gives the job to this plugin: what a screen that reads no takeover status (Connections) goes by,
- * and `phaseView` for whether the document's writes are taken. With `phaseOf` the only reader of `activeIn` on the
- * client but for the listed reads (test/sb-messages-view.test.ts). While Switchboard still holds the listen port the
- * job is not done here yet; the listener's state says so then.
+ * Whether the job is this plugin's: as the document sets it, and where it does not set it yet (the document as Paseo
+ * creates it), as the part put it at its start (`jobAssigned`: here unless Switchboard is on the host), which its
+ * status says; not while that is not read (MT6). What Connections goes by, and `phaseView` for whether the document's
+ * writes are taken. With `phaseOf` and `writableDocument` the only reader of `activeIn` on the client but for the
+ * listed reads (test/sb-messages-view.test.ts). While Switchboard still holds the listen port the job is not done here yet; the
+ * listener's state says so then.
  */
-export const jobHere = (values: Settings): boolean => values.activeIn === "agent-vault";
+export function jobHere(values: Settings, status: Known<TakeoverStatus>): boolean {
+  if (values.activeIn !== null) return values.activeIn === "agent-vault";
+  return status.state === "read" && status.value.state !== "inactive";
+}
+
+/** The key of `PinnedDocument`'s mark; not exported, so only `writableDocument` makes one. */
+declare const pinned: unique symbol;
+
+/**
+ * The messages document as `writableDocument` gives it: the one form of it that `useSettingsUpdater` and
+ * `updateDocument` take (`Writable`), so the type checker refuses every writer of it that skips the pin (MT6).
+ */
+export type PinnedDocument = Updatable<Settings> & { readonly [pinned]: true };
+
+/**
+ * The messages document as its writers get it: where it does not set where the job is and the job is here
+ * (`jobHere`), with the job set to this plugin, so the first change written keeps it here whatever the host is like
+ * at a later start (MT6); else as it is. A change that changes nothing writes nothing, so this alone writes nothing.
+ */
+export function writableDocument(state: Updatable<Settings>, status: Known<TakeoverStatus>): PinnedDocument {
+  const values = state.values;
+  if (values === undefined || values.activeIn !== null || !jobHere(values, status)) return state as PinnedDocument;
+  return { ...state, values: { ...values, activeIn: "agent-vault" } } as PinnedDocument;
+}
+
+/**
+ * How often the takeover's status is read again: every `ms` while the job is here and the part does not do it yet
+ * (waiting for the port, or the keys refused), since the part tries every 2 s; else not.
+ */
+export function statusPollMs(values: Settings | null, status: TakeoverStatus | undefined, ms: number): number | false {
+  if (values === null || status === undefined) return false;
+  return jobHere(values, { state: "read", value: status }) && status.state !== "active" ? ms : false;
+}
 
 function phaseOf(values: Settings, status: TakeoverStatus): Phase {
-  if (values.activeIn === "agent-vault") {
+  if (jobHere(values, { state: "read", value: status })) {
     if (status.state === "active") return "done";
     if (status.state === "keys-refused") return fromSwitchboard(status) ? "keys-refused" : "keys-refused-alone";
     return fromSwitchboard(status) ? "waiting" : "starting";
@@ -93,7 +128,7 @@ export interface PhaseView {
   locked: string | null;
   /** The token form's one sentence while it can't be used and the controls above it can; else null. */
   tokenLocked: string | null;
-  /** Whether the document's writes of the part are taken: they are refused on the document as saved (`activeIn`). */
+  /** Whether the document's writes of the part are taken (`jobHere`): they are refused on the document as saved otherwise. */
   settingsWritable: boolean;
   /** Whether the token form can be used: the server takes a token only while the part does the job (`doesTheJob`). */
   tokenWritable: boolean;
@@ -134,7 +169,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
 /** What every surface shows and allows under the document as saved and the takeover's status. */
 export function phaseView(values: Settings, status: Known<TakeoverStatus>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
-  const settingsWritable = jobHere(values);
+  const settingsWritable = jobHere(values, status);
   const tokenWritable = key === "done";
   if (key === "done") return { key, note: null, tiles: null, locked: null, tokenLocked: null, settingsWritable, tokenWritable };
   const row = TABLE[key];

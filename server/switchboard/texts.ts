@@ -100,6 +100,9 @@ export const partText = {
     codeOf(error) === STORE_MISMATCH
       ? `${PREFIX} the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: ${failureOf(error)}`
       : `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
+  /** Whether Switchboard is on the host could not be looked at, at the start: the job counts as Switchboard's (MT6). */
+  hostUnread: (error: unknown) =>
+    `${PREFIX} whether Switchboard is on this host cannot be told, so where the messages settings do not set it the job stays Switchboard's until the next start: ${failureOf(error)}`,
   /** The count of thread replies (`threads.json`) could not be opened: messages stay off. */
   threadsUnusable: (error: unknown) =>
     `${PREFIX} the count of thread replies cannot be read, so messages stay off until it can: ${failureOf(error)}`,

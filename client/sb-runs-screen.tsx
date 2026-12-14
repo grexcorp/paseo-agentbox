@@ -11,7 +11,8 @@ import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
-import { useTakeoverStatus } from "./sb-messages-reads";
+import { useTakeoverStatus } from "./sb-takeover-reads";
+import { writableDocument } from "./sb-phase";
 import { known } from "./sb-route-reads";
 import { LOOK_WORDS, RUNS_TEXTS, runsView, TIDY_WORDS, type LookRow, type RunProject, type RunRow } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
@@ -65,7 +66,6 @@ interface Shared {
 
 function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
-  const update = useSettingsUpdater<Settings>(settings);
   const fetchSchedules = useRpc(schedulesRpc);
   const toast = useToast();
   const nav = useNav();
@@ -74,6 +74,8 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const takeover = useTakeoverStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  // Every write goes to the document with the job set here where it is not set yet and the job is here (MT6).
+  const update = useSettingsUpdater<Settings>(writableDocument(settings, known(takeover)));
   // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
   const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");

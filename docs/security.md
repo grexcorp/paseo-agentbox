@@ -83,7 +83,8 @@ group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's envi
 ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
 plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While Switchboard
-still does the job (the messages document's `activeIn` is not `agent-vault`), the Switchboard part runs only the
+still does the job (the messages document does not give it to this plugin: `activeIn`, or where it is not set,
+Switchboard on the host, [invariants](invariants.md) MT6), the Switchboard part runs only the
 schedule list, for the owner's schedules screen, never a create or a delete ([invariants](invariants.md), SC2).
 
 Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
@@ -121,7 +122,7 @@ reads the answer protocol at a cost linear in it, so a long answer cannot hold t
 
 ## Messages listener
 
-Once the messages document says `activeIn: "agent-vault"` and stage 2 is on, the Switchboard part listens on the
+Once the job is this plugin's (MT6) and stage 2 is on, the Switchboard part listens on the
 one address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`,
 so the listener is reachable only where the owner chose (the same host, a private network or a tunnel). Each
 agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent ID under the part's secret; a request counts only with the
@@ -170,7 +171,8 @@ The *Connections* tab adds no daemon code and no request of its own: it reads th
 *Boxes* tab reads, the plugin's own settings documents (the Agent Vault, Claude account and messages documents), which
 every connected app gets anyway, and, for the state of the routes between projects, the two reads the *Messages* tab
 makes, with the same query keys: `agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, as often as the
-box list. It changes nothing but whether this device shows the list or the map, kept in the plugin's device settings,
+box list, and where the job is (`agent-vault.sb.takeover.status`, the key every tab reads it with), which it uses only
+to decide whether the job is here. It changes nothing but whether this device shows the list or the map, kept in the plugin's device settings,
 never on the host. It shows names and fixed words only: no address (Infisical, proxy, gateway, Git, preview, the
 listener's address or port, the address for agents), token, folder path or credential file, not even behind *More*,
 on the map or in the sheet (what agents are told is shown with every address in it in fixed words); of the

@@ -184,6 +184,9 @@ function checkOpenResult(previous: Record<string, any>, result: Record<string, a
   };
 }
 
+/** Where a host keeps Switchboard's settings document and its private folder, under the host's folder (`createHost`). */
+export const SWITCHBOARD_DIRS = [join("plugin-settings", "switchboard"), join("plugin-data", "switchboard")] as const;
+
 export function createHost() {
   const dir = mkdtempSync(join(tmpdir(), "av-sb-test-"));
   const hooks = new Map<string, Handler[]>();

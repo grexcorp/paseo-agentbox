@@ -264,7 +264,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `{"version":1,"values":{…}}`, mode 600, and resolves `PASEO_HOME` (unset or empty: `~/.paseo`) as the part's
   `paseoHome` does; disabling a plugin stops it (its listener closes) and keeps that folder, removing it deletes
   the folder. Does Paseo still store plugin settings at this path and in this shape? A change is a question for the
-  takeover, which then refuses with one sentence and changes nothing.
+  takeover, which then refuses with one sentence and changes nothing. The same folders decide where the messages job
+  is while the messages document does not set it (`switchboardFound`, `jobAssigned`, docs/invariants.md MT6): if
+  Paseo starts deleting a disabled plugin's folders, or keeps them after a removal, the job moves at the next start;
+  a change is a question for MT6 too.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
