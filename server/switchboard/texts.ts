@@ -664,8 +664,8 @@ export const detailText = {
 
 /**
  * A response: status and body. Only its type leaves this file, so only `refusalFor` and `RESPONSES` build one, and a
- * refusal's status is never picked at its call site (docs/invariants.md SL8). The private field keeps an object of
- * status and body, or a copy of a response with another status, from passing for one.
+ * refusal's status is never picked at its call site (docs/invariants.md SL8). The private field keeps an object literal
+ * of status and body, or a spread of a response with another status, from type-checking as one.
  */
 class BuiltResponse {
   readonly #builtHere = true;
@@ -675,9 +675,7 @@ class BuiltResponse {
   ) {}
 }
 
-export type { BuiltResponse as Response };
-
-type Response = BuiltResponse;
+export type Response = BuiltResponse;
 
 const response = (status: number, body: string): Response => new BuiltResponse(status, body);
 

@@ -228,9 +228,11 @@ get a `404` from a check made before it is read.
 | `429` | `{"error":"too many requests"}` | `rate-limited`, over the project's requests per hour; `over-cap`, a schedule at the project's cap |
 | `503` | `{"error":"unavailable"}` | `no-paseo-api`: any request, whatever its path, until a hook or a call from Paseo has handed the plugin its handle on Paseo after a start |
 
-`bad-body` covers only these fields: `text` (`/message`, `/reply`) and `prompt` (`/schedules`) that are not strings, a
-`/message`'s `subject` that is not a string and a `/reply`'s `done` other than `true` or `false`. Any other field of
-the wrong type (`to`, `name`, `timezone`, `cron` and the rest) fails a check and gets the `404`.
+`bad-body` is a body to `/message`, `/reply` or `POST /schedules` that is not a JSON object, has no string `text`
+(`/message`, `/reply`) or `prompt` (`/schedules`), or has a `/message`'s `subject` that is not a string or a
+`/reply`'s `done` other than `true` or `false` (an absent `subject` or `done` is fine). A wrong value in another field
+a route reads (`to`, `name`, `timezone`, `cron` and the rest) fails a check and gets the `404`; fields no route reads
+are ignored, and `GET` and `DELETE /schedules` read no body.
 
 ## Schedules set by agents
 
@@ -266,8 +268,8 @@ With the same [headers](#headers), checks and rate limit as for messages:
 - `DELETE /schedules/<id>`: deletes one of those, `202 {}`. Agents cannot change a schedule.
 
 Its answers come from the same table ([status codes](#status-codes)): `429` also at the project's cap, and a refused
-check (a prompt over 4096 bytes, a `name` or `timezone` that is not a string), a failed `paseo` call, an ID that is not one of its project's agent schedules and
-any other method or path all get the same `404`.
+check (a prompt over 4096 bytes, a `name` or `timezone` that is neither a string nor `null`), a failed `paseo` call,
+an ID that is not one of its project's agent schedules and any other method or path all get the same `404`.
 
 ### The mark
 
