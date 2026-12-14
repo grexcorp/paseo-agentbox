@@ -14,15 +14,16 @@ export const SETTINGS_TABS = [
   { id: "claude", title: "Claude accounts", icon: "Users" },
   { id: "boxes", title: "Boxes", icon: "Boxes" },
   { id: "runs", title: "Scheduled runs", icon: "CalendarClock" },
+  { id: "messages", title: "Messages", icon: "MessagesSquare" },
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
 
-/** The tab the push about a schedule an agent set up opens: the Scheduled runs tab lists it. */
-export const SCHEDULE_PUSH_TAB: TabId = "runs";
+/** The tab the push about a schedule an agent set up opens: the Messages tab, the home of messages and schedules set by agents. */
+export const SCHEDULE_PUSH_TAB: TabId = "messages";
 
 /**
  * The client's handler of a tapped push (`client.onNotificationOpen`, as Switchboard's): the push about a
- * schedule an agent set up opens the Scheduled runs tab, which no declarative target can. Any other push (a
+ * schedule an agent set up opens `SCHEDULE_PUSH_TAB`, which no declarative target can. Any other push (a
  * report run's) throws here, so Paseo falls back to its own target (the run's agent).
  */
 export function openPushTab({ event, openSettings }: { event: { data: Readonly<Record<string, unknown>> | undefined }; openSettings(id: string): void }): void {

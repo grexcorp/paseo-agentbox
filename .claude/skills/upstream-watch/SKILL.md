@@ -188,6 +188,14 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
   device cannot copy; the tab then says so in a toast) and shows Paseo's `Loading` while the messages document is
   read. A handler whose throw no longer falls back, or `data` that no longer reaches it, is a question for
   `openPushTab`; a `copyText` that no longer answers by its promise is a question for the tab's Copy the Sentence.
+- **Paseo, the Messages tab** (`client/sb-messages-screen.tsx`, `client/sb-messages-reads.ts`): the listener's
+  fields are `SettingsInput`s that take their text from `initialValue` once (the tab remounts one by its key to show
+  the saved value again) and report it by `onChangeText`; the service token's field is a `SettingsInput` with
+  `secureTextEntry`, which must keep the typed text hidden, and whose text the tab keeps only in the form; the
+  messages service and the push language are `SettingsSelect`s, and Messages on or off is React Native's `Switch`.
+  The takeover's status is read again every 2 s through TanStack Query's `refetchInterval` while the part waits for
+  Switchboard. A `SettingsInput` that shows `secureTextEntry` text, or reads `initialValue` on every render, is a
+  question for the token form and the listener's draft.
 - **Paseo, labels a client sets** (a premise of stage 1, docs/security.md "Scheduled runs"): Paseo refuses labels
   starting with `paseo.` only from callers that name a calling agent (`callerAgentId`; `agent-caller-policy.ts`,
   used by the agent tools), while an agent create without `callerAgentId` gets the owner's policy and keeps its

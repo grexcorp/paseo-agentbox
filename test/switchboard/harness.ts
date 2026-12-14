@@ -9,7 +9,7 @@
 // status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
 // `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -19,6 +19,7 @@ import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
 import { PluginStop } from "../../server/stop";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
+import { PROCESS_START_MS } from "../harness";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => Promise<any> | any;
@@ -804,6 +805,29 @@ export interface PartOptions {
   host?: Host;
 }
 
+/**
+ * The part's limits that bound a call of Paseo's CLI: one call (`cliMs`), all calls of an RPC (`rpcMs`), and stage 1's
+ * list (`paseoCallMs`, within `turnAfterMs`).
+ */
+export const CLI_BOUNDS = ["cliMs", "rpcMs", "paseoCallMs", "turnAfterMs"] as const;
+
+/**
+ * Throws when the part would start a real `paseo` program under a limit of `CLI_BOUNDS` below `PROCESS_START_MS`, as
+ * calls not meant to meet it would: a test that needs a shorter limit runs the in-process fake (`exec`).
+ */
+function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessEnv): void {
+  if (options.exec) return;
+  const program = (env.PATH ?? "").split(":").some((dir) => dir !== "" && existsSync(join(dir, "paseo")));
+  if (!program) return;
+  const limits: Partial<Record<(typeof CLI_BOUNDS)[number], number>> = options.deps?.limits ?? {};
+  for (const name of CLI_BOUNDS) {
+    const ms = limits[name];
+    if (ms !== undefined && ms < PROCESS_START_MS) {
+      throw new Error(`a ${name} of ${ms} ms with a real paseo program: below ${PROCESS_START_MS} ms only with the in-process fake (exec)`);
+    }
+  }
+}
+
 /** The part started on a fake host, and how to stop it as the plugin's stop does. */
 export interface StartedPart {
   host: Host;
@@ -839,6 +863,7 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
   options.seed?.(join(host.dir, "data"));
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
+  refuseShortLimitsForPrograms(options, env);
   const cli = new PaseoCli({ stop, env, ...(options.exec ? { exec: options.exec } : {}) });
   const part = createSwitchboard(stop.host(host.server), {
     data,

@@ -3,13 +3,16 @@
 // in-process fake as the part's `PaseoCli` runs it.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_LIMITS, PaseoCli, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
 import { inProcessPaseo, installFakePaseo, type InProcessCall } from "./switchboard/fake-paseo";
+import { PROCESS_START_MS, until } from "./harness";
+import { CLI_BOUNDS, openPart } from "./switchboard/harness";
 
 function fake(_t: TestContext) {
   const cli = installFakePaseo(mkdtempSync(join(tmpdir(), "av-sb-fake-paseo-")));
@@ -47,11 +50,15 @@ test("delete answers { id, status: deleted }, for an unknown ID too", (t) => {
   assert.deepEqual(cli.schedules(), []);
 });
 
-test("a create the CLI gave up on lands later: after the next ls has printed", (t) => {
+test("a create the CLI gave up on lands later: after the next ls has printed", async (t) => {
   const { cli, run } = fake(t);
   cli.answer("create", { kind: "late" });
-  const gaveUp = spawnSync(join(cli.bin, "paseo"), [...CREATE, "--name", "Late", "--", "Prompt"], { timeout: 500 });
-  assert.equal(gaveUp.signal, "SIGTERM");
+  // The CLI gives up once the daemon has taken the create, not after a fixed time a slow start could run past.
+  const create = spawn(join(cli.bin, "paseo"), [...CREATE, "--name", "Late", "--", "Prompt"], { stdio: "ignore" });
+  const ended = once(create, "exit");
+  await until(() => existsSync(join(cli.bin, "late.json")), "the fake took the create");
+  create.kill("SIGTERM");
+  assert.deepEqual(await ended, [null, "SIGTERM"]);
   assert.deepEqual(run("schedule", "ls", "--json"), []);
   assert.deepEqual(cli.schedules().map((s) => s.name), ["Late"]);
 });
@@ -118,4 +125,21 @@ test("a call under way when the stop begins is killed as the CLI's kill does", a
   stop.begin();
   assert.deepEqual(await running, { ok: false, why: { kind: "stopped" } });
   assert.equal(fake.calls[0]?.killed, true);
+});
+
+test("the part's harness refuses a time limit below PROCESS_START_MS on a CLI call while a real paseo would start; the in-process fake takes any", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "av-sb-fake-paseo-"));
+  const executable = { env: { PASEO_HOME: dir, PATH: installFakePaseo(dir).path } };
+  for (const limit of CLI_BOUNDS) {
+    const limits = { [limit]: PROCESS_START_MS - 1 };
+    await assert.rejects(openPart({ ...executable, deps: { limits } }), new RegExp(`${limit} of ${PROCESS_START_MS - 1} ms`), limit);
+    for (const options of [
+      { ...executable, deps: { limits: { [limit]: PROCESS_START_MS } } },
+      { ...executable, deps: { limits }, exec: inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async () => undefined }).exec },
+      { env: { PASEO_HOME: dir, PATH: mkdtempSync(join(tmpdir(), "av-sb-no-paseo-")) }, deps: { limits } },
+    ]) {
+      const part = await openPart(options);
+      await part.close();
+    }
+  }
 });

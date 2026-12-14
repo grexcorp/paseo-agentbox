@@ -169,8 +169,8 @@ export const agentSchedulesRpc = defineRpc({
 export type AgentScheduleRow = z.output<typeof agentSchedulesRpc.output>["schedules"][number];
 
 /**
- * The `data` kind of the push about a schedule an agent set up: the client opens the Scheduled runs tab for it
- * (`openPushTab` in client/nav.tsx). Any other push opens what its own target says.
+ * The `data` kind of the push about a schedule an agent set up: the client opens the tab `SCHEDULE_PUSH_TAB`
+ * names for it (`openPushTab` in client/nav.tsx). Any other push opens what its own target says.
  */
 export const SCHEDULE_PUSH_KIND = "agent-schedule";
 

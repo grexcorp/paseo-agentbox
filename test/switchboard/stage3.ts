@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
-import { installFakePaseo, type CliCall, type FakePaseo } from "./fake-paseo";
+import { inProcessPaseo, installFakePaseo, type CliCall, type FakePaseo, type InProcessAnswer } from "./fake-paseo";
 import { createHost, type FakeProject, type Host, type PartOptions } from "./harness";
 import { addRun } from "./runs";
-import { TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start } from "./stage2";
+import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start } from "./stage2";
 
 export const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 export const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -94,6 +94,52 @@ export async function ready(t: TestContext, over: Record<string, unknown> = {}, 
   /** Replaces the whole settings document, keeping the listener where it is. */
   const settle = (next: Record<string, unknown>) => host.setSettings({ ...settings, ...next });
   return { ...started, port, time, cli, env, headers, create, list, remove, settle };
+}
+
+/**
+ * How the in-process fake answers: `ls` after `lsMs`; "hang" never; for `create`, "made-then-hang" makes the
+ * schedule, then never answers, like `created-then` "hang".
+ */
+export interface InProcessPlan {
+  lsMs: number;
+  ls: InProcessAnswer | "hang";
+  create: InProcessAnswer | "hang" | "made-then-hang";
+  delete: InProcessAnswer | "hang";
+}
+
+/**
+ * The fake `paseo` inside the test process for one test, answering as Paseo at once until the test
+ * changes `plan`; its `exec` goes to `ready`. No call starts a process, so no call's duration grows with
+ * the machine's load: an `ls` takes `plan.lsMs` by `Date.now()`, and only a call that hangs meets its time
+ * limit. A test with a short CLI time limit uses it, so that only the call meant to meet the limit does.
+ */
+export function inProcess() {
+  const plan: InProcessPlan = { lsMs: 0, ls: "paseo", create: "paseo", delete: "paseo" };
+  const paseo = inProcessPaseo({
+    now: () => NOW,
+    begin: (call) => {
+      const sub = call.argv[1];
+      const answer = sub === "ls" ? plan.ls : sub === "create" ? plan.create : sub === "delete" ? plan.delete : "paseo";
+      if (answer === "made-then-hang") paseo.carryOut(call);
+      if (answer === "hang" || answer === "made-then-hang") return new Promise(() => undefined);
+      call.answer = answer;
+      return wallClockDelay(sub === "ls" ? plan.lsMs : 0);
+    },
+  });
+  return { paseo, plan, exec: paseo.exec };
+}
+
+/**
+ * Resolves once `Date.now()`, the clock the RPC's one time limit is kept on, has moved `ms` on. A
+ * plain `setTimeout(ms)` can fire when `Date.now()` has moved only `ms - 1`, which leaves the next
+ * call 1 ms more of the RPC's limit than the test allows for.
+ */
+function wallClockDelay(ms: number): Promise<void> {
+  const until = Date.now() + ms;
+  return new Promise((resolve) => {
+    const step = () => (Date.now() >= until ? resolve() : setTimeout(step, until - Date.now()));
+    step();
+  });
 }
 
 /** The `schedule <sub>` calls the fake `paseo` saw. */
