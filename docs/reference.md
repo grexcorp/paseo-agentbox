@@ -41,7 +41,9 @@ Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's 
 turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
 every call within 25 seconds: a call from the app whose work takes longer answers *The plugin did not answer in
 time* while the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not
-keep Paseo from calling the next.
+keep Paseo from calling the next. A start of an agent, a terminal or a setup command that the plugin cannot decide
+within its 15 seconds fails with that message, whatever *When no session can be fetched* says: it never starts
+without the services it should get.
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.

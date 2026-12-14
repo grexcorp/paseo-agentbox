@@ -51,7 +51,11 @@ Kept here; a run does not derive them anew.
   `packages/server/src/server/plugins/runtime.ts` as of 0.21.2, also for usage reads and hooks): it relies on
   Paseo calling one plugin's handlers of a hook one after another in one request and checking for its cancel
   (`throwIfAborted`) before each (`invoke` in `packages/server/src/server/plugins/lifecycle`), so the shares of
-  one hook's handlers together stay within the budget. A shorter time, or a hook's handlers in requests of their
+  one hook's handlers together stay within the budget. A launch hook whose share runs out throws
+(`LaunchHook`, RB2): it relies on Paseo failing the launch on a hook's error (`before` in
+`packages/server/src/server/plugins/runtime.ts`, `open` in `.../plugins/session-attachments.ts`, as of 0.21.2),
+so a launch that goes on after its hook threw is a finding, as is a hook added to the SDK whose answer has `env`
+(the typecheck of `LAUNCH_HOOKS` fails on it). A shorter time, or a hook's handlers in requests of their
   own or side by side, is a finding. The stop decides what it leaves
   to the next start from a read of the plugin's settings (`registerSettings(…).read()`) that it waits for only
   `STOP_READ_MS`, a small share of its time, cut short by the stop's time when its turn begins before that is up (`server/plugin.ts`, P5): it relies
