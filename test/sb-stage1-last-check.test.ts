@@ -142,13 +142,13 @@ test("a run the last check kept counts as handled: the next event for it does no
   assertKept(host, "schedule-not-enabled");
 });
 
-test("the last check comes after the run record write, and reads the run and the settings after its timeline, right before the archive, and after the open agents before the workspace's", async (t) => {
+test("the last check comes after the run record write, and reads the run and the settings after its timeline, right before the archive, and the open agents last before the workspace's", async (t) => {
   const host = await start(t);
   const run = addRun(host);
   const ops = (await fireTurn(host, turnAfter(run))).map((c) => c.op);
   // The turn handler reads the settings first; each decision reads the run and the settings, its timeline, then the
   // run and the settings again. Before its workspace is archived, the run and the settings are read again, its
-  // timeline not, then the open agents, then the run and the settings once more.
+  // timeline not, then the open agents, last.
   assert.deepEqual(ops, [
     "settings.read",
     "agent.refresh",
@@ -166,8 +166,6 @@ test("the last check comes after the run record write, and reads the run and the
     "agent.refresh",
     "settings.read",
     "agents.list",
-    "agent.refresh",
-    "settings.read",
     "workspace.archive",
   ]);
 });

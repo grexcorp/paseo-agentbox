@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answer, prompt, reasoning, toolCall, type FakeAgent, type Host } from "./switchboard/harness";
-import { addRun, archivedAgents, archivedWorkspaces, fireTurn, runRecord, RUN_RECORD_KEY, NOW, start, turnAfter } from "./switchboard/runs";
+import { answer, prompt, reasoning, toolCall, type FakeAgent, type Host, type PacedCall } from "./switchboard/harness";
+import { addRun, archivedAgents, archivedWorkspaces, fireTurn, open, runRecord, RUN_RECORD_KEY, NOW, start, turnAfter } from "./switchboard/runs";
 
 test("a silent run of an enabled schedule is archived with its workspace", async (t) => {
   const host = await start(t);
@@ -362,7 +362,8 @@ test("workspace protection: when the agents cannot be listed, the workspace stay
 });
 
 // The workspace protection counts every open agent, the run too: one opened again after its archive keeps its
-// workspace, and so does a change the reads before the workspace's archive see (review finding X-7).
+// workspace (review finding X-7). The list of open agents is the last read before the workspace's archive, after the
+// run and the settings, so whatever joins the workspace or opens the run again while those are read is seen.
 test("workspace protection: a run opened again right after its archive keeps its workspace", async (t) => {
   const host = await start(t);
   const run = addRun(host);
@@ -383,14 +384,30 @@ test("workspace protection: a run opened again right after its archive keeps its
   assert.equal(run.archivedAt, null, "the run stays open");
 });
 
-test("workspace protection: a run opened again after the open agents were listed keeps its workspace (opened-again)", async (t) => {
+/**
+ * Calls `meanwhile` before the last read `op` of the workspace's decision (after the run's archive, before the
+ * workspace's), at the index it has in a plain silent run's turn.
+ */
+async function beforeLastRead(op: string, meanwhile: () => Promise<void> | void): Promise<(call: PacedCall, index: number) => Promise<void> | void> {
+  const plain = await open();
+  let ops: string[];
+  try {
+    ops = (await fireTurn(plain.host, turnAfter(addRun(plain.host)))).map((c) => c.op);
+  } finally {
+    await plain.close();
+  }
+  const at = ops.lastIndexOf(op, ops.indexOf("workspace.archive"));
+  assert.ok(at > ops.indexOf("agent.archive"), `the workspace's decision reads ${op}: ${ops.join(", ")}`);
+  return (_, index) => (index === at ? meanwhile() : undefined);
+}
+
+test("workspace protection: a run opened again before the workspace's decision reads it for the last time keeps its workspace (opened-again)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  let listed = false;
-  await fireTurn(host, turnAfter(run), (call) => {
-    if (call.op === "agents.list") listed = true;
-    else if (listed && call.op === "agent.refresh") run.archivedAt = null;
+  const each = await beforeLastRead("agent.refresh", () => {
+    run.archivedAt = null;
   });
+  await fireTurn(host, turnAfter(run), each);
   assert.deepEqual(archivedWorkspaces(host), []);
   assert.deepEqual(
     host.logs.filter((l) => l.includes("run-1")),
@@ -398,12 +415,40 @@ test("workspace protection: a run opened again after the open agents were listed
   );
 });
 
-test("workspace protection: a switch back to Switchboard while the open agents are listed keeps the workspace (inactive)", async (t) => {
+test("workspace protection: a run opened again while the workspace's decision reads the settings for the last time keeps its workspace (the open agents count it)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  await fireTurn(host, turnAfter(run), (call) =>
-    call.op === "agents.list" ? host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }) : undefined,
+  const each = await beforeLastRead("settings.read", () => {
+    run.archivedAt = null;
+  });
+  await fireTurn(host, turnAfter(run), each);
+  assert.deepEqual(archivedWorkspaces(host), []);
+  assert.equal(run.archivedAt, null, "the run stays open");
+  assert.deepEqual(
+    host.logs.filter((l) => l.includes("run-1")),
+    ["switchboard: run run-1 of schedule sched-1: archived; workspace ws-run-1 kept, other agents are in it"],
   );
+});
+
+for (const op of ["agent.refresh", "settings.read"]) {
+  test(`workspace protection (blocker): a second agent that joins the workspace while its decision makes its last read ${op} keeps the workspace`, async (t) => {
+    const host = await start(t);
+    const run = addRun(host);
+    const each = await beforeLastRead(op, () => {
+      addOtherAgent(host, "agent-2", run.workspaceId!);
+    });
+    await fireTurn(host, turnAfter(run), each);
+    assert.deepEqual(archivedAgents(host), ["run-1"]);
+    assert.deepEqual(archivedWorkspaces(host), []);
+    assert.equal(host.agents.get("agent-2")?.archivedAt, null);
+  });
+}
+
+test("workspace protection: a switch back to Switchboard while the workspace's decision reads the run for the last time keeps the workspace (inactive)", async (t) => {
+  const host = await start(t);
+  const run = addRun(host);
+  const each = await beforeLastRead("agent.refresh", () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  await fireTurn(host, turnAfter(run), each);
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
   assert.deepEqual(

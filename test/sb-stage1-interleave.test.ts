@@ -4,8 +4,8 @@
 // handler answered, for every n: the run opened again, the job back with Switchboard, the schedule switched off, a
 // second agent in the run's workspace; for a run of an agent schedule also its project's settings for agent schedules
 // removed and the schedule deleted in Paseo. A write that this change forbids may still happen only in the rest
-// window (`actedOnOld`): no read that sees the change and no write came after it, and for a change to the run or the
-// settings only their last reads did.
+// window (`actedOnOld`): no read that sees the change and no write came after it, only the reads SR3's rest window
+// names for that change and write.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
@@ -15,8 +15,12 @@ import { addAlphaRun, ready } from "./switchboard/stage3";
 
 /** The calls that change Paseo or reach the owner, as the turn handler makes them. */
 const WRITES = new Set(["agent.setMetadata", "notifications.send", "agent.archive", "workspace.archive"]);
-/** The reads that may lie between a change and a write that does not see it: one call each, of the run and of the settings. */
-const LAST_READS = new Set(["agent.refresh", "settings.read"]);
+
+/**
+ * The rest window of a change to the settings (docs/invariants.md SR3): after their last read only the write follows,
+ * but for the workspace's archive, whose decision reads the list of open agents after them.
+ */
+const settingsRest = (write: string): ReadonlySet<string> => new Set(write === "workspace.archive" ? ["agents.list"] : []);
 
 interface Change {
   what: string;
@@ -26,6 +30,8 @@ interface Change {
   seenBy: ReadonlySet<string>;
   /** The writes the change forbids. */
   forbids: ReadonlySet<string>;
+  /** The reads that may lie between the change and `write` without seeing it: SR3's rest window for them. */
+  rest(write: string): ReadonlySet<string>;
 }
 
 const CHANGES: Change[] = [
@@ -38,18 +44,22 @@ const CHANGES: Change[] = [
     },
     seenBy: new Set(["agent.refresh", "agents.list"]),
     forbids: new Set(["agent.archive", "workspace.archive"]),
+    // After the run's last read, the settings read follows.
+    rest: () => new Set(["settings.read"]),
   },
   {
     what: "the job is back with Switchboard",
     make: async (host) => (await host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }), true),
     seenBy: new Set(["settings.read"]),
     forbids: WRITES,
+    rest: settingsRest,
   },
   {
     what: "the schedule is switched off",
     make: async (host) => (await host.setSettings(active({ schedules: [] })), true),
     seenBy: new Set(["settings.read"]),
     forbids: WRITES,
+    rest: settingsRest,
   },
   {
     what: "a second agent is in the run's workspace",
@@ -59,23 +69,25 @@ const CHANGES: Change[] = [
     },
     seenBy: new Set(["agents.list"]),
     forbids: new Set(["workspace.archive"]),
+    // The list of open agents is the workspace's decision's last read: nothing lies between it and the archive.
+    rest: () => new Set(),
   },
 ];
 
 /**
  * The writes in `calls` that act on the state before a change made at call `at` (before it took effect): each write
  * the change forbids, at or after `at`, unless the calls between the change and it are the rest window. That holds
- * no read that sees the change and no write; for a change to the run or the settings, only their last reads (one
- * call each); for a change only a slow read sees (a list, the timeline), the other reads of the same decision.
+ * no read that sees the change and no write, only reads of the change's rest window for that write.
  */
 function actedOnOld(calls: readonly PacedCall[], at: number, change: Change): string[] {
   const acted: string[] = [];
-  const toRunOrSettings = [...change.seenBy].some((op) => LAST_READS.has(op));
   for (let w = at; w < calls.length; w++) {
-    if (!change.forbids.has(calls[w]!.op)) continue;
+    const write = calls[w]!.op;
+    if (!change.forbids.has(write)) continue;
     const between = calls.slice(at, w);
-    const outside = (c: PacedCall) => change.seenBy.has(c.op) || WRITES.has(c.op) || (toRunOrSettings && !LAST_READS.has(c.op));
-    if (between.some(outside)) acted.push(`${calls[w]!.op} after ${between.map((c) => c.op).join(", ")}`);
+    const rest = change.rest(write);
+    const outside = (c: PacedCall) => change.seenBy.has(c.op) || WRITES.has(c.op) || !rest.has(c.op);
+    if (between.some(outside)) acted.push(`${write} after ${between.map((c) => c.op).join(", ")}`);
   }
   return acted;
 }
@@ -133,6 +145,7 @@ for (const says of ["silent", "2 deadline"]) {
         makeIn: async (part) => (await part.settle({ agentSchedules: {} }), true),
         seenBy: new Set(["settings.read"]),
         forbids: WRITES,
+        rest: settingsRest,
       },
       {
         what: "the agent schedule is deleted in Paseo",
@@ -140,6 +153,9 @@ for (const says of ["silent", "2 deadline"]) {
         makeIn: (part) => (part.cli.schedules.splice(0), true),
         seenBy: new Set(["schedule.ls"]),
         forbids: WRITES,
+        // After Paseo's schedule list, the decision's later reads follow: the timeline, the run, the settings and, for
+        // the workspace, the list of open agents.
+        rest: () => new Set(["agent.timeline", "agent.refresh", "settings.read", "agents.list"]),
       },
     ];
     let length = 0;
@@ -172,19 +188,30 @@ for (const says of ["silent", "2 deadline"]) {
 test("the check: a write after a slow read, a write or a read that sees the change acts on the old state; one in the rest window does not", () => {
   const [opened, toSwitchboard, , secondAgent] = CHANGES;
   const calls = (...ops: string[]) => ops.map((op) => ({ op }));
-  // A change to the settings: only the last reads of the run and the settings may lie between it and the write.
+  // A change to the settings: after their last read only the write may follow, but for the workspace the list of
+  // open agents.
   assert.deepEqual(actedOnOld(calls("settings.read", "agent.timeline", "agent.archive"), 1, toSwitchboard!), ["agent.archive after agent.timeline"]);
   assert.deepEqual(actedOnOld(calls("agent.timeline", "settings.read", "agent.archive"), 1, toSwitchboard!), ["agent.archive after settings.read"]);
   assert.deepEqual(actedOnOld(calls("agent.timeline", "agent.archive", "agent.refresh", "workspace.archive"), 1, toSwitchboard!), [
     "workspace.archive after agent.archive, agent.refresh",
   ]);
-  assert.deepEqual(actedOnOld(calls("settings.read", "agent.refresh", "agent.archive"), 1, toSwitchboard!), []);
+  assert.deepEqual(actedOnOld(calls("settings.read", "agent.refresh", "agent.archive"), 1, toSwitchboard!), ["agent.archive after agent.refresh"]);
   assert.deepEqual(actedOnOld(calls("settings.read", "agent.archive"), 1, toSwitchboard!), []);
   assert.deepEqual(actedOnOld(calls("agent.archive", "settings.read"), 1, toSwitchboard!), []);
-  // A change to the run: the list of open agents sees it too.
+  assert.deepEqual(actedOnOld(calls("settings.read", "agents.list", "workspace.archive"), 1, toSwitchboard!), []);
+  assert.deepEqual(actedOnOld(calls("settings.read", "agents.list", "agent.archive"), 1, toSwitchboard!), ["agent.archive after agents.list"]);
+  // A change to the run: the settings read may follow it; the list of open agents sees it too.
+  assert.deepEqual(actedOnOld(calls("agent.refresh", "settings.read", "agent.archive"), 1, opened!), []);
   assert.deepEqual(actedOnOld(calls("agent.refresh", "agents.list", "workspace.archive"), 1, opened!), ["workspace.archive after agents.list"]);
-  // A change only a slow read sees: the decision's other reads may lie between, a write may not.
-  assert.deepEqual(actedOnOld(calls("agents.list", "agent.refresh", "settings.read", "workspace.archive"), 1, secondAgent!), []);
+  assert.deepEqual(actedOnOld(calls("agent.refresh", "settings.read", "agents.list", "workspace.archive"), 1, opened!), [
+    "workspace.archive after settings.read, agents.list",
+  ]);
+  // A second agent in the workspace: only the list of open agents sees it, and nothing may lie between it and the
+  // workspace's archive, not the run's or the settings' reads either.
+  assert.deepEqual(actedOnOld(calls("agents.list", "workspace.archive"), 1, secondAgent!), []);
+  assert.deepEqual(actedOnOld(calls("agents.list", "agent.refresh", "settings.read", "workspace.archive"), 1, secondAgent!), [
+    "workspace.archive after agent.refresh, settings.read",
+  ]);
   assert.deepEqual(actedOnOld(calls("agents.list", "agent.archive", "agent.refresh", "workspace.archive"), 1, secondAgent!), [
     "workspace.archive after agent.archive, agent.refresh",
   ]);

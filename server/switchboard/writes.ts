@@ -10,15 +10,15 @@
 // The writes and what decides each:
 //
 // Stage 1 (`decideRun`, reads: the run and the settings, for an agent schedule Paseo's schedule list, the run's
-// timeline, for the workspace the list of open agents, then the run and the settings again, last):
+// timeline, then the run and the settings again, last; for the workspace the list of open agents after them, last):
 // - the run record (`markRun`): `decideRun` before the run record;
 // - the push for a report (`pushReport`): `decideRun` after the run record, which must still say
 //   "report" for the same schedule; the push text is the one it builds;
 // - the archive of a silent run (`archiveRun`): `decideRun` after the run record, "archive" for the same
 //   schedule (the last check);
 // - the archive of its workspace (`archiveRunWorkspace`): `decideRun` after the run's archive, again
-//   "archive" for the same schedule, with the list of open agents (workspace protection) among its reads,
-//   before the run and the settings. Exception: it reads the run and the settings again but not the
+//   "archive" for the same schedule, with the list of open agents (workspace protection) as its last read,
+//   after the run and the settings. Exception: it reads the run and the settings again but not the
 //   timeline, and keeps the last check's timeline read; a run no longer archived (opened again) keeps its
 //   workspace. A closed, archived run's timeline cannot change, and reading it makes Paseo reload the
 //   archived agent and rebuild its timeline from the provider's history (turn IDs may differ, the provider
@@ -215,8 +215,8 @@ export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
 
 /**
  * The archive of an archived run's workspace: the run decided on the agent and the settings as they are
- * now, the timeline as the last check read it and the list of open agents, still "archive" for the same
- * schedule; then the workspace only when no open agent, the run included, is in it.
+ * now, the timeline as the last check read it and the list of open agents read after them, still "archive" for
+ * the same schedule; then the workspace only when no open agent, the run included, is in it.
  */
 export async function archiveRunWorkspace(
   deps: RunWriteDeps,
