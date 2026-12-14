@@ -32,7 +32,7 @@ const FIXED_SLEEPS: Readonly<Record<string, number>> = {
   "proxy-ca.test.ts": 5,
   "session-model.ts": 9,
   "session.model.test.ts": 2,
-  "stop.test.ts": 44,
+  "stop.test.ts": 43,
 };
 
 const FIXED_SLEEP = /\b(?:settle|wait|sleep|delay)\(\s*(?:\d[\d_]*)?\s*\)|setTimeout\([^;\n]*?,\s*\d[\d_]*\s*\)/g;

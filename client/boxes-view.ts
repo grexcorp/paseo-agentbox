@@ -16,6 +16,7 @@ import {
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
+import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
@@ -180,12 +181,27 @@ export interface Section {
 
 /** The owner's groups as the tab has them, and the sections collapsed on this device. */
 export interface GroupsState {
-  /** The saved document; null while it loads; `unreadable` when it cannot be read. */
-  saved: BoxGroups | "unreadable" | null;
+  /**
+   * The saved document; null while it loads or when it cannot be read but may be cleared; `unread` when its read
+   * failed, so the groups may be fine and are read again, never cleared.
+   */
+  saved: BoxGroups | "unread" | null;
+  /** The offer to clear the saved groups (`resetOffered`: only while they are invalid), else null; opaque here. */
+  clear: ResetOffer | null;
   collapsed: ReadonlySet<string>;
 }
 
-export const NO_GROUPS_STATE: GroupsState = { saved: null, collapsed: new Set() };
+export const NO_GROUPS_STATE: GroupsState = { saved: null, clear: null, collapsed: new Set() };
+
+/**
+ * The dialog the tab keeps open: the Clear Groups dialog only while the offer to clear the groups holds, so once it
+ * is gone (the groups cleared, read again or written by another app) the dialog is dropped, also when it unmounted
+ * during its own reset and never closed itself, and it never reopens unasked when the groups turn invalid later.
+ * Any other dialog stays.
+ */
+export function dialogShown<D extends { kind: string }>(dialog: D | null, clear: ResetOffer | null): D | null {
+  return dialog?.kind === "clearGroups" && clear === null ? null : dialog;
+}
 
 export interface BoxesView {
   /** Instead of box data, when the host has no box overview. */
@@ -206,8 +222,12 @@ export interface BoxesView {
   sections: Section[];
   /** "New Group…" or "Edit Groups…"; null while the groups cannot be changed. */
   groupsButton: string | null;
-  /** One plain notice when the saved groups cannot be read, with the button that clears them; else null. */
-  groupsNotice: { text: string; clear: string } | null;
+  /**
+   * One plain notice when the saved groups cannot be read: with the button that clears them exactly when the tab
+   * holds an offer to clear them (`GroupsState.clear`), with the one that reads them again when their read failed;
+   * else null.
+   */
+  groupsNotice: { text: string; clear: string } | { text: string; reload: string } | null;
   pollMs: number;
 }
 
@@ -436,7 +456,7 @@ export function boxesView(
   // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
   const twice = typeof answer === "string" || !answer.available ? new Set<string>() : namesTwice(answer.boxes);
   const keys = projectKeys(projects, twice);
-  const saved = groups.saved === "unreadable" ? null : groups.saved;
+  const saved = groups.saved === "unread" ? null : groups.saved;
   const place = (group: string | null): Place => ({
     group,
     move: saved === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(saved, group)?.name ?? null),
@@ -459,7 +479,12 @@ export function boxesView(
     ...view,
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
-    groupsNotice: groups.saved === "unreadable" ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups } : null,
+    groupsNotice:
+      groups.clear !== null
+        ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups }
+        : groups.saved === "unread"
+          ? { text: BOX_TEXTS.groupsUnread, reload: BOX_TEXTS.readGroupsAgain }
+          : null,
   });
   if (answer === "loading" || answer === "failed" || !answer.available) {
     return finish({

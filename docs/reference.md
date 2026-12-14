@@ -37,6 +37,14 @@
   the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
   same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
 
+Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's
+turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
+every call within 25 seconds: a call from the app whose work takes longer answers *The plugin did not answer in
+time* while the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not
+keep Paseo from calling the next. A start of an agent, a terminal or a setup command that the plugin cannot decide
+within its 15 seconds fails with that message, whatever *When no session can be fetched* says: it never starts
+without the services it should get.
+
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
 
@@ -79,7 +87,9 @@ A settings document past the limit (written by hand or by another program) does 
 refused before any project is read. The plugin then treats it like any document it cannot read: the daemon logs
 that the document is invalid and keeps the settings it applied last (after a daemon start there are none, so
 agents start without a session and without an account), and the settings screen says the settings cannot be
-read and offers *Reload* and *Reset*.
+read and offers *Reload* and *Reset*. When reading the settings failed instead (they may be fine), it offers only
+*Reload*; a reset is made only while the document does not match, so one read again meanwhile is not reset. The
+Claude accounts screen does the same with its document.
 
 ## What a launch gets
 
@@ -202,10 +212,12 @@ the sessions of the identity before; the log then says that they may stay active
 says the same when the stop cannot read the settings within a small share of its time, or before its time is
 up: it does not wait for them, and revokes with the connection in use in the rest of its time, or in a time of
 its own once that is up. Once the plugin stops, every
-call from the app answers *The plugin stopped*; a call made before ends before the stop does, or changes
-nothing after it: once the stop is over, the plugin writes or deletes no file (credentials, CA, untrusted
-workspaces, Claude account checks, the Switchboard part's keys), and makes no call that changes anything in
-Paseo (workspace metadata or archive; an agent's create, reload, messages, metadata or archive; notifications).
+call from the app answers *The plugin stopped*; a call made before ends before the stop does. From the moment the
+stop begins, the plugin makes no call that changes anything in Paseo (workspace metadata or archive; an agent's
+create, reload, messages, metadata or archive; notifications), also not for work under way then: such a call fails
+with *The plugin stopped*. Work under way still writes its files until the stop is over; from then on the plugin
+writes or deletes no file (credentials, CA, untrusted workspaces, Claude account checks, the Switchboard part's
+keys).
 
 Sessions and the Infisical access token live only in the plugin's memory; tokens and the client secret are never
 logged or shown, and the panel shows only "valid until". The connection test's session carries the label
@@ -275,7 +287,9 @@ were made, and the rows in no group follow under *Other*; an empty group says ho
 be folded away with its heading; which ones are folded is kept on this device only (in the plugin's device
 settings, per host), not shared with other apps. *Edit Groups…* renames groups (saved with *Done*, dropped with *Cancel*; two groups can swap names), deletes one
 (its rows go to *Other*) and adds one. *Move to Group…* under a row's *More* (*Group: NAME…* once it has one)
-moves the row to a group, to none, or to a new group named there.
+moves the row to a group, to none, or to a new group named there. Each keeps what was typed until the groups are
+saved: *Add* empties its field and *Done* and *Move* close their dialog only then, and the dialog's buttons and
+fields (but *Cancel*) stay disabled while the write runs; when the write fails, a toast says so and the input stays.
 
 A row's place is kept by its key: `box:NAME` for a row with a box name (a project whose folder name is a box
 name no other project has, or a box no project uses, the shared box too), so a box deleted and made again keeps
@@ -288,7 +302,9 @@ nor rewrite: `{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>
 limit; one to a group that is gone is ignored. Like every settings document it is sent to every connected app;
 it holds names only. A document that does not match (for example one a newer plugin version wrote) shows as no
 groups, with one notice; its *Clear Groups…* asks once and then starts again with no groups (the boxes do not
-change).
+change). The dialog closes once the groups are cleared, or by itself when they can be read again meanwhile, and
+nothing is cleared then. When reading the groups failed (they may be fine), the notice offers *Reload* instead,
+never a clear.
 
 ## Calls of the Boxes tab
 

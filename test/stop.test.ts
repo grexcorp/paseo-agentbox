@@ -31,8 +31,9 @@ import {
 import { isRunnableFunction, nodesIn, parseSource } from "./source-code";
 
 /*
- * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work; work one began
- * before it ends before the stop does; once the stop is over, nothing lands. See docs/invariants.md.
+ * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work, and nothing, also
+ * work under way, changes Paseo or sends a notification; work one began before it ends before the
+ * stop does; once the stop is over, nothing lands. See docs/invariants.md.
  */
 
 /** What every RPC answers once the plugin stopped. */
@@ -337,26 +338,57 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
 });
 
 test("P2: a hook under way when the stop begins ends before the stop does", async () => {
+  // A failed turn whose handling moves the agent to another account and opens it again, after the stop began.
+  const { h, stop, logs, asked, release } = await claudeAcrossStop();
+  const ended: string[] = [];
+  const handling = h.runHook("agent.turn.after", anyHook).then(() => void ended.push("hook"));
+  await asked;
+  const stopping = stop().then(() => void ended.push("stop"));
+  await settle(50);
+  assert.deepEqual(ended, [], "the stop waits for the hook under way");
+  release();
+  await Promise.all([handling, stopping]);
+  const atStop = files(h.dir);
+  await settle(300);
+  assert.deepEqual(ended, ["hook", "stop"]);
+  // The rule of P1: the reload it asks for once the stop has begun is refused, and the hook goes on to its end.
+  assert.deepEqual(h.reloaded, [], "the reload asked for after the stop began was refused");
+  assert.equal(h.sent.length, 0, "no message sent after the stop began");
+  assert.ok(
+    logs.some((line) => line.includes("could not be opened again and told to go on: The plugin stopped")),
+    "the hook got the refusal as the error of its call",
+  );
+  assert.deepEqual(files(h.dir), atStop, "nothing written after the stop ended");
+});
+
+test("P2: recording an untrusted workspace under way when the stop begins ends before the stop does, with its record landed", async () => {
   const { h, stop } = start();
-  await settle(200);
-  // Paseo takes its time with the metadata, so recording the workspace is still under way at the stop.
+  // Paseo takes its time with the metadata the hook asked for, so the hook is still under way at the stop.
+  let ask!: () => void;
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let askedAfterBegin = 0;
   const ref = h.paseo.workspaces.ref;
   h.paseo.workspaces.ref = (id: string) => ({
     ...ref(id),
     setMetadata: async (patch: Record<string, unknown>) => {
-      await settle(300);
+      if (h.hookCount("workspace.create.after") === 0) askedAfterBegin++;
+      ask();
+      await released;
       await ref(id).setMetadata(patch);
     },
   });
-  const recording = h.runHook("workspace.create.after", untrustedFork);
-  await settle(10);
-  await stop();
-  const atStop = { files: files(h.dir), metadata: h.metadataWrites.length };
-  await recording;
-  await settle(300);
-  assert.equal(atStop.metadata, 1, "the workspace was marked before the stop ended");
-  assert.equal(h.metadataWrites.length, 1);
-  assert.deepEqual(files(h.dir), atStop.files, "nothing written after the stop ended");
+  const ended: string[] = [];
+  const recording = h.runHook("workspace.create.after", untrustedFork).then(() => void ended.push("hook"));
+  await asked;
+  const stopping = stop().then(() => void ended.push("stop"));
+  assert.equal(h.hookCount("workspace.create.after"), 0, "the stop has begun");
+  release();
+  await Promise.all([recording, stopping]);
+  assert.deepEqual(ended, ["hook", "stop"]);
+  assert.equal(askedAfterBegin, 0, "no Paseo change asked for after the stop began");
+  assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n', "the record of the untrusted workspace landed before the stop was over");
 });
 
 /** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass on a timer. */
@@ -479,6 +511,92 @@ test("P3: a failed turn handled across the stop moves no agent after it", async 
   assert.equal(h.notifications.length, atStop.notifications, "no notification sent after the stop");
 });
 
+/**
+ * The Claude accounts with automatic switching, agent-1 open on account a and a at its limit by a
+ * check since; Paseo's description of an agent is then held until `release`, so a hook that reads
+ * it is under way from `asked` until then. The stop keeps its own time, so it waits for that hook:
+ * the window between the stop's begin and its end.
+ */
+async function claudeAcrossStop() {
+  const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
+  const run = start(
+    { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } },
+    { providers: ["claude"], autoSwitch: true },
+  );
+  const { h } = run;
+  await settle(200);
+  await h.rpc("agent-vault.claude.check", {});
+  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  answers.a = usage(1, 0.7, 429);
+  await h.rpc("agent-vault.claude.check", { account: "a" });
+  let ask!: () => void;
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    refresh: async () => {
+      ask();
+      await released;
+      return ref(id).refresh();
+    },
+  });
+  return { ...run, asked, release };
+}
+
+/** What the Claude accounts' record holds for `agentId`: its override and its switches. */
+function claudeRecordOf(h: ReturnType<typeof createHarness>, agentId: string) {
+  const record = JSON.parse(readFileSync(join(h.dir, "data", "claude-accounts.json"), "utf8")) as {
+    overrides: Record<string, { account: string }>;
+    switches: Array<{ agentId: string; to: string; reason: string; continued: boolean | null }>;
+  };
+  return {
+    override: record.overrides[agentId]?.account ?? null,
+    switches: record.switches.filter((s) => s.agentId === agentId).map((s) => ({ to: s.to, reason: s.reason, continued: s.continued })),
+  };
+}
+
+for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
+  test(`P1: a hook under way when the stop begins makes no Paseo change and sends no notification after it, and its file writes still land (${hook})`, async () => {
+    const { h, stop, asked, release } = await claudeAcrossStop();
+    // A failed turn of agent-1 moves it to b and opens it again; agent-2 opening on a, at its limit, gets b instead.
+    const agentId = hook === "agent.turn.after" ? "agent-1" : "agent-2";
+    const handling =
+      hook === "agent.turn.after"
+        ? h.runHook(hook, anyHook)
+        : h.runHook(hook, { request: openRequest({ provider: "claude", agentId }) });
+    await asked;
+    const stopping = stop();
+    assert.equal(h.hookCount("agent.open.before"), 0, "the stop has begun");
+    const atBegin = {
+      reloaded: [...h.reloaded],
+      sent: h.sent.length,
+      metadata: h.metadataWrites.length,
+      changes: [...h.changes],
+      notifications: h.notifications.length,
+      record: claudeRecordOf(h, agentId),
+    };
+    release();
+    await handling;
+    await stopping;
+    assert.deepEqual(h.reloaded, atBegin.reloaded, "no agent reloaded after the stop began");
+    assert.equal(h.sent.length, atBegin.sent, "no message sent after the stop began");
+    assert.equal(h.metadataWrites.length, atBegin.metadata, "no workspace metadata written after the stop began");
+    assert.deepEqual(h.changes, atBegin.changes, "no agent created, archived or given metadata, no workspace archived after the stop began");
+    assert.equal(h.notifications.length, atBegin.notifications, "no notification sent after the stop began");
+    assert.deepEqual(atBegin.record, { override: null, switches: [] });
+    assert.deepEqual(
+      claudeRecordOf(h, agentId),
+      {
+        override: "b",
+        switches: [hook === "agent.turn.after" ? { to: "b", reason: "limit", continued: false } : { to: "b", reason: "open", continued: null }],
+      },
+      "the hook's writes landed before the stop was over",
+    );
+  });
+}
+
 test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
   const ca = await fetchProxyCa(mock.url);
@@ -537,12 +655,12 @@ test("P3: allowing a workspace whose write was handed in before the stop ran out
   }
 });
 
-test("P3: once the stop is over, every write to the data folder and every Paseo call that changes something refuses", async () => {
+/** A stop of its own with Paseo as the plugin's handlers get it, the harness behind it and a data folder. */
+async function bareStop() {
   const h = createHarness({});
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
   const stop = new PluginStop();
   const host = stop.host(h.server);
-  // Paseo as the plugin's handlers get it.
   let paseo!: PaseoCalls;
   host.handle(statusRpc, (_input, context) => {
     paseo = context.paseo;
@@ -553,30 +671,37 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
   const folder = new DataFolder(dir, stop);
   const path = join(dir, "kept.json");
   await folder.write(path, "before\n", 0o600);
-  await stop.end();
+  return { h, stop, host, paseo, dir, folder, path };
+}
+
+/** Every write the folder offers; one added later fails `assertEveryWrite` until it is listed. */
+function folderWrites(folder: DataFolder, path: string): Record<string, () => Promise<unknown>> {
+  return {
+    write: () => folder.write(path, "after\n", 0o600),
+    writeTogether: () => folder.writeTogether([{ path, content: "after\n", mode: 0o600 }]),
+    remove: () => folder.remove(path),
+  };
+}
+
+function assertEveryWrite(writes: Record<string, unknown>): void {
+  const methods = Object.getOwnPropertyNames(DataFolder.prototype).filter((name) => name !== "constructor");
+  assert.deepEqual(methods.sort(), Object.keys(writes).sort(), "every method of the data folder is listed");
+}
+
+/**
+ * Makes every call the plugin can make on Paseo, each entry of PASEO_CALLS reached as handlers reach
+ * it, and a notification: reads answer, every change and the notification refuse with "The plugin
+ * stopped", and none of them reaches Paseo. A group added to PASEO_CALLS fails the typecheck here
+ * until it is listed; a call a handle offers beyond PASEO_CALLS fails the test.
+ */
+async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof bareStop>>): Promise<void> {
   const before = {
-    files: files(dir),
     metadata: h.metadataWrites.length,
     changes: h.changes.length,
     reloaded: h.reloaded.length,
     sent: h.sent.length,
     notifications: h.notifications.length,
   };
-
-  // Every write the folder offers; one added later fails here until it is listed.
-  const writes: Record<string, () => Promise<unknown>> = {
-    write: () => folder.write(path, "after\n", 0o600),
-    writeTogether: () => folder.writeTogether([{ path, content: "after\n", mode: 0o600 }]),
-    remove: () => folder.remove(path),
-  };
-  const methods = Object.getOwnPropertyNames(DataFolder.prototype).filter((name) => name !== "constructor");
-  assert.deepEqual(methods.sort(), Object.keys(writes).sort(), "every method of the data folder is listed");
-  for (const [name, write] of Object.entries(writes)) {
-    await assert.rejects(write(), (error: Error) => error.message === STOPPED, `${name} refuses`);
-  }
-
-  // Every call the plugin can make on Paseo, each entry of PASEO_CALLS reached as handlers reach it:
-  // only reads still answer. A group added to PASEO_CALLS fails the typecheck here until it is listed.
   const agent = paseo.agents.ref("agent-1");
   const handles: Record<keyof typeof PASEO_CALLS, object> = {
     agents: paseo.agents,
@@ -606,14 +731,37 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
   }
   assert.equal(walked, Object.values(PASEO_CALLS).flatMap((calls) => Object.keys(calls)).length, "every entry of PASEO_CALLS is walked");
   await assert.rejects(host.notify({ title: "t", body: "b" }), (error: Error) => error.message === STOPPED, "a notification refuses");
-
   await settle();
-  assert.deepEqual(files(dir), before.files, "no file written or deleted");
   assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
   assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
   assert.equal(h.reloaded.length, before.reloaded, "no agent reloaded");
   assert.equal(h.sent.length, before.sent, "no message sent");
   assert.equal(h.notifications.length, before.notifications, "no notification sent");
+}
+
+test("P1: once the stop has begun, every Paseo call that changes something and every notification refuses, while reads answer and writes to the data folder land until the stop is over", async () => {
+  const stopped = await bareStop();
+  const { stop, folder, path } = stopped;
+  stop.begin();
+  await assertChangesRefuse(stopped);
+  const writes = folderWrites(folder, path);
+  assertEveryWrite(writes);
+  for (const [name, write] of Object.entries(writes)) await write().catch((error: Error) => assert.fail(`${name} refused: ${error.message}`));
+  assert.throws(() => readFileSync(path), "the last write, the removal, landed");
+});
+
+test("P3: once the stop is over, every write to the data folder and every Paseo call that changes something refuses", async () => {
+  const stopped = await bareStop();
+  const { stop, dir, folder, path } = stopped;
+  await stop.end();
+  const before = files(dir);
+  const writes = folderWrites(folder, path);
+  assertEveryWrite(writes);
+  for (const [name, write] of Object.entries(writes)) {
+    await assert.rejects(write(), (error: Error) => error.message === STOPPED, `${name} refuses`);
+  }
+  await assertChangesRefuse(stopped);
+  assert.deepEqual(files(dir), before, "no file written or deleted");
 });
 
 test("P1: once the stop has begun, the plugin's settings listeners do nothing", async () => {

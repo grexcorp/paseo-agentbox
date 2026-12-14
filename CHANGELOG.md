@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
+  and *Done*, *Move* and *Clear Groups* close their dialog only once the groups are saved; when the write fails the
+  input stays and the toast says so. While a write runs, the dialog's buttons and fields (but *Cancel*) are disabled,
+  so a second write cannot repeat it, and a dialog cancelled meanwhile is not closed or changed by its late answer.
+  *Add* on the Claude accounts screen and its field are disabled the same way while the account is being added.
+- Groups whose read failed (they may be fine) offer *Reload*, no longer *Clear Groups…*, which is offered only for
+  groups that do not match. Its dialog closes by itself once the groups can be read again, and a reset of any
+  settings document is made only while it does not match, so valid groups or settings are never reset.
 - The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own text does, in every tab:
   small and body text, titles and big numbers, and what holds text with them (buttons, account and project marks,
   radios, icons, the search field and the dialogs' text fields, the Connections tab's columns and the map's least
@@ -107,6 +115,20 @@
   tell a recent failure, beside the limit.
 - The box command gets only its allowed variables also when the daemon has `NODE_V8_COVERAGE` set, which Node used
   to hand on to it.
+- Once the plugin's stop has begun, nothing the plugin does changes Paseo or sends a notification, also work already
+  under way: an agent whose turn failed at a limit during the stop is no longer opened again and told to go on (it
+  then opened without the plugin's hooks, on the default account). Its move to the other account is still recorded,
+  so it gets that account at its next open; the log says it could not be opened again because the plugin stopped.
+- Every call Paseo makes of the plugin is answered within 25 seconds, below the 30 Paseo waits: a call from the app
+  whose work takes longer answers *The plugin did not answer in time* while the work goes on, and a slow handler of
+  an event no longer keeps Paseo from calling the next one (a failed turn's Claude account checks kept the scheduled
+  run of that turn from being handled). Checking a Claude account waits at most 5 seconds for the waiting agents
+  its check lets go on (with four waiting agents it took over 30 seconds), and an agent moved to another account
+  after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
+  telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. Starting an agent,
+  a terminal or a setup command that the plugin cannot decide within 15 seconds fails with *The plugin did not answer
+  in time*, whatever *When no session can be fetched* says, as it failed before once Paseo gave up after 30 seconds:
+  it never starts without its services.
 
 ## 1.5.0
 
