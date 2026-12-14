@@ -137,15 +137,15 @@ test("parseObject takes only a JSON object", () => {
 });
 
 for (const [what, route, body, expected] of [
-  ["not JSON", "message", "{", { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["a JSON array", "message", "[]", { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["JSON null", "reply", "null", { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["no text", "message", { to: "Beta" }, { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["a text that is not a string", "reply", { text: 7 }, { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["a message's subject that is not a string", "message", { to: "Beta", text: "hi", subject: 3 }, { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["a message's subject of null", "message", { to: "Beta", text: "hi", subject: null }, { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["a reply's done that is not true or false", "reply", { text: "hi", done: "yes" }, { ok: false, reason: "bad-body", status: 400, textBytes: null }],
-  ["a reply's done of null", "reply", { text: "hi", done: null }, { ok: false, reason: "bad-body", status: 400, textBytes: null }],
+  ["not JSON", "message", "{", { ok: false, reason: "bad-body", textBytes: null }],
+  ["a JSON array", "message", "[]", { ok: false, reason: "bad-body", textBytes: null }],
+  ["JSON null", "reply", "null", { ok: false, reason: "bad-body", textBytes: null }],
+  ["no text", "message", { to: "Beta" }, { ok: false, reason: "bad-body", textBytes: null }],
+  ["a text that is not a string", "reply", { text: 7 }, { ok: false, reason: "bad-body", textBytes: null }],
+  ["a message's subject that is not a string", "message", { to: "Beta", text: "hi", subject: 3 }, { ok: false, reason: "bad-body", textBytes: null }],
+  ["a message's subject of null", "message", { to: "Beta", text: "hi", subject: null }, { ok: false, reason: "bad-body", textBytes: null }],
+  ["a reply's done that is not true or false", "reply", { text: "hi", done: "yes" }, { ok: false, reason: "bad-body", textBytes: null }],
+  ["a reply's done of null", "reply", { text: "hi", done: null }, { ok: false, reason: "bad-body", textBytes: null }],
   ["a message", "message", { to: "Beta", text: "hi", subject: "Status" }, { ok: true, to: "Beta", text: "hi", textBytes: 2, subject: "Status", done: false }],
   ["a message without a subject", "message", { to: "Beta", text: "" }, { ok: true, to: "Beta", text: "", textBytes: 0, subject: null, done: false }],
   ["a message's done, which counts for nothing", "message", { to: "Beta", text: "hi", done: "yes" }, { ok: true, to: "Beta", text: "hi", textBytes: 2, subject: null, done: false }],
@@ -170,7 +170,6 @@ test("a text of up to 4096 UTF-8 bytes passes; one byte more is a 413 that names
     assert.deepEqual(bodyFields(route, json({ to: "Beta", text: `${fits}a` })), {
       ok: false,
       reason: "text-too-large",
-      status: 413,
       textBytes: TEXT_CAP + 1,
     });
     // Counted in bytes, not characters: 2049 two-byte characters are over the cap.

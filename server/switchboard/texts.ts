@@ -662,32 +662,119 @@ export const detailText = {
   push: (result: PushResult) => pushResultText(result),
 };
 
-/** A response: status and body. */
-export interface Response {
-  status: number;
-  body: string;
+/**
+ * A response: status and body. Only its type leaves this file, so only `refusalFor` and `RESPONSES` build one, and a
+ * refusal's status is never picked at its call site (docs/invariants.md SL8). The private field keeps an object literal
+ * of status and body, or a spread of a response with another status, from type-checking as one.
+ */
+class BuiltResponse {
+  readonly #builtHere = true;
+  constructor(
+    readonly status: number,
+    readonly body: string,
+  ) {}
 }
 
+export type Response = BuiltResponse;
+
+const response = (status: number, body: string): Response => new BuiltResponse(status, body);
+
+/** Every reason a request can be refused for: before its sender is known, after it, and a handler that failed. */
+export type Refused = RefusalReason | DecisionReason | "failed";
+
+/** A refusal's status. */
+export type RefusalStatus = 400 | 404 | 413 | 429 | 503;
+
 /**
- * Every status and body the listener answers with. One body per status, so that all refusals of a kind are
- * byte-identical and none carries a badge, token, secret or message text. The routes add theirs with their stage.
+ * The one home of the listener's refusals (docs/invariants.md SL8): each reason's status. Every refused check answers
+ * the same 404, so a request learns nothing of which check failed; only a malformed body (400), a body or text over its
+ * size (413), the rate limit and the cap (429) and a request before the part has a Paseo API (503) are told apart.
+ * docs/messages.md, "Status codes", is this table (`test/sb-answers.test.ts`).
  */
+export const REFUSAL_STATUS: Readonly<Record<Refused, RefusalStatus>> = {
+  "no-paseo-api": 503,
+  "body-too-large": 413,
+  "text-too-large": 413,
+  "bad-body": 400,
+  "rate-limited": 429,
+  "over-cap": 429,
+  "no-route": 404,
+  "service-token": 404,
+  badge: 404,
+  "unknown-agent": 404,
+  "archived-agent": 404,
+  "no-project": 404,
+  "lookup-failed": 404,
+  "settings-unknown": 404,
+  "stage2-off": 404,
+  inactive: 404,
+  "rule-changed": 404,
+  "unknown-target": 404,
+  "ambiguous-target": 404,
+  "same-project": 404,
+  "pair-not-allowed": 404,
+  "no-root-path": 404,
+  "create-failed": 404,
+  "record-failed": 404,
+  "thread-unrecorded": 404,
+  "send-failed": 404,
+  "sender-unknown": 404,
+  "sender-archived": 404,
+  "sender-moved": 404,
+  "recipient-gone": 404,
+  "recipient-moved": 404,
+  "plugin-stopped": 404,
+  "no-thread": 404,
+  "thread-elsewhere": 404,
+  "thread-expired": 404,
+  "thread-used-up": 404,
+  "projects-unread": 404,
+  "target-changed": 404,
+  "thread-changed": 404,
+  "stage3-off": 404,
+  "bad-prompt": 404,
+  "prompt-too-large": 404,
+  "bad-name": 404,
+  "bad-cron": 404,
+  "bad-time-zone": 404,
+  "interval-too-short": 404,
+  "never-runs": 404,
+  "no-expiry": 404,
+  "expiry-too-long": 404,
+  "provider-mode-not-approved": 404,
+  "project-not-markable": 404,
+  "cli-failed": 404,
+  "unknown-schedule": 404,
+  failed: 404,
+};
+
+/** One body per status, so that all refusals of a status are byte-identical and none carries a secret or a text. */
+const REFUSAL_BODY: Readonly<Record<RefusalStatus, string>> = {
+  400: '{"error":"bad request"}',
+  404: '{"error":"not found"}',
+  413: '{"error":"too large"}',
+  429: '{"error":"too many requests"}',
+  503: '{"error":"unavailable"}',
+};
+
+/** The answer to a request refused for `reason`, from `REFUSAL_STATUS`. */
+export function refusalFor(reason: Refused): Response {
+  const status = REFUSAL_STATUS[reason];
+  return response(status, REFUSAL_BODY[status]);
+}
+
+/** The answers to accepted requests, built from fixed fields only, so none carries a secret or a prompt. */
 export const RESPONSES = {
-  badRequest: { status: 400, body: '{"error":"bad request"}' },
-  notFound: { status: 404, body: '{"error":"not found"}' },
-  tooLarge: { status: 413, body: '{"error":"too large"}' },
-  tooMany: { status: 429, body: '{"error":"too many requests"}' },
-  unavailable: { status: 503, body: '{"error":"unavailable"}' },
   /** A message was accepted; the thread is the ID of the agent it started. */
-  accepted: (thread: string): Response => ({ status: 202, body: JSON.stringify({ thread }) }),
+  accepted: (thread: string): Response => response(202, JSON.stringify({ thread })),
   /** A reply was accepted, whether it was sent or discarded. */
-  replied: { status: 202, body: "{}" },
+  replied: response(202, "{}"),
   /** A schedule was created. */
-  scheduled: (schedule: string): Response => ({ status: 202, body: JSON.stringify({ schedule }) }),
+  scheduled: (schedule: string): Response => response(202, JSON.stringify({ schedule })),
   /** The sender project's agent schedules. Built from fixed fields only, so no prompt can be among them. */
-  listed: (schedules: ListedForAgent[]): Response => ({ status: 200, body: JSON.stringify({ schedules }) }),
+  listed: (schedules: ListedForAgent[]): Response => response(200, JSON.stringify({ schedules })),
   /** A schedule was deleted. */
-  deleted: { status: 202, body: "{}" },
+  deleted: response(202, "{}"),
 } as const;
 
 /** The title of the owner's push about a new agent schedule when the project name is blank. */

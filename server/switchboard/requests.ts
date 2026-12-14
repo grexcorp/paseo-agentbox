@@ -1,9 +1,9 @@
 // The listener's requests, ported from Switchboard's `server/requests.ts`: first authenticate (the service token, the
 // agent ID and its badge, and the agent as Paseo has it), then, in the sending project's queue, the rate count and the
 // route. `/message` and `/reply` sequence their writes (`writes.ts`), and every write decides the request again
-// (`request-decision.ts`). Every request is answered from `RESPONSES` and logged in one line from `requestText`; a
-// route sets the fields of the line's subject. An exception anywhere is a 404. The schedules' routes (stage 3) create,
-// list and delete agent schedules in the sender's own project through Paseo's CLI.
+// (`request-decision.ts`). Every request is answered from `RESPONSES` or `refusalFor` (`texts.ts`) and logged in one
+// line from `requestText`; a route sets the fields of the line's subject. An exception anywhere is a 404. The
+// schedules' routes (stage 3) create, list and delete agent schedules in the sender's own project through Paseo's CLI.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
@@ -16,7 +16,7 @@ import { admitStage3, isRefusal, refuse, settingsRead, type Refusal, type Reques
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
-import { RESPONSES, detailText, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
+import { RESPONSES, detailText, refusalFor, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
 import {
   countReply,
   createMessageAgent,
@@ -70,10 +70,10 @@ const messageRoute =
   async (ctx, subject, bytes) => {
     const body = bodyFields(route, bytes);
     subject.textBytes = body.textBytes;
-    if (!body.ok) return refuse(body.reason, body.status === 400 ? RESPONSES.badRequest : RESPONSES.tooLarge);
+    if (!body.ok) return refuse(body.reason);
     const settings = await settingsRead(ctx);
     if (isRefusal(settings)) return settings;
-    if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
+    if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited");
     return route === "reply" ? reply(ctx, subject, body.text, body.done) : message(ctx, subject, body.to, body.text, body.subject);
   };
 
@@ -91,7 +91,7 @@ const scheduleRoute =
     if (route === "list") return listSchedules(ctx, subject);
     if (route === "delete") return deleteSchedule(ctx, subject);
     const fields = parseObject(bytes);
-    if (fields === null) return refuse("bad-body", RESPONSES.badRequest);
+    if (fields === null) return refuse("bad-body");
     return newSchedule(ctx, subject, fields);
   };
 
@@ -160,13 +160,13 @@ async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields:
   const created = await createSchedule(ctx, fields);
   subject.textBytes = created.promptBytes;
   if (!created.ok) return created;
-  if (created.outcome === "not-started") return refuse("cli-failed", RESPONSES.notFound, created.failure);
+  if (created.outcome === "not-started") return refuse("cli-failed", created.failure);
   if (created.outcome === "unclear") {
     // Paseo may have made the schedule even though the call failed, also later: until its list can show it, the
     // create counts toward the cap in memory, for the create's own time limit and one more.
     const window = 2 * ctx.limits.cliMs;
     ctx.unclear.add(ctx.sender.projectId, created.random, ctx.clock().getTime() + window);
-    return refuse("cli-failed", RESPONSES.notFound, detailText.joined([created.failure, detailText.unclear(window)]));
+    return refuse("cli-failed", detailText.joined([created.failure, detailText.unclear(window)]));
   }
   subject.schedule = created.id;
   const push = await tellOwnerOfSchedule(ctx, created.id);
@@ -177,7 +177,7 @@ async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields:
 async function listSchedules(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
   const listed = await ctx.reads.scheduleList();
   // Fail closed: without Paseo's list the part cannot tell which schedules are the project's.
-  if (!listed.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why));
+  if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));
   const own = agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId);
   subject.listed = own.length;
   return answered(RESPONSES.listed(own.map(scheduleRow)));
@@ -187,7 +187,7 @@ async function listSchedules(ctx: RequestContext, subject: RequestSubject): Prom
 async function deleteSchedule(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
   const outcome = await deleteOwnSchedule(ctx, subject.schedule ?? "");
   if (!outcome.ok) return outcome;
-  if (!outcome.deleted.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("delete", outcome.deleted.why));
+  if (!outcome.deleted.ok) return refuse("cli-failed", detailText.cli("delete", outcome.deleted.why));
   return answered(RESPONSES.deleted);
 }
 
@@ -261,18 +261,21 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   /** Decides one request: the response and its log line. */
   async function decide(req: IncomingMessage): Promise<Decision> {
     const time = deps.now().toISOString();
-    const refuseEarly = (response: Response, reason: RefusalReason): Decision => ({ response, line: requestText.refused(time, response.status, reason) });
+    const refuseEarly = (reason: RefusalReason): Decision => {
+      const response = refusalFor(reason);
+      return { response, line: requestText.refused(time, response.status, reason) };
+    };
     // Without a Paseo API nothing can be decided.
     const paseo = deps.paseo();
-    if (paseo === null) return refuseEarly(RESPONSES.unavailable, "no-paseo-api");
+    if (paseo === null) return refuseEarly("no-paseo-api");
     const routed = routeOf(req.method, req.url);
-    if (routed === null) return refuseEarly(RESPONSES.notFound, "no-route");
+    if (routed === null) return refuseEarly("no-route");
     // The body cap, before anything else is looked at.
     const body = await readBody(req);
-    if (body.kind === "too-large") return refuseEarly(RESPONSES.tooLarge, "body-too-large");
+    if (body.kind === "too-large") return refuseEarly("body-too-large");
     const reads = deps.reads.on(paseo);
     const identified = await identify(req, reads);
-    if ("refused" in identified) return refuseEarly(RESPONSES.notFound, identified.refused);
+    if ("refused" in identified) return refuseEarly(identified.refused);
     const { sender, keys, threads } = identified;
     // The rest, one request at a time per sending project: the rate limit depends on it.
     return queue.run(sender.projectId, async () => {
@@ -327,7 +330,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
         },
         (error: unknown) => {
           deps.log(requestText.failed(deps.now().toISOString(), error));
-          answer(res, RESPONSES.notFound);
+          answer(res, refusalFor("failed"));
         },
       )
       .catch(() => res.destroy());

@@ -82,8 +82,8 @@ export type BodyFields =
       /** Whether a reply said its work is done; always false for a message. */
       done: boolean;
     }
-  | { ok: false; reason: "bad-body"; status: 400; textBytes: null }
-  | { ok: false; reason: "text-too-large"; status: 413; textBytes: number };
+  | { ok: false; reason: "bad-body"; textBytes: null }
+  | { ok: false; reason: "text-too-large"; textBytes: number };
 
 /**
  * Checks 6 and 7 of `POST /message` and `POST /reply`: a JSON object with a string `text`; for a message, a
@@ -91,14 +91,14 @@ export type BodyFields =
  * the text at most `TEXT_CAP` UTF-8 bytes.
  */
 export function bodyFields(route: "message" | "reply", bytes: Buffer): BodyFields {
-  const bad = { ok: false, reason: "bad-body", status: 400, textBytes: null } as const;
+  const bad = { ok: false, reason: "bad-body", textBytes: null } as const;
   const fields = parseObject(bytes);
   if (fields === null || typeof fields.text !== "string") return bad;
   if (route === "reply" && fields.done !== undefined && typeof fields.done !== "boolean") return bad;
   if (route === "message" && fields.subject !== undefined && typeof fields.subject !== "string") return bad;
   const text = fields.text;
   const textBytes = Buffer.byteLength(text, "utf8");
-  if (textBytes > TEXT_CAP) return { ok: false, reason: "text-too-large", status: 413, textBytes };
+  if (textBytes > TEXT_CAP) return { ok: false, reason: "text-too-large", textBytes };
   return {
     ok: true,
     to: route === "message" ? fields.to : undefined,

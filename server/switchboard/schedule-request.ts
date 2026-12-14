@@ -6,7 +6,7 @@ import { providerModeApproved, type AgentScheduleRules } from "../../shared/swit
 import { asArgument } from "../paseo-cli";
 import { TEXT_CAP } from "./body";
 import { parseCron, spacing, validTimeZone, type Cron } from "./cron";
-import { RESPONSES, SCHEDULE_NAME_LIMIT, type DecisionReason, type Response } from "./texts";
+import { SCHEDULE_NAME_LIMIT, type DecisionReason } from "./texts";
 
 const SECOND = 1000;
 const DAY = 24 * 60 * 60 * SECOND;
@@ -31,7 +31,7 @@ export type ScheduleCheck =
       cadence: Cron;
       promptBytes: number;
     }
-  | { ok: false; reason: DecisionReason; response: Response; promptBytes: number | null };
+  | { ok: false; reason: DecisionReason; promptBytes: number | null };
 
 /**
  * Paseo's duration grammar (`CLI/utils/duration.ts`): whole seconds, or units `s`, `m`, `h`, `d` in
@@ -60,12 +60,12 @@ function optionalText(value: unknown): string | null | undefined {
 /** Checks the body against `rules`, all but its runs (`checkRuns`), which are decided at the decision time. */
 export function checkSchedule(fields: Record<string, unknown>, rules: AgentScheduleRules): ScheduleCheck {
   let promptBytes: number | null = null;
-  const refused = (reason: DecisionReason, response: Response = RESPONSES.notFound): ScheduleCheck => ({ ok: false, reason, response, promptBytes });
+  const refused = (reason: DecisionReason): ScheduleCheck => ({ ok: false, reason, promptBytes });
 
   // The prompt: a string is check 6, its length the spec's guard rail. From here on the prompt and
   // the name are held as the CLI will receive them: the arguments and what the length checks see are
   // built from these two values.
-  if (typeof fields.prompt !== "string") return refused("bad-body", RESPONSES.badRequest);
+  if (typeof fields.prompt !== "string") return refused("bad-body");
   const prompt = asArgument(fields.prompt);
   promptBytes = Buffer.byteLength(prompt, "utf8");
   if (promptBytes > TEXT_CAP) return refused("prompt-too-large");

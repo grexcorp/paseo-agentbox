@@ -30,7 +30,7 @@ import type { Counted } from "./rate";
 import type { AgentNow, Reads } from "./reads";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import type { ThreadState } from "./thread-state";
-import { RESPONSES, detailText, type DecisionReason, type Response, type WriteKind } from "./texts";
+import { detailText, refusalFor, type DecisionReason, type Response, type WriteKind } from "./texts";
 
 /** The limits of a request's writes: a Paseo call, an agent create and a CLI call. */
 export type RequestLimits = Pick<Limits, "paseoCallMs" | "paseoCreateMs" | "cliMs" | "cliMaxBufferBytes">;
@@ -85,10 +85,10 @@ export interface Refusal {
   detail: string | null;
 }
 
-export const refuse = (reason: DecisionReason, response: Response = RESPONSES.notFound, detail: string | null = null): Refusal => ({
+export const refuse = (reason: DecisionReason, detail: string | null = null): Refusal => ({
   ok: false,
   reason,
-  response,
+  response: refusalFor(reason),
   detail,
 });
 
@@ -101,7 +101,7 @@ export const isRefusal = (value: unknown): value is Refusal => typeof value === 
 export async function settingsRead(ctx: RequestContext): Promise<Settings | Refusal> {
   const settings = await ctx.reads.settings();
   if (ctx.stopped()) return refuse("plugin-stopped");
-  if (settings.state === "unread") return refuse("settings-unknown", RESPONSES.notFound, detailText.error(settings.error));
+  if (settings.state === "unread") return refuse("settings-unknown", detailText.error(settings.error));
   if (settings.state === "invalid") return refuse("settings-unknown");
   if (!ctx.active(settings.values)) return refuse("inactive");
   return settings.values;
@@ -112,7 +112,7 @@ export async function settingsNow(ctx: RequestContext): Promise<Settings | Refus
   const settings = await settingsRead(ctx);
   if (isRefusal(settings)) return settings;
   if (!settings.stage2Enabled) return refuse("stage2-off");
-  if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
+  if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited");
   return settings;
 }
 
@@ -124,7 +124,7 @@ export async function settingsNow(ctx: RequestContext): Promise<Settings | Refus
 export function admitStage3(settings: Settings, projectId: string, counted: Counted): AgentScheduleRules | Refusal {
   const rules = stage3Rules(settings, projectId);
   if (rules === null) return refuse("stage3-off");
-  if (counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
+  if (counted.over(settings.rateLimitPerHour)) return refuse("rate-limited");
   return rules;
 }
 
@@ -137,7 +137,7 @@ const before =
 async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state: "open" }> | Refusal> {
   const { sender } = ctx;
   const now = await ctx.reads.agent(sender.agentId);
-  if (now.state === "unread") return refuse("lookup-failed", RESPONSES.notFound, detailText.error(now.error));
+  if (now.state === "unread") return refuse("lookup-failed", detailText.error(now.error));
   if (now.state === "unknown") return refuse("sender-unknown");
   if (now.state === "archived") return refuse("sender-archived");
   if (now.project?.id !== sender.projectId) return refuse("sender-moved");
@@ -147,7 +147,7 @@ async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state
 /** A send's recipient: open and placed in `project`. */
 async function recipientNow(ctx: RequestContext, agentId: string, project: string): Promise<Refusal | null> {
   const now = await ctx.reads.agent(agentId);
-  if (now.state === "unread") return refuse("lookup-failed", RESPONSES.notFound, detailText.error(now.error));
+  if (now.state === "unread") return refuse("lookup-failed", detailText.error(now.error));
   if (now.state !== "open") return refuse("recipient-gone");
   if (now.project?.id !== project) return refuse("recipient-moved");
   return null;
@@ -156,7 +156,7 @@ async function recipientNow(ctx: RequestContext, agentId: string, project: strin
 /** Paseo's project list; refused when it cannot be read in time or is not a list. */
 async function projectsNow(ctx: RequestContext) {
   const projects = await ctx.reads.projects();
-  if (!projects.ok) return refuse("projects-unread", RESPONSES.notFound, detailText.error(projects.error));
+  if (!projects.ok) return refuse("projects-unread", detailText.error(projects.error));
   if (!Array.isArray(projects.value)) return refuse("projects-unread");
   return projects.value;
 }
@@ -261,7 +261,7 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return refusedOn(refuse("thread-used-up"));
 
   const origin = await ctx.reads.agent(record.fromAgent);
-  if (origin.state === "unread") return refusedOn(refuse("lookup-failed", RESPONSES.notFound, detailText.error(origin.error)));
+  if (origin.state === "unread") return refusedOn(refuse("lookup-failed", detailText.error(origin.error)));
   // A reply is bound to the pair: an open origin agent placed outside the sending project, or nowhere, is
   // refused. An archived or unknown one is not: the reply is counted and dropped.
   if (origin.state === "open" && origin.project?.id !== record.fromProject) return refusedOn(refuse("recipient-moved"));
@@ -311,11 +311,11 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
   if (!canMark(projectId)) return refused(refuse("project-not-markable"));
   const check = checkSchedule(fields, rules);
   promptBytes = check.promptBytes;
-  if (!check.ok) return badBody(refuse(check.reason, check.response));
+  if (!check.ok) return badBody(refuse(check.reason));
 
   // Paseo's list for the cap. A list that cannot be read refuses (fail closed).
   const listed = await ctx.reads.scheduleList();
-  if (!listed.ok) return refused(refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why)));
+  if (!listed.ok) return refused(refuse("cli-failed", detailText.cli("ls", listed.why)));
 
   // The project and its root come from the sender's placement, never from the body.
   const projects = await projectsNow(ctx);
@@ -342,7 +342,7 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
     if (marked?.projectId === projectId) shown.add(marked.random);
   }
   const count = agentSchedulesOf(ctx.secret, listed.rows, projectId).length + ctx.unclear.count(projectId, decisionTime, shown);
-  if (count >= rules.cap) return refused(refuse("over-cap", RESPONSES.tooMany));
+  if (count >= rules.cap) return refused(refuse("over-cap"));
   return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, decisionTime };
 }
 
@@ -370,7 +370,7 @@ export async function decideDelete(ctx: RequestContext, id: string): Promise<Del
   const no = before("delete-schedule");
   if (ctx.stopped()) return no(refuse("plugin-stopped"));
   const listed = await ctx.reads.scheduleList();
-  if (!listed.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why));
+  if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));
   const own = await senderNow(ctx);
   if (isRefusal(own)) return no(own);
   const settings = await settingsRead(ctx);
