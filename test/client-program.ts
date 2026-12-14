@@ -1,6 +1,7 @@
 // The client's files as one program with the TypeScript checker, for the source checks that follow a name by its
 // symbol (L1, L3, L6, L7): the repo's compiler options, every file of client/, and files held in memory beside or in
-// place of them, for checking a check against a source it must refuse.
+// place of them, for checking a check against a source it must refuse. `programOf` makes such a program of other
+// files (RB4's of the server's).
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -10,7 +11,17 @@ export const CLIENT = join(ROOT, "client");
 
 /** The client's program; `files` (absolute path to code) are added, or read instead of the file of that path. */
 export function clientProgram(files: ReadonlyMap<string, string> = new Map()): ts.Program {
-  const real = readdirSync(CLIENT).filter((f) => /\.tsx?$/.test(f)).map((f) => join(CLIENT, f));
+  return programOf(
+    readdirSync(CLIENT).filter((f) => /\.tsx?$/.test(f)).map((f) => join(CLIENT, f)),
+    files,
+  );
+}
+
+/**
+ * A program of `roots` (absolute paths) with the repo's compiler options; `files` (absolute path to code) are
+ * added, or read instead of the file of that path.
+ */
+export function programOf(roots: readonly string[], files: ReadonlyMap<string, string> = new Map()): ts.Program {
   const config = ts.getParsedCommandLineOfConfigFile(join(ROOT, "tsconfig.json"), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} })!;
   const host = ts.createCompilerHost(config.options);
   const getSourceFile = host.getSourceFile;
@@ -22,7 +33,7 @@ export function clientProgram(files: ReadonlyMap<string, string> = new Map()): t
   host.fileExists = (name) => files.has(name) || fileExists(name);
   const readFile = host.readFile;
   host.readFile = (name) => files.get(name) ?? readFile(name);
-  return ts.createProgram([...new Set([...real, ...files.keys()])], config.options, host);
+  return ts.createProgram([...new Set([...roots, ...files.keys()])], config.options, host);
 }
 
 /** A file of `client/` by its name in the folder, as the program read it. */

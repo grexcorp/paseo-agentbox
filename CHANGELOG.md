@@ -115,6 +115,20 @@
   tell a recent failure, beside the limit.
 - The box command gets only its allowed variables also when the daemon has `NODE_V8_COVERAGE` set, which Node used
   to hand on to it.
+- Once the plugin's stop has begun, nothing the plugin does changes Paseo or sends a notification, also work already
+  under way: an agent whose turn failed at a limit during the stop is no longer opened again and told to go on (it
+  then opened without the plugin's hooks, on the default account). Its move to the other account is still recorded,
+  so it gets that account at its next open; the log says it could not be opened again because the plugin stopped.
+- Every call Paseo makes of the plugin is answered within 25 seconds, below the 30 Paseo waits: a call from the app
+  whose work takes longer answers *The plugin did not answer in time* while the work goes on, and a slow handler of
+  an event no longer keeps Paseo from calling the next one (a failed turn's Claude account checks kept the scheduled
+  run of that turn from being handled). Checking a Claude account waits at most 5 seconds for the waiting agents
+  its check lets go on (with four waiting agents it took over 30 seconds), and an agent moved to another account
+  after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
+  telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. Starting an agent,
+  a terminal or a setup command that the plugin cannot decide within 15 seconds fails with *The plugin did not answer
+  in time*, whatever *When no session can be fetched* says, as it failed before once Paseo gave up after 30 seconds:
+  it never starts without its services.
 
 ## 1.5.0
 
