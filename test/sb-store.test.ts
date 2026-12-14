@@ -51,7 +51,8 @@ test("a private folder others can open is refused, not narrowed: nothing is writ
   assert.deepEqual(readdirSync(dataDir(host)), []);
   assert.equal(mode(dataDir(host)), 0o755);
   const { text: _text, ...status } = await host.rpc(listenerStatusRpc.name, {});
-  assert.deepEqual(status, { state: "not-listening", reason: "store-refused", code: null });
+  // A listen target is set, so the part does none of the job (TK4).
+  assert.deepEqual(status, { state: "not-listening", reason: "keys-refused", code: null });
   assert.equal((await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE], undefined);
 });
 

@@ -101,8 +101,14 @@ test("a refused private folder with stage 2 on: not listening, the private folde
       writeFileSync(`${data}/switchboard`, "not a folder");
     },
   });
+  // With a listen target set the part does none of the job (TK4), and the line names the way back.
   await host.setSettings(on(port));
+  assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "keys-refused", code: null });
+  assert.match((await status(host)).text, /^Not listening: the plugin's private folder cannot be used, .*take its keys over again$/);
+  // Without one (port 0 is none), stage 1 still runs: the line says only why nothing listens.
+  await host.setSettings(on(0));
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "store-refused", code: null });
+  assert.equal((await status(host)).text, "Not listening: the plugin's private folder cannot be used");
 });
 
 test("a settings change that removes the cause: listening once applied, no earlier reason left", async (t) => {

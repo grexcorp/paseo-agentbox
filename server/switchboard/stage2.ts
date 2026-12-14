@@ -3,7 +3,8 @@
 // or RPC of the part handed over (always the plugin's `PaseoCalls`), and the listener. While the job is not moved here
 // (Switchboard still does it), stage 2 counts as off: no badge, no instructions, nothing listens. Once it is, the listen
 // port is the lock between the two plugins (task 10): while another server holds it, the part tries again every
-// `portRetryMs` and does nothing meanwhile (`portFor`). Once the plugin's stop has begun, the listener closes and
+// `portRetryMs` and does nothing meanwhile (`portFor`); with keys this start refused it never binds a listen target
+// set, so it does nothing then either. Once the plugin's stop has begun, the listener closes and
 // nothing opens it again.
 import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
@@ -44,9 +45,9 @@ const notListening = (reason: NotListeningReason, code: string | null = null): L
 
 /**
  * Whether the listen port lets the part do the job: `ours` when it needs none or holds it, `waiting` while
- * another server may hold it.
+ * another server may hold it, `refused` while keys this start refused keep the part from ever binding it.
  */
-export type PortState = "ours" | "waiting";
+export type PortState = "ours" | "waiting" | "refused";
 
 export interface Stage2Deps {
   /**
@@ -103,7 +104,10 @@ export function createStage2(deps: Stage2Deps) {
   let status: ListenerStatus = { state: "off" };
   /** The settings last applied, null before the first apply and while they cannot be read. */
   let applied: Settings | null = null;
-  /** Whether the last apply found the keys or the count of thread replies unusable: then stage 2 never listens. */
+  /**
+   * Whether the last apply found the keys or the count of thread replies unusable: then stage 2 never listens, and
+   * with a listen target set the part does no job at all (`portFor`).
+   */
   let storeRefused = false;
   /** The listen target the last apply bound or tried, and whether it found the port not the part's. */
   let port: { target: ListenTarget; taken: boolean } | null = null;
@@ -142,9 +146,15 @@ export function createStage2(deps: Stage2Deps) {
     }
     const { values } = state;
     if (!deps.assigned(values) || !values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
-    if (storeRefused) return { enabled: false, target: null, status: notListening("store-refused"), anyInstructions: false, values };
-    const instructions = values.pairs.length > 0 || Object.keys(values.agentSchedules).some((id) => agentScheduleRules(values, id) !== null);
     const target = listenTarget(values.listenAddress, values.listenPort);
+    if (storeRefused) {
+      // With a listen target the part does no job at all then (`portFor`); for refused keys the status names the way
+      // back (the takeover stores Switchboard's in their place). A count of thread replies that cannot be read is
+      // named in the log.
+      const reason = typeof target !== "string" && keys === null ? "keys-refused" : "store-refused";
+      return { enabled: false, target: null, status: notListening(reason), anyInstructions: false, values };
+    }
+    const instructions = values.pairs.length > 0 || Object.keys(values.agentSchedules).some((id) => agentScheduleRules(values, id) !== null);
     if (typeof target === "string") {
       log(listenerText.invalidTarget(target));
       return { enabled: true, target: null, status: notListening(target), anyInstructions: instructions, values };
@@ -154,17 +164,20 @@ export function createStage2(deps: Stage2Deps) {
 
   /**
    * Whether the listen port lets the part do the job under `settings`: the port is the lock between Switchboard and the
-   * part, so the two never act at once. `ours` when the settings name no listen target (stage 2 off, no valid address
-   * and port, or keys this start cannot use, with which stage 2 never listens), when the part listens on the one they
-   * name, or when its bind there failed for another reason than the port being in use (no one listens there then).
-   * `waiting` while the bind on it is still to come, or found the port in use (EADDRINUSE): Switchboard still listens
-   * there. Decided on the settings the caller read, against what the last bind found, so a change of target counts as
-   * waiting until the part has bound the new one.
+   * part, so the two never act at once. `ours` when the settings name no listen target (stage 2 off, or no valid
+   * address and port), when the part listens on the one they name, or when its bind there failed for another reason
+   * than the port being in use (no one listens there then). `waiting` while the bind on it is still to come, or found
+   * the port in use (EADDRINUSE): Switchboard still listens there. `refused` when they name one but the last apply
+   * found the keys or the count of thread replies unusable: the part never binds then, so it cannot learn whether
+   * Switchboard holds the port, and does no job at all (fail closed; no probe bind, which could take the port from
+   * Switchboard for a moment). Decided on the settings the caller read, against what the last apply found, so a
+   * change of target counts as waiting until the part has bound the new one.
    */
   function portFor(settings: Settings): PortState {
-    if (!settings.stage2Enabled || storeRefused) return "ours";
+    if (!settings.stage2Enabled) return "ours";
     const target = listenTarget(settings.listenAddress, settings.listenPort);
     if (typeof target === "string") return "ours";
+    if (storeRefused) return "refused";
     if (port === null || !sameTarget(port.target, target)) return "waiting";
     return port.taken ? "waiting" : "ours";
   }

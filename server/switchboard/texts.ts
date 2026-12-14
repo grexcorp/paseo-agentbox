@@ -451,6 +451,8 @@ export const listenerText = {
 
 const NOT_LISTENING: Record<NotListeningReason, string> = {
   "store-refused": "the plugin's private folder cannot be used",
+  "keys-refused":
+    "the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set; switch the job back to Switchboard and take its keys over again",
   "settings-unread": "the settings could not be read",
   "settings-invalid": "the settings document is invalid",
   missing: "the listen address or port is not set",

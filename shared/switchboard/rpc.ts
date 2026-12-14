@@ -25,6 +25,7 @@ export const setTokenRpc = defineRpc({
  */
 export const NOT_LISTENING_REASONS = [
   "store-refused",
+  "keys-refused",
   "settings-unread",
   "settings-invalid",
   "missing",
@@ -230,9 +231,12 @@ export const instructionsRpc = defineRpc({
 
 /**
  * Where the job of messages and schedules set by agents is: with Switchboard (`inactive`), moved here while
- * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every 2 s), or done here.
+ * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every 2 s), moved here
+ * while keys (or a count of thread replies) this start refused leave the part doing nothing at all, since it cannot
+ * bind the listen target set to learn whether Switchboard holds it (`keys-refused`; the way back for keys: switch back
+ * to Switchboard and take its keys over again), or done here.
  */
-export const TAKEOVER_STATES = ["inactive", "waiting-for-switchboard", "active"] as const;
+export const TAKEOVER_STATES = ["inactive", "waiting-for-switchboard", "keys-refused", "active"] as const;
 export type TakeoverState = (typeof TAKEOVER_STATES)[number];
 
 /** One part of the document as taken over and as it is now: whether it changed, and how many entries each holds. */

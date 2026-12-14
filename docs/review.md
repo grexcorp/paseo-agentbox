@@ -139,7 +139,8 @@ Severity:
   is read through a symlink, owned by another user, open to others or past its size limit; the
   secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the
   settings); the import replaces the keys while the document says `agent-vault`; or the part acts
-  while another server holds the listen port, as TK4 in docs/invariants.md states it.
+  while another server holds the listen port, or while keys this start refused leave the listen port
+  unknown, as TK4 in docs/invariants.md states it.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a

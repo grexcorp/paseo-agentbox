@@ -6,8 +6,9 @@
 // `agent-vault`, Switchboard still does the job: the part changes nothing in Paseo and its RPCs still
 // answer reads (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still
 // writes the keys, and the takeover may take Switchboard's over (docs/invariants.md, SC2). Once it is
-// `agent-vault`, the listen port is the lock: while another server (Switchboard) holds it, the part
-// still does nothing (`doesTheJob`, task 10).
+// `agent-vault`, the listen port is the lock: while another server (Switchboard) holds it, or keys this
+// start refused keep the part from binding the listen target set, the part still does nothing
+// (`doesTheJob`, task 10).
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import {
@@ -145,13 +146,17 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   /**
    * Whether the part does the job under `settings`: once the owner moved it here, and while the listen port is its own
-   * (`portFor`: Switchboard holds it no longer). Every decision before a write asks it.
+   * (`portFor`: Switchboard holds it no longer, and no keys this start refused leave it unknown whether it does).
+   * Every decision before a write asks it.
    */
   const doesTheJob = (settings: Settings): boolean => assigned(settings) && stage2.portFor(settings) === "ours";
 
   /** Where the job is under `settings`, for the takeover's screen. */
-  const stateOf = (settings: Settings): TakeoverState =>
-    !assigned(settings) ? "inactive" : stage2.portFor(settings) === "ours" ? "active" : "waiting-for-switchboard";
+  const stateOf = (settings: Settings): TakeoverState => {
+    if (!assigned(settings)) return "inactive";
+    const port = stage2.portFor(settings);
+    return port === "ours" ? "active" : port === "refused" ? "keys-refused" : "waiting-for-switchboard";
+  };
 
   // Stage 1 reads Paseo's schedule list under the time limit for one Paseo call, as its other reads.
   const runTime: ReadTime = { paseoMs: () => limits.paseoCallMs, cliMs: () => limits.paseoCallMs };

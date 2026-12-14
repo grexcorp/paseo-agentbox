@@ -142,7 +142,8 @@ Paseo does not remove it when you uninstall the plugin.
   over, so the app can say what changed since. Never a key or a settings value.
 
   Keys that do not belong together are refused at every start: the log says "the stored keys do not belong
-  together", and messages and schedules set by agents stay off until the keys are stored again. The way back: take
+  together", and messages and schedules set by agents stay off until the keys are stored again; while the job is
+  moved here and a listen address and port are set, scheduled runs are not tidied up either. The way back: take
   the keys over from Switchboard again (the takeover, while Switchboard still does the job); they work at once.
   Without Switchboard's keys at hand, delete the `switchboard/` folder; the next start makes a new secret. Badges,
   thread records and the marks of schedules set by agents made with the old secret then no longer verify, and a

@@ -155,7 +155,9 @@ of the three files and hashes of the parts the owner may change afterwards, neve
 
 The two plugins never do the job at once: the listen port is the lock. Once the document says `agent-vault`, the
 part does nothing while another server holds the listen port, and tries again every 2 s; Switchboard's stop closes
-its listener ([invariants](invariants.md), TK4).
+its listener ([invariants](invariants.md), TK4). With keys this start refused, the part never binds the listen port,
+so it cannot tell whether Switchboard holds it: while a listen address and port are set it then does nothing at all
+and opens no port, and the way back is to switch the job back to Switchboard and take its keys over again.
 
 ## Connections tab
 
