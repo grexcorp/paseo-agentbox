@@ -6,6 +6,7 @@ import type { Settings } from "../shared/switchboard/settings";
 import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_TAKEOVER_KEY, SB_THREADS_KEY, SB_TOKEN_KEY, tokenKey } from "./keys";
 import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
 import type { Known } from "./sb-phase";
+import { threadsRead } from "./sb-threads-view";
 
 /*
  * The reads of the Messages tab and the Overview's Messages tile, each through the Switchboard part's RPCs, read again
@@ -36,8 +37,8 @@ export function useTakeoverStatus(values: Settings | null, revision: string | nu
   });
 }
 
-/** Every read of the Messages tab (and, with `threads`, of the Overview's tile), and how to read them all again. */
-export function useMessagesReads(values: Settings | null, revision: string | null, { threads: withThreads }: { threads: boolean }) {
+/** Every read of the Messages tab and of the Overview's Messages tile, and how to read them all again. */
+export function useMessagesReads(values: Settings | null, revision: string | null) {
   const queryClient = useQueryClient();
   const getListener = useRpc(listenerStatusRpc);
   const getToken = useRpc(tokenStatusRpc);
@@ -61,7 +62,7 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
     queryFn: () => getNotes({}),
     placeholderData: (previous) => previous,
   });
-  const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}), enabled: withThreads });
+  const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
   const services = known(catalog);
   const reads: MessagesReads & { threads: Known<readonly ThreadRow[]> } = {
@@ -73,10 +74,8 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
       return read.state === "read" ? { state: "read", value: read.value.rules } : read;
     })(),
     services: services.state === "read" ? { state: "read", value: services.value.services.map((s) => s.name) } : services,
-    threads: (() => {
-      const read = known(threads);
-      return read.state === "read" ? { state: "read", value: read.value.threads } : read;
-    })(),
+    // A read that failed hides the list read before it (`threadsRead`).
+    threads: threadsRead(threads),
   };
   return {
     reads,

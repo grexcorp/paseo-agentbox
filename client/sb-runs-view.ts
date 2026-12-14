@@ -210,11 +210,16 @@ function spanOf(ms: number): { unit: "minutes" | "hours" | "days"; count: number
   return { unit: "days", count: Math.floor(minutes / (24 * 60)) };
 }
 
+/** How long before `now` the time `at` was, the same in every list ("3 h ago"): a run's, a thread's. */
+export function agoText(at: string, now: Date): string {
+  const { unit, count } = spanOf(now.getTime() - Date.parse(at));
+  return RUNS_TEXTS.ago[unit](count);
+}
+
 /** A schedule's last run: how long ago and its result, or not run yet. */
 function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date): string {
   if (lastRun === null) return RUNS_TEXTS.notRun;
-  const { unit, count } = spanOf(now.getTime() - Date.parse(lastRun.at));
-  const when = RUNS_TEXTS.ago[unit](count);
+  const when = agoText(lastRun.at, now);
   return lastRun.result === null ? RUNS_TEXTS.lastRun(when) : RUNS_TEXTS.lastRunResult(when, RUNS_TEXTS.result[lastRun.result]);
 }
 

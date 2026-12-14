@@ -7,7 +7,7 @@ export const CLAUDE_STATUS_KEY = ["agent-vault", "claude-status"];
 export const BOXES_KEY = ["agent-vault", "boxes"];
 /** Paseo's schedule list as the Switchboard part reads it, for the Scheduled runs tab. */
 export const SB_SCHEDULES_KEY = ["agent-vault", "sb", "schedules"];
-/** The Switchboard part's reads for the Messages tab and the Overview: where the job is, the listener, the token, the routes' notes, the threads. */
+/** The Switchboard part's reads for the Messages tab and the Overview (the threads also for the threads screen): where the job is, the listener, the token, the routes' notes, the threads. */
 export const SB_TAKEOVER_KEY = ["agent-vault", "sb", "takeover"];
 export const SB_LISTENER_KEY = ["agent-vault", "sb", "listener"];
 export const SB_TOKEN_KEY = ["agent-vault", "sb", "token"];

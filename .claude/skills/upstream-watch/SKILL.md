@@ -124,7 +124,7 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`): the lines are plain views, no SVG library, since anything else would be bundled.
 - **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes, Connections and Scheduled
-  runs tabs): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least
+  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least
   Paseo is 0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its
   props: `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default;
   the plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It
@@ -196,6 +196,16 @@ so a launch that goes on after its hook threw is a finding, as is a hook added t
   The takeover's status is read again every 2 s through TanStack Query's `refetchInterval` while the part waits for
   Switchboard. A `SettingsInput` that shows `secureTextEntry` text, or reads `initialValue` on every render, is a
   question for the token form and the listener's draft.
+- **Paseo, the threads screen** (`client/sb-threads-screen.tsx`, `index.client.tsx`): `addScreen` with a component
+  that gets `PluginScreenProps` and draws its page in a `ScrollView` of its own, as Switchboard's did;
+  `addSidebarFooterItem` with a component that draws `SidebarRow` (labelled with the item's registered title;
+  `currentScreen` and `openScreen` from `PluginSidebarItemProps`), a footer row that still shows beside a sidebar view;
+  `addCommandCenterItem` with `context: "global"` and an `onSelect` that calls `openScreen`; and the client's
+  `openScreen` for the Messages tab's Open Threads (a new page, Back returns). Only a screen gets `navigation`, a
+  settings screen does not: a row opens its message agent through `navigation.openAgent({ agentId })`, which is
+  undefined on older apps (the rows are then no buttons). A footer row hidden beside a sidebar view, an `openAgent`
+  that needs the host's `serverId`, or `navigation` given to settings screens too, is a question for the screen and
+  its registration.
 - **Paseo, labels a client sets** (a premise of stage 1, docs/security.md "Scheduled runs"): Paseo refuses labels
   starting with `paseo.` only from callers that name a calling agent (`callerAgentId`; `agent-caller-policy.ts`,
   used by the agent tools), while an agent create without `callerAgentId` gets the owner's policy and keeps its

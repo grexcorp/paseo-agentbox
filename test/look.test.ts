@@ -60,6 +60,15 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   }
 });
 
+test("L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has one", () => {
+  const learn = functionIn("client/visuals.tsx", "LearnMore");
+  const pressable = jsxIn(learn, "Pressable");
+  assert.equal(pressable.length, 1);
+  const style = pressable[0]!.values.get("style");
+  assert.ok(style !== undefined && ts.isArrowFunction(style), "the row's style is a function of the press");
+  assert.equal(objectOf(style.body).get("minHeight"), "MORE_LINE");
+});
+
 /** The style keys that size a view. */
 const SIZE = /^(minHeight|height|maxHeight|width|minWidth|maxWidth|flexBasis)$/;
 const MORE_SHAPES = ["MORE_LINE", "MORE_LABEL", "moreLabel"];
@@ -167,8 +176,8 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   );
 }
 
-/** The screens whose More panels the check reads: Boxes, Connections, Scheduled runs and Messages. */
-const MORE_SCREENS = ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx"];
+/** The screens whose More panels the check reads: Boxes, Connections, Scheduled runs, Messages and the threads screen. */
+const MORE_SCREENS = ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx", "client/sb-threads-screen.tsx"];
 
 /** The client files of the screens with a More that draw (`.tsx`), but for the shared pieces. */
 const TAB_DRAWINGS = (): string[] =>
@@ -203,12 +212,12 @@ test("L1: the More check finds a hand-drawn More line: a view sized as one, a Mo
   assert.deepEqual(found.map((f) => f.replace(/:\d+:/, ":")), ["boxes-screen.tsx: row.more.facts", "connections-screen.tsx: card.more"]);
 });
 
-test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes, Connections, Scheduled runs and Messages is a Facts", () => {
+test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes, Connections, Scheduled runs, Messages and the threads screen is a Facts", () => {
   const sized = sourcesIn(["client"]).filter(([file]) => file !== "client/visuals.tsx").flatMap(([file, code]) => moreSizes(file, code));
   assert.deepEqual(sized, []);
   const program = clientProgram();
   const files = TAB_DRAWINGS();
-  for (const file of ["boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx"]) assert.ok(files.includes(file), file);
+  for (const file of ["boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx", "sb-threads-screen.tsx"]) assert.ok(files.includes(file), file);
   assert.deepEqual(morePanels(program, files.map((f) => clientFile(program, f))), []);
   // The two pieces that hand a More's lines on draw them as one Facts each.
   assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts\b/g)?.length, 1);
@@ -219,9 +228,9 @@ test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view a
 const styleKeys = (node: ts.Node, key: string) => nodesIn(node).filter((n) => (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && propertyName(n.name) === key);
 
 /**
- * L2's check, on the code of the visuals and the screens that draw a summary line (Boxes, Scheduled runs), or other
- * code (the mutations), read as the compiler parses it (CONTRIBUTING.md, "Known classes"): a comment or a string is no
- * code to it, an attribute or a style key counts by its name and a value as the compiler prints it.
+ * L2's check, on the code of the visuals and the screens that draw a summary line (Boxes, Scheduled runs, the threads
+ * screen), or other code (the mutations), read as the compiler parses it (CONTRIBUTING.md, "Known classes"): a comment
+ * or a string is no code to it, an attribute or a style key counts by its name and a value as the compiler prints it.
  */
 function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): void {
   const piece = functionIn("client/visuals.tsx", "SummaryLine", visuals);
@@ -270,7 +279,7 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
 }
 
 /** The screens that draw a summary line. */
-const SUMMARY_SCREENS = ["client/boxes-screen.tsx", "client/sb-runs-screen.tsx"];
+const SUMMARY_SCREENS = ["client/boxes-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-threads-screen.tsx"];
 const L2_FILES = (): [string, Map<string, string>] => [
   readFileSync(join(ROOT, "client/visuals.tsx"), "utf8"),
   new Map(SUMMARY_SCREENS.map((file) => [file, readFileSync(join(ROOT, file), "utf8")])),
@@ -287,7 +296,7 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
   assert.throws(() => summaryCheck(visuals, byHand), assert.AssertionError);
 });
 
-test("L2: the summary line of Boxes and Scheduled runs: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
+test("L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
   summaryCheck(...L2_FILES());
 });
 
@@ -588,7 +597,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
   assert.ok(files.length > 20, String(files.length));
   assert.deepEqual(files.flatMap((file) => handTypeSizes(program, file)), []);
   // The pieces and screens that draw text read the scale from the theme they are given, so they redraw at a new size.
-  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx"]) {
+  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx", "sb-threads-screen.tsx"]) {
     const code = readFileSync(join(CLIENT, file), "utf8");
     assert.ok(code.includes("typeScale(theme.fontSize)"), file);
     assert.ok(nodesIn(parseSource(file, code)).some((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "fontSize"), file);

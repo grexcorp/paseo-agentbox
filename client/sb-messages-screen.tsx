@@ -12,6 +12,7 @@ import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
 import { phaseView, type Known, type PhaseView } from "./sb-phase";
+import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   advancedView,
   afterDiscard,
@@ -45,11 +46,12 @@ import { typeScale } from "./type-scale";
 import { AttentionCard, Button, Facts, Notice, StateDot, StatusPill, usePhone, WordSlot, type Fact, type Tone } from "./visuals";
 
 /*
- * The Messages tab: the takeover from Switchboard, the switch of messages between projects, what they need, and behind
- * Advanced the global settings (the listener, the service token, the messages service and the push language). What it
- * shows comes from the view model (`client/sb-messages-view.ts`); every change of the document is a function applied
- * to the messages document as saved by then, one write at a time, and every control that writes is locked while one
- * runs, and, but for the takeover, while Switchboard does the job. The token travels only in its own call, typed
+ * The Messages tab: the takeover from Switchboard, the switch of messages between projects, what they need, a card
+ * that counts the threads and opens the threads screen, and behind Advanced the global settings (the listener, the
+ * service token, the messages service and the push language). What it shows comes from the view models
+ * (`client/sb-messages-view.ts`, the card's `client/sb-threads-view.ts`); every change of the document is a function
+ * applied to the messages document as saved by then, one write at a time, and every control that writes is locked
+ * while one runs, and, but for the takeover, while Switchboard does the job. The token travels only in its own call, typed
  * into a field that hides it and kept out of React state; the tab never shows it.
  */
 
@@ -68,7 +70,7 @@ function Messages({ theme }: PluginSurfaceProps) {
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
-  const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null, { threads: false });
+  const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
 
@@ -175,6 +177,14 @@ function Messages({ theme }: PluginSurfaceProps) {
           <Button kind="plain" label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />
         </View>
       </SettingsSection>
+      <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <LineRow
+          label={THREADS_TEXTS.card.title}
+          hint={threadsCard(reads.threads)}
+          theme={theme}
+          end={<Button kind="plain" label={THREADS_TEXTS.card.open} icon="ChevronRight" onPress={nav.openThreads} theme={theme} />}
+        />
+      </AttentionCard>
       <Advanced
         values={values}
         phase={phase}

@@ -54,6 +54,8 @@ export const PHASE_TEXTS = {
   /** While the takeover's status is read, or can't be read: no more than that. */
   reading: "Reading where this job is…",
   unread: "Where this job is can't be read right now; the plugin log says why.",
+  /** Once the job is here and Messages between projects is off: said where what it holds up is shown. */
+  messagesOff: "Messages are off. Turn them on in the Messages tab.",
   /** The Messages tile where the job was never turned on: an optional part. */
   optional: "Optional: lets projects that run apart message each other.",
   /** Said once above the document's controls while Switchboard does the job. */
