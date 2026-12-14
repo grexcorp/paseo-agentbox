@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
-import { HOOK_MARGIN_MS, PASEO_REQUEST_BUDGET_MS, PluginStop, type HookShare, type PluginHost } from "../server/stop";
+import { answerWithin, HOOK_MARGIN_MS, PASEO_REQUEST_BUDGET_MS, PluginStop, type HookShare, type PluginHost } from "../server/stop";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
@@ -552,6 +552,36 @@ test("RB3: a check of one Claude account answers within the request budget while
   assert.equal(answer.error, undefined, `the check answers its status: ${answer.error?.message}`);
   assert.ok((answer.value as { histories: Record<string, unknown[]> }).histories.e!.length > 0, "with account e checked");
   assert.deepEqual(h.reloaded, [], "the resumes still wait for their checks");
+});
+
+test("RB3: a hook handler that hands its work on answers once its own bound has passed, before its share, and the stop waits for the work", async () => {
+  // The share's timer never fires here: only the handler's own bound can make it answer before its work ends.
+  const stop = new PluginStop({ timer: () => () => undefined });
+  const h = createHarness({});
+  const host = stop.host(h.server);
+  const timers: Timer[] = [];
+  const later = (ms: number, run: () => void) => {
+    const timer: Timer = { ms, run, cancelled: false };
+    timers.push(timer);
+    return () => void (timer.cancelled = true);
+  };
+  let finish!: () => void;
+  const work = new Promise<void>((resolve) => (finish = resolve));
+  let done = false;
+  host.addHook("agent.turn.after", () => answerWithin(stop, later, 1_000, () => work.then(() => void (done = true))), { budgetMs: 5_000, boundMs: 1_000 });
+  const handled = watched(h.runHook("agent.turn.after", ANY_HOOK));
+  await until(() => timers.length === 1, "the handler's own bound is set");
+  assert.equal(timers[0]!.ms, 1_000);
+  assert.equal(handled.done, false, "the handler waits for its work while the bound has not passed");
+  timers[0]!.run();
+  await until(() => handled.done, "the handler answers once its own bound has passed");
+  assert.equal(done, false, "its work runs on");
+  const idle = watched(stop.idle());
+  // The stop is idle at once unless it counts the work: a few turns of the event loop show it.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(idle.done, false, "the stop waits for the work handed on");
+  finish();
+  await until(() => idle.done && done, "the stop is idle once the work has ended");
 });
 
 test("RB3: a waiting agent whose opening again never answers gives up after its bound, and the next waiting agent goes on", async (t) => {
