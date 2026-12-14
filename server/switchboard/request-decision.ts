@@ -10,7 +10,6 @@
 // time the request was counted, when its turn in its project's queue came (`counted`). A decision's refusal names in
 // its detail the write it did not reach, except for the request's own body and, for a delete, a list that cannot be
 // read or an ID that is no agent schedule of the project.
-import { isDeepStrictEqual } from "node:util";
 import { REPLY_LIMIT } from "../../shared/switchboard/rpc";
 import {
   pairRule,
@@ -29,6 +28,7 @@ import type { Limits } from "./limits";
 import type { Counted } from "./rate";
 import type { AgentNow, Reads } from "./reads";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
+import { sameJson } from "./same-json";
 import type { ThreadState } from "./thread-state";
 import { RESPONSES, detailText, type DecisionReason, type Response, type WriteKind } from "./texts";
 
@@ -220,7 +220,7 @@ export async function decideMessage(ctx: RequestContext, to: unknown, at: Messag
   if (!target.projectRootPath) return refusedIn(refuse("no-root-path"));
   if (at.write !== "create-agent") {
     if (targetProject !== at.made.targetProject) return refusedIn(refuse("target-changed"));
-    if (!isDeepStrictEqual(rule, at.made.rule)) return refusedIn(refuse("rule-changed"));
+    if (!sameJson(rule, at.made.rule)) return refusedIn(refuse("rule-changed"));
   }
   return { ok: true, targetProject, root: target.projectRootPath, rule, decisionTime };
 }
@@ -256,7 +256,7 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   // A record the agent put back counts for no more than the part last counted.
   const record = ctx.threads.fresh(ctx.secret, thread, held);
   const refusedOn = (refusal: Refusal): ReplyDecision => ({ ...no(refusal), thread });
-  if (counted !== null && !isDeepStrictEqual(record, counted)) return refusedOn(refuse("thread-changed"));
+  if (counted !== null && !sameJson(record, counted)) return refusedOn(refuse("thread-changed"));
   if (record.toProject !== ctx.sender.projectId) return refusedOn(refuse("thread-elsewhere"));
   if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return refusedOn(refuse("thread-used-up"));
 
@@ -330,7 +330,7 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
   if (isRefusal(last)) return refused(last);
   const rulesNow = admitStage3(last, projectId, ctx.counted);
   if (isRefusal(rulesNow)) return refused(rulesNow);
-  if (!isDeepStrictEqual(rulesNow, rules)) return refused(refuse("rule-changed"));
+  if (!sameJson(rulesNow, rules)) return refused(refuse("rule-changed"));
 
   const runs = checkRuns(check, rules.minIntervalMinutes, decisionTime.getTime(), ctx.limits.cliMs);
   if (runs !== null) return badBody(refuse(runs));

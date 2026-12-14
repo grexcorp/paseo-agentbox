@@ -11,12 +11,12 @@
 //
 // The file is written only through `DataFolder` and read once, when the part starts, as the keys are. A thread past
 // its lifetime takes no replies, so its count is dropped with the next write.
-import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { REPLY_LIMIT } from "../../shared/switchboard/rpc";
 import type { DataFolder } from "../data-dir";
 import { THREAD_LIFETIME_MS, sealThread, type ThreadFields, type ThreadRecord } from "./keys";
 import { checkFolder, readPrivateFile } from "./private-file";
+import { sameJson } from "./same-json";
 import { storeError, threadStateError } from "./texts";
 
 const FOLDER = "switchboard";
@@ -108,7 +108,7 @@ export class ThreadState {
     const done = record.done === true || counted.done;
     const merged: ThreadFields = { ...fields, replies: Math.max(record.replies, counted.replies), ...(done ? { done: true as const } : {}) };
     const sealed = sealThread(secret, holder, merged);
-    return isDeepStrictEqual(sealed, record) ? record : sealed;
+    return sameJson(sealed, record) ? record : sealed;
   }
 
   /**
