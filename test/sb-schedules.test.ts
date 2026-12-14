@@ -3,10 +3,13 @@
 // "Settings document" (`agentSchedules`) and "Testing Decisions"; ticket #9. Real HTTP requests to
 // 127.0.0.1, and a fake `paseo` executable first on the PATH the part hands to its CLI runner.
 // Codes, defaults, arguments and texts come from the spec.
+// A test with a short CLI time limit uses the in-process fake: an executable's start can take longer than that limit
+// on a loaded machine.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { CLI_LIMITS } from "../server/paseo-cli";
 import type { RequestContext } from "../server/switchboard/request-decision";
 import { tellOwnerOfSchedule } from "../server/switchboard/writes";
 import { createHost, type PartOptions } from "./switchboard/harness";
@@ -25,6 +28,7 @@ import {
   alphaWith,
   creates,
   identityRefusal,
+  inProcess,
   markIn,
   nameIn,
   addAlphaRun,
@@ -32,6 +36,9 @@ import {
   refusedWithoutCli,
   unmarked,
 } from "./switchboard/stage3";
+
+/** A short CLI time limit, for a call meant to meet it; only with the in-process fake. */
+const CLI_MS = 400;
 
 /** The argument list the spec fixes for `body` in Alpha. */
 function argsFor(body: Record<string, unknown>, expiresIn: string, name: string): string[] {
@@ -277,14 +284,18 @@ test("every create reads Paseo's list once, before its create", async (t) => {
 });
 
 test("fail closed: a list that cannot be read refuses the create: 404 and no create call", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
+  // A short CLI time limit for the ls that hangs; the calls before it run in the test process, so they meet it
+  // however loaded the machine is.
+  const { paseo, plan, exec } = inProcess();
+  const { host, create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { exec });
   assert.equal((await create()).status, 202);
-  for (const answer of [{ kind: "exit", code: 1 }, { kind: "hang" }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
-    cli.answer("ls", answer);
-    assert.equal((await create()).status, 404, answer.kind);
+  // Exit 1, no answer, and exit 0 with JSON of another shape ("{}").
+  for (const answer of ["exit", "hang", "other-json"] as const) {
+    plan.ls = answer;
+    assert.equal((await create()).status, 404, answer);
   }
-  assert.equal(creates(cli).length, 1);
-  assert.ok(host.logs.some((l) => l.includes(": 404 (cli-failed); paseo schedule ls gave no answer within 400 ms")));
+  assert.equal(paseo.calls.filter((c) => c.argv[1] === "create").length, 1);
+  assert.ok(host.logs.some((l) => l.includes(`: 404 (cli-failed); paseo schedule ls gave no answer within ${CLI_MS} ms`)));
 });
 
 test("parallel requests cannot take more places than the cap", async (t) => {
@@ -635,7 +646,7 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
     ["exit 1 with Paseo's error", { kind: "exit", code: 1, stderr: echo }, "failed (exit 1, DAEMON_UNREACHABLE)"],
     ["exit 1 with the error on stdout", { kind: "exit", code: 1, stdout: echo }, "failed (exit 1, DAEMON_UNREACHABLE)"],
     ["exit 2 without output", { kind: "exit", code: 2 }, "failed (exit 2)"],
-    ["no answer", { kind: "hang" }, "gave no answer within 400 ms"],
+    ["no answer", { kind: "hang" }, `gave no answer within ${CLI_MS} ms`],
     ["more output than allowed", { kind: "flood", bytes: 3 * 1024 * 1024 }, "more output than allowed"],
     ["output that is no JSON", { kind: "exit", code: 0, stdout: `Created ${PROMPT}` }, "not JSON"],
     ["JSON without an ID", { kind: "exit", code: 0, stdout: "{}" }, "without a usable schedule ID"],
@@ -648,15 +659,21 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       const host = createHost();
       const empty = join(host.dir, "empty-bin");
       mkdirSync(empty);
-      const deps: PartOptions["deps"] = { limits: { cliMs: 400 } };
+      // A short CLI time limit only for the create that hangs; there the ls before it runs in the test process,
+      // so it does not depend on how fast a process starts. Every other case runs the executable fake.
+      const hang = answer !== "no-paseo" && answer.kind === "hang" ? inProcess() : null;
+      const cliMs = hang ? CLI_MS : CLI_LIMITS.cliMs;
+      const deps: PartOptions["deps"] = { limits: { cliMs } };
       const env = answer === "no-paseo" ? { env: { PASEO_HOME: host.dir, PATH: empty } } : {};
-      const { create, cli, port } = await ready(t, {}, deps, { host, ...env });
-      if (answer !== "no-paseo") cli.answer("create", answer);
+      const { create, cli, port } = await ready(t, {}, deps, { host, ...env, ...(hang ? { exec: hang.exec } : {}) });
+      if (hang) hang.plan.create = "hang";
+      else if (answer !== "no-paseo") cli.answer("create", answer);
       const started = Date.now();
       const reply = await create();
       assert.equal(reply.status, 404, what);
       assert.equal(reply.body, (await identityRefusal(port)).body);
-      assert.ok(Date.now() - started < 5000, "the request did not wait on the CLI beyond its time limit");
+      // The create's time limit and a margin for the steps around it.
+      assert.ok(Date.now() - started < cliMs + 5000, "the request did not wait on the CLI beyond its time limit");
       assert.deepEqual(host.notifications, []);
       const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404"));
       assert.ok(line?.includes("cli-failed"), `log line: ${line}`);
@@ -667,10 +684,11 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
 });
 
 test("after a CLI that never answered, the listener serves the next request normally", async (t) => {
-  const { create, cli } = await ready(t, {}, { limits: { cliMs: 300 } });
-  cli.answer("create", { kind: "hang" });
+  const { plan, exec } = inProcess();
+  const { create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { exec });
+  plan.create = "hang";
   assert.equal((await create()).status, 404);
-  cli.answer("create", { kind: "paseo" });
+  plan.create = "paseo";
   assert.equal((await create()).status, 202);
 });
 
@@ -679,20 +697,31 @@ test("after a CLI that never answered, the listener serves the next request norm
 test("a create that fails after Paseo made the schedule: 404, nothing is looked for or deleted, and the schedule counts toward the cap", async (t) => {
   for (const then of ["hang", "not-json", "no-id", "exit"] as const) {
     await t.test(then, async (t) => {
-      const { host, create, list, cli, port, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: 400 } });
-      cli.answer("create", { kind: "created-then", then });
+      // A short CLI time limit only for the create that hangs; there the ls before it runs in the test process,
+      // so it does not depend on how fast a process starts. Every other case runs the executable fake.
+      const hang = then === "hang" ? inProcess() : null;
+      const cliMs = hang ? CLI_MS : CLI_LIMITS.cliMs;
+      const { host, create, list, cli, port, time } = await ready(
+        t,
+        { agentSchedules: alphaWith({ cap: 1 }) },
+        { limits: { cliMs } },
+        hang ? { exec: hang.exec } : {},
+      );
+      if (hang) hang.plan.create = "made-then-hang";
+      else cli.answer("create", { kind: "created-then", then });
       const answer = await create();
       assert.equal(answer.status, 404);
       assert.equal(answer.body, (await identityRefusal(port)).body);
       assert.deepEqual(
-        cli.calls().map((c) => c.argv[1]),
+        (hang ? hang.paseo.calls : cli.calls()).map((c) => c.argv[1]),
         ["ls", "create"],
       );
       assert.deepEqual(host.notifications, []);
       const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404 (cli-failed)"));
-      assert.ok(line?.endsWith("; counted toward the cap for 800 ms, then only if paseo schedule ls shows it"), `log line: ${line}`);
-      time.advance(1000);
-      cli.answer("create", { kind: "paseo" });
+      assert.ok(line?.endsWith(`; counted toward the cap for ${2 * cliMs} ms, then only if paseo schedule ls shows it`), `log line: ${line}`);
+      time.advance(2 * cliMs + 200);
+      if (hang) hang.plan.create = "paseo";
+      else cli.answer("create", { kind: "paseo" });
       assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429, "Paseo's list shows it");
       assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id), ["a0000001"]);
     });

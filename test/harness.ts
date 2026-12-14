@@ -299,6 +299,14 @@ export const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 export const UNTIL_TIMEOUT_MS = 15_000;
 
 /**
+ * A time limit a test sets on a real program that a program's start does not reach: on a loaded machine a start alone
+ * can take seconds. A call not meant to meet a limit set by a test runs with a fake that starts no program, or gets
+ * at least this one; so does a program meant to meet a limit that first has to do a step the test then reads (note its
+ * pid, start a program of its own), as one killed before that step leaves nothing to read.
+ */
+export const PROCESS_START_MS = 10_000;
+
+/**
  * Waits until `holds()` is true, asking every `everyMs`; fails the test with `what` once `timeoutMs`
  * has passed. When to use it: CONTRIBUTING.md, "Known classes", the row on tests that sleep a fixed time.
  */

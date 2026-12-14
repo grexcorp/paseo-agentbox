@@ -14,7 +14,8 @@ import { schedulesRpc } from "../shared/switchboard/rpc";
 import { createHost, type FakeAgent, type PartOptions } from "./switchboard/harness";
 import { installFakePaseo } from "./switchboard/fake-paseo";
 import { addAgent, start } from "./switchboard/stage2";
-import { ALPHA, BETA, DAY, PROMPT, callsOf, ready } from "./switchboard/stage3";
+import { DEFAULT_LIMITS } from "../server/switchboard/limits";
+import { ALPHA, BETA, DAY, PROMPT, callsOf, inProcess, ready, type ReadyOptions } from "./switchboard/stage3";
 import { addRun, runRecord, turnAfter } from "./switchboard/runs";
 
 const RPC = schedulesRpc.name;
@@ -24,8 +25,8 @@ const B = "0b2c3d4e";
 type Json = FakeAgent["metadata"][string];
 type Answer = { listed: boolean; runsRead: boolean; schedules: Array<Record<string, any>> };
 
-async function begin(t: TestContext, deps: PartOptions["deps"] = {}) {
-  const started = await ready(t, {}, deps);
+async function begin(t: TestContext, deps: PartOptions["deps"] = {}, options: ReadyOptions = {}) {
+  const started = await ready(t, {}, deps, options);
   const { host } = started;
   let n = 0;
   /** A run of `scheduleId` in `project`, created at `createdAt`, with `record` as its run record (none when null). */
@@ -179,14 +180,23 @@ for (const [what, answer] of [
   ["prints JSON that is not a list", { kind: "exit", code: 0, stdout: JSON.stringify({ schedules: [] }) }],
 ] as const) {
   test(`when \`ls\` ${what}, the list counts as not read, within the RPC's one time limit, and the failure is logged`, async (t) => {
-    const { host, cli, read } = await begin(t, { limits: { cliMs: 60_000, rpcMs: 300 } });
-    cli.add({ id: A });
-    cli.answer("ls", answer);
-    const lsBefore = callsOf(cli, "ls").length;
+    // A short RPC limit only for the ls that never answers, which runs in the test process; every other case runs
+    // the executable fake under the RPC's own limit, which a program's start on a loaded machine does not reach.
+    const hang = answer.kind === "hang" ? inProcess() : null;
+    const rpcMs = hang ? 300 : DEFAULT_LIMITS.rpcMs;
+    const { host, cli, read } = await begin(t, { limits: { cliMs: 60_000, rpcMs } }, hang ? { exec: hang.exec } : {});
+    if (hang) hang.plan.ls = "hang";
+    else {
+      cli.add({ id: A });
+      cli.answer("ls", answer);
+    }
+    const lsCalls = () => (hang ? hang.paseo.calls.filter((c) => c.argv[1] === "ls") : callsOf(cli, "ls")).length;
+    const lsBefore = lsCalls();
     const started = Date.now();
     assert.deepEqual(await read(), { listed: false, runsRead: true, schedules: [] });
-    assert.ok(Date.now() - started < 5000, "the RPC's own time limit applies");
-    assert.equal(callsOf(cli, "ls").length - lsBefore, 1);
+    // Far under the CLI's own limit of 60 s, which the ls would get if the RPC's limit did not apply.
+    assert.ok(Date.now() - started < rpcMs + 5000, "the RPC's own time limit applies");
+    assert.equal(lsCalls() - lsBefore, 1);
     assert.ok(
       host.logs.some((l) => l.includes(`${RPC} failed: paseo schedule ls`)),
       `the failure is logged: ${JSON.stringify(host.logs)}`,
@@ -196,8 +206,10 @@ for (const [what, answer] of [
 
 test("a slow agent list and an `ls` that never answers together stay within the RPC's one time limit", async (t) => {
   const RPC_MS = 1_200;
-  const { host, cli, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } });
-  cli.answer("ls", { kind: "hang" });
+  // In the test process, so that only the ls that never answers meets the RPC's short limit.
+  const { plan, exec } = inProcess();
+  const { host, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } }, { exec });
+  plan.ls = "hang";
   // The agent list answers within the limit for one call, and takes most of the RPC's limit.
   host.slowMs.listAgents = 900;
   const started = Date.now();

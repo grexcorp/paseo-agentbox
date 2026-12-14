@@ -10,7 +10,7 @@ import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { answer, prompt, type FakeProject, type Host, type PartOptions } from "./switchboard/harness";
 import { active, addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./switchboard/runs";
 import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
-import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
+import { ALPHA, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
 
 // ---- stage 1 ----
 
@@ -150,47 +150,57 @@ test("a replying agent archived while its reply waits in its project's queue: th
 // ---- stage 3 ----
 
 /**
- * Alpha with one agent schedule (a0000001). Every `ls` after that answers late, and `during` runs a
- * change while the next one is under way.
+ * Alpha with one agent schedule (a0000001), on the in-process fake `paseo`. `duringList` runs a change while the
+ * request's `ls` is under way: that `ls` answers only once the change is done, however loaded the machine is.
  */
 async function withSlowList(t: TestContext) {
-  const stage3 = await readyStage3(t, {}, { limits: { cliMs: 2000 } });
-  const { create, cli } = stage3;
-  assert.equal((await create()).status, 202);
-  cli.answer("ls", { kind: "paseo", delayMs: 300 });
-  /** Runs `change` while the request's `ls` is under way. */
+  let atList: (() => unknown) | null = null;
+  const paseo = inProcessPaseo({
+    now: () => "2026-12-05T10:00:00.000Z",
+    begin: async (call) => {
+      if (call.argv[1] !== "ls" || atList === null) return;
+      const change = atList;
+      atList = null;
+      await change();
+    },
+  });
+  const stage3 = await readyStage3(t, {}, {}, { exec: paseo.exec });
+  assert.equal((await stage3.create()).status, 202);
+  /** The `schedule <sub>` calls the fake saw. */
+  const calls = (sub: "create" | "delete") => paseo.calls.filter((call) => call.argv[1] === sub);
+  /** Runs `change` while the request's `ls` is under way; `request` is sent but not yet served. */
   const duringList = async (request: Promise<{ status: number; body: string }>, change: () => unknown) => {
-    const lists = callsOf(cli, "ls").length;
-    await waitFor(() => callsOf(cli, "ls").length > lists, "the request's ls");
-    await change();
-    return request;
+    atList = change;
+    const answer = await request;
+    assert.equal(atList, null, "the request's ls ran, and the change during it");
+    return answer;
   };
-  return { ...stage3, duringList };
+  return { ...stage3, paseo, calls, duringList };
 }
 
 test("stage 3 turned off during the ls before the delete of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
-  const { port, cli, remove, settle, duringList } = await withSlowList(t);
+  const { port, paseo, calls, remove, settle, duringList } = await withSlowList(t);
   const answer = await duringList(remove("a0000001"), () => settle({ agentSchedules: {} }));
   assert.equal(answer.status, 404);
   assert.equal(answer.body, (await identityRefusal(port)).body);
-  assert.deepEqual(callsOf(cli, "delete"), [], "deleted although stage 3 was off");
-  assert.deepEqual(cli.schedules().map((s) => s.id), ["a0000001"]);
+  assert.deepEqual(calls("delete"), [], "deleted although stage 3 was off");
+  assert.deepEqual(paseo.schedules.map((s) => s.id), ["a0000001"]);
 });
 
 test("the sender archived during the ls before the delete of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
-  const { host, cli, remove, duringList } = await withSlowList(t);
+  const { host, paseo, calls, remove, duringList } = await withSlowList(t);
   const answer = await duringList(remove("a0000001"), () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
   assert.equal(answer.status, 404);
-  assert.deepEqual(callsOf(cli, "delete"), [], "deleted for an archived sender");
-  assert.deepEqual(cli.schedules().map((s) => s.id), ["a0000001"]);
+  assert.deepEqual(calls("delete"), [], "deleted for an archived sender");
+  assert.deepEqual(paseo.schedules.map((s) => s.id), ["a0000001"]);
 });
 
 test("stage-3 rules changed during the cap's ls: the create, checked on the rules read before, is refused, no CLI create", async (t) => {
-  const { host, cli, create, settle, duringList } = await withSlowList(t);
+  const { host, calls, create, settle, duringList } = await withSlowList(t);
   // The owner raises the cap; the decision's last settings read no longer shows the rules it checked.
   const answer = await duringList(create({ ...VALID, cron: "0 18 * * *" }), () => settle({ agentSchedules: alphaWith({ cap: 5 }) }));
   assert.equal(answer.status, 404);
-  assert.equal(creates(cli).length, 1);
+  assert.equal(calls("create").length, 1);
   assert.ok(host.logs.some((l) => l.includes(": 404 (rule-changed); refused before paseo schedule create")));
 });
 
