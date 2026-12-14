@@ -15,7 +15,10 @@ import type { Landing } from "./data-dir";
 /** A value as it crosses the wire; the SDK's `PluginWireInput`, which its root does not export. */
 type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 
-/** What the plugin answers once its stop has begun, and what a write or a change refused after it throws. */
+/**
+ * What the plugin answers once its stop has begun, and what a refused call throws: a Paseo change or a
+ * notification once the stop has begun, a write once it is over.
+ */
 export class PluginStoppedError extends Error {
   constructor() {
     super("The plugin stopped");
@@ -26,9 +29,9 @@ export class PluginStoppedError extends Error {
 type PaseoApi = PluginHookContext["paseo"];
 
 /**
- * The calls of Paseo's API the plugin makes, each named a read (changes nothing) or a change
- * (refused once the stop is over), by the handle they are made on: `agents`, `projects` and
- * `providers` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
+ * The calls of Paseo's API the plugin makes, each named a read (changes nothing, never refused) or a
+ * change (refused once the stop has begun), by the handle they are made on: `agents`, `projects`
+ * and `providers` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
  * `timeline`. A call not listed here cannot be made from plugin code.
  */
 export const PASEO_CALLS = {
@@ -109,12 +112,16 @@ function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
 }
 
 /**
- * The plugin's stop, with its two moments. Once it has begun (`begin`), nothing new starts: every
- * RPC and usage read answers `PluginStoppedError` before its handler runs, every hook does nothing,
- * the hooks are taken away, and background work sees `begun`. Once it is over (`end`, when the
- * plugin's stop function returns, also after it ran out of time), nothing lands: every write to
- * the data folder (`land`, see `DataFolder`) and every Paseo call that changes something refuses
- * with `PluginStoppedError` at the moment it would happen. Neither relies on Paseo to stop calling.
+ * The plugin's stop, with its two moments. Once it has begun (`begin`), nothing new starts and
+ * nothing changes in Paseo: every RPC and usage read answers `PluginStoppedError` before its handler
+ * runs, every hook does nothing, the hooks are taken away, background work sees `begun`, and every
+ * Paseo call of the kind "change" and every notification throws `PluginStoppedError` at the moment
+ * it would be made, also from an RPC, a hook or background work already under way; reads are not
+ * refused. Once it is over (`end`, when the plugin's stop function returns, also after it ran out of
+ * time), nothing lands: every write to the data folder (`land`, see `DataFolder`) refuses with
+ * `PluginStoppedError`; until then, work under way still writes. Neither relies on Paseo to stop
+ * calling, and no caller needs a check of its own: a refused call throws, so its caller's own error
+ * path runs.
  */
 export class PluginStop implements Landing, StopState {
   private moment: "running" | "begun" | "over" = "running";
@@ -166,7 +173,7 @@ export class PluginStop implements Landing, StopState {
           fetch: (input) => this.run(() => source.fetch(input), stopped),
         }),
       notify: async (input) => {
-        this.refuseOnceOver();
+        this.refuseOnceBegun();
         return server.notifications?.send(input);
       },
     };
@@ -202,8 +209,13 @@ export class PluginStop implements Landing, StopState {
     return landing;
   }
 
-  private refuseOnceOver(): void {
-    if (this.moment === "over") throw new PluginStoppedError();
+  /**
+   * Throws `PluginStoppedError` once the stop has begun: a Paseo change or a notification is refused
+   * then, never left to do nothing, so a caller cannot take it for done (an agent reloaded, a run
+   * archived) and `undefined` from `notify` keeps meaning only that Paseo has no notifications.
+   */
+  private refuseOnceBegun(): void {
+    if (this.begun) throw new PluginStoppedError();
   }
 
   /** Runs `work` unless the stop has begun (then `stopped`), and counts it as under way until it settles. */
@@ -219,14 +231,17 @@ export class PluginStop implements Landing, StopState {
     return result;
   }
 
-  /** `api` with only the calls in `PASEO_CALLS`; a change refuses once the stop is over. */
+  /**
+   * `api` with only the calls in `PASEO_CALLS`; each call named a change there refuses once the stop
+   * has begun, so a change added to `PASEO_CALLS` is refused without a change here.
+   */
   private paseo(api: PaseoApi): PaseoCalls {
     const wrap = (handle: object, calls: Record<string, "read" | "change">) =>
       Object.fromEntries(
         Object.entries(calls).map(([name, kind]) => [
           name,
           async (...args: unknown[]) => {
-            if (kind === "change") this.refuseOnceOver();
+            if (kind === "change") this.refuseOnceBegun();
             return (handle as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
           },
         ]),
