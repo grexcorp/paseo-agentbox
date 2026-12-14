@@ -10,6 +10,8 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
 import { PASEO_CALLS, PluginStop, type PaseoCalls } from "../server/stop";
+import { CLI_LIMITS, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv, type PaseoCli } from "../server/paseo-cli";
+import { createSwitchboard } from "../server/switchboard/index";
 import { statusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
@@ -29,6 +31,7 @@ import {
   type SettingsState,
 } from "./harness";
 import { isRunnableFunction, nodesIn, parseSource } from "./source-code";
+import { installFakePaseo } from "./switchboard/fake-paseo";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work, and nothing, also
@@ -828,6 +831,44 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
   }
   await assertChangesRefuse(stopped);
   assert.deepEqual(files(dir), before, "no file written or deleted");
+});
+
+test("P1: once the stop has begun, a schedule create or delete through Paseo's CLI is refused by the plugin's CLI runner (PC5), answering stopped, and Paseo's CLI does not start", async () => {
+  const fake = installFakePaseo(mkdtempSync(join(tmpdir(), "av-cli-")));
+  // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.
+  let cli: PaseoCli | null = null;
+  const { h, stop, boxDir } = start({
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH: `${fake.bin}:${PATH}`, PASEO_HOME: fake.bin, XDG_RUNTIME_DIR: tmpdir() },
+    switchboard: (host, deps) => {
+      cli = deps.cli;
+      return createSwitchboard(host, deps);
+    },
+  });
+  assert.ok(cli !== null, "the plugin hands the part its CLI runner");
+  const runner: PaseoCli = cli;
+  const create = scheduleCreateArgv({
+    cwd: boxDir,
+    cron: "0 9 * * 1-5",
+    timeZone: null,
+    provider: "claude",
+    mode: "default",
+    expiryMs: 24 * 3600 * 1000,
+    name: "Daily check",
+    prompt: "Check the build.",
+  })!;
+  const remove = scheduleDeleteArgv("a0000001")!;
+  // Before the stop, the runner starts Paseo's CLI.
+  assert.deepEqual(await runner.run(remove, CLI_LIMITS), { ok: true, output: { id: "a0000001", status: "deleted" } });
+  const calls = fake.calls().length;
+  assert.equal(calls, 1, "Paseo's CLI ran before the stop");
+  const stopping = stop();
+  assert.equal(h.hookCount("agent.open.before"), 0, "the stop has begun");
+  // Asked for right at the stop's begin, before it is over.
+  const asked = [create, remove, scheduleListArgv()].map((argv) => runner.run(argv, CLI_LIMITS));
+  await stopping;
+  for (const answer of await Promise.all(asked)) assert.deepEqual(answer, { ok: false, why: { kind: "stopped" } });
+  assert.equal(fake.calls().length, calls, "Paseo's CLI did not start once the stop had begun");
+  assert.deepEqual(fake.schedules(), [], "no schedule created");
 });
 
 test("P1: once the stop has begun, the plugin's settings listeners do nothing", async () => {
