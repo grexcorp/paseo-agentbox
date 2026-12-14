@@ -172,6 +172,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   let resuming: Promise<void> = Promise.resolve();
   /** Turns started per agent, so a message that comes while a failed turn is handled is noticed. */
   const turns = new Map<string, number>();
+  /** The waiting agents `goOn` tells to go on right now: the turn its message starts is not someone writing. */
+  const telling = new Set<string>();
 
   /**
    * A decision about `agentId` from what holds now: its reads take the settings from it, in the same
@@ -411,10 +413,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * Opens the agent of `decision` again, so it starts with its account now, and tells it to go on,
    * checking right before each that the decision still holds, and before telling it also that the
-   * stop has not begun; a waiting agent (`waiting`) is taken off the list right before it is told,
-   * while it still waits. Each of the two calls gets `GO_ON_CALL_MS`, so one Paseo does not answer
-   * holds up no resume after it. Answers what happened: done, failed with its error, or nothing done
-   * from then on as the decision no longer held.
+   * stop has not begun; a waiting agent (`waiting`) is taken off the list only once it was told, so
+   * a message that fails leaves it waiting. Each of the two calls gets `GO_ON_CALL_MS`, so one Paseo
+   * does not answer holds up no resume after it. Answers what happened: done, failed with its error,
+   * or nothing done from then on as the decision no longer held.
    */
   async function goOn(
     paseo: PaseoCalls,
@@ -428,14 +430,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       let why = stale(false);
       if (why) return { kind: "stale", why };
       await step("go on: open again", bounded(paseo.agents.ref(agentId).reload()));
-      // Here the stop is asked too: a refused message would come after the agent left the list.
+      // Here the stop is asked too, so a message it would refuse (P1) is not tried.
       why = stale(true);
       if (why) return { kind: "stale", why };
-      // Off the list first, so the turn the message starts is not taken for someone writing; the
-      // file is written while the message goes out.
-      const left = waiting ? store.setWaiting(agentId, null) : Promise.resolve();
-      await step("go on: tell", bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT)));
-      await step("go on: off the waiting list", left);
+      // The turn the message starts is not taken for someone writing (`telling`).
+      telling.add(agentId);
+      try {
+        await step("go on: tell", bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT)));
+        if (waiting) await step("go on: off the waiting list", store.setWaiting(agentId, null));
+      } finally {
+        telling.delete(agentId);
+      }
       return { kind: "done" };
     } catch (error) {
       const why = staleBecause(decision);
@@ -796,13 +801,14 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     };
   }
 
-  // Someone wrote to a waiting agent (or another plugin did): it is no longer left to wait.
+  // Someone wrote to a waiting agent (or another plugin did, or `goOn` told it to go on): it is no longer left to wait.
   host.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
     seen(paseo);
     turns.set(agent.id, (turns.get(agent.id) ?? 0) + 1);
     if (!store.waiting()[agent.id]) return;
+    const own = telling.has(agent.id);
     await store.setWaiting(agent.id, null);
-    log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
+    if (!own) log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
   }, { budgetMs: TURN_BEFORE_SHARE_MS });
 
   host.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {

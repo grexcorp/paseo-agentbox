@@ -666,6 +666,26 @@ test("P2: a waiting agent opened again while the stop ends stays on the waiting 
   assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
 });
 
+test("P2: a waiting agent whose message to go on fails as the stop begins stays on the waiting list for the next start", async () => {
+  const { h, stop, waiting } = await claudeWaiting();
+  // The stop begins while the message goes out, and the message fails.
+  let stopping: Promise<void> | null = null;
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    send: async () => {
+      stopping = stop();
+      throw new Error("the connection to Paseo closed");
+    },
+  });
+  await h.rpc("agent-vault.claude.check", { account: "b" }).catch(() => undefined);
+  await until(() => stopping !== null, "the resume tells agent-1 to go on");
+  await stopping;
+  assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
+  assert.deepEqual(h.sent, [], "not told to go on");
+  assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
+});
+
 test("P3: a CA write handed in before the stop ran out of time does not land after it", async () => {
   mock.caPem = readFileSync(join(FIXTURES, "ca-a.pem"), "utf8");
   const ca = await fetchProxyCa(mock.url);
