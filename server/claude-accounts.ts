@@ -104,14 +104,6 @@ export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
 const TURN_BEFORE_SHARE_MS = 3_000;
 const TURN_AFTER_SHARE_MS = 10_000;
 
-/**
- * How long an agent's open waits at most for its account to be decided, all of it: the settings loaded
- * at start, the workspace lookup, `MODEL_LOOKUP_MS` and `OPEN_CHECK_WAIT_MS`. Below the open hook's share
- * (`LAUNCH_SHARE_MS` in server/plugin.ts), so the hook answers with the session it got; once it has
- * passed, the agent opens with no account set.
- */
-export const OPEN_ACCOUNT_MS = 12_000;
-
 /** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
 const OPEN_CHECK_WAIT_MS = 5_000;
 
@@ -442,31 +434,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * The account an agent gets as it opens, or null to leave its variables as they are (no
    * account set, another provider, a history view, an untrusted workspace, or a workspace that
    * cannot be told). Opening while the chosen account is at its limit, with automatic switching
-   * on, gives it the account that lasts longest instead. Decided within `OPEN_ACCOUNT_MS`, or null.
+   * on, gives it the account that lasts longest instead.
    */
   async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
-    let late = false;
-    let cancel = () => {};
-    const ranOut = new Promise<null>((resolve) => {
-      cancel = deps.later(OPEN_ACCOUNT_MS, () => {
-        late = true;
-        log(`no Claude account for agent ${logPart(request.agentId)}: not decided within ${OPEN_ACCOUNT_MS / 1000} s`);
-        resolve(null);
-      });
-    });
-    try {
-      return await Promise.race([decideAtOpen(paseo, request, () => late), ranOut]);
-    } finally {
-      cancel();
-    }
-  }
-
-  /** `accountForOpen`'s decision; once `late()`, it decides nothing and changes no record. */
-  async function decideAtOpen(paseo: PaseoCalls, request: OpenFacts, late: () => boolean): Promise<string | null> {
     await ready;
-    if (deps.stop.begun || late() || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
+    if (deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
       agents.delete(request.agentId);
       return null;
     }
@@ -505,11 +479,6 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
       ]);
       cancel();
-    }
-    // The last wait: the open has gone on without an account, which no record may say otherwise.
-    if (late()) {
-      agents.delete(request.agentId);
-      return null;
     }
     const at = now();
     const { account, newOverride, endOverride } = accountAtOpen({

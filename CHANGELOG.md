@@ -119,9 +119,7 @@
   run of that turn from being handled). Checking a Claude account waits at most 5 seconds for the waiting agents
   its check lets go on (with four waiting agents it took over 30 seconds), and an agent moved to another account
   after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
-  telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. An agent whose
-  Claude account is not decided within 12 seconds as it opens (the accounts' settings not read yet) opens with its
-  session and no account set, rather than without either once the open's time to answer had run out.
+  telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on.
 
 ## 1.5.0
 
