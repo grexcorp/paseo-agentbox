@@ -283,8 +283,6 @@ export type ScheduleDecision = (
       checked: CheckedSchedule;
       /** The sender's project root: the schedule's working directory. */
       root: string;
-      /** The language of the owner's push, as last read. */
-      language: PushLanguage;
       /** The clock after the decision's last read: the expiry in the mark is this plus the requested duration. */
       decisionTime: Date;
     }
@@ -345,7 +343,19 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
   }
   const count = agentSchedulesOf(ctx.secret, listed.rows, projectId).length + ctx.unclear.count(projectId, decisionTime, shown);
   if (count >= rules.cap) return refused(refuse("over-cap", RESPONSES.tooMany));
-  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, language: last.pushLanguage, decisionTime };
+  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, decisionTime };
+}
+
+/**
+ * The owner's push about a schedule this request created, decided after the create: the settings as saved then,
+ * while the part does the job (Switchboard sends none of its own for a schedule it did not create), and the push
+ * language they name. Nothing else: the schedule exists whatever its project's rules say now.
+ */
+export async function decidePush(ctx: RequestContext): Promise<{ ok: true; language: PushLanguage } | Refusal> {
+  if (ctx.stopped()) return refuse("plugin-stopped");
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return settings;
+  return { ok: true, language: settings.pushLanguage };
 }
 
 export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;

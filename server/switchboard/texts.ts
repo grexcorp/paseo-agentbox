@@ -148,6 +148,8 @@ export type PushResult =
   | { kind: "not-sent"; reason: KeptReason }
   /** Not sent: the plugin's stop had begun. */
   | { kind: "stopped" }
+  /** The owner's push about a new agent schedule, not sent: decided again after the create, it was refused. */
+  | { kind: "refused"; reason: DecisionReason }
   | { kind: "failed"; error: unknown };
 
 function pushResultText(result: PushResult): string {
@@ -168,6 +170,8 @@ function pushResultText(result: PushResult): string {
       return `push not sent, the run decided again (${result.reason})`;
     case "stopped":
       return "push not sent, the plugin's stop has begun";
+    case "refused":
+      return `push not sent, decided again (${result.reason})`;
     case "failed":
       return `push failed, not retried: ${failureOf(result.error)}`;
   }

@@ -169,7 +169,7 @@ async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields:
     return refuse("cli-failed", RESPONSES.notFound, detailText.joined([created.failure, detailText.unclear(window)]));
   }
   subject.schedule = created.id;
-  const push = await tellOwnerOfSchedule(ctx, created.language, created.id);
+  const push = await tellOwnerOfSchedule(ctx, created.id);
   return answered(RESPONSES.scheduled(created.id), detailText.push(push));
 }
 

@@ -6,6 +6,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
+import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { answer, prompt, type FakeProject, type Host, type PartOptions } from "./switchboard/harness";
 import { active, addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./switchboard/runs";
 import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
@@ -191,4 +192,17 @@ test("stage-3 rules changed during the cap's ls: the create, checked on the rule
   assert.equal(answer.status, 404);
   assert.equal(creates(cli).length, 1);
   assert.ok(host.logs.some((l) => l.includes(": 404 (rule-changed); refused before paseo schedule create")));
+});
+
+test("switched back to Switchboard while paseo schedule create runs: the schedule stays, the owner's push is not sent", async (t) => {
+  let during: () => Promise<unknown> = async () => undefined;
+  const paseo = inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async (call) => void (call.argv[1] === "create" ? await during() : undefined) });
+  const { host, create, settle } = await readyStage3(t, {}, {}, { exec: paseo.exec });
+  // The owner moves the job back while the create is under way; the push is decided after it.
+  during = () => settle({ activeIn: "switchboard" });
+  const answered = create().catch(() => null);
+  await waitFor(() => host.logs.some((line) => line.includes("request from agent agent-1")), "the request ended");
+  await answered;
+  assert.equal(paseo.calls.filter((call) => call.argv[1] === "create").length, 1, "the create ran");
+  assert.deepEqual(host.notifications, [], "a push while Switchboard does the job");
 });

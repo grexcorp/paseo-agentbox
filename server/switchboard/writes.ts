@@ -49,7 +49,7 @@
 //   (the owner may have deleted the schedule since); no rule the owner can change makes it wrong to tell.
 // They still ask whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
 // change and sends no push (docs/invariants.md SX1), and an agent left so is one SX7 excuses.
-import type { PushLanguage, Settings } from "../../shared/switchboard/settings";
+import type { Settings } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
 import { scheduleName, type CliDeps } from "./agent-schedules";
@@ -60,6 +60,7 @@ import {
   decideDelete,
   decideMessage,
   decideOwnerDelete,
+  decidePush,
   decideReply,
   decideSchedule,
   refuse,
@@ -455,7 +456,7 @@ export async function archiveDone(deps: DoneWriteDeps, event: TurnAfter, paseo: 
 export type ScheduleCreated = (
   | Refusal
   /** Paseo answered with the new schedule's ID. */
-  | { ok: true; outcome: "created"; id: string; language: PushLanguage }
+  | { ok: true; outcome: "created"; id: string }
   /** Paseo may have made the schedule, also later: `random` is the value of the create's mark. */
   | { ok: true; outcome: "unclear"; random: string; failure: string }
   /** No CLI ran, so Paseo makes nothing. */
@@ -493,7 +494,7 @@ export async function createSchedule(ctx: RequestContext, fields: Record<string,
   }
   const id = (result.output as { id?: unknown } | null)?.id;
   if (typeof id !== "string" || !SCHEDULE_ID.test(id)) return { ok: true, outcome: "unclear", random, failure: detailText.noScheduleId, promptBytes };
-  return { ok: true, outcome: "created", id, language: decided.language, promptBytes };
+  return { ok: true, outcome: "created", id, promptBytes };
 }
 
 export type Deleted = { ok: true } | { ok: false; why: CliFailure };
@@ -537,12 +538,17 @@ export async function deleteOwnerSchedule(
   return { ok: true, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }
 
-/** The owner's push about the agent schedule `id`, without a decision (premise: the create happened); never retried, never throws. */
-export async function tellOwnerOfSchedule(ctx: RequestContext, language: PushLanguage, id: string): Promise<PushResult> {
-  if (ctx.stopped()) return { kind: "stopped" };
+/**
+ * The owner's push about the agent schedule `id`, once the create happened (premise), decided again right before it
+ * is sent (`decidePush`): a switch back to Switchboard, or the plugin's stop, while the create ran sends none. Never
+ * retried, never throws.
+ */
+export async function tellOwnerOfSchedule(ctx: RequestContext, id: string): Promise<PushResult> {
+  const decided = await decidePush(ctx);
+  if (!decided.ok) return decided.reason === "plugin-stopped" ? { kind: "stopped" } : { kind: "refused", reason: decided.reason };
   try {
     const result = await timedWrite(
-      ctx.host.notify({ ...schedulePushText(language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
+      ctx.host.notify({ ...schedulePushText(decided.language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
       ctx.limits.paseoCallMs,
       "late-push",
     );

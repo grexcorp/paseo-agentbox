@@ -732,7 +732,7 @@ test("once the stop has begun, the owner's push about a new agent schedule is no
     sender: { agentId: "agent-1", projectId: ALPHA.projectId, projectName: ALPHA.name },
     limits: { paseoCallMs: 1000 },
   } as unknown as RequestContext;
-  assert.deepEqual(await tellOwnerOfSchedule(ctx, "en", "a0000001"), { kind: "stopped" });
+  assert.deepEqual(await tellOwnerOfSchedule(ctx, "a0000001"), { kind: "stopped" });
   assert.deepEqual(sent, []);
 });
 
