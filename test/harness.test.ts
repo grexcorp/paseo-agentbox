@@ -24,7 +24,7 @@ test("until resolves once the condition holds, and fails with what it waited for
  */
 const FIXED_SLEEPS: Readonly<Record<string, number>> = {
   "box-actions.test.ts": 8,
-  "box-source.test.ts": 10,
+  "box-source.test.ts": 9,
   "claude.plugin.test.ts": 10,
   "connection-test.test.ts": 7,
   "credentials.test.ts": 11,

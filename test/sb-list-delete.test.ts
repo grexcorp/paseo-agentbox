@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
+import { installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { createHost } from "./switchboard/harness";
 import { NOW, badgeOf, send, start } from "./switchboard/stage2";
 import {
@@ -25,6 +25,7 @@ import {
   callsOf,
   creates,
   identityRefusal,
+  inProcess,
   markIn,
   ready,
 } from "./switchboard/stage3";
@@ -32,46 +33,6 @@ import type { FakePaseo } from "./switchboard/fake-paseo";
 
 /** The IDs of Paseo's schedules, as the fake keeps them. */
 const inPaseo = (cli: FakePaseo) => cli.schedules().map((s) => s.id);
-
-/** How the in-process fake answers `ls` and `delete`: after `lsMs`, and "hang" never. */
-interface InProcessPlan {
-  lsMs: number;
-  ls: InProcessAnswer | "hang";
-  delete: InProcessAnswer | "hang";
-}
-
-/**
- * The fake `paseo` inside the test process for this test, answering as Paseo at once until the test
- * changes `plan`; its `exec` goes to `ready`. No call starts a process, so no call's duration grows with
- * the machine's load: an `ls` takes `plan.lsMs` by `Date.now()`, and only a call that hangs meets its time limit.
- */
-function inProcess() {
-  const plan: InProcessPlan = { lsMs: 0, ls: "paseo", delete: "paseo" };
-  const paseo = inProcessPaseo({
-    now: () => NOW,
-    begin: (call) => {
-      const sub = call.argv[1];
-      const answer = sub === "ls" ? plan.ls : sub === "delete" ? plan.delete : "paseo";
-      if (answer === "hang") return new Promise(() => undefined);
-      call.answer = answer;
-      return wallClockDelay(sub === "ls" ? plan.lsMs : 0);
-    },
-  });
-  return { paseo, plan, exec: paseo.exec };
-}
-
-/**
- * Resolves once `Date.now()`, the clock the RPC's one time limit is kept on, has moved `ms` on. A
- * plain `setTimeout(ms)` can fire when `Date.now()` has moved only `ms - 1`, which leaves the next
- * call 1 ms more of the RPC's limit than the test allows for.
- */
-function wallClockDelay(ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  return new Promise((resolve) => {
-    const step = () => (Date.now() >= until ? resolve() : setTimeout(step, until - Date.now()));
-    step();
-  });
-}
 
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);
@@ -585,6 +546,13 @@ test("right after a restart, the settings screen's delete waits for the first bi
 });
 
 /**
+ * Far over an RPC's limit in these tests and far under the CLI's own limit of 60 s, which a call
+ * would get if the RPC's limit did not apply: a bound on the RPC's duration that holds on a loaded
+ * machine. That each call gets no more than what is left of the limit shows in its log line.
+ */
+const FAR_BELOW_CLI_MS = 10_000;
+
+/**
  * Asserts the one log line of `rpc` about a `paseo schedule <command>` call that gave no answer, and
  * that the time limit it names is the RPC's own, `rpcMs`, or less. An RPC hands each CLI call what is
  * left of its limit when the call starts, so the line names `rpcMs` minus the milliseconds the RPC
@@ -601,14 +569,17 @@ function assertStoppedWithin(logs: readonly string[], rpc: string, command: "ls"
 }
 
 test("when Paseo's list cannot be read, the settings screen lists nothing and says so, within its own CLI time limit", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 300 } });
+  // A short RPC limit for the ls that hangs; the create before it runs in the test process, so only that ls meets it.
+  const RPC_MS = 300;
+  const { plan, exec } = inProcess();
+  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } }, { exec });
   assert.equal((await create()).status, 202);
-  cli.answer("ls", { kind: "hang" });
+  plan.ls = "hang";
   const started = Date.now();
   const listed = await host.rpc(LIST_RPC, {});
-  assert.ok(Date.now() - started < 5000, "the RPC's own CLI time limit applies");
+  assert.ok(Date.now() - started < FAR_BELOW_CLI_MS, "the RPC's own CLI time limit applies");
   assert.deepEqual(listed, { schedules: [], usable: true, listed: false });
-  assertStoppedWithin(host.logs, LIST_RPC, "ls", 300);
+  assertStoppedWithin(host.logs, LIST_RPC, "ls", RPC_MS);
 });
 
 test("with the private folder refused, the RPCs list nothing, delete nothing and say so", async (t) => {
@@ -652,13 +623,6 @@ test("blocker: the delete RPC refuses any ID that is not an agent schedule with 
   assert.deepEqual(callsOf(cli, "delete"), []);
   assert.deepEqual(inPaseo(cli), ["a0000001", "0a1b2c3d"]);
 });
-
-/**
- * Far over an RPC's limit in these tests and far under the CLI's own limit of 60 s, which a call
- * would get if the RPC's limit did not apply: a bound on the RPC's duration that holds on a loaded
- * machine. That each call gets no more than what is left of the limit shows in its log line.
- */
-const FAR_BELOW_CLI_MS = 10_000;
 
 /** The log lines of `rpc` saying it failed. */
 const failures = (logs: readonly string[], rpc: string) => logs.filter((l) => l.startsWith(`switchboard: ${rpc} failed: `));

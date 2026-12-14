@@ -1,0 +1,141 @@
+import type { TakeoverStatus } from "../shared/switchboard/rpc";
+import type { Settings } from "../shared/switchboard/settings";
+import type { Tone } from "./colors";
+
+/*
+ * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
+ * keyed by the phase of the takeover (plus the status still read or not readable), read through `phaseView`. The
+ * Messages tab (its switch, Advanced and the token form), Scheduled runs and the Overview's tiles take their piece of
+ * the one record and decide nothing of the phase themselves.
+ */
+
+/** A status a screen reads: still being read, not readable, or read. */
+export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "read"; value: T };
+
+/**
+ * Where the job of messages and schedules set by agents is, from the document (which plugin it names) and the
+ * takeover's status: `fresh`, a host without Switchboard where it was never turned on; `before`, with Switchboard
+ * and nothing copied; `copied`, Switchboard's settings copied, not switched; `back`, switched back after changes made
+ * here (only the part changes the document, and only while it does the job, so a change since the copy means the job
+ * was here); `waiting` for Switchboard to free the port (also before the part has seen the switch); `starting`, the
+ * same on a host where it was turned on without Switchboard, so the port is held by another program or the bind is
+ * still to come; `keys-refused`, and `keys-refused-alone` where it was turned on without Switchboard; `done`.
+ */
+export type Phase = "fresh" | "before" | "copied" | "back" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
+
+/** A row of the table: a phase, or the status still read or not readable. */
+export type PhaseKey = Phase | "reading" | "failed";
+
+/**
+ * Whether the job came, or comes, from Switchboard: it is on this host or was copied from. Else the job was turned on
+ * here without it, and nothing may speak of Switchboard: the way back is Turn Off.
+ */
+export const fromSwitchboard = (status: TakeoverStatus): boolean => status.switchboardFound || status.imported !== null;
+
+function phaseOf(values: Settings, status: TakeoverStatus): Phase {
+  if (values.activeIn === "agent-vault") {
+    if (status.state === "active") return "done";
+    if (status.state === "keys-refused") return fromSwitchboard(status) ? "keys-refused" : "keys-refused-alone";
+    return fromSwitchboard(status) ? "waiting" : "starting";
+  }
+  if (status.imported === null) return status.switchboardFound ? "before" : "fresh";
+  return status.changedSinceImport?.changed === true ? "back" : "copied";
+}
+
+/** The sentences of the table, the same in every tab and tile. */
+export const PHASE_TEXTS = {
+  fresh: "This job is off. Turn it on in the Messages tab.",
+  before: "Switchboard still does this job. Take over in the Messages tab.",
+  back: "Switchboard does this job again. Turn it on in Paseo's plugin list.",
+  waiting: "Waiting for Switchboard to stop. Turn it off in Paseo's plugin list.",
+  starting: "Agent Vault is starting this job. The Messages tab says what it waits for.",
+  keysRefused: "Agent Vault can't use its keys. Switch back in the Messages tab.",
+  keysRefusedAlone: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
+  /** While the takeover's status is read, or can't be read: no more than that. */
+  reading: "Reading where this job is…",
+  unread: "Where this job is can't be read right now; the plugin log says why.",
+  /** The Messages tile where the job was never turned on: an optional part. */
+  optional: "Optional: lets projects that run apart message each other.",
+  /** Said once above the document's controls while Switchboard does the job. */
+  locked: "Switchboard does this job now, so this can't be changed here.",
+  /** The same where Switchboard does not do it (a host without it), or while where the job is can't be told. */
+  lockedOff: "Agent Vault doesn't do this job yet, so this can't be changed here.",
+  /** The token form's, where the document's controls can be used but the part does not take a token yet. */
+  tokenLater: "The service token can be stored once Agent Vault does this job.",
+  tokenUnread: "Whether Agent Vault does this job isn't known yet, so the service token can't be stored now.",
+} as const;
+
+/** A tile's pill and line while this plugin does not do the job. */
+export interface PhaseTile {
+  tone: Tone;
+  pill: string;
+  line: string;
+}
+
+/** What every surface shows and allows in one phase. */
+export interface PhaseView {
+  key: PhaseKey;
+  /** Other tabs' one sentence, and whether it offers Open in Messages (where the Messages tab is the way on); null once done. */
+  note: { text: string; jump: boolean } | null;
+  /** The Overview's Scheduled runs and Messages tiles; null once done, when each says its own state. */
+  tiles: { runs: PhaseTile; messages: PhaseTile } | null;
+  /** The one sentence above the document's controls while they can't be used; null while they can. */
+  locked: string | null;
+  /** The token form's one sentence while it can't be used and the controls above it can; else null. */
+  tokenLocked: string | null;
+  /** Whether the document's writes of the part are taken: they are refused on the document as saved (`activeIn`). */
+  settingsWritable: boolean;
+  /** Whether the token form can be used: the server takes a token only while the part does the job (`doesTheJob`). */
+  tokenWritable: boolean;
+}
+
+interface Row {
+  note: string;
+  jump: boolean;
+  tile: { tone: Tone; pill: string; messages?: string };
+  /** Shown while the document gives the job to Switchboard (the only rows where it does carry one). */
+  locked: string | null;
+  /** Shown while the document gives the job here and the part does not take a token yet. */
+  tokenLocked: string | null;
+}
+
+const WITH_SWITCHBOARD = { tone: "muted", pill: "With Switchboard" } as const;
+const T = PHASE_TEXTS;
+
+/**
+ * The one table. Open in Messages wherever the Messages tab is the way on, also while the status is unread; waiting
+ * and back point to Paseo's plugin list. While unread nothing claims where the job is: one sentence that says only
+ * that, and the plugin's words for a state not read (Checking, Unknown). Where the job was turned on without
+ * Switchboard no sentence names it. `done` has no row: the job is here and every surface says its own state.
+ */
+const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
+  fresh: { note: T.fresh, jump: true, tile: { tone: "muted", pill: "Off", messages: T.optional }, locked: T.lockedOff, tokenLocked: null },
+  before: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null },
+  copied: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null },
+  back: { note: T.back, jump: false, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null },
+  waiting: { note: T.waiting, jump: false, tile: WITH_SWITCHBOARD, locked: null, tokenLocked: T.tokenLater },
+  starting: { note: T.starting, jump: true, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater },
+  "keys-refused": { note: T.keysRefused, jump: true, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater },
+  "keys-refused-alone": { note: T.keysRefusedAlone, jump: true, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater },
+  reading: { note: T.reading, jump: true, tile: { tone: "muted", pill: "Checking" }, locked: T.lockedOff, tokenLocked: T.tokenUnread },
+  failed: { note: T.unread, jump: true, tile: { tone: "muted", pill: "Unknown" }, locked: T.lockedOff, tokenLocked: T.tokenUnread },
+};
+
+/** What every surface shows and allows under the document as saved and the takeover's status. */
+export function phaseView(values: Settings, status: Known<TakeoverStatus>): PhaseView {
+  const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
+  const settingsWritable = values.activeIn === "agent-vault";
+  const tokenWritable = key === "done";
+  if (key === "done") return { key, note: null, tiles: null, locked: null, tokenLocked: null, settingsWritable, tokenWritable };
+  const row = TABLE[key];
+  const { tone, pill } = row.tile;
+  return {
+    key,
+    note: { text: row.note, jump: row.jump },
+    tiles: { runs: { tone, pill, line: row.note }, messages: { tone, pill, line: row.tile.messages ?? row.note } },
+    locked: settingsWritable ? null : row.locked,
+    tokenLocked: settingsWritable ? row.tokenLocked : null,
+    settingsWritable,
+    tokenWritable,
+  };
+}

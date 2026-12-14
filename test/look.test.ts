@@ -52,6 +52,8 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   // Scheduled runs: a run's More and the More of a Needs a look row are the same panel, in the strong line.
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunLine"), [new Map([["facts", "facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "LookLine").map((a) => [a.get("lines"), a.get("theme")]), [['"strong"', "theme"]]);
+  // Messages: the takeover card's More (the way back) is the same panel, in the strong line.
+  assert.deepEqual(drawn("client/sb-messages-screen.tsx", "TakeoverCard"), [new Map([["facts", "facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
   for (const [file, code] of sourcesIn(["client"])) {
     const named = nodesIn(parseSource(file, code)).filter((n) => (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name !== undefined && n.name.getText() === "MoreLine");
     assert.deepEqual(named.map(printed), [], file);
@@ -165,8 +167,8 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   );
 }
 
-/** The screens whose More panels the check reads: Boxes, Connections and Scheduled runs. */
-const MORE_SCREENS = ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx"];
+/** The screens whose More panels the check reads: Boxes, Connections, Scheduled runs and Messages. */
+const MORE_SCREENS = ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx"];
 
 /** The client files of the screens with a More that draw (`.tsx`), but for the shared pieces. */
 const TAB_DRAWINGS = (): string[] =>
@@ -201,12 +203,12 @@ test("L1: the More check finds a hand-drawn More line: a view sized as one, a Mo
   assert.deepEqual(found.map((f) => f.replace(/:\d+:/, ":")), ["boxes-screen.tsx: row.more.facts", "connections-screen.tsx: card.more"]);
 });
 
-test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes, Connections and Scheduled runs is a Facts", () => {
+test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes, Connections, Scheduled runs and Messages is a Facts", () => {
   const sized = sourcesIn(["client"]).filter(([file]) => file !== "client/visuals.tsx").flatMap(([file, code]) => moreSizes(file, code));
   assert.deepEqual(sized, []);
   const program = clientProgram();
   const files = TAB_DRAWINGS();
-  for (const file of ["boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx"]) assert.ok(files.includes(file), file);
+  for (const file of ["boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx"]) assert.ok(files.includes(file), file);
   assert.deepEqual(morePanels(program, files.map((f) => clientFile(program, f))), []);
   // The two pieces that hand a More's lines on draw them as one Facts each.
   assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts\b/g)?.length, 1);
@@ -586,7 +588,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
   assert.ok(files.length > 20, String(files.length));
   assert.deepEqual(files.flatMap((file) => handTypeSizes(program, file)), []);
   // The pieces and screens that draw text read the scale from the theme they are given, so they redraw at a new size.
-  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx"]) {
+  for (const file of ["visuals.tsx", "boxes-screen.tsx", "connections-screen.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx"]) {
     const code = readFileSync(join(CLIENT, file), "utf8");
     assert.ok(code.includes("typeScale(theme.fontSize)"), file);
     assert.ok(nodesIn(parseSource(file, code)).some((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "fontSize"), file);

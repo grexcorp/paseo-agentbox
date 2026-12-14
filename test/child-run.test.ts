@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
-import { until } from "./harness";
+import { PROCESS_START_MS, until } from "./harness";
 
 /*
  * The contract of a child process (B4, B23, PC2, PC3), checked on the started process, for both runners: the box
@@ -95,6 +95,8 @@ function endHelper(pidFile: string): void {
 
 test("after a stop or the time limit the run's pipes are released, also when a setsid helper holds them", async () => {
   const before = openPipes();
+  // The helper is to start before the run ends: at a stop, or at a time limit its start does not reach.
+  const limitMs = (end: "stop" | "time limit") => (end === "stop" ? 60_000 : PROCESS_START_MS);
   for (const end of ["stop", "time limit"] as const) {
     // The box command: its output and error output read, as for a list.
     {
@@ -104,7 +106,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       programWithHelper(program, pidFile);
       try {
         const box = new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" } });
-        const run = box.run(BOX_LIST_ARGV, { timeoutMs: end === "stop" ? 60_000 : 500, maxBytes: 1 << 20, whenOver: "fail", stderr: true });
+        const run = box.run(BOX_LIST_ARGV, { timeoutMs: limitMs(end), maxBytes: 1 << 20, whenOver: "fail", stderr: true });
         await until(() => existsSync(pidFile), "the helper started");
         if (end === "stop") box.stop();
         const result: RunResult = await run;
@@ -124,11 +126,11 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       try {
         const stop = new PluginStop();
         const cli = new PaseoCli({ stop, env: { PATH: `${bin}:/usr/bin:/bin` } });
-        const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: end === "stop" ? 60_000 : 500 });
+        const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs(end) });
         await until(() => existsSync(pidFile), "the helper started");
         if (end === "stop") stop.begin();
         const result: CliResult = await run;
-        assert.deepEqual(result, { ok: false, why: end === "stop" ? { kind: "stopped" } : { kind: "timed-out", ms: 500 } });
+        assert.deepEqual(result, { ok: false, why: end === "stop" ? { kind: "stopped" } : { kind: "timed-out", ms: limitMs(end) } });
         await until(() => openPipes() === before, `Paseo's CLI, ${end}: the run's pipes are released while the helper holds them`, { timeoutMs: 5000 });
       } finally {
         endHelper(pidFile);

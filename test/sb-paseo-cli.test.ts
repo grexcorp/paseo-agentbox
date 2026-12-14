@@ -22,7 +22,7 @@ import {
   type ScheduleCreateInput,
 } from "../server/paseo-cli";
 import { PluginStop } from "../server/stop";
-import { until, waitAsLongAgain } from "./harness";
+import { PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
 import { shippedSources } from "./sources";
 
 /*
@@ -78,7 +78,7 @@ function cli(env: NodeJS.ProcessEnv, exec?: Exec) {
   return { stop, cli: new PaseoCli({ stop, env, ...(exec ? { exec } : {}) }) };
 }
 
-const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, cliMs: 10_000, ...over });
+const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, cliMs: PROCESS_START_MS, ...over });
 
 const VALID: ScheduleCreateInput = {
   cwd: "/home/user/web-shop",
@@ -306,7 +306,8 @@ test("PC2: a program that cannot start fails with its error code only", async ()
 test("PC3: a program left holding the output open cannot hold up the answer: at the time limit its whole group is killed", async () => {
   const { home, env } = host("grandchild");
   const { cli: runner } = cli(env);
-  const cliMs = 1000;
+  // The program is to start its own before the limit: a limit its start does not reach.
+  const cliMs = PROCESS_START_MS;
   const started = Date.now();
   const result = await runner.run(scheduleListArgv(), limits({ cliMs }));
   const took = Date.now() - started;
@@ -320,8 +321,10 @@ test("PC3: a program left holding the output open cannot hold up the answer: at 
 test("PC3: a program that never ends is killed at the time limit", async () => {
   const { home, env } = host("hang");
   const { cli: runner } = cli(env);
-  const result = await runner.run(scheduleListArgv(), limits({ cliMs: 500 }));
-  assert.deepEqual(result, { ok: false, why: { kind: "timed-out", ms: 500 } });
+  // The program is to note its pid before the limit: a limit its start does not reach.
+  const cliMs = PROCESS_START_MS;
+  const result = await runner.run(scheduleListArgv(), limits({ cliMs }));
+  assert.deepEqual(result, { ok: false, why: { kind: "timed-out", ms: cliMs } });
   const pid = Number(readFileSync(join(home, "pid"), "utf8"));
   await until(() => !alive(pid), `the program ${pid} is killed`);
 });
@@ -421,13 +424,16 @@ test("PC5: once the stop has begun no run starts, also with a runner made after 
 // --- PC6: no output in a failure -------------------------------------------------------------------
 
 test("PC6: neither output reaches a failure: an exit, a signal, output that is not JSON, too much output, the time limit", async () => {
+  // A short time limit only for the program that never ends; the others keep a limit a program's start on a loaded
+  // machine does not reach.
+  const hangMs = 1000;
   const cases: Array<[string, CliResult]> = [
     ["fail", { ok: false, why: { kind: "exit", code: 1, signal: null, error: "SCHEDULE_FAILED" } }],
     ["fail-odd-code", { ok: false, why: { kind: "exit", code: 3, signal: null, error: null } }],
     ["signal", { ok: false, why: { kind: "exit", code: null, signal: "SIGTERM", error: null } }],
     ["not-json", { ok: false, why: { kind: "not-json" } }],
     ["big-stdout", { ok: false, why: { kind: "too-much-output" } }],
-    ["hang", { ok: false, why: { kind: "timed-out", ms: 1000 } }],
+    ["hang", { ok: false, why: { kind: "timed-out", ms: hangMs } }],
   ];
   const logged: unknown[] = [];
   const original = { log: console.log, error: console.error, warn: console.warn };
@@ -436,7 +442,7 @@ test("PC6: neither output reaches a failure: an exit, a signal, output that is n
     for (const [behavior, expected] of cases) {
       const { env } = host(behavior);
       const { cli: runner } = cli(env);
-      const result = await runner.run(scheduleListArgv(), limits({ cliMs: 1000 }));
+      const result = await runner.run(scheduleListArgv(), behavior === "hang" ? limits({ cliMs: hangMs }) : limits());
       assert.deepEqual(result, expected, behavior);
       assert.ok(!JSON.stringify(result).includes(MARKER.slice(0, 12)), behavior);
     }
