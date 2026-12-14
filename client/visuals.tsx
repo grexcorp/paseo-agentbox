@@ -447,7 +447,7 @@ export function Prose({ title, lines, theme, children }: { title?: string; lines
   );
 }
 
-/** More explanation behind a button, folded by default. */
+/** More explanation behind a button, folded by default; its row is as high as a More line (`MORE_LINE`). */
 export function LearnMore({
   theme,
   more = "Learn More",
@@ -471,6 +471,7 @@ export function LearnMore({
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
+          minHeight: MORE_LINE,
           paddingHorizontal: ROW_PADDING,
           paddingVertical: NOTICE_PADDING,
           backgroundColor: pressed ? theme.colors.surface2 : "transparent",
@@ -810,6 +811,25 @@ export function ProjectMark({ id, refs, theme }: { id: string | null; refs: Read
       style={{ width: size, height: size, flexShrink: 0 }}
     >
       {project !== undefined ? <ProjectIcon project={project} size={size} /> : null}
+    </View>
+  );
+}
+
+/**
+ * A project's mark and name, cut to one line: quiet in a row's hint (a schedule's project, a thread's two), as a value
+ * under More (`value`).
+ */
+export function ProjectName({ project, refs, theme, value = false }: { project: { id: string; name: string }; refs: ReadonlyMap<string, ProjectRef>; theme: PluginTheme; value?: boolean }) {
+  const scale = typeScale(theme.fontSize);
+  const style = value
+    ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
+    : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
+      <ProjectMark id={project.id} refs={refs} theme={theme} />
+      <Text numberOfLines={1} style={{ flexShrink: 1, ...style }}>
+        {project.name}
+      </Text>
     </View>
   );
 }

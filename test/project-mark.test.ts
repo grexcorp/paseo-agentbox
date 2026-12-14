@@ -111,16 +111,16 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-/** The lists that name a project (four, and the Scheduled runs tab's rows and More), with the project's ID each hands to `ProjectMark`, and the name after it. */
+/** The lists that name a project (four, and `ProjectName`, which the places of NAMED below draw), with the project's ID each hands to `ProjectMark`, and the name after it. */
 const PLACES = [
   { file: "client/connections-screen.tsx", fn: "ProjectLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "PickLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "MapNodeButton", id: "node.key", name: "{node.label}" },
   { file: "client/boxes-screen.tsx", fn: "Row", id: "row.projectId", name: "{row.title}" },
-  { file: "client/sb-runs-screen.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
+  { file: "client/visuals.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
 ] as const;
 
-test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, Boxes' rows and Scheduled runs' rows", () => {
+test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, Boxes' rows and ProjectName", () => {
   for (const place of PLACES) {
     const fn = functionIn(place.file, place.fn);
     const marks = jsxIn(fn, "ProjectMark");
@@ -146,6 +146,33 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   // And nowhere else: these lists are every use.
   const uses = sourcesIn(["client"]).flatMap(([file, code]) => jsxIn(parseSource(file, code), "ProjectMark").map(() => file));
   assert.equal(uses.length, PLACES.length, uses.join());
+});
+
+/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes. */
+const NAMED = [
+  { file: "client/sb-runs-screen.tsx", fn: "HintLine", projects: ["project"] },
+  { file: "client/sb-runs-screen.tsx", fn: "RunLine", projects: ["row.more.project"] },
+  { file: "client/sb-threads-screen.tsx", fn: "Route", projects: ["line.from", "line.to"] },
+] as const;
+
+/** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, and that these are every use. */
+function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
+  for (const place of NAMED) {
+    const fn = functionIn(place.file, place.fn, code.get(place.file));
+    assert.deepEqual(jsxIn(fn, "ProjectName").map((n) => n.attributes.get("project")), [...place.projects], place.fn);
+  }
+  const uses = sourcesIn(["client"]).flatMap(([file, text]) => jsxIn(parseSource(file, code.get(file) ?? text), "ProjectName").map(() => file));
+  assert.equal(uses.length, NAMED.reduce((sum, place) => sum + place.projects.length, 0), uses.join());
+}
+
+test("L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its mark", () => {
+  namedCheck();
+  // A route that writes a name by hand fails it.
+  const file = "client/sb-threads-screen.tsx";
+  const screen = readFileSync(join(ROOT, file), "utf8");
+  const line = "<ProjectName project={line.from} refs={refs} theme={theme} />";
+  assert.ok(screen.includes(line));
+  assert.throws(() => namedCheck(new Map([[file, screen.replace(line, "<Text>{line.from.name}</Text>")]])), assert.AssertionError);
 });
 
 /** The style a pressable returns from its style function (`({ pressed }) => ({ … })`). */

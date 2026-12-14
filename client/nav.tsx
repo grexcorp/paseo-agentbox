@@ -32,11 +32,13 @@ export function openPushTab({ event, openSettings }: { event: { data: Readonly<R
 }
 
 /**
- * Where a settings tab can send the owner. Paseo gives settings screens no navigation of their
- * own, so `openTab` is the client's `openSettings`, set at registration (`index.client.tsx`).
+ * Where a settings tab or the threads screen can send the owner. Paseo gives settings screens no navigation of their
+ * own, so `openTab` is the client's `openSettings` and `openThreads` its `openScreen`, set at registration
+ * (`index.client.tsx`).
  */
 export interface Nav {
   openTab(id: TabId): void;
+  openThreads(): void;
 }
 
 const NavContext = createContext<Nav | null>(null);

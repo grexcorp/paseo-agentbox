@@ -22,7 +22,7 @@ import {
   type Colors,
   type Tone,
 } from "../client/colors";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
@@ -409,20 +409,21 @@ test("the card line check finds the theme's border however it is written, and on
 /** The line a client file's cards take (L7): the strong line, Paseo's border, or, in a file both kinds reach, the tab's as passed on. */
 type LineKind = "strong" | "paseo" | "shared";
 
-/** The tab screens, each with the line its cards take: Boxes, Connections, Scheduled runs and Messages are made of plugin cards alone. */
+/** The tab screens, each with the line its cards take: Boxes, Connections, Scheduled runs, Messages and the threads screen are made of plugin cards alone. */
 const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/boxes-screen.tsx": "strong",
   "client/connections-screen.tsx": "strong",
   "client/sb-runs-screen.tsx": "strong",
   "client/sb-messages-screen.tsx": "strong",
+  "client/sb-threads-screen.tsx": "strong",
   "client/claude-screen.tsx": "paseo",
   "client/settings-screen.tsx": "paseo",
   "client/overview.tsx": "paseo",
   "client/panel.tsx": "paseo",
   "client/badge.tsx": "paseo",
 };
-/** What index.client.tsx imports that is no screen: the navigation and the shared pieces (`Page`). */
-const NOT_SCREENS = new Set(["client/nav.tsx", "client/visuals.tsx"]);
+/** What index.client.tsx imports that is no screen: the navigation, the shared pieces (`Page`) and the threads screen's texts (its entries' titles). */
+const NOT_SCREENS = new Set(["client/nav.tsx", "client/visuals.tsx", "client/sb-threads-view.ts"]);
 
 /**
  * Each client file's line, from the screens' import graphs: a screen's own; a file only Boxes and Connections reach,
@@ -578,14 +579,14 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("visuals.tsx", 'const line = cardLineColor(theme.colors, "paseo");'), 1);
 });
 
-test("L7: the strong tabs are the import graphs of the Boxes, Connections, Scheduled runs and Messages screens: a file only they import is theirs, one both kinds import is shared", () => {
+test("L7: the strong tabs are the import graphs of the Boxes, Connections, Scheduled runs, Messages and threads screens: a file only they import is theirs, one both kinds import is shared", () => {
   // Every client file index.client.tsx imports is a screen or a known piece that is no screen, and every screen is imported.
   const entry = parseSource("index.client.tsx", readFileSync(join(ROOT, "index.client.tsx"), "utf8"));
   const imported = entry.statements
     .filter(ts.isImportDeclaration)
     .map((d) => (d.moduleSpecifier as ts.StringLiteral).text)
     .filter((m) => m.startsWith("./client/"))
-    .map((m) => `${m.slice(2)}.tsx`);
+    .map((m) => [`${m.slice(2)}.tsx`, `${m.slice(2)}.ts`].find((file) => existsSync(join(ROOT, file)))!);
   assert.deepEqual(imported.filter((f) => SCREENS[f] === undefined && !NOT_SCREENS.has(f)), []);
   assert.deepEqual(Object.keys(SCREENS).filter((f) => !imported.includes(f)), []);
   const kinds = lineKinds();
@@ -593,9 +594,11 @@ test("L7: the strong tabs are the import graphs of the Boxes, Connections, Sched
   assert.equal(kinds.get("client/connections-list.ts"), "strong");
   assert.equal(kinds.get("client/sb-runs-screen.tsx"), "strong");
   assert.equal(kinds.get("client/sb-messages-screen.tsx"), "strong");
-  // The Overview's tiles read the view models of Scheduled runs and Messages, so they are shared.
+  assert.equal(kinds.get("client/sb-threads-screen.tsx"), "strong");
+  // The Overview's tiles read the view models of Scheduled runs, Messages and the threads, so they are shared.
   assert.equal(kinds.get("client/sb-runs-view.ts"), "shared");
   assert.equal(kinds.get("client/sb-messages-view.ts"), "shared");
+  assert.equal(kinds.get("client/sb-threads-view.ts"), "shared");
   assert.equal(kinds.get("client/claude-screen.tsx"), "paseo");
   assert.equal(kinds.get("client/visuals.tsx"), "shared");
   // A new file imported by boxes-screen.tsx alone counts as Boxes: a card in it without the strong line is found.
@@ -606,7 +609,7 @@ test("L7: the strong tabs are the import graphs of the Boxes, Connections, Sched
   assert.equal(cardLineFindings("boxes-cards.tsx", card, added.get("client/boxes-cards.tsx")!).length, 1);
 });
 
-test("L7: the strong card line only in Boxes, Connections, Scheduled runs and Messages, Paseo's border on the plugin's cards in every other tab", async () => {
+test("L7: the strong card line only in Boxes, Connections, Scheduled runs, Messages and the threads screen, Paseo's border on the plugin's cards in every other tab", async () => {
   const { readdir } = await import("node:fs/promises");
   const files = (await readdir("client", { recursive: true })).filter((file) => /\.tsx?$/.test(file));
   const kinds = lineKinds();
@@ -622,10 +625,11 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
     ...importGraph("client/connections-screen.tsx"),
     ...importGraph("client/sb-runs-screen.tsx"),
     ...importGraph("client/sb-messages-screen.tsx"),
+    ...importGraph("client/sb-threads-screen.tsx"),
   ]);
   const files = [...graph.keys()].filter((file) => file.startsWith("client/"));
   // Every client file the two screens reach, however deep, not only the screens and the shared pieces.
-  for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
+  for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx", "client/sb-threads-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
     assert.ok(files.includes(file), file);
   }
   // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a service chip, the
