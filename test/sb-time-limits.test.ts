@@ -4,6 +4,7 @@
 // table" (issue #14). The limit is injected small; the handler must settle well within a second.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { settle, settlesWithin, waitAsLongAgain } from "./harness";
 import type { Host } from "./switchboard/harness";
 import { addRun, archivedAgents, archivedWorkspaces, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
 
@@ -16,20 +17,7 @@ function startLimited(t: TestContext): Promise<Host> {
 }
 
 /** Fails the test when `promise` has not settled by the deadline; a rejection counts as settled. */
-async function settles<T>(promise: Promise<T>, what: string): Promise<{ value: T } | { error: unknown }> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => resolve("late"), DEADLINE_MS);
-  });
-  const outcome = promise.then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error }),
-  );
-  const result = await Promise.race([outcome, late]);
-  clearTimeout(timer);
-  assert.notEqual(result, "late", `${what} did not settle`);
-  return result as { value: T } | { error: unknown };
-}
+const settles = <T>(promise: Promise<T>, what: string) => settlesWithin(promise, what, DEADLINE_MS);
 
 /** Fires `agent.turn.after` and fails the test when the handler has not settled by the deadline. */
 async function fireSettles(host: Host, event: unknown): Promise<void> {
@@ -223,4 +211,39 @@ test("the schedule list over many pages, each just inside the limit for one call
   const took = Date.now() - started;
   assert.equal(answer.runsRead, false);
   assert.ok(took < RPC_MS + 150, `answered after ${took} ms`);
+});
+
+// The turn handler's one time limit (IT manager, 2026-12-13): stage 1 and archive when done together never hold
+// Paseo's other `agent.turn.after` handlers longer than `turnAfterMs`, whatever the limit for one call.
+test("the turn handler ends within its own time limit, even when every Paseo call may take far longer", async (t) => {
+  const TURN_MS = 150;
+  const host = await start(t, undefined, { limits: { paseoCallMs: 5_000, turnAfterMs: TURN_MS } });
+  const run = addRun(host, { says: "silent" });
+  host.hang.refresh = true;
+  const started = Date.now();
+  await fireSettles(host, turnAfter(run));
+  const took = Date.now() - started;
+  assert.ok(took < TURN_MS + 300, `the handler took ${took} ms`);
+  assert.deepEqual(archivedAgents(host), []);
+  runLines(host);
+});
+
+test("reads that each answer within the limit for one call, but together run over the turn's limit, archive nothing", async (t) => {
+  const TURN_MS = 200;
+  const host = await start(t, undefined, { limits: { paseoCallMs: 5_000, turnAfterMs: TURN_MS } });
+  const run = addRun(host, { says: "silent" });
+  // Every Paseo call answers PACE_MS late: the run's decision alone takes three reads.
+  const PACE_MS = 120;
+  host.paced.by = async () => {
+    await settle(PACE_MS);
+  };
+  const started = Date.now();
+  await fireSettles(host, turnAfter(run));
+  const took = Date.now() - started;
+  assert.ok(took < TURN_MS + 300, `the handler took ${took} ms`);
+  host.paced.by = null;
+  // Anything still under way when the limit passed gets no time left for its reads: twice the handler's
+  // time, and at least the three reads after it, would let them end and archive.
+  await waitAsLongAgain(took, { times: 2, atLeastMs: 3 * PACE_MS });
+  assert.deepEqual(archivedAgents(host), []);
 });

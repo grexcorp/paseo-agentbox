@@ -63,7 +63,15 @@ The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's
 this plugin; it changes something in Paseo only while the messages document says
 `activeIn: "agent-vault"`; what it does before that is listed in docs/invariants.md, SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
-and sends one push for a report.
+and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
+request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
+listener whose requests are identified by the service token and the badge; it starts an agent for a message
+between projects, sends its replies back and archives it when done. Its stage 3 (server/switchboard/cron.ts,
+schedule-request.ts, request-decision.ts, agent-schedules.ts, writes.ts) creates, lists and deletes the schedules
+an agent asks for through that listener, each in the agent's own project and named with a mark signed for it; the
+settings screen lists them and deletes one. Its takeover (server/switchboard/takeover.ts and the takeover RPCs in
+index.ts) reads Switchboard's settings file and keys when the owner asks and takes them over; the listen port is
+the lock between the two plugins.
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -105,6 +113,36 @@ Severity:
   one Switchboard marked); a push carries anything of a run's answer beyond the count and the tags,
   or is retried; a log line carries a run's answer or an error's message; or its `agent.turn.after`
   handler rejects, so another handler of the hook may not run.
+  For the Switchboard part's stage 2: a request counts as sent by another agent than the one whose
+  full ID and badge passed with the service token, or by an archived agent or one without a project;
+  a badge, the service token, its hash or the secret leaves the process (logs, errors, RPC answers,
+  agent instructions); two refusals other than 413, 429 and 503 answer differently; the listener
+  binds `0.0.0.0` or `::`, listens while `activeIn` is not `agent-vault`, stage 2 is off or the
+  settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
+  of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
+  or text the request already held (the vault's session variables too), or makes a start wait longer
+  than the instructions' time limit; a message's text reaches its agent other than framed as data
+  between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
+  thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
+  while its pair is not allowed, also with an older record put back into the agent's metadata
+  (except the rest window SN4 in docs/invariants.md names: while the job moves between the two
+  plugins within a thread's 7 days, an older record put back gets the thread at most 5 replies
+  beyond its limit from this plugin, plus whatever Switchboard allowed; the part itself sending a
+  sixth reply on one thread is a blocker without exception); or the turn handler's
+  reads together run past `turnAfterMs`.
+  For the Switchboard part's stage 3: a schedule is created, listed or deleted in another project
+  than the requesting agent's own; a schedule without a mark that verifies for its project is counted,
+  listed or deleted (also from the settings screen); a create gets past the project's switch, the
+  rate limit, the cap, the minimum interval between runs, the maximum expiry or the approved
+  providers and modes; a prompt reaches the CLI other than as its last argument after `--`, or
+  reaches a list, a log line, an error, an answer or a push; or a schedule is created or deleted
+  while `activeIn` is not `agent-vault`.
+  For the takeover from Switchboard: a file of Switchboard's is written, renamed or deleted; a file
+  is read through a symlink, owned by another user, open to others or past its size limit; the
+  secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the
+  settings); the import replaces the keys while the document says `agent-vault`; or the part acts
+  while another server holds the listen port, or while keys this start refused leave the listen port
+  unknown, as TK4 in docs/invariants.md states it.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a

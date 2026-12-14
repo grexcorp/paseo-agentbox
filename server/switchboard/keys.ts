@@ -10,11 +10,10 @@
 // its files is refused rather than used. They are written only through `DataFolder` (folder 0700, files
 // 0600). They are read once at the start, so the hooks can compute badges without waiting.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { REPLY_LIMIT, THREAD_DAYS } from "../../shared/switchboard/rpc";
 import type { DataFolder, FileWrite } from "../data-dir";
+import { checkFolder, readPrivateFile } from "./private-file";
 import { storeError } from "./texts";
 
 const FOLDER = "switchboard";
@@ -24,6 +23,13 @@ const FINGERPRINT_FILE = "fingerprint";
 const HEX_32 = /^[0-9a-f]{64}$/;
 /** What a key file may hold at most; anything larger is malformed and not read further. */
 const MAX_FILE_BYTES = 64;
+
+/** A key file of `uid` (`readPrivateFile`), null when it does not exist; content that is not 64 lower-case hex digits is refused. */
+async function readKeyFile(path: string, uid: number | undefined): Promise<string | null> {
+  const content = await readPrivateFile(path, uid, MAX_FILE_BYTES);
+  if (content !== null && !HEX_32.test(content)) throw storeError.malformed(path);
+  return content;
+}
 
 // ---- Badges and the service token ----
 
@@ -114,7 +120,9 @@ const isText = (value: unknown): value is string => typeof value === "string" &&
 /**
  * The record `value` if it is a thread record the plugin sealed for the agent `holder`, else null:
  * the fields with their types, `replies` a whole number from 0 to 5, `done` absent or true, and a MAC that
- * verifies (constant-time). A record edited, or copied from another agent, is null.
+ * verifies (constant-time). A record edited, or copied from another agent, is null. The MAC says nothing of
+ * freshness: an older record sealed for the same holder (fewer replies, no `done`) verifies too, so a decision
+ * takes the record through `ThreadState.fresh` (`thread-state.ts`), which counts it for no more than the part did.
  */
 export function verifyThread(secret: Buffer, holder: string, value: unknown): ThreadRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
@@ -203,53 +211,6 @@ function fingerprintOf(secretHex: string, tokenHashHex: string | null): string {
 }
 
 /**
- * Checks that `dir` is a real folder of `uid`, or does not exist (false). Refuses a symlink, anything
- * but a folder, a folder of another user and, with `strict`, one others can open.
- */
-async function checkFolder(dir: string, uid: number | undefined, strict: boolean): Promise<boolean> {
-  let st;
-  try {
-    st = await lstat(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-  if (st.isSymbolicLink() || !st.isDirectory()) throw storeError.notAFolder(dir);
-  if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(dir, st.uid);
-  if (strict && (st.mode & 0o077) !== 0) throw storeError.openToOthers(dir);
-  return true;
-}
-
-/**
- * Reads a key file of `uid`, null when it does not exist. Refuses a symlink, anything but a plain file
- * (opened without blocking, so a FIFO is refused rather than waited on), a file of another user, one others
- * can open, and content that is not 64 lower-case hex digits.
- */
-async function readKeyFile(path: string, uid: number | undefined): Promise<string | null> {
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return null;
-    if (code === "ELOOP") throw storeError.symlink(path);
-    throw error;
-  }
-  try {
-    const st = await handle.stat();
-    if (!st.isFile()) throw storeError.notAFile(path);
-    if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(path, st.uid);
-    if ((st.mode & 0o077) !== 0) throw storeError.openToOthers(path);
-    if (st.size > MAX_FILE_BYTES) throw storeError.malformed(path);
-    const content = await handle.readFile("utf8");
-    if (!HEX_32.test(content)) throw storeError.malformed(path);
-    return content;
-  } finally {
-    await handle.close();
-  }
-}
-
-/**
  * The secret and the token hash, held in memory once read. Neither shows when the keys are logged,
  * inspected or turned into JSON; what they hand out is a copy. Changes run one after another, so the
  * files of one never interleave with another's, and the values held change only once the files landed.
@@ -318,14 +279,25 @@ export class SwitchboardKeys implements BadgeKey {
    * as 64 lower-case hex digits each. Allowed only while the part is inactive; the caller checks.
    */
   importFrom(secretHex: string, tokenHashHex: string | null): Promise<void> {
-    if (!HEX_32.test(secretHex)) return Promise.reject(storeError.notStorable("secret"));
-    if (tokenHashHex !== null && !HEX_32.test(tokenHashHex)) return Promise.reject(storeError.notStorable("token hash"));
+    const refused = notImportable(secretHex, tokenHashHex);
+    if (refused !== null) return Promise.reject(refused);
     return this.#change(async () => {
-      if (tokenHashHex === null) await this.#data.remove(join(this.#dir, TOKEN_HASH_FILE));
-      await this.#data.writeTogether(filesOf(this.#dir, secretHex, tokenHashHex));
+      await writeSet(this.#data, this.#dir, secretHex, tokenHashHex);
       this.#secretHex = secretHex;
       this.#tokenHashHex = tokenHashHex;
     });
+  }
+
+  /**
+   * Writes Switchboard's values over keys `open` refused (task 10's way back, for keys that do not belong
+   * together) and returns them, held: the same files and checks as `importFrom`, without opening what is there.
+   * Allowed only while the part is inactive and holds no keys; the caller checks.
+   */
+  static async replace(data: DataFolder, secretHex: string, tokenHashHex: string | null): Promise<SwitchboardKeys> {
+    const refused = notImportable(secretHex, tokenHashHex);
+    if (refused !== null) throw refused;
+    await writeSet(data, join(data.dir, FOLDER), secretHex, tokenHashHex);
+    return new SwitchboardKeys(data, secretHex, tokenHashHex);
   }
 
   /** Nothing of the values, whatever turns the keys into text. */
@@ -342,6 +314,19 @@ export class SwitchboardKeys implements BadgeKey {
     this.#queue = done.catch(() => undefined);
     return done;
   }
+}
+
+/** Why the values cannot be taken over (each 64 lower-case hex digits, the token hash or null), or null. */
+function notImportable(secretHex: string, tokenHashHex: string | null): Error | null {
+  if (!HEX_32.test(secretHex)) return storeError.notStorable("secret");
+  if (tokenHashHex !== null && !HEX_32.test(tokenHashHex)) return storeError.notStorable("token hash");
+  return null;
+}
+
+/** Writes a whole set into `dir`: a token hash left from before removed first when there is none. */
+async function writeSet(data: DataFolder, dir: string, secretHex: string, tokenHashHex: string | null): Promise<void> {
+  if (tokenHashHex === null) await data.remove(join(dir, TOKEN_HASH_FILE));
+  await data.writeTogether(filesOf(dir, secretHex, tokenHashHex));
 }
 
 /**

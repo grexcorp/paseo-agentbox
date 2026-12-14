@@ -11,9 +11,9 @@ export interface Stage1Deps extends RunWriteDeps {
   log: (line: string) => void;
 }
 
-export function createStage1(deps: Stage1Deps) {
+export function createStage1(stage: Stage1Deps) {
   /** Marks the run, then acts. Returns the decision's log line, or null for a run left alone. */
-  async function handle(event: TurnAfter, paseo: PaseoCalls): Promise<string | null> {
+  async function handle(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls): Promise<string | null> {
     const runId = event.agent.id;
     const marked = await markRun(deps, event, paseo);
     if (marked.kind === "nothing") return null;
@@ -35,15 +35,18 @@ export function createStage1(deps: Stage1Deps) {
     }
   }
 
-  /** The `agent.turn.after` handler. It never throws; one run is handled at a time. */
-  function turnAfter(event: TurnAfter, paseo: PaseoCalls): Promise<void> {
+  /**
+   * The `agent.turn.after` handler. It never throws; one run is handled at a time. `reads` replaces the deps' reads
+   * for this event: the turn handler's reads under its one time limit.
+   */
+  function turnAfter(event: TurnAfter, paseo: PaseoCalls, reads: RunWriteDeps["reads"] = stage.reads): Promise<void> {
     const runId = event.agent.id;
     return queue.run(runId, async () => {
       try {
-        const line = await handle(event, paseo);
-        if (line !== null) deps.log(line);
+        const line = await handle({ ...stage, reads }, event, paseo);
+        if (line !== null) stage.log(line);
       } catch (error) {
-        deps.log(stage1Text.unexpected(runId, error));
+        stage.log(stage1Text.unexpected(runId, error));
       }
     });
   }

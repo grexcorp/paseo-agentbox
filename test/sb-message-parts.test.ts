@@ -5,6 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import fc from "fast-check";
 import { BODY_CAP, TEXT_CAP, bodyFields, parseObject, readBody } from "../server/switchboard/body";
@@ -14,6 +17,8 @@ import { THREAD_KEY, sealThread, type ThreadFields } from "../server/switchboard
 import { RATE_WINDOW_MS, createRateWindow } from "../server/switchboard/rate";
 import type { PaseoProject, Reads } from "../server/switchboard/reads";
 import type { TurnAfter } from "../server/switchboard/run-decision";
+import { ThreadState } from "../server/switchboard/thread-state";
+import { DataFolder } from "../server/data-dir";
 import { doneText } from "../server/switchboard/texts";
 import type { PaseoCalls } from "../server/stop";
 import { RATE_LIMIT_MAX, settingsSchema, type Settings } from "../shared/switchboard/settings";
@@ -525,6 +530,9 @@ const QUIET = new Set(["outcome-not-completed", "no-store", "agent-gone", "archi
 
 const PASEO = {} as PaseoCalls;
 
+/** The part's count of replies with nothing counted yet: every case's record counts as it stands. */
+const NO_COUNTS = ThreadState.open(new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-done-")), "data"), { land: (write) => write() }));
+
 async function runDone(c: DoneCase): Promise<{ decision: DoneDecision; agentRead: boolean; settingsRead: boolean }> {
   let stopped = c.stopped === "from-start";
   let agentRead = false;
@@ -552,7 +560,9 @@ async function runDone(c: DoneCase): Promise<{ decision: DoneDecision; agentRead
       return { state: "ready", values: SETTINGS_VALUES.get(`${c.active}/${c.stage2}/${c.rule}/${c.archiveWhenDone}`)! };
     },
   });
+  const counts = await NO_COUNTS;
   const deps: DoneDecisionDeps = {
+    threads: () => counts,
     reads: (paseo) => {
       assert.equal(paseo, PASEO, "the reads use the Paseo handle the hook gave");
       return reads;

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
+  and *Done*, *Move* and *Clear Groups* close their dialog only once the groups are saved; when the write fails the
+  input stays and the toast says so. While a write runs, the dialog's buttons and fields (but *Cancel*) are disabled,
+  so a second write cannot repeat it, and a dialog cancelled meanwhile is not closed or changed by its late answer.
+  *Add* on the Claude accounts screen and its field are disabled the same way while the account is being added.
+- Groups whose read failed (they may be fine) offer *Reload*, no longer *Clear Groups…*, which is offered only for
+  groups that do not match. Its dialog closes by itself once the groups can be read again, and a reset of any
+  settings document is made only while it does not match, so valid groups or settings are never reset.
 - The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own text does, in every tab:
   small and body text, titles and big numbers, and what holds text with them (buttons, account and project marks,
   radios, icons, the search field and the dialogs' text fields, the Connections tab's columns and the map's least

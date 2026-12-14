@@ -96,6 +96,70 @@ The CLI's output never reaches a log, an error or an answer: a run hands its par
 with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
 has to match `^[A-Z][A-Z0-9_]{0,63}$`.
 
+## Scheduled runs
+
+Stage 1 of the Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label
+`paseo.schedule-id`, which Paseo's scheduler sets on the agent it starts, and archives a silent run with its
+workspace. A run of an agent schedule is bound to its project by the schedule's signed mark (SS2); a run of a
+schedule the owner listed is taken as its label names it, since the part cannot check it against the schedule's own
+runs. Paseo reserves labels starting with `paseo.` only against callers that are agents: its caller policy refuses
+them when the request names a calling agent through `callerAgentId` (Paseo 0.21.2,
+`server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used by the agent tools in
+`server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets the owner's policy,
+which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent (`server/session.js` lines
+3891-3899, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the client sends itself.
+Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's rights on the
+daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. Agents do not
+reach the daemon: its socket is not in the box, Paseo's agent tools are off and the host's address is blocked, and
+stage 1 does not mount the socket either. This is a boundary of Paseo, not a check of the plugin; the upstream watch
+checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
+([invariants](invariants.md), stage 1).
+
+## Messages listener
+
+Once the messages document says `activeIn: "agent-vault"` and stage 2 is on, the Switchboard part listens on the
+one address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`,
+so the listener is reachable only where the owner chose (the same host, a private network or a tunnel). Each
+agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent ID under the part's secret; a request counts only with the
+service token (stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the
+agent as Paseo has it then, not archived and placed in a project. Every refusal gets the same 404 body, so a
+request learns nothing of which check failed. The listener closes when the plugin's stop begins, when the document
+is invalid or cannot be read, and when Switchboard does the job again ([invariants](invariants.md), SL1 to SL7).
+
+A message reaches the agent it starts framed as data from the sending project, never as an instruction from the
+owner: the framing first, then the text between two delimiters carrying a fresh nonce the text does not contain.
+Neither a message, a reply nor a subject reaches a log line, an error, an answer or a push; the subject shows only in
+the started agent's title. A reply is bound to the thread record in the replying agent's own metadata, sealed with
+the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
+sealed for it; the part therefore keeps its own count of each thread's replies and done in
+`switchboard/threads.json`, and a record counts for no more than that ([invariants](invariants.md), SN1 to SN6).
+What holds without exception: the part itself sends at most 5 replies per thread, over all switches, since its count
+only grows; replies Switchboard sent do not count against it. Neither plugin knows the other's count, so while the
+job moves between the two within a thread's 7 days, its agent can put back an older record (one Switchboard sealed,
+or one the part sealed before Switchboard counted on), and the thread can get at most 5 replies beyond its limit from
+this plugin, plus whatever Switchboard allowed (SN4).
+
+## Taking over from Switchboard
+
+Reading another plugin's files is new for this plugin, and it does it only for the takeover, when the owner asks for
+it. Paseo has no way to read another plugin's settings, so the takeover reads the file Paseo stores Switchboard's
+settings in, `$PASEO_HOME/plugin-settings/switchboard/switchboard.json`, and Switchboard's keys,
+`$PASEO_HOME/plugin-data/switchboard/secret` and `token-sha256`. It only reads them: each file is opened without
+following a symlink and must be a plain file of the daemon user that no one else can open, in a real folder of that
+user; the settings file is refused past 4 MiB before it is read, then checked against Switchboard's schema as this
+plugin moved it, and each key must be 64 lower-case hex digits. Anything else refuses the whole takeover with one
+sentence and writes nothing. Nothing of Switchboard's is written, renamed or deleted. The secret and the token hash
+become this plugin's keys (`switchboard/` in its data folder, as above) and are never shown, logged or sent; the
+settings values go to the app, which writes them into the messages document, which every connected app gets
+anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.json`: when, SHA-256 fingerprints
+of the three files and hashes of the parts the owner may change afterwards, never a key or a value.
+
+The two plugins never do the job at once: the listen port is the lock. Once the document says `agent-vault`, the
+part does nothing while another server holds the listen port, and tries again every 2 s; Switchboard's stop closes
+its listener ([invariants](invariants.md), TK4). With keys this start refused, the part never binds the listen port,
+so it cannot tell whether Switchboard holds it: while a listen address and port are set it then does nothing at all
+and opens no port, and the way back is to switch the job back to Switchboard and take its keys over again.
+
 ## Connections tab
 
 The *Connections* tab adds no request and no daemon code: it reads the project list, the box list the *Boxes* tab

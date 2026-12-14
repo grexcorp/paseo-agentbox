@@ -87,7 +87,9 @@ A settings document past the limit (written by hand or by another program) does 
 refused before any project is read. The plugin then treats it like any document it cannot read: the daemon logs
 that the document is invalid and keeps the settings it applied last (after a daemon start there are none, so
 agents start without a session and without an account), and the settings screen says the settings cannot be
-read and offers *Reload* and *Reset*.
+read and offers *Reload* and *Reset*. When reading the settings failed instead (they may be fine), it offers only
+*Reload*; a reset is made only while the document does not match, so one read again meanwhile is not reset. The
+Claude accounts screen does the same with its document.
 
 ## What a launch gets
 
@@ -145,11 +147,17 @@ Paseo does not remove it when you uninstall the plugin.
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
 
+- `switchboard/takeover.json` (mode 600): written by the takeover from Switchboard: when, SHA-256 fingerprints of
+  Switchboard's settings file and keys then, and a hash and count of the schedules, pairs and project rules taken
+  over, so the app can say what changed since. Never a key or a settings value.
+
   Keys that do not belong together are refused at every start: the log says "the stored keys do not belong
-  together", and messages and schedules set by agents stay off until the keys are stored again. The way back
-  today: delete the `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks
-  of schedules set by agents made with the old secret then no longer verify, and a service token set before has to
-  be set again.
+  together", and messages and schedules set by agents stay off until the keys are stored again; while the job is
+  moved here and a listen address and port are set, scheduled runs are not tidied up either. The way back: take
+  the keys over from Switchboard again (the takeover, while Switchboard still does the job); they work at once.
+  Without Switchboard's keys at hand, delete the `switchboard/` folder; the next start makes a new secret. Badges,
+  thread records and the marks of schedules set by agents made with the old secret then no longer verify, and a
+  service token set before has to be set again.
 
 **Who can read the credentials.** The files belong to the daemon user. Every process of that user can read them,
 and that includes every agent Paseo starts as that user. So storing the credentials here only protects them from
@@ -279,7 +287,9 @@ were made, and the rows in no group follow under *Other*; an empty group says ho
 be folded away with its heading; which ones are folded is kept on this device only (in the plugin's device
 settings, per host), not shared with other apps. *Edit Groups…* renames groups (saved with *Done*, dropped with *Cancel*; two groups can swap names), deletes one
 (its rows go to *Other*) and adds one. *Move to Group…* under a row's *More* (*Group: NAME…* once it has one)
-moves the row to a group, to none, or to a new group named there.
+moves the row to a group, to none, or to a new group named there. Each keeps what was typed until the groups are
+saved: *Add* empties its field and *Done* and *Move* close their dialog only then, and the dialog's buttons and
+fields (but *Cancel*) stay disabled while the write runs; when the write fails, a toast says so and the input stays.
 
 A row's place is kept by its key: `box:NAME` for a row with a box name (a project whose folder name is a box
 name no other project has, or a box no project uses, the shared box too), so a box deleted and made again keeps
@@ -292,7 +302,9 @@ nor rewrite: `{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>
 limit; one to a group that is gone is ignored. Like every settings document it is sent to every connected app;
 it holds names only. A document that does not match (for example one a newer plugin version wrote) shows as no
 groups, with one notice; its *Clear Groups…* asks once and then starts again with no groups (the boxes do not
-change).
+change). The dialog closes once the groups are cleared, or by itself when they can be read again meanwhile, and
+nothing is cleared then. When reading the groups failed (they may be fine), the notice offers *Reload* instead,
+never a clear.
 
 ## Calls of the Boxes tab
 
