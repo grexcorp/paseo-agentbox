@@ -502,14 +502,22 @@ test("RB5: each hook handler of the Switchboard part has the share hookShares gi
     // Every handler of the hook, as Paseo calls them: each gets its share, and the test lets it run out.
     const handlers = h.hookHandlers().filter(([registered]) => registered === name).map(([, handler]) => handler);
     const own: number[] = [];
+    const readSettings: boolean[] = [];
     for (const handler of handlers) {
       const before = run.budgets.length;
+      const reads = run.messagesReads();
       const answer = watched(handler(ANY_HOOK));
       const given = run.budgets.slice(before);
       assert.equal(given.length, 1, `a handler of ${name} gets one share`);
       own.push(given[0]!.ms);
       given[0]!.fire();
       await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
+      readSettings.push(run.messagesReads() > reads);
+    }
+    if (name === "agent.turn.after") {
+      // The Claude accounts' handler is registered first and the part's last, so Paseo calls the part's after it.
+      assert.equal(index, handlers.length - 1, "the Switchboard part's handler is the last handler of agent.turn.after");
+      assert.ok(readSettings.at(-1), "the last handler of agent.turn.after is the Switchboard part's: it read its settings");
     }
     const share = own[index]!;
     assert.equal(share, fromHookShares[name], `the part's share of ${name} is the one hookShares gives it`);
