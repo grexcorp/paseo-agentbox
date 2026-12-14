@@ -110,12 +110,13 @@ function timer(ms: number, run: () => void): () => void {
 }
 
 /**
- * What is left of a time limit of `ms` started now, at least 1 ms (a CLI time limit of 0 would mean none). It runs
- * on the monotonic clock, as the timers of the request's share do: a wall clock set back never lengthens it.
+ * What is left of a time limit of `ms` started now, in whole ms rounded down (the logs name it), at least 1 ms (a CLI
+ * time limit of 0 would mean none). It runs on the monotonic clock, as the timers of the request's share do: a wall
+ * clock set back never lengthens it.
  */
 function timeLeft(ms: number): () => number {
   const end = performance.now() + ms;
-  return () => Math.max(1, end - performance.now());
+  return () => Math.max(1, Math.floor(end - performance.now()));
 }
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
