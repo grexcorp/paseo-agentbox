@@ -5,8 +5,9 @@ import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { sameData } from "../shared/same-data";
+import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { useBoxList } from "./box-list";
-import { cardLineColor, mapLineColors, markColors, openCardEdge, strongerColors } from "./colors";
+import { cardLineColor, mapLineColors, markColors, openCardEdge, pillColors, routeLineColor, strongerColors } from "./colors";
 import {
   connectionsView,
   showProject,
@@ -19,30 +20,40 @@ import {
   type MoreView,
   type PickRow,
   type ProjectRow,
+  type RouteLine as MoreRoute,
+  type RouteRow,
   type Section,
   type TabState,
   type Tile,
 } from "./connections-list";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
-import { columns, columnsShown, MAP, mapWidth, moreColumns, PROJECT_CARD, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
-import { mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
-import { connectionsModel, loaded } from "./connections-model";
+import { columns, columnsShown, MAP, moreColumns, PROJECT_CARD, projectNodeHeight, ROUTE_MARK, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
+import { mapLeast, mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
+import { connectionsModel, loaded, readOf, type RouteEnd as End } from "./connections-model";
+import { ConnectionsSheet } from "./connections-sheet";
+import { useSbLists } from "./connections-sheet-reads";
+import { idLabel, leftOf, removedProjects } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
+import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
+import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { CARD_RADIUS, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
 import { typeScale, type TypeScale } from "./type-scale";
-import { AccountMark, AccountPiece, AttentionCard, Button, CountPill, Facts, type FactJump, ProjectMark, StateDot, StateLine } from "./visuals";
+import { AccountMark, AccountPiece, AttentionCard, Button, CountPill, Facts, type FactJump, ProjectMark, ProjectName, StateDot, StateLine, usePhone } from "./visuals";
 
 /**
  * The Connections tab: what each project of this host uses (its box, its Claude account, its
- * Agent Vault services), as a list sorted by project, by account or by service, or, on a wide
- * screen, as a map. View only: it reads what the other tabs read (the box list with the Boxes tab's
- * query, the two settings documents, Paseo's project list) and changes nothing but which view this
- * device shows; each line jumps to the tab where it is changed. What it shows comes from the model
- * (`client/connections-model.ts`) and the list and the map made of it (`client/connections-list.ts`,
- * `client/connections-map.ts`), names only, as plain text.
+ * Agent Vault services) and which projects may message each other (its routes), as a list sorted by
+ * project, by account, by service or by route, or, on a wide screen, as a map. It reads what the
+ * other tabs read (the box list with the Boxes tab's query, the settings documents, the notes on the
+ * pair rules and the listener's state with the Messages tab's keys, Paseo's project list) and changes
+ * which view this device shows; each line jumps to the tab where it is changed. While the job of
+ * messages is here, "Change…" opens a project's sheet (`client/connections-sheet.tsx`), the one place
+ * the tab writes: its routes, its rules for schedules set by agents and its service list. What it
+ * shows comes from the model (`client/connections-model.ts`) and the list and the map made of it
+ * (`client/connections-list.ts`, `client/connections-map.ts`), names only, as plain text.
  */
 export function ConnectionsScreen(props: PluginSurfaceProps) {
   return <Connections key={props.host.id} {...props} />;
@@ -67,27 +78,47 @@ const BOTTOM_SPACE = 32;
 function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const nav = useNav();
   // The Boxes tab's query, so both tabs show one box list.
-  const { answer } = useBoxList();
+  const { answer, pace } = useBoxList();
   const vaultSettings = useVaultSettings();
   const claudeSettings = useSettings(claudeSettingsDefinition);
+  // The routes: the messages document, and what a route's state reads besides it, with the Messages tab's keys, as
+  // often as the box list is read.
+  const messages = loaded(useSettings(messagesDefinition));
+  const messagesValues = typeof messages === "string" ? null : messages;
+  const notes = usePairNotes(messagesValues, pace);
+  const listener = useListenerStatus(messagesValues, pace);
   const { projects, refs } = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   const views = useViewChoice();
+  // The project whose sheet "Change" is open; null while none is.
+  const [sheet, setSheet] = useState<string | null>(null);
 
+  const vaultLoaded = loaded(vaultSettings);
+  const vaultKnown = readOf(vaultLoaded);
   const model = connectionsModel({
     projects,
     boxes: answer,
-    vault: loaded(vaultSettings),
+    vault: vaultLoaded,
     claude: loaded(claudeSettings),
+    messages,
+    notes: notesRead(notes),
+    listener: known(listener),
     now: Date.now(),
   });
   const view = connectionsView(model, state);
+  // Changes are offered only while the job is here (`jobHere`, through the model); Paseo's lists are read only then,
+  // for the projects Paseo no longer lists and the sheet's choices.
+  const editable = messagesValues !== null && !model.withSwitchboard;
+  const { latest } = useSbLists(editable);
+  // What is left of each project Paseo no longer lists, as Switchboard's list of removed projects said it.
+  const removed = editable ? removedProjects(messagesValues, latest, projects).map((id) => ({ id, label: idLabel(id), left: leftOf(messagesValues, id, projects, null) })) : [];
+  const change = editable ? (id: string) => setSheet(id) : undefined;
   // Paseo's Interface size, worked out once per drawing: the text and every width that holds text follow it.
   const scale = typeScale(theme.fontSize);
-  const compact = layout.compact || (width !== null && width < wideMin(scale));
-  const fits = width === null || width >= mapWidth(model.accounts.length, model.entries?.length ?? 0, scale);
+  const compact = layout.compact || (width !== null && width < wideMin(scale, view.columns.routes !== null));
+  const fits = width === null || width >= mapLeast(model, scale);
   const shown = shownView(views.chosen, compact, fits);
   const map = shown === "map" ? mapView(model, selection) : null;
   // A selection whose item has gone is cleared, so it does not come back with the item.
@@ -118,7 +149,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
       ) : null}
       {shown === "list" ? (
         <>
-          <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 10 }}>
+          <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
             {view.tiles.map((tile) => (
               <TileButton key={tile.pivot} tile={tile} look={look} onPress={() => setState((s) => ({ ...s, pivot: tile.pivot }))} />
             ))}
@@ -145,7 +176,15 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
             onJump={jump}
           />
           {map.card !== null ? (
-            <MapCardView card={map.card} columns={view.columns} look={look} onPick={(id) => setSelection({ kind: "project", key: id })} onJump={jump} />
+            <MapCardView
+              card={map.card}
+              columns={view.columns}
+              refs={refs}
+              look={look}
+              onPick={(id) => setSelection({ kind: "project", key: id })}
+              onJump={jump}
+              onChange={change}
+            />
           ) : null}
         </>
       ) : null}
@@ -162,6 +201,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
               <ProjectLine
                 key={row.id}
                 row={row}
+                onChange={change}
                 refs={refs}
                 compact={compact}
                 columns={view.columns}
@@ -169,21 +209,82 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 onToggle={() => setState((s) => toggleProject(s, row.id))}
                 onJump={jump}
               />
-            ) : (
+            ) : row.kind === "pick" ? (
               <PickLine key={row.id} row={row} refs={refs} look={look} onPress={() => setState((s) => showProject(s, row.id))} />
+            ) : (
+              <RouteLine key={row.id} row={row} refs={refs} look={look} onChange={change} />
             ),
           )}
         </ListSection>
       ))}
+      {(map !== null || state.pivot === "projects") && removed.length > 0 && change !== undefined ? <RemovedCard rows={removed} look={look} onChange={change} /> : null}
+      {sheet !== null && messagesValues !== null ? (
+        <ConnectionsSheet
+          key={sheet}
+          projectId={sheet}
+          projects={projects}
+          messages={messagesValues}
+          vault={vaultKnown}
+          routes={model.routes ?? []}
+          theme={theme}
+          close={() => setSheet(null)}
+          onJump={(tab) => {
+            setSheet(null);
+            nav.openTab(tab);
+          }}
+        />
+      ) : null}
     </View>
   );
 }
 
-/** A big number that also chooses what the list is sorted by: the chosen one filled, the others as cards. */
+/**
+ * The projects Paseo no longer lists that the messages document still holds settings for, below the list by projects
+ * and below the map, each by its ID with what is left of it and "Change…", whose sheet offers only Remove Its Settings.
+ */
+function RemovedCard({ rows, look, onChange }: { rows: ReadonlyArray<{ id: string; label: string; left: string }>; look: Look; onChange(id: string): void }) {
+  const { theme, quiet, scale } = look;
+  return (
+    <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <SettingsRow label={CONNECTION_TEXTS.removedTitle} hint={CONNECTION_TEXTS.removedHint} />
+      {rows.map((row) => (
+        <View key={row.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: ROW_PADDING, paddingVertical: 8 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base }}>
+              {row.label}
+            </Text>
+            <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.left}</Text>
+          </View>
+          <ChangeButton title={row.label} theme={theme} onPress={() => onChange(row.id)} />
+        </View>
+      ))}
+    </AttentionCard>
+  );
+}
+
+/** "Change…", read with the project it changes. */
+function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginTheme; onPress(): void }) {
+  return <Button kind="plain" label={CONNECTION_TEXTS.change} accessibilityLabel={CONNECTION_TEXTS.changeLabel(title)} onPress={onPress} theme={theme} />;
+}
+
+/** "Change…" below a project's More panel, at its right end. */
+function ChangeLine({ title, card, look, onPress }: { title: string; card: CardShape; look: Look; onPress(): void }) {
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: card.paddingX, paddingVertical: 6 }}>
+      <ChangeButton title={title} theme={look.theme} onPress={onPress} />
+    </View>
+  );
+}
+
+/**
+ * A big number that also chooses what the list is sorted by: the chosen one filled, the others as cards; the mark of
+ * one that needs a look beside the number. On a phone two to a line, so no label is cut.
+ */
 function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
   const { theme, quiet, scale } = look;
   const { foreground, surface0, surface1, surface2 } = theme.colors;
   const unreadable = tile.state === "unreadable";
+  const phone = usePhone();
   return (
     <Pressable
       accessibilityRole="tab"
@@ -191,7 +292,9 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
       accessibilityState={{ selected: tile.chosen }}
       onPress={onPress}
       style={({ pressed }) => ({
-        flex: 1,
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: phone ? "40%" : 0,
         minWidth: 0,
         paddingHorizontal: 14,
         paddingVertical: 12,
@@ -201,19 +304,32 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
         backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
       })}
     >
-      <Text
-        style={{
-          color: tile.chosen ? surface0 : unreadable ? quiet : foreground,
-          fontSize: unreadable ? scale.smallPlus : scale.number, lineHeight: scale.numberLine,
-          fontWeight: unreadable ? "400" : "700",
-        }}
-      >
-        {tile.value}
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text
+          style={{
+            color: tile.chosen ? surface0 : unreadable ? quiet : foreground,
+            fontSize: unreadable ? scale.smallPlus : scale.number, lineHeight: scale.numberLine,
+            fontWeight: unreadable ? "400" : "700",
+          }}
+        >
+          {tile.value}
+        </Text>
+        {tile.attention ? <LookMark size={scale.px(18)} theme={theme} /> : null}
+      </View>
       <Text style={{ color: tile.chosen ? surface0 : quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
         {tile.label}
       </Text>
     </Pressable>
+  );
+}
+
+/** The mark of something that needs a look (a route that does not work): the warning icon, in the warning colour, read as its words. */
+function LookMark({ size, theme }: { size: number; theme: PluginTheme }) {
+  const warning = pillColors("warning", theme.colors);
+  return (
+    <View accessible accessibilityLabel={CONNECTION_TEXTS.needsLook}>
+      <Icon name={warning.icon} size={size} color={warning.text} />
+    </View>
   );
 }
 
@@ -299,12 +415,18 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
       {columns.box !== null ? <Cell width={wide.box}>{label(columns.box)}</Cell> : null}
       {columns.account !== null ? <Cell width={wide.account}>{label(columns.account)}</Cell> : null}
       {columns.services !== null ? <Cell width={wide.services}>{label(columns.services)}</Cell> : null}
+      {columns.routes !== null ? (
+        <Cell width={wide.routes}>
+          <View style={{ width: ROUTE_MARK }} />
+          {label(columns.routes)}
+        </Cell>
+      ) : null}
       <Cell width={wide.toggle} />
     </View>
   );
 }
 
-/** A section: its head (an account's mark, the title, the count and what follows it), then its rows in one card. */
+/** A section: its head (an account's mark, the title, the count pill and what follows it), then its rows in one card. */
 function ListSection({
   section,
   header,
@@ -319,7 +441,6 @@ function ListSection({
   children: ReactNode;
 }) {
   const { theme, quiet, scale } = look;
-  const count = CONNECTION_TEXTS.countLine(section.count, section.extra);
   return (
     <View style={{ gap: 10, marginTop: 6 }}>
       <View accessibilityRole="header" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, paddingHorizontal: 4 }}>
@@ -328,7 +449,8 @@ function ListSection({
         ) : (
           <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{section.title}</Text>
         )}
-        <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{count}</Text>
+        <CountPill count={section.rows.length} accessibilityLabel={section.count} theme={theme} />
+        {section.extra !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{section.extra}</Text> : null}
       </View>
       {section.notice !== null ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 4 }}>
@@ -364,9 +486,10 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
 
 /**
  * A project by projects, in fixed columns that line up from row to row: wide, one line (the project's
- * mark and title, box, account, services, More); compact, the mark, title and More on the first line
+ * mark and title, box, account, services, routes, More); compact, the mark, title and More on the first line
  * and the columns, at the same widths, on the second, the services on a third where large text leaves
- * the account too little beside them (`servicesBelow`). More opens the three lines in place.
+ * the account too little beside them (`servicesBelow`), and the routes on a line of their own. More opens
+ * the project's lines in place.
  */
 function ProjectLine({
   row,
@@ -376,6 +499,7 @@ function ProjectLine({
   look,
   onToggle,
   onJump,
+  onChange,
 }: {
   row: ProjectRow;
   refs: ProjectRefs;
@@ -384,6 +508,8 @@ function ProjectLine({
   look: Look;
   onToggle(): void;
   onJump(jump: Jump): void;
+  /** Opens a project's sheet "Change"; absent while nothing can be changed here. */
+  onChange?(id: string): void;
 }) {
   const { theme, quiet, scale } = look;
   const more = row.more;
@@ -404,6 +530,16 @@ function ProjectLine({
       <Cell width={cols.services} grow={compact}>
         <Text numberOfLines={1} style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
           {row.services}
+        </Text>
+      </Cell>
+    ) : null;
+  // The routes' count after the slot of the mark of a route that needs a look, kept empty without one.
+  const routesCell =
+    row.routes !== null ? (
+      <Cell width={cols.routes} grow={compact}>
+        <View style={{ width: ROUTE_MARK }}>{row.routes.attention ? <LookMark size={12} theme={theme} /> : null}</View>
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
+          {row.routes.word}
         </Text>
       </Cell>
     ) : null;
@@ -453,15 +589,18 @@ function ProjectLine({
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: cols.gap, rowGap: 4 }}>{cells}</View>
           {below && services !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View> : null}
+          {routesCell !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{routesCell}</View> : null}
         </View>
       ) : (
         <View style={{ flexDirection: "row", alignItems: "center", gap: cols.gap, paddingHorizontal: card.paddingX, paddingVertical: card.paddingY, minHeight: card.minHeight }}>
           {title}
           {cells}
+          {routesCell}
           {toggle}
         </View>
       )}
-      {more !== null ? <MoreDetails more={more} card={card} compact={compact} columns={columns} look={look} onJump={onJump} /> : null}
+      {more !== null ? <MoreDetails more={more} card={card} compact={compact} columns={columns} refs={refs} look={look} onJump={onJump} /> : null}
+      {more !== null && onChange !== undefined ? <ChangeLine title={row.title} card={card} look={look} onPress={() => onChange(row.id)} /> : null}
     </View>
   );
 }
@@ -471,13 +610,16 @@ function ProjectLine({
  * Wide, the values start at the row's account column (without one, where a full row's box column stands:
  * `moreColumns`), so the account's mark and name stand under the row's; each line leads to the tab where it is
  * changed: pressed as a whole, it shows only a chevron at its right end and is read as its label, its value (the view
- * model's `spoken`) and the tab it opens.
+ * model's `spoken`) and the tab it opens. Then its routes out, its routes in and the one within it, each a line with
+ * the other project, why it does not work, and its pill in the line's pill slot (at the left of its own line where
+ * the lines stack, as on a phone).
  */
 function MoreDetails({
   more,
   card,
   compact,
   columns,
+  refs,
   look,
   onJump,
 }: {
@@ -486,6 +628,7 @@ function MoreDetails({
   compact: boolean;
   /** The columns of the list's rows, which the values line up with. */
   columns: Columns;
+  refs: ProjectRefs;
   look: Look;
   onJump(jump: Jump): void;
 }) {
@@ -525,8 +668,29 @@ function MoreDetails({
           spoken: more.services.spoken,
           jump: open(more.services.jump),
         },
+        ...more.routes.map((line) => ({
+          id: line.key,
+          label: line.label,
+          value: <RouteValue line={line} refs={refs} look={look} />,
+          pill: line.pill === null ? undefined : <RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme} />,
+        })),
       ]}
     />
+  );
+}
+
+/** A route's line in More: the other project with its mark (or what the line says without one), and why the route does not work under it. */
+function RouteValue({ line, refs, look }: { line: MoreRoute; refs: ProjectRefs; look: Look }) {
+  const { theme, quiet, scale } = look;
+  return (
+    <>
+      {line.partner !== null ? (
+        <ProjectName project={{ id: line.partner.id, name: line.partner.title }} refs={refs} theme={theme} value />
+      ) : (
+        <Text style={{ flexShrink: 1, color: line.pill === null ? quiet : theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{line.text}</Text>
+      )}
+      {line.reason !== null ? <Text style={{ flexBasis: "100%", color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{line.reason}</Text> : null}
+    </>
   );
 }
 
@@ -560,13 +724,60 @@ function PickLine({ row, refs, look, onPress }: { row: PickRow; refs: ProjectRef
       <View style={{ flex: 1, gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
           <ProjectMark id={row.id} refs={refs} theme={theme} />
-          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base }}>{row.title}</Text>
+          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{row.title}</Text>
         </View>
         {row.services !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{row.services}</Text> : null}
         {row.account !== null ? <AccountTag part={row.account} look={look} /> : null}
       </View>
       <Icon name="ChevronRight" size={scale.base} color={quiet} />
     </Pressable>
+  );
+}
+
+/**
+ * A route in the list by routes: its two projects (from, then to; one within a project says so), what it allows or why
+ * it does not work, and its pill at the right; on a phone the text across the width, then the pill at the left of its
+ * own line.
+ */
+function RouteLine({ row, refs, look, onChange }: { row: RouteRow; refs: ProjectRefs; look: Look; onChange?(id: string): void }) {
+  const { theme, quiet, scale } = look;
+  const phone = usePhone();
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: ROW_PADDING, paddingVertical: 12 }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
+        <View accessible accessibilityLabel={row.title} style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <RouteEnd end={row.from} refs={refs} look={look} />
+          {row.within ? (
+            <Text numberOfLines={1} style={{ flexShrink: 0, color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
+              {CONNECTION_TEXTS.within.toLowerCase()}
+            </Text>
+          ) : (
+            <>
+              <Icon name="ArrowRight" size={scale.px(14)} color={quiet} />
+              <RouteEnd end={row.to} refs={refs} look={look} />
+            </>
+          )}
+        </View>
+        <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.hint}</Text>
+      </View>
+      <View style={phone ? { marginRight: "auto" } : {}}>
+        <RoutePill pill={row.pill} align={phone ? "flex-start" : "flex-end"} theme={theme} />
+      </View>
+      {onChange !== undefined ? <ChangeButton title={row.from.title} theme={theme} onPress={() => onChange(row.from.id)} /> : null}
+    </View>
+  );
+}
+
+/** One project of a route: its mark and its name in 14/600, cut to one line (a project Paseo no longer lists by its ID, its mark's slot empty). */
+function RouteEnd({ end, refs, look }: { end: End; refs: ProjectRefs; look: Look }) {
+  const { theme, scale } = look;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
+      <ProjectMark id={end.id} refs={refs} theme={theme} />
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+        {end.title}
+      </Text>
+    </View>
   );
 }
 
@@ -654,6 +865,7 @@ function MapPanel({
                 <MapNodeButton
                   key={node.id}
                   node={node}
+                  height={column.key === "projects" ? projectNodeHeight(map.ports, scale) : null}
                   dots={map.dots && column.key === "projects"}
                   refs={refs}
                   look={look}
@@ -672,10 +884,9 @@ function MapPanel({
             <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{map.legend.box}</Text>
           </View>
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <View style={{ width: 18, height: MAP.line.strong, borderRadius: MAP.line.strong, backgroundColor: quiet }} />
-          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{map.legend.uses}</Text>
-        </View>
+        <LegendLine color={quiet} label={map.legend.uses} look={look} />
+        <LegendLine color={routeLineColor("success", false, theme.colors)} label={map.legend.route} look={look} />
+        <LegendLine color={routeLineColor("warning", false, theme.colors)} label={map.legend.notWorking} look={look} />
         <View style={{ marginLeft: "auto" }}>
           {map.clear !== null ? (
             <Button kind="plain" label={map.clear} onPress={onClear} theme={theme} />
@@ -688,11 +899,23 @@ function MapPanel({
   );
 }
 
+/** A line of the map's legend: a short stroke in a line's colour and what it means; nothing without words (no route drawn). */
+function LegendLine({ color, label, look }: { color: string; label: string | null; look: Look }) {
+  const { quiet, scale } = look;
+  if (label === null) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ width: 18, height: MAP.line.strong, borderRadius: MAP.line.strong, backgroundColor: color }} />
+      <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{label}</Text>
+    </View>
+  );
+}
+
 /**
  * The lines of the map, as plain views (plugins get no SVG): bars across and down along each
  * owner's lane, with a rounded corner where a line turns (two borders of a square, one end round),
- * the strong ones drawn last. Behind the nodes, never pressed, and hidden from screen readers:
- * every node says what it relates to.
+ * the strong ones drawn last; a route in its state's colour. Behind the nodes, never pressed, and
+ * hidden from screen readers: every node says what it relates to.
  */
 function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap<string, Placed>; look: Look }) {
   const { theme } = look;
@@ -703,7 +926,8 @@ function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap
   const routed = routesOf(edges, nodes, PixelRatio.get());
   const lines = useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed]);
   const colors = mapLineColors(theme.colors);
-  const colorOf = (line: MapEdge) => (!line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong);
+  const colorOf = (line: MapEdge) =>
+    (line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong);
   return (
     <View
       accessibilityElementsHidden
@@ -744,9 +968,14 @@ const CORNER_SIDES = {
   BottomRight: ["Bottom", "Right"],
 } as const;
 
-/** A node of the map: an account with its mark and count, a project with its box dot and its mark, a service with its count; pressing it selects it. */
+/**
+ * A node of the map: an account with its mark and count, a project with its box dot, its mark, the mark of a route
+ * within it (in its state's colour) and the Needs a look mark when one of its routes does not work (said by the node's
+ * label), a service with its count; pressing it selects it. A project is as tall as its route ports need (`height`).
+ */
 function MapNodeButton({
   node,
+  height,
   dots,
   refs,
   look,
@@ -754,6 +983,8 @@ function MapNodeButton({
   onPlaced,
 }: {
   node: MapNode;
+  /** A project's height for its ports (`projectNodeHeight`); null for the others, which keep their least height. */
+  height: number | null;
   /** Whether a project keeps a place for its box dot, so the titles line up. */
   dots: boolean;
   refs: ProjectRefs;
@@ -775,6 +1006,7 @@ function MapNodeButton({
         alignItems: "center",
         gap: MAP.node.gap,
         minHeight: scale.px(MAP.node.minHeight),
+        height: height ?? undefined,
         paddingHorizontal: MAP.node.paddingX,
         borderRadius: scale.px(MAP.node.radius),
         borderWidth: 1,
@@ -790,6 +1022,16 @@ function MapNodeButton({
         {node.label}
       </Text>
       {node.count !== null ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{node.count}</Text> : null}
+      {node.within !== null ? (
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Icon name="Repeat" size={scale.px(14)} color={pillColors(node.within.tone, theme.colors).text} />
+        </View>
+      ) : null}
+      {node.look ? (
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <LookMark size={scale.px(14)} theme={theme} />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -831,7 +1073,23 @@ function NoticeCard({ text, hint, jump, theme, look, onJump }: { text: string; h
   );
 }
 
-function MapCardView({ card, columns, look, onPick, onJump }: { card: MapCard; columns: Columns; look: Look; onPick(id: string): void; onJump(jump: Jump): void }) {
+function MapCardView({
+  card,
+  columns,
+  refs,
+  look,
+  onPick,
+  onJump,
+  onChange,
+}: {
+  card: MapCard;
+  columns: Columns;
+  refs: ProjectRefs;
+  look: Look;
+  onPick(id: string): void;
+  onJump(jump: Jump): void;
+  onChange?(id: string): void;
+}) {
   const { theme, quiet, scale } = look;
   const shape = PROJECT_CARD.wide;
   const head = (children: ReactNode) => (
@@ -845,7 +1103,8 @@ function MapCardView({ card, columns, look, onPick, onJump }: { card: MapCard; c
     return (
       <View style={frame}>
         {head(title)}
-        <MoreDetails more={card.more} card={shape} compact={false} columns={columns} look={look} onJump={onJump} />
+        <MoreDetails more={card.more} card={shape} compact={false} columns={columns} refs={refs} look={look} onJump={onJump} />
+        {onChange !== undefined ? <ChangeLine title={card.title} card={shape} look={look} onPress={() => onChange(card.id)} /> : null}
       </View>
     );
   }

@@ -42,7 +42,8 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
     assert.deepEqual([line.attributes.get("jump"), line.attributes.get("theme"), line.attributes.get("spoken")], ["fact.jump", "theme", "spoken"]);
     assert.equal(objectOf(line.values.get("style")).get("minHeight"), "MORE_LINE");
     const around = jsx(line.node.parent);
-    assert.deepEqual([around.tag, around.attributes.get("key"), around.attributes.get("style"), around.children], ["View", "fact.label", "divider", ["<FactLine>"]]);
+    // Keyed by its own key where labels repeat (a direction's routes), else by its label.
+    assert.deepEqual([around.tag, around.attributes.get("key"), around.attributes.get("style"), around.children], ["View", "fact.id ?? fact.label", "divider", ["<FactLine>"]]);
   }
   // Boxes' More (with and without a project) and Connections' More draw it; no tab draws a More line of its own.
   const drawn = (file: string, name: string) => jsxIn(functionIn(file, name), "Facts").map((f) => f.attributes);
@@ -482,9 +483,27 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
     /<View style=\{\{ flex: phone \? undefined : 1, minWidth: 0, alignSelf: phone \? "stretch" : "auto" \}\}>\s*<AccountPiece [^>]*\/>\s*<\/View>\s*<View style=\{\{ flexDirection: "row", gap: 6 \}\}>\s*\{view\.active \? <StatusPill [^>]*\/> : null\}\s*<StatusPill [^>]*\/>\s*<\/View>\s*<\/View>/,
   );
   assert.doesNotMatch(head, /marginLeft|flex-end|space-between|row-reverse/);
+  // Connections: a More line's route pill is the line's pill (never in its value), at the left where the lines stack;
+  // a row of the list by routes takes the width on a phone and puts its pill at the left of its own line.
+  const details = functionIn("client/connections-screen.tsx", "MoreDetails");
+  const routeFacts = nodesIn(details).filter(ts.isObjectLiteralExpression).map(objectOf).filter((p) => p.has("pill"));
+  assert.deepEqual(routeFacts.map((p) => [p.get("pill"), (p.get("value") ?? "").includes("RoutePill")]), [['line.pill === null ? undefined : <RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme}/>', false]]);
+  const route = functionIn("client/connections-screen.tsx", "RouteLine");
+  assert.deepEqual(initializers(route, "phone").map(printed), ["usePhone()"]);
+  assert.deepEqual(jsxIn(route, "RoutePill").map((e) => e.attributes.get("align")), ['phone ? "flex-start" : "flex-end"']);
+  const holder = jsxIn(route, "View").filter((v) => v.children.includes("<RoutePill>"));
+  assert.deepEqual(holder.map((v) => v.attributes.get("style")), ['phone ? { marginRight: "auto" } : {}']);
 });
 
-test("L8: the map card's count is the count pill, and a project's name on a map node is exactly the base size (14 at Paseo's default)/600", () => {
+test("L8: the map card's count and a list section's count are the count pill, and a project's name on a map node is exactly the base size (14 at Paseo's default)/600", () => {
+  // A section of the list (Projects, an account, a service, Routes): its count is the pill after its title, read as
+  // its words ("2 projects"), and what follows the count stays quiet text after the pill.
+  const section = functionIn("client/connections-screen.tsx", "ListSection");
+  assert.deepEqual(
+    jsxIn(section, "CountPill").map((e) => [e.attributes.get("count"), e.attributes.get("accessibilityLabel")]),
+    [["section.rows.length", "section.count"]],
+  );
+  assert.ok(!nodesIn(section).some((n) => ts.isIdentifier(n) && n.text === "countLine"), "no count as plain text");
   const card = component("MapCardView");
   assert.match(card, /<CountPill count=\{card\.chips\.length\} accessibilityLabel=\{card\.count\} theme=\{theme\} \/>/);
   assert.doesNotMatch(card, />\s*\{card\.count\}\s*</);

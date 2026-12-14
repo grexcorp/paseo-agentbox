@@ -32,6 +32,14 @@ export type PhaseKey = Phase | "reading" | "failed";
  */
 export const fromSwitchboard = (status: TakeoverStatus): boolean => status.switchboardFound || status.imported !== null;
 
+/**
+ * Whether the document gives the job to this plugin: what a screen that reads no takeover status (Connections) goes by,
+ * and `phaseView` for whether the document's writes are taken. With `phaseOf` the only reader of `activeIn` on the
+ * client but for the listed reads (test/sb-messages-view.test.ts). While Switchboard still holds the listen port the
+ * job is not done here yet; the listener's state says so then.
+ */
+export const jobHere = (values: Settings): boolean => values.activeIn === "agent-vault";
+
 function phaseOf(values: Settings, status: TakeoverStatus): Phase {
   if (values.activeIn === "agent-vault") {
     if (status.state === "active") return "done";
@@ -126,7 +134,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
 /** What every surface shows and allows under the document as saved and the takeover's status. */
 export function phaseView(values: Settings, status: Known<TakeoverStatus>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
-  const settingsWritable = values.activeIn === "agent-vault";
+  const settingsWritable = jobHere(values);
   const tokenWritable = key === "done";
   if (key === "done") return { key, note: null, tiles: null, locked: null, tokenLocked: null, settingsWritable, tokenWritable };
   const row = TABLE[key];

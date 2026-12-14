@@ -31,8 +31,8 @@
 - **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
   settings only), and session state, errors and services that are no longer granted in the panel.
 - **Connections:** a *Connections* tab that shows what each project uses (box, Claude account, Agent Vault
-  services), as a list sorted by project, by account or by service, or as a map, and changes nothing ([The
-  Connections tab](#the-connections-tab)).
+  services) and its routes, as a list sorted by project, by account, by service or by route, or as a map, and
+  changes a project's routes in its sheet *Change…* ([The Connections tab](#the-connections-tab)).
 - **Boxes:** an optional *Boxes* tab with each project's box and the boxes no project uses, read from a program
   the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
   same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
@@ -333,16 +333,35 @@ What the box command is called with, and what its exit codes mean, is in [Setup]
 
 ## The Connections tab
 
-The tab only reads: Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
+The tab reads Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
 through Paseo's own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes
-tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads it, and shared with it), and the plugin's
-settings documents `agent-vault` and `claude-accounts`. It makes no other call and changes nothing; every change is
-made in the other tabs. The one thing
-it keeps is whether this device shows the list or the map, in the plugin's device settings (`device`), never on
+tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads it, and shared with it), the plugin's
+settings documents `agent-vault`, `claude-accounts` and `messages`, and, for the state of the routes, the notes on the
+pair rules (`agent-vault.sb.pair-notes`) and the listener's state (`agent-vault.sb.listener.status`), the Messages
+tab's two reads, shared with it and read as often as the box list. It changes a project's routes in its sheet
+[*Change…*](#changing-a-projects-routes) while the job of messages is here; everything else is changed in the other
+tabs. It keeps whether this device shows the list or the map, in the plugin's device settings (`device`), never on
 the host.
 
-At the top, three big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings) and
-*Services* (the services and bundles assigned to any project of this host, a bundle counting once). The chosen one
+A route lets the agents of one project message those of another (or of their own, *Within this project*): one per
+pair of projects the messages settings name, however many rules name it. Its state is the Messages tab's, in one set
+of words for its pill: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages
+within a project turned off, a project without the messages service, messages not received now, or the note the
+server found on its rule), *Off* (messages between projects are off), *With Switchboard* (Switchboard still does this
+job, messages on or off), *Checking* and *Unknown* (also while the Agent Vault settings, which say whether its
+projects have the messages service, are read or can't be read, when a messages service is chosen). The Messages tab's
+checklist and tile count a route as working exactly when it is *Working* here: both check its projects' messages
+service in the Agent Vault settings. While Switchboard still sends the messages (with routes or none, messages on or
+off), while messages are off or while a read of the Messages tab keeps the routes from being checked, one sentence says
+so once above the routes, with *Open in Messages ›*, and the pills say it without repeating why. When only the Agent
+Vault settings can't be read, their own sentence with *Open in Agent Vault ›* says it, and the Messages tab's checklist
+says that the routes can't be checked while those settings can't be read, with the same jump; for a read of the Messages tab
+its routes item names that read. Where the job is comes from the messages document alone (the tab reads no takeover status).
+
+At the top, four big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings),
+*Services* (the services and bundles assigned to any project of this host, a bundle counting once) and *Routes* (the
+routes of the messages settings), with a warning mark when one of them does not work. On a phone they stand two to a
+line. The chosen one
 is drawn filled and decides how the list is sorted; *Projects* is chosen when the tab opens. *Find a project*
 filters every list to the projects whose title holds what is typed, ignoring case and spaces around it; a list
 without a match says so in one sentence. The text follows Paseo's Interface size, and so do the columns, the marks
@@ -352,10 +371,12 @@ as the list.
 - **By projects:** one card per project, shaped like a tall pill, sorted by title, its [icon](#project-icons) before
   its title, in fixed columns that line up from card to card: the box state with its dot, in the Boxes tab's words
   (left out without a box overview), the Claude account its new agents get with its mark (left out when no account
-  is listed; *No account* when the project's account is not in the list), and the number of services. On a narrow
-  screen the icon, the title (up to two lines) and *More* take the first line and the columns the second, where the
-  account gets all the width the others leave; where the tab's measured width leaves the account too little room for
-  its name on that line (large text on a phone), the services take a third line.
+  is listed; *No account* when the project's account is not in the list), the number of services, and the number of
+  its routes (out, in and within it), after a warning mark where one of them does not work (left out when the messages
+  settings can't be read). On a narrow screen the icon, the title (up to two lines) and *More* take the first line and
+  the columns the second, where the account gets all the width the others leave; where the tab's measured width leaves
+  the account too little room for its name on that line (large text on a phone), the services take a third line; the
+  routes take a line of their own.
   *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box, the
   Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
   Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
@@ -365,27 +386,73 @@ as the list.
   under the row's; without an account column they start where the box column stands in a card with every column,
   taking the room of the columns the card leaves out, and without any column the labels take a column of their own.
   A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
-  opens the tab; it does not preselect the project there.
+  opens the tab; it does not preselect the project there. Under these, *Routes to* and *Routes from* name each
+  project it may message and each that may message it, with its icon, the route's pill and, where it does not work,
+  why; a direction without a route says *No project*; a route within the project follows as *Within this project*.
+  On a phone a route's pill stands at the left of its own line, under the name.
 - **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
   account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
   always written beside it.
 - **By services:** a section per service or bundle, sorted by name, then *No services*.
 
+Each section's count stands in the small count pill after its title (as on the map's card), with what follows it,
+such as that the account is the active one, after the pill.
+- **By routes:** every route once, those that do not work first, then those that work, then the rest: its two
+  projects (*web-shop → research-notes*, or *web-shop within this project*), what it allows or why it does not work,
+  and its pill (on a phone at the left of its own line). *Find a project* finds a route by either of its projects.
+
 Pressing a project in the lists by account or by service shows it opened in the list by projects.
+
+### Changing a project's routes
+
+While the job of messages is here (not with Switchboard), *Change…* stands at the right end below a project's *More*
+lines, in its card in the list and in its card below the map, and at the right of each line in the list by routes,
+where it opens the sheet of the route's sending project. The sheet changes only what is the project's own in the
+messages settings, and saves each change right away; a change that can't be made says why in one line and changes
+nothing. While a change is saved, every control of the sheet waits.
+
+- **Routes:** every other project Paseo lists with a root path, each with a tick and the route's pill: ticked, its
+  agents may message that project; ticking starts there the first provider's default model, in plan mode where it has
+  one. A route to a project without a root path, or one Paseo no longer lists, stands below, only to untick. No route
+  can be added while the most routes are set, or while Paseo's providers are read, can't be read or offer none.
+- **Schedules set by agents:** the switch *Agents may set up schedules here*, with its limits in one line.
+- **Details:** for each route its agent (provider, model and mode; a new provider starts at its default model) and
+  *Archive when done*, which can't be changed while the route has two rules (remove it and set it again); *Within this
+  project*, the switch *Agents here may message each other*; the limits for schedules set by agents (each kept when its
+  field is left with a whole number in its range); the providers, models and modes approved for them, each with
+  *Remove*, and *Approve* for one more; the project's current agent schedules, each with *Delete*, asked once more; and
+  *More* shows what agents here are told, with every address in it as `<address for agents>`.
+- A project without the messages service gets one sentence above *Add the Service*, which adds that one service to
+  its list as the Agent Vault tab's switch would, or says why it can't (Agent Vault's catalog is read, can't be read or
+  does not list the service, or the service clashes with one the project uses).
+
+Where something would pass a limit (the most routes, the most approvals, the most projects with settings for
+messages), the control is off and says why before it is pressed.
+
+While Switchboard still does the job, the sheet says so with *Open in Messages ›* and changes nothing; while messages
+are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
+neither the tab's project list nor a fresh read of Paseo's lists has, stand in a card *Removed projects* below the
+list by projects and below the map, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May
+message … · receives from … · within the project on or off · schedules set by agents on or off, at most 3*) and
+*Change…*: its sheet shows the same (with how many are kept, *1 of at most 3*), its agent schedules and *Remove Its
+Settings*, which removes its routes from and to it, its switch within it and its rules for schedules set by agents in
+one save. The sheet reads Paseo's lists again when it opens. Remove waits while Paseo lists the project again, while it
+has agent schedules (delete them first) and while Paseo's project or schedule list is being read or can't be read.
 
 While a source is being read, what it gives says *Checking…* and its big number shows *…*. Without a box overview (no
 box command set, or it failed) or when the box list could not be read, the box column is left out and one sentence
 says so, as on the Boxes tab. When the Claude account or the Agent Vault settings cannot be read, their big number
 gives way to *Can't be read*, their column is left out, their list shows nothing, and one sentence says so with a jump
 to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no services". The tab
-shows names only (project titles, box state words, account names, service and bundle names), never an address, a
-token, a folder path or a credential, not even behind *More*.
+shows names only (project titles, box state words, account names, service and bundle names, a route's state words),
+never an address, a port, a token, a folder path or a credential, not even behind *More*.
 
 ### Project icons
 
 In every list of the Boxes, Connections and Scheduled runs tabs and the threads screen that names a project (the list
-by projects, the lists by account and by service, the map's projects, the Boxes tab's rows, the Scheduled runs tab's
-rows and More, and the two projects of each thread), its icon stands before its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
+by projects, the lists by account and by service, the list by routes and the routes in *More*, the map's projects, the
+Boxes tab's rows, the Scheduled runs tab's rows and More, and the two projects of each thread), its icon stands before
+its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
 while it has none. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own
 cache, as for its sidebar: that is Paseo's read, not a call of the plugin.
 
@@ -402,12 +469,21 @@ projects), *Projects* (by title, each with its box dot, left out without a box o
 *Services* (by name, each with the number of its projects). A line joins each project to its Claude account, in the
 account's colour, and to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
 which its lines branch to its projects, and each service one in the gap before it, where its projects' lines meet.
-Lines that share no node never run on top of each other. Lines are faint until something is picked. A screen reader
+Lines that share no node never run on top of each other. Each route between two projects the map shows is a line
+from the sending project's left edge to the receiving one's, on a lane of its own left of the projects (the shortest
+nearest them): routes out leave above where the account's line arrives, routes in arrive below it, each project's in
+the order of the other project's row, so a project's routes nest instead of crossing, and a project is as tall as its
+routes need. A route's line is quiet while it works, in the warning colour where it does not, and faint while it
+waits (off, with Switchboard); the legend says *Route* and *Not working*. A route within a project shows as a mark on
+its node, in its state's colour, and a project with a route that does not work carries the warning mark on its node,
+which a screen reader hears as *needs a look* after what the project uses. The map widens by a lane for each route, from the counts alone: a long name is cut,
+never makes the map too wide. Lines are faint until something is picked. A screen reader
 reads each item as one choice of the map, with what it is: *Claude account Work: 2 projects*, *Service github: 5
 projects*, a project by its title and what it uses.
 
 Pressing an account, a project or a service picks it: what belongs to it stays lit and its lines are drawn strong,
-the rest fades. For a project that is its account and services; for an account its projects and their services; for
+the rest fades. For a project that is its account, services and the projects of its routes, with its own lines and
+routes strong; for an account its projects and their services; for
 a service its projects and their accounts. Pressing it again, or *Show All*, shows everything again. Below the map,
 a picked project shows the same lines as *More*, with the same jumps; a picked account or service shows its name,
 how many projects use it, those projects (pressing one picks it) and a jump to the tab where it is changed.

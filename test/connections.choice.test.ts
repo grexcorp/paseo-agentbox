@@ -27,10 +27,10 @@ test("N12: compact always shows the list, whatever was chosen; wide shows the ch
 function noticeCheck(screen: string): void {
   const file = "client/connections-screen.tsx";
   const tab = functionIn(file, "Connections", screen);
-  // At Paseo's Interface size, from the counts alone, against the tab's measured width.
+  // At Paseo's Interface size, from the counts alone (accounts, services, drawn routes: `mapLeast`), against the tab's measured width.
   assert.deepEqual(
     ["scale", "fits", "shown"].map((name) => initializers(tab, name).map(printed)),
-    [["typeScale(theme.fontSize)"], ["width === null || width >= mapWidth(model.accounts.length, model.entries?.length ?? 0, scale)"], ["shownView(views.chosen, compact, fits)"]],
+    [["typeScale(theme.fontSize)"], ["width === null || width >= mapLeast(model, scale)"], ["shownView(views.chosen, compact, fits)"]],
   );
   // Said as the tab's other one-sentence notices are, above the list, not as a quiet line.
   const said = nodesIn(tab).filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.condition) === '!compact && views.chosen === "map" && shown === "list"');
@@ -53,7 +53,7 @@ function noticeCheck(screen: string): void {
 test("N12's check of the screen reads code, not text: a rule kept only in a comment and replaced fails it", () => {
   const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
   noticeCheck(screen);
-  const line = "const fits = width === null || width >= mapWidth(model.accounts.length, model.entries?.length ?? 0, scale);";
+  const line = "const fits = width === null || width >= mapLeast(model, scale);";
   assert.throws(() => noticeCheck(commentedOut(screen, line, "const fits = true;")), assert.AssertionError);
 });
 

@@ -1,19 +1,24 @@
 import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
+import type { PairNotes } from "../shared/switchboard/rpc";
+import type { PairRule, Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { boxesView, claudeProjectView, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
+import { jobHere, type Known as Read } from "./sb-phase";
+import { notesOf, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Connections tab knows about the host, before any list or map is made of it: each
  * project with its box, its Claude account and its Agent Vault entries, the accounts and the
  * entries in use. Worked out without React, from what the client already has: Paseo's project
- * list, the box list the Boxes tab reads and the two settings documents of this plugin. Names only
- * (project titles, box state words, account display names, service and bundle names), never an
- * address, a token, a path or a credential. A project's box is worded by the Boxes tab's own view
- * model (`boxesView`), and how it gets its account by `claudeProjectView`, so the tabs never word
- * one fact differently.
+ * list, the box list the Boxes tab reads, the settings documents of this plugin, and the two reads a
+ * route's state needs (the notes on the pair rules, the listener's state). Names only (project titles,
+ * box state words, account display names, service and bundle names, route state words), never an
+ * address, a port, a token, a path or a credential. A project's box is worded by the Boxes tab's own
+ * view model (`boxesView`), how it gets its account by `claudeProjectView`, and a route's state by
+ * `routeState` (client/sb-routes.ts), so the tabs never word one fact differently.
  */
 
 /** A settings document as the screen has it: its values, still loading, or not readable (an error, or values that do not match). */
@@ -27,6 +32,12 @@ export interface Inputs {
   boxes: BoxesAnswer;
   vault: Loaded<Settings>;
   claude: Loaded<ClaudeSettings>;
+  /** The messages document, which holds the routes. */
+  messages: Loaded<MessagesSettings>;
+  /** The notes on the pair rules (`agent-vault.sb.pair-notes`), read beside the box list. */
+  notes: Read<PairNotes>;
+  /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
+  listener: Read<ListenerStatus>;
   now: number;
 }
 
@@ -34,6 +45,11 @@ export interface Inputs {
 export function loaded<T>(settings: { status: string; values?: T }): Loaded<T> {
   if (settings.status === "loading") return "loading";
   return settings.status === "ready" && settings.values ? settings.values : "unreadable";
+}
+
+/** A document's state (`loaded`) as a read the route and sheet views take: reading, failed, or read with its values. */
+export function readOf<T>(value: Loaded<T>): Read<T> {
+  return value === "loading" ? { state: "reading" } : value === "unreadable" ? { state: "failed" } : { state: "read", value };
 }
 
 /** A box's state word with its dot; no dot for a project without a box, or while the list loads. */
@@ -59,6 +75,31 @@ export interface ModelEntry {
   label: string;
 }
 
+/** One end of a route: a project of the host, or one Paseo no longer lists, by its ID. */
+export interface RouteEnd {
+  id: string;
+  /** Its title; its ID when Paseo no longer lists it. */
+  title: string;
+  listed: boolean;
+}
+
+/** A route: the agents of one project may message those of another (or of their own, `within`), with its state. */
+export interface ModelRoute {
+  /** `FROM>TO`, by the projects' IDs. */
+  key: string;
+  from: RouteEnd;
+  to: RouteEnd;
+  within: boolean;
+  state: RouteState;
+}
+
+/** A project's routes: out to other projects and in from them, each by the partner's title, and the one within it. */
+export interface ProjectRoutes {
+  out: ModelRoute[];
+  in: ModelRoute[];
+  within: ModelRoute | null;
+}
+
 export interface ModelProject {
   id: string;
   title: string;
@@ -70,6 +111,8 @@ export interface ModelProject {
   how: string;
   /** Its entries, sorted by label; null while the Agent Vault settings are not known. */
   entries: ModelEntry[] | null;
+  /** Its routes; null while the messages document is not known. */
+  routes: ProjectRoutes | null;
 }
 
 export interface ConnectionsModel {
@@ -82,12 +125,17 @@ export interface ConnectionsModel {
   boxes: "ready" | "loading" | "none" | "failed";
   claude: Known;
   vault: Known;
+  messages: Known;
   /** The listed accounts, in the settings' order; empty when none is listed or the settings are not known. */
   accounts: ModelAccount[];
   /** The entries any project uses, each once, sorted by label; null while the Agent Vault settings are not known. */
   entries: ModelEntry[] | null;
+  /** Every route once, sorted by the titles of its projects; null while the messages document is not known. */
+  routes: ModelRoute[] | null;
+  /** Whether Switchboard still does the job, by the messages document (`jobHere`); false while that is not known. */
+  withSwitchboard: boolean;
   /** Null while not known. */
-  counts: { projects: number; accounts: number | null; services: number | null };
+  counts: { projects: number; accounts: number | null; services: number | null; routes: number | null };
 }
 
 /** Each project's box as the Boxes tab words it: "Checking…" while it loads, null without a box overview. */
@@ -101,6 +149,8 @@ function boxParts(projects: readonly TabProject[], answer: BoxesAnswer, now: num
 }
 
 const byLabel = (a: ModelEntry, b: ModelEntry) => a.label.localeCompare(b.label);
+/** By title, then by ID, so the order is the same however the projects came. */
+const byTitle = (a: { title: string; id: string }, b: { title: string; id: string }) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const known = (value: unknown): Known => (value === "loading" ? "loading" : value === "unreadable" ? "unreadable" : "ready");
 
@@ -123,6 +173,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     const how = claudeProjectView(claude, null, id, now);
     return how === null ? CONNECTION_TEXTS.noAccounts : how.kind === "none" ? how.text : how.how;
   };
+  const messages = typeof inputs.messages === "string" ? null : inputs.messages;
   const list: ModelProject[] = projects
     .map((p) => {
       const name = claude === null ? null : chosenAccount(claude, p.id);
@@ -133,17 +184,69 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
         account: accounts.find((a) => a.name === name) ?? null,
         how: howOf(p.id),
         entries: vault === null ? null : assignedServices(vault, p.id).map(entry).sort(byLabel),
+        routes: messages === null ? null : { out: [], in: [], within: null },
       };
     })
-    .sort((a, b) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort(byTitle);
   const entries = vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
+  const active = messages !== null && jobHere(messages);
+  const routes = messages === null ? null : routesOf(list, messages, active, inputs);
   return {
     projects: list,
     boxes: boxes === "loading" || boxes === "failed" ? boxes : boxes.available ? "ready" : "none",
     claude: claudeKnown,
     vault: known(inputs.vault),
+    messages: known(inputs.messages),
     accounts,
     entries,
-    counts: { projects: list.length, accounts: claudeKnown === "ready" ? accounts.length : null, services: entries?.length ?? null },
+    routes,
+    withSwitchboard: messages !== null && !active,
+    counts: { projects: list.length, accounts: claudeKnown === "ready" ? accounts.length : null, services: entries?.length ?? null, routes: routes?.length ?? null },
   };
+}
+
+/**
+ * Every route of the messages document once (two rules for one route are one route, which `routeState` says does not
+ * work), sorted by the titles of its projects, each also put in its projects' lists (`ProjectRoutes`, which `list`
+ * starts empty), there sorted by the partner's title. A rule without a project at one end is no route. One pass over
+ * the rules and the projects, and a sort.
+ */
+function routesOf(list: readonly ModelProject[], messages: MessagesSettings, active: boolean, inputs: Inputs): ModelRoute[] {
+  const byId = new Map(list.map((p) => [p.id, p]));
+  const first = new Map<string, PairRule>();
+  for (const rule of messages.pairs) {
+    if (rule.fromProject === "" || rule.toProject === "") continue;
+    const key = `${rule.fromProject}>${rule.toProject}`;
+    if (!first.has(key)) first.set(key, rule);
+  }
+  const end = (id: string): RouteEnd => {
+    const p = byId.get(id);
+    return { id, title: p?.title ?? id, listed: p !== undefined };
+  };
+  const { vault } = inputs;
+  const read = readOf(vault);
+  const services: Read<RouteServices> = read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
+  const routes: ModelRoute[] = [...first].map(([key, rule]) => ({
+    key,
+    from: end(rule.fromProject),
+    to: end(rule.toProject),
+    within: rule.fromProject === rule.toProject,
+    state: routeState(messages, rule, { active, listener: inputs.listener, notes: notesOf(inputs.notes, rule), services }),
+  }));
+  routes.sort((a, b) => byTitle(a.from, b.from) || byTitle(a.to, b.to));
+  for (const route of routes) {
+    const from = byId.get(route.from.id)?.routes;
+    const to = byId.get(route.to.id)?.routes;
+    if (route.within) {
+      if (from) from.within = route;
+      continue;
+    }
+    from?.out.push(route);
+    to?.in.push(route);
+  }
+  for (const p of list) {
+    p.routes!.out.sort((a, b) => byTitle(a.to, b.to));
+    p.routes!.in.sort((a, b) => byTitle(a.from, b.from));
+  }
+  return routes;
 }

@@ -107,6 +107,9 @@ function entriesProblem(count: number, owner: "project" | "defaults"): string | 
  * `MAX_ENTRIES` entries, or a list for one project more than `MAX_PROJECTS`, changes nothing and
  * says why in one sentence. Applied to the settings as saved by then, so it is safe on any of them.
  */
+/** Why a project can't get its own list: the record of projects with one is full. */
+export const OWN_LISTS_FULL = `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`;
+
 export function setAssignment(settings: Settings, projectId: string, list: readonly string[] | null): Changed<Settings> {
   const assignments = { ...settings.assignments };
   if (list === null) {
@@ -117,10 +120,7 @@ export function setAssignment(settings: Settings, projectId: string, list: reado
   const tooMany = entriesProblem(tidy.length, "project");
   if (tooMany !== null) return { values: settings, problem: tooMany };
   if (!canAddProject(settings.assignments, projectId)) {
-    return {
-      values: settings,
-      problem: `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`,
-    };
+    return { values: settings, problem: OWN_LISTS_FULL };
   }
   assignments[projectId] = tidy;
   return { values: { ...settings, assignments }, problem: null };

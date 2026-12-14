@@ -24,6 +24,8 @@ import {
   PAGE_PADDING,
   PHONE,
   PROJECT_CARD,
+  ROUTE_MARK,
+  ROUTE_WORDS,
   SERVICE_WORDS,
   SMALL_PHONE,
   wideMin,
@@ -33,7 +35,8 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { ACCOUNT_MARK, MORE_BLEED, MORE_CHEVRON, MORE_GAP, moreLabel } from "../client/shapes";
 import { typeScale, UI_BASE, type TypeScale } from "../client/type-scale";
 import { MAX_ENTRIES } from "../shared/settings";
-import { component, INPUTS } from "./connections.fixtures";
+import { MAX_LIST } from "../shared/switchboard/settings";
+import { component, INPUTS, inputs, ROUTES } from "./connections.fixtures";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import { ROOT } from "./sources";
 
@@ -59,8 +62,8 @@ const EVERY: Shown = { box: true, account: true, services: true };
 
 test("N8: at scale 1 every width is today's", () => {
   assert.deepEqual(columns(ONE, null, EVERY), {
-    wide: { box: 91, account: 168, services: 77, toggle: 88, gap: 16, title: 160, servicesBelow: false },
-    compact: { box: 91, account: 106, services: 77, toggle: 88, gap: 10, title: 0, servicesBelow: false },
+    wide: { box: 91, account: 168, services: 77, routes: 88, toggle: 88, gap: 16, title: 160, servicesBelow: false },
+    compact: { box: 91, account: 106, services: 77, routes: 88, toggle: 88, gap: 10, title: 0, servicesBelow: false },
   });
   assert.deepEqual(columns(at(14), null, EVERY), columns(ONE, null, EVERY));
   assert.deepEqual([wideMin(ONE), moreLabel(ONE), mapWidth(3, 7, ONE), glyph(ONE), accountLeast(ONE)], [690, 150, 710, 7, 80]);
@@ -336,8 +339,9 @@ test("N8: with and without a box, an account or a services column, at every Inte
 });
 
 test("N8: the map's least width grows with the scale and comes from the counts alone, never from names", () => {
-  // Three numbers: the accounts, the services and the scale; a name has no way in.
+  // Numbers only: the accounts, the services, the scale and the routes (none unless given); a name has no way in.
   assert.equal(mapWidth.length, 3);
+  assert.equal(mapWidth(3, 7, ONE), mapWidth(3, 7, ONE, 0));
   for (const [i, s] of SCALES.entries()) {
     // A column's least width: today's at scale 1 and below (a node's padding and its dot's slot do not shrink), larger with larger text.
     assert.equal(mapColumnMin(s), BASES[i]! <= 14 ? 140 : s.px(140), String(BASES[i]));
@@ -349,6 +353,45 @@ test("N8: the map's least width grows with the scale and comes from the counts a
       assert.equal(width, mapWidth(accounts, services, ONE) + 3 * (mapColumnMin(s) - 140));
       assert.ok(BASES[i]! <= 14 ? width === mapWidth(accounts, services, ONE) : width > last, `${accounts} ${services} ${s.factor}`);
       last = width;
+    }
+  }
+});
+
+test("N8: the routes column holds its mark's slot and the longest routes text in both layouts, at every Interface size; compact it takes a line of its own, which holds it", () => {
+  for (const words of [CONNECTION_TEXTS.routeCount(0), CONNECTION_TEXTS.routeCount(MAX_LIST), CONNECTION_TEXTS.checking]) assert.ok(ROUTE_WORDS.includes(words), words);
+  // The most a project can show: every rule of the messages document.
+  assert.equal(CONNECTION_TEXTS.routeCount(MAX_LIST), `${MAX_LIST} routes`);
+  for (const s of SCALES) {
+    const sets = columns(s, null, { ...EVERY, routes: true });
+    for (const set of [sets.wide, sets.compact]) assert.ok(set.routes >= ROUTE_MARK + longest(ROUTE_WORDS) * glyph(s), `${s.factor} ${set.routes}`);
+    assert.equal(sets.compact.routes, sets.wide.routes);
+    assert.ok(sets.compact.routes <= COMPACT_BUDGET, String(s.factor));
+    // The routes' own line leaves the other columns as they were.
+    assert.deepEqual({ ...sets.compact, routes: 0 }, { ...columns(s, null, EVERY).compact, routes: 0 });
+    // Wide, a row with the routes column needs that column and its gap more.
+    assert.equal(wideMin(s, true), wideMin(s) + sets.wide.routes + sets.wide.gap);
+    assert.equal(wideMin(s, false), wideMin(s));
+  }
+  // Every routes text of the fixtures' rows fits the column with its mark: routes between web-shop and research-notes,
+  // one to a removed project, a doubled rule.
+  const model = connectionsModel(inputs(ROUTES));
+  const view = connectionsView(model, START);
+  assert.notEqual(view.columns.routes, null);
+  const words = view.sections.flatMap((section) => section.rows).flatMap((row) => (row.kind === "project" && row.routes !== null ? [row.routes.word] : []));
+  assert.ok(words.length > 0);
+  for (const s of SCALES) for (const word of words) assert.ok(ROUTE_MARK + word.length * glyph(s) <= wideColumns(s).routes, word);
+});
+
+test("N8: with the routes column, More's values still start at the row's account column, without one where a full row's box column stands", () => {
+  for (const s of SCALES) {
+    const wide = wideColumns(s);
+    for (const shown of ALL_SHOWN) {
+      const withRoutes = moreColumns({ ...shown, routes: true }, s);
+      assert.ok(withRoutes !== null, JSON.stringify(shown));
+      // The routes column stands between the services and More, so the values take it and its gap more than without it.
+      const without = moreColumns(shown, s);
+      const expected = without === null ? wide.box + wide.account + wide.services + wide.routes + 4 * wide.gap + wide.toggle : without.values + wide.routes + wide.gap;
+      assert.equal(withRoutes.values, expected, `${s.factor} ${JSON.stringify(shown)}`);
     }
   }
 });

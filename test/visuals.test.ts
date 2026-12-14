@@ -632,9 +632,10 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
   for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx", "client/sb-threads-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
     assert.ok(files.includes(file), file);
   }
-  // The text fields of the Boxes dialogs and the Connections search, the List | Map switch, a service chip, the
-  // rows Learn More opens inside a settings card of Paseo's, and the hairline between the lines of a More panel (L1).
-  const kept: Record<string, number> = { "client/boxes-screen.tsx": 1, "client/connections-screen.tsx": 3, "client/visuals.tsx": 2 };
+  // The one text field of the dialogs and the Connections sheet (`fieldStyle`), the Connections search, the List | Map
+  // switch, a service chip, the rows Learn More opens inside a settings card of Paseo's, and the hairline between the
+  // lines of a More panel (L1).
+  const kept: Record<string, number> = { "client/connections-screen.tsx": 3, "client/visuals.tsx": 3 };
   const program = clientProgram();
   const found: Record<string, number> = {};
   for (const file of files) {

@@ -1,7 +1,8 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedArray, cappedListIn, cappedRecordOrEmpty } from "../capped";
-import { projectRecord, serviceNameSchema, type Changed } from "../settings";
+import { sameData } from "../same-data";
+import { canAddProject, MAX_PROJECTS, projectRecord, serviceNameSchema, type Changed } from "../settings";
 
 /*
  * The messages settings document: Switchboard's settings document, moved into this plugin with every
@@ -416,4 +417,161 @@ export function setMessagesService(doc: Settings, name: string | null): Changed<
   if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
   if (name !== null && !serviceNameSchema.safeParse(name).success) return refused(doc, MESSAGES_WRITE_TEXTS.badService);
   return changed(doc.messagesService === name ? doc : { ...doc, messagesService: name });
+}
+
+/*
+ * The Connections tab's writes (its sheet "Change"), each a change applied to the messages document as saved by then
+ * (`updateChanged`), as the tabs' writes above: the same document (nothing written) when there is nothing to change or
+ * when it is refused, with one sentence why; refused while Switchboard does the job. They change only `pairs`,
+ * `allowSameProject` and `agentSchedules`, and of those only what belongs to the route or project they name.
+ */
+
+/** Why a write of the Connections tab is refused, besides `SCHEDULE_WRITE_TEXTS.inactive`. */
+export const ROUTE_WRITE_TEXTS = {
+  full: `At most ${MAX_LIST} routes can be set; remove one first`,
+  badProject: "This project's ID can't be kept in the settings",
+  projectsFull: `At most ${MAX_PROJECTS} projects can have settings for messages here; remove a removed project's first`,
+  incomplete: "Choose a provider, a model and a mode",
+  twoRules: "This route has more than one rule; remove the route and set it again",
+  noRoute: "This route isn't set any more",
+  bounds: "A limit is out of its range",
+  approvedFull: `At most ${MAX_APPROVED} providers and modes can be approved; remove one first`,
+  approvedTwice: "This provider, model and mode are already approved",
+} as const;
+
+/** One approval for schedules set by agents, as a key: the same provider and mode are one approval. */
+export const approvalKey = (entry: ApprovedProviderMode) => `${entry.provider}\n${entry.mode}`;
+
+/** The agent a route starts: provider, model and mode, as a pair rule holds them. */
+export type RouteAgent = Pick<PairRule, "provider" | "model" | "mode">;
+
+/** Whether `id` is kept by the document as a project ID: not blank, trimmed, short enough for every record by project. */
+const keptProject = (id: string) => id.trim() !== "" && id.trim() === id && id.length <= 128;
+
+/** Whether `agent` is complete as `pairRule` counts it: no empty field, no "/" in the provider. */
+const completeAgent = (agent: RouteAgent) =>
+  [agent.provider, agent.model, agent.mode].every((field) => field.trim() !== "" && field.trim() === field && field.length <= 200) &&
+  !agent.provider.includes("/");
+
+/** The rules of the route `fromProject` → `toProject`. */
+const rulesOf = (doc: Settings, fromProject: string, toProject: string) =>
+  doc.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject);
+
+/** Whether one more route can be set: the list of rules is below its cap. The one check of that cap. */
+export function canAddRoute(doc: Settings): boolean {
+  return doc.pairs.length < MAX_LIST;
+}
+
+/**
+ * The document with the route `fromProject` → `toProject` set, starting `agent` there: one rule added, archive when done
+ * off. A route already set keeps its rule (never a second one); a full list, an ID the document cannot keep or an
+ * incomplete agent is refused.
+ */
+export function setRoute(doc: Settings, fromProject: string, toProject: string, agent: RouteAgent): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (!keptProject(fromProject) || !keptProject(toProject)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
+  if (rulesOf(doc, fromProject, toProject).length > 0) return changed(doc);
+  if (!completeAgent(agent)) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
+  if (!canAddRoute(doc)) return refused(doc, ROUTE_WRITE_TEXTS.full);
+  const { provider, model, mode } = agent;
+  return changed({ ...doc, pairs: [...doc.pairs, { fromProject, toProject, provider, model, mode, archiveWhenDone: false }] });
+}
+
+/** The document without the route `fromProject` → `toProject`: every rule of it removed, a doubled one too. */
+export function removeRoute(doc: Settings, fromProject: string, toProject: string): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (rulesOf(doc, fromProject, toProject).length === 0) return changed(doc);
+  return changed({ ...doc, pairs: doc.pairs.filter((rule) => rule.fromProject !== fromProject || rule.toProject !== toProject) });
+}
+
+/**
+ * The document with the route's agent or its archive when done changed as `details` says. Only a route with exactly
+ * one rule is changed; a change that leaves the agent incomplete is refused.
+ */
+export function setRouteDetails(
+  doc: Settings,
+  fromProject: string,
+  toProject: string,
+  details: Partial<RouteAgent & Pick<PairRule, "archiveWhenDone">>,
+): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  const rules = rulesOf(doc, fromProject, toProject);
+  if (rules.length === 0) return refused(doc, ROUTE_WRITE_TEXTS.noRoute);
+  if (rules.length > 1) return refused(doc, ROUTE_WRITE_TEXTS.twoRules);
+  const rule = rules[0]!;
+  const next: PairRule = {
+    ...rule,
+    ...(details.provider === undefined ? {} : { provider: details.provider }),
+    ...(details.model === undefined ? {} : { model: details.model }),
+    ...(details.mode === undefined ? {} : { mode: details.mode }),
+    ...(details.archiveWhenDone === undefined ? {} : { archiveWhenDone: details.archiveWhenDone }),
+  };
+  if (!completeAgent(next)) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
+  if (next.provider === rule.provider && next.model === rule.model && next.mode === rule.mode && next.archiveWhenDone === rule.archiveWhenDone) {
+    return changed(doc);
+  }
+  return changed({ ...doc, pairs: doc.pairs.map((r) => (r === rule ? next : r)) });
+}
+
+/**
+ * The document with messages within `projectId` switched `on`: on sets its switch and, without a rule of its own yet,
+ * the rule starting `agent` (refused without one); off clears the switch and removes that rule, so no route within it
+ * is left that cannot work, and needs no agent.
+ */
+export function setSameProject(doc: Settings, projectId: string, on: boolean, agent: RouteAgent | null): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
+  if (!on) {
+    const switched = Object.hasOwn(doc.allowSameProject, projectId);
+    const removed = removeRoute(doc, projectId, projectId).values;
+    if (!switched) return changed(removed);
+    const { [projectId]: _dropped, ...allowSameProject } = removed.allowSameProject;
+    return changed({ ...removed, allowSameProject });
+  }
+  if (!canAddProject(doc.allowSameProject, projectId)) return refused(doc, ROUTE_WRITE_TEXTS.projectsFull);
+  if (agent === null && rulesOf(doc, projectId, projectId).length === 0) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
+  const routed = agent === null ? changed(doc) : setRoute(doc, projectId, projectId, agent);
+  if (routed.problem !== null) return routed;
+  if (sameProjectAllowed(routed.values, projectId)) return routed;
+  return changed({ ...routed.values, allowSameProject: { ...routed.values.allowSameProject, [projectId]: true } });
+}
+
+/**
+ * The document with `projectId`'s rules for schedules set by agents changed by `change` (applied to the rules saved by
+ * then, the defaults without an entry). Refused when a limit leaves its range, the approved list passes its cap or holds
+ * one entry twice, or a new project would pass the record's cap.
+ */
+export function setAgentScheduleRules(
+  doc: Settings,
+  projectId: string,
+  change: (rules: AgentScheduleRules) => AgentScheduleRules,
+): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
+  const own = Object.hasOwn(doc.agentSchedules, projectId);
+  const before = own ? doc.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
+  const after = change(before);
+  if (after.allowed.length > MAX_APPROVED) return refused(doc, ROUTE_WRITE_TEXTS.approvedFull);
+  const keys = after.allowed.map(approvalKey);
+  if (new Set(keys).size !== keys.length) return refused(doc, ROUTE_WRITE_TEXTS.approvedTwice);
+  const parsed = agentScheduleRulesSchema.safeParse(after);
+  if (!parsed.success) return refused(doc, ROUTE_WRITE_TEXTS.bounds);
+  if (sameData(parsed.data, before)) return changed(doc);
+  if (!canAddProject(doc.agentSchedules, projectId)) return refused(doc, ROUTE_WRITE_TEXTS.projectsFull);
+  return changed({ ...doc, agentSchedules: { ...doc.agentSchedules, [projectId]: parsed.data } });
+}
+
+/**
+ * The document without anything for `projectId`: its routes from and to it, its switch for messages within it and its
+ * rules for schedules set by agents, in one save (Switchboard's Remove of a removed project). Nothing else changes.
+ */
+export function withoutProject(doc: Settings, projectId: string): Changed<Settings> {
+  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  const pairs = doc.pairs.filter((rule) => rule.fromProject !== projectId && rule.toProject !== projectId);
+  const switched = Object.hasOwn(doc.allowSameProject, projectId);
+  const ruled = Object.hasOwn(doc.agentSchedules, projectId);
+  if (pairs.length === doc.pairs.length && !switched && !ruled) return changed(doc);
+  const { [projectId]: _s, ...allowSameProject } = doc.allowSameProject;
+  const { [projectId]: _r, ...agentSchedules } = doc.agentSchedules;
+  return changed({ ...doc, pairs, allowSameProject, agentSchedules });
 }

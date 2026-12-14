@@ -12,6 +12,11 @@ import type { Box } from "../shared/boxes";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { settingsSchema, type Settings } from "../shared/settings";
+import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, type PairNotes } from "../shared/switchboard/rpc";
+import { settingsSchema as messagesSchema, type Settings as MessagesSettings } from "../shared/switchboard/settings";
+import { pairNoteText } from "../server/switchboard/texts";
+import type { Known } from "../client/sb-phase";
+import type { ListenerStatus } from "../client/sb-routes";
 
 export const NOW = Date.UTC(2026, 11, 13, 12, 0);
 export const CHECKED = NOW - 60_000;
@@ -49,8 +54,64 @@ const CLAUDE: ClaudeSettings = claudeSettingsSchema.parse({
   projectAccounts: { "p-notes": "personal", "p-billing": "gone" },
 });
 
+/** The messages document of the example host: messages on and done here, no route yet. */
+const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault", stage2Enabled: true });
+export const read = <T>(value: T): Known<T> => ({ state: "read", value });
+export const LISTENING: ListenerStatus = { state: "listening", address: "192.0.2.10", port: 8787, text: "Listening on 192.0.2.10:8787." };
+
 /** The example host. */
-export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, now: NOW };
+export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), now: NOW };
+
+/** A pair rule from one project to another, by their IDs, with an agent the form offers. */
+export const pair = (fromProject: string, toProject: string, patch: Partial<MessagesSettings["pairs"][number]> = {}) => ({
+  fromProject,
+  toProject,
+  provider: "claude",
+  model: "sonnet",
+  mode: "plan",
+  archiveWhenDone: false,
+  ...patch,
+});
+/** The rules of the example host with routes: each worded below by what it shows. */
+const RULES = [
+  // Working both ways: both have the messages service.
+  pair("p-shop", "p-notes"),
+  pair("p-notes", "p-shop"),
+  // To a project Paseo no longer lists: the server's note says so.
+  pair("p-shop", "p-gone"),
+  // A doubled rule: two rules for one route, so none applies.
+  pair("p-billing", "p-notes"),
+  pair("p-billing", "p-notes", { model: "opus" }),
+  // Within web-shop, switched on.
+  pair("p-shop", "p-shop", { model: "haiku" }),
+  // From a project without the messages service.
+  pair("p-blog", "p-shop"),
+];
+/**
+ * The example host with routes between web-shop and research-notes, a route to a removed project, a doubled rule, a
+ * route within web-shop and one from a project without the messages service; the listener listening on an address
+ * and a port the tab never shows.
+ */
+export const ROUTES: Partial<Inputs> = {
+  vault: settingsSchema.parse({
+    defaultServices: ["github"],
+    assignments: { "p-shop": ["stripe", "github", "bundle:observability", "messages"], "p-notes": ["messages"], "p-billing": ["stripe"] },
+  }),
+  messages: messagesSchema.parse({
+    activeIn: "agent-vault",
+    stage2Enabled: true,
+    messagesService: "messages",
+    allowSameProject: { "p-shop": true },
+    listenAddress: "192.0.2.10",
+    listenPort: 8787,
+    pairs: RULES,
+  }),
+  notes: read(RULES.map(({ fromProject, toProject, provider, model, mode }) => ({
+    rule: { fromProject, toProject, provider, model, mode },
+    notes: toProject === "p-gone" ? [{ kind: "to-unlisted" as const, text: "Paseo no longer lists the receiving project." }] : [],
+  }))),
+  listener: read(LISTENING),
+};
 export const inputs = (patch: Partial<Inputs> = {}): Inputs => ({ ...INPUTS, ...patch });
 
 export const NAMES = ["web-shop", "research-notes", "billing-api", "none", "docs"];
@@ -64,8 +125,11 @@ const secrets = fc.record({
   path: hex.map((h) => `/home/user/${h}/secret`),
   token: hex.map((h) => `tok_${h}${h}`),
   preview: hex.map((h) => `https://v${h}.example/`),
+  listen: hex.map((h) => `l${h}.example`),
+  agent: hex.map((h) => `http://a${h}.example:18787`),
+  port: fc.integer({ min: 40_000, max: 65_000 }).map(String),
 });
-export type Secrets = { url: string; proxy: string; gateway: string; path: string; token: string; preview: string };
+export type Secrets = { url: string; proxy: string; gateway: string; path: string; token: string; preview: string; listen: string; agent: string; port: string };
 
 const anyProjects = (s: Secrets) =>
   fc.uniqueArray(
@@ -143,9 +207,53 @@ const anyClaude = (s: Secrets) =>
       })
       .map((c) => claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway })),
   );
+/** Project IDs of the generated hosts, and some Paseo no longer lists. */
+const ROUTE_ENDS = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
+const anyMessages = (s: Secrets) =>
+  fc.oneof(
+    NOT_READY,
+    fc
+      .record({
+        activeIn: fc.constantFrom("switchboard", "agent-vault"),
+        stage2Enabled: fc.boolean(),
+        messagesService: fc.constantFrom(null, "github", "stripe", "messages"),
+        allowSameProject: fc.dictionary(fc.constantFrom(...ROUTE_ENDS), fc.boolean(), { maxKeys: 4 }),
+        pairs: fc.array(
+          fc.record({ fromProject: fc.constantFrom(...ROUTE_ENDS, ""), toProject: fc.constantFrom(...ROUTE_ENDS), provider: fc.constantFrom("claude", "", "a/b"), model: fc.constantFrom("sonnet", "") }),
+          { maxLength: 12 },
+        ),
+      })
+      .map((m) => messagesSchema.parse({ ...m, listenAddress: s.listen, listenPort: Number(s.port), agentAddress: s.agent })),
+  );
+/** A read of a route's reads: still read, failed, or read. */
+const anyRead = <T>(value: fc.Arbitrary<T>): fc.Arbitrary<Known<T>> =>
+  fc.oneof(fc.constantFrom<Known<T>>({ state: "reading" }, { state: "failed" }), value.map((v) => read(v)));
+/** The notes on the rules of `messages`, each with any kinds and the text the server sends for its kind. */
+const anyNotes = (s: Secrets, messages: Inputs["messages"]): fc.Arbitrary<Known<PairNotes>> =>
+  anyRead(
+    fc.tuple(...(typeof messages === "string" ? [] : messages.pairs).map(() => fc.subarray([...PAIR_NOTE_KINDS]))).map((kinds) =>
+      (typeof messages === "string" ? [] : messages.pairs).map(({ fromProject, toProject, provider, model, mode }, i) => ({
+        rule: { fromProject, toProject, provider, model, mode },
+        notes: kinds[i]!.map((kind) => ({ kind, text: pairNoteText[kind] })),
+      })),
+    ),
+  );
+/** The listener, with the address and the port in its fields and its text. */
+const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
+  anyRead(
+    fc.oneof(
+      fc.constant<ListenerStatus>({ state: "off", text: `Off, would listen on ${s.listen}:${s.port}` }),
+      fc.constant<ListenerStatus>({ state: "listening", address: s.listen, port: Number(s.port), text: `Listening on ${s.listen}:${s.port}` }),
+      fc.constantFrom(...NOT_LISTENING_REASONS).map((reason): ListenerStatus => ({ state: "not-listening", reason, code: s.token, text: `Not on ${s.agent}` })),
+    ),
+  );
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
-  fc.tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s)).map(([projects, boxes, vault, claude]) => ({ s, inputs: { projects, boxes, vault, claude, now: NOW } as Inputs })),
+  fc
+    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s))
+    .chain(([projects, boxes, vault, claude, messages, listener]) =>
+      anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, now: NOW } as Inputs })),
+    ),
 );
 export const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 400) };
 

@@ -25,6 +25,7 @@ import {
   type ThreadsRead,
 } from "../client/sb-threads-view";
 import { THREAD_STATES, threadsRpc, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
 import { ROOT } from "./sources";
@@ -66,6 +67,8 @@ const TILE_READS: MessagesReads = {
   token: read({ set: true, usable: true }),
   notes: read([{ rule: RULE, notes: [] }]),
   services: read(["messages"]),
+  // Both projects of RULE have the messages service.
+  vault: read(vaultSchema.parse({ defaultServices: ["messages"] })),
 };
 
 test("open threads first, those in error first and then newest first; archived or done and at rest are finished", () => {

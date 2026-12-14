@@ -1,0 +1,133 @@
+import type { z } from "zod";
+import { isBundleEntry } from "../shared/assignment";
+import { assignedServices, type Settings as VaultSettings } from "../shared/settings";
+import type { listenerStatusRpc, PairNotes } from "../shared/switchboard/rpc";
+import { pairRule, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
+import type { Tone } from "./colors";
+import { PHASE_TEXTS, type Known } from "./sb-phase";
+
+/*
+ * A route's state, in one place for every tab that shows a route: the Messages tab counts them, the Connections tab
+ * shows each with its pill. Pure, for the tests; names and fixed words only, never an address or a port of the
+ * listener.
+ */
+
+export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
+
+/** Why a route does not work, besides the notes the server found on its rule. */
+export const ROUTE_TEXTS = {
+  off: PHASE_TEXTS.messagesOff,
+  switchboard: "Switchboard still sends these messages.",
+  within: "Messages within the project are turned off.",
+  twoRules: "This route has more than one rule, so none applies; remove one.",
+  incomplete: "The rule of this route is incomplete.",
+  notReceived: "Messages aren't received now.",
+  /** A project of the route without the messages service: its agents can't reach the listener. */
+  lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
+} as const;
+
+/** A read a route's state needs besides the messages document, in the order `routeState` checks them. */
+export type RouteRead = "listener" | "notes" | "services";
+
+/**
+ * A route's state: its pill and why, when it does not work. One set of words plugin wide. A route not checked yet
+ * (Checking) or not checkable (Unknown) names the read it waits for or lacks (`unread`), so a surface points to the
+ * tab that says what is wrong with that read, never to one that cannot.
+ */
+export type RouteState =
+  | { tone: Tone; word: Exclude<(typeof ROUTE_WORDS)[number], "Checking" | "Unknown">; reason: string | null }
+  | { tone: "muted"; word: "Checking" | "Unknown"; reason: null; unread: RouteRead };
+
+/** Every word of a route's pill, so the pill's slot is as wide as the widest. */
+export const ROUTE_WORDS = ["Working", "Not working", "Off", "With Switchboard", "Checking", "Unknown"] as const;
+
+/** The notes the server found for `rule` (by its fields, as the server read the document). */
+export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {
+  if (notes.state !== "read") return notes;
+  const checked = notes.value.find(
+    ({ rule: r }) => r.fromProject === rule.fromProject && r.toProject === rule.toProject && r.provider === rule.provider && r.model === rule.model && r.mode === rule.mode,
+  );
+  return { state: "read", value: checked?.notes.map((note) => note.text) ?? [] };
+}
+
+/** What a route's state reads besides the document. */
+export interface RouteReads {
+  /** Whether this plugin does the job. */
+  active: boolean;
+  listener: Known<ListenerStatus>;
+  notes: Known<readonly string[]>;
+  /**
+   * Which services the route's projects have: the Agent Vault document as the tab read it, and a project's name for
+   * the reason. While it is still read or can't be read, a route with a messages service chosen is Checking or
+   * Unknown. Required, so every tab that shows a route decides it alike.
+   */
+  services: Known<RouteServices>;
+}
+
+export interface RouteServices {
+  vault: VaultSettings;
+  /** A project's name in the reason: its title where the tab knows it. */
+  nameOf: (id: string) => string;
+}
+
+/**
+ * A project of `rule` whose entries name neither the messages service nor a bundle (which may hold it: the bundles'
+ * services are not read here), by its name, with the service's; null when none does or no messages service is chosen.
+ */
+function lackingOf(values: Settings, rule: PairRule, services: RouteServices): { project: string; service: string } | null {
+  const service = values.messagesService;
+  if (service === null) return null;
+  for (const id of new Set([rule.fromProject, rule.toProject])) {
+    if (lacksService(services.vault, id, service)) return { project: services.nameOf(id), service };
+  }
+  return null;
+}
+
+/**
+ * Whether `projectId`'s entries name neither `service` nor a bundle (which may hold it: the bundles' services are not
+ * read here): the one test of a project lacking the messages service, for a route's state and the sheet's Add the
+ * Service.
+ */
+export function lacksService(vault: VaultSettings, projectId: string, service: string): boolean {
+  return !assignedServices(vault, projectId).some((e) => e === service || isBundleEntry(e));
+}
+
+/**
+ * Whether `rule` works now (Switchboard's `pairRuleState`): the job here (`active`; while Switchboard does it, that
+ * comes first, messages on or off), messages on, the rule the one that allows its route (`pairRule`, the own-project
+ * switch included), the listener listening, no note on the rule (a removed project is the server's note) and both its
+ * projects with the messages service. What is still read or can't be read never counts as working.
+ */
+export function routeState(values: Settings, rule: PairRule, reads: RouteReads): RouteState {
+  const R = ROUTE_TEXTS;
+  const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
+  if (!reads.active) return { tone: "muted", word: "With Switchboard", reason: R.switchboard };
+  if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
+  const { fromProject, toProject } = rule;
+  if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);
+  if (pairRule(values, fromProject, toProject) === null) {
+    const forRoute = values.pairs.filter((r) => r.fromProject === fromProject && r.toProject === toProject).length;
+    return notWorking(forRoute > 1 ? R.twoRules : R.incomplete);
+  }
+  const { listener, notes } = reads;
+  // The Agent Vault document is needed only to check a chosen messages service.
+  const services: Known<RouteServices | null> = values.messagesService === null ? { state: "read", value: null } : reads.services;
+  /** The first read in that state, called only when one is. */
+  const first = (state: "reading" | "failed"): RouteRead => (listener.state === state ? "listener" : notes.state === state ? "notes" : "services");
+  if (listener.state === "reading" || notes.state === "reading" || services.state === "reading") return { tone: "muted", word: "Checking", reason: null, unread: first("reading") };
+  if (listener.state === "failed" || notes.state === "failed" || services.state === "failed") return { tone: "muted", word: "Unknown", reason: null, unread: first("failed") };
+  if (listener.value.state !== "listening") return notWorking(R.notReceived);
+  if (notes.value.length > 0) return notWorking(notes.value[0]!);
+  const lacking = services.value === null ? null : lackingOf(values, rule, services.value);
+  if (lacking !== null) return notWorking(R.lacking(lacking.project, lacking.service));
+  return { tone: "success", word: "Working", reason: null };
+}
+
+/**
+ * The read that keeps routes from being checked: the one an Unknown route lacks (the reads are the same for every route,
+ * so the first says it), or null when every route is checked. The one answer both tabs point by.
+ */
+export function uncheckedBy(states: readonly RouteState[]): RouteRead | null {
+  for (const s of states) if (s.word === "Unknown") return s.unread;
+  return null;
+}

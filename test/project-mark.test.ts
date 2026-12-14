@@ -111,16 +111,17 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-/** The lists that name a project (four, and `ProjectName`, which the places of NAMED below draw), with the project's ID each hands to `ProjectMark`, and the name after it. */
+/** The lists that name a project (five, and `ProjectName`, which the places of NAMED below draw), with the project's ID each hands to `ProjectMark`, and the name after it. */
 const PLACES = [
   { file: "client/connections-screen.tsx", fn: "ProjectLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "PickLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "MapNodeButton", id: "node.key", name: "{node.label}" },
+  { file: "client/connections-screen.tsx", fn: "RouteEnd", id: "end.id", name: "{end.title}" },
   { file: "client/boxes-screen.tsx", fn: "Row", id: "row.projectId", name: "{row.title}" },
   { file: "client/visuals.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
 ] as const;
 
-test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, Boxes' rows and ProjectName", () => {
+test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName", () => {
   for (const place of PLACES) {
     const fn = functionIn(place.file, place.fn);
     const marks = jsxIn(fn, "ProjectMark");
@@ -148,11 +149,12 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   assert.equal(uses.length, PLACES.length, uses.join());
 });
 
-/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes. */
+/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More. */
 const NAMED = [
   { file: "client/sb-runs-screen.tsx", fn: "HintLine", projects: ["project"] },
   { file: "client/sb-runs-screen.tsx", fn: "RunLine", projects: ["row.more.project"] },
   { file: "client/sb-threads-screen.tsx", fn: "Route", projects: ["line.from", "line.to"] },
+  { file: "client/connections-screen.tsx", fn: "RouteValue", projects: ["{ id: line.partner.id, name: line.partner.title }"] },
 ] as const;
 
 /** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, and that these are every use. */

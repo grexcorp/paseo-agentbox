@@ -1,11 +1,18 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
+import { ROUTE_WRITE_TEXTS, SCHEDULE_WRITE_TEXTS } from "../shared/switchboard/settings";
+
+/** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
+export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
 import { titleCase } from "./ui-texts";
 import { SETTINGS_TABS, type TabId } from "./nav";
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 const SERVICES = "Services";
+const ROUTES = "Routes";
+const NEEDS_LOOK = "Needs a look";
+const WITHIN = "Within this project";
 
 /*
  * Every text of the Connections tab, in one place: the model (`client/connections-model.ts`), the
@@ -16,11 +23,11 @@ const SERVICES = "Services";
  */
 
 export const CONNECTION_TEXTS = {
-  intro: "What each project uses. Changes are made in the other tabs.",
-  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES },
-  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it. */
-  tileLabel: ({ value, label, state }: { value: string; label: string; state: string }) =>
-    state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`,
+  intro: "What each project uses and which projects may message each other. Routes and schedules set by agents change here, the rest in its own tab.",
+  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES, routes: ROUTES },
+  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it, and that one needs a look. */
+  tileLabel: ({ value, label, state, attention }: { value: string; label: string; state: string; attention: boolean }) =>
+    `${state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`}${attention ? `, ${NEEDS_LOOK.toLowerCase()}` : ""}`,
   /** A tile's number while it is not known yet. */
   unknown: "…",
   /** In place of a tile's number when its settings cannot be read. */
@@ -36,8 +43,6 @@ export const CONNECTION_TEXTS = {
   services: SERVICES,
   serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
   projectCount: (n: number) => count(n, "project"),
-  /** A section's or a map card's count, and what follows it (that the account is the active one). */
-  countLine: (count: string, extra: string | null) => (extra === null ? count : `${count} · ${extra}`),
   none: "None",
   checking: BOX_TEXTS.checking,
   /** In a row or under More, where a document that cannot be read leaves a value unknown. */
@@ -71,6 +76,132 @@ export const CONNECTION_TEXTS = {
     return parts.length === 0 ? said : `${said}: ${parts.join(", ")}`;
   },
   service: "Service",
+
+  /**
+   * Routes: a route lets the agents of one project message those of another. The word stands on the tile, the column,
+   * the section, the More lines and the legend.
+   */
+  routes: ROUTES,
+  routeCount: (n: number) => (n === 0 ? "No routes" : count(n, "route")),
+  routesTo: "Routes to",
+  routesFrom: "Routes from",
+  /** In More, where a direction has no route. */
+  noRoute: "No project",
+  within: WITHIN,
+  /** A route within a project, where a line names the other project. */
+  ownAgents: "Between its own agents",
+  /** A route read aloud and in a row: "web-shop to research-notes", "web-shop within this project". */
+  routeName: (from: string, to: string | null) => (to === null ? `${from} ${WITHIN.toLowerCase()}` : `${from} to ${to}`),
+  /** What a route allows, where it works or waits. */
+  routeAllows: (from: string, to: string | null) => (to === null ? `Agents in ${from} may message each other.` : `Agents in ${from} may message ${to}.`),
+  /** A project's route within it, read aloud on the map: "within this project: Working". */
+  withinState: (word: string) => `${WITHIN.toLowerCase()}: ${word}`,
+  noRoutes: "No project may message another yet.",
+  noRouteMatch: "No route matches.",
+  /** A mark beside what does not work, read aloud. */
+  needsLook: NEEDS_LOOK,
+  messagesUnreadable: "The messages settings can't be read.",
+  /** Said once above the routes while they all wait for one thing. */
+  messagesOff: "Messages between projects are off.",
+  turnOn: "Turn them on in the Messages tab.",
+  takeOver: "Take over in the Messages tab.",
+  unchecked: "The routes can't be checked right now.",
+  /** The map's legend for the routes. */
+  route: "Route",
+  notWorking: "Not working",
+
+  /** Opens a project's sheet in place (no chevron: it does not leave the tab), below its More panel and on a route's row. */
+  change: titleCase("Change…"),
+  changeLabel: (title: string) => `Change ${title}…`,
+  /** Projects Paseo no longer lists that still have settings for messages here. */
+  removedTitle: "Removed projects",
+  removedHint: "Paseo no longer lists these projects. Their settings for messages are still here.",
+
+  /** The sheet "Change" of a project (client/connections-sheet.tsx). */
+  sheet: {
+    sub: "Messages and schedules set by agents",
+    inactive: sentence(SCHEDULE_WRITE_TEXTS.inactive),
+    routes: ROUTES,
+    routesHint: "A route lets agents here send messages to that project.",
+    noTargets: "No other project has a root path, so no route can be set.",
+    notListed: "No longer listed by Paseo",
+    noRootPath: "No root path: no agent can be started there",
+    full: sentence(ROUTE_WRITE_TEXTS.full),
+    listsReading: "Reading Paseo's providers…",
+    listsUnread: "Paseo's providers can't be read right now, so no route can be added.",
+    noProvider: "Paseo offers no provider, so no route can be added.",
+    agentSchedules: "Schedules set by agents",
+    agentSchedulesSwitch: "Agents may set up schedules here",
+    agentSchedulesOn: (cap: number, minutes: number, days: number) =>
+      `At most ${cap} at a time, runs at least ${minutes} minutes apart, ending within ${days} days. Each new one sends you a push.`,
+    agentSchedulesOff: "Off: agents here can't set up schedules.",
+    details: "Details",
+    routeTo: (title: string) => `Route to ${title}`,
+    agent: "Agent started there",
+    agentHint: "Provider, model, and what it may do on its own.",
+    provider: "Provider",
+    model: "Model",
+    mode: "Mode",
+    archive: "Archive when done",
+    archiveHint: "Archives the started agent once it marks its answer done.",
+    twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),
+    approvedTwice: "This project approves one provider, model and mode twice; remove one of them first.",
+    within: WITHIN,
+    withinSwitch: "Agents here may message each other",
+    withinHint: "For agents of one project that run in separate containers.",
+    limits: "Limits for schedules set by agents",
+    cap: "Schedules at a time",
+    interval: "Least time between runs",
+    expiry: "Must end within",
+    minutes: "minutes",
+    days: "days",
+    bounds: (min: number, max: number) => `From ${min} to ${max}.`,
+    approved: "Approved for schedules set by agents",
+    noneApproved: "None approved yet",
+    noneApprovedHint: "Agents can't set up schedules here until you approve a provider, model and mode.",
+    approve: titleCase("Approve"),
+    remove: titleCase("Remove"),
+    current: "Current schedules set by agents",
+    noSchedules: "No schedule set up by agents.",
+    schedulesReading: "Reading Paseo's schedules…",
+    schedulesUnread: "Paseo's schedules can't be read right now.",
+    schedulesUnusable: "The plugin's private folder can't be used, so the agent schedules can't be shown; the plugin log says why.",
+    deleteHint: "Delete removes the schedule from Paseo. Turning the switch off stops new ones, not these.",
+    delete: titleCase("Delete"),
+    notDeleted: "The schedule couldn't be deleted.",
+    cancel: titleCase("Cancel"),
+    nextRun: (when: string) => `Next run ${when} UTC`,
+    paused: "Paused",
+    ends: (date: string) => `Ends ${date}`,
+    told: "What agents here are told",
+    toldHint: "Added to the instructions of every agent here. It names the variables that hold the secrets, never their values.",
+    toldNone: "Nothing: no route starts or ends here and agent schedules are off.",
+    toldReading: "Reading the instructions…",
+    toldUnread: "The instructions can't be read right now.",
+    lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
+    catalogReading: "Reading Agent Vault's catalog…",
+    catalogUnread: "Agent Vault's catalog can't be read right now, so the service can't be added.",
+    agentAddress: "<address for agents>",
+    emptyId: "(empty project ID)",
+    left: {
+      none: "no project",
+      to: (names: string) => `May message ${names}`,
+      from: (names: string) => `receives from ${names}`,
+      within: (on: boolean) => `within the project ${on ? "on" : "off"}`,
+      schedules: (on: boolean, recorded: number | null, cap: number) =>
+        `schedules set by agents ${on ? "on" : "off"}, ${recorded === null ? `at most ${cap}` : `${recorded} of at most ${cap}`}`,
+    },
+    addService: titleCase("Add the Service"),
+    removedText: "Paseo no longer lists this project. Its settings for messages are still here.",
+    removeSettings: titleCase("Remove Its Settings"),
+    removeWaitsRows: "Remove waits until the project's agent schedules, listed below, are deleted.",
+    removeWaitsUnread: "Remove waits until Paseo's schedule list can be read.",
+    removeWaitsProjects: "Remove waits until Paseo's project list can be read.",
+    removeWaitsListed: "Paseo lists this project again, so its settings stay.",
+    saving: "Saving…",
+    saved: "Changes save right away.",
+    done: titleCase("Done"),
+  },
 
   /** A jump to the tab where something is changed or explained: it always names the tab. */
   openIn: (id: TabId) => titleCase(`Open in ${tabTitle(id)}`),

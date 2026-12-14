@@ -9,7 +9,8 @@ import { settingsDefinition as messagesDefinition } from "../shared/switchboard/
 import { claudeTiles, type OverviewTileView } from "./claude-view";
 import { useClaudeStatus } from "./claude-screen";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY } from "./keys";
-import { known, useMessagesReads } from "./sb-messages-reads";
+import { useMessagesReads } from "./sb-messages-reads";
+import { known } from "./sb-route-reads";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { SETTINGS_TABS, useNav, type TabId } from "./nav";
 import { useDeviceSetting } from "./settings-store";

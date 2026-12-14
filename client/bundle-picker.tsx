@@ -15,7 +15,7 @@ import {
   preferService,
   setSingleService,
   setWholeBundle,
-  switchOnClash,
+  switchServiceOn,
   type BundleGroup,
   type SwitchOnClash,
 } from "../shared/assignment";
@@ -110,8 +110,10 @@ export function BundlePicker({
           let clash: SwitchOnClash | null = null;
           void Promise.resolve(
             onChange((latest) => {
-              clash = value ? switchOnClash(latest, service.name, services) : null;
-              return setSingleService(latest, service.name, value, services);
+              if (!value) return setSingleService(latest, service.name, false, services);
+              const on = switchServiceOn(latest, service.name, services);
+              clash = on.clash;
+              return on.entries;
             }),
           ).then(() => {
             if (clash) toast.error(describeSwitchOnClash(clash));
