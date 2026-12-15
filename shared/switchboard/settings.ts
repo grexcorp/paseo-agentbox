@@ -142,8 +142,9 @@ export const settingsSchema = z.object({
    * Paseo creates it: then the job is this plugin's on a host without Switchboard and Switchboard's on a host
    * with it, as the part found the host at its start (`jobAssigned`, MT6). Once set it decides alone:
    * `agent-vault` after a switch, Turn On or the first change made here, `not-here` after a copy, a switch
-   * back or Turn Off (Switchboard's then if it is on the host, else nobody's). While the job is not this plugin's, the part changes nothing in Paseo; it still answers
-   * the owner's reads and writes its keys on a start with none (docs/invariants.md, SC2).
+   * back or Turn Off (Switchboard's then if it is on the host, else nobody's). While the job is not this
+   * plugin's, the part changes nothing in Paseo; it still answers the owner's reads and writes its keys on a
+   * start with none (docs/invariants.md, SC2).
    */
   activeIn: z.enum(["not-here", "agent-vault"]).nullable().default(null),
   /**

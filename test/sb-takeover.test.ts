@@ -446,7 +446,7 @@ test("TK4: with the count of thread replies refused and a listen target set, the
 
 test("TK5: without a listen target the part does the job at once after the switch", async (t) => {
   const host = createHost();
-  // Turned off on this host (`activeIn` set to Switchboard's), so the switch is what moves the job here.
+  // Turned off on this host (`activeIn` set to not here), so the switch is what moves the job here.
   await started(t, host, { activeIn: "not-here" });
   const before = await status(host);
   assert.deepEqual(before, { switchboardFound: false, imported: null, state: "inactive", changedSinceImport: null });
@@ -732,7 +732,7 @@ test("TK8: applyImport, switchTo and switchBack are safe on any document: valid,
       assert.deepEqual(settingsSchema.parse(applied), applied, "the result is a valid document as it is");
       // The copy is a step on a host with Switchboard: it leaves where the job is as it is, and one not set yet becomes
       // Switchboard's, so it stays there until the switch, whatever the host is like at the next start (MT6).
-      assert.equal(applied.activeIn, doc.activeIn ?? "not-here", "the import leaves activeIn as it is, an unset one Switchboard's");
+      assert.equal(applied.activeIn, doc.activeIn ?? "not-here", "the import leaves activeIn as it is, an unset one not here");
       assert.equal(applied.messagesService, doc.messagesService, "and the messages service");
       assert.deepEqual(withoutMove(applied), imported, "everything else is Switchboard's");
       assert.deepEqual(applyImport(applied, imported), applied, "repeatable");
