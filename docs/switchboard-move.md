@@ -28,7 +28,9 @@ a host without Switchboard there is nothing to move: the plugin does the job fro
    it tidies up and their push, the routes, each project's rules, the listener and the push language) and its keys
    (the secret and the hash of the service token), and shows what it copied: schedules, routes, projects with
    schedules set by agents, settings for receiving. Look them over in *Scheduled runs* and *Connections*.
-   Switchboard keeps working until you switch; *Copy Again* copies anew as long as you have not switched.
+   Switchboard keeps working until you switch; *Copy Again* copies anew as long as you have not switched. If the copy
+   could not be saved (the app was closed, or saving failed), the tab says *The copy was not saved* and offers *Copy
+   Again*.
 3. **Switch.** Press *Switch to Agent Vault*. With messages on and a listen address and port set, the tab says
    *Waiting for Switchboard to stop*: Switchboard still holds the port, and this plugin does nothing of the job yet.
 4. **Turn Switchboard off** in Paseo's plugin list: deactivate it, do not remove it. Removing it deletes its

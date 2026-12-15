@@ -19,13 +19,14 @@ export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "re
 /**
  * Where the job of messages and schedules set by agents is, from the document (which plugin it names) and the
  * takeover's status: `fresh`, a host without Switchboard where it was turned off; `before`, with Switchboard
- * and nothing copied; `copied`, Switchboard's settings copied, not switched; `back`, switched back after changes made
- * here (only the part changes the document, and only while it does the job, so a change since the copy means the job
- * was here); `waiting` for Switchboard to free the port (also before the part has seen the switch); `starting`, the
+ * and nothing copied; `copied`, Switchboard's settings copied, not switched; `unsaved`, the copy cut off between its
+ * two halves (the part took the keys over and wrote its record, the app never saved the document); `back`, switched
+ * back after changes made here (only the part changes the document, and only while it does the job, so a change since
+ * the copy means the job was here); `waiting` for Switchboard to free the port (also before the part has seen the switch); `starting`, the
  * same on a host where it was turned on without Switchboard, so the port is held by another program or the bind is
  * still to come; `keys-refused`, and `keys-refused-alone` where it was turned on without Switchboard; `done`.
  */
-export type Phase = "fresh" | "before" | "copied" | "back" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
+export type Phase = "fresh" | "before" | "copied" | "unsaved" | "back" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
 
 /** A row of the table: a phase, or the status still read or not readable. */
 export type PhaseKey = Phase | "reading" | "failed";
@@ -132,6 +133,9 @@ function phaseOf(values: Settings, status: TakeoverStatus): Exclude<PhaseKey, "r
     case "never":
       return switchboardFound === "unread" ? "failed" : switchboardFound === "yes" ? "before" : "fresh";
     case "at":
+      // A saved copy sets where the job is (`applyImport`), so a record beside a document that sets nothing means the
+      // app never saved the copy (KG).
+      if (values.activeIn === null) return "unsaved";
       return status.changedSinceImport?.changed === true ? "back" : "copied";
     default:
       return imported satisfies never;
@@ -247,6 +251,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   fresh: { note: T.fresh, jump: true, tile: { tone: "muted", pill: "Off", messages: T.optional }, locked: T.lockedOff, tokenLocked: null, away: { pill: "Off", text: T.jobOff, hint: T.turnOn } },
   before: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
   copied: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
+  unsaved: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
   back: { note: T.back, jump: false, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.sendsAgain, hint: T.switchHere } },
   waiting: { note: T.waiting, jump: false, tile: WITH_SWITCHBOARD, locked: null, tokenLocked: T.tokenLater, away: null },
   starting: { note: T.starting, jump: true, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater, away: null },

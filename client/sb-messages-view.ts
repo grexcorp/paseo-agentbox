@@ -54,6 +54,7 @@ export const MESSAGES_TEXTS = {
     },
     before: { title: "Switchboard does this job today", hint: "Copy its settings here first. Nothing in Switchboard changes, and you can copy again." },
     copied: { title: "Settings copied", hint: "Look them over in Scheduled runs and Connections, then switch. Switchboard keeps working until then." },
+    unsaved: { title: "The copy was not saved", hint: "Copy Switchboard's settings again. Nothing in Switchboard changes, and it keeps working." },
     back: { title: "Switchboard does this job again", hint: "Turn it on in Paseo's plugin list. Switch again whenever you like." },
     waiting: {
       title: "Waiting for Switchboard to stop",
@@ -271,7 +272,7 @@ export interface TakeoverView {
   more: { label: string; value: string; action: TakeoverAction; copiedAt: string | null } | null;
 }
 
-const STEP_AT: Partial<Record<Phase, number>> = { before: 0, copied: 1, waiting: 2 };
+const STEP_AT: Partial<Record<Phase, number>> = { before: 0, unsaved: 0, copied: 1, waiting: 2 };
 
 /** The note on what changed since the copy, or null when nothing did. */
 function changesNote(changed: TakeoverStatus["changedSinceImport"]): string | null {
@@ -317,6 +318,9 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
       ];
       return { ...view, ...T.copied, actions: status.value.switchboardFound === "yes" ? ["copy-again", "switch"] : ["switch"], facts };
     }
+    case "unsaved":
+      // The copy's other half, the document, is missing: copy again; a switch would give the job an empty document.
+      return { ...view, ...T.unsaved, actions: status.value.switchboardFound === "yes" ? ["copy-again"] : [] };
     case "back":
       return { ...view, ...T.back, actions: ["switch"], note };
     case "waiting":
@@ -456,7 +460,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
     ? { state: "waiting" as const, hint: C.startsOnceOn }
     : (jobUnknown(phase) ?? (phase === "fresh"
       ? { state: "waiting" as const, hint: C.listener.fresh }
-      : phase === "before" || phase === "copied" || phase === "back"
+      : phase === "before" || phase === "copied" || phase === "unsaved" || phase === "back"
         ? { state: "waiting" as const, hint: C.listener.notSwitched }
         : phase === "waiting" || phase === "starting"
           ? { state: "waiting" as const, hint: phase === "waiting" ? C.listener.waiting : C.listener.starting }
