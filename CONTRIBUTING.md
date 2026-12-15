@@ -2,10 +2,11 @@
 
 ```bash
 nvm use               # the Node version in .nvmrc, the one CI uses
-npm install
+npm run setup         # installs the locked dependencies (npm ci)
 npm run typecheck
 npm test
 npm run build:check   # builds with Paseo's own compiler; installs it once into ~/.cache/paseo-compiler
+npm run check         # the three above, as CI's check job runs them
 ```
 
 Locally, run `npm run typecheck` after each change and the test files the change touches, each once
@@ -61,7 +62,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 1. Raise `version` in `package.json` (and `package-lock.json`, `npm version <x.y.z> --no-git-tag-version`) and
    add a section to `CHANGELOG.md`, in a pull request.
 2. After the merge, tag the merge commit `v<x.y.z>` and create a GitHub release from it.
-3. The tag runs `.github/workflows/publish.yml`: typecheck, tests, the build check, then `npm stage publish` through npm's trusted
+3. The tag runs `.github/workflows/publish.yml`: `npm run check`, then `npm stage publish` through npm's trusted
    publishing (no token). A maintainer approves the staged version on npmjs.com (*Staged Packages*, 2FA); only
    then is it live.
 

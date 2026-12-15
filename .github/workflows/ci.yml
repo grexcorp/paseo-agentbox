@@ -11,17 +11,18 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+      - run: npm run setup
+      - run: npm run check
 
+  # The build again, without node_modules, as the daemon builds the installed package (it has no dependencies):
+  # an import that only a devDependency resolves fails here and not first on the host.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -44,7 +45,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm run setup
       - name: Repeat the proxy CA and plugin tests
         run: |
           for i in 1 2 3 4 5; do

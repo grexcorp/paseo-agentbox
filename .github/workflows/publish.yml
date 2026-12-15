@@ -24,10 +24,8 @@ jobs:
         run: |
           npm -v
           node -e 'const [a, b] = require("child_process").execSync("npm -v").toString().trim().split(".").map(Number); process.exit(a > 11 || (a === 11 && b >= 15) ? 0 : 1)'
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build:check
+      - run: npm run setup
+      - run: npm run check
       # Staged: the version goes live only once a maintainer approves it on npmjs.com with 2FA.
       - name: Stage the version for approval unless it is already on npm
         run: |

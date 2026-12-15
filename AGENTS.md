@@ -18,7 +18,14 @@ Paseo plugin "Agent Vault for Infisical".
   config folder. Run it only when the owner asks.
 - Publishing runs only through the tag workflow (CONTRIBUTING.md, "Releasing"); `npm login` and `npm publish` are
   never run in the agent's box.
-- Run heavy local commands (a test file, the typecheck, `npm ci`, the build check) through `scripts/locked.sh`: a
-  lock shared by every session on this repository, so two test runs never share the machine. What runs locally:
-  CONTRIBUTING.md.
+- Run heavy local commands (a test file, the typecheck, `npm run setup`, the build check, `npm run check`) through
+  `scripts/locked.sh`: a lock shared by every session on this repository, so two test runs never share the machine.
+  What runs locally: CONTRIBUTING.md.
 - The `.git/hooks/commit-msg` hook stays local; it is never committed.
+- The root holds more than the usual files: `paseo-plugin.json`, `index.client.tsx`, `index.server.ts` and
+  `OVERVIEW.md` because Paseo's plugin format wants them there (`OVERVIEW.md` beside `paseo-plugin.json` is the
+  registry page), and `CHANGELOG.md` where releases and readers expect it.
+- Tests live in `test/`, the folder Node's test runner looks in by default, not `tests/`.
+- `npm run check` runs everything CI runs except the stress job, which stays out on purpose: its repeats and random
+  seeds look for rare failures and take long (CONTRIBUTING.md, top).
+- No `GLOSSARY.md` and no `docs/adr/`: terms and decisions with their reason stand in the doc of their topic.
