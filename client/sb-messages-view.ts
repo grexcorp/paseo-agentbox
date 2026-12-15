@@ -55,7 +55,10 @@ export const MESSAGES_TEXTS = {
     before: { title: "Switchboard does this job today", hint: "Copy its settings here first. Nothing in Switchboard changes, and you can copy again." },
     copied: { title: "Settings copied", hint: "Look them over in Scheduled runs and Connections, then switch. Switchboard keeps working until then." },
     unsaved: { title: "The copy was not saved", hint: "Copy Switchboard's settings again. Nothing in Switchboard changes, and it keeps working." },
-    back: { title: "Switchboard does this job again", hint: "Turn it on in Paseo's plugin list. Switch again whenever you like." },
+    back: {
+      title: "Switchboard does this job again",
+      hint: "Turn it on in Paseo's plugin list. Switch again whenever you like, or copy its settings and keys anew; that replaces the changes made here.",
+    },
     waiting: {
       title: "Waiting for Switchboard to stop",
       hint: "Turn it off in Paseo's plugin list. Agent Vault takes over within 2 seconds after. Keep Switchboard installed: its settings are your way back.",
@@ -322,7 +325,8 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
       // The copy's other half, the document, is missing: copy again; a switch would give the job an empty document.
       return { ...view, ...T.unsaved, actions: status.value.switchboardFound === "yes" ? ["copy-again"] : [] };
     case "back":
-      return { ...view, ...T.back, actions: ["switch"], note };
+      // Copy Again also takes Switchboard's keys over again, the way back from refused keys (docs/switchboard-move.md).
+      return { ...view, ...T.back, actions: status.value.switchboardFound === "yes" ? ["copy-again", "switch"] : ["switch"], note };
     case "waiting":
       return { ...view, ...T.waiting, busy: true, actions: ["switch-back"], note };
     case "starting":

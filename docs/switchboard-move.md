@@ -49,10 +49,11 @@ open without a push; nothing is archived wrongly.
 for Switchboard) gives the job back: this plugin frees the port and does none of the job. Then turn Switchboard on
 again in Paseo's plugin list; it uses its own files, which nothing changed. What you changed here since the copy is
 not in Switchboard: the tab names it (the schedules, routes and project rules, then and now), so you can make those
-changes there again. You can switch again later; *Switch to Agent Vault* stays offered.
+changes there again. You can switch again later; *Switch to Agent Vault* stays offered, and so does *Copy Again*,
+which takes Switchboard's settings and keys anew and replaces the changes made here.
 
 When this plugin cannot use its keys (*Agent Vault can't use its keys*), it does none of the job; switch back, then
-take Switchboard's keys over again ([Reference](reference.md#files-the-plugin-keeps)).
+take Switchboard's keys over again with *Copy Again* ([Reference](reference.md#files-the-plugin-keeps)).
 
 Going back to an older version of this plugin (before Switchboard moved in) also works: it ignores the messages
 settings, and Switchboard does the job once you turn it on again. It takes back everything else of the newer version

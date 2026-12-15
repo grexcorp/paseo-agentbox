@@ -30,7 +30,8 @@
   they show what they read and offer no change.
 - A copy from Switchboard that could not be saved (the app was closed, or saving failed) can be made again: the
   *Messages* tab says *The copy was not saved* and offers *Copy Again*, instead of *Switchboard does this job again*
-  with only a switch to an empty document.
+  with only a switch to an empty document. After switching back, *Copy Again* is offered too, so Switchboard's keys
+  can be taken over again after changes made here.
 - Where Switchboard never was on the host (the job turned on without it, or turned off there), and while it is not
   known where the job is, no tab, sheet or message names Switchboard: *Connections* says the job is off (or that it
   is being read) instead of *Switchboard still sends these messages*, a refused change says the phase's sentence, and

@@ -155,7 +155,8 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     if (activeIn === "not-here") {
       if (copy === "unread" || (copy === "new" && found === "unknown")) return "null: ";
       if (copy === "new") return found === "found" ? "before: take-over" : "fresh: turn-on";
-      if (copy === "changed") return "back: switch";
+      // Switched back after changes made here: Copy Again takes Switchboard's keys over again too (docs/switchboard-move.md).
+      if (copy === "changed") return found === "found" ? "back: copy-again,switch" : "back: switch";
       return found === "found" ? "copied: copy-again,switch" : "copied: switch";
     }
     // Where the job came from: from Switchboard, turned on without it, or not known while what tells it is unread.

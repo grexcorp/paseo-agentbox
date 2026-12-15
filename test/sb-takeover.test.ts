@@ -783,6 +783,31 @@ test("KG, X-B5: a copy whose document was never saved stays to be copied again i
   assert.equal(copied.values.pairs.length, 1, "Switchboard's route is in the document");
 });
 
+test("KG, TK3: switched back after changes made here, the tab offers to take Switchboard's keys over again (Copy Again), the documented way back for refused keys", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await started(t, host);
+  const { values } = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
+  const imported = applyImport(savedDocument(host, {}), values);
+  await host.setSettings(imported);
+  const here = switchTo(imported);
+  await host.setSettings(here);
+  await until(async () => (await status(host)).state === "active", "the part does the job");
+  const changed = { ...here, pairs: [] };
+  await host.setSettings(changed);
+  const back = switchBack(changed);
+  await host.setSettings(back);
+  const card = await cardOf(host, back);
+  assert.equal(card.phase, "back");
+  assert.deepEqual(card.actions, ["copy-again", "switch"]);
+  assert.match(card.note ?? "", /^Changed here since the copy/, "the changes Copy Again replaces are named");
+  // Copy Again: the part takes the import in this phase too.
+  const again = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
+  const written = importedInto(back, again.values);
+  await host.setSettings(written.values);
+  assert.equal((await cardOf(host, written.values)).phase, "copied");
+});
+
 /** A project ID as the settings hold one. */
 const projectId = fc.constantFrom("prj_aaaaaaaaaaaaaaaa", "prj_bbbbbbbbbbbbbbbb", "prj-c");
 const text = fc.string({ maxLength: 12 });
