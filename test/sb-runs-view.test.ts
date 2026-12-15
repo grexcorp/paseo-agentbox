@@ -382,7 +382,7 @@ test("RT5: a run row's wait slot neither comes nor goes when Tidy up is switched
 });
 
 test("RT5: while Switchboard does the job a schedule that is not tidied up keeps no wait slot: no switch can fill it", () => {
-  const values: Settings = { ...VALUES, activeIn: "switchboard", schedules: [{ scheduleId: "w", push: true }] };
+  const values: Settings = { ...VALUES, activeIn: "not-here", schedules: [{ scheduleId: "w", push: true }] };
   const rows: ScheduleListRow[] = [
     { ...ROW, id: "w", lastRun: null, recent: [] },
     { ...ROW, id: "n", lastRun: null, recent: [] },
@@ -419,7 +419,7 @@ test("Tidy up: an owner's schedule switches, an agent's is always tidied up and 
 });
 
 test("RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change", () => {
-  const values: Settings = { ...VALUES, activeIn: "switchboard", schedules: [{ scheduleId: ROW.id, push: true }, { scheduleId: "gone1", push: true }] };
+  const values: Settings = { ...VALUES, activeIn: "not-here", schedules: [{ scheduleId: ROW.id, push: true }, { scheduleId: "gone1", push: true }] };
   const status = { state: "read" as const, value: { ...ACTIVE, imported: null, state: "inactive" as const } };
   const view = runsView(input({ values, status, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
   assert.equal(view.active, false);
@@ -431,7 +431,7 @@ test("RT2: while Switchboard does the job the tab shows what it reads, says so i
 });
 
 test("RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and back and waiting point to Paseo's plugin list", () => {
-  const off: Settings = { ...VALUES, activeIn: "switchboard" };
+  const off: Settings = { ...VALUES, activeIn: "not-here" };
   const phase = (values: Settings, value: TakeoverStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
   assert.deepEqual(phase(off, { ...ACTIVE, switchboardFound: false, imported: null, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
   const changed = { changed: true, schedules: { changed: true, atImport: 1, now: 2 }, pairs: { changed: false, atImport: 0, now: 0 }, projectRules: { changed: false, atImport: 0, now: 0 } };
@@ -535,7 +535,7 @@ test("Push for reports changes the push and nothing else: an agent schedule is l
 });
 
 test("RT2: every write is refused while Switchboard does the job, with one sentence, and writes nothing", () => {
-  const away: Settings = { ...VALUES, activeIn: "switchboard" };
+  const away: Settings = { ...VALUES, activeIn: "not-here" };
   for (const changed of [
     setSchedule(away, "new", true, NOW),
     setSchedule(away, ROW.id, false, NOW),
@@ -554,7 +554,7 @@ const atArb = fc.constantFrom("2026-12-04T08:00:00.000Z", "2026-12-05T08:00:00.0
 /** Messages documents as Paseo hands them over: parsed, some at their caps, some with Switchboard doing the job. */
 const docArb: fc.Arbitrary<Settings> = fc
   .record({
-    activeIn: fc.constantFrom("switchboard", "agent-vault", "agent-vault"),
+    activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault"),
     schedules: fc.oneof(
       fc.array(fc.record({ scheduleId: idArb.filter((id) => id.length <= 200), push: fc.boolean(), since: fc.option(atArb, { nil: undefined }) }), { maxLength: 4 }),
       fc.constant(Array.from({ length: MAX_LIST }, (_, i) => ({ scheduleId: `full${i}`, push: true }))),

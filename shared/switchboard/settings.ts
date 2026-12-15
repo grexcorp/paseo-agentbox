@@ -141,11 +141,11 @@ export const settingsSchema = z.object({
    * Which plugin does the job of messages and schedules set by agents. Not set (null) on the document as
    * Paseo creates it: then the job is this plugin's on a host without Switchboard and Switchboard's on a host
    * with it, as the part found the host at its start (`jobAssigned`, MT6). Once set it decides alone:
-   * `agent-vault` after a switch, Turn On or the first change made here, `switchboard` after a copy, a switch
-   * back or Turn Off. While the job is not this plugin's, the part changes nothing in Paseo; it still answers
+   * `agent-vault` after a switch, Turn On or the first change made here, `not-here` after a copy, a switch
+   * back or Turn Off (Switchboard's then if it is on the host, else nobody's). While the job is not this plugin's, the part changes nothing in Paseo; it still answers
    * the owner's reads and writes its keys on a start with none (docs/invariants.md, SC2).
    */
-  activeIn: z.enum(["switchboard", "agent-vault"]).nullable().default(null),
+  activeIn: z.enum(["not-here", "agent-vault"]).nullable().default(null),
   /**
    * The Agent Vault service, by name from this plugin's catalog, through which agents reach the
    * listener; null when none is named. The Connections tab tells a project with a pair that lacks it.
@@ -170,7 +170,7 @@ export type Imported = z.output<typeof importedSchema>;
  * Applied to the document as saved by then, so it is safe on any of them, and repeatable.
  */
 export function applyImport(doc: Settings, imported: Imported): Settings {
-  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn ?? "switchboard", messagesService: doc.messagesService };
+  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn ?? "not-here", messagesService: doc.messagesService };
 }
 
 /**
@@ -189,7 +189,7 @@ export function switchTo(doc: Settings): Settings {
 
 /** The document with the job given back to Switchboard; the same document when it is there already. */
 export function switchBack(doc: Settings): Settings {
-  return doc.activeIn === "switchboard" ? doc : { ...doc, activeIn: "switchboard" };
+  return doc.activeIn === "not-here" ? doc : { ...doc, activeIn: "not-here" };
 }
 
 export const settingsDefinition = defineSettings({

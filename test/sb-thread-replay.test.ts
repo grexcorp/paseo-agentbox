@@ -154,7 +154,7 @@ test("the part itself sends at most 5 replies per thread, also after the job wen
   assert.equal(partSealed.replies, 1);
   const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, pairs: [A_TO_B], rateLimitPerHour: 100 };
   // Switchboard does the job and counts on from the record until the thread is used up.
-  await host.setSettings({ ...settings, activeIn: "switchboard" });
+  await host.setSettings({ ...settings, activeIn: "not-here" });
   await waitFor(async () => (await host.rpc(listenerStatusRpc.name, {})).state !== "listening", "the part stopped listening");
   const { secret } = stored(host);
   const { mac: _mac, ...fields } = partSealed;

@@ -116,7 +116,7 @@ test("the plugin's part registers the messages document and opens its keys in th
 
 /** The part's settings while Switchboard still does the job, with every stage switched on there. */
 const SWITCHBOARD_DOES_THE_JOB = {
-  activeIn: "switchboard",
+  activeIn: "not-here",
   stage2Enabled: true,
   listenAddress: "127.0.0.1",
   listenPort: 0,

@@ -470,7 +470,7 @@ for (const { active, stage2, rule: hasRule, archiveWhenDone } of product({ activ
   SETTINGS_VALUES.set(
     `${active}/${stage2}/${hasRule}/${archiveWhenDone}`,
     settingsSchema.parse({
-      activeIn: active ? "agent-vault" : "switchboard",
+      activeIn: active ? "agent-vault" : "not-here",
       stage2Enabled: stage2,
       // Without the rule, only the pair the other way round is allowed.
       pairs: [hasRule ? rule({ projectId: FROM }, { projectId: TO }, { archiveWhenDone }) : rule({ projectId: TO }, { projectId: FROM }, { archiveWhenDone })],

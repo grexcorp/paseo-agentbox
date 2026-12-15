@@ -274,7 +274,7 @@ const KEY_FLOWS: KeyFlow[] = [
   },
   {
     what: "token.set",
-    doc: { activeIn: "switchboard" },
+    doc: { activeIn: "not-here" },
     ahead: { run: (host) => host.rpc(takeoverImportRpc.name, {}), then: switchTo },
     run: (host) => host.rpc(setTokenRpc.name, { token: "the-next-token" }),
     change: {

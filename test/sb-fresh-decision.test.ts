@@ -209,7 +209,7 @@ test("switched back to Switchboard while paseo schedule create runs: the schedul
   const paseo = inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async (call) => void (call.argv[1] === "create" ? await during() : undefined) });
   const { host, create, settle } = await readyStage3(t, {}, {}, { exec: paseo.exec });
   // The owner moves the job back while the create is under way; the push is decided after it.
-  during = () => settle({ activeIn: "switchboard" });
+  during = () => settle({ activeIn: "not-here" });
   const answered = create().catch(() => null);
   await waitFor(() => host.logs.some((line) => line.includes("request from agent agent-1")), "the request ended");
   await answered;

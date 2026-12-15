@@ -60,7 +60,7 @@ test("a restart keeps the token set", async (t) => {
 });
 
 test("while Switchboard does the job, the token is not set here, and the screen is told so in one sentence", async (t) => {
-  const { host } = await start(t, { activeIn: "switchboard" });
+  const { host } = await start(t, { activeIn: "not-here" });
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), (error: Error) => {
     assert.equal(error.message, "Switchboard still does this job, so the service token is set there");
     return true;
