@@ -3,7 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { listenerStatusRpc, pairNotesRpc, type PairNotes, type TakeoverStatus } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import { SB_LISTENER_KEY, SB_PAIR_NOTES_KEY } from "./keys";
-import { jobHere, type Known } from "./sb-phase";
+import { phaseView, type Known } from "./sb-phase";
 import type { ListenerStatus } from "./sb-routes";
 
 /*
@@ -59,11 +59,11 @@ export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNo
 
 /**
  * The listener as the part last applied the settings, read again when a setting it applies changes (whether the job is
- * here, messages on, the address and the port): the part applies a change a moment after it is saved.
+ * here, as the one table says it (`settingsWritable`), messages on, the address and the port): the part applies a change a moment after it is saved.
  */
 export function useListenerStatus(values: Settings | null, takeover: Known<TakeoverStatus>, pace: Pace<ListenerStatus> = false): UseQueryResult<ListenerStatus> {
   const getListener = useRpc(listenerStatusRpc);
-  const applied = values === null ? null : [jobHere(values, takeover), values.stage2Enabled, values.listenAddress, values.listenPort];
+  const applied = values === null ? null : [phaseView(values, takeover).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
   return useQuery({
     queryKey: [...SB_LISTENER_KEY, applied],
     queryFn: () => getListener({}),

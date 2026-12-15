@@ -10,7 +10,7 @@ import {
   MAX_LIST,
   removeRoute,
   ROUTE_WRITE_TEXTS,
-  SCHEDULE_WRITE_TEXTS,
+  NOT_HERE,
   sameProjectAllowed,
   setAgentScheduleRules,
   setRoute,
@@ -22,8 +22,8 @@ import {
   type PairRule,
   type RouteAgent,
   type Settings,
+  type MessagesChange,
 } from "../shared/switchboard/settings";
-import type { Changed } from "../shared/settings";
 
 /*
  * The Connections tab's writes (task 16), each on any messages document: refused, it gives the same document back with
@@ -96,7 +96,7 @@ const rulesChangeArb: fc.Arbitrary<RulesChange> = fc.oneof(
   })),
 );
 
-type Write = { name: string; from: string; to: string; apply(doc: Settings): Changed<Settings> };
+type Write = { name: string; from: string; to: string; apply(doc: Settings): MessagesChange };
 const writeArb: fc.Arbitrary<Write> = fc.oneof(
   fc.tuple(idArb, idArb, agentArb).map(([from, to, agent]) => ({ name: "setRoute", from, to, apply: (d: Settings) => setRoute(d, from, to, agent) })),
   fc.tuple(idArb, idArb).map(([from, to]) => ({ name: "removeRoute", from, to, apply: (d: Settings) => removeRoute(d, from, to) })),
@@ -136,8 +136,9 @@ test("RW1: every write of the Connections tab is safe on any document: refused, 
       const changed = write.apply(doc);
       if (changed.problem !== null) {
         assert.equal(changed.values, doc, write.name);
-        assert.match(changed.problem, /^[A-Z][^\n]*[^.]$/, write.name);
-        if (doc.activeIn !== "agent-vault") assert.equal(changed.problem, SCHEDULE_WRITE_TEXTS.inactive, write.name);
+        // While the job is not here a code the app words by its phase (MT1); else one sentence.
+        if (doc.activeIn !== "agent-vault") assert.equal(changed.problem, NOT_HERE, write.name);
+        else assert.match(typeof changed.problem === "string" ? changed.problem : "", /^[A-Z][^\n]*[^.]$/, write.name);
         return;
       }
       assert.equal(doc.activeIn, "agent-vault", write.name);
@@ -204,7 +205,7 @@ test("setRoute adds one rule starting the agent given, keeps a route already set
   assert.equal(canAddRoute(ON), true);
   assert.deepEqual(setRoute(full, "a", "b", AGENT), { values: full, problem: ROUTE_WRITE_TEXTS.full });
   const away = { ...ON, activeIn: "not-here" as const };
-  assert.deepEqual(setRoute(away, "a", "b", AGENT), { values: away, problem: SCHEDULE_WRITE_TEXTS.inactive });
+  assert.deepEqual(setRoute(away, "a", "b", AGENT), { values: away, problem: NOT_HERE });
 });
 
 test("removeRoute removes every rule of the route, a doubled one too; setRouteDetails changes the one rule of a route and refuses a doubled or gone one", () => {

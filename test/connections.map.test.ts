@@ -1030,7 +1030,7 @@ function bigModel(projects: number): ConnectionsModel {
     accounts,
     entries,
     routes: [],
-    withSwitchboard: false,
+    job: { settingsWritable: true, connections: null },
     counts: { projects, accounts: accounts.length, services: entries.length, routes: 0 },
   };
 }

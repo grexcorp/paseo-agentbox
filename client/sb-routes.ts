@@ -4,7 +4,7 @@ import { assignedServices, type Settings as VaultSettings } from "../shared/sett
 import type { listenerStatusRpc, PairNotes } from "../shared/switchboard/rpc";
 import { pairRule, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
-import { PHASE_TEXTS, type Known } from "./sb-phase";
+import { PHASE_TEXTS, type Known, type PhaseRoute } from "./sb-phase";
 
 /*
  * A route's state, in one place for every tab that shows a route: the Messages tab counts them, the Connections tab
@@ -17,7 +17,6 @@ export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
 /** Why a route does not work, besides the notes the server found on its rule. */
 export const ROUTE_TEXTS = {
   off: PHASE_TEXTS.messagesOff,
-  switchboard: "Switchboard still sends these messages.",
   within: "Messages within the project are turned off.",
   twoRules: "This route has more than one rule, so none applies; remove one.",
   incomplete: "The rule of this route is incomplete.",
@@ -26,8 +25,11 @@ export const ROUTE_TEXTS = {
   lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
 } as const;
 
-/** A read a route's state needs besides the messages document, in the order `routeState` checks them. */
-export type RouteRead = "listener" | "notes" | "services";
+/**
+ * A read a route's state needs besides the messages document, in the order `routeState` checks them; first of all
+ * where the job is (`takeover`), which the one table words (`phaseView`).
+ */
+export type RouteRead = "takeover" | "listener" | "notes" | "services";
 
 /**
  * A route's state: its pill and why, when it does not work. One set of words plugin wide. A route not checked yet
@@ -39,7 +41,7 @@ export type RouteState =
   | { tone: "muted"; word: "Checking" | "Unknown"; reason: null; unread: RouteRead };
 
 /** Every word of a route's pill, so the pill's slot is as wide as the widest. */
-export const ROUTE_WORDS = ["Working", "Not working", "Off", "With Switchboard", "Checking", "Unknown"] as const;
+export const ROUTE_WORDS = ["Working", "Not working", "Off", PHASE_TEXTS.withSwitchboard, "Checking", "Unknown"] as const;
 
 /** The notes the server found for `rule` (by its fields, as the server read the document). */
 export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {
@@ -52,8 +54,11 @@ export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly
 
 /** What a route's state reads besides the document. */
 export interface RouteReads {
-  /** Whether this plugin does the job. */
-  active: boolean;
+  /**
+   * Every route's pill while the job is not here, as the one table words it (`phaseView(...).routes`); null while the
+   * document's writes are taken, when each route says its own state.
+   */
+  away: PhaseRoute | null;
   listener: Known<ListenerStatus>;
   notes: Known<readonly string[]>;
   /**
@@ -93,7 +98,7 @@ export function lacksService(vault: VaultSettings, projectId: string, service: s
 }
 
 /**
- * Whether `rule` works now (Switchboard's `pairRuleState`): the job here (`active`; while Switchboard does it, that
+ * Whether `rule` works now (Switchboard's `pairRuleState`): the job here (while it is not, the phase's pill, `away`,
  * comes first, messages on or off), messages on, the rule the one that allows its route (`pairRule`, the own-project
  * switch included), the listener listening, no note on the rule (a removed project is the server's note) and both its
  * projects with the messages service. What is still read or can't be read never counts as working.
@@ -101,7 +106,8 @@ export function lacksService(vault: VaultSettings, projectId: string, service: s
 export function routeState(values: Settings, rule: PairRule, reads: RouteReads): RouteState {
   const R = ROUTE_TEXTS;
   const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
-  if (!reads.active) return { tone: "muted", word: "With Switchboard", reason: R.switchboard };
+  const { away } = reads;
+  if (away !== null) return away.word === "Checking" || away.word === "Unknown" ? { tone: "muted", word: away.word, reason: null, unread: "takeover" } : { tone: "muted", word: away.word, reason: away.reason };
   if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);

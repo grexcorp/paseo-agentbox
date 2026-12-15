@@ -347,9 +347,10 @@ A route lets the agents of one project message those of another (or of their own
 pair of projects the messages settings name, however many rules name it. Its state is the Messages tab's, in one set
 of words for its pill: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages
 within a project turned off, a project without the messages service, messages not received now, or the note the
-server found on its rule), *Off* (messages between projects are off), *With Switchboard* (Switchboard still does this
-job, messages on or off), *Checking* and *Unknown* (also while the Agent Vault settings, which say whether its
-projects have the messages service, are read or can't be read, when a messages service is chosen). The Messages tab's
+server found on its rule), *Off* (messages between projects are off, or the job is off on a host without
+Switchboard), *With Switchboard* (Switchboard still does this job, messages on or off), *Checking* and *Unknown*
+(also while where the job is, or the Agent Vault settings, which say whether its projects have the messages service,
+are read or can't be read, the latter when a messages service is chosen). The Messages tab's
 checklist and tile count a route as working exactly when it is *Working* here: both check its projects' messages
 service in the Agent Vault settings. While Switchboard still sends the messages (with routes or none, messages on or
 off), while messages are off or while a read of the Messages tab keeps the routes from being checked, one sentence says

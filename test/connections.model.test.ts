@@ -9,9 +9,10 @@ import { connectionsModel, loaded, type ConnectionsModel } from "../client/conne
 import type { BoxJob } from "../shared/box-actions";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { notesOf, routeState } from "../client/sb-routes";
+import { PHASE_TEXTS } from "../client/sb-phase";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, BOXES, CHECKED, inputs, iso, LISTENING, pair, params, read, ROUTES, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, BOXES, CHECKED, inputs, iso, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_BESIDE } from "./connections.fixtures";
 
 const project = (m: ConnectionsModel, title: string) => {
   const found = m.projects.find((p) => p.title === title);
@@ -191,13 +192,16 @@ test("a route's state is the Messages tab's (routeState) for its first rule, wit
   for (const route of m.routes!) {
     const rule = values.pairs.find((r) => r.fromProject === route.from.id && r.toProject === route.to.id)!;
     const services = read({ vault: given.vault as Exclude<typeof given.vault, string>, nameOf: (id: string) => given.projects.find((p) => p.id === id)?.title ?? id });
-    assert.deepEqual(route.state, routeState(values, rule, { active: true, listener: given.listener, notes: notesOf(given.notes, rule), services }), route.key);
+    assert.deepEqual(route.state, routeState(values, rule, { away: null, listener: given.listener, notes: notesOf(given.notes, rule), services }), route.key);
   }
-  // Off, with Switchboard, the listener not read yet or not readable: every route says so.
+  // Off, the job not here (the phase's pill: Off where it was turned off on a host without Switchboard, With
+  // Switchboard beside it), the listener not read yet or not readable: every route says so.
   const off = connectionsModel(inputs({ ...ROUTES, messages: { ...values, stage2Enabled: false } }));
   assert.deepEqual(new Set(off.routes!.map((r) => r.state.word)), new Set(["Off"]));
-  const switchboard = connectionsModel(inputs({ ...ROUTES, messages: { ...values, activeIn: "not-here" } }));
-  assert.deepEqual(new Set(switchboard.routes!.map((r) => r.state.word)), new Set(["With Switchboard"]));
+  const turnedOff = connectionsModel(inputs({ ...ROUTES, messages: { ...values, activeIn: "not-here" } }));
+  assert.deepEqual(new Set(turnedOff.routes!.map((r) => r.state.word)), new Set(["Off"]));
+  const switchboard = connectionsModel(inputs({ ...ROUTES, messages: { ...values, activeIn: "not-here" }, takeover: TAKEOVER_BESIDE }));
+  assert.deepEqual(new Set(switchboard.routes!.map((r) => r.state.word)), new Set([PHASE_TEXTS.withSwitchboard]));
   const reading = connectionsModel(inputs({ ...ROUTES, listener: { state: "reading" } }));
   assert.equal(reading.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");
   const failed = connectionsModel(inputs({ ...ROUTES, notes: { state: "failed" } }));

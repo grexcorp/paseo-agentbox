@@ -27,7 +27,7 @@ import { spokenLine } from "../client/ui-texts";
 import type { Fact } from "../client/visuals";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, component, inputs, params, read, ROUTES, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, component, inputs, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
 import { sourcesIn } from "./sources";
 import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
 
@@ -1213,7 +1213,12 @@ test("while messages are off or Switchboard still sends them: every route's pill
   // The pill says it; the reason is not repeated on every line.
   for (const line of row(off, "web-shop").more!.routes.filter((l) => l.pill !== null)) assert.deepEqual([line.pill, line.reason], [{ tone: "muted", word: "Off" }, null], line.key);
   assert.equal(off.tiles[3]!.attention, false);
-  const switchboard = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" } });
+  // Turned off on this host without Switchboard: the phase's sentence, which names no Switchboard (MT1).
+  const turnedOff = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" } });
+  assert.deepEqual(turnedOff.notices, [
+    { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
+  ]);
+  const switchboard = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" }, takeover: TAKEOVER_BESIDE });
   assert.deepEqual(switchboard.notices, [
     { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
   ]);
@@ -1236,17 +1241,24 @@ test("while messages are off or Switchboard still sends them: every route's pill
   assert.deepEqual(view(ROUTES).notices, []);
 });
 
-test("inactive-safe: while Switchboard still does the job, one sentence says so above every list and the map, with routes or none, messages on or off; every route's pill says With Switchboard", () => {
+test("inactive-safe: while the job is not here, one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every route's pill is the phase's, With Switchboard only beside Switchboard", () => {
   const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
-  const switchboard = { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } };
-  for (const stage2Enabled of [true, false]) {
-    for (const pairs of [values.pairs, []]) {
-      const given = { ...ROUTES, messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs } };
-      const what = `messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
-      for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) assert.deepEqual(view(given, { pivot }).notices, [switchboard], `${what}, ${pivot}`);
-      const model = connectionsModel(inputs(given));
-      assert.deepEqual(mapView(model, null).notices, [switchboard], what);
-      for (const route of model.routes!) assert.deepEqual([route.state.word, route.state.tone], ["With Switchboard", "muted"], `${what}: ${route.key}`);
+  const jump = { label: "Open in Messages", tab: "messages" };
+  // Turned off on this host without Switchboard (the fixture's host), and beside Switchboard.
+  const phases = [
+    { takeover: TAKEOVER_ALONE, notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump }, pill: "Off" },
+    { takeover: TAKEOVER_BESIDE, notice: { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump }, pill: "With Switchboard" },
+  ];
+  for (const { takeover, notice, pill } of phases) {
+    for (const stage2Enabled of [true, false]) {
+      for (const pairs of [values.pairs, []]) {
+        const given = { ...ROUTES, takeover, messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs } };
+        const what = `${pill}: messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
+        for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) assert.deepEqual(view(given, { pivot }).notices, [notice], `${what}, ${pivot}`);
+        const model = connectionsModel(inputs(given));
+        assert.deepEqual(mapView(model, null).notices, [notice], what);
+        for (const route of model.routes!) assert.deepEqual([route.state.word, route.state.tone], [pill, "muted"], `${what}: ${route.key}`);
+      }
     }
   }
 });

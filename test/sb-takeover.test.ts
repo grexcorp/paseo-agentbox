@@ -308,7 +308,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
               break;
             }
             case "token":
-              await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenSetBySwitchboard().message });
+              await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenWithoutJob().message });
               break;
             case "delete":
               await assert.rejects(host.rpc(deleteAgentScheduleRpc.name, { id: "a0000001" }));
@@ -364,7 +364,7 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
 
 // Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether Switchboard
 // holds it. With a listen target set it does no job at all (fail closed) and opens no port, whoever holds it, and
-// its status names the way back.
+// the Messages tab's phase names the way back (MT1).
 for (const held of [true, false]) {
   test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by Switchboard" : "free"}); the way back works`, async (t) => {
     const switchboard = held ? await holdPort() : null;
@@ -395,12 +395,13 @@ for (const held of [true, false]) {
     assert.equal(taken.state, "keys-refused");
     const listener = await host.rpc(listenerStatusRpc.name, {});
     assert.equal(listener.reason, "keys-refused");
-    assert.match(listener.text, /switch the job back to Switchboard and take its keys over again/);
+    // The way back is the Messages tab's phase, which knows whether Switchboard is on the host (MT1); the line guesses none.
+    assert.doesNotMatch(listener.text, /Switchboard/);
     const silent = addRun(host, { id: "run-1", says: "silent" });
     await host.fire("agent.turn.after", turnAfter(silent));
     const opened = await host.open(openRequest("agent-1"));
     assert.equal(opened.env.SWITCHBOARD_BADGE, undefined, "no badge");
-    await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenSetBySwitchboard().message });
+    await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenWithoutJob().message });
     const changes = host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
     assert.deepEqual(changes, [], "no Paseo change: stage 1 does nothing either");
     assert.deepEqual(host.notifications, [], "no notification");
@@ -417,6 +418,27 @@ for (const held of [true, false]) {
     assert.equal(await bindable(port), false, "the part holds the port");
   });
 }
+
+test("MT1, A-N4: with keys this start refused on a host without Switchboard, neither the listener's line nor the token's refusal names Switchboard", async (t) => {
+  const port = await freePort();
+  const host = createHost();
+  await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port }, {}, {
+    seed: (data) => {
+      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
+      writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+    },
+  });
+  await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
+  assert.deepEqual([(await status(host)).state, (await status(host)).switchboardFound], ["keys-refused", "no"]);
+  const listener = await host.rpc(listenerStatusRpc.name, {});
+  assert.equal(listener.reason, "keys-refused");
+  assert.doesNotMatch(listener.text, /Switchboard/);
+  await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), (error: Error) => {
+    assert.doesNotMatch(error.message, /Switchboard/);
+    return true;
+  });
+});
 
 test("TK4: with the count of thread replies refused and a listen target set, the part does no job and opens no port; without one stage 1 runs", async (t) => {
   const port = await freePort();
@@ -699,7 +721,7 @@ test("SL5: a switch back saved while token.set waits in the keys' queue behind t
   await until(async () => (await status(host)).state === "inactive", "the job is Switchboard's again");
   keys.release();
   await imported;
-  assert.equal(await token, rpcError.tokenSetBySwitchboard().message);
+  assert.equal(await token, rpcError.tokenWithoutJob().message);
   assert.deepEqual(
     keys.writes.map((w) => w.names),
     [["fingerprint", "secret", "token-sha256"], ["takeover.json"]],

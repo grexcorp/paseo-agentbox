@@ -37,11 +37,14 @@ export function canAddProject(record: Readonly<Record<string, unknown>>, project
   return Object.prototype.hasOwnProperty.call(record, projectId) || Object.keys(record).length < MAX_PROJECTS;
 }
 
-/** A change of a settings document: the values to save, and, when it could not be made, why. */
-export interface Changed<Values> {
+/**
+ * A change of a settings document: the values to save, and, when it could not be made, why: one sentence, or for the
+ * messages document's writes also a code the app words (`Refusal` in shared/switchboard/settings.ts).
+ */
+export interface Changed<Values, Problem = string> {
   /** The values it got (the same object) when `problem` is set. */
   values: Values;
-  problem: string | null;
+  problem: Problem | null;
 }
 
 const trimmed = z.string().trim();

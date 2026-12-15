@@ -22,7 +22,7 @@ import type { TabProject } from "./boxes-view";
 import type { Tone } from "./colors";
 import type { ModelRoute } from "./connections-model";
 import { CONNECTION_TEXTS, sentence } from "./connections-texts";
-import { jobHere, PHASE_TEXTS, type Known } from "./sb-phase";
+import { lockedText, PHASE_TEXTS, phaseView, type Known } from "./sb-phase";
 import { notInCatalog } from "../shared/assignment";
 import { lacksService } from "./sb-routes";
 
@@ -32,7 +32,7 @@ import { lacksService } from "./sb-routes";
  * each route's agent, messages within the project, the limits and approvals for schedules set by agents, its agent
  * schedules and what its agents are told; and, while the project lacks the messages service, one sentence with Add the
  * Service. A project Paseo no longer lists shows only what is left of it, with Remove Its Settings. Nothing is offered
- * while Switchboard does the job (`jobHere`, the one source of where the job is besides `phaseView`). Names and fixed
+ * while the job is not here, with the one table's sentence (`phaseView`, the one source of where the job is). Names and fixed
  * words only: never an address, a port, a token or a value of the instructions.
  */
 
@@ -51,7 +51,7 @@ export interface SheetInputs {
   vault: Known<VaultSettings>;
   /** Every route with its state, as the tab's model has them. */
   routes: readonly ModelRoute[];
-  /** Where the job is, as the part says it (MT6); read only through `jobHere`. */
+  /** Where the job is, as the part says it (MT6); read only through `phaseView`. */
   takeover: Known<TakeoverStatus>;
   lists: Known<Lists>;
   /** Paseo's lists as what is gone needs them (`latest`): none after a read that failed. */
@@ -219,11 +219,12 @@ function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>
 
 export function sheetView(inputs: SheetInputs): SheetView {
   const { projectId: id, messages, projects } = inputs;
-  const editable = jobHere(messages, inputs.takeover);
+  const phase = phaseView(messages, inputs.takeover);
+  const editable = phase.settingsWritable;
   const project = projects.find((p) => p.id === id);
   const title = project?.title ?? idLabel(id);
   const lists = inputs.lists.state === "read" ? inputs.lists.value : null;
-  const notice = !editable ? { text: T.inactive, jump: "messages" as const } : !messages.stage2Enabled ? { text: PHASE_TEXTS.messagesOff, jump: "messages" as const } : null;
+  const notice = !editable ? { text: lockedText(phase), jump: "messages" as const } : !messages.stage2Enabled ? { text: PHASE_TEXTS.messagesOff, jump: "messages" as const } : null;
 
   const own = Object.hasOwn(messages.agentSchedules, id) ? messages.agentSchedules[id]! : AGENT_SCHEDULE_DEFAULTS;
   const schedulesOn = agentScheduleRules(messages, id) !== null;

@@ -63,8 +63,8 @@ The screens of the messages job (client/sb-runs-view.ts and client/sb-runs-scree
 Scheduled runs tab, client/sb-messages-view.ts, client/sb-messages-reads.ts and
 client/sb-messages-screen.tsx for the Messages tab, client/sb-threads-view.ts and
 client/sb-threads-screen.tsx for the threads screen, and their tiles in client/overview.tsx) read
-through the part's RPCs and say where the job is from one table (`phaseView` and `jobHere` in
-client/sb-phase.ts); while the job is here, they change the messages document only through the
+through the part's RPCs and say where the job is from one table (`phaseView` in client/sb-phase.ts,
+which alone names Switchboard for a phase); while the job is here, they change the messages document only through the
 named functions in shared/switchboard/settings.ts, on the document as saved by then and in the form
 `writableDocument` gives (`PinnedDocument`), and store the service token through its RPC.
 The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `paseo`, for the
@@ -112,7 +112,7 @@ Severity:
   client/sb-takeover-reads.ts) and the sheet's (`agent-vault.sb.lists`, `agent-vault.sb.agent-schedules`,
   `agent-vault.sb.instructions`, `agent-vault.catalog` and `agent-vault.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts), decides where the job of messages is other than by
-  `jobHere` (client/sb-phase.ts), changes anything but which view this device shows, a project's
+  `phaseView` (client/sb-phase.ts), changes anything but which view this device shows, a project's
   routes, messages within it, its rules for schedules set by agents and its service list through
   `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
   `withoutProject` and `addSingleService`, offers a change while Switchboard does the job, deletes

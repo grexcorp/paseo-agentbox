@@ -271,7 +271,7 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   for (const name of names) {
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
     const called = host.rpc(name, RPC_INPUTS[name]);
-    if (CHANGING_RPCS.has(name)) await assert.rejects(called, /^Error: Switchboard still does this job/, `${name} refuses`);
+    if (CHANGING_RPCS.has(name)) await assert.rejects(called, /^Error: Agent Vault doesn't do this job now/, `${name} refuses`);
     else if (name in NOTHING_TO_TAKE_OVER) await assert.rejects(called, { message: NOTHING_TO_TAKE_OVER[name] }, `${name} finds nothing to take over`);
     else await called;
   }

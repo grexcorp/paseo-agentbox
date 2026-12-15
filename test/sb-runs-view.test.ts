@@ -12,7 +12,7 @@ import {
   confirmSilent,
   MAX_LIST,
   removeSchedule,
-  SCHEDULE_WRITE_TEXTS,
+  NOT_HERE,
   setPush,
   setSchedule,
   settingsSchema,
@@ -554,7 +554,7 @@ test("RT2: every write is refused while Switchboard does the job, with one sente
     confirmSilent(away, ROW.id, ROW.lastRun!.at, [ROW.id]),
   ]) {
     assert.equal(changed.values, away);
-    assert.equal(changed.problem, SCHEDULE_WRITE_TEXTS.inactive);
+    assert.equal(changed.problem, NOT_HERE);
   }
 });
 

@@ -3,15 +3,14 @@ import { Switch, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, Loading, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
-import type { Changed } from "../shared/settings";
 import { setTokenRpc, takeoverImportRpc } from "../shared/switchboard/rpc";
-import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchBack, switchTo, type PushLanguage, type Settings } from "../shared/switchboard/settings";
+import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchBack, switchTo, type MessagesChange, type PushLanguage, type Settings } from "../shared/switchboard/settings";
 import { cardLineColor, strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
-import { phaseView, writableDocument, type Known, type PhaseView } from "./sb-phase";
+import { phaseView, phaseWorded, writableDocument, type Known, type PhaseView } from "./sb-phase";
 import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   advancedView,
@@ -116,10 +115,13 @@ function Messages({ theme }: PluginSurfaceProps) {
       setWriting(false);
     }
   }
-  /** A change that may be refused, written in turn: null once written, else the one sentence why not; undefined while another write runs. */
-  const writeInTurn = (change: (doc: Settings) => Changed<Settings>) => one(() => updateChanged(update, change, SETTINGS_TEXTS.notSaved));
+  /**
+   * A change that may be refused, written in turn: null once written, else the one sentence why not (a refusal because
+   * the job is not here in the phase's words, `phaseWorded`); undefined while another write runs.
+   */
+  const writeInTurn = (change: (doc: Settings) => MessagesChange) => one(() => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved));
   /** A change that may be refused; a refusal or a failed write is said in one toast. */
-  const write = (change: (doc: Settings) => Changed<Settings>) =>
+  const write = (change: (doc: Settings) => MessagesChange) =>
     void writeInTurn(change).then((said) => {
       if (said !== undefined && said !== null) toast.error(said);
     });
@@ -400,8 +402,8 @@ interface AdvancedProps {
   /** A write of the tab runs. */
   writing: boolean;
   /** The tab's one write at a time: null once written, the sentence why not, or undefined while another write runs. */
-  writeInTurn(change: (doc: Settings) => Changed<Settings>): Promise<string | null | undefined>;
-  write(change: (doc: Settings) => Changed<Settings>): void;
+  writeInTurn(change: (doc: Settings) => MessagesChange): Promise<string | null | undefined>;
+  write(change: (doc: Settings) => MessagesChange): void;
   refreshToken(): void;
   theme: PluginTheme;
 }

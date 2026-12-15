@@ -6,9 +6,10 @@ import {
   agentScheduleRules,
   agentUrl,
   applyImport,
-  SCHEDULE_WRITE_TEXTS,
+  NOT_HERE,
   type Imported,
   type PairRule,
+  type Refusal,
   type Settings,
 } from "../shared/switchboard/settings";
 import { clock } from "./clock";
@@ -49,7 +50,7 @@ export const MESSAGES_TEXTS = {
     unread: PHASE_TEXTS.unread,
     fresh: {
       title: "Agent Vault can do this job",
-      hint: "Switchboard isn't on this host, so there is nothing to copy. Turn it on to receive messages and schedules set by agents here.",
+      hint: "Turn it on to receive messages and schedules set by agents here.",
     },
     before: { title: "Switchboard does this job today", hint: "Copy its settings here first. Nothing in Switchboard changes, and you can copy again." },
     copied: { title: "Settings copied", hint: "Look them over in Scheduled runs and Connections, then switch. Switchboard keeps working until then." },
@@ -63,7 +64,7 @@ export const MESSAGES_TEXTS = {
       hint: "It starts once the listen port is free, within 2 seconds. If this stays, another program uses the port: choose another under Advanced.",
     },
     keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job. Switch back to Switchboard, then take its keys over again." },
-    keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job; the plugin log says why. Turn it off, then on again." },
+    keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
     done: {
       title: "Agent Vault does this job",
       hint: "Switchboard stays off in Paseo; its settings are your way back.",
@@ -103,7 +104,6 @@ export const MESSAGES_TEXTS = {
     part: (name: string, then: number, now: number) => `the ${name} (${then} at the copy, ${now} now)`,
     partNames: { schedules: "schedules", pairs: "routes", projectRules: "project rules" },
     copiedToast: "Settings copied",
-    notCopiedToast: "Keys taken over, settings not copied: Agent Vault does this job now",
     switchedToast: "Switched",
   },
   switch: {
@@ -140,6 +140,7 @@ export const MESSAGES_TEXTS = {
       none: "Allow one project to message another in Connections.",
       /** Why the routes can't be checked, by the read that keeps them from it (`uncheckedBy`). */
       unread: {
+        takeover: PHASE_TEXTS.unread,
         listener: "Whether messages are received can't be read right now, so the routes can't be checked.",
         notes: "Paseo's projects and providers can't be read right now, so the routes can't be checked.",
         /** That tab says what is wrong: the item leads there. */
@@ -354,7 +355,7 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
  * answer means they were), not its settings.
  */
 export function importedInto(doc: Settings, imported: Imported): Changed<Settings> {
-  return doc.activeIn !== "agent-vault" ? { values: applyImport(doc, imported), problem: null } : { values: doc, problem: MESSAGES_TEXTS.takeover.notCopiedToast };
+  return doc.activeIn !== "agent-vault" ? { values: applyImport(doc, imported), problem: null } : { values: doc, problem: PHASE_TEXTS.notCopied };
 }
 
 /** The words of the takeover pill, so its slot is as wide as the widest. */
@@ -407,9 +408,9 @@ export const CHECK_JUMPS = ["connections", "vault"] as const satisfies readonly 
 export type CheckJump = (typeof CHECK_JUMPS)[number];
 
 /** The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its ID). */
-function routeStates(values: Settings, reads: MessagesReads, active: boolean): RouteState[] {
+function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
   const services: Known<RouteServices> = reads.vault.state === "read" ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } } : reads.vault;
-  return values.pairs.map((rule) => routeState(values, rule, { active, listener: reads.listener, notes: notesOf(reads.notes, rule), services }));
+  return values.pairs.map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesOf(reads.notes, rule), services }));
 }
 
 /**
@@ -482,7 +483,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   else if (phase !== "done") routes = jobUnknown(phase) ?? { state: "waiting", hint: C.routes.notSwitched };
   else if (values.pairs.length === 0) routes = { state: "todo", hint: C.routes.none };
   else {
-    const states = routeStates(values, reads, true);
+    const states = routeStates(values, reads);
     const working = states.filter((s) => s.word === "Working").length;
     const unchecked = uncheckedBy(states);
     routes =
@@ -603,7 +604,7 @@ export function messagesTile(values: Settings, reads: MessagesReads & { threads:
   }
   if (items.some((item) => item.state === "checking")) return tile("muted", "Checking", T.checking);
   if (items.some((item) => item.state === "unknown")) return tile("danger", "Problem", T.unknown);
-  const states = routeStates(values, reads, true);
+  const states = routeStates(values, reads);
   const working = states.filter((s) => s.word === "Working").length;
   const parts = [T.routes(working, states.length)];
   if (reads.threads.state === "read") parts.push(T.threads(reads.threads.value.filter(openThread).length));
@@ -707,10 +708,11 @@ export function changedFields(draft: Draft, values: Settings): ListenerField[] {
 /**
  * The document to save for `fields`, applied to the one saved by then: each of them that is changed and valid is written
  * over `values`, so whatever was saved elsewhere meanwhile stays; a changed field with a problem is not written and
- * listed in `refused`. While Switchboard does the job nothing is written, and `problem` says so.
+ * listed in `refused`. While the job is not this plugin's nothing is written, and `problem` says so (`NOT_HERE`, which
+ * the tab words by its phase, `phaseWorded`).
  */
-export function saveDraft(values: Settings, draft: Draft, fields: readonly ListenerField[]): { next: Settings; saved: ListenerField[]; refused: ListenerField[]; problem: string | null } {
-  if (values.activeIn !== "agent-vault") return { next: values, saved: [], refused: [], problem: SCHEDULE_WRITE_TEXTS.inactive };
+export function saveDraft(values: Settings, draft: Draft, fields: readonly ListenerField[]): { next: Settings; saved: ListenerField[]; refused: ListenerField[]; problem: Refusal | null } {
+  if (values.activeIn !== "agent-vault") return { next: values, saved: [], refused: [], problem: NOT_HERE };
   const changed = changedFields(draft, values).filter((field) => fields.includes(field));
   const refused = changed.filter((field) => problemOf(field, draft[field]!) !== null);
   const saved = changed.filter((field) => !refused.includes(field));

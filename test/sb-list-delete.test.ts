@@ -8,7 +8,9 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
+import { takeoverStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { createHost } from "./switchboard/harness";
 import { until } from "./harness";
@@ -596,8 +598,24 @@ test("while Switchboard does the job, the settings screen lists agent schedules 
   );
   await assert.rejects(
     host.rpc(DELETE_RPC, { id: "a0000001" }),
-    (error: Error) => error.message === "Switchboard still does this job, so agent schedules are deleted there",
+    (error: Error) => error.message === "Agent Vault doesn't do this job now, so agent schedules can't be deleted here",
   );
+  assert.deepEqual(callsOf(cli, "delete"), []);
+  assert.deepEqual(inPaseo(cli), ["a0000001"]);
+});
+
+test("MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no Switchboard, and deletes nothing", async (t) => {
+  const { host, create, settle, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  const other = createServer();
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => other.close(() => resolve())));
+  await settle({ listenPort: (other.address() as AddressInfo).port });
+  await until(async () => (await host.rpc(takeoverStatusRpc.name, {})).state === "waiting-for-switchboard", "the part waits for the port");
+  await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => {
+    assert.doesNotMatch(error.message, /Switchboard/);
+    return true;
+  });
   assert.deepEqual(callsOf(cli, "delete"), []);
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
