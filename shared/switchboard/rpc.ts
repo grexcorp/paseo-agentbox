@@ -38,6 +38,13 @@ export const NOT_LISTENING_REASONS = [
 export type NotListeningReason = (typeof NOT_LISTENING_REASONS)[number];
 
 /**
+ * Whether the part tries a failed bind again by itself (the port in use, `EADDRINUSE`, which Switchboard may still
+ * hold, or a failure without a code): until the bind works, without a change of the settings. The one rule the part's
+ * retry (`leftTaken` in `server/switchboard/stage2.ts`) and the client's comparison (`listenerFit`) go by.
+ */
+export const bindRetried = (code: string | null): boolean => code === null || code === "EADDRINUSE";
+
+/**
  * The stage-2 listener as the plugin last applied the settings: not applied yet (`pending`), not here (the job is not
  * this plugin's on this host), off (messages between projects are off), listening on an address and port, or not
  * listening for one reason (a failed bind with the system error code only, never an error message). Read from memory

@@ -1000,8 +1000,8 @@ test("the listener's state is read again every 2 s while it differs from what th
   assert.equal(listenerPollMs(ON, read(STATUS), OFF, 2), 2000);
   // Not known yet (the first apply outran the RPC's time limit): read again, wherever the job is.
   for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, read(STATUS), { state: "pending", text: "Not known yet" }, 2), 2000, String(activeIn));
-  // The port in use: the part tries it again until it binds.
-  assert.equal(listenerPollMs(ON, read(STATUS), { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }, 2), 2000);
+  // The port in use, or a bind that failed without a code: the part tries it again until it binds (`bindRetried`).
+  for (const code of ["EADDRINUSE", null]) assert.equal(listenerPollMs(ON, read(STATUS), { state: "not-listening", reason: "bind-failed", code, text: "" }, 2), 2000, String(code));
   for (const values of [{ ...ON, stage2Enabled: false }, { ...ON, activeIn: "not-here" as const }, { ...ON, listenPort: null }]) {
     // Not listening as the document asks: one more read that says the same, then none.
     assert.equal(listenerPollMs(values, read(STATUS), OFF, 1), 2000);

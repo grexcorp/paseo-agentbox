@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { isBundleEntry } from "../shared/assignment";
 import { assignedServices, type Settings as VaultSettings } from "../shared/settings";
-import type { listenerStatusRpc, PairNotes } from "../shared/switchboard/rpc";
+import { bindRetried, type listenerStatusRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { pairRule, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import { PHASE_TEXTS, type Known, type PhaseRoute } from "./sb-phase";
@@ -18,10 +18,10 @@ export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
  * How the listener's answer stands to what the saved document asks for: listening on its listen address and port
  * (`matches`); not yet what it asks and still changing by itself (`moving`: not known yet, listening elsewhere or
  * though the document asks for no listener, off or not here though it asks for one, or an answer from before its
- * address and port were set), since the part applies a saved change a moment later; the port in use, which the part
- * tries again until it binds (`retrying`); or not listening, as the document asks or for a reason that lasts until
- * something is changed (`settled`), which the answer's line names. The one comparison the checklist, the routes and
- * the reading again go by. `jobHere`: whether the document gives the job to the plugin here.
+ * address and port were set), since the part applies a saved change a moment later; a failed bind the part tries
+ * again until it binds (`retrying`, `bindRetried`); or not listening, as the document asks or for a reason that lasts
+ * until something is changed (`settled`), which the answer's line names. The one comparison the checklist, the
+ * routes and the reading again go by. `jobHere`: whether the document gives the job to the plugin here.
  */
 export type ListenerFit = "matches" | "moving" | "retrying" | "settled";
 
@@ -32,7 +32,7 @@ export function listenerFit(values: Settings, listener: ListenerStatus, jobHere:
   if (listener.state === "listening") return asked && listener.address === listenAddress && listener.port === listenPort ? "matches" : "moving";
   if (!asked) return "settled";
   if (listener.state !== "not-listening" || listener.reason === "missing") return "moving";
-  return listener.reason === "bind-failed" && listener.code === "EADDRINUSE" ? "retrying" : "settled";
+  return listener.reason === "bind-failed" && bindRetried(listener.code) ? "retrying" : "settled";
 }
 
 /** Why a route does not work, besides the notes the server found on its rule. */

@@ -8,7 +8,7 @@
 // nothing opens it again.
 import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
-import type { NotListeningReason, listenerStatusRpc } from "../../shared/switchboard/rpc";
+import { bindRetried, type NotListeningReason, type listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import type { CliRunner } from "./agent-schedules";
@@ -193,7 +193,7 @@ export function createStage2(deps: Stage2Deps) {
    * other than EADDRINUSE (no one can listen there then).
    */
   const leftTaken = (moved: ListenerStatus): boolean =>
-    moved.state !== "listening" && !(moved.state === "not-listening" && moved.code !== null && moved.code !== "EADDRINUSE");
+    moved.state !== "listening" && !(moved.state === "not-listening" && !bindRetried(moved.code));
 
   /** Applies the settings as saved, one change after another, and replaces the status. Never rejects. */
   function applySaved(): Promise<void> {
