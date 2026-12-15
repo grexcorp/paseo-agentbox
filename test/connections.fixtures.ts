@@ -218,7 +218,7 @@ const anyMessages = (s: Secrets) =>
     NOT_READY,
     fc
       .record({
-        activeIn: fc.constantFrom("switchboard", "agent-vault", null),
+        activeIn: fc.constantFrom("not-here", "agent-vault", null),
         stage2Enabled: fc.boolean(),
         messagesService: fc.constantFrom(null, "github", "stripe", "messages"),
         allowSameProject: fc.dictionary(fc.constantFrom(...ROUTE_ENDS), fc.boolean(), { maxKeys: 4 }),

@@ -196,7 +196,7 @@ test("a route's state is the Messages tab's (routeState) for its first rule, wit
   // Off, with Switchboard, the listener not read yet or not readable: every route says so.
   const off = connectionsModel(inputs({ ...ROUTES, messages: { ...values, stage2Enabled: false } }));
   assert.deepEqual(new Set(off.routes!.map((r) => r.state.word)), new Set(["Off"]));
-  const switchboard = connectionsModel(inputs({ ...ROUTES, messages: { ...values, activeIn: "switchboard" } }));
+  const switchboard = connectionsModel(inputs({ ...ROUTES, messages: { ...values, activeIn: "not-here" } }));
   assert.deepEqual(new Set(switchboard.routes!.map((r) => r.state.word)), new Set(["With Switchboard"]));
   const reading = connectionsModel(inputs({ ...ROUTES, listener: { state: "reading" } }));
   assert.equal(reading.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");

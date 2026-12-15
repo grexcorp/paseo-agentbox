@@ -211,7 +211,7 @@ for (const [name, fixture, change, sentence] of REFUSALS) {
     change(host);
     // Without Switchboard the document as Paseo creates it gives the job to the part, which refuses any import (MT6);
     // turned off (the job set to Switchboard's), the import reads the host and finds nothing.
-    await started(t, host, fixture === null ? { activeIn: "switchboard" } : {});
+    await started(t, host, fixture === null ? { activeIn: "not-here" } : {});
     const before = { part: partTree(host), switchboard: switchboardTree(host) };
     const expected = sentence().message;
     assert.match(expected, ONE_SENTENCE);
@@ -446,11 +446,11 @@ test("TK4: with the count of thread replies refused and a listen target set, the
 
 test("TK5: without a listen target the part does the job at once after the switch", async (t) => {
   const host = createHost();
-  // Turned off on this host (`activeIn` set to Switchboard's), so the switch is what moves the job here.
-  await started(t, host, { activeIn: "switchboard" });
+  // Turned off on this host (`activeIn` set to not here), so the switch is what moves the job here.
+  await started(t, host, { activeIn: "not-here" });
   const before = await status(host);
   assert.deepEqual(before, { switchboardFound: false, imported: null, state: "inactive", changedSinceImport: null });
-  await host.setSettings(switchTo(savedDocument(host, { activeIn: "switchboard" })));
+  await host.setSettings(switchTo(savedDocument(host, { activeIn: "not-here" })));
   assert.equal((await status(host)).state, "active");
 });
 
@@ -494,7 +494,7 @@ test("MT6: where the host can't be looked at (Paseo's plugin-data folder not rea
 test("MT6: turned off on a host without Switchboard (where the job is set to Switchboard's), the part stays off", async (t) => {
   const host = createHost();
   const port = await freePort();
-  await started(t, host, { activeIn: "switchboard", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  await started(t, host, { activeIn: "not-here", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
   assert.equal((await status(host)).state, "inactive");
   assert.equal(await bindable(port), true);
 });
@@ -632,7 +632,7 @@ test("TK6: a switch saved while the import waits in the keys' queue behind a tok
 test("SL5: a switch back saved while token.set waits in the keys' queue behind the import refuses the token, and it stores nothing", async (t) => {
   const host = createHost();
   withSwitchboard(host);
-  let doc: Settings = savedDocument(host, { activeIn: "switchboard" });
+  let doc: Settings = savedDocument(host, { activeIn: "not-here" });
   const part = await started(t, host, doc);
   const keys = keyWrites(t, part, () => doc.activeIn);
   keys.hold(isImportWrite);
@@ -702,7 +702,7 @@ const rawDocument = fc.record(
     rateLimitPerHour: fc.integer({ min: 1, max: 1000 }),
     agentSchedules: fc.dictionary(projectId, fc.oneof(fc.record({ enabled: fc.boolean(), cap: fc.integer({ min: 0, max: 30 }) }, { requiredKeys: [] }), text)),
     silentConfirmed: fc.dictionary(text, text, { maxKeys: 3 }),
-    activeIn: fc.constantFrom("switchboard", "agent-vault", null),
+    activeIn: fc.constantFrom("not-here", "agent-vault", null),
     messagesService: fc.option(fc.constantFrom("web-shop", "research-notes")),
   },
   { requiredKeys: [] },
@@ -724,7 +724,7 @@ test("TK8: applyImport, switchTo and switchBack are safe on any document: valid,
 
       const back = switchBack(doc);
       assert.equal(settingsSchema.safeParse(back).success, true);
-      assert.equal(back.activeIn, "switchboard");
+      assert.equal(back.activeIn, "not-here");
       assert.deepEqual({ ...back, activeIn: doc.activeIn }, doc, "switchBack changes only activeIn");
       assert.equal(switchBack(back), back, "switching back again writes nothing");
 
@@ -732,7 +732,7 @@ test("TK8: applyImport, switchTo and switchBack are safe on any document: valid,
       assert.deepEqual(settingsSchema.parse(applied), applied, "the result is a valid document as it is");
       // The copy is a step on a host with Switchboard: it leaves where the job is as it is, and one not set yet becomes
       // Switchboard's, so it stays there until the switch, whatever the host is like at the next start (MT6).
-      assert.equal(applied.activeIn, doc.activeIn ?? "switchboard", "the import leaves activeIn as it is, an unset one Switchboard's");
+      assert.equal(applied.activeIn, doc.activeIn ?? "not-here", "the import leaves activeIn as it is, an unset one not here");
       assert.equal(applied.messagesService, doc.messagesService, "and the messages service");
       assert.deepEqual(withoutMove(applied), imported, "everything else is Switchboard's");
       assert.deepEqual(applyImport(applied, imported), applied, "repeatable");

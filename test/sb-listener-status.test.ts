@@ -28,8 +28,8 @@ test("stage 2 off: the status is off", async (t) => {
 
 test("while Switchboard does the job, the status is off, also with stage 2 on", async (t) => {
   const port = await freePort();
-  const { host } = await start(t, { ...on(port), activeIn: "switchboard" });
-  await host.setSettings({ ...on(port), activeIn: "switchboard" });
+  const { host } = await start(t, { ...on(port), activeIn: "not-here" });
+  await host.setSettings({ ...on(port), activeIn: "not-here" });
   assert.deepEqual(await kindOf(host), { state: "off" });
 });
 

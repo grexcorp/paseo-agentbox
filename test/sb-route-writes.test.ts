@@ -67,7 +67,7 @@ const rulesArb = fc.record({
 /** Messages documents as Paseo hands them over: parsed, some at their caps, some with Switchboard doing the job. */
 const docArb: fc.Arbitrary<Settings> = fc
   .record({
-    activeIn: fc.constantFrom("switchboard", "agent-vault", "agent-vault", "agent-vault"),
+    activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault", "agent-vault"),
     pairs: fc.oneof(
       fc.array(ruleArb, { maxLength: 6 }),
       fc.array(ruleArb, { maxLength: 2 }).map((rules) => [...rules, ...fullPairs(MAX_LIST - rules.length)]),
@@ -203,7 +203,7 @@ test("setRoute adds one rule starting the agent given, keeps a route already set
   assert.equal(canAddRoute(full), false);
   assert.equal(canAddRoute(ON), true);
   assert.deepEqual(setRoute(full, "a", "b", AGENT), { values: full, problem: ROUTE_WRITE_TEXTS.full });
-  const away = { ...ON, activeIn: "switchboard" as const };
+  const away = { ...ON, activeIn: "not-here" as const };
   assert.deepEqual(setRoute(away, "a", "b", AGENT), { values: away, problem: SCHEDULE_WRITE_TEXTS.inactive });
 });
 

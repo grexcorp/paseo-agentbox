@@ -139,7 +139,7 @@ test("no route can be added while the list of rules is full, Paseo's providers a
 });
 
 test("inactive-safe: while Switchboard still does the job, the sheet says so in one sentence and offers no change; while messages are off it says that, and changes stay possible", () => {
-  const away = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "switchboard" } });
+  const away = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "not-here" } });
   assert.deepEqual([away.editable, away.notice], [false, { text: T.inactive, jump: "messages" }]);
   assert.ok(away.ticks.every((t) => t.disabled));
   const off = sheet("p-shop", { messages: { ...messagesOf(given()), stage2Enabled: false } });

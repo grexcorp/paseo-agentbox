@@ -589,7 +589,7 @@ test("when the settings cannot be read, the settings screen's list and delete bo
 test("while Switchboard does the job, the settings screen lists agent schedules but its delete refuses, without a CLI delete", async (t) => {
   const { host, create, settle, cli } = await ready(t);
   assert.equal((await create()).status, 202);
-  await settle({ activeIn: "switchboard" });
+  await settle({ activeIn: "not-here" });
   assert.deepEqual(
     (await host.rpc(LIST_RPC, {})).schedules.map((s: { id: string }) => s.id),
     ["a0000001"],

@@ -23,7 +23,7 @@ test("property: while Switchboard still does the job, no run gets a run record, 
   const options = propertyOptions();
   const runCase = fc.record({
     // Set to Switchboard's, or not set on a host with Switchboard (not set on a host without it gives the job here, MT6).
-    activeIn: fc.constantFrom<"switchboard" | undefined>("switchboard", undefined),
+    activeIn: fc.constantFrom<"not-here" | undefined>("not-here", undefined),
     says: fc.constantFrom("silent", "Silent.", "2 reply", "Found two new items.", "", "silently"),
     outcome: fc.constantFrom("completed", "failed", "canceled"),
     scheduleId: fc.constantFrom<string | null>("sched-1", "sched-2", "sched-agent", null),
@@ -76,14 +76,14 @@ test("property: while Switchboard still does the job, no run gets a run record, 
 });
 
 test("a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again", async (t) => {
-  const host = await start(t, { activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] });
+  const host = await start(t, { activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
   const first = addRun(host, { id: "run-1" });
   await host.fire("agent.turn.after", turnAfter(first));
   assert.deepEqual(archivedAgents(host), [], "Switchboard does the job");
   await host.setSettings({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
   await host.fire("agent.turn.after", turnAfter(first));
   assert.deepEqual(archivedAgents(host), ["run-1"], "this plugin does the job");
-  await host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] });
+  await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
   const second = addRun(host, { id: "run-2" });
   await host.fire("agent.turn.after", turnAfter(second));
   assert.deepEqual(archivedAgents(host), ["run-1"], "back with Switchboard");
@@ -97,7 +97,7 @@ test("a switch back to Switchboard while a run is handled keeps the run: the las
     const handle = ref(id);
     const setMetadata = handle.setMetadata;
     handle.setMetadata = async (patch) => {
-      await host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] });
+      await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
       return setMetadata(patch);
     };
     return handle;

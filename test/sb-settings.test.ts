@@ -81,11 +81,12 @@ test("a document Switchboard saved parses unchanged, with where the job is not s
   assert.deepEqual(settingsSchema.parse(JSON.parse(JSON.stringify(parsed))), parsed);
 });
 
-test("activeIn takes only switchboard, agent-vault or null (not set); messagesService a service name or null", () => {
+test("activeIn takes only not-here, agent-vault or null (not set), not the old switchboard; messagesService a service name or null", () => {
   assert.equal(settingsSchema.parse({ activeIn: "agent-vault" }).activeIn, "agent-vault");
+  assert.equal(settingsSchema.parse({ activeIn: "not-here" }).activeIn, "not-here");
   assert.equal(settingsSchema.parse({ activeIn: null }).activeIn, null);
   assert.equal(settingsSchema.parse({ messagesService: "web-shop" }).messagesService, "web-shop");
-  for (const bad of [{ activeIn: "both" }, { activeIn: true }, { messagesService: "Web Shop" }, { messagesService: "" }, { messagesService: 7 }]) {
+  for (const bad of [{ activeIn: "switchboard" }, { activeIn: "both" }, { activeIn: true }, { messagesService: "Web Shop" }, { messagesService: "" }, { messagesService: 7 }]) {
     assert.equal(settingsSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
 });

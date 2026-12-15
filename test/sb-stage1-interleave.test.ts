@@ -49,7 +49,7 @@ const CHANGES: Change[] = [
   },
   {
     what: "the job is back with Switchboard",
-    make: async (host) => (await host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }), true),
+    make: async (host) => (await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }), true),
     seenBy: new Set(["settings.read"]),
     forbids: WRITES,
     rest: settingsRest,

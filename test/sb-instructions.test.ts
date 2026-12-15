@@ -147,7 +147,7 @@ test("switched back to Switchboard while the instructions are read: the agent's 
   const opening = open("agent-1", ALPHA);
   await waitFor(() => host.ops("workspace.refresh").length > reads, "the instructions are read");
   // The owner moves the job back while the open waits for its reads; the badge is decided after them.
-  await host.setSettings({ ...BASE, activeIn: "switchboard" });
+  await host.setSettings({ ...BASE, activeIn: "not-here" });
   const opened = await opening;
   assert.equal(opened.env[BADGE_VARIABLE], undefined, "a badge while Switchboard does the job");
   assert.equal(textOf(opened), null);

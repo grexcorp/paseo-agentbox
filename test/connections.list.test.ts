@@ -1213,7 +1213,7 @@ test("while messages are off or Switchboard still sends them: every route's pill
   // The pill says it; the reason is not repeated on every line.
   for (const line of row(off, "web-shop").more!.routes.filter((l) => l.pill !== null)) assert.deepEqual([line.pill, line.reason], [{ tone: "muted", word: "Off" }, null], line.key);
   assert.equal(off.tiles[3]!.attention, false);
-  const switchboard = view({ ...ROUTES, messages: { ...values, activeIn: "switchboard" } });
+  const switchboard = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" } });
   assert.deepEqual(switchboard.notices, [
     { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
   ]);
@@ -1241,7 +1241,7 @@ test("inactive-safe: while Switchboard still does the job, one sentence says so 
   const switchboard = { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } };
   for (const stage2Enabled of [true, false]) {
     for (const pairs of [values.pairs, []]) {
-      const given = { ...ROUTES, messages: { ...values, activeIn: "switchboard" as const, stage2Enabled, pairs } };
+      const given = { ...ROUTES, messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs } };
       const what = `messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
       for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) assert.deepEqual(view(given, { pivot }).notices, [switchboard], `${what}, ${pivot}`);
       const model = connectionsModel(inputs(given));

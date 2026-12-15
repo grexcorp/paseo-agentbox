@@ -173,7 +173,7 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
     read({ ...DONE, state: "keys-refused" }),
     read({ ...DONE, imported: null, changedSinceImport: null, state: "inactive" }),
   ];
-  for (const values of [ON, { ...ON, activeIn: "switchboard" as const }, { ...ON, stage2Enabled: false }]) {
+  for (const values of [ON, { ...ON, activeIn: "not-here" as const }, { ...ON, stage2Enabled: false }]) {
     for (const status of statuses) {
       const note = threadsView(input({ values, status })).note;
       assert.deepEqual(note, phaseView(values, status).note ?? (values.stage2Enabled ? null : { text: PHASE_TEXTS.messagesOff, jump: true }));
@@ -182,7 +182,7 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
   assert.equal(threadsView(input()).note, null);
   assert.deepEqual(threadsView(input({ values: { ...ON, stage2Enabled: false } })).note, { text: "Messages are off. Turn them on in the Messages tab.", jump: true });
   // Before switching, the phase's sentence, as in every tab; the list still shows what was read.
-  const before = threadsView(input({ values: { ...ON, activeIn: "switchboard" }, status: read({ ...DONE, imported: null, changedSinceImport: null, state: "inactive" }) }));
+  const before = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, imported: null, changedSinceImport: null, state: "inactive" }) }));
   assert.deepEqual(before.note, { text: PHASE_TEXTS.before, jump: true });
   assert.equal(before.open.length, 1);
   // The document not read (yet): no claim where the job is.

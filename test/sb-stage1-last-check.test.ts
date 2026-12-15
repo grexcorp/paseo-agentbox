@@ -68,7 +68,7 @@ test("while the run record is written, the run's schedule label becomes another 
 test("a switch back to Switchboard while the last check reads the timeline: the run is not archived (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assertKept(host, "inactive");
 });
@@ -76,7 +76,7 @@ test("a switch back to Switchboard while the last check reads the timeline: the 
 test("a switch back to Switchboard while the check before the push reads the timeline: no push (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, []);
   assert.deepEqual(
@@ -88,7 +88,7 @@ test("a switch back to Switchboard while the check before the push reads the tim
 test("a switch back to Switchboard while the first decision reads the timeline: no run record (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  duringTimelineRead(host, 1, () => host.setSettings({ activeIn: "switchboard", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  duringTimelineRead(host, 1, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.equal(runRecord(host), undefined);
   assert.deepEqual(archivedAgents(host), []);
