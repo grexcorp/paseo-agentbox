@@ -39,6 +39,11 @@ export function originOf(status: TakeoverStatus): Origin {
   return status.switchboardFound === "no" && status.imported.state === "never" ? "here" : "unknown";
 }
 
+/** When Switchboard's values were last taken over, as the status says; null when never or while that can't be read. */
+export function copiedAt(status: Pick<TakeoverStatus, "imported">): string | null {
+  return status.imported.state === "at" ? status.imported.at : null;
+}
+
 /**
  * Whether the job is this plugin's: as the document sets it, and where it does not set it yet (the document as Paseo
  * creates it), as the part put it at its start (`jobAssigned`: here unless Switchboard is on the host), which its

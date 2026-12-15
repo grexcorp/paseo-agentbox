@@ -748,6 +748,8 @@ export const LISTENER_POLL_MS = 2000;
  */
 export function listenerPollMs(values: Settings, listener: ListenerStatus | undefined): number | false {
   if (listener === undefined) return false;
+  // Not known yet: the part's first apply outran the read.
+  if (listener.state === "pending") return LISTENER_POLL_MS;
   const asked = values.activeIn === "agent-vault" && values.stage2Enabled && values.listenAddress !== null && values.listenAddress !== "" && values.listenPort !== null;
   return (listener.state === "listening") === asked ? false : LISTENER_POLL_MS;
 }

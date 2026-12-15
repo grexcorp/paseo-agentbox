@@ -852,6 +852,8 @@ test("the listener's state is read again every 2 s while it differs from what th
   const OFF = { state: "off" as const, text: "Off" };
   assert.equal(listenerPollMs(ON, LISTENING), false);
   assert.equal(listenerPollMs(ON, OFF), 2000);
+  // Not known yet (the first apply outran the RPC's time limit): read again, wherever the job is.
+  for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, { state: "pending", text: "Not known yet" }), 2000, String(activeIn));
   assert.equal(listenerPollMs(ON, { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }), 2000);
   for (const values of [{ ...ON, stage2Enabled: false }, { ...ON, activeIn: "not-here" as const }, { ...ON, listenPort: null }]) {
     assert.equal(listenerPollMs(values, OFF), false);
@@ -1093,8 +1095,6 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
  * reads lose nothing by taking it as not here (MT6).
  */
 const JOB_READS_ALLOWED = [
-  // The token's state read again after each copy, which may take Switchboard's token over.
-  "keys.ts:tokenKey: imported",
   "sb-messages-view.ts:importedInto: activeIn",
   "sb-messages-view.ts:listenerPollMs: activeIn",
   "sb-messages-view.ts:phaseFor: activeIn",

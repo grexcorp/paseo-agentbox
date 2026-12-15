@@ -510,7 +510,8 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
   const unread = await status(host);
   assert.equal(unread.state, "unread");
   assert.equal(unread.changedSinceImport, null);
-  assert.ok(host.logs.some((line) => line.includes(`${takeoverStatusRpc.name} failed`)), host.logs.join("\n"));
+  await status(host);
+  assert.equal(host.logs.filter((line) => line.includes(`${takeoverStatusRpc.name} failed`)).length, 1, host.logs.join("\n"));
   assert.equal(await bindable(port), false, "the part still holds the port");
   host.fail.settingsRead = false;
   assert.equal((await status(host)).state, "active");
@@ -521,7 +522,15 @@ test("L1: a takeover record that can't be read is answered unread, not as never 
   await started(t, host);
   writeFileSync(TAKEOVER_RECORD(host), "{", { mode: 0o600 });
   assert.deepEqual((await status(host)).imported, { state: "unread" });
-  assert.ok(host.logs.some((line) => line.includes("takeover record cannot be read")), host.logs.join("\n"));
+  // The client reads the status again every 2 s then: one line while the failure lasts, not one per read.
+  assert.deepEqual((await status(host)).imported, { state: "unread" });
+  assert.equal(host.logs.filter((line) => line.includes("takeover record cannot be read")).length, 1, host.logs.join("\n"));
+  // Read again, then failing again: a new line.
+  rmSync(TAKEOVER_RECORD(host));
+  assert.deepEqual((await status(host)).imported, { state: "never" });
+  writeFileSync(TAKEOVER_RECORD(host), "{", { mode: 0o600 });
+  await status(host);
+  assert.equal(host.logs.filter((line) => line.includes("takeover record cannot be read")).length, 2, host.logs.join("\n"));
 });
 
 test("L2: whether Switchboard is on the host, where a path can't be looked at, is answered unread, not found, with a log line", async (t) => {
@@ -533,7 +542,8 @@ test("L2: whether Switchboard is on the host, where a path can't be looked at, i
   t.after(() => chmodSync(settingsDir, 0o700));
   await started(t, host);
   assert.equal((await status(host)).switchboardFound, "unread");
-  assert.ok(host.logs.some((line) => line.includes("takeover's status") && line.includes("EACCES")), host.logs.join("\n"));
+  assert.equal((await status(host)).switchboardFound, "unread");
+  assert.equal(host.logs.filter((line) => line.includes("takeover's status") && line.includes("EACCES")).length, 1, host.logs.join("\n"));
 });
 
 test("TK5: switching back closes the listener and frees the port; the part does nothing then", async (t) => {

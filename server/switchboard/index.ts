@@ -432,17 +432,30 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // What the part could not read is said as such (`unread`), never as a value read: a document it cannot read says
   // nothing of where the job is, while the part may well be doing it (TK5).
+  // What the takeover status could not read, each logged once while it lasts: the client reads the status again every
+  // 2 s then, and a line per read would fill the log.
+  const statusUnread = new Set<"host" | "record" | "settings">();
+  const unreadOnce = (what: "host" | "record" | "settings", unread: boolean, line: () => string): void => {
+    if (!unread) statusUnread.delete(what);
+    else if (!statusUnread.has(what)) {
+      statusUnread.add(what);
+      log(line());
+    }
+  };
+
   // Like a change RPC it first waits for the applies under way, so a port still to be bound is not answered as held by
   // Switchboard.
   rpc(takeoverStatusRpc, "notAnswered", async (_input, { reads, applied }) => {
     await Promise.all([applied(), hostKnown]);
+    let hostError: unknown = null;
     const [found, record, settings] = await Promise.all([
-      switchboardFound(deps.env, (error) => log(takeoverText.hostUnread(error))),
+      switchboardFound(deps.env, (error) => (hostError = error)),
       readRecord(deps.data),
       reads.settings(),
     ]);
-    if (!record.ok) log(takeoverText.recordUnread(record.error));
-    if (settings.state === "unread") log(rpcText.failed(takeoverStatusRpc.name, settings.error));
+    unreadOnce("host", found === "unread", () => takeoverText.hostUnread(hostError));
+    unreadOnce("record", !record.ok, () => takeoverText.recordUnread(record.ok ? null : record.error));
+    unreadOnce("settings", settings.state === "unread", () => rpcText.failed(takeoverStatusRpc.name, settings.state === "unread" ? settings.error : null));
     const saved = record.ok ? record.record : null;
     // An invalid document is the owner's to fix and is logged where stage 2 applies it; it gives the part no job.
     const values = settings.state === "ready" ? settings.values : null;
