@@ -134,8 +134,9 @@ function phaseOf(values: Settings, status: TakeoverStatus): Exclude<PhaseKey, "r
       return switchboardFound === "unread" ? "failed" : switchboardFound === "yes" ? "before" : "fresh";
     case "at":
       // A saved copy sets where the job is (`applyImport`), so a record beside a document that sets nothing means the
-      // app never saved the copy (KG).
-      if (values.activeIn === null) return "unsaved";
+      // app never saved the copy (CONTRIBUTING.md, Known classes, "Files that belong together").
+      // Its only way on, Copy Again, rests on Switchboard being found: while that can't be read, failed.
+      if (values.activeIn === null) return switchboardFound === "unread" ? "failed" : "unsaved";
       return status.changedSinceImport?.changed === true ? "back" : "copied";
     default:
       return imported satisfies never;

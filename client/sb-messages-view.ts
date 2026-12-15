@@ -55,10 +55,9 @@ export const MESSAGES_TEXTS = {
     before: { title: "Switchboard does this job today", hint: "Copy its settings here first. Nothing in Switchboard changes, and you can copy again." },
     copied: { title: "Settings copied", hint: "Look them over in Scheduled runs and Connections, then switch. Switchboard keeps working until then." },
     unsaved: { title: "The copy was not saved", hint: "Copy Switchboard's settings again. Nothing in Switchboard changes, and it keeps working." },
-    back: {
-      title: "Switchboard does this job again",
-      hint: "Turn it on in Paseo's plugin list. Switch again whenever you like, or copy its settings and keys anew; that replaces the changes made here.",
-    },
+    back: { title: "Switchboard does this job again", hint: "Turn it on in Paseo's plugin list. Switch again whenever you like." },
+    /** Added to the hint of `back` where Copy Again is offered there. */
+    backCopy: "Copy Again takes its keys over anew and replaces every setting here with Switchboard's.",
     waiting: {
       title: "Waiting for Switchboard to stop",
       hint: "Turn it off in Paseo's plugin list. Agent Vault takes over within 2 seconds after. Keep Switchboard installed: its settings are your way back.",
@@ -326,7 +325,8 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
       return { ...view, ...T.unsaved, actions: status.value.switchboardFound === "yes" ? ["copy-again"] : [] };
     case "back":
       // Copy Again also takes Switchboard's keys over again, the way back from refused keys (docs/switchboard-move.md).
-      return { ...view, ...T.back, actions: status.value.switchboardFound === "yes" ? ["copy-again", "switch"] : ["switch"], note };
+      if (status.value.switchboardFound !== "yes") return { ...view, ...T.back, actions: ["switch"], note };
+      return { ...view, ...T.back, hint: `${T.back.hint} ${T.backCopy}`, actions: ["copy-again", "switch"], note };
     case "waiting":
       return { ...view, ...T.waiting, busy: true, actions: ["switch-back"], note };
     case "starting":

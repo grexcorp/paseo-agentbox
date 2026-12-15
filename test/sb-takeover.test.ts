@@ -759,9 +759,9 @@ async function cardOf(host: Host, doc: Settings) {
   return { phase: view.phase, actions: view.actions, note: view.note, hint: view.hint };
 }
 
-// KG: the copy is one step in two halves, the keys and the record written by the part, the document by the app. The
+// The copy is one step in two halves, the keys and the record written by the part, the document by the app. The
 // copy is cut off between them when the app's save fails or the app is gone.
-test("KG, X-B5: a copy whose document was never saved stays to be copied again in the tab, and the second copy lands", async (t) => {
+test("a copy whose document was never saved (the save failed or the app is gone) stays to be copied again in the tab, and the second copy lands", async (t) => {
   const host = createHost();
   withSwitchboard(host);
   await started(t, host);
@@ -783,7 +783,7 @@ test("KG, X-B5: a copy whose document was never saved stays to be copied again i
   assert.equal(copied.values.pairs.length, 1, "Switchboard's route is in the document");
 });
 
-test("KG, TK3: switched back after changes made here, the tab offers to take Switchboard's keys over again (Copy Again), the documented way back for refused keys", async (t) => {
+test("switched back after changes made here, the tab offers Copy Again, which takes Switchboard's keys over again (the way back from refused keys) and says it replaces every setting here", async (t) => {
   const host = createHost();
   withSwitchboard(host);
   await started(t, host);
@@ -801,6 +801,7 @@ test("KG, TK3: switched back after changes made here, the tab offers to take Swi
   assert.equal(card.phase, "back");
   assert.deepEqual(card.actions, ["copy-again", "switch"]);
   assert.match(card.note ?? "", /^Changed here since the copy/, "the changes Copy Again replaces are named");
+  assert.match(card.hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/, "not only the changes the note names");
   // Copy Again: the part takes the import in this phase too.
   const again = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
   const written = importedInto(back, again.values);

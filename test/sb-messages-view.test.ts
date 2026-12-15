@@ -148,8 +148,8 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     // Not set: where the part, at its start, put the job (MT6): with Switchboard while it says inactive, else here.
     if (activeIn === "null") {
       // A copy whose document was never saved (a saved copy always sets where the job is): copied again, never
-      // switched to an empty document (KG).
-      if (state === "inactive" && (copy === "copied" || copy === "changed")) return found === "found" ? "unsaved: copy-again" : "unsaved: ";
+      // switched to an empty document. Copy Again rests on Switchboard being found: while that can't be read, failed.
+      if (state === "inactive" && (copy === "copied" || copy === "changed")) return found === "found" ? "unsaved: copy-again" : found === "unknown" ? "null: " : "unsaved: ";
       return expected(state === "inactive" ? "not-here" : "agent-vault", state, found, copy);
     }
     if (activeIn === "not-here") {
@@ -377,6 +377,15 @@ test("switch back: a note names what changed here since the copy, which Switchbo
     takeoverView(ON, read(statusOf({ changedSinceImport: all, state: "waiting-for-switchboard" })), NOW.getTime()).note,
     "Changed here since the copy, so not in Switchboard: the schedules (6 at the copy, 5 now), the routes (1 at the copy, 2 now) and the project rules (2 at the copy, 2 now). Make the changes there again if you need them.",
   );
+});
+
+test("switched back: the hint says Copy Again replaces every setting here only where Copy Again is offered", () => {
+  const back = (switchboardFound: TakeoverStatus["switchboardFound"]) =>
+    takeoverView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive", switchboardFound, changedSinceImport: CHANGED })), NOW.getTime());
+  assert.deepEqual(back("yes").actions, ["copy-again", "switch"]);
+  assert.match(back("yes").hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/);
+  assert.deepEqual(back("no").actions, ["switch"]);
+  assert.doesNotMatch(back("no").hint, /Copy Again/);
 });
 
 test("the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting and back point to Paseo's plugin list", () => {
