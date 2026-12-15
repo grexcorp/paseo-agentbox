@@ -105,7 +105,7 @@ export interface ScheduleLine {
 
 export interface SheetView {
   title: string;
-  /** One sentence above everything, with a jump: Switchboard still does the job, or messages are off. */
+  /** One sentence above everything, with a jump: the job is not here (the phase's sentence), or messages are off. */
   notice: { text: string; jump: "messages" } | null;
   /** Whether anything can be changed (the job is here). */
   editable: boolean;

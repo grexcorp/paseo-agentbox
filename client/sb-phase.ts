@@ -138,10 +138,17 @@ function phaseOf(values: Settings, status: TakeoverStatus): Exclude<PhaseKey, "r
   }
 }
 
+/** The pieces that more than one sentence of the table is made of, each said once. */
+const JOB_OFF = "This job is off.";
+const TURN_ON = "Turn it on in the Messages tab.";
+const TAKE_OVER = "Take over in the Messages tab.";
+const UNREAD = "Where this job is can't be read right now";
+const LOG_SAYS_WHY = "plugin log says why";
+
 /** The sentences of the table, the same in every tab and tile. */
 export const PHASE_TEXTS = {
-  fresh: "This job is off. Turn it on in the Messages tab.",
-  before: "Switchboard still does this job. Take over in the Messages tab.",
+  fresh: `${JOB_OFF} ${TURN_ON}`,
+  before: `Switchboard still does this job. ${TAKE_OVER}`,
   back: "Switchboard does this job again. Turn it on in Paseo's plugin list.",
   waiting: "Waiting for Switchboard to stop. Turn it off in Paseo's plugin list.",
   starting: "Agent Vault is starting this job. The Messages tab says what it waits for.",
@@ -149,7 +156,7 @@ export const PHASE_TEXTS = {
   keysRefusedAlone: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
   /** While the takeover's status is read, or can't be read: no more than that. */
   reading: "Reading where this job is…",
-  unread: "Where this job is can't be read right now; the plugin log says why.",
+  unread: `${UNREAD}; the ${LOG_SAYS_WHY}.`,
   /** Once the job is here and Messages between projects is off: said where what it holds up is shown. */
   messagesOff: "Messages are off. Turn them on in the Messages tab.",
   /** The Messages tile where the job was never turned on: an optional part. */
@@ -161,15 +168,15 @@ export const PHASE_TEXTS = {
   /** A route's pill while Switchboard does the job. */
   withSwitchboard: "With Switchboard",
   /** Connections' one sentence above its list and map while the job is not here, and its way on. */
-  jobOff: "This job is off.",
-  turnOn: "Turn it on in the Messages tab.",
+  jobOff: JOB_OFF,
+  turnOn: TURN_ON,
   stillSends: "Switchboard still sends these messages.",
-  takeOver: "Take over in the Messages tab.",
+  takeOver: TAKE_OVER,
   sendsAgain: "Switchboard sends these messages again.",
   switchHere: "Switch to Agent Vault in the Messages tab.",
   routesLater: "Routes can be changed once it is read.",
-  unreadShort: "Where this job is can't be read right now.",
-  logSaysWhy: "The plugin log says why.",
+  unreadShort: `${UNREAD}.`,
+  logSaysWhy: `The ${LOG_SAYS_WHY}.`,
   /** The toast of a copy whose write found the job switched here meanwhile: only the keys were taken over. */
   notCopied: "Keys taken over, settings not copied: Agent Vault does this job now",
   /** The token form's, where the document's controls can be used but the part does not take a token yet. */

@@ -1340,12 +1340,12 @@ test("the check of texts that name Switchboard finds one planted anywhere else, 
 const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts" || name === "route-pill.tsx";
 
 /**
- * Every use of `jobHere` (client/sb-phase.ts) in `file`, as `file:function`: a name that stands for it, followed by its
- * symbol (imported under any name, through the module's namespace, indexed or destructured), wherever it stands:
- * called, handed on as a callback or kept in a variable. Its own declaration and the import and export lines, which
- * use nothing, do not count.
+ * Every use in `file` of the function of client/sb-phase.ts declared as `home` (`sb-phase.ts:jobHere`,
+ * `sb-phase.ts:phaseView`), as `file:function`: a name that stands for it, followed by its symbol (imported under any
+ * name, through the module's namespace, indexed or destructured), wherever it stands: called, handed on as a callback
+ * or kept in a variable. Its own declaration and the import and export lines, which use nothing, do not count.
  */
-function jobHereUses(program: ts.Program, file: ts.SourceFile): string[] {
+function phaseUses(program: ts.Program, file: ts.SourceFile, home: "sb-phase.ts:jobHere" | "sb-phase.ts:phaseView"): string[] {
   const checker = program.getTypeChecker();
   return nodesIn(file).flatMap((node) => {
     let symbol: ts.Symbol | undefined;
@@ -1360,7 +1360,7 @@ function jobHereUses(program: ts.Program, file: ts.SourceFile): string[] {
       symbol = checker.getSymbolAtLocation(node);
     }
     const declaration = resolved(checker, symbol)?.declarations?.[0];
-    return declaration !== undefined && declaredAt(declaration) === "sb-phase.ts:jobHere" ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`] : [];
+    return declaration !== undefined && declaredAt(declaration) === home ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`] : [];
   });
 }
 
@@ -1382,18 +1382,22 @@ function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed
   const checker = program.getTypeChecker();
   const module = checker.getSymbolAtLocation(phase);
   if (module !== undefined && checker.getExportsOfModule(module).some((e) => e.name === "jobHere")) problems.push("exported: jobHere");
-  for (const file of client.filter((f) => name(f) !== "sb-phase.ts")) problems.push(...jobHereUses(program, file).map((c) => `uses jobHere: ${c}`));
+  for (const file of client.filter((f) => name(f) !== "sb-phase.ts")) problems.push(...phaseUses(program, file, "sb-phase.ts:jobHere").map((c) => `uses jobHere: ${c}`));
   // In its home nothing but phaseOf, jobHere and writableDocument (the first write's pin, MT6) reads the document's activeIn.
   problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn", "sb-phase.ts:writableDocument: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
   return problems;
 }
 
-test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is not exported and used only in its home, and in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", () => {
+test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", () => {
   assert.deepEqual(jobHomeProblems(), []);
-  // The Connections files go by phaseView, through the model, the sheet's view and the listener's read.
   const program = clientProgram();
-  const calls = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/")).flatMap((f) => jobHereUses(program, f));
+  const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
+  // jobHere is used inside sb-phase.ts alone.
+  const calls = client.flatMap((f) => phaseUses(program, f, "sb-phase.ts:jobHere"));
   assert.deepEqual(calls.sort(), ["sb-phase.ts:phaseOf", "sb-phase.ts:phaseView", "sb-phase.ts:statusPollMs", "sb-phase.ts:writableDocument"]);
+  // The Connections files go by phaseView, through the model, the sheet's view and the listener's read.
+  const views = client.filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1))).flatMap((f) => phaseUses(program, f, "sb-phase.ts:phaseView"));
+  assert.deepEqual(views.sort(), ["connections-model.ts:connectionsModel", "connections-sheet-view.ts:sheetView", "sb-route-reads.ts:useListenerStatus"]);
 });
 
 test("the check of where the job is on the Connections tab fails on each planted violation, however it is written", () => {

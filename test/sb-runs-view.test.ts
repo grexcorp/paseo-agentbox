@@ -544,7 +544,7 @@ test("Push for reports changes the push and nothing else: an agent schedule is l
   assert.deepEqual(setPush(off, { id: "agent1", agent: true }, true).values.schedules, list);
 });
 
-test("RT2: every write is refused while Switchboard does the job, with one sentence, and writes nothing", () => {
+test("RT2: every write is refused while the job is not here, with the code NOT_HERE, and writes nothing", () => {
   const away: Settings = { ...VALUES, activeIn: "not-here" };
   for (const changed of [
     setSchedule(away, "new", true, NOW),

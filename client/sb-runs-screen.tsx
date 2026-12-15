@@ -56,7 +56,7 @@ const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 interface Shared {
   theme: PluginTheme;
   refs: ProjectRefs;
-  /** A write runs, or Switchboard does the job: nothing that writes can be pressed. */
+  /** A write runs, or the job is not here: nothing that writes can be pressed. */
   locked: boolean;
   write(change: (doc: Settings) => MessagesChange): void;
   copy(): void;

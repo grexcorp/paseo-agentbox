@@ -396,6 +396,7 @@ for (const held of [true, false]) {
     const listener = await host.rpc(listenerStatusRpc.name, {});
     assert.equal(listener.reason, "keys-refused");
     // The way back is the Messages tab's phase, which knows whether Switchboard is on the host (MT1); the line guesses none.
+    assert.equal(listener.text, "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set");
     assert.doesNotMatch(listener.text, /Switchboard/);
     const silent = addRun(host, { id: "run-1", says: "silent" });
     await host.fire("agent.turn.after", turnAfter(silent));
