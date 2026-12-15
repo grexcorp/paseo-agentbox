@@ -10,10 +10,11 @@ Every change is reviewed once it is committed and before its pull request is mar
 reviewer (a person or a review agent) who comes to the diff fresh, without having worked on the change. It checks
 the diff against the rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change
 set out to do.
+A change to docs or texts only needs green CI.
 
 - A finding is fixed when it can be shown: a test that fails on the current code, a line of the spec the change
   misses, or a rule it breaks. Security and data-loss findings are always fixed.
-- Each fix starts with a test that fails ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- Each fix starts with a test that fails.
 - Everything else (smells, style, maybes) starts no further round. It is not listed in the pull request; the
   maintainer keeps it in a notes file outside the repository.
 - A later round checks only the fixes and what they touch, not the whole change again.
@@ -184,10 +185,12 @@ existing structure did not prevent it. Order by severity. Keep it short.
 
 ### What happens with the findings
 
-- Run every reproduction before acting on it. A finding without one is not fixed; at most it becomes an issue.
+- Run every reproduction before acting on it. A finding without one is not fixed; at most it goes into the
+  maintainer's notes file.
 - Blockers are fixed before the release, each with its reproduction as a regression test.
-- Minor findings become issues for the next patch release and do not hold up the current one. Fix them right
-  away only when the fix is small and nothing is released yet; no further review round follows such fixes.
+- Minor findings go into the maintainer's notes file for the next patch release and do not hold up the current
+  one. Fix them right away only when the fix is small and nothing is released yet; no further review round follows
+  such fixes.
 - Classify every fix as described in [CONTRIBUTING.md](../CONTRIBUTING.md). A finding in a known class means
   the structure has a gap: find the gap, not only the instance.
 - A round with no blockers ends the review.
