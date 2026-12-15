@@ -121,8 +121,9 @@ export function lacksService(vault: VaultSettings, projectId: string, service: s
 /**
  * Whether `rule` works now (Switchboard's `pairRuleState`): the job here (while it is not, the phase's pill, `away`,
  * comes first, messages on or off), messages on, the rule the one that allows its route (`pairRule`, the own-project
- * switch included), the listener listening on the saved address and port (`listenerFit`), no note on the rule (a removed project is the server's note) and both its
- * projects with the messages service. What is still read or can't be read never counts as working.
+ * switch included), the listener listening on the saved address and port (`listenerFit`), no note on the rule (a
+ * removed project is the server's note) and both its projects with the messages service. What is still read or can't
+ * be read never counts as working.
  */
 export function routeState(values: Settings, rule: PairRule, reads: RouteReads): RouteState {
   const R = ROUTE_TEXTS;

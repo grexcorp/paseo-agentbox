@@ -43,6 +43,7 @@ import {
 import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known } from "../client/sb-phase";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { runsView } from "../client/sb-runs-view";
 import { NOT_LISTENING_REASONS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
@@ -881,7 +882,7 @@ test("MT2: a listener listening on another address or port than the saved docume
     assert.deepEqual(items(ON, { listener: answer }).listener, ["checking", null], JSON.stringify(other));
     assert.deepEqual(stateOf(answer), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
     assert.notEqual(items(ON, { listener: answer }).routes?.[0], "done");
-    for (const answers of [1, 2, 5]) assert.equal(listenerPollMs(ON, other, answers), 2000);
+    for (const answers of [1, 2, 5]) assert.equal(listenerPollMs(ON, read(STATUS), other, answers), 2000);
   }
   // The control: the saved address and port.
   assert.deepEqual(items(ON).listener, ["done", null]);
@@ -889,19 +890,19 @@ test("MT2: a listener listening on another address or port than the saved docume
   // An answer from before the saved address and port were set: not the document's last word either.
   const before = { state: "not-listening" as const, reason: "missing" as const, code: null, text: "" };
   assert.deepEqual(items(ON, { listener: read(before) }).listener, ["checking", null]);
-  assert.equal(listenerPollMs(ON, before, 2), 2000);
+  assert.equal(listenerPollMs(ON, read(STATUS), before, 2), 2000);
 });
 
 test("MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the reading again once a second answer says the same, with the reason Advanced shows", () => {
   for (const code of ["EADDRNOTAVAIL", "EACCES"]) {
     const failed = { state: "not-listening" as const, reason: "bind-failed" as const, code, text: `Not listening: the address and port can't be used (${code})` };
-    assert.equal(listenerPollMs(ON, failed, 1), 2000, code);
-    assert.equal(listenerPollMs(ON, failed, 2), false, code);
+    assert.equal(listenerPollMs(ON, read(STATUS), failed, 1), 2000, code);
+    assert.equal(listenerPollMs(ON, read(STATUS), failed, 2), false, code);
     assert.deepEqual(items(ON, { listener: read(failed) }).listener, ["todo", "The listen address and port can't be used, for example because the port is taken; see Advanced."]);
     assert.equal(routeStates(ON, reads({ listener: read(failed) }))[0]!.word, "Not working");
   }
   for (const reason of ["address", "port", "keys-refused", "store-refused", "settings-unread", "settings-invalid", "apply-failed"] as const) {
-    assert.equal(listenerPollMs(ON, { state: "not-listening", reason, code: null, text: "" }, 2), false, reason);
+    assert.equal(listenerPollMs(ON, read(STATUS), { state: "not-listening", reason, code: null, text: "" }, 2), false, reason);
   }
 });
 
@@ -923,10 +924,64 @@ test("MT2: the checklist, the routes and the reading again judge the listener by
       assert.equal(route.word === "Working", fit === "matches");
       assert.equal(item[0] === "checking", fit === "moving");
       assert.equal(route.word === "Checking", fit === "moving");
-      assert.equal(listenerPollMs(values, answer, 2) === false, fit === "matches" || fit === "settled");
+      assert.equal(listenerPollMs(values, read(STATUS), answer, 2) === false, fit === "matches" || fit === "settled");
     }),
     params,
   );
+});
+
+test("MT2: on a new host, where the document leaves where the job is to the part (MT6), the listener is read again by the same comparison: listening as saved ends it", () => {
+  const unset: Settings = { ...ON, activeIn: null };
+  assert.equal(phaseView(unset, ALONE).settingsWritable, true);
+  assert.equal(listenerPollMs(unset, ALONE, LISTENING, 1), false);
+  assert.deepEqual(items(unset, { status: ALONE }).listener, ["done", null]);
+  // Beside Switchboard the job is not here: a listener there differs from what the document asks.
+  const beside = read(statusOf({ state: "inactive", imported: { state: "never" as const }, changedSinceImport: null }));
+  assert.equal(listenerPollMs(unset, beside, LISTENING, 2), 2000);
+  assert.equal(listenerPollMs(unset, beside, { state: "not-here", text: "" }, 2), false);
+});
+
+test("MT2: the listener's answers are counted for the settings as now read, so an answer from before a change back to settings read earlier does not end the reading again", async () => {
+  // The hook keeps no settings' answers once nothing reads them, and hands the pace the answers' count.
+  const hook = functionIn("client/sb-route-reads.ts", "useListenerStatus");
+  const query = nodesIn(hook).find((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery")!;
+  const fields = new Map(
+    (query.arguments[0] as ts.ObjectLiteralExpression).properties.filter(ts.isPropertyAssignment).map((p) => [printed(p.name), printed(p.initializer)]),
+  );
+  assert.equal(fields.get("gcTime"), "0");
+  assert.equal(fields.get("refetchInterval"), 'typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace');
+  // What that does in the query library: port 8787 listening as saved, then 8788 whose bind fails for good (two
+  // answers, the reading again ends), then back to 8787, whose first answer is still the one from before the apply.
+  const client = new QueryClient();
+  const answers: ListenerStatus[] = [];
+  const failed = { state: "not-listening" as const, reason: "bind-failed" as const, code: "EACCES", text: "" };
+  const options = (values: Settings) => ({
+    queryKey: ["listener", values.listenPort],
+    queryFn: async () => answers.shift()!,
+    gcTime: 0,
+    refetchInterval: (q: { state: { data: ListenerStatus | undefined; dataUpdateCount: number } }) => listenerPollMs(values, read(STATUS), q.state.data, q.state.dataUpdateCount),
+  });
+  const interval = (values: Settings) => options(values).refetchInterval(client.getQueryCache().find({ queryKey: options(values).queryKey })!);
+  const answered = async (values: Settings, n: number) => {
+    for (let i = 0; i < 400 && (client.getQueryCache().find({ queryKey: options(values).queryKey })?.state.dataUpdateCount ?? 0) < n; i++) await new Promise((r) => setTimeout(r, 5));
+  };
+  const other = { ...ON, listenPort: 8788 };
+  answers.push(LISTENING);
+  const observer = new QueryObserver(client, options(ON));
+  const stop = observer.subscribe(() => undefined);
+  await answered(ON, 1);
+  assert.equal(interval(ON), false);
+  answers.push(failed, failed);
+  observer.setOptions(options(other));
+  await answered(other, 1);
+  await observer.refetch();
+  assert.equal(interval(other), false);
+  answers.push(failed);
+  observer.setOptions(options(ON));
+  await answered(ON, 1);
+  assert.equal(interval(ON), 2000);
+  stop();
+  client.clear();
 });
 
 test("the token's state is read again after every copy from Switchboard, which may take its token over", () => {
@@ -940,20 +995,20 @@ test("the token's state is read again after every copy from Switchboard, which m
 
 test("the listener's state is read again every 2 s while it differs from what the saved document asks for, since the part applies it a moment later", () => {
   const OFF = { state: "off" as const, text: "Off" };
-  assert.equal(listenerPollMs(ON, LISTENING, 1), false);
-  assert.equal(listenerPollMs(ON, OFF, 1), 2000);
-  assert.equal(listenerPollMs(ON, OFF, 2), 2000);
+  assert.equal(listenerPollMs(ON, read(STATUS), LISTENING, 1), false);
+  assert.equal(listenerPollMs(ON, read(STATUS), OFF, 1), 2000);
+  assert.equal(listenerPollMs(ON, read(STATUS), OFF, 2), 2000);
   // Not known yet (the first apply outran the RPC's time limit): read again, wherever the job is.
-  for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, { state: "pending", text: "Not known yet" }, 2), 2000, String(activeIn));
+  for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, read(STATUS), { state: "pending", text: "Not known yet" }, 2), 2000, String(activeIn));
   // The port in use: the part tries it again until it binds.
-  assert.equal(listenerPollMs(ON, { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }, 2), 2000);
+  assert.equal(listenerPollMs(ON, read(STATUS), { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }, 2), 2000);
   for (const values of [{ ...ON, stage2Enabled: false }, { ...ON, activeIn: "not-here" as const }, { ...ON, listenPort: null }]) {
     // Not listening as the document asks: one more read that says the same, then none.
-    assert.equal(listenerPollMs(values, OFF, 1), 2000);
-    assert.equal(listenerPollMs(values, OFF, 2), false);
-    assert.equal(listenerPollMs(values, LISTENING, 2), 2000);
+    assert.equal(listenerPollMs(values, read(STATUS), OFF, 1), 2000);
+    assert.equal(listenerPollMs(values, read(STATUS), OFF, 2), false);
+    assert.equal(listenerPollMs(values, read(STATUS), LISTENING, 2), 2000);
   }
-  assert.equal(listenerPollMs(ON, undefined, 0), false);
+  assert.equal(listenerPollMs(ON, read(STATUS), undefined, 0), false);
   // And the tab reads everything again on Check Again.
   const screen = functionIn("client/sb-messages-screen.tsx", "Messages");
   const again = jsxIn(screen, "Button").filter((b) => b.attributes.get("label") === "MESSAGES_TEXTS.checkAgain");
@@ -1275,8 +1330,8 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase: the
- * takeover card's Copy Again (only while Switchboard is found) and the copy's time; how often the listener is read
- * again (its query key goes by `phaseView`, client/sb-route-reads.ts; the status's pace is `statusPollMs` in
+ * takeover card's Copy Again (only while Switchboard is found) and the copy's time (how often the listener is read
+ * again goes by `phaseView`, like its query key in client/sb-route-reads.ts; the status's pace is `statusPollMs` in
  * sb-phase.ts); the writes' own guards on the document as saved, and the copy's; and the checklist, which while the
  * status is unread says what the document alone says. A document that does not set where the job is was never
  * written to but its defaults (the first write sets it, `writableDocument`; the copy sets it, `applyImport`), so these
@@ -1284,7 +1339,6 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
  */
 const JOB_READS_ALLOWED = [
   "sb-messages-view.ts:importedInto: activeIn",
-  "sb-messages-view.ts:listenerPollMs: activeIn",
   "sb-messages-view.ts:phaseFor: activeIn",
   "sb-messages-view.ts:saveDraft: activeIn",
   "sb-messages-view.ts:takeoverView: imported",

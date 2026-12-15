@@ -27,7 +27,7 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
   const status = useTakeoverStatus(values, revision);
   // The listener follows what the part last applied: read again while what was read differs from what the document
   // asks for (`listenerFit`), since the part applies a change a moment after it is saved.
-  const listener = useListenerStatus(values, known(status), (data, answers) => (values === null ? false : listenerPollMs(values, data, answers)));
+  const listener = useListenerStatus(values, known(status), (data, answers) => (values === null ? false : listenerPollMs(values, known(status), data, answers)));
   // A copy from Switchboard may take its token over: read again after each.
   const token = useQuery({ queryKey: tokenKey(status.data), queryFn: () => getToken({}), placeholderData: (previous) => previous });
   const notes = usePairNotes(values);

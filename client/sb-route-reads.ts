@@ -63,6 +63,9 @@ export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNo
 /**
  * The listener as the part last applied the settings, read again when a setting it applies changes (whether the job is
  * here, as the one table says it (`settingsWritable`), messages on, the address and the port): the part applies a change a moment after it is saved.
+ * A pace that goes by the answers gets those of the settings as now read (`dataUpdateCount`): no settings' answers are
+ * kept once nothing reads them (`gcTime` 0), so after a change back to settings read before the count starts again and
+ * an answer from before the part applied it never counts as a second one (MT2).
  */
 export function useListenerStatus(values: Settings | null, takeover: Known<TakeoverStatus>, pace: Pace<ListenerStatus> = false): UseQueryResult<ListenerStatus> {
   const getListener = useRpc(listenerStatusRpc);
@@ -70,6 +73,7 @@ export function useListenerStatus(values: Settings | null, takeover: Known<Takeo
   return useQuery({
     queryKey: [...SB_LISTENER_KEY, applied],
     queryFn: () => getListener({}),
+    gcTime: 0,
     placeholderData: (previous) => previous,
     refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace,
   });
