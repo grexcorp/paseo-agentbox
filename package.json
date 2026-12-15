@@ -29,6 +29,8 @@
     "shared/"
   ],
   "scripts": {
+    "setup": "npm ci",
+    "check": "npm run typecheck && npm test && npm run build:check",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "smoke": "node --import tsx scripts/smoke.ts",
