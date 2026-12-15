@@ -29,3 +29,20 @@ Paseo plugin "Agent Vault for Infisical".
 - `npm run check` runs everything CI runs except the stress job, which stays out on purpose: its repeats and random
   seeds look for rare failures and take long (CONTRIBUTING.md, top).
 - No `GLOSSARY.md` and no `docs/adr/`: terms and decisions with their reason stand in the doc of their topic.
+
+## Agent skills
+
+### Issue tracker
+
+Specs and tickets are local markdown files under `.scratch/` (gitignored, the repo is public). See
+[docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+The five default role strings, written as a `Status:` line in each ticket file. See
+[docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Single context, without `GLOSSARY.md` or `docs/adr/`: terms and decisions stand in the doc of their topic. See
+[docs/agents/domain.md](docs/agents/domain.md).
