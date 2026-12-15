@@ -16,6 +16,9 @@ guards a rule, and only in the code that test guards.
 When CI fails, reproduce the failure locally and fix it there. Once a pull request is ready to merge, add
 follow-ups as a new pull request rather than pushing to it.
 
+Everything on GitHub (issues, pull requests, comments, reports) is written in English, whatever language the
+chat with the owner uses.
+
 The tests run without network against a stand-in for the Infisical API (`test/mock-infisical.ts`).
 [docs/infisical-api.md](docs/infisical-api.md) lists the Infisical behavior the plugin relies on, as checked
 against Infisical Cloud.
@@ -44,7 +47,7 @@ It reads `client-id`, `client-secret` and `project-id` from `~/.config/paseo-age
 
 What the monthly upstream watch checks, how it runs, and what a pull request that changes how the plugin uses
 Paseo or Infisical updates with it: [.claude/skills/upstream-watch/SKILL.md](.claude/skills/upstream-watch/SKILL.md)
-("Keeping it current").
+("Keeping it current"). Such a change also counts when it is only a fact in `docs/` about Paseo or Infisical.
 
 ## Never a required plugin
 
