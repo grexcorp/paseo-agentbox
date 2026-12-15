@@ -30,6 +30,7 @@ import {
   messagesTile,
   problemOf,
   routeState,
+  routeStates,
   runsTile,
   saveDraft,
   shownText,
@@ -41,7 +42,7 @@ import {
 } from "../client/sb-messages-view";
 import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known } from "../client/sb-phase";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
-import { uncheckedBy, type RouteReads } from "../client/sb-routes";
+import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
 import { runsView } from "../client/sb-runs-view";
 import { NOT_LISTENING_REASONS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
@@ -438,7 +439,9 @@ test("a route works only with messages on, the job here, its one rule, the liste
   assert.deepEqual(state(ON, { services: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "services" });
   assert.deepEqual(state(ON, { services: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "services" });
   assert.equal(state({ ...ON, messagesService: null }, { services: { state: "failed" } }).word, "Working");
-  assert.deepEqual(state(ON, { listener: read({ state: "off", text: "Off" }) }), { tone: "warning", word: "Not working", reason: "Messages aren't received now." });
+  assert.deepEqual(state(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EACCES", text: "" }) }), { tone: "warning", word: "Not working", reason: "Messages aren't received now." });
+  // Off while the document has messages on: an answer from before the part applied it (MT2).
+  assert.deepEqual(state(ON, { listener: read({ state: "off", text: "Off" }) }), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
   assert.deepEqual(state(ON, { notes: read(["Paseo no longer lists the receiving project."]) }), {
     tone: "warning",
     word: "Not working",
@@ -871,6 +874,61 @@ test("on a host without Switchboard nothing speaks of it: the start while the po
 
 // ---- what the tab reads again -------------------------------------------------------------------------------------
 
+test("MT2: a listener listening on another address or port than the saved document asks for is not done: the checklist and the route say Checking, and it is read again", () => {
+  const stateOf = (listener: MessagesReads["listener"]) => routeStates(ON, reads({ listener }))[0]!;
+  for (const other of [{ ...LISTENING, port: 8788 }, { ...LISTENING, address: "192.0.2.10" }]) {
+    const answer = read(other);
+    assert.deepEqual(items(ON, { listener: answer }).listener, ["checking", null], JSON.stringify(other));
+    assert.deepEqual(stateOf(answer), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
+    assert.notEqual(items(ON, { listener: answer }).routes?.[0], "done");
+    for (const answers of [1, 2, 5]) assert.equal(listenerPollMs(ON, other, answers), 2000);
+  }
+  // The control: the saved address and port.
+  assert.deepEqual(items(ON).listener, ["done", null]);
+  assert.equal(stateOf(read(LISTENING)).word, "Working");
+  // An answer from before the saved address and port were set: not the document's last word either.
+  const before = { state: "not-listening" as const, reason: "missing" as const, code: null, text: "" };
+  assert.deepEqual(items(ON, { listener: read(before) }).listener, ["checking", null]);
+  assert.equal(listenerPollMs(ON, before, 2), 2000);
+});
+
+test("MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the reading again once a second answer says the same, with the reason Advanced shows", () => {
+  for (const code of ["EADDRNOTAVAIL", "EACCES"]) {
+    const failed = { state: "not-listening" as const, reason: "bind-failed" as const, code, text: `Not listening: the address and port can't be used (${code})` };
+    assert.equal(listenerPollMs(ON, failed, 1), 2000, code);
+    assert.equal(listenerPollMs(ON, failed, 2), false, code);
+    assert.deepEqual(items(ON, { listener: read(failed) }).listener, ["todo", "The listen address and port can't be used, for example because the port is taken; see Advanced."]);
+    assert.equal(routeStates(ON, reads({ listener: read(failed) }))[0]!.word, "Not working");
+  }
+  for (const reason of ["address", "port", "keys-refused", "store-refused", "settings-unread", "settings-invalid", "apply-failed"] as const) {
+    assert.equal(listenerPollMs(ON, { state: "not-listening", reason, code: null, text: "" }, 2), false, reason);
+  }
+});
+
+test("MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved document", () => {
+  const answers = fc.oneof(
+    fc.record({ state: fc.constant("listening" as const), address: fc.constantFrom("127.0.0.1", "192.0.2.10"), port: fc.constantFrom(8787, 8788), text: fc.constant("") }),
+    fc.constantFrom<ListenerStatus>({ state: "pending", text: "" }, { state: "off", text: "" }, { state: "not-here", text: "" }),
+    fc.record({ state: fc.constant("not-listening" as const), reason: fc.constantFrom(...NOT_LISTENING_REASONS), code: fc.constantFrom(null, "EADDRINUSE", "EACCES"), text: fc.constant("") }),
+  );
+  fc.assert(
+    fc.property(answers, fc.constantFrom("127.0.0.1", "192.0.2.10"), fc.constantFrom(8787, 8788), (answer, listenAddress, listenPort) => {
+      const values: Settings = { ...ON, listenAddress, listenPort };
+      const fit = listenerFit(values, answer, true);
+      const matches = answer.state === "listening" && answer.address === listenAddress && answer.port === listenPort;
+      assert.equal(fit === "matches", matches);
+      const item = items(values, { listener: read(answer) }).listener!;
+      const route = routeStates(values, reads({ listener: read(answer) }))[0]!;
+      assert.equal(item[0] === "done", fit === "matches");
+      assert.equal(route.word === "Working", fit === "matches");
+      assert.equal(item[0] === "checking", fit === "moving");
+      assert.equal(route.word === "Checking", fit === "moving");
+      assert.equal(listenerPollMs(values, answer, 2) === false, fit === "matches" || fit === "settled");
+    }),
+    params,
+  );
+});
+
 test("the token's state is read again after every copy from Switchboard, which may take its token over", () => {
   const fresh = statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" });
   assert.notDeepEqual(tokenKey(fresh), tokenKey(STATUS));
@@ -882,16 +940,20 @@ test("the token's state is read again after every copy from Switchboard, which m
 
 test("the listener's state is read again every 2 s while it differs from what the saved document asks for, since the part applies it a moment later", () => {
   const OFF = { state: "off" as const, text: "Off" };
-  assert.equal(listenerPollMs(ON, LISTENING), false);
-  assert.equal(listenerPollMs(ON, OFF), 2000);
+  assert.equal(listenerPollMs(ON, LISTENING, 1), false);
+  assert.equal(listenerPollMs(ON, OFF, 1), 2000);
+  assert.equal(listenerPollMs(ON, OFF, 2), 2000);
   // Not known yet (the first apply outran the RPC's time limit): read again, wherever the job is.
-  for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, { state: "pending", text: "Not known yet" }), 2000, String(activeIn));
-  assert.equal(listenerPollMs(ON, { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }), 2000);
+  for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, { state: "pending", text: "Not known yet" }, 2), 2000, String(activeIn));
+  // The port in use: the part tries it again until it binds.
+  assert.equal(listenerPollMs(ON, { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }, 2), 2000);
   for (const values of [{ ...ON, stage2Enabled: false }, { ...ON, activeIn: "not-here" as const }, { ...ON, listenPort: null }]) {
-    assert.equal(listenerPollMs(values, OFF), false);
-    assert.equal(listenerPollMs(values, LISTENING), 2000);
+    // Not listening as the document asks: one more read that says the same, then none.
+    assert.equal(listenerPollMs(values, OFF, 1), 2000);
+    assert.equal(listenerPollMs(values, OFF, 2), false);
+    assert.equal(listenerPollMs(values, LISTENING, 2), 2000);
   }
-  assert.equal(listenerPollMs(ON, undefined), false);
+  assert.equal(listenerPollMs(ON, undefined, 0), false);
   // And the tab reads everything again on Check Again.
   const screen = functionIn("client/sb-messages-screen.tsx", "Messages");
   const again = jsxIn(screen, "Button").filter((b) => b.attributes.get("label") === "MESSAGES_TEXTS.checkAgain");

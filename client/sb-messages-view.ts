@@ -19,7 +19,7 @@ import { originOf, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
-import { notesOf, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
+import { listenerFit, notesOf, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -416,7 +416,7 @@ export const CHECK_JUMPS = ["connections", "vault"] as const satisfies readonly 
 export type CheckJump = (typeof CHECK_JUMPS)[number];
 
 /** The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its ID). */
-function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
+export function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
   const services: Known<RouteServices> = reads.vault.state === "read" ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } } : reads.vault;
   return values.pairs.map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesOf(reads.notes, rule), services }));
 }
@@ -436,14 +436,15 @@ const jobUnknown = (phase: PhaseKey): Pick<CheckItem, "state" | "hint"> | null =
   phase === "reading" ? { state: "checking", hint: null } : phase === "failed" ? { state: "unknown", hint: PHASE_TEXTS.unread } : null;
 
 /** The listener's line in the checklist while the job is here and messages are on. */
-function listenerItem(listener: Known<ListenerStatus>): Pick<CheckItem, "state" | "hint"> {
+function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<CheckItem, "state" | "hint"> {
   const L = MESSAGES_TEXTS.check.listener;
   if (listener.state === "reading") return { state: "checking", hint: null };
   if (listener.state === "failed") return { state: "unknown", hint: L.unread };
   const status = listener.value;
-  if (status.state === "listening") return { state: "done", hint: null };
-  if (status.state === "pending") return { state: "checking", hint: null };
-  if (status.state === "off" || status.state === "not-here") return { state: "todo", hint: L.other };
+  const fit = listenerFit(values, status, true);
+  if (fit === "matches") return { state: "done", hint: null };
+  if (fit === "moving") return { state: "checking", hint: null };
+  if (status.state !== "not-listening") return { state: "todo", hint: L.other };
   const hint = status.reason === "missing" ? L.missing : status.reason === "address" || status.reason === "port" ? L.refused : status.reason === "bind-failed" ? L.bindFailed : L.other;
   return { state: "todo", hint };
 }
@@ -470,7 +471,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
           ? { state: "waiting" as const, hint: phase === "waiting" ? C.listener.waiting : C.listener.starting }
           : phase === "keys-refused" || phase === "keys-refused-alone"
             ? { state: "todo" as const, hint: C.listener.keysRefused }
-            : listenerItem(reads.listener)));
+            : listenerItem(values, reads.listener)));
 
   const token =
     reads.token.state === "reading"
@@ -752,14 +753,17 @@ export function advancedView(state: { open: boolean; changed: readonly ListenerF
 export const LISTENER_POLL_MS = 2000;
 
 /**
- * Every how many ms the listener's state is read again: while the read state differs from what the saved document asks
- * for (listening once the job is here, messages are on and a listen address and port are set), since the part applies a
- * saved change a moment later and a read made right after it can still answer the old state; never before a first read.
+ * Every how many ms the listener's state is read again, by its comparison with the saved document (`listenerFit`):
+ * while it differs and may still change by itself (the part applies a saved change a moment later, so a read made
+ * right after it can still answer the old state, and it tries a port in use again until it binds); for a listener
+ * not listening, as the document asks or for a lasting reason, once more, so that an answer from before the change
+ * does not end it, and no longer once `answers` (the answers read for the document's listener settings) are two or
+ * more; never while listening as the document asks or before a first read.
  */
-export function listenerPollMs(values: Settings, listener: ListenerStatus | undefined): number | false {
+export function listenerPollMs(values: Settings, listener: ListenerStatus | undefined, answers: number): number | false {
   if (listener === undefined) return false;
-  // Not known yet: the part's first apply outran the read.
-  if (listener.state === "pending") return LISTENER_POLL_MS;
-  const asked = values.activeIn === "agent-vault" && values.stage2Enabled && values.listenAddress !== null && values.listenAddress !== "" && values.listenPort !== null;
-  return (listener.state === "listening") === asked ? false : LISTENER_POLL_MS;
+  const fit = listenerFit(values, listener, values.activeIn === "agent-vault");
+  if (fit === "matches") return false;
+  if (fit === "settled") return answers >= 2 ? false : LISTENER_POLL_MS;
+  return LISTENER_POLL_MS;
 }

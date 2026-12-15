@@ -12,8 +12,11 @@ import type { ListenerStatus } from "./sb-routes";
  * one key each and share what was read. What one read before stays while it is read again, so nothing jumps.
  */
 
-/** How often a read is made again: a fixed pace, one that follows what was read, or never by itself. */
-export type Pace<T> = number | false | ((data: T | undefined) => number | false);
+/**
+ * How often a read is made again: a fixed pace, one that follows what was read and how many answers its key has had
+ * (`answers`), or never by itself.
+ */
+export type Pace<T> = number | false | ((data: T | undefined, answers: number) => number | false);
 
 /** A query as the view models take it: read (also while it is read again), not readable, or still being read. */
 export function known<T>(query: UseQueryResult<T>): Known<T> {
@@ -53,7 +56,7 @@ export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNo
     queryKey: [...SB_PAIR_NOTES_KEY, values === null ? null : JSON.stringify(values.pairs)],
     queryFn: () => getNotes({}),
     placeholderData: (previous) => previous,
-    refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data) : pace,
+    refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace,
   });
 }
 
@@ -68,6 +71,6 @@ export function useListenerStatus(values: Settings | null, takeover: Known<Takeo
     queryKey: [...SB_LISTENER_KEY, applied],
     queryFn: () => getListener({}),
     placeholderData: (previous) => previous,
-    refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data) : pace,
+    refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace,
   });
 }

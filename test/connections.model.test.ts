@@ -206,8 +206,11 @@ test("a route's state is the Messages tab's (routeState) for its first rule, wit
   assert.equal(reading.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");
   const failed = connectionsModel(inputs({ ...ROUTES, notes: { state: "failed" } }));
   assert.equal(failed.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Unknown");
-  const deaf = connectionsModel(inputs({ ...ROUTES, listener: read({ state: "off", text: "Off" }) }));
+  const deaf = connectionsModel(inputs({ ...ROUTES, listener: read({ state: "not-listening", reason: "bind-failed", code: "EACCES", text: "" }) }));
   assert.equal(deaf.routes!.find((r) => r.key === "p-shop>p-notes")!.state.reason, "Messages aren't received now.");
+  // Off while the document has messages on: an answer from before the part applied it (MT2).
+  const stale = connectionsModel(inputs({ ...ROUTES, listener: read({ state: "off", text: "Off" }) }));
+  assert.equal(stale.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");
   // Without a messages service named no project is said to lack it, whether the Agent Vault settings are known or not.
   for (const vault of [ROUTES.vault!, "loading" as const, "unreadable" as const]) {
     const unnamed = connectionsModel(inputs({ ...ROUTES, vault, messages: { ...values, messagesService: null } }));
