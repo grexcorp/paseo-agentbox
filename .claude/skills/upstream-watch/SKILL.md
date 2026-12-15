@@ -322,8 +322,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 
    Tests, refactors without a behaviour change and features the plugin does not use are not findings.
 
-3. **File** with `AV_DEFAULT=AGENT_VAULT_PROXY gh api …` in `mygrexit/paseo-infisical-agent-vault` (never
-   `gh auth login`, never a token). Q0 is reported only, not filed.
+3. **File** with `gh api …` in `mygrexit/paseo-infisical-agent-vault`; `gh` reaches GitHub through the Agent
+   Vault proxy without a login (never `gh auth login`, never a token). Q0 is reported only, not filed.
    - Labels: `gh api repos/mygrexit/paseo-infisical-agent-vault/labels/<name>` for `watch` and `needs-triage`;
      on 404 create it (`watch`: `color=c5def5`, `description=Found by the monthly upstream watch`;
      `needs-triage`: `color=fbca04`, `description=Not yet triaged`).

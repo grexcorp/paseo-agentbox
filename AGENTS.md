@@ -18,3 +18,7 @@ Paseo plugin "Agent Vault for Infisical".
   config folder. Run it only when the owner asks.
 - Publishing runs only through the tag workflow (CONTRIBUTING.md, "Releasing"); `npm login` and `npm publish` are
   never run in the agent's box.
+- Run heavy local commands (a test file, the typecheck, `npm ci`, the build check) through `scripts/locked.sh`: a
+  lock shared by every session on this repository, so two test runs never share the machine. What runs locally:
+  CONTRIBUTING.md.
+- The `.git/hooks/commit-msg` hook stays local; it is never committed.
