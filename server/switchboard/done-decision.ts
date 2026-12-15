@@ -45,7 +45,9 @@ export type DoneDecision =
   | { archive: true }
   | { archive: false; reason: DoneReason; quiet: boolean }
   /** The agent, whose snapshot holds a thread record, could not be read again: it is kept. */
-  | { archive: false; reason: "agent-unreadable"; quiet: false; error: unknown };
+  | { archive: false; reason: "agent-unreadable"; quiet: false; error: unknown }
+  /** The settings could not be read: it is kept, and the log line says why. */
+  | { archive: false; reason: "settings-unreadable"; quiet: false; error: unknown };
 
 export interface DoneDecisionDeps {
   /** Stage 2's reads with `paseo`, each under the time limit for one Paseo call. */
@@ -99,7 +101,8 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   if (now.project?.id !== record.toProject) return keep("thread-elsewhere");
   const settings = await reads.settings();
   if (deps.stopped()) return keep("plugin-stopped");
-  if (settings.state !== "ready") return keep("settings-unknown");
+  if (settings.state === "unread") return { archive: false, reason: "settings-unreadable", quiet: false, error: settings.error };
+  if (settings.state === "invalid") return keep("settings-unknown");
   if (!deps.active(settings.values)) return keep("inactive");
   if (!settings.values.stage2Enabled) return keep("stage2-off");
   const rule = pairRule(settings.values, record.fromProject, record.toProject);

@@ -19,7 +19,7 @@ import {
 } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import type { Known } from "../client/sb-phase";
-import type { AgentScheduleRow, Lists } from "../shared/switchboard/rpc";
+import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_DEFAULTS,
   MAX_APPROVED,
@@ -34,7 +34,7 @@ import { MAX_PROJECTS, OWN_LISTS_FULL } from "../shared/settings";
 import { addSingleService, notInCatalog } from "../shared/assignment";
 import { anyHost, inputs, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
-import { instructionsFor } from "../server/switchboard/instructions";
+import { instructionsAnswer } from "../server/switchboard/instructions";
 import type { PaseoProject } from "../server/switchboard/reads";
 
 /*
@@ -97,7 +97,7 @@ function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<Shee
     listsLatest: read(LISTS),
     schedules: read(SCHEDULES),
     settled: { lists: read(LISTS), schedules: read(SCHEDULES) },
-    instructions: read("You may send a message to: research-notes. Send it with the header X-Switchboard-Badge from $SWITCHBOARD_BADGE."),
+    instructions: read({ told: "text" as const, text: "You may send a message to: research-notes. Send it with the header X-Switchboard-Badge from $SWITCHBOARD_BADGE." }),
     catalog: read(["github", "messages"]),
     ...own,
   });
@@ -202,7 +202,8 @@ test("its agent schedules with Delete, what keeps them from showing, and what it
   assert.deepEqual(sheet("p-shop", {}, { schedules: read({ ...SCHEDULES, usable: false }) }).agentSchedules, { lines: [], note: T.schedulesUnusable });
   assert.deepEqual(sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { status: "paused" })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint, "Paused · Ends 2027-01-10");
   assert.deepEqual(sheet("p-shop").told.hint, T.toldHint);
-  assert.deepEqual(sheet("p-shop", {}, { instructions: read(null) }).told, { hint: T.toldNone, text: null });
+  // Told nothing: the sentence names the server's reason, never "no route" for a project with routes (C-3).
+  for (const why of INSTRUCTIONS_NONE) assert.deepEqual(sheet("p-shop", {}, { instructions: read({ told: "none" as const, why }) }).told, { hint: T.toldNone[why], text: null });
   assert.deepEqual(sheet("p-shop", {}, { instructions: { state: "failed" } }).told, { hint: T.toldUnread, text: null });
 });
 
@@ -307,7 +308,7 @@ test("caps where something is added: the control says why before it is pressed, 
 });
 
 test("what agents are told shows no address: the address for agents, or the listen address and port, in fixed words", () => {
-  const told = sheet("p-shop", {}, { instructions: read('POST http://192.0.2.10:8787/message {"to": "<project>"} and https://agents.example:443/reply') }).told;
+  const told = sheet("p-shop", {}, { instructions: read({ told: "text" as const, text: 'POST http://192.0.2.10:8787/message {"to": "<project>"} and https://agents.example:443/reply' }) }).told;
   assert.equal(told.text, `POST ${T.agentAddress}/message {"to": "<project>"} and ${T.agentAddress}/reply`);
   assert.equal(withoutAddresses("POST http://[2001:db8::1]:8787/schedules"), `POST ${T.agentAddress}/schedules`);
 });
@@ -341,7 +342,7 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
         // What the server tells its agents, made as the server makes it, with messages on so it names the address:
         // the address for agents, or without one the listen address and port.
         instructions: read(
-          instructionsFor({ ...i.messages, stage2Enabled: true, agentAddress: agentAddress ? i.messages.agentAddress : null }, projectId, paseoProjects(i.projects)),
+          instructionsAnswer({ ...i.messages, stage2Enabled: true, agentAddress: agentAddress ? i.messages.agentAddress : null }, projectId, paseoProjects(i.projects)),
         ),
         catalog: read([i.messages.messagesService ?? "switchboard"]),
       });
@@ -357,7 +358,7 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
 const ROOT = join(import.meta.dirname, "..");
 const SHEET = "client/connections-sheet.tsx";
 
-/** The tab's projects as Paseo's list holds them for the server: the fields `instructionsFor` reads. */
+/** The tab's projects as Paseo's list holds them for the server: the fields `instructionsAnswer` reads. */
 function paseoProjects(projects: readonly { id: string; title: string }[]): PaseoProject[] {
   return projects.map((p) => ({ projectId: p.id, projectDisplayName: p.title }) as unknown as PaseoProject);
 }

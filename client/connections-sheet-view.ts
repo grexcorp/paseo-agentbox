@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { canAddProject, OWN_LISTS_FULL } from "../shared/settings";
-import type { agentSchedulesRpc, Lists, TakeoverStatus } from "../shared/switchboard/rpc";
+import type { agentSchedulesRpc, Instructions, Lists, TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
@@ -62,7 +62,7 @@ export interface SheetInputs {
    * since (an answer cached from before, still shown while it is read again, is no answer for it).
    */
   settled: { lists: Known<Lists>; schedules: Known<AgentSchedulesAnswer> };
-  instructions: Known<string | null>;
+  instructions: Known<Instructions>;
   /** Agent Vault's catalog, by service name, for Add the Service. */
   catalog: Known<readonly string[]>;
 }
@@ -233,9 +233,9 @@ export function sheetView(inputs: SheetInputs): SheetView {
       ? { hint: T.toldReading, text: null }
       : inputs.instructions.state === "failed"
         ? { hint: T.toldUnread, text: null }
-        : inputs.instructions.value === null
-          ? { hint: T.toldNone, text: null }
-          : { hint: T.toldHint, text: withoutAddresses(inputs.instructions.value) };
+        : inputs.instructions.value.told === "none"
+          ? { hint: T.toldNone[inputs.instructions.value.why], text: null }
+          : { hint: T.toldHint, text: withoutAddresses(inputs.instructions.value.text) };
 
   const service = messages.messagesService;
   const catalog = inputs.catalog;

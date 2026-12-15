@@ -53,7 +53,8 @@ A run with nothing new is then archived together with its workspace, when no oth
 Paseo made for the run goes with it, as when you archive it yourself; your project's files stay as they are.
 
 Under a schedule's *More*: its next run, its project, who set it up (*You, in Paseo*, or an agent, with *Open in
-Connections* to delete it) and, while it is tidied up, *Push for reports* (on by default; off, its runs are tidied up
+Connections* to delete it; while the plugin's private folder can't be used, a schedule with an agent's mark says that
+this can't be told, and its *Tidy up* stays locked) and, while it is tidied up, *Push for reports* (on by default; off, its runs are tidied up
 without a push). Schedules set by agents are always tidied up, as long as Paseo lists them, also once their project no
 longer allows new ones. The language of push texts (English or German) is on the *Messages* tab under *Advanced*.
 

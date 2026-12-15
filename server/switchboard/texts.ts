@@ -195,6 +195,9 @@ export const stage1Text = {
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: reported; ${pushResultText(push)}`,
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: archived; ${workspaceText(workspace)}`,
+  /** A turn's end left alone, since the messages settings could not be read to learn whether the part does the job. */
+  settingsUnread: (agentId: string, error: unknown) =>
+    `${PREFIX} the turn of agent ${agentId} is left alone, the settings could not be read: ${failureOf(error)}`,
   /** The last check before the archive kept the run; `reason` is one of stage 1's fixed words. */
   notArchived: (agentId: string, scheduleId: string, reason: KeptReason) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
@@ -367,7 +370,11 @@ export const takeoverText = {
     `${PREFIX} took over Switchboard's settings and keys: ${counts.schedules} schedules, ${counts.pairs} pairs, ${counts.agentScheduleProjects} projects with agent schedules`,
   refused: (why: TakeoverRefusal, error?: unknown) =>
     `${PREFIX} took nothing over from Switchboard (${why})${error === undefined ? "" : `: ${failureOf(error)}`}`,
-  recordUnread: (error: unknown) => `${PREFIX} the takeover record cannot be read, so the takeover counts as not made: ${failureOf(error)}`,
+  recordUnread: (error: unknown) =>
+    `${PREFIX} the takeover record cannot be read, so the takeover's status says it is not known whether Switchboard's settings were taken over: ${failureOf(error)}`,
+  /** Whether Switchboard is on the host could not be looked at for the takeover's status, which then says so. */
+  hostUnread: (error: unknown) =>
+    `${PREFIX} whether Switchboard is on this host cannot be told for the takeover's status, which says so: ${failureOf(error)}`,
 };
 
 /** The settings screen's note on a pair rule that cannot work, one per reason. */
@@ -388,6 +395,8 @@ export const doneText = {
   kept: (agentId: string, reason: DoneReason) => `${PREFIX} message agent ${agentId}: not archived when done (${reason})`,
   agentUnread: (agentId: string, error: unknown) =>
     `${PREFIX} message agent ${agentId}: not archived when done, it could not be read again: ${failureOf(error)}`,
+  settingsUnread: (agentId: string, error: unknown) =>
+    `${PREFIX} message agent ${agentId}: not archived when done, the settings could not be read: ${failureOf(error)}`,
   archiveFailed: (agentId: string, error: unknown) =>
     `${PREFIX} message agent ${agentId}: the archive when done failed and is not retried: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) => `${PREFIX} archive when done stopped for agent ${agentId}: ${failureOf(error)}`,
@@ -480,6 +489,10 @@ const NOT_LISTENING: Record<NotListeningReason, string> = {
 /** The messages screen's line for the listener status: fixed words, the address and port, at most an error code. */
 export function listenerStatusText(status: ListenerStatus): string {
   switch (status.state) {
+    case "pending":
+      return "Not known yet: the settings are still being applied";
+    case "not-here":
+      return "Not listening: Agent Vault doesn't do this job on this host";
     case "off":
       return "Off: messages between projects are off";
     case "listening":

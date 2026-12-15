@@ -38,14 +38,17 @@ export const NOT_LISTENING_REASONS = [
 export type NotListeningReason = (typeof NOT_LISTENING_REASONS)[number];
 
 /**
- * The stage-2 listener as the plugin last applied the settings: off, listening on an address and
- * port, or not listening for one reason (a failed bind with the system error code only, never an
- * error message). Read from memory; `text` is the fixed line the settings screen shows.
+ * The stage-2 listener as the plugin last applied the settings: not applied yet (`pending`), not here (the job is not
+ * this plugin's on this host), off (messages between projects are off), listening on an address and port, or not
+ * listening for one reason (a failed bind with the system error code only, never an error message). Read from memory
+ * once the applies under way have ended; `text` is the fixed line the settings screen shows.
  */
 export const listenerStatusRpc = defineRpc({
   name: "agent-vault.sb.listener.status",
   input: z.object({}),
   output: z.discriminatedUnion("state", [
+    z.object({ state: z.literal("pending"), text: z.string() }),
+    z.object({ state: z.literal("not-here"), text: z.string() }),
     z.object({ state: z.literal("off"), text: z.string() }),
     z.object({ state: z.literal("listening"), address: z.string(), port: z.number().int(), text: z.string() }),
     z.object({ state: z.literal("not-listening"), reason: z.enum(NOT_LISTENING_REASONS), code: z.string().nullable(), text: z.string() }),
@@ -196,8 +199,16 @@ const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothin
 export type ScheduleRun = z.output<typeof scheduleRun>;
 
 /**
+ * Whether a listed schedule is an agent schedule: its mark verifies (`yes`), it carries none or one that does not verify
+ * (`no`), or it carries a mark that could not be checked, since the private folder that holds the secret the marks are
+ * signed with cannot be used (`unchecked`).
+ */
+export const SCHEDULE_AGENT = ["yes", "no", "unchecked"] as const;
+export type ScheduleAgent = (typeof SCHEDULE_AGENT)[number];
+
+/**
  * The schedule list: every schedule `paseo schedule ls --json` lists, in Paseo's order,
- * with its name (an agent schedule's without its mark), whether it is an agent schedule, its project, cadence, status,
+ * with its name (without a mark that verifies or could not be checked), whether it is an agent schedule, its project, cadence, status,
  * next run, last run, the results of its last five runs, newest first, and when its newest silent run of those 35 days
  * started; whether the list was read (no schedules when not) and whether the runs were (no projects from runs and no
  * results when not). Never a prompt or a run's answer.
@@ -212,7 +223,7 @@ export const schedulesRpc = defineRpc({
       z.object({
         id: z.string(),
         name: z.string().nullable(),
-        agent: z.boolean(),
+        agent: z.enum(SCHEDULE_AGENT),
         project: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
         cron: z.string().nullable(),
         timezone: z.string().nullable(),
@@ -229,40 +240,65 @@ export const schedulesRpc = defineRpc({
 export type ScheduleListRow = z.output<typeof schedulesRpc.output>["schedules"][number];
 
 /**
- * A project's agent instructions: the text an agent opened in the project would get
- * now, or null when it gets none. It names the variables that hold the badge and the proxy, never their values.
+ * Why an agent opened in a project gets no instructions: messages between projects are off (`messages-off`), no address
+ * for agents is set (`no-address`), allowed routes start there but Paseo lists none of their targets by a name the text
+ * can give (`no-target`), or no allowed route starts or ends there and agent schedules are off for it (`nothing`).
+ */
+export const INSTRUCTIONS_NONE = ["messages-off", "no-address", "no-target", "nothing"] as const;
+export type InstructionsNone = (typeof INSTRUCTIONS_NONE)[number];
+
+/**
+ * A project's agent instructions: the text an agent opened in the project would get now, or why it gets none. The text
+ * names the variables that hold the badge and the proxy, never their values.
  */
 export const instructionsRpc = defineRpc({
   name: "agent-vault.sb.instructions",
   input: z.object({ projectId: z.string().max(200) }),
-  output: z.object({ text: z.string().nullable() }),
+  output: z.discriminatedUnion("told", [
+    z.object({ told: z.literal("text"), text: z.string() }),
+    z.object({ told: z.literal("none"), why: z.enum(INSTRUCTIONS_NONE) }),
+  ]),
 });
+export type Instructions = z.output<typeof instructionsRpc.output>;
 
 /**
- * Where the job of messages and schedules set by agents is: with Switchboard (`inactive`), moved here while
+ * Where the job of messages and schedules set by agents is: not known, since the part could not read the messages
+ * document (`unread`); with Switchboard (`inactive`), moved here while
  * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every 2 s), moved here
  * while keys (or a count of thread replies) this start refused leave the part doing nothing at all, since it cannot
  * bind the listen target set to learn whether Switchboard holds it (`keys-refused`; the way back for keys: switch back
  * to Switchboard and take its keys over again), or done here.
  */
-export const TAKEOVER_STATES = ["inactive", "waiting-for-switchboard", "keys-refused", "active"] as const;
+export const TAKEOVER_STATES = ["unread", "inactive", "waiting-for-switchboard", "keys-refused", "active"] as const;
 export type TakeoverState = (typeof TAKEOVER_STATES)[number];
 
 /** One part of the document as taken over and as it is now: whether it changed, and how many entries each holds. */
 const changedPart = z.object({ changed: z.boolean(), atImport: z.number().int(), now: z.number().int() });
 
+/** Whether Switchboard's settings file or private folder exists on this host: yes, no, or a path could not be looked at. */
+export const SWITCHBOARD_FOUND = ["yes", "no", "unread"] as const;
+export type SwitchboardFound = (typeof SWITCHBOARD_FOUND)[number];
+
+/** When Switchboard's values were last taken over: never, at a time, or the takeover record could not be read. */
+const importedState = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("never") }),
+  z.object({ state: z.literal("at"), at: z.string() }),
+  z.object({ state: z.literal("unread") }),
+]);
+
 /**
  * The takeover's state: whether Switchboard's settings file or private folder exists on this host, when its
- * values were last taken over (null: never), where the job is, and what changed since the takeover in the
+ * values were last taken over, where the job is, and what changed since the takeover in the
  * schedules, the pairs and the project rules (own-project switches and agent schedule rules, counted by
- * project); null when nothing was taken over or the document cannot be read.
+ * project); null when nothing was taken over or the record or the document cannot be read. What the part
+ * could not read has its own value (`unread`), never one of a read.
  */
 export const takeoverStatusRpc = defineRpc({
   name: "agent-vault.sb.takeover.status",
   input: z.object({}),
   output: z.object({
-    switchboardFound: z.boolean(),
-    imported: z.object({ at: z.string() }).nullable(),
+    switchboardFound: z.enum(SWITCHBOARD_FOUND),
+    imported: importedState,
     state: z.enum(TAKEOVER_STATES),
     changedSinceImport: z
       .object({ changed: z.boolean(), schedules: changedPart, pairs: changedPart, projectRules: changedPart })

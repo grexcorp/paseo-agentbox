@@ -28,22 +28,40 @@ export type Phase = "fresh" | "before" | "copied" | "back" | "waiting" | "starti
 export type PhaseKey = Phase | "reading" | "failed";
 
 /**
- * Whether the job came, or comes, from Switchboard: it is on this host or was copied from. Else the job was turned on
- * here without it, and nothing may speak of Switchboard: the way back is Turn Off.
+ * Where the job came, or comes, from: from Switchboard (`switchboard`) where it is on this host or was copied from;
+ * turned on here without it (`here`), where nothing may speak of Switchboard and the way back is Turn Off; or not known
+ * (`unknown`), while the part could not read what tells it (whether Switchboard is on the host, or the copy's record).
  */
-export const fromSwitchboard = (status: TakeoverStatus): boolean => status.switchboardFound || status.imported !== null;
+export type Origin = "switchboard" | "here" | "unknown";
+
+export function originOf(status: TakeoverStatus): Origin {
+  if (status.switchboardFound === "yes" || status.imported.state === "at") return "switchboard";
+  return status.switchboardFound === "no" && status.imported.state === "never" ? "here" : "unknown";
+}
 
 /**
  * Whether the job is this plugin's: as the document sets it, and where it does not set it yet (the document as Paseo
  * creates it), as the part put it at its start (`jobAssigned`: here unless Switchboard is on the host), which its
- * status says; not while that is not read (MT6). What Connections goes by, and `phaseView` for whether the document's
- * writes are taken. With `phaseOf` and `writableDocument` the only reader of `activeIn` on the client but for the
- * listed reads (test/sb-messages-view.test.ts). While Switchboard still holds the listen port the job is not done here yet; the
- * listener's state says so then.
+ * status says; not while that is not read, or the part could not read the document (MT6). What Connections goes by,
+ * and `phaseView` for whether the document's writes are taken. With `phaseOf` and `writableDocument` the only reader of
+ * `activeIn` on the client but for the listed reads (test/sb-messages-view.test.ts). While Switchboard still holds the
+ * listen port the job is not done here yet; the listener's state says so then.
  */
 export function jobHere(values: Settings, status: Known<TakeoverStatus>): boolean {
   if (values.activeIn !== null) return values.activeIn === "agent-vault";
-  return status.state === "read" && status.value.state !== "inactive";
+  if (status.state !== "read") return false;
+  const { state } = status.value;
+  switch (state) {
+    case "unread":
+    case "inactive":
+      return false;
+    case "waiting-for-switchboard":
+    case "keys-refused":
+    case "active":
+      return true;
+    default:
+      return state satisfies never;
+  }
 }
 
 /** The key of `PinnedDocument`'s mark; not exported, so only `writableDocument` makes one. */
@@ -68,21 +86,47 @@ export function writableDocument(state: Updatable<Settings>, status: Known<Takeo
 
 /**
  * How often the takeover's status is read again: every `ms` while the job is here and the part does not do it yet
- * (waiting for the port, or the keys refused), since the part tries every 2 s; else not.
+ * (waiting for the port, or the keys refused), since the part tries every 2 s, and while the part could not read what
+ * tells where the job is (`failed`); else not.
  */
 export function statusPollMs(values: Settings | null, status: TakeoverStatus | undefined, ms: number): number | false {
   if (values === null || status === undefined) return false;
-  return jobHere(values, { state: "read", value: status }) && status.state !== "active" ? ms : false;
+  const key = phaseOf(values, status);
+  return key !== "done" && (key === "failed" || jobHere(values, { state: "read", value: status })) ? ms : false;
 }
 
-function phaseOf(values: Settings, status: TakeoverStatus): Phase {
+/**
+ * The row of the table for a status read: `failed` wherever the part could not read what decides it (the document,
+ * whether Switchboard is on the host, the copy's record), so nothing claims where the job is then.
+ */
+function phaseOf(values: Settings, status: TakeoverStatus): Exclude<PhaseKey, "reading"> {
+  if (status.state === "unread") return "failed";
   if (jobHere(values, { state: "read", value: status })) {
-    if (status.state === "active") return "done";
-    if (status.state === "keys-refused") return fromSwitchboard(status) ? "keys-refused" : "keys-refused-alone";
-    return fromSwitchboard(status) ? "waiting" : "starting";
+    const origin = originOf(status);
+    switch (status.state) {
+      case "active":
+        // Once done, where the job came from only picks the way back, which the takeover card leaves out while unknown.
+        return "done";
+      case "keys-refused":
+        return origin === "unknown" ? "failed" : origin === "switchboard" ? "keys-refused" : "keys-refused-alone";
+      case "waiting-for-switchboard":
+      case "inactive":
+        return origin === "unknown" ? "failed" : origin === "switchboard" ? "waiting" : "starting";
+      default:
+        return status.state satisfies never;
+    }
   }
-  if (status.imported === null) return status.switchboardFound ? "before" : "fresh";
-  return status.changedSinceImport?.changed === true ? "back" : "copied";
+  const { imported, switchboardFound } = status;
+  switch (imported.state) {
+    case "unread":
+      return "failed";
+    case "never":
+      return switchboardFound === "unread" ? "failed" : switchboardFound === "yes" ? "before" : "fresh";
+    case "at":
+      return status.changedSinceImport?.changed === true ? "back" : "copied";
+    default:
+      return imported satisfies never;
+  }
 }
 
 /** The sentences of the table, the same in every tab and tile. */

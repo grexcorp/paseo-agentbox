@@ -1,11 +1,11 @@
 // The schedule list's read (Switchboard's GLOSSARY "Schedule list"): every schedule Paseo's list shows, with its project and its
 // last run. It only reads: one `paseo schedule ls --json`, the agent list back to 35 days, and the project list. No
 // prompt reaches the answer: the plugin reads none.
-import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleListRow, type ScheduleRun } from "../../shared/switchboard/rpc";
+import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type ScheduleRun } from "../../shared/switchboard/rpc";
 import type { CliFailure } from "../paseo-cli";
 import { withoutMark } from "./agent-schedules";
 import { firstBy } from "./first-by";
-import { agentScheduleOf } from "./keys";
+import { MARK_IN_NAME, agentScheduleOf } from "./keys";
 import type { Reads } from "./reads";
 import { RUN_RECORD_KEY, runScheduleOf } from "./run-decision";
 import { working } from "./threads";
@@ -35,7 +35,7 @@ function resultOf(agent: Entry["agent"]): ScheduleRun["result"] {
 }
 
 /**
- * Paseo's schedules at `now`, in its order. `secret` tells agent schedules by their marks (null: none can be told).
+ * Paseo's schedules at `now`, in its order. `secret` tells agent schedules by their marks (null: a mark can't be checked).
  * Not listed when `ls` fails; runs not read when the agent list cannot be read back far enough.
  */
 export async function readScheduleList(
@@ -65,13 +65,15 @@ export async function readScheduleList(
   if (!listed.ok) return { listed: false, runsRead: agents.ok, schedules: [], lsFailed: listed.why, runsError };
   const schedules = [...listed.rows.values()].map((row): ScheduleListRow => {
     const marked = secret === null ? null : agentScheduleOf(secret, row);
+    // Without the secret a mark can't be checked: a name that carries one is neither an agent schedule nor the owner's.
+    const agent: ScheduleAgent = marked !== null ? "yes" : secret === null && MARK_IN_NAME.test(row.name ?? "") ? "unchecked" : "no";
     const recent = runs.get(row.id) ?? [];
     const run = recent[0];
     const projectId = marked?.projectId ?? run?.project?.projectKey ?? null;
     return {
       id: row.id,
-      name: row.name === null ? null : marked === null ? row.name : withoutMark(row.name),
-      agent: marked !== null,
+      name: row.name === null ? null : agent === "no" ? row.name : withoutMark(row.name),
+      agent,
       project: projectId === null ? null : { id: projectId, name: nameOf(projectId) },
       cron: row.cron,
       timezone: row.timezone,

@@ -59,7 +59,7 @@ test("a schedule with its name, cadence, status and next run; project and last r
       {
         id: A,
         name: "status report",
-        agent: false,
+        agent: "no",
         project: { id: BETA.projectId, name: "Beta" },
         cron: "0 9,12,17 * * *",
         timezone: "Europe/Berlin",
@@ -111,7 +111,7 @@ test("an agent schedule: its name without the mark, its project from the mark, a
   const { create, read } = await begin(t);
   assert.equal((await create()).status, 202);
   const [row] = (await read()).schedules;
-  assert.equal(row!.agent, true);
+  assert.equal(row!.agent, "yes");
   assert.equal(row!.name, "Switchboard: Daily build check");
   assert.deepEqual(row!.project, { id: ALPHA.projectId, name: "Alpha" });
 });
@@ -219,7 +219,7 @@ test("a slow agent list and an `ls` that never answers together stay within the 
   assert.ok(took < RPC_MS + 300, `answered after ${took} ms`);
 });
 
-test("with the private folder refused, the list still answers, with no schedule told as an agent's", async (t) => {
+test("A-N6: with the private folder refused, the list still answers, with no schedule told as an agent's, and one with a mark not told as the owner's either", async (t) => {
   const host = createHost();
   const cli = installFakePaseo(host.dir);
   await start(t, {}, {}, {
@@ -231,9 +231,14 @@ test("with the private folder refused, the list still answers, with no schedule 
     },
   });
   cli.add({ id: A, name: "Owner's check" });
+  // A name with a mark of the right shape: without the secret it can't be checked, so it is neither.
+  cli.add({ id: B, name: "Switchboard: nightly #p_alpha.0123456789abcdef.1767225600000.0123456789abcdef" });
   const answer = (await host.rpc(RPC, {})) as Answer;
   assert.equal(answer.listed, true);
-  assert.deepEqual(answer.schedules.map((row) => [row.id, row.name, row.agent]), [[A, "Owner's check", false]]);
+  assert.deepEqual(answer.schedules.map((row) => [row.id, row.name, row.agent]), [
+    [A, "Owner's check", "no"],
+    [B, "Switchboard: nightly", "unchecked"],
+  ]);
 });
 
 test("the results of a schedule's last five runs, newest first, for the hint about silent", async (t) => {

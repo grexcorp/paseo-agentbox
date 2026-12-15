@@ -230,13 +230,17 @@ test("an agent read that fails keeps the message agent open and logs the error",
   assert.ok(lines[0]!.includes(holder) && lines[0]!.includes("error (ECONNRESET)"), lines[0]);
 });
 
-test("a settings read that fails keeps the message agent open", async (t) => {
+test("B-1: a settings read that fails keeps the message agent open, and one log line says so", async (t) => {
   const { host, doneThread, turnEnds } = await ready(t);
   const holder = await doneThread();
+  const before = host.logs.length;
   host.fail.settingsRead = true;
   await turnEnds(holder);
   host.fail.settingsRead = false;
   assert.deepEqual(archived(host), []);
+  const lines = host.logs.slice(before).filter((line) => line.includes(holder));
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.ok(lines[0]!.includes("settings could not be read"), lines[0]);
 });
 
 test("one log line for a message agent archived when done, none for an agent that is no message agent", async (t) => {

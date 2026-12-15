@@ -1,4 +1,4 @@
-import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleListRow, type schedulesRpc, type TakeoverStatus } from "../shared/switchboard/rpc";
+import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type schedulesRpc, type TakeoverStatus } from "../shared/switchboard/rpc";
 import { enabledSchedule, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
@@ -71,6 +71,8 @@ export const RUNS_TEXTS = {
   },
   next: { due: "due now", paused: "paused in Paseo", finished: "finished", unknown: "not known" },
   you: "You, in Paseo",
+  /** A schedule whose name carries a mark the plugin could not check. */
+  unchecked: "Can't be told now: the plugin's private folder can't be used, so its mark can't be checked.",
   byAgentOf: (project: string | null) => `${project === null ? "An agent" : `An agent of ${project}`}. Delete it in Connections.`,
   firstRun: "No push comes for a failed run; this tab shows it.",
   remind: 'Add the sentence for silent runs to its prompt, and turn off "Archive on finish" for it in Paseo.',
@@ -237,9 +239,26 @@ function nextRunText(row: ScheduleListRow, now: Date): string {
 
 // ---- the decisions -------------------------------------------------------------------------------------------
 
-/** Whether the schedule of `row` is tidied up: the owner switched it on, or it is an agent schedule, whatever its project allows now. */
+/** Who set a schedule up: an agent (its tab leads to Connections, where it is deleted), the owner, or not known. */
+function setUpBy(agent: ScheduleAgent, project: RunProject | null): { text: string; jump: boolean } {
+  switch (agent) {
+    case "yes":
+      return { text: RUNS_TEXTS.byAgentOf(project?.name ?? null), jump: true };
+    case "no":
+      return { text: RUNS_TEXTS.you, jump: false };
+    case "unchecked":
+      return { text: RUNS_TEXTS.unchecked, jump: false };
+    default:
+      return agent satisfies never;
+  }
+}
+
+/**
+ * Whether the schedule of `row` is tidied up: the owner switched it on, or it is an agent schedule, whatever its project
+ * allows now. One whose mark could not be checked is tidied up only as the owner's: the part does not tell it either.
+ */
 export function scheduleEnabled(values: Settings, row: Pick<ScheduleListRow, "id" | "agent">): boolean {
-  return row.agent || values.schedules.some((s) => s.scheduleId === row.id);
+  return row.agent === "yes" || values.schedules.some((s) => s.scheduleId === row.id);
 }
 
 /** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
@@ -311,7 +330,7 @@ export function waitSlot(row: ScheduleListRow, values: Settings, runsRead: boole
  */
 export function waitingView(row: ScheduleListRow, values: Settings, runsRead: boolean, now: Date): { text: string; remind: string | null } | null {
   if (!scheduleWaiting(row, values, runsRead) || doubtOf(row, values, now) !== null) return null;
-  return { text: RUNS_TEXTS.firstRun, remind: row.agent ? null : RUNS_TEXTS.remind };
+  return { text: RUNS_TEXTS.firstRun, remind: row.agent === "no" ? RUNS_TEXTS.remind : null };
 }
 
 /** The enabled schedule IDs (`enabled`) that Paseo's list (`listed`) does not show, once each, in order, none blank. */
@@ -487,20 +506,21 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
     const enabled = scheduleEnabled(values, row);
     const waitView = waitingView(row, values, runsRead, now);
     const project = projectOf(row);
-    const hint = [cadenceInWords(row, zone), lastRunText(row.lastRun, now), row.agent ? RUNS_TEXTS.byAgent : null];
+    const hint = [cadenceInWords(row, zone), lastRunText(row.lastRun, now), row.agent === "yes" ? RUNS_TEXTS.byAgent : null];
     const push = pushOn(values, row.id);
     return {
       id: row.id,
-      agent: row.agent,
+      agent: row.agent === "yes",
       name: row.name ?? row.id,
       project,
       hint: hint.filter((part) => part !== null).join(" · "),
       wait: waitSlot(row, values, runsRead, active),
-      tidy: { on: enabled, word: row.agent ? RUNS_TEXTS.tidy.agent : RUNS_TEXTS.tidy.owner, locked: row.agent || !active },
+      // Only the owner's own schedule can be switched: not an agent's, nor one whose mark could not be checked.
+      tidy: { on: enabled, word: row.agent === "yes" ? RUNS_TEXTS.tidy.agent : RUNS_TEXTS.tidy.owner, locked: row.agent !== "no" || !active },
       more: {
         nextRun: nextRunText(row, now),
         project,
-        setUpBy: row.agent ? { text: RUNS_TEXTS.byAgentOf(project?.name ?? null), jump: true } : { text: RUNS_TEXTS.you, jump: false },
+        setUpBy: setUpBy(row.agent, project),
         firstRun: waitView?.text ?? null,
         remind: waitView?.remind ?? null,
         push: enabled ? { on: push, text: push ? RUNS_TEXTS.pushOn : RUNS_TEXTS.pushOff } : null,

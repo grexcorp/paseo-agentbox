@@ -37,7 +37,7 @@ export function useSheetReads(projectId: string, revision: string | null) {
   const schedules = useQuery({ queryKey: SB_AGENT_SCHEDULES_KEY, queryFn: () => getSchedules({}) });
   const instructions = useQuery({
     queryKey: sbInstructionsKey(projectId, revision),
-    queryFn: async () => (await getInstructions({ projectId })).text,
+    queryFn: () => getInstructions({ projectId }),
     placeholderData: (previous) => previous,
   });
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
