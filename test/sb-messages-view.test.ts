@@ -44,6 +44,7 @@ import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writa
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { until } from "./harness";
 import { runsView } from "../client/sb-runs-view";
 import { NOT_LISTENING_REASONS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
@@ -962,9 +963,8 @@ test("MT2: the listener's answers are counted for the settings as now read, so a
     refetchInterval: (q: { state: { data: ListenerStatus | undefined; dataUpdateCount: number } }) => listenerPollMs(values, read(STATUS), q.state.data, q.state.dataUpdateCount),
   });
   const interval = (values: Settings) => options(values).refetchInterval(client.getQueryCache().find({ queryKey: options(values).queryKey })!);
-  const answered = async (values: Settings, n: number) => {
-    for (let i = 0; i < 400 && (client.getQueryCache().find({ queryKey: options(values).queryKey })?.state.dataUpdateCount ?? 0) < n; i++) await new Promise((r) => setTimeout(r, 5));
-  };
+  const cached = (values: Settings) => client.getQueryCache().find({ queryKey: options(values).queryKey });
+  const answered = (values: Settings, n: number) => until(() => (cached(values)?.state.dataUpdateCount ?? 0) >= n, `answer ${n} for port ${values.listenPort}`);
   const other = { ...ON, listenPort: 8788 };
   answers.push(LISTENING);
   const observer = new QueryObserver(client, options(ON));
@@ -976,6 +976,8 @@ test("MT2: the listener's answers are counted for the settings as now read, so a
   await answered(other, 1);
   await observer.refetch();
   assert.equal(interval(other), false);
+  // Nothing reads 8787's answers now: they are dropped.
+  await until(() => cached(ON) === undefined, "8787's answers dropped");
   answers.push(failed);
   observer.setOptions(options(ON));
   await answered(ON, 1);
