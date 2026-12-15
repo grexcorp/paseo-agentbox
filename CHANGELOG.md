@@ -28,6 +28,11 @@
   shown), requests per hour, the push language and the messages service. The Overview gets a *Scheduled runs* and a
   *Messages* tile. Every tab says the same about where the job is, from one table; while Switchboard does the job
   they show what they read and offer no change.
+- Where Switchboard never was on the host (the job turned on without it, or turned off there), and while it is not
+  known where the job is, no tab, sheet or message names Switchboard: *Connections* says the job is off (or that it
+  is being read) instead of *Switchboard still sends these messages*, a refused change says the phase's sentence, and
+  the listener's state and a refused service token or delete no longer point to Switchboard. With refused keys and no Switchboard, the *Messages* tab says the keys must be
+  made anew instead of *Turn it off, then on again*.
 - A threads screen, opened from *Messages* at the foot of Paseo's sidebar and from the command center, lists the
   threads of the last 7 days with their state (*Busy*, *Needs a look*, *Done*, *Failed*, *Archived*; finished ones
   folded) and opens a thread's agent. It never shows a message or a reply, and a thread list that could not be read

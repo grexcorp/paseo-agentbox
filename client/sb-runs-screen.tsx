@@ -4,15 +4,14 @@ import { Switch, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Loading, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
-import type { Changed } from "../shared/settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
-import { confirmSilent, removeSchedule, setPush, setSchedule, settingsDefinition, type Settings } from "../shared/switchboard/settings";
+import { confirmSilent, removeSchedule, setPush, setSchedule, settingsDefinition, type MessagesChange, type Settings } from "../shared/switchboard/settings";
 import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useTakeoverStatus } from "./sb-takeover-reads";
-import { writableDocument } from "./sb-phase";
+import { phaseWorded, writableDocument } from "./sb-phase";
 import { known } from "./sb-route-reads";
 import { LOOK_WORDS, RUNS_TEXTS, runsView, TIDY_WORDS, type LookRow, type RunProject, type RunRow } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
@@ -57,9 +56,9 @@ const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 interface Shared {
   theme: PluginTheme;
   refs: ProjectRefs;
-  /** A write runs, or Switchboard does the job: nothing that writes can be pressed. */
+  /** A write runs, or the job is not here: nothing that writes can be pressed. */
   locked: boolean;
-  write(change: (doc: Settings) => Changed<Settings>): void;
+  write(change: (doc: Settings) => MessagesChange): void;
   copy(): void;
   openConnections(): void;
 }
@@ -112,11 +111,12 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   }
 
   /** Writes one change at a time; says a refusal or a failed write in one toast. */
-  const write = async (change: (doc: Settings) => Changed<Settings>) => {
+  const write = async (change: (doc: Settings) => MessagesChange) => {
     if (running.current) return;
     running.current = true;
     setWriting(true);
-    const said = await updateChanged(update, change, SETTINGS_TEXTS.notSaved);
+    // A refusal because the job is not here is said in the phase's words (MT1).
+    const said = await updateChanged(update, phaseWorded(change, known(takeover)), SETTINGS_TEXTS.notSaved);
     running.current = false;
     setWriting(false);
     if (said !== null) toast.error(said);

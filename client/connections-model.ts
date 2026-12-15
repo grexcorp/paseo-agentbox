@@ -6,7 +6,7 @@ import type { PairRule, Settings as MessagesSettings } from "../shared/switchboa
 import { boxesView, claudeProjectView, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { jobHere, type Known as Read } from "./sb-phase";
+import { phaseView, type Known as Read, type PhaseView } from "./sb-phase";
 import { notesOf, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
@@ -38,7 +38,7 @@ export interface Inputs {
   notes: Read<PairNotes>;
   /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
   listener: Read<ListenerStatus>;
-  /** Where the job is (`agent-vault.sb.takeover.status`), as the part says it; read only through `jobHere`. */
+  /** Where the job is (`agent-vault.sb.takeover.status`), as the part says it; read only through `phaseView`. */
   takeover: Read<TakeoverStatus>;
   now: number;
 }
@@ -135,10 +135,11 @@ export interface ConnectionsModel {
   /** Every route once, sorted by the titles of its projects; null while the messages document is not known. */
   routes: ModelRoute[] | null;
   /**
-   * Whether the job is not this plugin's (`jobHere`, by the messages document and the part's status, so also while
-   * the status is not read where the document does not set it); false while the messages document is not known.
+   * Where the job is, as the one table says it for this tab (`phaseView` of the messages document and the part's
+   * status): whether the routes can be changed here (`settingsWritable`), and while they can't, the one sentence above
+   * the list and the map (`connections`); null while the messages document is not known.
    */
-  withSwitchboard: boolean;
+  job: Pick<PhaseView, "settingsWritable" | "connections"> | null;
   /** Null while not known. */
   counts: { projects: number; accounts: number | null; services: number | null; routes: number | null };
 }
@@ -194,8 +195,8 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     })
     .sort(byTitle);
   const entries = vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
-  const active = messages !== null && jobHere(messages, inputs.takeover);
-  const routes = messages === null ? null : routesOf(list, messages, active, inputs);
+  const phase = messages === null ? null : phaseView(messages, inputs.takeover);
+  const routes = messages === null || phase === null ? null : routesOf(list, messages, phase.routes, inputs);
   return {
     projects: list,
     boxes: boxes === "loading" || boxes === "failed" ? boxes : boxes.available ? "ready" : "none",
@@ -205,7 +206,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     accounts,
     entries,
     routes,
-    withSwitchboard: messages !== null && !active,
+    job: phase === null ? null : { settingsWritable: phase.settingsWritable, connections: phase.connections },
     counts: { projects: list.length, accounts: claudeKnown === "ready" ? accounts.length : null, services: entries?.length ?? null, routes: routes?.length ?? null },
   };
 }
@@ -216,7 +217,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
  * starts empty), there sorted by the partner's title. A rule without a project at one end is no route. One pass over
  * the rules and the projects, and a sort.
  */
-function routesOf(list: readonly ModelProject[], messages: MessagesSettings, active: boolean, inputs: Inputs): ModelRoute[] {
+function routesOf(list: readonly ModelProject[], messages: MessagesSettings, away: PhaseView["routes"], inputs: Inputs): ModelRoute[] {
   const byId = new Map(list.map((p) => [p.id, p]));
   const first = new Map<string, PairRule>();
   for (const rule of messages.pairs) {
@@ -236,7 +237,7 @@ function routesOf(list: readonly ModelProject[], messages: MessagesSettings, act
     from: end(rule.fromProject),
     to: end(rule.toProject),
     within: rule.fromProject === rule.toProject,
-    state: routeState(messages, rule, { active, listener: inputs.listener, notes: notesOf(inputs.notes, rule), services }),
+    state: routeState(messages, rule, { away, listener: inputs.listener, notes: notesOf(inputs.notes, rule), services }),
   }));
   routes.sort((a, b) => byTitle(a.from, b.from) || byTitle(a.to, b.to));
   for (const route of routes) {

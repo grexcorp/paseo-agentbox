@@ -4,10 +4,7 @@ import type { Mark } from "./claude-view";
 import type { Tone } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TabId } from "./nav";
-import { ROUTE_TEXTS, uncheckedBy } from "./sb-routes";
-
-/** Switchboard still does the job: the route's own words. */
-const ROUTE_SWITCHBOARD = ROUTE_TEXTS.switchboard;
+import { uncheckedBy } from "./sb-routes";
 
 /*
  * The Connections tab as a list, made from the model (`client/connections-model.ts`): four tiles
@@ -230,14 +227,14 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
 
 /**
  * The one sentence about the routes, said once above them, where a pill alone would say it on every route: the messages
- * document cannot be read; Switchboard still sends them (said with routes or none, messages on or off: the tab is
- * inactive-safe); messages are off (every route then waits for it; without a route nothing does); or a read of the
+ * document cannot be read; the job is not here, in the one table's words (`phaseView`, said with routes or none,
+ * messages on or off: the tab is inactive-safe); messages are off (every route then waits for it; without a route nothing does); or a read of the
  * Messages tab keeps the routes from being checked. A route that only the Agent Vault settings keep from being checked
  * is said by their notice, one sentence per source.
  */
 function messagesNotice(model: ConnectionsModel): { text: string; hint: string } | null {
   if (model.messages === "unreadable") return { text: CONNECTION_TEXTS.messagesUnreadable, hint: CONNECTION_TEXTS.saysWhy("messages") };
-  if (model.withSwitchboard) return { text: ROUTE_SWITCHBOARD, hint: CONNECTION_TEXTS.takeOver };
+  if (model.job?.connections) return model.job.connections;
   const states = (model.routes ?? []).map((r) => r.state);
   if (states.some((s) => s.word === "Off")) return { text: CONNECTION_TEXTS.messagesOff, hint: CONNECTION_TEXTS.turnOn };
   const unchecked = uncheckedBy(states);

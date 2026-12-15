@@ -113,9 +113,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     now: Date.now(),
   });
   const view = connectionsView(model, state);
-  // Changes are offered only while the job is here (`jobHere`, through the model); Paseo's lists are read only then,
+  // Changes are offered only while the job is here (`phaseView`, through the model); Paseo's lists are read only then,
   // for the projects Paseo no longer lists and the sheet's choices.
-  const editable = messagesValues !== null && !model.withSwitchboard;
+  const editable = messagesValues !== null && model.job?.settingsWritable === true;
   const { latest } = useSbLists(editable);
   // What is left of each project Paseo no longer lists, as Switchboard's list of removed projects said it.
   const removed = editable ? removedProjects(messagesValues, latest, projects).map((id) => ({ id, label: idLabel(id), left: leftOf(messagesValues, id, projects, null) })) : [];

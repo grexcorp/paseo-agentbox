@@ -18,7 +18,7 @@ import {
   type SheetInputs,
 } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
-import type { Known } from "../client/sb-phase";
+import { PHASE_TEXTS, type Known } from "../client/sb-phase";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_DEFAULTS,
@@ -138,10 +138,15 @@ test("no route can be added while the list of rules is full, Paseo's providers a
   assert.deepEqual(defaultAgent({ ...LISTS, providers: [{ ...LISTS.providers[0]!, modes: [{ id: "auto", label: "Auto" }] }] }, "claude"), { provider: "claude", model: "sonnet", mode: "auto" });
 });
 
-test("inactive-safe: while Switchboard still does the job, the sheet says so in one sentence and offers no change; while messages are off it says that, and changes stay possible", () => {
+test("inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while messages are off it says that, and changes stay possible", () => {
+  // Turned off on this host without Switchboard (phase fresh): the phase's sentence, which names no Switchboard (MT1).
   const away = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "not-here" } });
-  assert.deepEqual([away.editable, away.notice], [false, { text: T.inactive, jump: "messages" }]);
+  assert.deepEqual([away.editable, away.notice], [false, { text: PHASE_TEXTS.lockedOff, jump: "messages" }]);
   assert.ok(away.ticks.every((t) => t.disabled));
+  // Beside Switchboard (phase before): its sentence says Switchboard does the job.
+  const beside = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "not-here" }, takeover: TAKEOVER_BESIDE });
+  assert.deepEqual([beside.editable, beside.notice], [false, { text: PHASE_TEXTS.locked, jump: "messages" }]);
+  assert.ok(beside.ticks.every((t) => t.disabled));
   const off = sheet("p-shop", { messages: { ...messagesOf(given()), stage2Enabled: false } });
   assert.deepEqual([off.editable, off.notice], [true, { text: "Messages are off. Turn them on in the Messages tab.", jump: "messages" }]);
   assert.equal(sheet("p-shop").notice, null);
@@ -390,7 +395,8 @@ const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
  * names, an `id` that is not the sheet's project (every binding of `id` is `projectId: id`, every `projectId` handed to
  * a piece of the sheet is `id`), a function of those not imported from its module, the writes handed on under another
  * name or kept in a variable, the reads' delete used but as `useSheetWrites`' own, `useSheetWrites` exported or called
- * more than once, or an updater of `useSheetWrites` used but in its one `updateChanged` with the change it was given.
+ * more than once, or an updater of `useSheetWrites` used but in its one `updateChanged` with the change it was given
+ * (the messages document's with its refusal worded by the phase, `phaseWorded(change, takeover)`, MT1).
  * Also the functions the sheet's writes call (`used`).
  */
 function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
@@ -468,7 +474,8 @@ function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
     const name = printed(updater.name);
     for (const use of nodesIn(source).filter((n): n is ts.Identifier => ts.isIdentifier(n) && n.text === name && n !== updater.name)) {
       const call = use.parent;
-      const ok = ts.isCallExpression(call) && printed(call.expression) === "updateChanged" && call.arguments[0] === use && printed(call.arguments[1]!) === "change";
+      const given = name === "updateMessages" ? "phaseWorded(change, takeover)" : "change";
+      const ok = ts.isCallExpression(call) && printed(call.expression) === "updateChanged" && call.arguments[0] === use && printed(call.arguments[1]!) === given;
       if (!ok) problems.push(`${name} used as ${printed(call)}`);
     }
   }
@@ -508,6 +515,8 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     // The updater used beside updateChanged, or with another change; a second hook call.
     plant("const toast = useToast();", "const toast = useToast();\n  void updateMessages((doc) => doc);"),
     plant("updateChanged(updateVault, change, SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, (doc) => ({ values: doc, problem: null }), SETTINGS_TEXTS.notSaved)"),
+    plant("updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
+    plant("updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
     plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, takeover, close, reads.remove);"),
     // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
     plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),

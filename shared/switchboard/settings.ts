@@ -313,17 +313,32 @@ export function agentUrl(values: Settings): string | null {
   return agentOrigin(`http://${listenAddress.includes(":") ? `[${listenAddress}]` : listenAddress}:${listenPort}`);
 }
 
+/**
+ * Why a write of the messages document is refused while the document does not give the job to this plugin: a code,
+ * not a sentence, since the document alone cannot tell why (Switchboard does the job, or it was turned off on a host
+ * without Switchboard). A value no string is, so the type checker makes every caller word it: the app says the
+ * phase's sentence (`phaseWorded` in client/sb-phase.ts, MT1).
+ */
+export const NOT_HERE: { readonly refused: "not-here" } = Object.freeze({ refused: "not-here" });
+export type NotHere = typeof NOT_HERE;
+
+/** Why a write of the messages document is refused: one sentence, or `NOT_HERE`. */
+export type Refusal = string | NotHere;
+
+/** A write of the messages document: the document to save, or the same one with why it is refused. */
+export type MessagesChange = Changed<Settings, Refusal>;
+
 /*
  * The Scheduled runs tab's writes, each a change applied to the messages document as saved by then
  * (`updateChanged` in client/settings-update.ts), so each is safe on any document: it gives back the same
- * document (nothing written) when there is nothing to change, or when it is refused, with one sentence why;
+ * document (nothing written) when there is nothing to change, or when it is refused, with why (`Refusal`);
  * otherwise a document that reads back as written, changed only in `schedules` and `silentConfirmed`. Every
- * one is refused while Switchboard does the job, so the tab never changes what Switchboard will import.
+ * one is refused (`NOT_HERE`) while the job is not this plugin's, so the tab never changes what Switchboard will
+ * import.
  */
 
-/** Why a write of the Scheduled runs tab is refused. */
+/** Why a write of the Scheduled runs tab is refused, besides `NOT_HERE`. */
 export const SCHEDULE_WRITE_TEXTS = {
-  inactive: "Switchboard still does this job, so this can't be changed here",
   full: `At most ${MAX_LIST} schedules can be listed here; switch another one off first`,
   badId: "This schedule's ID can't be kept in the settings",
   badTime: "This run's start can't be kept in the settings",
@@ -333,15 +348,15 @@ export const SCHEDULE_WRITE_TEXTS = {
 const keptId = (id: string) => id.trim() !== "" && id.trim() === id && id.length <= 200;
 
 /** `doc` refused for `problem`. */
-const refused = (doc: Settings, problem: string): Changed<Settings> => ({ values: doc, problem });
-const changed = (values: Settings): Changed<Settings> => ({ values, problem: null });
+const refused = (doc: Settings, problem: Refusal): MessagesChange => ({ values: doc, problem });
+const changed = (values: Settings): MessagesChange => ({ values, problem: null });
 
 /**
  * The document once schedule `scheduleId` is no longer tidied up here: its entries and its answer to the
  * question about silent dropped. The same document when it has neither.
  */
-export function removeSchedule(doc: Settings, scheduleId: string): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function removeSchedule(doc: Settings, scheduleId: string): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   const listed = doc.schedules.some((s) => s.scheduleId === scheduleId);
   const answered = Object.hasOwn(doc.silentConfirmed, scheduleId);
   if (!listed && !answered) return changed(doc);
@@ -355,9 +370,9 @@ export function removeSchedule(doc: Settings, scheduleId: string): Changed<Setti
  * (`removeSchedule`); its answer to the question about silent is dropped either way, so the question is
  * asked anew. An ID the document cannot keep, or a list at its cap, is refused.
  */
-export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now: Date): Changed<Settings> {
+export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now: Date): MessagesChange {
   if (!on) return removeSchedule(doc, scheduleId);
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   const listed = doc.schedules.some((s) => s.scheduleId === scheduleId);
   if (!listed && doc.schedules.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
@@ -372,8 +387,8 @@ export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now:
  * owner's schedule keeps its entries with the new push (none, nothing changes); an agent schedule is listed
  * with push off while its push is off, and not at all once it is on (`enabledSchedule`).
  */
-export function setPush(doc: Settings, schedule: { id: string; agent: boolean }, push: boolean): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function setPush(doc: Settings, schedule: { id: string; agent: boolean }, push: boolean): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   const listed = doc.schedules.some((s) => s.scheduleId === schedule.id);
   if (schedule.agent && push) return listed ? changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== schedule.id) }) : changed(doc);
   if (!listed) {
@@ -392,8 +407,8 @@ export function setPush(doc: Settings, schedule: { id: string; agent: boolean },
  * `listed` (Paseo's list now) are dropped. An ID or a start the document cannot keep, or more answers than
  * it holds, are refused.
  */
-export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: string, listed: readonly string[]): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: string, listed: readonly string[]): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   if (lastRunAt.length > 64) return refused(doc, SCHEDULE_WRITE_TEXTS.badTime);
   const ids = new Set(listed);
@@ -404,31 +419,31 @@ export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: stri
 
 /*
  * The Messages tab's writes, each a change applied to the messages document as saved by then, as the Scheduled runs
- * tab's above: the same document (nothing written) when there is nothing to change or when it is refused, with one
- * sentence why; refused while Switchboard does the job. The listener's typed fields are saved by `saveDraft` in
+ * tab's above: the same document (nothing written) when there is nothing to change or when it is refused, with why
+ * (`Refusal`); refused (`NOT_HERE`) while the job is not this plugin's. The listener's typed fields are saved by `saveDraft` in
  * client/sb-messages-view.ts, and the takeover's writes are `applyImport`, `switchTo` and `switchBack`.
  */
 
-/** Why a write of the Messages tab is refused, besides `SCHEDULE_WRITE_TEXTS.inactive`. */
+/** Why a write of the Messages tab is refused, besides `NOT_HERE`. */
 export const MESSAGES_WRITE_TEXTS = {
   badService: "This isn't a name of an Agent Vault service",
 } as const;
 
 /** The document with messages between projects (stage 2) switched `on`. */
-export function setMessagesOn(doc: Settings, on: boolean): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function setMessagesOn(doc: Settings, on: boolean): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   return changed(doc.stage2Enabled === on ? doc : { ...doc, stage2Enabled: on });
 }
 
 /** The document with the push texts in `language`. */
-export function setPushLanguage(doc: Settings, language: PushLanguage): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function setPushLanguage(doc: Settings, language: PushLanguage): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   return changed(doc.pushLanguage === language ? doc : { ...doc, pushLanguage: language });
 }
 
 /** The document with the messages service `name` (none for null); a name the document cannot keep is refused. */
-export function setMessagesService(doc: Settings, name: string | null): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function setMessagesService(doc: Settings, name: string | null): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (name !== null && !serviceNameSchema.safeParse(name).success) return refused(doc, MESSAGES_WRITE_TEXTS.badService);
   return changed(doc.messagesService === name ? doc : { ...doc, messagesService: name });
 }
@@ -436,11 +451,11 @@ export function setMessagesService(doc: Settings, name: string | null): Changed<
 /*
  * The Connections tab's writes (its sheet "Change"), each a change applied to the messages document as saved by then
  * (`updateChanged`), as the tabs' writes above: the same document (nothing written) when there is nothing to change or
- * when it is refused, with one sentence why; refused while Switchboard does the job. They change only `pairs`,
+ * when it is refused, with why (`Refusal`); refused (`NOT_HERE`) while the job is not this plugin's. They change only `pairs`,
  * `allowSameProject` and `agentSchedules`, and of those only what belongs to the route or project they name.
  */
 
-/** Why a write of the Connections tab is refused, besides `SCHEDULE_WRITE_TEXTS.inactive`. */
+/** Why a write of the Connections tab is refused, besides `NOT_HERE`. */
 export const ROUTE_WRITE_TEXTS = {
   full: `At most ${MAX_LIST} routes can be set; remove one first`,
   badProject: "This project's ID can't be kept in the settings",
@@ -481,8 +496,8 @@ export function canAddRoute(doc: Settings): boolean {
  * off. A route already set keeps its rule (never a second one); a full list, an ID the document cannot keep or an
  * incomplete agent is refused.
  */
-export function setRoute(doc: Settings, fromProject: string, toProject: string, agent: RouteAgent): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function setRoute(doc: Settings, fromProject: string, toProject: string, agent: RouteAgent): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (!keptProject(fromProject) || !keptProject(toProject)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   if (rulesOf(doc, fromProject, toProject).length > 0) return changed(doc);
   if (!completeAgent(agent)) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
@@ -492,8 +507,8 @@ export function setRoute(doc: Settings, fromProject: string, toProject: string, 
 }
 
 /** The document without the route `fromProject` → `toProject`: every rule of it removed, a doubled one too. */
-export function removeRoute(doc: Settings, fromProject: string, toProject: string): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function removeRoute(doc: Settings, fromProject: string, toProject: string): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (rulesOf(doc, fromProject, toProject).length === 0) return changed(doc);
   return changed({ ...doc, pairs: doc.pairs.filter((rule) => rule.fromProject !== fromProject || rule.toProject !== toProject) });
 }
@@ -507,8 +522,8 @@ export function setRouteDetails(
   fromProject: string,
   toProject: string,
   details: Partial<RouteAgent & Pick<PairRule, "archiveWhenDone">>,
-): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   const rules = rulesOf(doc, fromProject, toProject);
   if (rules.length === 0) return refused(doc, ROUTE_WRITE_TEXTS.noRoute);
   if (rules.length > 1) return refused(doc, ROUTE_WRITE_TEXTS.twoRules);
@@ -532,8 +547,8 @@ export function setRouteDetails(
  * the rule starting `agent` (refused without one); off clears the switch and removes that rule, so no route within it
  * is left that cannot work, and needs no agent.
  */
-export function setSameProject(doc: Settings, projectId: string, on: boolean, agent: RouteAgent | null): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function setSameProject(doc: Settings, projectId: string, on: boolean, agent: RouteAgent | null): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   if (!on) {
     const switched = Object.hasOwn(doc.allowSameProject, projectId);
@@ -559,8 +574,8 @@ export function setAgentScheduleRules(
   doc: Settings,
   projectId: string,
   change: (rules: AgentScheduleRules) => AgentScheduleRules,
-): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   const own = Object.hasOwn(doc.agentSchedules, projectId);
   const before = own ? doc.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
@@ -579,8 +594,8 @@ export function setAgentScheduleRules(
  * The document without anything for `projectId`: its routes from and to it, its switch for messages within it and its
  * rules for schedules set by agents, in one save (Switchboard's Remove of a removed project). Nothing else changes.
  */
-export function withoutProject(doc: Settings, projectId: string): Changed<Settings> {
-  if (doc.activeIn !== "agent-vault") return refused(doc, SCHEDULE_WRITE_TEXTS.inactive);
+export function withoutProject(doc: Settings, projectId: string): MessagesChange {
+  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
   const pairs = doc.pairs.filter((rule) => rule.fromProject !== projectId && rule.toProject !== projectId);
   const switched = Object.hasOwn(doc.allowSameProject, projectId);
   const ruled = Object.hasOwn(doc.agentSchedules, projectId);

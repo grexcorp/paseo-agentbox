@@ -1,6 +1,6 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
-import { ROUTE_WRITE_TEXTS, SCHEDULE_WRITE_TEXTS } from "../shared/switchboard/settings";
+import { ROUTE_WRITE_TEXTS } from "../shared/switchboard/settings";
 import type { InstructionsNone } from "../shared/switchboard/rpc";
 
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
@@ -105,7 +105,6 @@ export const CONNECTION_TEXTS = {
   /** Said once above the routes while they all wait for one thing. */
   messagesOff: "Messages between projects are off.",
   turnOn: "Turn them on in the Messages tab.",
-  takeOver: "Take over in the Messages tab.",
   unchecked: "The routes can't be checked right now.",
   /** The map's legend for the routes. */
   route: "Route",
@@ -121,7 +120,6 @@ export const CONNECTION_TEXTS = {
   /** The sheet "Change" of a project (client/connections-sheet.tsx). */
   sheet: {
     sub: "Messages and schedules set by agents",
-    inactive: sentence(SCHEDULE_WRITE_TEXTS.inactive),
     routes: ROUTES,
     routesHint: "A route lets agents here send messages to that project.",
     noTargets: "No other project has a root path, so no route can be set.",

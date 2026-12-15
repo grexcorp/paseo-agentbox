@@ -16,6 +16,7 @@ import {
   settingsDefinition as messagesDefinition,
   withoutProject,
   type ApprovedProviderMode,
+  type MessagesChange,
   type RouteAgent,
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
@@ -28,7 +29,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import type { TabId } from "./nav";
 import { RoutePill } from "./route-pill";
-import { writableDocument, type Known } from "./sb-phase";
+import { phaseWorded, writableDocument, type Known } from "./sb-phase";
 import { known } from "./sb-route-reads";
 import { useTakeoverStatus } from "./sb-takeover-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
@@ -53,13 +54,13 @@ const T = CONNECTION_TEXTS.sheet;
 interface SheetWrites {
   busy: boolean;
   /** A change of the messages document through one of the route writes. */
-  messages(change: (doc: MessagesSettings) => Changed<MessagesSettings>, then?: () => void): void;
+  messages(change: (doc: MessagesSettings) => MessagesChange, then?: () => void): void;
   /** A change of the Agent Vault settings: only Add the Service. */
   vault(change: (doc: VaultSettings) => Changed<VaultSettings>): void;
   /** Deletes one agent schedule through Paseo. */
   remove(scheduleId: string, then: () => void): void;
   /** Remove Its Settings: the project's whole entry, and the sheet closes once it is written. */
-  forget(change: (doc: MessagesSettings) => Changed<MessagesSettings>): void;
+  forget(change: (doc: MessagesSettings) => MessagesChange): void;
 }
 
 /** The one place the Connections tab writes: the sheet's two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
@@ -80,11 +81,11 @@ function useSheetWrites(
   };
   return {
     busy: dialog.busy,
-    messages: (change, then) => dialog.send(async () => said(await updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)), { stay: true, then }),
+    messages: (change, then) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then }),
     vault: (change) => dialog.send(async () => said(await updateChanged(updateVault, change, SETTINGS_TEXTS.notSaved)), { stay: true }),
     remove: (scheduleId, then) =>
       dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
-    forget: (change) => dialog.send(async () => said(await updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved))),
+    forget: (change) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved))),
   };
 }
 

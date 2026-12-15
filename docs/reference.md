@@ -347,14 +347,16 @@ A route lets the agents of one project message those of another (or of their own
 pair of projects the messages settings name, however many rules name it. Its state is the Messages tab's, in one set
 of words for its pill: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages
 within a project turned off, a project without the messages service, messages not received now, or the note the
-server found on its rule), *Off* (messages between projects are off), *With Switchboard* (Switchboard still does this
-job, messages on or off), *Checking* and *Unknown* (also while the Agent Vault settings, which say whether its
-projects have the messages service, are read or can't be read, when a messages service is chosen). The Messages tab's
+server found on its rule), *Off* (messages between projects are off, or the job is off on a host without
+Switchboard), *With Switchboard* (Switchboard still does this job, messages on or off), *Checking* and *Unknown*
+(also while where the job is, or the Agent Vault settings, which say whether its projects have the messages service,
+are read or can't be read, the latter when a messages service is chosen). The Messages tab's
 checklist and tile count a route as working exactly when it is *Working* here: both check its projects' messages
-service in the Agent Vault settings. While Switchboard still sends the messages (with routes or none, messages on or
-off), while messages are off or while a read of the Messages tab keeps the routes from being checked, one sentence says
-so once above the routes, with *Open in Messages ›*, and the pills say it without repeating why. When only the Agent
-Vault settings can't be read, their own sentence with *Open in Agent Vault ›* says it, and the Messages tab's checklist
+service in the Agent Vault settings. While the job is not here (with routes or none, messages on or off), while
+messages are off or while a read of the Messages tab keeps the routes from being checked, one sentence says so once
+above the routes (for the job, the takeover phase's: off on a host without Switchboard, where it is being read or
+can't be read, or that Switchboard still sends the messages where it does the job), with *Open in Messages ›*, and
+the pills say it without repeating why. When only the Agent Vault settings can't be read, their own sentence with *Open in Agent Vault ›* says it, and the Messages tab's checklist
 says that the routes can't be checked while those settings can't be read, with the same jump; for a read of the Messages tab
 its routes item names that read. Where the job is comes from the messages document and, where it does not set it, from the takeover's status, as on every tab: on a new host without Switchboard the job is here from the start, beside Switchboard it stays there until the takeover.
 
@@ -429,8 +431,9 @@ nothing. While a change is saved, every control of the sheet waits.
 Where something would pass a limit (the most routes, the most approvals, the most projects with settings for
 messages), the control is off and says why before it is pressed.
 
-While Switchboard still does the job, the sheet says so with *Open in Messages ›* and changes nothing; while messages
-are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
+While the job is not here, the sheet says so in the takeover phase's sentence (off on a host without Switchboard,
+being read or can't be read, or Switchboard where it does the job) with *Open in Messages ›* and changes nothing;
+while messages are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
 neither the tab's project list nor a fresh read of Paseo's lists has, stand in a card *Removed projects* below the
 list by projects and below the map, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May
 message … · receives from … · within the project on or off · schedules set by agents on or off, at most 3*) and

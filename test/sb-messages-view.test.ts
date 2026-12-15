@@ -39,26 +39,41 @@ import {
   type Draft,
   type MessagesReads,
 } from "../client/sb-messages-view";
-import { PHASE_TEXTS, phaseView, statusPollMs, writableDocument, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known } from "../client/sb-phase";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { uncheckedBy, type RouteReads } from "../client/sb-routes";
 import { runsView } from "../client/sb-runs-view";
-import { TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import { NOT_LISTENING_REASONS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
-  SCHEDULE_WRITE_TEXTS,
+  confirmSilent,
+  NOT_HERE,
+  removeRoute,
+  removeSchedule,
+  setAgentScheduleRules,
   setMessagesOn,
   setMessagesService,
+  setPush,
   setPushLanguage,
+  setRoute,
+  setRouteDetails,
+  setSameProject,
+  setSchedule,
   settingsSchema,
+  withoutProject,
+  type MessagesChange,
   type PairRule,
   type Settings,
 } from "../shared/switchboard/settings";
 import { CLIENT, clientProgram, declaredAt, resolved } from "./client-program";
 import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
-import { ROOT } from "./sources";
+import { ROOT, sourcesIn } from "./sources";
 import { connectionsModel } from "../client/connections-model";
 import { settingsSchema as vaultSchema } from "../shared/settings";
-import { inputs as connectionInputs } from "./connections.fixtures";
+import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn } from "./connections.fixtures";
+import { connectionsView } from "../client/connections-list";
+import { mapView } from "../client/connections-map";
+import { sheetView } from "../client/connections-sheet-view";
+import { listenerStatusText } from "../server/switchboard/texts";
 
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
 const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
@@ -174,9 +189,9 @@ test("MT6: on a new host without Switchboard every surface lets the job be chang
   // While the part has not said where the job is, nothing is changed.
   for (const status of [{ state: "reading" }, { state: "failed" }] as const) assert.equal(phaseView(FRESH, status).settingsWritable, false);
   // Connections: the routes can be changed here, not beside Switchboard.
-  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: ALONE })).withSwitchboard, false);
-  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: BESIDE })).withSwitchboard, true);
-  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: { state: "reading" } })).withSwitchboard, true);
+  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: ALONE })).job?.settingsWritable, true);
+  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: BESIDE })).job?.settingsWritable, false);
+  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, takeover: { state: "reading" } })).job?.settingsWritable, false);
 });
 
 test("C-4: a status that says the part could not read the document is failed, not off: nothing offered, nothing written, and it is read again", () => {
@@ -258,15 +273,15 @@ test("MT6: the first change on a new host without Switchboard sets where the job
   const saves: Settings[] = [];
   const handle: Updatable<Settings> = { status: "ready", values: FRESH, revision: "r1", save: async (values) => (saves.push(values), true), reload: async () => undefined };
   const write = (status: Known<TakeoverStatus>) =>
-    updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle, status), change), (doc) => setMessagesOn(doc, true), "not saved");
-  assert.equal(await write(BESIDE), SCHEDULE_WRITE_TEXTS.inactive);
-  assert.equal(await write({ state: "reading" }), SCHEDULE_WRITE_TEXTS.inactive);
+    updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle, status), change), phaseWorded((doc) => setMessagesOn(doc, true), status), "not saved");
+  assert.equal(await write(BESIDE), PHASE_TEXTS.locked);
+  assert.equal(await write({ state: "reading" }), PHASE_TEXTS.lockedOff);
   assert.deepEqual(saves, []);
   assert.equal(await write(ALONE), null);
   assert.deepEqual(saves, [{ ...FRESH, activeIn: "agent-vault", stage2Enabled: true }]);
   // A change that changes nothing writes nothing, not even where the job is.
   saves.length = 0;
-  assert.equal(await updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle, ALONE), change), (doc) => setMessagesOn(doc, false), "not saved"), null);
+  assert.equal(await updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle, ALONE), change), phaseWorded((doc) => setMessagesOn(doc, false), ALONE), "not saved"), null);
   assert.deepEqual(saves, []);
   // A document that sets it is handed on as it is.
   const set = { ...handle, values: { ...FRESH, activeIn: "not-here" as const } };
@@ -282,7 +297,7 @@ test("a copy is written only while the document still gives the job to Switchboa
   // Not "Settings copied": the toast says that only the keys were taken over, and why.
   const kept = importedInto(ON, imported);
   assert.equal(kept.values, ON);
-  assert.equal(kept.problem, MESSAGES_TEXTS.takeover.notCopiedToast);
+  assert.equal(kept.problem, PHASE_TEXTS.notCopied);
   assert.notEqual(kept.problem, MESSAGES_TEXTS.takeover.copiedToast);
 });
 
@@ -382,15 +397,16 @@ test("the phase note in other tabs: Open in Messages wherever the Messages tab i
 test("a route works only with messages on, the job here, its one rule, the listener listening and no note", () => {
   // Both projects of RULE have the messages service.
   const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
-  const state = (values: Settings, patch: { listener?: MessagesReads["listener"]; notes?: Known<readonly string[]>; active?: boolean; services?: RouteReads["services"] } = {}) =>
-    routeState(values, RULE, { active: patch.active ?? true, listener: patch.listener ?? READS.listener, notes: patch.notes ?? read([]), services: patch.services ?? SERVICES });
+  const state = (values: Settings, patch: { listener?: MessagesReads["listener"]; notes?: Known<readonly string[]>; away?: RouteReads["away"]; services?: RouteReads["services"] } = {}) =>
+    routeState(values, RULE, { away: patch.away ?? null, listener: patch.listener ?? READS.listener, notes: patch.notes ?? read([]), services: patch.services ?? SERVICES });
   assert.deepEqual(state(ON), { tone: "success", word: "Working", reason: null });
   assert.deepEqual(state({ ...ON, stage2Enabled: false }), { tone: "muted", word: "Off", reason: "Messages are off. Turn them on in the Messages tab." });
-  assert.deepEqual(state(ON, { active: false }), { tone: "muted", word: "With Switchboard", reason: "Switchboard still sends these messages." });
+  const before = phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" })));
+  assert.deepEqual(state(ON, { away: before.routes }), { tone: "muted", word: "With Switchboard", reason: "Switchboard still sends these messages." });
   assert.equal(state({ ...ON, pairs: [RULE, RULE] }).word, "Not working");
   assert.equal(state({ ...ON, pairs: [{ ...RULE, provider: "" }] }).word, "Not working");
   const within = { ...RULE, toProject: RULE.fromProject };
-  assert.deepEqual(routeState({ ...ON, pairs: [within] }, within, { active: true, listener: READS.listener, notes: read([]), services: SERVICES }), {
+  assert.deepEqual(routeState({ ...ON, pairs: [within] }, within, { away: null, listener: READS.listener, notes: read([]), services: SERVICES }), {
     tone: "warning",
     word: "Not working",
     reason: "Messages within the project are turned off.",
@@ -461,7 +477,7 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   assert.deepEqual([bothFailed.state, bothFailed.hint, bothFailed.jump], ["unknown", listenerFailed.hint, null]);
   // Connections and the checklist go by one answer to which read keeps the routes from being checked (`uncheckedBy`).
   const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
-  const stateWith = (patch: Partial<RouteReads>) => routeState(ON, RULE, { active: true, listener: READS.listener, notes: read([]), services: SERVICES, ...patch });
+  const stateWith = (patch: Partial<RouteReads>) => routeState(ON, RULE, { away: null, listener: READS.listener, notes: read([]), services: SERVICES, ...patch });
   assert.equal(uncheckedBy([stateWith({})]), null);
   assert.equal(uncheckedBy([stateWith({ services: { state: "reading" } })]), null);
   assert.equal(uncheckedBy([stateWith({}), stateWith({ services: { state: "failed" } })]), "services");
@@ -764,7 +780,8 @@ test("lock: while Switchboard does the job a save writes nothing and says so in 
   const inactive = { ...SAVED, activeIn: "not-here" as const };
   const result = saveDraft(inactive, draft, LISTENER_FIELDS);
   assert.equal(result.next, inactive);
-  assert.deepEqual([result.saved, result.problem], [[], SCHEDULE_WRITE_TEXTS.inactive]);
+  assert.deepEqual([result.saved, result.problem], [[], NOT_HERE]);
+  assert.equal(wordedRefusal(result.problem, inactive, read(statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" }))), PHASE_TEXTS.locked);
   // The setup folds only with nothing unsaved: neither a typed field nor a typed token.
   assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: false }), { open: true, canClose: true, hint: null });
   assert.deepEqual(advancedView({ open: true, changed: ["listenPort"], tokenTyped: false }), { open: true, canClose: false, hint: "Save or discard your changes before you hide them." });
@@ -805,7 +822,7 @@ test("the switch, the push language and the messages service: each a change of t
   assert.deepEqual(setMessagesService(ON, "Not A Name"), { values: ON, problem: "This isn't a name of an Agent Vault service" });
   const inactive: Settings = { ...ON, activeIn: "not-here" };
   for (const changed of [setMessagesOn(inactive, false), setPushLanguage(inactive, "de"), setMessagesService(inactive, "github")]) {
-    assert.deepEqual(changed, { values: inactive, problem: SCHEDULE_WRITE_TEXTS.inactive });
+    assert.deepEqual(changed, { values: inactive, problem: NOT_HERE });
   }
 });
 
@@ -983,7 +1000,16 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     // Still read, or not readable: the RPC failed, or it answered that the part could not read what decides it.
     const unread = view.key === "reading" || view.key === "failed";
     const tiles = view.tiles === null ? [] : [view.tiles.runs, view.tiles.messages];
-    const said = [view.note?.text, view.locked, view.tokenLocked, ...tiles.flatMap((tile) => [tile.line, tile.pill])].filter((text) => text !== undefined && text !== null);
+    const said = [
+      view.note?.text,
+      view.locked,
+      view.tokenLocked,
+      ...tiles.flatMap((tile) => [tile.line, tile.pill]),
+      view.routes?.word,
+      view.routes?.reason,
+      view.connections?.text,
+      view.connections?.hint,
+    ].filter((text) => text !== undefined && text !== null);
     if (unread || from === false) for (const text of said) assert.ok(!text.includes("Switchboard"), `${label}: ${text}`);
     // Other tabs: the phase's sentence, and Open in Messages where the Messages tab is the way on; nothing once done.
     if (view.key === "done") assert.deepEqual([view.note, view.tiles], [null, null], label);
@@ -992,6 +1018,8 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     assert.equal(view.tokenWritable, view.key === "done", label);
     assert.equal(view.settingsWritable, values.activeIn === "agent-vault", label);
     assert.equal(view.locked === null, view.settingsWritable, label);
+    // Connections' pill and sentence exactly while the document's writes are not taken (`away` of every row reached so).
+    assert.deepEqual([view.routes === null, view.connections === null], [view.settingsWritable, view.settingsWritable], label);
     assert.equal(view.tokenLocked !== null, view.settingsWritable && !view.tokenWritable, label);
     // While unread nothing claims where the job is: one sentence that says only that, and the word for a state not read.
     if (unread) {
@@ -1030,6 +1058,85 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     "starting:false",
     "waiting:true",
   ]);
+});
+
+// ---- no surface speaks of Switchboard where the job is not from it or the status is unread ---------------------------
+
+/** Every refusal a write of the messages document can give on `values`, as the app says it. */
+
+function refusalsOn(values: Settings, status: Known<TakeoverStatus>): string[] {
+  const agent = { provider: "claude", model: "opus", mode: "plan" };
+  const writes: ((doc: Settings) => MessagesChange)[] = [
+    (doc) => setMessagesOn(doc, true),
+    (doc) => setPushLanguage(doc, "de"),
+    (doc) => setMessagesService(doc, null),
+    (doc) => setSchedule(doc, "sched-1", true, NOW),
+    (doc) => removeSchedule(doc, "sched-1"),
+    (doc) => setPush(doc, { id: "sched-1", agent: true }, false),
+    (doc) => confirmSilent(doc, "sched-1", NOW.toISOString(), []),
+    (doc) => setRoute(doc, "p-a", "p-b", agent),
+    (doc) => removeRoute(doc, RULE.fromProject, RULE.toProject),
+    (doc) => setRouteDetails(doc, RULE.fromProject, RULE.toProject, { model: "sonnet" }),
+    (doc) => setSameProject(doc, "p-a", true, agent),
+    (doc) => setAgentScheduleRules(doc, "p-a", (rules) => ({ ...rules, cap: rules.cap + 1 })),
+    (doc) => withoutProject(doc, RULE.fromProject),
+    (doc) => {
+      const saved = saveDraft(doc, { listenPort: "8788" }, LISTENER_FIELDS);
+      return { values: saved.next, problem: saved.problem };
+    },
+  ];
+  return writes.map((write) => phaseWorded(write, status)(values).problem).filter((text): text is string => text !== null);
+}
+
+test("MT1: no surface speaks of Switchboard where the job is not from it or the status is unread: Connections (list, map, pills, sheet), the takeover card, the listener's line and every refused write, in every phase", () => {
+  /** What names Switchboard, by phase, surface and text, with one case where it shows. */
+  const problems = new Map<string, string>();
+  const listenerLines = [
+    ...NOT_LISTENING_REASONS.map((reason) => listenerStatusText({ state: "not-listening", reason, code: null })),
+    ...(["pending", "not-here", "off"] as const).map((state) => listenerStatusText({ state })),
+  ];
+  for (const { label, values, status, from } of phaseCases()) {
+    const view = phaseView(values, status);
+    if (!(view.key === "reading" || view.key === "failed" || from === false)) continue;
+    const messages = { ...(CONNECTION_ROUTES.messages as Settings), activeIn: values.activeIn };
+    const given = connectionInputs({ ...CONNECTION_ROUTES, messages, takeover: status });
+    const model = connectionsModel(given);
+    const opened = new Set(model.projects.map((p) => p.id));
+    const sheet = sheetView({
+      projectId: "p-shop",
+      projects: given.projects,
+      messages,
+      vault: { state: "reading" },
+      routes: model.routes ?? [],
+      takeover: status,
+      lists: { state: "reading" },
+      listsLatest: { state: "reading" },
+      schedules: { state: "reading" },
+      settled: { lists: { state: "reading" }, schedules: { state: "reading" } },
+      instructions: { state: "reading" },
+      catalog: { state: "reading" },
+    });
+    const surfaces: [string, unknown][] = [
+      ["list", (["projects", "accounts", "services", "routes"] as const).map((pivot) => connectionsView(model, { pivot, search: "", opened }))],
+      ["map", mapView(model, null)],
+      ["pills", model.routes],
+      ["sheet", sheet],
+      ["takeover", takeoverView(values, status, NOW.getTime())],
+      ["listener", listenerLines],
+      ["refusals", refusalsOn(values, status)],
+    ];
+    for (const [surface, shown] of surfaces) {
+      for (const text of new Set(stringsIn(shown))) if (text.includes("Switchboard") && !problems.has(`${view.key} ${surface}: ${text}`)) problems.set(`${view.key} ${surface}: ${text}`, label);
+    }
+  }
+  assert.deepEqual([...problems].map(([found, label]) => `${found} (${label})`), []);
+});
+
+test("refused keys without Switchboard: the card says a restart does not help and the keys must be made anew, naming no Switchboard (docs/reference.md)", () => {
+  const { hint } = MESSAGES_TEXTS.takeover.keysRefusedAlone;
+  assert.doesNotMatch(hint, /then on again/);
+  assert.match(hint, /made anew/);
+  assert.doesNotMatch(hint, /Switchboard/);
 });
 
 test("the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked with the phase's one sentence", () => {
@@ -1088,7 +1195,7 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase: the
  * takeover card's Copy Again (only while Switchboard is found) and the copy's time; how often the listener is read
- * again (its query key goes by `jobHere`, client/sb-route-reads.ts; the status's pace is `statusPollMs` in
+ * again (its query key goes by `phaseView`, client/sb-route-reads.ts; the status's pace is `statusPollMs` in
  * sb-phase.ts); the writes' own guards on the document as saved, and the copy's; and the checklist, which while the
  * status is unread says what the document alone says. A document that does not set where the job is was never
  * written to but its defaults (the first write sets it, `writableDocument`; the copy sets it, `applyImport`), so these
@@ -1132,21 +1239,113 @@ test("MT1: no client file but sb-phase.ts reads where the job is (the takeover's
   assert.deepEqual(files.flatMap((file) => jobReads(program, file)).sort(), JOB_READS_ALLOWED);
 });
 
-// ---- where the job is on the Connections tab: jobHere and nothing else --------------------------------------------
+// ---- the source check: a sentence about Switchboard only in its tables ------------------------------------------------
+
+/** The files whose texts could name Switchboard to the owner: the app, the shared messages code and the part's texts. */
+const SWITCHBOARD_TEXT_FILES = () => [...sourcesIn(["client", "shared/switchboard"]), ...sourcesIn(["server/switchboard"]).filter(([path]) => path === "server/switchboard/texts.ts")];
+
+/** Top-level tables whose entries are each a home of their own: the part's refusals of an RPC, the server's boundary. */
+const BY_ENTRY = new Set(["rpcError"]);
 
 /**
- * The files of the Connections tab, which read no field of the takeover's status and go by `jobHere` alone: its own
+ * Where a text in `files` names Switchboard: every string literal, template part and JSX text that holds the word, as
+ * `file:declaration` (the top-level declaration it stands in), or `file:declaration.entry` for a table of `BY_ENTRY`.
+ * Comments are no text.
+ */
+function switchboardTexts(files: ReadonlyArray<readonly [string, string]>): string[] {
+  const homes = new Set<string>();
+  for (const [path, code] of files) {
+    const source = parseSource(path, code);
+    for (const node of nodesIn(source)) {
+      const literal = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node);
+      if (!literal || !node.text.includes("Switchboard")) continue;
+      let top: ts.Node = node;
+      let entry: string | null = null;
+      for (let at: ts.Node = node; !ts.isSourceFile(at); at = at.parent) {
+        if (ts.isPropertyAssignment(at) && (ts.isIdentifier(at.name) || ts.isStringLiteral(at.name))) entry = at.name.text;
+        top = at;
+      }
+      const name = ts.isVariableStatement(top)
+        ? top.declarationList.declarations.map((d) => d.name.getText(source)).join(",")
+        : ts.isFunctionDeclaration(top) && top.name !== undefined
+          ? top.name.text
+          : `(${ts.SyntaxKind[top.kind]})`;
+      homes.add(`${path}:${name}${BY_ENTRY.has(name) && entry !== null ? `.${entry}` : ""}`);
+    }
+  }
+  return [...homes].sort();
+}
+
+/**
+ * Where a sentence may name Switchboard, each for its reason. Anywhere else a surface would hang one on a boolean of its
+ * own (MT1): where the job is, Connections, the writes' refusals and the part's refusals of an RPC take their words
+ * from these.
+ */
+const SWITCHBOARD_TEXTS_ALLOWED = [
+  // The takeover card's and the checklist's words, picked by the phase (`takeoverView`, `checklist`).
+  "client/sb-messages-view.ts:MESSAGES_TEXTS",
+  // The one table's sentences (`phaseView`), used only in the rows of a phase with Switchboard.
+  "client/sb-phase.ts:PHASE_TEXTS",
+  // What agents read: the part speaks to them under Switchboard's name (its headers and badge), as the original did.
+  "server/switchboard/texts.ts:NO_PROJECT_NAME",
+  "server/switchboard/texts.ts:instructionsText",
+  "server/switchboard/texts.ts:messageText",
+  "server/switchboard/texts.ts:replyText",
+  "server/switchboard/texts.ts:schedulesLine",
+  // Log lines, for the owner reading the plugin log, about Switchboard's files and whether it is on the host.
+  "server/switchboard/texts.ts:partText",
+  "server/switchboard/texts.ts:takeoverText",
+  // The takeover's own refusals, about Switchboard's files; no other refusal of an RPC guesses a cause.
+  "server/switchboard/texts.ts:rpcError.switchboardInvalid",
+  "server/switchboard/texts.ts:rpcError.switchboardKeysMalformed",
+  "server/switchboard/texts.ts:rpcError.switchboardNotFound",
+  "server/switchboard/texts.ts:rpcError.switchboardTooLarge",
+  "server/switchboard/texts.ts:rpcError.switchboardUnsafe",
+  "server/switchboard/texts.ts:rpcError.takeoverWhileActive",
+];
+
+test("MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a Connections file never does", () => {
+  assert.deepEqual(switchboardTexts(SWITCHBOARD_TEXT_FILES()), [...SWITCHBOARD_TEXTS_ALLOWED].sort());
+});
+
+test("the check of texts that name Switchboard finds one planted anywhere else, in a literal, a template or JSX text, and no comment", () => {
+  const files = new Map(SWITCHBOARD_TEXT_FILES());
+  const plant = (file: string, from: string, to: string) => {
+    const code = files.get(file)!;
+    assert.ok(code.includes(from), `${file}: ${from}`);
+    files.set(file, code.replace(from, to));
+  };
+  plant("client/connections-list.ts", "export function noticesOf(", "const PLANTED = `${1} Switchboard`;\nvoid PLANTED;\nexport function noticesOf(");
+  plant("shared/switchboard/settings.ts", "  full: `At most ${MAX_LIST} schedules", '  inactive: "Switchboard still does this job",\n  full: `At most ${MAX_LIST} schedules');
+  plant("server/switchboard/texts.ts", "so the service token can't be stored", "so Switchboard sets the service token");
+  plant("client/connections-texts.ts", "export const sentence =", "// Switchboard, in a comment only.\nexport const sentence =");
+  files.set("client/planted.tsx", "export const Planted = () => <Text>Switchboard still sends them</Text>;\n");
+  assert.deepEqual(
+    switchboardTexts([...files]).filter((home) => !SWITCHBOARD_TEXTS_ALLOWED.includes(home)),
+    [
+      "client/connections-list.ts:PLANTED",
+      "client/planted.tsx:Planted",
+      "server/switchboard/texts.ts:rpcError.tokenWithoutJob",
+      "shared/switchboard/settings.ts:SCHEDULE_WRITE_TEXTS",
+    ],
+  );
+});
+
+// ---- where the job is on the Connections tab: phaseView and nothing else -------------------------------------------
+
+/**
+ * The files of the Connections tab, which read no field of the takeover's status and go by `phaseView` alone: its own
  * (`connections-*`), the one wording of a route's state and the one home of the routes' reads.
  */
 const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts" || name === "route-pill.tsx";
 
 /**
- * Every use of `jobHere` (client/sb-phase.ts) in `file`, as `file:function`: a name that stands for it, followed by its
- * symbol (imported under any name, through the module's namespace, indexed or destructured), wherever it stands:
- * called, handed on as a callback or kept in a variable. Its own declaration and the import and export lines, which
- * use nothing, do not count.
+ * Every use in `file` of the function of client/sb-phase.ts declared as `home` (`sb-phase.ts:jobHere`,
+ * `sb-phase.ts:phaseView`), as `file:function`: a name that stands for it, followed by its symbol (imported under any
+ * name, through the module's namespace, indexed or destructured), wherever it stands: called, handed on as a callback
+ * or kept in a variable. Its own declaration and the import and export lines, which use nothing, do not count.
  */
-function jobHereUses(program: ts.Program, file: ts.SourceFile): string[] {
+function phaseUses(program: ts.Program, file: ts.SourceFile, home: "sb-phase.ts:jobHere" | "sb-phase.ts:phaseView"): string[] {
   const checker = program.getTypeChecker();
   return nodesIn(file).flatMap((node) => {
     let symbol: ts.Symbol | undefined;
@@ -1161,13 +1360,14 @@ function jobHereUses(program: ts.Program, file: ts.SourceFile): string[] {
       symbol = checker.getSymbolAtLocation(node);
     }
     const declaration = resolved(checker, symbol)?.declarations?.[0];
-    return declaration !== undefined && declaredAt(declaration) === "sb-phase.ts:jobHere" ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`] : [];
+    return declaration !== undefined && declaredAt(declaration) === home ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`] : [];
   });
 }
 
 /**
- * Where the job is, decided in two places only (`phaseView` and `jobHere`, client/sb-phase.ts), on the client as it is
- * or with `files` read instead (the mutations). The problems found; none when it holds.
+ * Where the job is, decided in client/sb-phase.ts only (`phaseView`, with `jobHere` inside it, which the module does not
+ * export, so no surface hangs a sentence of its own on its `false`), on the client as it is or with `files` read
+ * instead (the mutations). The problems found; none when it holds.
  */
 function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed: readonly string[] = JOB_READS_ALLOWED): string[] {
   const program = clientProgram(files);
@@ -1177,28 +1377,27 @@ function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed
   // No Connections file reads where the job is itself, and none is allowed to.
   for (const file of client.filter((f) => isConnectionsFile(name(f)))) problems.push(...jobReads(program, file).map((r) => `reads itself: ${r}`));
   problems.push(...allowed.filter((r) => isConnectionsFile(r.slice(0, r.indexOf(":")))).map((r) => `allowed: ${r}`));
-  // jobHere is used by Connections files only, and in its own home.
-  for (const file of client.filter((f) => !isConnectionsFile(name(f)) && name(f) !== "sb-phase.ts")) problems.push(...jobHereUses(program, file).map((c) => `uses jobHere: ${c}`));
-  // In its home nothing but phaseOf, jobHere and writableDocument (the first write's pin, MT6) reads the document's activeIn.
+  // jobHere is not exported, and used in its own home only.
   const phase = client.find((f) => name(f) === "sb-phase.ts")!;
+  const checker = program.getTypeChecker();
+  const module = checker.getSymbolAtLocation(phase);
+  if (module !== undefined && checker.getExportsOfModule(module).some((e) => e.name === "jobHere")) problems.push("exported: jobHere");
+  for (const file of client.filter((f) => name(f) !== "sb-phase.ts")) problems.push(...phaseUses(program, file, "sb-phase.ts:jobHere").map((c) => `uses jobHere: ${c}`));
+  // In its home nothing but phaseOf, jobHere and writableDocument (the first write's pin, MT6) reads the document's activeIn.
   problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn", "sb-phase.ts:writableDocument: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
   return problems;
 }
 
-test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is used only by them, and in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", () => {
+test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", () => {
   assert.deepEqual(jobHomeProblems(), []);
-  // The Connections files go by jobHere, through the model, the sheet's view and the listener's read.
   const program = clientProgram();
-  const calls = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/")).flatMap((f) => jobHereUses(program, f));
-  assert.deepEqual(calls.sort(), [
-    "connections-model.ts:connectionsModel",
-    "connections-sheet-view.ts:sheetView",
-    "sb-phase.ts:phaseOf",
-    "sb-phase.ts:phaseView",
-    "sb-phase.ts:statusPollMs",
-    "sb-phase.ts:writableDocument",
-    "sb-route-reads.ts:useListenerStatus",
-  ]);
+  const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
+  // jobHere is used inside sb-phase.ts alone.
+  const calls = client.flatMap((f) => phaseUses(program, f, "sb-phase.ts:jobHere"));
+  assert.deepEqual(calls.sort(), ["sb-phase.ts:phaseOf", "sb-phase.ts:phaseView", "sb-phase.ts:statusPollMs", "sb-phase.ts:writableDocument"]);
+  // The Connections files go by phaseView, through the model, the sheet's view and the listener's read.
+  const views = client.filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1))).flatMap((f) => phaseUses(program, f, "sb-phase.ts:phaseView"));
+  assert.deepEqual(views.sort(), ["connections-model.ts:connectionsModel", "connections-sheet-view.ts:sheetView", "sb-route-reads.ts:useListenerStatus"]);
 });
 
 test("the check of where the job is on the Connections tab fails on each planted violation, however it is written", () => {
@@ -1210,12 +1409,13 @@ test("the check of where the job is on the Connections tab fails on each planted
     planted.set(join(CLIENT, file), code.replace(from, to));
   };
   // A Connections file that reads activeIn itself, destructured or indexed too, or the takeover's status; a new one too.
-  edit("sb-route-reads.ts", "[jobHere(values, takeover), values.stage2Enabled", '[values.activeIn === "agent-vault", values.stage2Enabled');
-  edit("connections-model.ts", "const active = messages !== null && jobHere(messages, inputs.takeover);", 'let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }');
+  edit("sb-route-reads.ts", "[phaseView(values, takeover).settingsWritable, values.stage2Enabled", '[values.activeIn === "agent-vault", values.stage2Enabled');
+  edit("connections-model.ts", "const phase = messages === null ? null : phaseView(messages, inputs.takeover);", 'const phase = messages === null ? null : phaseView(messages, inputs.takeover);\n  let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }\n  void active;');
   edit("sb-routes.ts", "export type ListenerStatus", 'export const also = (v: Settings) => v["activeIn"];\nexport type ListenerStatus');
   planted.set(join(CLIENT, "connections-planted.ts"), 'import type { TakeoverStatus } from "../shared/switchboard/rpc";\nexport const planted = (s: TakeoverStatus) => s.switchboardFound;\n');
-  // jobHere used by the Messages tab, its tile, the Overview, Scheduled runs or the threads, under any name: called,
-  // handed on as a callback, kept in a variable first, or reached through the module's namespace.
+  // jobHere exported again, and used outside its home (the Messages tab, its tile, the Overview, Scheduled runs, the
+  // threads), under any name: called, handed on as a callback, kept in a variable first, or reached through the
+  // module's namespace.
   const callers = ["sb-messages-view.ts", "overview.tsx", "sb-runs-view.ts", "sb-threads-view.ts", "sb-runs-screen.tsx"];
   const uses = [
     "export const planted = (v: Doc) => here(v);",
@@ -1233,6 +1433,7 @@ test("the check of where the job is on the Connections tab fails on each planted
   planted.set(join(CLIENT, "sb-planted.ts"), `import * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n${uses[5]!}\n`);
   // In sb-phase.ts a third reader of activeIn.
   edit("sb-phase.ts", "const settingsWritable = jobHere(values, status);", 'const settingsWritable = values.activeIn === "agent-vault";');
+  edit("sb-phase.ts", "\nfunction jobHere(", "\nexport function jobHere(");
   const problems = jobHomeProblems(planted);
   const expected = [
     "reads itself: sb-route-reads.ts:useListenerStatus: activeIn",
@@ -1246,6 +1447,7 @@ test("the check of where the job is on the Connections tab fails on each planted
     "uses jobHere: sb-runs-screen.tsx:planted",
     "uses jobHere: sb-planted.ts:(top)",
     "in sb-phase.ts: sb-phase.ts:phaseView: activeIn",
+    "exported: jobHere",
   ];
   for (const problem of expected) assert.ok(problems.includes(problem), `${problem}\n${problems.join("\n")}`);
   // A read of where the job is allowed for a Connections file.

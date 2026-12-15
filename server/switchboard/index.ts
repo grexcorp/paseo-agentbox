@@ -374,7 +374,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
         case "settings-invalid":
           throw rpcError.settingsUnread();
         case "inactive":
-          throw rpcError.scheduleDeletedBySwitchboard();
+          throw rpcError.deleteWithoutJob();
         case "unknown":
           throw rpcError.notAnAgentSchedule();
       }
@@ -419,7 +419,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     const ours =
       (job: (settings: Settings) => boolean): KeyCheck =>
       async () => {
-        if (!job(await savedFor(setTokenRpc.name, reads))) throw rpcError.tokenSetBySwitchboard();
+        if (!job(await savedFor(setTokenRpc.name, reads))) throw rpcError.tokenWithoutJob();
       };
     await applied();
     await ours(doesTheJob)();

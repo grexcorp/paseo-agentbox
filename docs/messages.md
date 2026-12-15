@@ -153,7 +153,7 @@ The checklist *What it needs* says what is still missing, with *Check Again*: *S
 A route lets agents of one project message another project. Its pill, the same in *Connections* and on the
 *Messages* tab: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages within
 a project turned off, a project without the messages service, messages not received now, or a note on the rule),
-*Off* (messages are off), *With Switchboard*, *Checking* or *Unknown*.
+*Off* (messages are off, or the job is), *With Switchboard* (only on a host with Switchboard), *Checking* or *Unknown*.
 
 A new route starts the agent of the first provider Paseo offers with a model and a mode, with its default model (or
 its first) in plan mode (or its first mode). Under *Details* in the sheet, each route out of the project sets the
