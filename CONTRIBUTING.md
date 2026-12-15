@@ -1,6 +1,7 @@
 # Contributing
 
 ```bash
+nvm use               # the Node version in .nvmrc, the one CI uses
 npm install
 npm run typecheck
 npm test
