@@ -31,7 +31,7 @@ import type { DataFolder } from "../data-dir";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
-import { instructionsFor } from "./instructions";
+import { instructionsAnswer } from "./instructions";
 import { SwitchboardKeys, sha256, type KeyCheck } from "./keys";
 import { DEFAULT_LIMITS, hookShares, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
@@ -157,7 +157,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   let switchboardOnHost = true;
   const hostKnown: Promise<void> = switchboardFound(deps.env, (error) => log(partText.hostUnread(error))).then(
     (found) => {
-      switchboardOnHost = found;
+      // A path that can't be looked at counts as found: fail closed (MT6).
+      switchboardOnHost = found !== "no";
     },
     (error: unknown) => log(partText.hostUnread(error)),
   );
@@ -172,8 +173,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    */
   const doesTheJob = (settings: Settings): boolean => assigned(settings) && stage2.portFor(settings) === "ours";
 
-  /** Where the job is under `settings`, for the takeover's screen. */
-  const stateOf = (settings: Settings): TakeoverState => {
+  /** Where the job is under `settings`, for the takeover's screen; the status says `unread` where they could not be read. */
+  const stateOf = (settings: Settings): Exclude<TakeoverState, "unread"> => {
     if (!assigned(settings)) return "inactive";
     const port = stage2.portFor(settings);
     return port === "ours" ? "active" : port === "refused" ? "keys-refused" : "waiting-for-switchboard";
@@ -224,7 +225,12 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
     try {
       const settings = await reads.on(paseo, time).settings();
-      if (settings.state !== "ready" || !doesTheJob(settings.values)) return;
+      if (settings.state === "unread") {
+        log(stage1Text.settingsUnread(String(event?.agent?.id), settings.error));
+        return;
+      }
+      // An invalid document is logged where stage 2 applies it.
+      if (settings.state === "invalid" || !doesTheJob(settings.values)) return;
       await Promise.all([keys, threads]);
       const timed = (api: PaseoCalls) => reads.on(api, time);
       // Neither rejects.
@@ -383,10 +389,13 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   rpc(instructionsRpc, "listsUnread", async ({ projectId }, { reads }) => {
     const [settings, projects] = await Promise.all([reads.settings(), reads.projects()]);
-    if (settings.state === "unread") throw settings.error;
+    if (settings.state === "unread") {
+      log(rpcText.failed(instructionsRpc.name, settings.error));
+      throw rpcError.settingsUnread();
+    }
     if (settings.state === "invalid") throw rpcError.settingsUnread();
     if (!projects.ok) throw projects.error;
-    return { text: instructionsFor(settings.values, projectId, projects.value) };
+    return instructionsAnswer(settings.values, projectId, projects.value);
   });
 
   rpc(tokenStatusRpc, "notAnswered", async () => {
@@ -394,8 +403,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return { set: opened?.tokenHash() != null, usable: opened !== null };
   });
 
-  // From memory only: no Paseo call, no CLI call.
-  rpc(listenerStatusRpc, "notAnswered", () => {
+  // From memory only, once the applies under way have ended (within the time limit): no Paseo call, no CLI call.
+  rpc(listenerStatusRpc, "notAnswered", async (_input, { applied }) => {
+    await applied();
     const status = stage2.listenerStatus();
     return { ...status, text: listenerStatusText(status) };
   });
@@ -420,17 +430,40 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return { set: true as const };
   });
 
-  rpc(takeoverStatusRpc, "notAnswered", async (_input, { reads }) => {
-    const [found, record, settings] = await Promise.all([switchboardFound(deps.env), readRecord(deps.data), reads.settings(), hostKnown]);
-    if (!record.ok) log(takeoverText.recordUnread(record.error));
-    if (settings.state === "unread") log(rpcText.failed(takeoverStatusRpc.name, settings.error));
+  // What the part could not read is said as such (`unread`), never as a value read: a document it cannot read says
+  // nothing of where the job is, while the part may well be doing it (TK5).
+  // What the takeover status could not read, each logged once while it lasts: the client reads the status again every
+  // 2 s then, and a line per read would fill the log.
+  const statusUnread = new Set<"host" | "record" | "settings">();
+  const unreadOnce = (what: "host" | "record" | "settings", unread: boolean, line: () => string): void => {
+    if (!unread) statusUnread.delete(what);
+    else if (!statusUnread.has(what)) {
+      statusUnread.add(what);
+      log(line());
+    }
+  };
+
+  // Like a change RPC it first waits for the applies under way, so a port still to be bound is not answered as held by
+  // Switchboard.
+  rpc(takeoverStatusRpc, "notAnswered", async (_input, { reads, applied }) => {
+    await Promise.all([applied(), hostKnown]);
+    let hostError: unknown = null;
+    const [found, record, settings] = await Promise.all([
+      switchboardFound(deps.env, (error) => (hostError = error)),
+      readRecord(deps.data),
+      reads.settings(),
+    ]);
+    unreadOnce("host", found === "unread", () => takeoverText.hostUnread(hostError));
+    unreadOnce("record", !record.ok, () => takeoverText.recordUnread(record.ok ? null : record.error));
+    unreadOnce("settings", settings.state === "unread", () => rpcText.failed(takeoverStatusRpc.name, settings.state === "unread" ? settings.error : null));
     const saved = record.ok ? record.record : null;
+    // An invalid document is the owner's to fix and is logged where stage 2 applies it; it gives the part no job.
     const values = settings.state === "ready" ? settings.values : null;
+    const state: TakeoverState = settings.state === "unread" ? "unread" : values === null ? "inactive" : stateOf(values);
     return {
       switchboardFound: found,
-      imported: saved === null ? null : { at: saved.at },
-      // A document the part cannot read leaves it doing nothing.
-      state: values === null ? "inactive" : stateOf(values),
+      imported: !record.ok ? { state: "unread" as const } : saved === null ? { state: "never" as const } : { state: "at" as const, at: saved.at },
+      state,
       changedSinceImport: saved === null || values === null ? null : changesSince(saved, values),
     };
   });

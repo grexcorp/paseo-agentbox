@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { agentScheduleRules, settingsSchema, type Imported, type Settings } from "../../shared/switchboard/settings";
-import type { TakeoverStatus } from "../../shared/switchboard/rpc";
+import type { SwitchboardFound, TakeoverStatus } from "../../shared/switchboard/rpc";
 import type { DataFolder } from "../data-dir";
 import { checkFolder, readPrivateFile } from "./private-file";
 import { errorCode, storeError, type TakeoverRefusal } from "./texts";
@@ -48,31 +48,28 @@ function switchboardPaths(env: NodeJS.ProcessEnv) {
   };
 }
 
-/**
- * Whether something is at `path` (a symlink counts); an error other than its absence counts as found, and is handed
- * to `unread` when given.
- */
-async function present(path: string, unread?: (error: unknown) => void): Promise<boolean> {
+/** Whether something is at `path` (a symlink counts): `unread` for an error other than its absence, handed to `unread`. */
+async function present(path: string, unread: (error: unknown) => void): Promise<SwitchboardFound> {
   try {
     await lstat(path);
-    return true;
+    return "yes";
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    unread?.(error);
-    return true;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "no";
+    unread(error);
+    return "unread";
   }
 }
 
 /**
- * Whether Switchboard's settings file or private folder exists on this host; a path that can't be looked at counts as
- * found, and `unread`, when given, gets why.
+ * Whether Switchboard's settings file or private folder exists on this host: `yes` when one does, `no` when neither
+ * does, else `unread` (a path that can't be looked at), and `unread` gets why, once.
  */
-export async function switchboardFound(env: NodeJS.ProcessEnv, unread?: (error: unknown) => void): Promise<boolean> {
+export async function switchboardFound(env: NodeJS.ProcessEnv, unread: (error: unknown) => void): Promise<SwitchboardFound> {
   const paths = switchboardPaths(env);
   let told = false;
-  const once = unread === undefined ? undefined : (error: unknown) => (told ? undefined : ((told = true), unread(error)));
+  const once = (error: unknown) => (told ? undefined : ((told = true), unread(error)));
   const found = await Promise.all([present(paths.settingsFile, once), present(paths.dataDir, once)]);
-  return found.includes(true);
+  return found.includes("yes") ? "yes" : found.includes("unread") ? "unread" : "no";
 }
 
 /** What the takeover read of Switchboard's: its values, its keys and the fingerprints of the three files. */

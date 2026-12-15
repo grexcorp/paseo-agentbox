@@ -26,11 +26,20 @@ test("stage 2 off: the status is off", async (t) => {
   assert.deepEqual(await kindOf(host), { state: "off" });
 });
 
-test("while Switchboard does the job, the status is off, also with stage 2 on", async (t) => {
+test("A-N5: while the job is not here, the status says so, not off, also with stage 2 on", async (t) => {
   const port = await freePort();
   const { host } = await start(t, { ...on(port), activeIn: "not-here" });
   await host.setSettings({ ...on(port), activeIn: "not-here" });
-  assert.deepEqual(await kindOf(host), { state: "off" });
+  const read = await status(host);
+  assert.deepEqual({ ...read, text: undefined }, { state: "not-here", text: undefined });
+  assert.ok(!read.text.startsWith("Off"), read.text);
+});
+
+test("A-N5, A-N7: right after a start the status waits for the first apply: listening, never off or not known yet", async (t) => {
+  const port = await freePort();
+  const { host } = await start(t, { ...on(port), activeIn: "agent-vault" });
+  // No settings change and no wait: the first read is the first one after the start.
+  assert.deepEqual(await kindOf(host), { state: "listening", address: "127.0.0.1", port });
 });
 
 test("stage 2 on with a free port on 127.0.0.1: listening on that address and port", async (t) => {

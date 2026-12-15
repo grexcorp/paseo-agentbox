@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, type ScheduleListRow, type TakeoverStatus } from "../shared/switchboard/rpc";
+import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow, type TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
   MAX_LIST,
@@ -40,7 +40,7 @@ const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(
 const ROW: ScheduleListRow = {
   id: "0a1b2c3d",
   name: "status report",
-  agent: false,
+  agent: "no",
   project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
   cron: "0 9,12,17 * * *",
   timezone: BERLIN,
@@ -57,7 +57,7 @@ const NOW = new Date("2026-12-05T13:00:00.000Z");
 const VALUES: Settings = { ...settingsSchema.parse({}), schedules: [{ scheduleId: ROW.id, push: true }], activeIn: "agent-vault" };
 const OFF: Settings = { ...VALUES, schedules: [] };
 /** The takeover's status with the job here, Switchboard found and copied from. */
-const ACTIVE: TakeoverStatus = { switchboardFound: true, imported: { at: "2026-12-05T10:42:00.000Z" }, state: "active", changedSinceImport: null };
+const ACTIVE: TakeoverStatus = { switchboardFound: "yes", imported: { state: "at" as const, at: "2026-12-05T10:42:00.000Z" }, state: "active", changedSinceImport: null };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
@@ -178,7 +178,7 @@ test("a row's next run: in minutes, hours or days, due, paused or finished as Pa
   assert.equal(view({ status: "paused" }).more.nextRun, "paused in Paseo");
   assert.equal(view({ status: "completed", nextRunAt: null }).more.nextRun, "finished");
   assert.equal(view({ nextRunAt: null }).more.nextRun, "not known");
-  assert.equal(view({ agent: true }).hint, "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · set up by an agent");
+  assert.equal(view({ agent: "yes" as const }).hint, "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · set up by an agent");
 });
 
 test("a row without a rhythm the tab can tell leaves it out", () => {
@@ -236,7 +236,7 @@ test("after Hide Question, no question about silent until a run that started lat
 });
 
 test("a schedule is enabled when the owner switched it on, or when it is an agent schedule, whatever its project allows", () => {
-  const agent = { ...ROW, id: "agent1", agent: true };
+  const agent = { ...ROW, id: "agent1", agent: "yes" as const };
   assert.equal(scheduleEnabled(VALUES, ROW), true);
   assert.equal(scheduleEnabled(VALUES, { ...ROW, id: "other" }), false);
   assert.equal(scheduleEnabled(VALUES, agent), true);
@@ -256,7 +256,7 @@ test("RT5: a schedule waits for its first run only while it has never run, also 
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), true), true);
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(after), true), true);
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, OFF, true), false);
-  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: true }, OFF, true), true);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: "yes" as const }, OFF, true), true);
   // Not when the runs could not be read (then no run shows), nor for a schedule Paseo paused or finished: no run is due.
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), false), false);
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "paused" }, on(), true), false);
@@ -271,7 +271,7 @@ test("a schedule that waits says a failed run sends no push, and the owner's own
     remind: 'Add the sentence for silent runs to its prompt, and turn off "Archive on finish" for it in Paseo.',
   });
   // An agent writes its own schedule's prompt: no reminder.
-  assert.equal(waitingView({ ...ROW, agent: true, lastRun: null, recent: [] }, OFF, true, NOW)?.remind, null);
+  assert.equal(waitingView({ ...ROW, agent: "yes" as const, lastRun: null, recent: [] }, OFF, true, NOW)?.remind, null);
   // Not waiting, or a question to show instead: nothing.
   assert.equal(waitingView(ROW, VALUES, true, NOW), null);
   assert.equal(waitingView({ ...waiting, recent: ["error"] }, on, true, NOW), null);
@@ -342,7 +342,7 @@ const anyRow = (id: string) =>
   fc.record({
     status: fc.constantFrom<ScheduleListRow["status"]>("active", "paused", "completed", null),
     lastAt: fc.option(fc.integer({ min: Date.parse("2026-11-01T00:00:00.000Z"), max: Date.parse("2026-12-06T00:00:00.000Z") }), { nil: null }),
-    agent: fc.boolean(),
+    agent: fc.constantFrom(...SCHEDULE_AGENT),
   }).map(({ status, lastAt, agent }): ScheduleListRow => ({
     ...ROW,
     id,
@@ -399,6 +399,16 @@ test("with only the runs unread, the summary line says so and claims no count th
   assert.match(view.updated ?? "", /^Updated \d{2}:\d{2}$/);
 });
 
+test("A-N6: a schedule whose mark could not be checked is neither an agent's nor the owner's: not You, in Paseo, its Tidy up locked, tidied up only as the document says", () => {
+  const unchecked = { ...ROW, id: "marked1", agent: "unchecked" as const };
+  const view = runsView(input({ list: { listed: true, runsRead: true, schedules: [unchecked] } }));
+  const row = rowOf(view, "marked1");
+  assert.deepEqual(row.tidy, { on: false, word: "Tidy up", locked: true });
+  assert.deepEqual(row.more.setUpBy, { text: RUNS_TEXTS.unchecked, jump: false });
+  assert.ok(!row.hint.includes(RUNS_TEXTS.byAgent), row.hint);
+  assert.equal(scheduleEnabled(VALUES, unchecked), false);
+});
+
 test("with Paseo's schedule list unread, the summary line says so and claims no counts or time", () => {
   const values: Settings = { ...VALUES, schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }] };
   const view = runsView(input({ values, list: { listed: false, runsRead: false, schedules: [] } }));
@@ -406,7 +416,7 @@ test("with Paseo's schedule list unread, the summary line says so and claims no 
 });
 
 test("Tidy up: an owner's schedule switches, an agent's is always tidied up and locked; Push for reports only while it is tidied up", () => {
-  const agent = { ...ROW, id: "agent1", agent: true };
+  const agent = { ...ROW, id: "agent1", agent: "yes" as const };
   const view = runsView(input({ list: { listed: true, runsRead: true, schedules: [ROW, { ...ROW, id: "own2" }, agent] } }));
   assert.deepEqual(rowOf(view).tidy, { on: true, word: "Tidy up", locked: false });
   assert.deepEqual(rowOf(view, "own2").tidy, { on: false, word: "Tidy up", locked: false });
@@ -420,7 +430,7 @@ test("Tidy up: an owner's schedule switches, an agent's is always tidied up and 
 
 test("RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change", () => {
   const values: Settings = { ...VALUES, activeIn: "not-here", schedules: [{ scheduleId: ROW.id, push: true }, { scheduleId: "gone1", push: true }] };
-  const status = { state: "read" as const, value: { ...ACTIVE, imported: null, state: "inactive" as const } };
+  const status = { state: "read" as const, value: { ...ACTIVE, imported: { state: "never" as const }, state: "inactive" as const } };
   const view = runsView(input({ values, status, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
   assert.equal(view.active, false);
   assert.deepEqual(view.phase, { text: "Switchboard still does this job. Take over in the Messages tab.", jump: true });
@@ -433,7 +443,7 @@ test("RT2: while Switchboard does the job the tab shows what it reads, says so i
 test("RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and back and waiting point to Paseo's plugin list", () => {
   const off: Settings = { ...VALUES, activeIn: "not-here" };
   const phase = (values: Settings, value: TakeoverStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
-  assert.deepEqual(phase(off, { ...ACTIVE, switchboardFound: false, imported: null, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
+  assert.deepEqual(phase(off, { ...ACTIVE, switchboardFound: "no", imported: { state: "never" as const }, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
   const changed = { changed: true, schedules: { changed: true, atImport: 1, now: 2 }, pairs: { changed: false, atImport: 0, now: 0 }, projectRules: { changed: false, atImport: 0, now: 0 } };
   assert.deepEqual(phase(off, { ...ACTIVE, state: "inactive", changedSinceImport: changed }), { text: "Switchboard does this job again. Turn it on in Paseo's plugin list.", jump: false });
   // Switched, while Switchboard still holds the port: the tab can be used, and says what it waits for.

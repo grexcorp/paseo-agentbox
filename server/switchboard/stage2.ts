@@ -105,8 +105,8 @@ export function createStage2(deps: Stage2Deps) {
   let threads: ThreadState | null = null;
   let paseo: PaseoCalls | null = null;
   let chain: Promise<void> = deps.ready;
-  /** The listener as last applied; replaced on every apply. */
-  let status: ListenerStatus = { state: "off" };
+  /** The listener as last applied; replaced on every apply, and `pending` until the first. */
+  let status: ListenerStatus = { state: "pending" };
   /** The settings last applied, null before the first apply and while they cannot be read. */
   let applied: Settings | null = null;
   /**
@@ -150,7 +150,8 @@ export function createStage2(deps: Stage2Deps) {
       return { enabled: false, target: null, status: notListening("settings-invalid"), anyInstructions: false, values: null };
     }
     const { values } = state;
-    if (!deps.assigned(values) || !values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
+    if (!deps.assigned(values)) return { enabled: false, target: null, status: { state: "not-here" }, anyInstructions: false, values };
+    if (!values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
     const target = listenTarget(values.listenAddress, values.listenPort);
     if (storeRefused) {
       // With a listen target the part does no job at all then (`portFor`); for refused keys the status names the way
@@ -270,6 +271,7 @@ export function createStage2(deps: Stage2Deps) {
     if (result.kind === "failed") return doneText.archiveFailed(agentId, result.error);
     const { decided } = result;
     if (decided.reason === "agent-unreadable") return doneText.agentUnread(agentId, decided.error);
+    if (decided.reason === "settings-unreadable") return doneText.settingsUnread(agentId, decided.error);
     return decided.quiet ? null : doneText.kept(agentId, decided.reason);
   }
 

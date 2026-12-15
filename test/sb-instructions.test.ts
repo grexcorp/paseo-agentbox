@@ -5,6 +5,7 @@
 // The messages screen reads a project's text through `agent-vault.sb.instructions`.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { rpcError } from "../server/switchboard/texts";
 import { instructionsRpc, setTokenRpc } from "../shared/switchboard/rpc";
 import type { FakeProject } from "./switchboard/harness";
 import { BADGE_VARIABLE, badgeOf, freePort, openRequest, start, stored, waitFor } from "./switchboard/stage2";
@@ -178,21 +179,36 @@ test("the text never holds the badge, the secret or the service token; a pair ch
   assert.ok(textOf(await open("agent-1", ALPHA))!.includes("Projects: Beta."));
 });
 
-test("the messages screen gets a project's text as an agent there would get it, null without one; it only reads", async (t) => {
+test("the messages screen gets a project's text as an agent there would get it, else why there is none; it only reads", async (t) => {
   const { host, open } = await ready(t);
   const opened = textOf(await open("agent-1", ALPHA));
   const before = host.calls.length;
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), { text: opened });
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), { text: null });
+  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), { told: "text", text: opened });
+  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), { told: "none", why: "nothing" });
   assert.deepEqual([...new Set(host.calls.slice(before).map((c) => c.op))], ["projects.list"]);
   const shown = JSON.stringify(await host.rpc(instructionsRpc.name, { projectId: BETA.projectId }));
   assert.ok(!shown.includes(badgeOf(host, "agent-1")), "no badge value");
 });
 
-test("the messages screen's text is null while stage 2 is off", async (t) => {
+test("C-3: the messages screen is told why a project with routes gets no text: messages off, no address for agents, or no target it can name", async (t) => {
   const { host } = await ready(t);
+  const told = () => host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId });
   await host.setSettings({ ...BASE, stage2Enabled: false });
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), { text: null });
+  assert.deepEqual(await told(), { told: "none", why: "messages-off" });
+  await host.setSettings({ ...BASE, agentAddress: "ftp://example.com" });
+  assert.deepEqual(await told(), { told: "none", why: "no-address" });
+  // Both targets of Alpha's routes under a name Paseo lists twice: the text could name none of them.
+  await host.setSettings(BASE);
+  host.projects.set("prj_eeeeeeeeeeeeeeee", { projectId: "prj_eeeeeeeeeeeeeeee", name: "Beta", rootPath: "/projects/beta2" });
+  host.projects.set("prj_ffffffffffffffff", { projectId: "prj_ffffffffffffffff", name: "Gamma", rootPath: "/projects/gamma2" });
+  assert.deepEqual(await told(), { told: "none", why: "no-target" });
+});
+
+test("the messages screen is told the settings could not be read, with a log line, rather than no text", async (t) => {
+  const { host } = await ready(t);
+  host.fail.settingsRead = true;
+  await assert.rejects(host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), { message: rpcError.settingsUnread().message });
+  assert.ok(host.logs.some((line) => line.includes(`${instructionsRpc.name} failed`)), host.logs.join("\n"));
 });
 
 // The remaining cases of Switchboard's `test/instructions.test.ts`, through the open hook.
@@ -292,5 +308,5 @@ test("the messages screen shows the schedules line too", async (t) => {
   const { host, open } = await ready(t, SCHEDULING);
   const opened = textOf(await open("agent-1", DELTA));
   assert.ok(opened?.includes("/schedules"), opened ?? "no text");
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), { text: opened });
+  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), { told: "text", text: opened });
 });

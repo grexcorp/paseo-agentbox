@@ -1,6 +1,7 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
 import { ROUTE_WRITE_TEXTS, SCHEDULE_WRITE_TEXTS } from "../shared/switchboard/settings";
+import type { InstructionsNone } from "../shared/switchboard/rpc";
 
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
 export const sentence = (text: string) => `${text}.`;
@@ -175,7 +176,13 @@ export const CONNECTION_TEXTS = {
     ends: (date: string) => `Ends ${date}`,
     told: "What agents here are told",
     toldHint: "Added to the instructions of every agent here. It names the variables that hold the secrets, never their values.",
-    toldNone: "Nothing: no route starts or ends here and agent schedules are off.",
+    /** Why agents here are told nothing, by the server's reason. */
+    toldNone: {
+      "messages-off": "Nothing: messages between projects are off.",
+      "no-address": "Nothing: there is no address agents can send to; see Advanced in the Messages tab.",
+      "no-target": "Nothing: Paseo lists no project these routes lead to by a name agents can use.",
+      nothing: "Nothing: no route starts or ends here and agent schedules are off.",
+    } satisfies Record<InstructionsNone, string>,
     toldReading: "Reading the instructions…",
     toldUnread: "The instructions can't be read right now.",
     lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,

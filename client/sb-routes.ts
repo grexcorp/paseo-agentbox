@@ -116,6 +116,8 @@ export function routeState(values: Settings, rule: PairRule, reads: RouteReads):
   const first = (state: "reading" | "failed"): RouteRead => (listener.state === state ? "listener" : notes.state === state ? "notes" : "services");
   if (listener.state === "reading" || notes.state === "reading" || services.state === "reading") return { tone: "muted", word: "Checking", reason: null, unread: first("reading") };
   if (listener.state === "failed" || notes.state === "failed" || services.state === "failed") return { tone: "muted", word: "Unknown", reason: null, unread: first("failed") };
+  // Before the part's first apply its listener is not known yet: as still read.
+  if (listener.value.state === "pending") return { tone: "muted", word: "Checking", reason: null, unread: "listener" };
   if (listener.value.state !== "listening") return notWorking(R.notReceived);
   if (notes.value.length > 0) return notWorking(notes.value[0]!);
   const lacking = services.value === null ? null : lackingOf(values, rule, services.value);

@@ -378,7 +378,7 @@ test("property: the text names the header variables, never a badge, the token or
   );
 });
 
-test("readInstructions reads the settings, the workspace's project and Paseo's projects, and gives null when any of them is not read", async () => {
+test("readInstructions reads the settings, the workspace's project and Paseo's projects: null for an invalid document or a workspace without a project, and a read that fails rejects with its error, for the caller's log line", async () => {
   const values = settings();
   const good = {
     settings: async () => ({ state: "ready" as const, values }),
@@ -387,14 +387,15 @@ test("readInstructions reads the settings, the workspace's project and Paseo's p
   };
   assert.equal(await readInstructions(fakeReads(good), "ws-alpha"), instructionsFor(values, ALPHA.projectId, PROJECTS));
   const failing = new Error("canary");
+  for (const over of [{ settings: async () => ({ state: "invalid" as const }) }, { workspaceProject: async () => ({ ok: true as const, value: null }) }]) {
+    assert.equal(await readInstructions(fakeReads({ ...good, ...over }), "ws-alpha"), null);
+  }
   for (const over of [
     { settings: async () => ({ state: "unread" as const, error: failing }) },
-    { settings: async () => ({ state: "invalid" as const }) },
     { workspaceProject: async () => ({ ok: false as const, error: failing }) },
-    { workspaceProject: async () => ({ ok: true as const, value: null }) },
     { projects: async () => ({ ok: false as const, error: failing }) },
   ]) {
-    assert.equal(await readInstructions(fakeReads({ ...good, ...over }), "ws-alpha"), null);
+    await assert.rejects(readInstructions(fakeReads({ ...good, ...over }), "ws-alpha"), failing);
   }
 });
 
@@ -498,7 +499,8 @@ function expectedDone(c: DoneCase): { reason: string; agentRead: boolean; settin
   if (c.recordNow === "not-done") return afterAgent("not-done");
   if (c.place !== "target") return afterAgent("thread-elsewhere");
   if (c.stopped === "during-settings-read") return afterSettings("plugin-stopped");
-  if (c.settingsState !== "ready") return afterSettings("settings-unknown");
+  if (c.settingsState === "unread") return afterSettings("settings-unreadable");
+  if (c.settingsState === "invalid") return afterSettings("settings-unknown");
   if (!c.active) return afterSettings("inactive");
   if (!c.stage2) return afterSettings("stage2-off");
   if (!c.rule) return afterSettings("pair-not-allowed");
@@ -590,11 +592,11 @@ test("decideDone on every combination of its inputs: one reason each, the agent 
     if (agentRead !== expected.agentRead || settingsRead !== expected.settingsRead) {
       assert.fail(`${label}: agent read ${agentRead}, settings read ${settingsRead}`);
     }
-    if (!decision.archive && decision.reason === "agent-unreadable") assert.equal((decision.error as Error).message, "canary-unread");
+    if (!decision.archive && (decision.reason === "agent-unreadable" || decision.reason === "settings-unreadable")) assert.equal((decision.error as Error).message, "canary-unread");
     reasons.add(got);
   }
   assert.equal(cases, 3 * 2 * 3 * 3 * 4 * 2 * 4 * 3 * 3 * 2 * 2 * 2 * 2);
-  assert.equal(reasons.size, 16, [...reasons].join(", "));
+  assert.equal(reasons.size, 17, [...reasons].join(", "));
 });
 
 test("archive when done's log lines carry the agent's ID and fixed words, nothing of an error's message", () => {
@@ -603,6 +605,7 @@ test("archive when done's log lines carry the agent's ID and fixed words, nothin
     doneText.archived(AGENT),
     doneText.kept(AGENT, "pair-not-allowed"),
     doneText.agentUnread(AGENT, error),
+    doneText.settingsUnread(AGENT, error),
     doneText.archiveFailed(AGENT, error),
     doneText.unexpected(AGENT, error),
   ];

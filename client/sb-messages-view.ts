@@ -14,7 +14,7 @@ import {
 import { clock } from "./clock";
 import type { Tone } from "./colors";
 import { count } from "./count";
-import { fromSwitchboard, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseView } from "./sb-phase";
+import { originOf, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
@@ -64,7 +64,13 @@ export const MESSAGES_TEXTS = {
     },
     keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job. Switch back to Switchboard, then take its keys over again." },
     keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job; the plugin log says why. Turn it off, then on again." },
-    done: { title: "Agent Vault does this job", hint: "Switchboard stays off in Paseo; its settings are your way back.", fresh: "Turned on on this host." },
+    done: {
+      title: "Agent Vault does this job",
+      hint: "Switchboard stays off in Paseo; its settings are your way back.",
+      fresh: "Turned on on this host.",
+      /** While where the job came from can't be read, so the way back can't be told. */
+      unread: "The way back can't be told right now; the plugin log says why.",
+    },
     steps: ["Copy the settings", "Switch to Agent Vault", "Turn off Switchboard"],
     /** A step's state in words, for a screen reader (the icon and the colour say it only to the eye). */
     stepStates: { done: "done", now: "current step", todo: "to do" },
@@ -308,7 +314,7 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
         { value: String(agentScheduleProjects(values)), label: T.facts.agentProjects },
         { value: receiving ? T.facts.copied : T.facts.none, label: T.facts.receiving },
       ];
-      return { ...view, ...T.copied, actions: status.value.switchboardFound ? ["copy-again", "switch"] : ["switch"], facts };
+      return { ...view, ...T.copied, actions: status.value.switchboardFound === "yes" ? ["copy-again", "switch"] : ["switch"], facts };
     }
     case "back":
       return { ...view, ...T.back, actions: ["switch"], note };
@@ -321,14 +327,18 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
     case "keys-refused-alone":
       return { ...view, ...T.keysRefusedAlone, actions: ["turn-off"] };
     case "done": {
-      const turnedOn = !fromSwitchboard(status.value);
+      const origin = originOf(status.value);
       const imported = status.value.imported;
-      const copiedAt = imported === null || Number.isNaN(Date.parse(imported.at)) ? null : clock(Date.parse(imported.at), now);
+      const copiedAt = imported.state !== "at" || Number.isNaN(Date.parse(imported.at)) ? null : clock(Date.parse(imported.at), now);
+      const pill = values.stage2Enabled ? ({ tone: "success", word: "Working" } as const) : ({ tone: "muted", word: "Off" } as const);
+      // Where the job came from picks the way back; while it can't be read, no way back is offered.
+      if (origin === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
+      const turnedOn = origin === "here";
       return {
         ...view,
         title: T.done.title,
         hint: turnedOn ? T.done.fresh : T.done.hint,
-        pill: values.stage2Enabled ? { tone: "success", word: "Working" } : { tone: "muted", word: "Off" },
+        pill,
         more: turnedOn
           ? { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off", copiedAt: null }
           : { label: T.more.wayBack, value: `${T.more.wayBackStop} ${note ?? T.more.wayBackChanges}`, action: "switch-back", copiedAt },
@@ -402,12 +412,19 @@ function routeStates(values: Settings, reads: MessagesReads, active: boolean): R
   return values.pairs.map((rule) => routeState(values, rule, { active, listener: reads.listener, notes: notesOf(reads.notes, rule), services }));
 }
 
-/** Where the job is, as the checklist needs it: from the status once read, else from the document alone. */
-function phaseFor(values: Settings, status: Known<TakeoverStatus>): Phase {
+/**
+ * Where the job is, as the checklist needs it: from the status once read; while it is read or can't be, `done` where the
+ * document gives the job here (the listener's own read then says what is received), else still read or not known.
+ */
+function phaseFor(values: Settings, status: Known<TakeoverStatus>): PhaseKey {
   const { key } = phaseView(values, status);
   if (key !== "reading" && key !== "failed") return key;
-  return values.activeIn === "agent-vault" ? "done" : "before";
+  return values.activeIn === "agent-vault" ? "done" : key;
 }
+
+/** A checklist item that waits for where the job is, while that is still read or can't be read. */
+const jobUnknown = (phase: PhaseKey): Pick<CheckItem, "state" | "hint"> | null =>
+  phase === "reading" ? { state: "checking", hint: null } : phase === "failed" ? { state: "unknown", hint: PHASE_TEXTS.unread } : null;
 
 /** The listener's line in the checklist while the job is here and messages are on. */
 function listenerItem(listener: Known<ListenerStatus>): Pick<CheckItem, "state" | "hint"> {
@@ -416,7 +433,8 @@ function listenerItem(listener: Known<ListenerStatus>): Pick<CheckItem, "state" 
   if (listener.state === "failed") return { state: "unknown", hint: L.unread };
   const status = listener.value;
   if (status.state === "listening") return { state: "done", hint: null };
-  if (status.state === "off") return { state: "todo", hint: L.other };
+  if (status.state === "pending") return { state: "checking", hint: null };
+  if (status.state === "off" || status.state === "not-here") return { state: "todo", hint: L.other };
   const hint = status.reason === "missing" ? L.missing : status.reason === "address" || status.reason === "port" ? L.refused : status.reason === "bind-failed" ? L.bindFailed : L.other;
   return { state: "todo", hint };
 }
@@ -435,7 +453,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
 
   const listener = !on
     ? { state: "waiting" as const, hint: C.startsOnceOn }
-    : phase === "fresh"
+    : (jobUnknown(phase) ?? (phase === "fresh"
       ? { state: "waiting" as const, hint: C.listener.fresh }
       : phase === "before" || phase === "copied" || phase === "back"
         ? { state: "waiting" as const, hint: C.listener.notSwitched }
@@ -443,7 +461,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
           ? { state: "waiting" as const, hint: phase === "waiting" ? C.listener.waiting : C.listener.starting }
           : phase === "keys-refused" || phase === "keys-refused-alone"
             ? { state: "todo" as const, hint: C.listener.keysRefused }
-            : listenerItem(reads.listener);
+            : listenerItem(reads.listener)));
 
   const token =
     reads.token.state === "reading"
@@ -461,7 +479,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   // keep the routes from being checked.
   let routesJump: CheckJump | null = null;
   if (!on) routes = { state: "waiting", hint: C.startsOnceOn };
-  else if (phase !== "done") routes = { state: "waiting", hint: C.routes.notSwitched };
+  else if (phase !== "done") routes = jobUnknown(phase) ?? { state: "waiting", hint: C.routes.notSwitched };
   else if (values.pairs.length === 0) routes = { state: "todo", hint: C.routes.none };
   else {
     const states = routeStates(values, reads, true);
@@ -730,6 +748,8 @@ export const LISTENER_POLL_MS = 2000;
  */
 export function listenerPollMs(values: Settings, listener: ListenerStatus | undefined): number | false {
   if (listener === undefined) return false;
+  // Not known yet: the part's first apply outran the read.
+  if (listener.state === "pending") return LISTENER_POLL_MS;
   const asked = values.activeIn === "agent-vault" && values.stage2Enabled && values.listenAddress !== null && values.listenAddress !== "" && values.listenPort !== null;
   return (listener.state === "listening") === asked ? false : LISTENER_POLL_MS;
 }
