@@ -305,6 +305,11 @@ interface Exchange extends SweptExchange {
   /** The server that received the request; once it closes, the client is about to learn of it. */
   server: net.Server | null;
   closing: boolean;
+  /**
+   * For a schedule request, the most its project counted toward the cap after any step while the request
+   * was under way (`capCount`): its reads may come from any of those steps.
+   */
+  capPeak: { counted: number; unclear: number };
 }
 
 /** A message agent the plugin created, as the model knows it from the create call. */
@@ -711,6 +716,7 @@ export class World {
       cut: false,
       server: null,
       closing: false,
+      capPeak: { counted: 0, unclear: 0 },
     };
     this.exchanges.push(ex);
     this.note(`request #${n}: ${method} ${path} as ${sender}`);
@@ -1143,6 +1149,11 @@ export class World {
       this.seen.violations = this.host.violations.length;
     }
     for (const ex of this.exchanges) {
+      if (ex.checked || ex.route !== "schedule" || ex.senderProject === null) continue;
+      const now = this.capCount(ex.senderProject);
+      if (now.counted + now.unclear > ex.capPeak.counted + ex.capPeak.unclear) ex.capPeak = now;
+    }
+    for (const ex of this.exchanges) {
       if (!ex.settled || ex.checked) continue;
       ex.checked = true;
       ex.settledAt = this.clock;
@@ -1178,22 +1189,11 @@ export class World {
         }
         const project = ex.senderProject;
         const caps = this.versions.slice(ex.sentVersion).map((d) => d.agentSchedules[project]?.cap ?? 0);
-        // GLOSSARY "Cap": the project's schedules Paseo lists and has not completed, and its creates
-        // with an unclear outcome for two CLI time limits after they failed. Counted generously: every
-        // create of the project that did not plainly succeed, for three time limits after it began.
-        const root = PROJECTS[projectById(project)!].root;
-        const counted = this.cli.schedules.filter((s) => s.cwd === root && s.status !== "completed").length;
-        const unclear = this.cli.calls.filter(
-          (c) =>
-            c.argv[1] === "create" &&
-            c.argv[c.argv.indexOf("--cwd") + 1] === root &&
-            (c.answer !== "paseo" || c.killed || !c.done) &&
-            Date.parse(c.startedAt) + 3 * c.timeoutMs > this.clock,
-        ).length;
+        const { counted, unclear } = ex.capPeak;
         if (counted + unclear < Math.min(...caps)) {
           this.violate(
             "I4",
-            `${at}: 429 with ${counted} in Paseo and ${unclear} unclear, cap ${Math.min(...caps)}; ${rate.sent} sent within the hour, limit ${rate.limit}`,
+            `${at}: 429 with at most ${counted} in Paseo and ${unclear} unclear while it ran, cap ${Math.min(...caps)}; ${rate.sent} sent within the hour, limit ${rate.limit}`,
           );
         }
         return;
@@ -1201,6 +1201,24 @@ export class World {
       default:
         this.violate("I4", `${at}: answered ${ex.status}`);
     }
+  }
+
+  /**
+   * What the project counts toward the cap now (GLOSSARY "Cap": the project's schedules Paseo lists and has not
+   * completed, and its creates with an unclear outcome for two CLI time limits after they failed). Counted
+   * generously: every create of the project that did not plainly succeed, for three time limits after it began.
+   */
+  private capCount(projectId: string): { counted: number; unclear: number } {
+    const root = PROJECTS[projectById(projectId)!].root;
+    const counted = this.cli.schedules.filter((s) => s.cwd === root && s.status !== "completed").length;
+    const unclear = this.cli.calls.filter(
+      (c) =>
+        c.argv[1] === "create" &&
+        c.argv[c.argv.indexOf("--cwd") + 1] === root &&
+        (c.answer !== "paseo" || c.killed || !c.done) &&
+        Date.parse(c.startedAt) + 3 * c.timeoutMs > this.clock,
+    ).length;
+    return { counted, unclear };
   }
 
   /**
