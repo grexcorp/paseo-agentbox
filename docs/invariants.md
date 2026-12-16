@@ -665,8 +665,8 @@ forgets the creates with an unclear outcome, so SX3 checks the cap at each creat
 
 ## Other seeds and replaying a failure
 
-Every random test takes its seed from `FC_SEED` and its number of runs from `FC_RUNS`. Each test file names its
-default seed and runs where it reads them, or reads them through a shared module (`test/connections.fixtures.ts`,
+Every random test takes its seed from `FC_SEED` and its number of runs from `FC_RUNS`, with the default seed and
+runs named where its file reads them, or its shared module does (`test/connections.fixtures.ts`,
 `test/switchboard/property.ts`); a few properties set or scale their runs beside their call.
 
 ```bash

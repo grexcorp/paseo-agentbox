@@ -179,13 +179,9 @@ folder path or credential file, not even behind *More*, on the map or in the she
 with every address in it in fixed words); of the listener's answer only its state counts, and a note on a route is
 shown with the fixed text the server sends for its kind. It reads no data of another plugin.
 
-While the job of messages is here, a project's sheet *Change…* is the tab's one place that writes host settings: the
-project's own entry in the messages document and one service added to its list in the Agent Vault settings, nothing
-else. What exactly, each through its named function and checked on the parsed code, is N7 in
-[invariants](invariants.md); the route writes refuse while Switchboard does the job (RW1), and the sheet offers no
-change then. Its one other action deletes one of the project's agent schedules in Paseo, through the plugin's own
-`agent-vault.sb.agent-schedules.delete`, which deletes only an agent schedule with a valid mark (SS2), and only while
-the job is here. For its choices it reads, only while a sheet is open, the agent schedules
+A project's sheet is the tab's one place that writes: what it writes and deletes is N7 in
+[invariants](invariants.md), its route writes refuse while Switchboard does the job (RW1), and its delete takes only
+an agent schedule with a valid mark (SS2). For its choices it reads, only while a sheet is open, the agent schedules
 (`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
 Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose
 projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own

@@ -1,5 +1,6 @@
 // Every limit of the Switchboard part with its default, in one place. Tests set any of them through
-// the part's deps; each module takes the ones it needs. The CLI's two come from the CLI's runner.
+// the part's deps; each module takes the ones it needs. The CLI's two come from the CLI's runner. The port
+// retry's default is `PORT_RETRY_MS` in shared/switchboard/rpc.ts, because the tab's wait text shows it too.
 
 import { PORT_RETRY_MS } from "../../shared/switchboard/rpc";
 import { CLI_LIMITS } from "../paseo-cli";
