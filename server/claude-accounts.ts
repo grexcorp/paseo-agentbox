@@ -98,15 +98,17 @@ interface AgentChanges {
 
 const NO_CHANGES: AgentChanges = Object.freeze({ messages: 0, closes: 0, archives: 0 });
 
-declare const decided: unique symbol;
-
 /**
  * A decision about an agent (to move it, leave it waiting, open it again and tell it to go on), as
  * `decidedNow` made it: the settings it read, what had happened to the agent and its wait then. Only
- * `decidedNow` makes one (a source check sees to it), and what acts on a decision (`move`, `wait`,
- * `goOn`) takes one and does nothing once it no longer holds (`staleBecause`).
+ * `decidedNow` makes one: a class with a private field, so an object literal or a copy spread from an
+ * older decision is no `Decided` to the typecheck, and a source check keeps `new Decided` and any
+ * assertion to it out of other code. What acts on a decision (`move`, `wait`, `goOn`) takes one and
+ * does nothing once it no longer holds (`staleBecause`).
  */
-interface Decided {
+class Decided {
+  /** Only this class's constructor gives a value this field: what holds the rule above. */
+  readonly #byDecidedNow = true;
   readonly agentId: string;
   /** The settings the decision read: the object `settings` held, which a change replaces, never changes. */
   readonly settings: ClaudeSettings;
@@ -117,7 +119,13 @@ interface Decided {
    * record `wait` and `leave` replace (`ClaudeStore.replaceWaiting`), so a wait written since stays.
    */
   readonly waiting: Waiting | undefined;
-  readonly [decided]: true;
+
+  constructor(agentId: string, settings: ClaudeSettings, changes: AgentChanges, waiting: Waiting | undefined) {
+    this.agentId = agentId;
+    this.settings = settings;
+    this.changes = changes;
+    this.waiting = waiting;
+  }
 }
 
 /** How long an agent's open waits at most for Paseo to say which model the agent uses. */
@@ -246,7 +254,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * run of code, with no await between.
    */
   function decidedNow(agentId: string): Decided {
-    return { agentId, settings, changes: changesOf(agentId), waiting: store.waitingOf(agentId) } as Decided;
+    return new Decided(agentId, settings, changesOf(agentId), store.waitingOf(agentId));
   }
 
   /**
