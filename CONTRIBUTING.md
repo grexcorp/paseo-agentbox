@@ -20,8 +20,9 @@ docs/invariants.md, "Other seeds and replaying a failure", says how to replay it
 every failure new seeds find shows in one run, with its seed, rather than one per CI round. A deliberate bug to see a
 test fail is only for a new test that guards a rule, and only in the code that test guards.
 
-When CI fails, reproduce the failure locally and fix it there. Once a pull request is ready to merge, add
-follow-ups as a new pull request rather than pushing to it.
+When CI fails, reproduce the failure locally and fix it there. `npm test` names each failing test also as an error
+annotation of its job (`scripts/gh-annotations.mjs`), which the checks API returns where the job log cannot be read. Once a pull request is ready to merge, add follow-ups
+as a new pull request rather than pushing to it.
 
 Everything on GitHub (issues, pull requests, comments, reports) is written in English, whatever language the
 chat with the owner uses.
