@@ -33,7 +33,7 @@ import {
   type RunsInput,
 } from "../client/sb-runs-view";
 
-const BERLIN = "Europe/Berlin";
+const ZONE = "Etc/GMT-1";
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
 const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
 
@@ -43,7 +43,7 @@ const ROW: ScheduleListRow = {
   agent: "no",
   project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
   cron: "0 9,12,17 * * *",
-  timezone: BERLIN,
+  timezone: ZONE,
   everyMs: null,
   status: "active",
   nextRunAt: "2026-12-05T16:00:00.000Z",
@@ -73,14 +73,14 @@ const input = (patch: Partial<RunsInput> = {}): RunsInput => ({
   failed: null,
   updatedAt: NOW.getTime(),
   now: NOW,
-  zone: BERLIN,
+  zone: ZONE,
   status: { state: "read", value: ACTIVE },
   ...patch,
 });
 const rowOf = (view: ReturnType<typeof runsView>, id = ROW.id) => view.runs.find((r) => r.id === id)!;
 
 /** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
-const cronWords = (cron: string, timezone: string | null = BERLIN, device = BERLIN) => cadenceInWords({ cron, timezone, everyMs: null }, device);
+const cronWords = (cron: string, timezone: string | null = ZONE, device = ZONE) => cadenceInWords({ cron, timezone, everyMs: null }, device);
 
 // ---- schedule-rows: the rhythm in words -----------------------------------------------------------------
 
@@ -110,12 +110,12 @@ test("every hour at a minute, every N minutes, every N hours, every minute", () 
 });
 
 test("a step that does not divide the hour or the day is no even rhythm: cron starts it again each hour or day", () => {
-  assert.equal(cronWords("*/7 * * * *", BERLIN, "UTC"), "cron */7 * * * * (Europe/Berlin)");
-  assert.equal(cronWords("0 */5 * * *", BERLIN, "UTC"), "cron 0 */5 * * * (Europe/Berlin)");
+  assert.equal(cronWords("*/7 * * * *", ZONE, "UTC"), "cron */7 * * * * (Etc/GMT-1)");
+  assert.equal(cronWords("0 */5 * * *", ZONE, "UTC"), "cron 0 */5 * * * (Etc/GMT-1)");
 });
 
 test("an interval cadence in hours or minutes", () => {
-  const every = (everyMs: number) => cadenceInWords({ cron: null, timezone: null, everyMs }, BERLIN);
+  const every = (everyMs: number) => cadenceInWords({ cron: null, timezone: null, everyMs }, ZONE);
   assert.equal(every(30 * 60_000), "every 30 minutes");
   assert.equal(every(2 * 60 * 60_000), "every 2 hours");
   assert.equal(every(60 * 60_000), "every hour");
@@ -126,16 +126,16 @@ test("an interval cadence in hours or minutes", () => {
 
 test("any other cron expression as cron, with its time zone", () => {
   for (const cron of ["0 9 * 1 *", "0 9 1 * 1", "0,30 9 * * *", "0 9-17 * * *", "*/15 9-17 * * *", "0 9 L * *", "0 0 9 * * *"]) {
-    assert.equal(cronWords(cron, BERLIN, "UTC"), `cron ${cron} (Europe/Berlin)`, cron);
+    assert.equal(cronWords(cron, ZONE, "UTC"), `cron ${cron} (Etc/GMT-1)`, cron);
   }
 });
 
 test("the time zone in brackets unless it is the device's, UTC without one; not for rhythms without a time of day", () => {
-  assert.equal(cronWords("0 8 * * 1-5", BERLIN, "UTC"), "on weekdays at 8:00 (Europe/Berlin)");
-  assert.equal(cronWords("0 8 * * 1-5", null, BERLIN), "on weekdays at 8:00 (UTC)");
+  assert.equal(cronWords("0 8 * * 1-5", ZONE, "UTC"), "on weekdays at 8:00 (Etc/GMT-1)");
+  assert.equal(cronWords("0 8 * * 1-5", null, ZONE), "on weekdays at 8:00 (UTC)");
   assert.equal(cronWords("0 8 * * 1-5", null, "UTC"), "on weekdays at 8:00");
-  assert.equal(cronWords("*/15 * * * *", BERLIN, "UTC"), "every 15 minutes");
-  assert.equal(cronWords("5 * * * *", BERLIN, "UTC"), "every hour at :05");
+  assert.equal(cronWords("*/15 * * * *", ZONE, "UTC"), "every 15 minutes");
+  assert.equal(cronWords("5 * * * *", ZONE, "UTC"), "every hour at :05");
 });
 
 // ---- schedule-rows: a row ------------------------------------------------------------------------------

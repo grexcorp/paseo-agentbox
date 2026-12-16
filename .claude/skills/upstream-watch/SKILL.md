@@ -16,7 +16,7 @@ Upstreams: `paseo` (`getpaseo/paseo`, npm `@getpaseo/plugin`), `infisical` (`Inf
 docs of Agent Vault) and `infisical-cli` (`Infisical/cli`, the Agent Vault proxy). Stable releases only.
 
 - **Monthly:** `/upstream-watch`, each upstream from its tag in `tmp/upstream-watch/state.json`. Schedule (set
-  up in the Paseo app by the owner): cron `0 9 1 * *` in `Europe/Berlin`, this project as working directory,
+  up in the Paseo app by the owner): cron `0 9 1 * *` in the owner's time zone, this project as working directory,
   provider `claude`, model `sonnet`, mode `bypassPermissions`, prompt `/upstream-watch`, archive on finish off.
 - **By hand:** `/upstream-watch update`, before raising the Paseo version: Paseo is checked from the
   `@getpaseo/plugin` version in `package.json`, and findings that already have an open issue are reported too,
