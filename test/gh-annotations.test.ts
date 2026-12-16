@@ -1,5 +1,5 @@
 // The reporter `npm test` runs beside `spec` (scripts/gh-annotations.mjs): under GitHub Actions each failing test
-// becomes an error annotation at its file and line; elsewhere it writes nothing.
+// becomes an error annotation at its file; elsewhere it writes nothing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,10 +16,14 @@ function plainEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-test("under GitHub Actions a failing test is one error annotation at its file and line, with the reserved characters escaped", () => {
+test("under GitHub Actions each failing test is one error annotation at its file, with the reserved characters escaped; a parent failing only by its subtest is none", () => {
   assert.equal(
     run({ ...plainEnv(), GITHUB_ACTIONS: "true" }),
-    "::error file=test/fixtures/annotations-fail.mjs,line=5,title=fails%2C with a%3A comma and colon::first line 100%25\n",
+    [
+      "::error file=test/fixtures/annotations-fail.mjs,title=fails%2C with a%3A comma and colon::first line 100%25",
+      "::error file=test/fixtures/annotations-fail.mjs,title=child fails::child broke",
+      "",
+    ].join("\n"),
   );
 });
 
