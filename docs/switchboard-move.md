@@ -28,7 +28,10 @@ a host without Switchboard there is nothing to move: the plugin does the job fro
    it tidies up and their push, the routes, each project's rules, the listener and the push language) and its keys
    (the secret and the hash of the service token), and shows what it copied: schedules, routes, projects with
    schedules set by agents, settings for receiving. Look them over in *Scheduled runs* and *Connections*.
-   Switchboard keeps working until you switch; *Copy Again* copies anew as long as you have not switched.
+   Switchboard keeps working until you switch; *Copy Again* copies anew (after a switch back too, see [The way
+   back](#the-way-back)). If the copy
+   could not be saved (the app was closed, or saving failed), the tab says *The copy was not saved* and offers *Copy
+   Again*.
 3. **Switch.** Press *Switch to Agent Vault*. With messages on and a listen address and port set, the tab says
    *Waiting for Switchboard to stop*: Switchboard still holds the port, and this plugin does nothing of the job yet.
 4. **Turn Switchboard off** in Paseo's plugin list: deactivate it, do not remove it. Removing it deletes its
@@ -47,10 +50,12 @@ open without a push; nothing is archived wrongly.
 for Switchboard) gives the job back: this plugin frees the port and does none of the job. Then turn Switchboard on
 again in Paseo's plugin list; it uses its own files, which nothing changed. What you changed here since the copy is
 not in Switchboard: the tab names it (the schedules, routes and project rules, then and now), so you can make those
-changes there again. You can switch again later; *Switch to Agent Vault* stays offered.
+changes there again. You can switch again later; *Switch to Agent Vault* stays offered, and so does *Copy Again*,
+which takes Switchboard's keys over anew and replaces every setting here with Switchboard's, not only the changes
+the tab names.
 
 When this plugin cannot use its keys (*Agent Vault can't use its keys*), it does none of the job; switch back, then
-take Switchboard's keys over again ([Reference](reference.md#files-the-plugin-keeps)).
+take Switchboard's keys over again with *Copy Again* ([Reference](reference.md#files-the-plugin-keeps)).
 
 Going back to an older version of this plugin (before Switchboard moved in) also works: it ignores the messages
 settings, and Switchboard does the job once you turn it on again. It takes back everything else of the newer version

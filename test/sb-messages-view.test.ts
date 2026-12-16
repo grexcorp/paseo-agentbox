@@ -146,11 +146,17 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     // A document the part could not read: nothing is offered.
     if (state === "unread") return "null: ";
     // Not set: where the part, at its start, put the job (MT6): with Switchboard while it says inactive, else here.
-    if (activeIn === "null") return expected(state === "inactive" ? "not-here" : "agent-vault", state, found, copy);
+    if (activeIn === "null") {
+      // A copy whose document was never saved (a saved copy always sets where the job is): copied again, never
+      // switched to an empty document. Copy Again rests on Switchboard being found: while that can't be read, failed.
+      if (state === "inactive" && (copy === "copied" || copy === "changed")) return found === "found" ? "unsaved: copy-again" : found === "unknown" ? "null: " : "unsaved: ";
+      return expected(state === "inactive" ? "not-here" : "agent-vault", state, found, copy);
+    }
     if (activeIn === "not-here") {
       if (copy === "unread" || (copy === "new" && found === "unknown")) return "null: ";
       if (copy === "new") return found === "found" ? "before: take-over" : "fresh: turn-on";
-      if (copy === "changed") return "back: switch";
+      // Switched back after changes made here: Copy Again takes Switchboard's keys over again too (docs/switchboard-move.md).
+      if (copy === "changed") return found === "found" ? "back: copy-again,switch" : "back: switch";
       return found === "found" ? "copied: copy-again,switch" : "copied: switch";
     }
     // Where the job came from: from Switchboard, turned on without it, or not known while what tells it is unread.
@@ -371,6 +377,15 @@ test("switch back: a note names what changed here since the copy, which Switchbo
     takeoverView(ON, read(statusOf({ changedSinceImport: all, state: "waiting-for-switchboard" })), NOW.getTime()).note,
     "Changed here since the copy, so not in Switchboard: the schedules (6 at the copy, 5 now), the routes (1 at the copy, 2 now) and the project rules (2 at the copy, 2 now). Make the changes there again if you need them.",
   );
+});
+
+test("switched back: the hint says Copy Again replaces every setting here only where Copy Again is offered", () => {
+  const back = (switchboardFound: TakeoverStatus["switchboardFound"]) =>
+    takeoverView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive", switchboardFound, changedSinceImport: CHANGED })), NOW.getTime());
+  assert.deepEqual(back("yes").actions, ["copy-again", "switch"]);
+  assert.match(back("yes").hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/);
+  assert.deepEqual(back("no").actions, ["switch"]);
+  assert.doesNotMatch(back("no").hint, /Copy Again/);
 });
 
 test("the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting and back point to Paseo's plugin list", () => {
@@ -955,22 +970,24 @@ test("MT4: the token form never shows or echoes a token: the field hides it, the
 // ---- one table: per phase, what every surface shows and allows ------------------------------------------------------
 
 /**
- * Every phase of the takeover and the status still read or not readable, under the document with the job here and
- * there, Switchboard found, not found or not looked at, copied, not copied or the record not read, changed or not, and
- * the document read by the part or not; `from`, whether the job came from Switchboard (null while that is not read, or
- * where the document's job is not known to the part).
+ * Every phase of the takeover and the status still read or not readable, under the document with the job here,
+ * there or not set, Switchboard found, not found or not looked at, copied, not copied or the record not read, changed
+ * or not, and the document read by the part or not; `from`, whether the job came from Switchboard (null while that is
+ * not read, or where the document's job is not known to the part); `here`, whether the job is this plugin's.
  */
-function phaseCases(): { label: string; values: Settings; status: Known<TakeoverStatus>; from: boolean | null }[] {
-  const cases: { label: string; values: Settings; status: Known<TakeoverStatus>; from: boolean | null }[] = [];
-  for (const activeIn of ["not-here", "agent-vault"] as const) {
+function phaseCases(): { label: string; values: Settings; status: Known<TakeoverStatus>; from: boolean | null; here: boolean }[] {
+  const cases: { label: string; values: Settings; status: Known<TakeoverStatus>; from: boolean | null; here: boolean }[] = [];
+  for (const activeIn of ["not-here", "agent-vault", null] as const) {
     const values: Settings = { ...ON, activeIn };
-    for (const state of ["reading", "failed"] as const) cases.push({ label: `${activeIn} ${state}`, values, status: { state }, from: null });
+    for (const state of ["reading", "failed"] as const) cases.push({ label: `${activeIn} ${state}`, values, status: { state }, from: null, here: activeIn === "agent-vault" });
     for (const state of TAKEOVER_STATES) {
       for (const [switchboardFound, found] of FOUND) {
         for (const { imported, changed: changedSinceImport, copy } of COPIES()) {
           const label = `${activeIn} ${state} ${found} ${copy}`;
           const from = switchboardFound === "yes" || imported.state === "at" ? true : switchboardFound === "no" && imported.state === "never" ? false : null;
-          cases.push({ label, values, status: read(statusOf({ state, switchboardFound, imported, changedSinceImport })), from });
+          // Where the document does not set it, where the part put the job at its start (MT6): here unless it says inactive or unread.
+          const here = activeIn === null ? state !== "inactive" && state !== "unread" : activeIn === "agent-vault";
+          cases.push({ label, values, status: read(statusOf({ state, switchboardFound, imported, changedSinceImport })), from, here });
         }
       }
     }
@@ -983,6 +1000,7 @@ const JUMPS: Record<string, boolean> = {
   fresh: true,
   before: true,
   copied: true,
+  unsaved: true,
   starting: true,
   "keys-refused": true,
   "keys-refused-alone": true,
@@ -994,7 +1012,7 @@ const JUMPS: Record<string, boolean> = {
 
 test("MT1: one table says per phase what every surface shows and allows: no Switchboard where the job is not from it or the status is unread, Open in Messages where the Messages tab is the way on, the token writable only once done, no plugin's pill while unread", () => {
   const seen = new Set<string>();
-  for (const { label, values, status, from } of phaseCases()) {
+  for (const { label, values, status, from, here } of phaseCases()) {
     const view = phaseView(values, status);
     seen.add(`${view.key}:${from}`);
     // Still read, or not readable: the RPC failed, or it answered that the part could not read what decides it.
@@ -1016,7 +1034,7 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     else assert.equal(view.note?.jump, JUMPS[view.key], label);
     // The token only where the server takes it; the document's controls as the document allows; each lock says why once.
     assert.equal(view.tokenWritable, view.key === "done", label);
-    assert.equal(view.settingsWritable, values.activeIn === "agent-vault", label);
+    assert.equal(view.settingsWritable, here, label);
     assert.equal(view.locked === null, view.settingsWritable, label);
     // Connections' pill and sentence exactly while the document's writes are not taken (`away` of every row reached so).
     assert.deepEqual([view.routes === null, view.connections === null], [view.settingsWritable, view.settingsWritable], label);
@@ -1056,6 +1074,7 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     "keys-refused:true",
     "reading:null",
     "starting:false",
+    "unsaved:true",
     "waiting:true",
   ]);
 });

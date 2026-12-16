@@ -22,6 +22,8 @@ import {
   takeoverStatusRpc,
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
+import { importedInto, takeoverView } from "../client/sb-messages-view";
+import { phaseView } from "../client/sb-phase";
 import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type Imported, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
@@ -749,6 +751,62 @@ test("TK7: what changed since the import: a pair added is counted, the parts lef
   await host.setSettings({ ...imported, allowSameProject: {} });
   const projectRules = (await status(host)).changedSinceImport.projectRules;
   assert.deepEqual(projectRules, { changed: true, atImport: 2, now: 2 }, "prj_aaaaaaaaaaaaaaaa still has agent schedule rules");
+});
+
+/** The Messages tab's takeover card under `doc` as saved and the status the part answers now. */
+async function cardOf(host: Host, doc: Settings) {
+  const view = takeoverView(doc, { state: "read", value: await status(host) }, Date.parse(NOW));
+  return { phase: view.phase, actions: view.actions, note: view.note, hint: view.hint };
+}
+
+// The copy is one step in two halves, the keys and the record written by the part, the document by the app. The
+// copy is cut off between them when the app's save fails or the app is gone.
+test("a copy whose document was never saved (the save failed or the app is gone) stays to be copied again in the tab, and the second copy lands", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await started(t, host);
+  const doc = savedDocument(host, {});
+  assert.deepEqual((await cardOf(host, doc)).actions, ["take-over"]);
+  await host.rpc(takeoverImportRpc.name, {});
+  // The app's write of the copy (importedInto) never happens: the document stays as Paseo created it.
+  const cut = await cardOf(host, doc);
+  assert.deepEqual([cut.phase, cut.actions, cut.note], ["unsaved", ["copy-again"], null], "Copy Again, no switch to an empty document");
+  const said = [cut.hint, phaseView(doc, { state: "read", value: await status(host) }).note?.text].join(" ");
+  assert.doesNotMatch(said, /again\. Turn it on|changes there again/, "nothing advises to change Switchboard's settings");
+  // Copy Again: the part takes the import again and the app's write lands.
+  const { values } = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
+  const copied = importedInto(doc, values);
+  assert.equal(copied.problem, null);
+  await host.setSettings(copied.values);
+  assert.deepEqual((await cardOf(host, copied.values)).actions, ["copy-again", "switch"]);
+  assert.equal((await cardOf(host, copied.values)).phase, "copied");
+  assert.equal(copied.values.pairs.length, 1, "Switchboard's route is in the document");
+});
+
+test("switched back after changes made here, the tab offers Copy Again, which takes Switchboard's keys over again (the way back from refused keys) and says it replaces every setting here", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await started(t, host);
+  const { values } = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
+  const imported = applyImport(savedDocument(host, {}), values);
+  await host.setSettings(imported);
+  const here = switchTo(imported);
+  await host.setSettings(here);
+  await until(async () => (await status(host)).state === "active", "the part does the job");
+  const changed = { ...here, pairs: [] };
+  await host.setSettings(changed);
+  const back = switchBack(changed);
+  await host.setSettings(back);
+  const card = await cardOf(host, back);
+  assert.equal(card.phase, "back");
+  assert.deepEqual(card.actions, ["copy-again", "switch"]);
+  assert.match(card.note ?? "", /^Changed here since the copy/, "the changes Copy Again replaces are named");
+  assert.match(card.hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/, "not only the changes the note names");
+  // Copy Again: the part takes the import in this phase too.
+  const again = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
+  const written = importedInto(back, again.values);
+  await host.setSettings(written.values);
+  assert.equal((await cardOf(host, written.values)).phase, "copied");
 });
 
 /** A project ID as the settings hold one. */
