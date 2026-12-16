@@ -1406,8 +1406,8 @@ other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/` (a key built at r
   object of status and body is none")
 - "the least Paseo is 0.21.0 (its ProjectIcon), and README, OVERVIEW and the setup name that version and no other"
   (`test/paseo-version.test.ts`)
-- "every test name docs/invariants.md quotes is a test's name in test/, in the file its test list names for it" and
-  "every test name a Covered by list of CONTRIBUTING.md's Known classes quotes is a test's name in test/"
+- "every test name docs/invariants.md and docs/invariants/ quote is a test's name in test/, in the file its test list
+  names for it" and "every test name a Covered by list of CONTRIBUTING.md's Known classes quotes is a test's name in test/"
   (`test/doc-test-names.test.ts`)
 - "the numbers in the tab's and the listener's texts come from their constants: the port bounds, the rate limit and
   its default, the port retry" (`test/sb-messages-view.test.ts`), "the number in a session lifetime's and an account

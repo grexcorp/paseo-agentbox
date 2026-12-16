@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
@@ -100,6 +100,13 @@ test("the watch's Paseo pattern takes every name the plugin imports from Paseo's
 
 const COLLECT = readFileSync(join(import.meta.dirname, "..", ".claude/skills/upstream-watch/collect.sh"), "utf8");
 const SKILL = readFileSync(join(import.meta.dirname, "..", ".claude/skills/upstream-watch/SKILL.md"), "utf8");
+/** The invariants' pages: their index, docs/invariants.md, and each area's file in docs/invariants/. */
+const INVARIANT_FILES = [
+  "docs/invariants.md",
+  ...readdirSync(join(import.meta.dirname, "..", "docs/invariants"))
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => `docs/invariants/${name}`),
+];
 const PASEO_ANY = /^PASEO_ANY='(.*)'$/m.exec(COLLECT)![1]!;
 const PASEO_REMOVED = /^PASEO_REMOVED='(.*)'$/m.exec(COLLECT)![1]!;
 
@@ -233,7 +240,7 @@ function premisesIn(text: string): Array<{ clause: string; key: string | null }>
 }
 
 test("KE: every invariant that says what Paseo does as of a version names a premise the watch holds in SKILL.md", () => {
-  const invariants = readFileSync(join(import.meta.dirname, "..", "docs/invariants.md"), "utf8");
+  const invariants = INVARIANT_FILES.map((file) => readFileSync(join(import.meta.dirname, "..", file), "utf8")).join("\n\n");
   const premises = premisesIn(invariants);
   assert.ok(premises.length >= 3, "the C12 clauses and the schedule list's are found");
   assert.deepEqual(premises.filter((p) => p.key === null).map((p) => p.clause), [], "each names its premise");

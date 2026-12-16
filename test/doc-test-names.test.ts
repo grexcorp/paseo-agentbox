@@ -1,8 +1,8 @@
 // The pages that name tests quote them exactly (docs/invariants.md, its intro), so a renamed test leaves no stale name
 // behind. A quoted test name is every double-quoted text in an invariant's test list ("**Test:**" or "**Tests:**") of
-// docs/invariants.md or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
-// docs/invariants.md but a section's name (a heading of that page, or a quote right after a link) and an invariant's
-// own text. Each must be the name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also
+// docs/invariants/ or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
+// docs/invariants.md and docs/invariants/ but a section's name (a heading of those pages, or a quote right after a
+// link) and an invariant's own text. Each must be the name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also
 // `t.test`) whose last argument is a function, read as the compiler parses the code; a name a template literal builds
 // counts when the template can produce it and the template's own text holds at least 20 letters, so a template mostly
 // of placeholders fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test
@@ -10,9 +10,12 @@
 // (\`test/f.test.ts\`)` or `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before
 // a colon (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
 // file named are.
+// A reference to an invariant that names its area's file (`docs/invariants/<area>.md`) and its ID, before or after
+// the file, names a file there that holds that ID as a `###` heading, so a reference cannot go stale when an
+// invariant moves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { nodesIn, parseSource } from "./source-code";
@@ -107,14 +110,17 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
   return out;
 }
 
+/** The headings of `lines`, without their `#` marks. */
+const headingsOf = (lines: string[]) => lines.filter((l) => l.startsWith("#")).map((l) => l.replace(/^#+ /, ""));
+
 /**
- * The quoted test names of docs/invariants.md (`lines`, a page called `page`): those of each invariant's test list,
- * and those of its prose, every line but a heading, an invariant's text and its list.
+ * The quoted test names of an invariants' page (`lines`, a page called `page`): those of each invariant's test list,
+ * and those of its prose, every line but a heading, an invariant's text and its list. A quote that starts a heading
+ * of `headings` (the page's own, or those of all the invariants' pages) is a section's name.
  */
-function quotedNames(lines: string[], page: string, isName: (name: string) => boolean): Quote[] {
+function quotedNames(lines: string[], page: string, isName: (name: string) => boolean, headings = headingsOf(lines)): Quote[] {
   const listed = headedLists(lines, page, TESTS);
   const out = listed.flatMap((s) => s.items).flatMap((i) => quotesIn(i.text, i.where, isName, true));
-  const headings = lines.filter((l) => l.startsWith("#")).map((l) => l.replace(/^#+ /, ""));
   const inSection = (i: number) => listed.some((s) => i >= s.first && i < s.end);
   let fenced = false;
   let paragraph: Array<{ line: number; text: string }> = [];
@@ -164,7 +170,7 @@ function section(lines: string[], heading: string): { first: number; last: numbe
 /** A list item's text: its first line after the dash and its continued lines, joined with a space, and where it begins. */
 type Item = { where: string; text: string };
 
-/** The label line of an invariant's test list in docs/invariants.md, and of a known class's in CONTRIBUTING.md. */
+/** The label line of an invariant's test list in docs/invariants/, and of a known class's in CONTRIBUTING.md. */
 const TESTS = /^\*\*Tests?:\*\*$/;
 const COVERED_BY = /^\*\*Covered by:\*\*$/;
 
@@ -211,30 +217,98 @@ export function knownClasses(lines: string[], page: string): Array<{ where: stri
 }
 
 /**
- * The invariants of docs/invariants.md in `lines` (a page called `page`): each `###` section, its ID the heading's
+ * The invariants of an area's file of docs/invariants/ in `lines` (a page called `page`): each `###` section, its ID the heading's
  * first word, with its test list.
  */
 export function invariants(lines: string[], page: string): Array<{ where: string; id: string; items: Item[] }> {
   return headedLists(lines, page, TESTS).map(({ where, heading, items }) => ({ where, id: heading.split(" ")[0]!, items }));
 }
 
-const INVARIANTS = "docs/invariants.md";
+/** The invariants' index, and the folder of their areas' files. */
+const INDEX = "docs/invariants.md";
+const AREAS = "docs/invariants";
+/** The invariants' pages, each with its lines: the index, then each area's file. */
+const PAGES: Array<[string, string[]]> = [
+  INDEX,
+  ...readdirSync(join(ROOT, AREAS))
+    .filter((name) => name.endsWith(".md"))
+    .sort()
+    .map((name) => `${AREAS}/${name}`),
+].map((page) => [page, readFileSync(join(ROOT, page), "utf8").split("\n")]);
 
-test("every test name docs/invariants.md quotes is a test's name in test/, in the file its test list names for it", () => {
-  const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
-  const all = invariants(lines, INVARIANTS);
+/** An invariant's ID: capitals and a number, then letters (A5b) or a dash and a word (A4-stale), if any. */
+const ID = "[A-Z]{1,3}\\d+(?:-[a-z]+|[a-z]+)?(?![A-Za-z0-9])";
+/** An area's file, as a page outside docs/ names it or as one in docs/ links it. */
+const AREA_FILE = /(?:docs\/)?invariants\/([a-z0-9-]+)\.md/g;
+/** The ID right before an area's file: `ID in <file>`, `ID in [text](<file>`, `ID (<file>`. */
+const ID_BEFORE = new RegExp(`(${ID})\\s+(?:in\\s+\\[?|in\\s+\\[[^\\]]*\\]\\(|\\()$`);
+/** The ID right after an area's file: `<file> ID`, `<file>, ID`, `[text](<file>), ID`, `<file>, "Area", ID`. */
+const ID_AFTER = new RegExp(`^\`?\\)?(?:,?\\s+"[^"]*",)?,?\\s+(${ID})`);
+
+/** A reference to an area's file in a text: where it stands, the file, and the ID next to it, if any. */
+type Reference = { where: string; file: string; id: string | null };
+
+/** The references to an area's file in `text` (a page called `page`), each with the ID right before or after it. */
+export function invariantReferences(text: string, page: string): Reference[] {
+  return [...text.matchAll(AREA_FILE)].map((m) => {
+    const where = `${page}:${text.slice(0, m.index).split("\n").length}`;
+    const before = ID_BEFORE.exec(text.slice(Math.max(0, m.index - 80), m.index).replace(/(?:docs\/)?$/, ""));
+    const after = ID_AFTER.exec(text.slice(m.index + m[0].length, m.index + m[0].length + 80));
+    return { where, file: `${AREAS}/${m[1]}.md`, id: (before ?? after)?.[1] ?? null };
+  });
+}
+
+/** What is wrong with each reference: its file is no area's (`held`: each area file's IDs), or does not hold its ID. */
+export function staleReferences(references: Reference[], held: Map<string, Set<string>>): string[] {
+  return references.flatMap(({ where, file, id }) => {
+    const ids = held.get(file);
+    if (ids === undefined) return [`${where}: ${file} is no file in ${AREAS}/`];
+    return id === null || ids.has(id) ? [] : [`${where}: ${file} holds no invariant ${id}`];
+  });
+}
+
+/** The folders a walk for references leaves out: other checkouts, dependencies, scratch files. */
+const NOT_READ = new Set(["node_modules", ".git", "tmp", ".scratch", "worktrees"]);
+/** The files a reference to an invariant may stand in: docs, code, scripts, CI. */
+const READ = /\.(?:md|[cm]?[jt]sx?|sh|ya?ml|json)$/;
+
+/** Every file under the repo's root a reference may stand in (`READ`), but in the folders `NOT_READ` names, with its text. */
+function referringFiles(): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
+      if (entry.isDirectory() && !NOT_READ.has(entry.name)) walk(path);
+      else if (entry.isFile() && READ.test(entry.name)) out.push([path, readFileSync(join(ROOT, path), "utf8")]);
+    }
+  };
+  walk("");
+  return out;
+}
+
+test("every test name docs/invariants.md and docs/invariants/ quote is a test's name in test/, in the file its test list names for it", () => {
+  assert.ok(PAGES.length > 20, `reads the areas' files (${PAGES.length - 1})`);
+  const all = PAGES.flatMap(([page, lines]) => invariants(lines, page));
   assert.ok(all.length > 200, `reads the invariants (${all.length})`);
   assert.deepEqual(all.filter((s) => s.items.length === 0).map((s) => s.where), [], "every invariant names its tests");
   const ids = all.map((s) => s.id);
   assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "each ID heads one invariant");
-  const quotes = quotedNames(lines, INVARIANTS, isTestName);
+  const headings = PAGES.flatMap(([, lines]) => headingsOf(lines));
+  const quotes = PAGES.flatMap(([page, lines]) => quotedNames(lines, page, isTestName, headings));
   assert.ok(quotes.length > 1000, `reads the quoted names (${quotes.length})`);
   assert.deepEqual(problems(quotes), []);
 });
 
-test("docs/invariants.md stands in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
-  const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
-  assert.deepEqual(lines.flatMap((l, i) => (l.length > 400 ? [`${INVARIANTS}:${i + 1}: ${l.length}`] : [])), []);
+test("docs/invariants.md and docs/invariants/ stand in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
+  const long = PAGES.flatMap(([page, lines]) => lines.flatMap((l, i) => (l.length > 400 ? [`${page}:${i + 1}: ${l.length}`] : [])));
+  assert.deepEqual(long, []);
+});
+
+test("every reference to an invariant names the file in docs/invariants/ that holds its ID", () => {
+  const held = new Map(PAGES.slice(1).map(([page, lines]) => [page, new Set(invariants(lines, page).map((s) => s.id))]));
+  const references = referringFiles().flatMap(([file, text]) => invariantReferences(text, file));
+  assert.ok(references.filter((r) => r.id !== null).length > 50, `reads the references (${references.length})`);
+  assert.deepEqual(staleReferences(references, held), []);
 });
 
 test("the reader of test lists refuses a second list in one section and an item after the list ended", () => {
@@ -244,7 +318,7 @@ test("the reader of test lists refuses a second list in one section and an item 
   assert.deepEqual(invariants([...head, "### X2", "", "**Test:**", "", '- "d"'], "P").map((s) => s.items.length), [1, 1]);
 });
 
-test("the check of docs/invariants.md reads each invariant's test list and the prose, not an invariant's own text", () => {
+test("the check of docs/invariants/ reads each invariant's test list and the prose, not an invariant's own text", () => {
   const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   const page = [
     "## A part",
@@ -390,4 +464,36 @@ test("the check of quoted test names reads test calls, templates, quotes within 
   assert.deepEqual(problems([{ where: "here", name: own, files: ["test/doc-test-names.test.ts"] }]), []);
   assert.equal(problems([{ where: "here", name: own, files: ["test/sources.test.ts"] }]).length, 1, "a test in another file than the one named");
   assert.equal(problems([{ where: "here", name: `${own}.`, files: [] }]).length, 1, "a name no test has");
+});
+
+test("the check of invariant references finds a file that is no area's and an ID its file does not hold, before or after the file", () => {
+  const held = new Map([["docs/invariants/stop.md", new Set(["P1", "P2"])]]);
+  // Built here, so the check of the real references does not find this file's stand-in for a file that is no area's.
+  const gone = ["docs", "invariants", "gone.md"].join("/");
+  const text = [
+    "// See docs/invariants/stop.md P1, and P2 in docs/invariants/stop.md; the area alone: docs/invariants/stop.md.",
+    "(docs/invariants/stop.md, \"Stop\", P3) and P4 in [invariants](invariants/stop.md), (SR1 in",
+    `docs/invariants/stop.md) and ${gone}, and [docs/invariants/stop.md](docs/invariants/stop.md), P2`,
+  ].join("\n");
+  const references = invariantReferences(text, "F");
+  assert.deepEqual(
+    references.map((r) => [r.where, r.file, r.id]),
+    [
+      ["F:1", "docs/invariants/stop.md", "P1"],
+      ["F:1", "docs/invariants/stop.md", "P2"],
+      ["F:1", "docs/invariants/stop.md", null],
+      ["F:2", "docs/invariants/stop.md", "P3"],
+      ["F:2", "docs/invariants/stop.md", "P4"],
+      ["F:3", "docs/invariants/stop.md", "SR1"],
+      ["F:3", gone, null],
+      ["F:3", "docs/invariants/stop.md", null],
+      ["F:3", "docs/invariants/stop.md", "P2"],
+    ],
+  );
+  assert.deepEqual(staleReferences(references, held), [
+    "F:2: docs/invariants/stop.md holds no invariant P3",
+    "F:2: docs/invariants/stop.md holds no invariant P4",
+    "F:3: docs/invariants/stop.md holds no invariant SR1",
+    `F:3: ${gone} is no file in docs/invariants/`,
+  ]);
 });
