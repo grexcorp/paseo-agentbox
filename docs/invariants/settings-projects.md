@@ -1,0 +1,46 @@
+# Projects in the settings documents
+
+Code: `shared/settings.ts`, `shared/claude-settings.ts`, `shared/capped.ts`
+
+Both settings documents keep something per Paseo project: the own lists (`assignments`) and the own Claude
+accounts (`projectAccounts`). In `test/caps.test.ts`; the property tests run with their own seed (see below).
+
+### R1
+
+Each record by project takes at most `MAX_PROJECTS` (1000) projects; a larger one is refused before any key or value is
+read, so 200k projects cost no work per project.
+Both records use the one schema `projectRecord`, and no settings document has a record or list that is not capped this
+way.
+
+**Test:**
+
+- "a settings document past a cap is refused before any item of it is read"
+- "a huge record of projects is refused at the cost of listing its keys: 200k with own services, 200k with own account"
+- "the settings documents cap their lists and records only through shared/capped.ts, which checks the cap first"
+
+### R2
+
+A change of a project's own list (`setAssignment`) or own account (`setProjectAccount`), applied to any valid document
+near or at the cap, gives a document the schema takes: one that would add a project past `MAX_PROJECTS` (or a list past
+`MAX_ENTRIES`) leaves the document as it is (the same object) and says why in one sentence (for a project's own list by
+a code, `OwnListProblem`, which the Agent Vault tab words by `OWN_LIST_TEXTS` and the Connections sheet by its own
+words, A8); otherwise it sets or removes exactly that project's entry.
+A change of the default services (`setDefaultServices`) does the same for a list past `MAX_ENTRIES`, and otherwise sets
+only the defaults.
+Changing or removing a project's entry works at the cap, and frees a place for another project.
+Whether a project can be added is checked in one place, `canAddProject`.
+Adding a Claude account (`addAccount`) to any valid document near or at the cap gives a document the schema takes: past
+`MAX_ACCOUNTS` (20), or with a name not valid or in the list already, it leaves the document as it is and says why in
+one sentence; otherwise it adds exactly that account at the end.
+Whether an account can be added is checked in one place, `canAddAccount`, which the screen asks too.
+
+**Test:**
+
+- "a change of a project's services keeps the settings valid: past a cap it changes nothing and says why"
+- "a change of the default services keeps the settings valid: past the cap it changes nothing and says why"
+- "a change of a project's account keeps the settings valid: past the cap it changes nothing and says why"
+- "at the cap, a project's own entry can still change or go, and then another project can take its place"
+- "adding an account keeps the settings valid: past the cap, or a name in the list or not valid, it changes nothing and
+  says why"
+
+That the app shows the sentence as a toast is not tested.

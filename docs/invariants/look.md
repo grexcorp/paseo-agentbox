@@ -1,0 +1,243 @@
+# Look
+
+Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/tab-projects.ts`, `client/type-scale.ts`
+
+One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` draw it, the numbers they share live
+in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
+`client/type-scale.ts`. Most of these checks read the screens' code (`test/look.test.ts`); the radius, the map node's
+name, the labels, the card lines, the project mark and the text sizes read it parsed. A size below is the one at
+Paseo's default Interface size on the web (scale 1); what holds text is drawn at the Interface size (L10).
+
+### L1
+
+Every More is one panel (`Facts`): inside the card, under a hairline in the tab's card line, inset by the card's
+padding, on the card's own fill (no fill of its own).
+Each fact is a line at least `MORE_LINE` (44 px) high, with a hairline in the theme's border between lines: the label in
+quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
+the values leave (N8); then the value, its pill and its action at the line's right end.
+Learn More's row (`LearnMore`) is at least as high, as in the sheet.
+A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Claude
+account: Studio, the active account.
+Open in Claude Accounts*), the raised surface while pressed (every text on it at 4.5:1 or more), and only a chevron at
+its right end (`JumpChevron`), no jump words; a button that does something else keeps its words.
+What such a line reads is worked out once per line by `spokenLine` (`client/ui-texts.ts`), the same wide and stacked,
+the tab named by `openIn`.
+A value drawn as a piece carries its words (`spoken`), which the type `Fact` needs wherever such a value has a jump, so
+no line is read as the tab alone; Connections' view model gives them: an account's name, then how it is used (its first
+letter in lower case), or without an account how it gets none; the services' chips, or what it says without them.
+Boxes' More, Connections' More, Scheduled runs' More (a run's, and a Needs a look row's) and Messages' More (the
+takeover's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` sizes a view by
+`MORE_LINE`, `MORE_LABEL` or `moreLabel` (under any import name), and in the Boxes, Connections, Scheduled runs,
+Messages and threads screens a More's lines, found by type, go only to `Facts`, `ProjectFacts` or `MoreDetails`, each of
+which draws one `Facts`.
+
+**Test:**
+
+- "L1: every More is the one panel: inset by the card's padding, on the card's fill, the label in a MORE_LABEL column,
+  lines MORE_LINE high with a hairline between"
+- "L1: the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed
+  elsewhere"
+- "L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in
+  Boxes, Connections, Scheduled runs, Messages and the threads screen is a Facts"
+- "L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
+  one"
+- in `test/connections.list.test.ts`: "L1: a More line that leads to another tab is pressed as a whole, read with its
+  label, its value and the tab it opens, and shows only a chevron at its right end", "L1: a More line that leads to
+  another tab says its label, its value and the tab it opens, wide and stacked alike", "L1: a More line whose value is a
+  piece cannot lead to another tab without its spoken value: the type needs it"
+- in `test/visuals.test.ts`: "L1: a pressed More line: in every Paseo theme each text on it reads at 4.5:1 or more on
+  the raised surface it takes"
+
+### L2
+
+A tab's summary line is one piece (`SummaryLine`, `client/visuals.tsx`), drawn once by each tab that has one (Boxes,
+Scheduled runs, the threads screen), which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh* right
+after it as the quiet plain button (14 px, 32 px high at scale 1, no underline), never a text link; the tab's own
+buttons at the line's end (Boxes' groups button and *New Box…*).
+Its words live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
+
+**Test:**
+
+- "L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line
+  drawn by hand"
+- "L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as the quiet
+  plain button, never a text link; the tab's own buttons at the end"
+
+### L3
+
+Every rectangular card, tile, notice and the map card has the radius `CARD_RADIUS` (8 px); a project's own card keeps
+`PROJECT_CARD`'s radii, a pill is fully round (9999), a map node keeps `MAP.node.radius`.
+No radius in `client/` is written by hand: a small shape (a dot, a mark, a radio, a meter's track, a chip, a text field)
+takes its radius by name from `SMALL_RADIUS`, a map line its own; a shape that grows with the text (an account's mark, a
+radio's ring, a map node) takes the type scale's `px` of its named radius.
+The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`, `PROJECT_CARD`'s
+radii, `MAP.node.radius`, `SMALL_RADIUS.*`, a map line's `MAP.line.strong` and corner `Piece.size`, 9999, and
+`TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text.
+
+**Test:**
+
+- "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written"
+- "L3: every card, tile, notice and the map card has the one radius of 8; a project card, a pill and a map node keep
+  their own, small shapes are named"
+
+### L4
+
+Wherever an account's name stands it is the account piece (`AccountPiece`): its mark, its name, then how it is used in
+quiet text: the Claude accounts card head, the Boxes fact *Claude account*, the Connections rows, More and map.
+Its mark is the one the Connections tab draws; no piece in `client/` is drawn with `mark` left out, null or undefined (a
+piece without an account gets a null mark only from its data, as *No account*).
+Limit: the Claude accounts tab's project picker is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
+account's name without its mark.
+
+**Test:**
+
+- "L4: an account's name stands as the account piece, with its mark: the Claude accounts card head, the Boxes fact
+  Claude account and Connections' More"
+- in `test/claude.view.test.ts`: "L4: each account's mark is the one the Connections tab draws: its title's initial, on
+  the colour of its place in the list"
+- in `test/boxes.view.test.ts`: "a project's Claude account: its own or the active one, with the latest 5-hour and
+  weekly share as on the accounts tab"
+
+### L5
+
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
+head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
+at the line's right end); no pill stands at a line's right end.
+Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
+lines stack, and its list by routes puts the pill at the left of its own line on a phone.
+Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which lays them out.
+
+**Test:**
+
+- "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before
+  the action, never at the right end"
+
+### L6
+
+Every button, toggle and jump label is in Title Case, as Apple writes it, and the check follows each to its text, also
+through a shorthand property and into a More line's jump (`FactJump.label`); a literal given to `titleCase` or
+`asWritten` is checked as written; a label it cannot follow (a template placeholder that is no text, a spread, a `let`,
+an object without a type) fails.
+Every disclosure toggle says *Less* while open and *More*, or what it opens (*Learn More*, *Advanced*, *Choose*,
+*Details*), while closed, in each screen: a `Button` with `expanded` (also on a negated state), any choice between two
+disclosure words without it, `LearnMore`, `RowNotice` (`labels.hide`); a choice on another state than the toggle's fails
+as one the check cannot follow.
+State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIBUTING.md)).
+
+**Test:**
+
+- In `test/ui-texts.test.ts`: "L6: Title Case as Apple writes it: every word capitalised but a, an, the, and, or, of,
+  in, on, to, for inside", "L6: the label check follows a label to its text through a view model's interface and a texts
+  module, and finds sentence case", "L6: the label check cannot be passed by a placeholder, a spread, a reassigned let
+  or an untyped object: each is a label it cannot follow", "L6: the label check reads a literal given to titleCase or
+  asWritten as written, follows a shorthand, and follows a More line's jump", "L6: every button, toggle and jump label
+  in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
+  word: on its state, from LearnMore, and in a Paseo settings row", "L6: the toggle check finds a toggle without
+  expanded, an inverted one, one on another state, and RowNotice's open word", "L6: every disclosure toggle says Less
+  while open, checked in each screen: Boxes' More and Advanced, Scheduled runs' More, Messages' More and Advanced, the
+  Connections sheet's Details and its text too"
+- in `test/boxes.view.test.ts`: "B19: while a job runs its row shows the job's word with a spinner, and nothing else can
+  be started there"
+
+### L7
+
+The strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone (Boxes,
+Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border.
+A tab is its screen's import graph: a client file only the strong tabs' screens reach, however deep, is theirs (a new
+file `boxes-screen.tsx` imports counts as Boxes), one only the other screens reach takes Paseo's border, and one both
+reach is shared and takes the tab's line as its `lines` prop.
+A card piece and `cardLineColor` count under any import name, a namespace import or a const that stands for them.
+The stronger colours' line, also through a name that holds them, and an opened card's edge are read only in a strong
+tab; elsewhere the stronger colours handed on (an argument, a return, a property) are refused as untraceable.
+No client file of the Boxes, Connections, Scheduled runs, Messages and threads screens' import graph draws a card edge
+in the theme's border by hand, found with the type checker through any name that holds the theme's colours (a prop
+`colors`, a parameter `theme.colors` is passed to, a copy, a const, a shorthand).
+
+**Test:**
+
+- In `test/visuals.test.ts`: "L7: the card line check finds a card in Boxes or Connections without the strong line, and
+  a card elsewhere with it", "L7: the strong tabs are the import graphs of the Boxes, Connections, Scheduled runs,
+  Messages and threads screens: a file only they import is theirs, one both kinds import is shared", "L7: the strong
+  card line only in Boxes, Connections, Scheduled runs, Messages and the threads screen, Paseo's border on the plugin's
+  cards in every other tab", "the card line check finds the theme's border however it is written, and only the theme's",
+  "the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to
+  controls and to rows inside Paseo's own cards"
+
+### L8
+
+A group's count is the count pill after its title (`CountPill`): a folding section's, a section's of the Connections
+list (what follows the count after the pill, never joined into one line) and the map card's; its quiet text reads at
+4.5:1 or more on the pill in every Paseo theme.
+A project's name on a map node is exactly the base size (14 px at scale 1) at weight 600, with nothing after it to
+change the size.
+
+**Test:**
+
+- "L8: the map card's count and a list section's count are the count pill, and a project's name on a map node is exactly
+  the base size (14 at Paseo's default)/600"
+- in `test/connections.list.test.ts`: "a count and what follows it: the count pill, then what follows as its own quiet
+  text, for a section of the list and a card of the map alike; never joined into one line"
+- in `test/visuals.test.ts`: "in every Paseo theme a count pill's quiet text is readable on the pill's raised surface
+  (4.5:1 or more)"
+
+### L9
+
+A project's mark stands before its name in every list of the Boxes, Connections and Scheduled runs tabs and the threads
+screen that names a project: Connections' rows by projects, its pick lines (by account and by service), the two projects
+of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot), Boxes' rows, and
+Scheduled runs' rows and More, the threads screen's routes and Connections' route lines in More (`ProjectName`,
+`client/visuals.tsx`).
+One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
+`PROJECT_MARK.size` (`client/shapes.ts`) at the type scale, found by the project's ID among the references
+`useTabProjects` keeps beside the plain projects (`client/tab-projects.ts`), hidden from screen readers
+(`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`, `aria-hidden`), since the name stands
+beside it and the icon's fallback initial would be read.
+Without a reference its slot stays empty at the same size, so the names line up and a row never shifts.
+It cuts no column: at every Interface size the list's title column holds it, its gap and the longest More label, and at
+the map's least width a project node and Boxes' title hold it and a name of ten characters.
+The icon check reads code parsed, finds `ProjectIcon` under another import name, re-exported, through a namespace
+import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module, and outside `ProjectMark`.
+
+**Test:**
+
+- In `test/project-mark.test.ts`: "L9: Paseo's ProjectIcon is drawn only inside ProjectMark", "L9: the icon check finds
+  ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace, at run time or
+  re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
+  in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
+  list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName",
+  "L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its
+  mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
+  "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node
+  and Boxes' title it and a name"
+
+### L10
+
+The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own does: one type scale
+(`typeScale` in `client/type-scale.ts`) reads Paseo's base text size from the theme (`theme.fontSize.base`, which Paseo
+before 0.21 does not give), keeps it within Paseo's range (10 to 21) and scales by it over 14: small 12/18, a row's
+quiet text 13, base 14/20, a tab's title 24/30, a tile's number 28/32, and `px` of any other size, each rounded as Paseo
+rounds its own (`Math.round(X * base / 14)`), so small and base are exactly Paseo's own `sm` and `base`.
+Without sizes, or with a base that is no positive number, every size is the one at 14.
+Every `fontSize` and `lineHeight` in `client/` comes from the scale, never a number or one of the old fixed sizes
+(`SMALL`, `BASE`, `TITLE`, `NUMBER` and their line heights, gone from `client/visuals.tsx`); a number stands only as the
+one argument of the scale's `px`.
+The pieces and screens read the scale from the theme they are given, so they redraw at a new size.
+What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
+dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
+fields), the search field's width, the width from which a notice's jump wraps under its sentence, Boxes' title and a
+dialog field's least width, the chevron's column and the Connections tab's columns (N8); paddings, gaps, lanes,
+hairlines and card radii stay.
+
+**Test:**
+
+- In `test/type-scale.test.ts`: "L10: without Paseo's sizes, or with sizes it cannot read, every size is today's", "L10:
+  at Paseo's default Interface size on the web (base 14) every size is today's", "L10: for every Interface size Paseo
+  offers (base 10 to 21), every size is Paseo's own rounding of today's", "L10: an Interface size outside Paseo's range
+  clamps to its end"
+- in `test/look.test.ts`: "L10: the type size check finds a text size or line height written by hand, however it is
+  written", "L10: every text size and line height in client/ comes from the type scale of Paseo's Interface size, and
+  the old fixed sizes are gone", "L10: the field height check finds a text field whose height does not grow with its
+  text, however its style is written", "L10: every text field in client/ grows with its text: its height and its
+  holder's come from the type scale"
+- in `test/connections.choice.test.ts`: "N12: a map wider than the tab shows the list, and says so in one plain
+  sentence" (the notice's column)
