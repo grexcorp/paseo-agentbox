@@ -15,7 +15,7 @@ import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
-import { answer, anyHost, component, inputs, NOW, params, ROUTES, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, component, inputs, NOW, pair, params, read, ROUTES, stringsIn } from "./connections.fixtures";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { underOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
@@ -1439,12 +1439,20 @@ test("N13: route lines on screen: each leaves its sender's left edge and reaches
       for (const p of d.pieces) for (const value of [p.left, p.top]) assert.ok(Math.abs(value * ratio - Math.round(value * ratio)) < 1e-6, `${value} at ${ratio}x`);
       assert.ok(d.pieces.every((p) => p.left >= d.lane - d.stroke - 1 && p.left <= Math.max(start.x, end.x)), JSON.stringify(d.pieces));
     }
-    // The shorter a route, the nearer its lane to the projects.
-    const span = (d: Route) => Math.abs(d.points[0]!.y - d.points[3]!.y);
-    for (const a of routeLines) for (const b of routeLines) if (span(a) + 2 * 2 * step * (v.ports + 1) < span(b)) assert.ok(a.lane > b.lane, `${edge(a)} ${edge(b)}`);
+    // The shorter a route in rows, the nearer its lane to the projects. Its length on screen is no measure: its ports
+    // and where each node's middle falls on the ports' rows move its ends, so a route a row longer can be shorter there.
+    const row = new Map([...nodes].filter(([, n]) => n.column === "projects").sort(([, a], [, b]) => a.rect.y - b.rect.y).map(([id], i) => [id, i]));
+    const rows = (d: Route) => Math.abs(row.get(d.from)! - row.get(d.to)!);
+    for (const a of routeLines) for (const b of routeLines) if (rows(a) < rows(b)) assert.ok(a.lane > b.lane, `${edge(a)} ${edge(b)}`);
     return routeLines.length;
   };
   for (const ratio of [1, 2, 2.625]) assert.equal(check(mapView(connectionsModel(inputs(ROUTES)), null), ratio), 4);
+  // Two routes three rows long, one down and one up (seed 138723842): on screen the one up is shorter by its ports
+  // and by where each node's middle falls on the ports' rows, yet as long in rows, so either lane may be the nearer.
+  const six = ["a", "b", "c", "d", "e", "f"].map((t) => ({ id: `p-${t}`, rootPath: `/srv/${t}`, title: t }));
+  const pairs = [pair("p-b", "p-e"), pair("p-f", "p-c")];
+  const messages = { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), pairs };
+  assert.equal(check(mapView(connectionsModel(inputs({ ...ROUTES, projects: six, messages, notes: read([]) })), null), 2), 2);
   fc.assert(
     fc.property(anyHost, ({ inputs: given }) => {
       const m = connectionsModel(given);
