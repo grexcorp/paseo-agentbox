@@ -200,12 +200,14 @@ export function boxesForProjects(
   };
   const folders = count(projects, (p) => boxNameOf(p.rootPath));
   const names = count(boxes, (b) => b.name);
+  // A name the list has once, the only one that reaches the lookup, has one box: found once, not by a walk per project.
+  const byName = new Map(boxes.map((b) => [b.name, b]));
   const shown = new Set<Box>();
   const matched = projects.map(({ id, rootPath }): { id: string; match: BoxMatch } => {
     const name = boxNameOf(rootPath);
     if (name === null) return { id, match: { kind: "noName" } };
     if ((folders.get(name) ?? 0) > 1 || (names.get(name) ?? 0) > 1) return { id, match: { kind: "ambiguous" } };
-    const box = boxes.find((b) => b.name === name);
+    const box = byName.get(name);
     if (!box) return { id, match: { kind: "none" } };
     shown.add(box);
     return { id, match: { kind: "box", box } };

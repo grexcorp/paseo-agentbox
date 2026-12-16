@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The *Boxes* tab finds each project's box, each row's group and each row's job once per drawing, so it stays quick
+  with thousands of projects.
 - Messages and scheduled runs: once its time limit has passed, the handler of a finished turn starts no more reads
   or writes, so it no longer runs past its limit when Paseo answers reads at once and writes slowly; the same holds
   for the settings screen's calls of the *Messages* and *Scheduled runs* tabs.

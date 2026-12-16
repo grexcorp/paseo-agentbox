@@ -33,10 +33,11 @@ import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { NOT_CHECKED } from "../shared/claude-texts";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, boxActionArgv, NO_BOX, type BoxJob } from "../shared/box-actions";
-import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MEMORY_SIZES, type Box } from "../shared/boxes";
-import type { BoxProfile } from "../shared/box-profiles";
+import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, type Box } from "../shared/boxes";
+import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
+import { underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -1333,4 +1334,81 @@ test("without a box overview the groups button stays in the top line, as Move st
   assert.ok(topLine.length > 0);
   assert.equal(topLine.match(/\breturn\b/g)?.length, 1, "one return in TopLine");
   assert.equal(topLine.match(/view\.groupsButton/g)?.length, 2, "the groups button drawn once");
+});
+
+// ---- Cost at the schema's limits ---------------------------------------------------------------
+
+/**
+ * The view of `n` projects, each in a folder `box-NNNNN`, with the box list's cap of boxes (one for each of the first
+ * projects), its profiles at their cap, 1000 jobs (the answer has no cap of jobs) of names no row has, and the groups
+ * document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap, so
+ * the sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and
+ * while it loads. Measured on a quiet machine at the sizes: about 30, 55 and 80 ms (most of it the boxes' profile and
+ * memory choices, bounded by the caps); with a walk per project over the boxes, per row over the groups and per row
+ * over the jobs, about 100, 185 and 435 ms, over the budget at each size.
+ */
+const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
+  [1000, 60],
+  [3000, 120],
+  [10_000, 250],
+];
+
+test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with 1000 boxes, 50 profiles, 1000 jobs and the groups at their caps", () => {
+  const pad = (i: number) => String(i).padStart(5, "0");
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const full = answer(
+    range(MAX_BOXES).map((i) => box(`box-${pad(i)}`, { state: i % 3 === 0 ? "running" : "exited", profile: `prof-${i % MAX_PROFILES}` })),
+    {
+      profiles: range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" })),
+      jobs: range(1000).map((i) => job(`job-${pad(i)}`, { action: "start" })),
+    },
+  );
+  const saved = boxGroupsSchema.parse({
+    groups: range(MAX_GROUPS).map((i) => ({ id: `g${i}`, name: `Group ${i}` })),
+    memberOf: Object.fromEntries(range(MAX_MEMBERSHIPS).map((i) => [`box:box-${pad(i)}`, `g${i % MAX_GROUPS}`])),
+  });
+  const g = groups(saved);
+  const projects = (n: number) => range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/box-${pad(i)}`, title: `Project ${pad(i)}` }));
+  underOnLongList("boxesView", `projects with ${MAX_BOXES} boxes and the groups at their caps`, VIEW_BUDGETS, projects, (list) => {
+    boxesView(list, full, NOW, NO_TAB_STATE, g);
+    boxesView(list, "loading", NOW, NO_TAB_STATE, g);
+  });
+});
+
+test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names its group", () => {
+  fc.assert(
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
+      const saved = g.saved;
+      if (saved === null || saved === "unread" || saved.groups.length === 0) return;
+      for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        const view = boxesView(projects, result, NOW, state, g);
+        const all = [...view.projects, ...view.others];
+        const groupOfRow = (r: BoxRow): BoxGroups["groups"][number] | undefined => {
+          const member = r.group === null || !Object.hasOwn(saved.memberOf, r.group) ? undefined : saved.memberOf[r.group];
+          return saved.groups.find((x) => x.id === member);
+        };
+        const walked: Array<[string, BoxRow[]]> = saved.groups.map((x) => [x.id, all.filter((r) => groupOfRow(r)?.id === x.id)]);
+        const rest = all.filter((r) => groupOfRow(r) === undefined);
+        if (rest.length > 0) walked.push(["other", rest]);
+        assert.deepEqual(
+          view.sections.map((s) => [s.id, s.rows]),
+          walked,
+        );
+        for (const r of all) assert.equal(r.move, r.group === null ? null : BOX_TEXTS.inGroupOr(groupOfRow(r)?.name ?? null));
+      }
+    }),
+    params,
+  );
+});
+
+test("B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only job of that name", () => {
+  fc.assert(
+    fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 6 }), anyTab, (projects, boxes, jobs, state) => {
+      const firsts = (jobs as BoxJob[]).filter((j, i, all) => all.findIndex((k) => k.name === j.name) === i);
+      // The poll interval reads every job (any one under way polls fast), the rows only the first of a name.
+      const rows = (list: BoxJob[]) => ({ ...boxesView(projects, answer(boxes as Box[], { jobs: list }), NOW, state), pollMs: null });
+      assert.deepEqual(rows(jobs as BoxJob[]), rows(firsts));
+    }),
+    params,
+  );
 });

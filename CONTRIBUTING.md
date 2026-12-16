@@ -821,6 +821,9 @@ Every view over lists from outside stands in a cost test: one that makes it from
 without a cap far past any real host, within a fixed budget that a walk per item fails (`underOnLongList` in
 `test/linear-cost.ts`); a new view comes with its cost test.
 The Connections list and map stand in one (N4, N10, N11); the views that do not yet are open below.
+The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
+in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` in `client/boxes-view.ts`) and stands in one
+too (B10).
 Open, each planned for a pull request of its own: the conflict check of a bundle (`conflictsWith` and `findConflicts`
 in `shared/hosts.ts`, as `shared/assignment.ts` calls them) is cubic in its members, and the catalog from Infisical
 has no cap before that work (planned: a linear check, and a cap `MAX_CATALOG` that `listServices` enforces before the
@@ -830,8 +833,7 @@ work; server side); the plugin's own files are read to their end without a size 
 (planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): the
 Connections model makes every account's card anew for each project to say how it gets its account (`howOf` in
 `connectionsModel` through `claudeProjectView`: about 1.7 s per drawing at 1000 projects with 20 accounts, each with a
-token date, and 1000 projects with an account of their own), the Boxes tab finds a project's box and a group's rows by
-a walk each (`boxesForProjects` in `shared/boxes.ts`, `sectionsOf` in `client/boxes-view.ts`), a project's sheet and
+token date, and 1000 projects with an account of their own), a project's sheet and
 the lines of removed projects walk the projects and the rules per route (`sheetView` and `leftOf` in
 `client/connections-sheet-view.ts`), Scheduled runs and its tile walk the document's schedules per schedule Paseo
 lists (`runsView`, `runsTile`), a route's state walks the rules and the notes per route (`pairRule` and `notesOf`,
@@ -845,6 +847,11 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`), which also needs 
 - SR9 (`test/sb-core.test.ts`, `test/sb-answer.test.ts`)
 - the cost tests of C10 (`test/claude.model.test.ts`) and B6 (`test/boxes.test.ts`), each on text growing to a million
   characters (`underOnLongText` in `test/linear-cost.ts`)
+- B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made in a fixed budget:
+  1000, 3000 and 10000 projects with 1000 boxes, 50 profiles, 1000 jobs and the groups at their caps", with "G5: every
+  section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names
+  its group" and "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only
+  job of that name"
 - SN7: "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
   projects and 20,000 models" in `test/sb-pair-notes.test.ts`
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` in `test/linear-cost.ts`)

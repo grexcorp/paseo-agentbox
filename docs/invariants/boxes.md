@@ -134,12 +134,18 @@ directly).
 
 Without a box overview (`available` false, or the call failed) the tab shows one note and no box data at any project;
 with one, each project shows its box or why it has none, and every box no project maps to is listed apart.
+The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
+the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
+(`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` and `sectionsOf` in
+`client/boxes-view.ts`).
 
 **Test:**
 
 - "B10: without a box overview on the host: one calm note, no box data at any project"
 - "B10: a project whose folder name is no box name, or is shared by two projects: no button, a plain hint"
 - "B10: boxes no project maps to are listed apart, in the list's order, each once; none is the shared box"
+- "B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with
+  1000 boxes, 50 profiles, 1000 jobs and the groups at their caps" (`underOnLongList` in `test/linear-cost.ts`)
 
 ### B11
 
@@ -282,6 +288,7 @@ outcome shows, as one fixed sentence (a failure's fixed reason only behind *Deta
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
 minute.
+A name with several jobs shows at its row the first job the answer lists.
 
 **Test:**
 
@@ -291,6 +298,8 @@ minute.
   minute"
 - "B19: a finished job's outcome as one sentence under its row; Details only for a failure, with the fixed reason"
 - "B19: a profile or memory change ends like Set Up Again: in use says so, a refusal or failure says it couldn't change"
+- "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only job of that
+  name"
 
 ### B20
 

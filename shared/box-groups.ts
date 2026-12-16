@@ -119,9 +119,17 @@ const has = (memberOf: Readonly<Record<string, string>>, key: string) => Object.
 
 /** The group `key` is in, when that group exists; else null. */
 export function groupOf(doc: BoxGroups, key: string | null): BoxGroup | null {
-  if (key === null || !has(doc.memberOf, key)) return null;
-  const id = doc.memberOf[key];
-  return doc.groups.find((g) => g.id === id) ?? null;
+  return groupsOf(doc)(key);
+}
+
+/**
+ * `groupOf` for many keys: the groups found by ID through a map made once, the first of an ID as `find` meets it, never
+ * by a walk over the groups per key.
+ */
+export function groupsOf(doc: BoxGroups): (key: string | null) => BoxGroup | null {
+  const byId = new Map<string, BoxGroup>();
+  for (const g of doc.groups) if (!byId.has(g.id)) byId.set(g.id, g);
+  return (key) => (key === null || !has(doc.memberOf, key) ? null : (byId.get(doc.memberOf[key]!) ?? null));
 }
 
 /** The group named `name` (trimmed, ignoring case); else null. */
