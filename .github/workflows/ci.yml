@@ -34,10 +34,8 @@ jobs:
       - name: Build with Paseo's own compiler
         run: npm run build:check
 
-  # The whole suite three more times, each round with a new seed: every random test (each file that reads FC_SEED)
-  # runs on other inputs, and every test that waits on real time or real processes is repeated, without a list to
-  # keep. The seed comes from the range FC_SEED takes (test/switchboard/property.ts); the log and a notice name it,
-  # and FC_SEED=<seed> reproduces a failure.
+  # The whole suite three more times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
+  # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
   stress:
     runs-on: ubuntu-latest
     timeout-minutes: 20
