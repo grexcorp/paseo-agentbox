@@ -11,6 +11,7 @@ import type { PaseoCalls } from "../server/stop";
 import type { ListedSchedule } from "../server/switchboard/agent-schedules";
 import { decideDone } from "../server/switchboard/done-decision";
 import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
+import * as requestDecision from "../server/switchboard/request-decision";
 import {
   decideDelete,
   decideList,
@@ -290,20 +291,43 @@ function tokenReplacedAt(flipAt: number) {
   return { ctx: requestContext(reads, fields as unknown as ContextFields), settingsReads: () => settingsReads };
 }
 
-/** Every decision of a request's routes, made on `ctx`: allowed, or refused with its reason. */
-const DECISIONS: Record<string, (ctx: RequestContext) => Promise<{ ok: boolean; reason?: string }>> = {
-  "a message's create": (ctx) => decideMessage(ctx, BETA.name, { write: "create-agent" }),
-  "a message's record": (ctx) => decideMessage(ctx, BETA.name, { write: "write-record", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
-  "a message's send": (ctx) => decideMessage(ctx, BETA.name, { write: "send-message", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
-  "a reply's count": (ctx) => decideReply(ctx, null),
-  "a reply's send": (ctx) => decideReply(ctx, HELD),
-  "a schedule's create": (ctx) => decideSchedule(ctx, { ...VALID }),
-  "the schedule list": (ctx) => decideList(ctx),
-  "a schedule's delete": (ctx) => decideDelete(ctx, "a0000001"),
+/**
+ * Every decision of a request's routes, made on `ctx`: allowed, or refused with its reason. Keyed by the function of
+ * `request-decision.ts` each case calls, so a new decision there is missed only by a test that fails (below).
+ */
+const DECISIONS: Record<string, Record<string, (ctx: RequestContext) => Promise<{ ok: boolean; reason?: string }>>> = {
+  decideMessage: {
+    "a message's create": (ctx) => decideMessage(ctx, BETA.name, { write: "create-agent" }),
+    "a message's record": (ctx) => decideMessage(ctx, BETA.name, { write: "write-record", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+    "a message's send": (ctx) => decideMessage(ctx, BETA.name, { write: "send-message", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+  },
+  decideReply: {
+    "a reply's count": (ctx) => decideReply(ctx, null),
+    "a reply's send": (ctx) => decideReply(ctx, HELD),
+  },
+  decideSchedule: { "a schedule's create": (ctx) => decideSchedule(ctx, { ...VALID }) },
+  decideList: { "the schedule list": (ctx) => decideList(ctx) },
+  decideDelete: { "a schedule's delete": (ctx) => decideDelete(ctx, "a0000001") },
 };
 
+/**
+ * The decisions of `request-decision.ts` that are not a request's decision before a write or answer: the owner's push
+ * after a create reads the settings alone, without the request's token (SX1), and the owner's delete is the owner's,
+ * with no request and no token.
+ */
+const OTHER_DECISIONS = ["decideOwnerDelete", "decidePush"];
+
+test("the list of a request's decisions names every decision request-decision.ts exports", () => {
+  const exported = Object.entries(requestDecision)
+    .filter(([name, value]) => name.startsWith("decide") && typeof value === "function")
+    .map(([name]) => name)
+    .filter((name) => !OTHER_DECISIONS.includes(name))
+    .sort();
+  assert.deepEqual(Object.keys(DECISIONS).sort(), exported);
+});
+
 test("every decision of a request refuses a service token replaced while any of its settings reads ran", async () => {
-  for (const [what, decide] of Object.entries(DECISIONS)) {
+  for (const [what, decide] of Object.values(DECISIONS).flatMap((cases) => Object.entries(cases))) {
     // Without a change, the decision allows; how many settings reads it makes is what is varied below.
     const unchanged = tokenReplacedAt(Infinity);
     const allowed = await decide(unchanged.ctx);

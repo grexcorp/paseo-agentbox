@@ -3627,7 +3627,8 @@ write of a change of the keys, held ahead of it is a call of the flow (`test/sb-
   module from holding `Reads` of its own: `writes.ts` holds one for stage 1's writes and the owner's delete, and
   `requests.ts` could import `createReads` from `reads.ts`; a call of Paseo's API itself is kept in `reads.ts` by the
   module rules. The settings are kept apart from the other reads, so a decision reads them only through `jobSettings`:
-  "every decision of a request refuses a service token replaced while any of its settings reads ran" in
+  "every decision of a request refuses a service token replaced while any of its settings reads ran", and "the list of
+  a request's decisions names every decision request-decision.ts exports", so a new one is not left out, in
   `test/sb-fresh-decision.test.ts`
 - What decides uses the secret held after the last read, keys taken over meanwhile included: "the owner's delete
   verifies the mark with the secret held after its last read: keys taken over meanwhile count", "a run's decision
