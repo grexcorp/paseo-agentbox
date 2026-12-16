@@ -31,6 +31,7 @@ import {
   verifyThread,
   type ThreadFields,
 } from "../server/switchboard/keys";
+import { KeyFolder } from "../server/switchboard/key-folder";
 import { allowed } from "./switchboard/harness";
 
 const STOPPED = "The plugin stopped";
@@ -243,7 +244,7 @@ async function refused(opening: Promise<unknown>, code: string, secrets: readonl
 
 test("the first open creates a secret of 32 random bytes and its fingerprint, folder 0700 and files 0600; no token hash", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.deepEqual(f.names(), ["fingerprint", "secret"]);
   assert.match(f.read("secret"), HEX64);
   assert.match(f.read("fingerprint"), HEX64);
@@ -252,31 +253,31 @@ test("the first open creates a secret of 32 random bytes and its fingerprint, fo
   assert.equal(lstatSync(f.sb).mode & 0o777, 0o700);
   assert.equal(lstatSync(f.dir).mode & 0o777, 0o700);
   for (const name of f.names()) assert.equal(lstatSync(f.file(name)).mode & 0o777, 0o600, name);
-  const again = await SwitchboardKeys.open(f.data);
+  const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(again.secret.toString("hex"), keys.secret.toString("hex"), "the secret is kept");
   using g = folder();
-  assert.notEqual((await SwitchboardKeys.open(g.data)).secret.toString("hex"), keys.secret.toString("hex"), "each host its own");
+  assert.notEqual((await SwitchboardKeys.open(KeyFolder.in(g.data))).secret.toString("hex"), keys.secret.toString("hex"), "each host its own");
 });
 
 test("a token hash set is kept with a new fingerprint and read back on the next open", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   const before = f.read("fingerprint");
   await keys.setTokenHash(HASH_1, allowed);
   assert.deepEqual(keys.tokenHash(), HASH_1);
   assert.equal(f.read("token-sha256"), HASH_1.toString("hex"));
   assert.equal(lstatSync(f.file("token-sha256")).mode & 0o777, 0o600);
   assert.notEqual(f.read("fingerprint"), before);
-  const again = await SwitchboardKeys.open(f.data);
+  const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.deepEqual(again.tokenHash(), HASH_1);
   assert.equal(again.secret.toString("hex"), keys.secret.toString("hex"));
   await again.setTokenHash(HASH_2, allowed);
-  assert.deepEqual((await SwitchboardKeys.open(f.data)).tokenHash(), HASH_2);
+  assert.deepEqual((await SwitchboardKeys.open(KeyFolder.in(f.data))).tokenHash(), HASH_2);
 });
 
 test("a token hash that is not 32 bytes is refused and nothing changes", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.setTokenHash(HASH_1, allowed);
   const before = f.snapshot();
   for (const bad of [Buffer.alloc(0), HASH_1.subarray(1), Buffer.concat([HASH_1, Buffer.from([1])])]) {
@@ -288,7 +289,7 @@ test("a token hash that is not 32 bytes is refused and nothing changes", async (
 
 test("the values held cannot be changed through what the keys hand out", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.setTokenHash(HASH_1, allowed);
   const secret = keys.secret.toString("hex");
   keys.secret.fill(0);
@@ -303,23 +304,23 @@ test("the values held cannot be changed through what the keys hand out", async (
 
 test("a missing secret starts afresh: a leftover token hash is dropped, not taken for the new secret", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.setTokenHash(HASH_1, allowed);
   unlinkSync(f.file("secret"));
-  const fresh = await SwitchboardKeys.open(f.data);
+  const fresh = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.notEqual(fresh.secret.toString("hex"), keys.secret.toString("hex"));
   assert.equal(fresh.tokenHash(), null);
   assert.deepEqual(f.names(), ["fingerprint", "secret"]);
-  assert.equal((await SwitchboardKeys.open(f.data)).secret.toString("hex"), fresh.secret.toString("hex"));
+  assert.equal((await SwitchboardKeys.open(KeyFolder.in(f.data))).secret.toString("hex"), fresh.secret.toString("hex"));
 });
 
 test("a first start cut off after the fingerprint landed starts afresh on the next open", async () => {
   using f = folder();
   mkdirSync(f.sb, { recursive: true, mode: 0o700 });
   writeFileSync(f.file("fingerprint"), "ab".repeat(32), { mode: 0o600 });
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(keys.secret.toString("hex"), f.read("secret"));
-  assert.equal((await SwitchboardKeys.open(f.data)).secret.toString("hex"), f.read("secret"));
+  assert.equal((await SwitchboardKeys.open(KeyFolder.in(f.data))).secret.toString("hex"), f.read("secret"));
 });
 
 test("a missing or mismatching fingerprint next to a secret is refused, the error holding neither value", async () => {
@@ -333,47 +334,47 @@ test("a missing or mismatching fingerprint next to a secret is refused, the erro
   ];
   for (const [what, damage] of cases) {
     using f = folder();
-    const keys = await SwitchboardKeys.open(f.data);
+    const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
     await keys.setTokenHash(HASH_1, allowed);
     const secret = keys.secret.toString("hex");
     damage(f, secret);
-    await refused(SwitchboardKeys.open(f.data), "STORE_MISMATCH", [secret, HASH_1.toString("hex"), HASH_2.toString("hex"), "cd".repeat(32)]);
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_MISMATCH", [secret, HASH_1.toString("hex"), HASH_2.toString("hex"), "cd".repeat(32)]);
   }
 });
 
 test("a setTokenHash cut off between its files leaves a set the next open refuses", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.setTokenHash(HASH_1, allowed);
   // Lands only the first file of each change, as a process ending between the renames would.
   const cut = new DataFolder(f.dir, { land: (write) => write() });
   const original = cut.writeTogether.bind(cut);
   cut.writeTogether = (files) => original(files.slice(0, 1));
-  const cutKeys = await SwitchboardKeys.open(cut);
+  const cutKeys = await SwitchboardKeys.open(KeyFolder.in(cut));
   await cutKeys.setTokenHash(HASH_2, allowed);
-  await refused(SwitchboardKeys.open(f.data), "STORE_MISMATCH");
+  await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_MISMATCH");
 });
 
 test("symlinks are refused: the folder, the data folder, and each of the three files", async () => {
   for (const name of ["secret", "token-sha256", "fingerprint"]) {
     using f = folder();
-    const keys = await SwitchboardKeys.open(f.data);
+    const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
     await keys.setTokenHash(HASH_1, allowed);
     const target = join(f.root, `elsewhere-${name}`);
     writeFileSync(target, f.read(name), { mode: 0o600 });
     unlinkSync(f.file(name));
     symlinkSync(target, f.file(name));
-    await refused(SwitchboardKeys.open(f.data), "STORE_SYMLINK");
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_SYMLINK");
   }
   {
     using f = folder();
-    await SwitchboardKeys.open(f.data);
+    await SwitchboardKeys.open(KeyFolder.in(f.data));
     const moved = join(f.root, "moved");
     mkdirSync(moved, { mode: 0o700 });
     for (const name of f.names()) writeFileSync(join(moved, name), f.read(name), { mode: 0o600 });
     rmSync(f.sb, { recursive: true });
     symlinkSync(moved, f.sb);
-    await refused(SwitchboardKeys.open(f.data), "STORE_NOT_A_FOLDER");
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_NOT_A_FOLDER");
     assert.deepEqual(readdirSync(moved).sort(), ["fingerprint", "secret"], "nothing written into the folder it points at");
   }
   {
@@ -381,19 +382,19 @@ test("symlinks are refused: the folder, the data folder, and each of the three f
     const real = join(f.root, "real");
     mkdirSync(real, { mode: 0o700 });
     symlinkSync(real, f.dir);
-    await refused(SwitchboardKeys.open(f.data), "STORE_NOT_A_FOLDER");
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_NOT_A_FOLDER");
     assert.deepEqual(readdirSync(real), [], "nothing created behind the link");
   }
 });
 
 test("folders of another user are refused (checked against the uid given), and nothing is created in them", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   const other = (process.getuid?.() ?? 1000) + 1;
-  await refused(SwitchboardKeys.open(f.data, { uid: other }), "STORE_OTHER_USER", [keys.secret.toString("hex")]);
+  await refused(SwitchboardKeys.open(KeyFolder.in(f.data), { uid: other }), "STORE_OTHER_USER", [keys.secret.toString("hex")]);
   using g = folder();
   mkdirSync(g.dir, { mode: 0o700 });
-  await refused(SwitchboardKeys.open(g.data, { uid: other }), "STORE_OTHER_USER");
+  await refused(SwitchboardKeys.open(KeyFolder.in(g.data), { uid: other }), "STORE_OTHER_USER");
   assert.deepEqual(g.names(), [], "nothing created in a folder of another user");
 });
 
@@ -408,7 +409,7 @@ test("a key file of another user is refused, also in folders of the right user",
     };
     syncBuiltinESMExports();
     try {
-      return await SwitchboardKeys.open(data, { uid: other });
+      return await SwitchboardKeys.open(KeyFolder.in(data), { uid: other });
     } finally {
       (fsp as { lstat: unknown }).lstat = original;
       syncBuiltinESMExports();
@@ -416,7 +417,7 @@ test("a key file of another user is refused, also in folders of the right user",
   };
   for (const name of ["secret", "token-sha256", "fingerprint"]) {
     using f = folder();
-    const keys = await SwitchboardKeys.open(f.data);
+    const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
     await keys.setTokenHash(HASH_1, allowed);
     // Only this file is there to be read before the refusal.
     for (const rest of f.names()) if (rest !== name) unlinkSync(f.file(rest));
@@ -442,10 +443,10 @@ test("malformed files are refused: wrong length, upper case, a line break, a fol
   ];
   for (const [what, code, damage] of cases) {
     using f = folder();
-    const keys = await SwitchboardKeys.open(f.data);
+    const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
     await keys.setTokenHash(HASH_1, allowed);
     damage(f);
-    await refused(SwitchboardKeys.open(f.data), code, [keys.secret.toString("hex"), HASH_1.toString("hex")]).catch((error: unknown) => {
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), code, [keys.secret.toString("hex"), HASH_1.toString("hex")]).catch((error: unknown) => {
       throw new Error(`${what}: ${String(error)}`);
     });
   }
@@ -453,20 +454,20 @@ test("malformed files are refused: wrong length, upper case, a line break, a fol
 
 test("a secret file that is a FIFO is refused without hanging", async () => {
   using f = folder();
-  await SwitchboardKeys.open(f.data);
+  await SwitchboardKeys.open(KeyFolder.in(f.data));
   unlinkSync(f.file("secret"));
   assert.equal(spawnSync("mkfifo", [f.file("secret")]).status, 0, "mkfifo made the FIFO");
-  await refused(SwitchboardKeys.open(f.data), "STORE_NOT_A_FILE");
+  await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_NOT_A_FILE");
 });
 
 test("importFrom writes both values with their fingerprint; the next open returns them", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.importFrom(SECRET_A.toString("hex"), HASH_1.toString("hex"), allowed);
   assert.equal(keys.secret.toString("hex"), SECRET_A.toString("hex"));
   assert.deepEqual(keys.tokenHash(), HASH_1);
   assert.equal(badgeFor(keys, "agent-1"), "4c550ee62c87e8176e340a16c7eac67f1962a69a5278545402e4a1a25a5f6c10");
-  const again = await SwitchboardKeys.open(f.data);
+  const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(again.secret.toString("hex"), SECRET_A.toString("hex"));
   assert.deepEqual(again.tokenHash(), HASH_1);
   for (const name of f.names()) assert.equal(lstatSync(f.file(name)).mode & 0o777, 0o600, name);
@@ -474,14 +475,14 @@ test("importFrom writes both values with their fingerprint; the next open return
   await again.importFrom(SECRET_B.toString("hex"), null, allowed);
   assert.equal(again.tokenHash(), null);
   assert.deepEqual(f.names(), ["fingerprint", "secret"], "no token hash left from before");
-  const third = await SwitchboardKeys.open(f.data);
+  const third = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(third.secret.toString("hex"), SECRET_B.toString("hex"));
   assert.equal(third.tokenHash(), null);
 });
 
 test("importFrom refuses malformed values and changes nothing", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.setTokenHash(HASH_1, allowed);
   const before = f.snapshot();
   const secret = keys.secret.toString("hex");
@@ -501,14 +502,14 @@ test("importFrom refuses malformed values and changes nothing", async () => {
 
 test("changes run one after another: after several at once the files and the values held agree", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   const hashes = Array.from({ length: 8 }, (_, i) => sha256(`token-${i}`));
   await Promise.all([
     ...hashes.slice(0, 4).map((h) => keys.setTokenHash(h, allowed)),
     keys.importFrom(SECRET_B.toString("hex"), null, allowed),
     ...hashes.slice(4).map((h) => keys.setTokenHash(h, allowed)),
   ]);
-  const again = await SwitchboardKeys.open(f.data);
+  const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(again.secret.toString("hex"), SECRET_B.toString("hex"));
   assert.deepEqual(again.tokenHash(), hashes[7]);
   assert.deepEqual(keys.tokenHash(), hashes[7]);
@@ -517,23 +518,23 @@ test("changes run one after another: after several at once the files and the val
 
 test("a change that fails leaves the values held as they were, and the next change runs", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   let fail = true;
   const flaky = { land: <T>(write: () => Promise<T>) => (fail ? Promise.reject(new Error("disk full")) : write()) };
-  const viaFlaky = await SwitchboardKeys.open(new DataFolder(f.dir, flaky));
+  const viaFlaky = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, flaky)));
   await assert.rejects(viaFlaky.setTokenHash(HASH_1, allowed));
   assert.equal(viaFlaky.tokenHash(), null);
   await assert.rejects(viaFlaky.importFrom(SECRET_A.toString("hex"), null, allowed));
   assert.equal(viaFlaky.secret.toString("hex"), keys.secret.toString("hex"));
   fail = false;
   await viaFlaky.setTokenHash(HASH_2, allowed);
-  assert.deepEqual((await SwitchboardKeys.open(f.data)).tokenHash(), HASH_2);
+  assert.deepEqual((await SwitchboardKeys.open(KeyFolder.in(f.data))).tokenHash(), HASH_2);
 });
 
 test("SK7: a change asks its check when its turn comes, once the changes before it landed, right before its files; a refused check writes nothing", async () => {
   const order: string[] = [];
   using f = folder({ land: (write) => (order.push("write"), write()) });
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   const own = keys.secret.toString("hex");
   order.length = 0;
   const first = keys.setTokenHash(HASH_1, async () => void order.push("check 1"));
@@ -547,7 +548,7 @@ test("SK7: a change asks its check when its turn comes, once the changes before 
   await third;
   assert.deepEqual(order, ["check 1", "write", "check 2, the first landed", "check 3", "write"]);
   assert.equal(keys.secret.toString("hex"), own);
-  const again = await SwitchboardKeys.open(f.data);
+  const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(again.secret.toString("hex"), own);
   assert.deepEqual(again.tokenHash(), HASH_2);
 });
@@ -556,14 +557,14 @@ test("SK7: replacing refused keys asks its check right before its files; a refus
   const order: string[] = [];
   using f = folder({ land: (write) => (order.push("write"), write()) });
   await assert.rejects(
-    SwitchboardKeys.replace(f.data, SECRET_A.toString("hex"), HASH_1.toString("hex"), async () => {
+    SwitchboardKeys.replace(KeyFolder.in(f.data), SECRET_A.toString("hex"), HASH_1.toString("hex"), async () => {
       order.push("check");
       throw new Error("refused by the check");
     }),
     /refused by the check/,
   );
   assert.deepEqual([order, f.names()], [["check"], []]);
-  const replaced = await SwitchboardKeys.replace(f.data, SECRET_A.toString("hex"), HASH_1.toString("hex"), async () => void order.push("check"));
+  const replaced = await SwitchboardKeys.replace(KeyFolder.in(f.data), SECRET_A.toString("hex"), HASH_1.toString("hex"), async () => void order.push("check"));
   assert.deepEqual(order, ["check", "check", "write"]);
   assert.deepEqual(replaced.tokenHash(), HASH_1);
 });
@@ -573,13 +574,13 @@ test("P3: once the stop is over, the keys create or change no file, and the valu
     using f = folder();
     const stop = new PluginStop();
     await stop.end();
-    await assert.rejects(SwitchboardKeys.open(new DataFolder(f.dir, stop)), (error: Error) => error.message === STOPPED);
+    await assert.rejects(SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, stop))), (error: Error) => error.message === STOPPED);
     assert.equal(existsSync(f.dir), false, "no folder or secret created after the stop");
   }
   {
     using f = folder();
     const stop = new PluginStop();
-    const keys = await SwitchboardKeys.open(new DataFolder(f.dir, stop));
+    const keys = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, stop)));
     await keys.setTokenHash(HASH_1, allowed);
     const secret = keys.secret.toString("hex");
     const before = f.snapshot();
@@ -590,14 +591,14 @@ test("P3: once the stop is over, the keys create or change no file, and the valu
     assert.deepEqual(f.snapshot(), before, "no file written or deleted");
     assert.deepEqual(keys.tokenHash(), HASH_1);
     assert.equal(keys.secret.toString("hex"), secret);
-    const reopened = await SwitchboardKeys.open(new DataFolder(f.dir, stop));
+    const reopened = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, stop)));
     assert.equal(reopened.secret.toString("hex"), secret, "an existing set is still read after the stop");
   }
 });
 
 test("the keys show neither the secret nor the token hash when logged, inspected or turned into JSON", async () => {
   using f = folder();
-  const keys = await SwitchboardKeys.open(f.data);
+  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   await keys.setTokenHash(HASH_1, allowed);
   const secret = keys.secret.toString("hex");
   const hash = HASH_1.toString("hex");

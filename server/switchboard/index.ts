@@ -33,6 +33,7 @@ import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
 import { instructionsAnswer } from "./instructions";
+import { KeyFolder } from "./key-folder";
 import { SwitchboardKeys, sha256, type KeyCheck } from "./keys";
 import { DEFAULT_LIMITS, hookShares, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
@@ -123,8 +124,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // as long as this start runs, as Switchboard's stages 2 and 3 did without their store (keys that do not
   // belong together stay refused at every start, until they are stored again: the takeover stores
   // Switchboard's, and replaces these then). Stage 1 runs without them, with no agent schedule.
+  const keyFolder = KeyFolder.in(deps.data);
   let opened: SwitchboardKeys | null = null;
-  let keys: Promise<SwitchboardKeys | null> = SwitchboardKeys.open(deps.data).then(
+  let keys: Promise<SwitchboardKeys | null> = SwitchboardKeys.open(keyFolder).then(
     (value) => (opened = value),
     (error: unknown) => {
       log(partText.keysUnusable(error));
@@ -473,7 +475,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   async function importKeys(secretHex: string, tokenHashHex: string | null, check: KeyCheck): Promise<void> {
     const held = await keys;
     if (held !== null) return held.importFrom(secretHex, tokenHashHex, check);
-    const replaced = await SwitchboardKeys.replace(deps.data, secretHex, tokenHashHex, check);
+    const replaced = await SwitchboardKeys.replace(keyFolder, secretHex, tokenHashHex, check);
     opened = replaced;
     keys = Promise.resolve(replaced);
     threads = threadsOf(keys);
