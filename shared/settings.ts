@@ -96,35 +96,54 @@ export function assignedServices(settings: Settings, projectId: string): string[
 }
 
 /**
- * Why a list of `count` entries cannot be saved, for a project or as the defaults, in one sentence;
- * null when it can. The one check of `MAX_ENTRIES` for every change of an assignment list.
+ * Whether a list of `count` entries is past the cap, for a project or as the defaults: the one check of `MAX_ENTRIES`
+ * for every change of an assignment list.
  */
-function entriesProblem(count: number, owner: "project" | "defaults"): string | null {
-  if (count <= MAX_ENTRIES) return null;
+function tooManyEntries(count: number): boolean {
+  return count > MAX_ENTRIES;
+}
+
+/** The Agent Vault tab's sentence for a list past `MAX_ENTRIES`, a project's or the defaults. */
+function entriesText(owner: "project" | "defaults"): string {
   const holder = owner === "project" ? "A project holds" : "The defaults hold";
   return `${holder} at most ${MAX_ENTRIES} entries; switch on the whole bundle instead`;
 }
 
-/**
- * Gives a project its own list (`null`: it follows the defaults again). A list of more than
- * `MAX_ENTRIES` entries, or a list for one project more than `MAX_PROJECTS`, changes nothing and
- * says why in one sentence. Applied to the settings as saved by then, so it is safe on any of them.
- */
 /** Why a project can't get its own list: the record of projects with one is full. */
-export const OWN_LISTS_FULL = `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`;
+const OWN_LISTS_FULL = `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`;
 
-export function setAssignment(settings: Settings, projectId: string, list: readonly string[] | null): Changed<Settings> {
+/**
+ * Why a list can't be a project's own: more than `MAX_ENTRIES` entries, or the project has none of its own yet and the
+ * record of projects with one is full. A code that no string is, so the type checker makes each tab say it with its own
+ * controls (`OWN_LIST_TEXTS`, the Connections sheet's Add the Service).
+ */
+export type OwnListProblem = { kind: "too-many-entries" } | { kind: "own-lists-full" };
+
+/** The Agent Vault tab's sentence for each `OwnListProblem`. */
+export const OWN_LIST_TEXTS: Record<OwnListProblem["kind"], string> = {
+  "too-many-entries": entriesText("project"),
+  "own-lists-full": OWN_LISTS_FULL,
+};
+
+/** A change of a project's own list with its refusal in the Agent Vault tab's words. */
+export function ownListWorded(changed: Changed<Settings, OwnListProblem>): Changed<Settings> {
+  return { values: changed.values, problem: changed.problem === null ? null : OWN_LIST_TEXTS[changed.problem.kind] };
+}
+
+/**
+ * Gives a project its own list (`null`: it follows the defaults again). A list of more than `MAX_ENTRIES` entries, or a
+ * list for one project more than `MAX_PROJECTS`, changes nothing and says why by its code. Applied to the settings as
+ * saved by then, so it is safe on any of them.
+ */
+export function setAssignment(settings: Settings, projectId: string, list: readonly string[] | null): Changed<Settings, OwnListProblem> {
   const assignments = { ...settings.assignments };
   if (list === null) {
     delete assignments[projectId];
     return { values: { ...settings, assignments }, problem: null };
   }
   const tidy = [...new Set(list)].sort();
-  const tooMany = entriesProblem(tidy.length, "project");
-  if (tooMany !== null) return { values: settings, problem: tooMany };
-  if (!canAddProject(settings.assignments, projectId)) {
-    return { values: settings, problem: OWN_LISTS_FULL };
-  }
+  if (tooManyEntries(tidy.length)) return { values: settings, problem: { kind: "too-many-entries" } };
+  if (!canAddProject(settings.assignments, projectId)) return { values: settings, problem: { kind: "own-lists-full" } };
   assignments[projectId] = tidy;
   return { values: { ...settings, assignments }, problem: null };
 }
@@ -134,8 +153,7 @@ export function setAssignment(settings: Settings, projectId: string, list: reado
  * changes nothing and says why in one sentence. Applied to the settings as saved by then.
  */
 export function setDefaultServices(settings: Settings, list: readonly string[]): Changed<Settings> {
-  const tooMany = entriesProblem(list.length, "defaults");
-  if (tooMany !== null) return { values: settings, problem: tooMany };
+  if (tooManyEntries(list.length)) return { values: settings, problem: entriesText("defaults") };
   return { values: { ...settings, defaultServices: [...list] }, problem: null };
 }
 

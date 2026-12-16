@@ -347,7 +347,8 @@ A route lets the agents of one project message those of another (or of their own
 pair of projects the messages settings name, however many rules name it. Its state is the Messages tab's, in one set
 of words for its pill: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages
 within a project turned off, a project without the messages service, messages not received now, or the note the
-server found on its rule), *Off* (messages between projects are off, or the job is off on a host without
+server found on its rule, such as a receiving project whose name Paseo lists for another project too, which no
+message can name: the server decides a message's target by the same rule), *Off* (messages between projects are off, or the job is off on a host without
 Switchboard), *With Switchboard* (Switchboard still does this job, messages on or off), *Checking* and *Unknown*
 (also while where the job is, or the Agent Vault settings, which say whether its projects have the messages service,
 are read or can't be read, the latter when a messages service is chosen). The Messages tab's
@@ -425,8 +426,11 @@ nothing. While a change is saved, every control of the sheet waits.
   *Remove*, and *Approve* for one more; the project's current agent schedules, each with *Delete*, asked once more; and
   *More* shows what agents here are told, with every address in it as `<address for agents>`.
 - A project without the messages service gets one sentence above *Add the Service*, which adds that one service to
-  its list as the Agent Vault tab's switch would, or says why it can't (Agent Vault's catalog is read, can't be read or
-  does not list the service, or the service clashes with one the project uses).
+  its list as the Agent Vault tab's switch would, or says why it can't before it is pressed: Agent Vault's catalog is
+  read, can't be read or does not list the service, the service shares a host with one the project uses, the project
+  has 50 services and bundles already (its own list or the defaults it follows), or adding it would give the project
+  its own list while 1000 projects have one. Where the way on needs a control of another tab, it names the Agent Vault
+  tab.
 
 Where something would pass a limit (the most routes, the most approvals, the most projects with settings for
 messages), the control is off and says why before it is pressed.

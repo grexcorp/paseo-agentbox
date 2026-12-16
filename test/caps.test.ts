@@ -9,7 +9,7 @@ import type { z } from "zod";
 import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
 import { ACCOUNT_NAME, addAccount, canAddAccount, claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
-import { MAX_ENTRIES, MAX_PROJECTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
+import { MAX_ENTRIES, MAX_PROJECTS, OWN_LIST_TEXTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
 import { refusedAtKeyCost, watched } from "./cap-cost";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 200) };
@@ -143,10 +143,13 @@ test("a change of a project's services keeps the settings valid: past a cap it c
         const { values, problem } = setAssignment(before, id, list);
         assert.ok(settingsSchema.safeParse(values).success);
         const tidy = list === null ? null : [...new Set(list)].sort();
-        const refused = tidy !== null && (tidy.length > MAX_ENTRIES || (!has(before.assignments, id) && n >= MAX_PROJECTS));
+        const tooMany = tidy !== null && tidy.length > MAX_ENTRIES;
+        const refused = tooMany || (tidy !== null && !has(before.assignments, id) && n >= MAX_PROJECTS);
         if (refused) {
           assert.equal(values, before);
-          assert.match(problem ?? "", /^[^.\n]*\bat most \d+ [^.\n]+$/i);
+          assert.deepEqual(problem, { kind: tooMany ? "too-many-entries" : "own-lists-full" });
+          // The Agent Vault tab says it in one sentence that names the cap.
+          assert.match(OWN_LIST_TEXTS[problem!.kind], /^[^.\n]*\bat most \d+ [^.\n]+$/i);
           return;
         }
         assert.equal(problem, null);
@@ -237,7 +240,8 @@ test("adding an account keeps the settings valid: past the cap, or a name in the
 
 test("at the cap, a project's own entry can still change or go, and then another project can take its place", () => {
   let settings: Settings = settingsSchema.parse({ assignments: projects(MAX_PROJECTS, ["github"]) });
-  assert.equal(setAssignment(settings, "new", ["npm"]).problem, `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`);
+  assert.deepEqual(setAssignment(settings, "new", ["npm"]).problem, { kind: "own-lists-full" });
+  assert.equal(OWN_LIST_TEXTS["own-lists-full"], `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`);
   settings = setAssignment(settings, "p0", ["npm"]).values;
   assert.deepEqual(settings.assignments.p0, ["npm"]);
   settings = setAssignment(settings, "p1", null).values;

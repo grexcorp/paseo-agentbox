@@ -14,7 +14,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { changeProjectList, describeAssignment, entryLabel } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignedServices, setAssignment, setDefaultServices, type Changed, type Settings } from "../shared/settings";
+import { assignedServices, ownListWorded, setAssignment, setDefaultServices, type Changed, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
@@ -146,7 +146,7 @@ export function ProjectServicesEditor({
             }
             value={ownEntry === undefined}
             disabled={off}
-            onValueChange={(defaults) => void change((v) => (defaults ? setAssignment(v, projectId, null) : changeProjectList(v, projectId, (entries) => entries)))}
+            onValueChange={(defaults) => void change((v) => ownListWorded(defaults ? setAssignment(v, projectId, null) : changeProjectList(v, projectId, (entries) => entries)))}
           />
         </SettingsCard>
       </SettingsSection>
@@ -154,7 +154,7 @@ export function ProjectServicesEditor({
         services={services}
         entries={entries}
         catalogError={catalogError ?? null}
-        onChange={(next) => change((v) => changeProjectList(v, projectId, next))}
+        onChange={(next) => change((v) => ownListWorded(changeProjectList(v, projectId, next)))}
         disabled={off}
         theme={theme}
       />

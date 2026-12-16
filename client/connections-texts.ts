@@ -2,6 +2,8 @@ import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
 import { ROUTE_WRITE_TEXTS } from "../shared/switchboard/settings";
 import type { InstructionsNone } from "../shared/switchboard/rpc";
+import type { AddServiceProblem } from "../shared/assignment";
+import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
 export const sentence = (text: string) => `${text}.`;
@@ -178,7 +180,7 @@ export const CONNECTION_TEXTS = {
     toldNone: {
       "messages-off": "Nothing: messages between projects are off.",
       "no-address": "Nothing: there is no address agents can send to; see Advanced in the Messages tab.",
-      "no-target": "Nothing: Paseo lists no project these routes lead to by a name agents can use.",
+      "no-target": "Nothing: none of these routes leads to a project a message can reach by a name agents can use.",
       nothing: "Nothing: no route starts or ends here and agent schedules are off.",
     } satisfies Record<InstructionsNone, string>,
     toldReading: "Reading the instructions…",
@@ -186,6 +188,24 @@ export const CONNECTION_TEXTS = {
     lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
     catalogReading: "Reading Agent Vault's catalog…",
     catalogUnread: "Agent Vault's catalog can't be read right now, so the service can't be added.",
+    /**
+     * Why Add the Service's write refuses, before it is pressed and in its toast: by the sheet's own controls, so a way
+     * on that needs another control names the tab that has it; a clash names the services, never their host.
+     */
+    addRefused: (problem: AddServiceProblem): string => {
+      const { service } = problem;
+      const elsewhere = `Change its services in the ${tabTitle("vault")} tab.`;
+      switch (problem.kind) {
+        case "not-in-catalog":
+          return `${service} isn't in Agent Vault's catalog, so it can't be added.`;
+        case "clash":
+          return `${service} shares a host with ${problem.with.join(", ")}, which this project uses, so it can't be added here. ${elsewhere}`;
+        case "too-many-entries":
+          return `This project has ${MAX_ENTRIES} services and bundles, the most a project can have, so ${service} can't be added here. ${elsewhere}`;
+        case "own-lists-full":
+          return `Adding ${service} would give this project its own list, and ${MAX_PROJECTS} projects have one already, the most there can be. Switch another project back to the defaults in the ${tabTitle("vault")} tab first.`;
+      }
+    },
     agentAddress: "<address for agents>",
     emptyId: "(empty project ID)",
     left: {

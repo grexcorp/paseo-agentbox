@@ -6,6 +6,7 @@ import fc from "fast-check";
 import ts from "typescript";
 import { connectionsModel, type Inputs } from "../client/connections-model";
 import {
+  addServiceWorded,
   agentOptions,
   defaultAgent,
   leftOf,
@@ -30,8 +31,8 @@ import {
   settingsSchema as messagesSchema,
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
-import { MAX_PROJECTS, OWN_LISTS_FULL } from "../shared/settings";
-import { addSingleService, notInCatalog } from "../shared/assignment";
+import { MAX_PROJECTS } from "../shared/settings";
+import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { anyHost, inputs, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
@@ -80,6 +81,10 @@ const row = (id: string, projectId: string, patch: Partial<AgentScheduleRow> = {
   ...patch,
 });
 const SCHEDULES: AgentSchedulesAnswer = { schedules: [row("s1", "p-shop"), row("s2", "p-notes")], usable: true, listed: true };
+/** A service of Agent Vault's catalog on `host`, in no bundle. */
+const listed = (name: string, host: string) => ({ name, type: "http" as const, description: null, hostPattern: host, allowedMethods: null, allowedPathPrefixes: null, bundles: [] });
+const CATALOG = [listed("github", "github.example.com"), listed("messages", "messages.example.com")];
+
 const given = (patch: Partial<Inputs> = {}) => inputs({ ...ROUTES, ...patch });
 const messagesOf = (i: Inputs) => i.messages as MessagesSettings;
 /** The sheet of `projectId` on the example host with routes, its reads read. */
@@ -98,7 +103,7 @@ function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<Shee
     schedules: read(SCHEDULES),
     settled: { lists: read(LISTS), schedules: read(SCHEDULES) },
     instructions: read({ told: "text" as const, text: "You may send a message to: research-notes. Send it with the header X-Switchboard-Badge from $SWITCHBOARD_BADGE." }),
-    catalog: read(["github", "messages"]),
+    catalog: read(CATALOG),
     ...own,
   });
 }
@@ -162,7 +167,7 @@ test("a project without the messages service: one sentence above Add the Service
   assert.deepEqual(sheet("p-blog").lacking, { text: T.lacking("blog", "messages"), problem: null });
   assert.deepEqual(sheet("p-blog", {}, { catalog: { state: "reading" } }).lacking?.problem, T.catalogReading);
   assert.deepEqual(sheet("p-blog", {}, { catalog: { state: "failed" } }).lacking?.problem, T.catalogUnread);
-  assert.deepEqual(sheet("p-blog", {}, { catalog: read(["github"]) }).lacking?.problem, notInCatalog("messages"));
+  assert.deepEqual(sheet("p-blog", {}, { catalog: read([listed("github", "github.example.com")]) }).lacking?.problem, "messages isn't in Agent Vault's catalog, so it can't be added.");
   assert.equal(sheet("p-shop").lacking, null);
   const vault = given().vault as Exclude<Inputs["vault"], string>;
   assert.equal(sheet("p-blog", { vault: { ...vault, defaultServices: ["bundle:team"] } }).lacking, null);
@@ -171,8 +176,83 @@ test("a project without the messages service: one sentence above Add the Service
   // The record of projects with their own list full: a project without one can't get one, as the write refuses it.
   const own = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, ["github"]]));
   const full = { ...vault, assignments: own };
-  assert.equal(sheet("p-blog", { vault: full }).lacking?.problem, `${OWN_LISTS_FULL}.`);
-  assert.equal(addSingleService(full, "p-blog", "messages", [{ name: "messages", bundles: [], hostPattern: "messages.example.com" }, { name: "github", bundles: [], hostPattern: "github.example.com" }]).problem, OWN_LISTS_FULL);
+  assert.equal(
+    sheet("p-blog", { vault: full }).lacking?.problem,
+    `Adding messages would give this project its own list, and ${MAX_PROJECTS} projects have one already, the most there can be. Switch another project back to the defaults in the Agent Vault tab first.`,
+  );
+  assert.deepEqual(addSingleService(full, "p-blog", "messages", CATALOG).problem, { kind: "own-lists-full", service: "messages" });
+});
+
+test("N14: Add the Service says why before it is pressed wherever its write would refuse: a list of 50 entries, the project's own or the defaults it follows, and a clash with a service it uses, named without its host", () => {
+  const vault = given().vault as Exclude<Inputs["vault"], string>;
+  const services = Array.from({ length: 50 }, (_, n) => `svc-${n}`);
+  const twin = listed("twin", "messages.example.com:443");
+  const catalog = [...CATALOG, twin, ...services.map((name, n) => listed(name, `s${n}.example.com`))];
+  const lacking = (v: typeof vault) => sheet("p-blog", { vault: v }, { catalog: read(catalog) }).lacking;
+  const ownList = (entries: string[]) => ({ ...vault, assignments: { ...vault.assignments, "p-blog": entries } });
+  // 49 entries of its own: it can be added, and the write adds it.
+  assert.deepEqual(lacking(ownList(services.slice(0, 49))), { text: T.lacking("blog", "messages"), problem: null });
+  assert.equal(addSingleService(ownList(services.slice(0, 49)), "p-blog", "messages", catalog).problem, null);
+  // 50 entries, its own or the defaults it follows: the write refuses, so the button says why before it is pressed.
+  const tooMany = "This project has 50 services and bundles, the most a project can have, so messages can't be added here. Change its services in the Agent Vault tab.";
+  for (const v of [ownList(services), { ...vault, defaultServices: services }]) {
+    assert.equal(lacking(v)?.problem, tooMany);
+    assert.deepEqual(addSingleService(v, "p-blog", "messages", catalog).problem, { kind: "too-many-entries", service: "messages" });
+  }
+  // A service it uses on the same host: the clash in the sheet's words, which name the service and never the host.
+  const clash = lacking(ownList(["twin"]))?.problem ?? "";
+  assert.equal(clash, "messages shares a host with twin, which this project uses, so it can't be added here. Change its services in the Agent Vault tab.");
+  assert.ok(!clash.includes("example.com"));
+});
+
+test("N14: Add the Service before it is pressed says what its write does on the document as read: why it can't wherever the write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the service", () => {
+  const vault = given().vault as Exclude<Inputs["vault"], string>;
+  const messages = listed("messages", "messages.example.com");
+  const others = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, ["github"]]));
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 0, max: 50 }),
+      fc.integer({ min: 0, max: 55 }),
+      fc.boolean(),
+      fc.boolean(),
+      fc.boolean(),
+      fc.boolean(),
+      (size, listedCount, twinUsed, ownList, messagesListed, ownListsFull) => {
+        const twin = listed("twin", "messages.example.com:443");
+        const catalog = [...(messagesListed ? [messages] : []), twin, ...Array.from({ length: listedCount }, (_, n) => listed(`svc-${n}`, `s${n}.example.com`))];
+        const entries = Array.from({ length: size }, (_, n) => (n === 0 && twinUsed ? "twin" : `svc-${n}`));
+        const assignments = ownListsFull ? others : vault.assignments;
+        const v = ownList ? { ...vault, assignments: { ...assignments, "p-blog": entries } } : { ...vault, assignments, defaultServices: entries };
+        const lacking = sheet("p-blog", { vault: v }, { catalog: read(catalog) }).lacking;
+        if (lacking === null) return;
+        const added = addSingleService(v, "p-blog", "messages", catalog);
+        // The toast's words for the write's refusal: the same as the button's before it is pressed.
+        const toast = addServiceWorded(() => added)(v).problem;
+        assert.equal(lacking.problem, toast);
+        if (added.problem === null) {
+          assert.notEqual(added.values, v, "the write adds the service");
+          assert.ok(added.values.assignments["p-blog"]?.includes("messages"));
+        }
+        for (const service of catalog) assert.ok(!(lacking.problem ?? "").includes(service.hostPattern), service.hostPattern);
+      },
+    ),
+    params,
+  );
+});
+
+test("N14: Add the Service's refusals name no control the sheet does not have: a way on that needs another control names the Agent Vault tab", () => {
+  const refusals: AddServiceProblem[] = [
+    { kind: "not-in-catalog", service: "messages" },
+    { kind: "clash", service: "messages", with: ["twin"] },
+    { kind: "too-many-entries", service: "messages" },
+    { kind: "own-lists-full", service: "messages" },
+  ];
+  for (const problem of refusals) {
+    const text = T.addRefused(problem);
+    // The picker's own controls: Use … Instead, a service's switch, a whole bundle's switch, the defaults' switch.
+    for (const control of [/Use “/, /Switch \S+ off/, /whole bundle/, /back to the defaults first$/]) assert.doesNotMatch(text, control, problem.kind);
+    if (problem.kind !== "not-in-catalog") assert.match(text, /in the Agent Vault tab( first)?\.$/, problem.kind);
+  }
 });
 
 test("Details: each route out with its agent and the options Paseo offers (a value it no longer offers kept), locked while doubled; within the project; the rules for agent schedules", () => {
@@ -349,7 +429,8 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
         instructions: read(
           instructionsAnswer({ ...i.messages, stage2Enabled: true, agentAddress: agentAddress ? i.messages.agentAddress : null }, projectId, paseoProjects(i.projects)),
         ),
-        catalog: read([i.messages.messagesService ?? "switchboard"]),
+        // The messages service on a host of the secrets: no text of the sheet names a service's host.
+        catalog: read([listed(i.messages.messagesService ?? "switchboard", s.listen)]),
       });
       const all = stringsIn(view);
       for (const secret of [s.url, s.proxy, s.gateway, s.path, s.token, s.preview, s.listen, s.agent, s.port]) {
@@ -364,8 +445,8 @@ const ROOT = join(import.meta.dirname, "..");
 const SHEET = "client/connections-sheet.tsx";
 
 /** The tab's projects as Paseo's list holds them for the server: the fields `instructionsAnswer` reads. */
-function paseoProjects(projects: readonly { id: string; title: string }[]): PaseoProject[] {
-  return projects.map((p) => ({ projectId: p.id, projectDisplayName: p.title }) as unknown as PaseoProject);
+function paseoProjects(projects: readonly { id: string; title: string; rootPath: string }[]): PaseoProject[] {
+  return projects.map((p) => ({ projectId: p.id, projectDisplayName: p.title, projectRootPath: p.rootPath }) as unknown as PaseoProject);
 }
 
 /** What the sheet may write, by the function that makes the change, for each of its writes (`useSheetWrites`). */
@@ -396,7 +477,8 @@ const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
  * a piece of the sheet is `id`), a function of those not imported from its module, the writes handed on under another
  * name or kept in a variable, the reads' delete used but as `useSheetWrites`' own, `useSheetWrites` exported or called
  * more than once, or an updater of `useSheetWrites` used but in its one `updateChanged` with the change it was given
- * (the messages document's with its refusal worded by the phase, `phaseWorded(change, takeover)`, MT1).
+ * (the messages document's with its refusal worded by the phase, `phaseWorded(change, takeover)`, MT1; the Agent Vault
+ * document's in the sheet's words, `addServiceWorded(change)`, as its preview says it).
  * Also the functions the sheet's writes call (`used`).
  */
 function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
@@ -474,7 +556,7 @@ function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
     const name = printed(updater.name);
     for (const use of nodesIn(source).filter((n): n is ts.Identifier => ts.isIdentifier(n) && n.text === name && n !== updater.name)) {
       const call = use.parent;
-      const given = name === "updateMessages" ? "phaseWorded(change, takeover)" : "change";
+      const given = name === "updateMessages" ? "phaseWorded(change, takeover)" : "addServiceWorded(change)";
       const ok = ts.isCallExpression(call) && printed(call.expression) === "updateChanged" && call.arguments[0] === use && printed(call.arguments[1]!) === given;
       if (!ok) problems.push(`${name} used as ${printed(call)}`);
     }
@@ -509,12 +591,14 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     plant("writes.vault((doc) => addSingleService(doc, id, service, services))", "writes.vault((doc) => setAssignment(doc, id, null))"),
     plant("writes.forget((doc) => withoutProject(doc, id))", "writes.forget((doc) => removeRoute(doc, id, id))"),
     // A function of that name from elsewhere, the writes kept or handed on under another name.
-    plant('import { addSingleService } from "../shared/assignment";', 'import { addSingleService } from "../shared/settings";'),
+    plant('import { addSingleService, type AddServiceProblem } from "../shared/assignment";', 'import { addSingleService, type AddServiceProblem } from "../shared/settings";'),
     plant(remove, "((w) => w.messages((doc) => removeRoute(doc, id, tick.id)))(writes)"),
     plant(remove, "(() => { const w = writes; return w; })()"),
     // The updater used beside updateChanged, or with another change; a second hook call.
     plant("const toast = useToast();", "const toast = useToast();\n  void updateMessages((doc) => doc);"),
-    plant("updateChanged(updateVault, change, SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, (doc) => ({ values: doc, problem: null }), SETTINGS_TEXTS.notSaved)"),
+    plant("updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, addServiceWorded((doc) => ({ values: doc, problem: null })), SETTINGS_TEXTS.notSaved)"),
+    // Add the Service's refusal worded otherwise than its preview says it.
+    plant("updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, ownWords(change), SETTINGS_TEXTS.notSaved)"),
     plant("updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
     plant("updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
     plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, takeover, close, reads.remove);"),

@@ -20,7 +20,7 @@ import { fakeReads } from "./switchboard/fake-reads";
 
 /** Paseo's project list grown to `n` projects; none of them is one a test looks up, so a walk reads to its end. */
 const listed = (n: number): PaseoProject[] =>
-  Array.from({ length: n }, (_, i) => ({ projectId: `prj_listed_${i}`, projectDisplayName: `Listed ${i}` }) as unknown as PaseoProject);
+  Array.from({ length: n }, (_, i) => ({ projectId: `prj_listed_${i}`, projectDisplayName: `Listed ${i}`, projectRootPath: `/projects/listed-${i}` }) as unknown as PaseoProject);
 
 const LONG = 50_000;
 const SECRET = Buffer.alloc(32, 7);
@@ -61,8 +61,10 @@ test("the agent instructions look each rule's target up through one map: the cap
     pairs: Array.from({ length: MAX_LIST }, (_, i) => ({ fromProject: from, toProject: `prj_to_${i}`, provider: "claude", model: "opus" })),
   });
   const [short, long] = [listed(1), listed(LONG)];
-  // A rule from the project counts, so the reply text is there even though no target is listed.
-  assert.notEqual(instructionsFor(values, `prj_to_0`, long), null);
+  // A rule into a project a message reaches counts, so its reply text is there even though Paseo lists none of the
+  // other targets.
+  const to0 = { projectId: "prj_to_0", projectDisplayName: "To 0", projectRootPath: "/projects/to-0" } as unknown as PaseoProject;
+  assert.notEqual(instructionsFor(values, `prj_to_0`, [...long, to0]), null);
   await costsOnePassMore("instructionsFor", {
     short: () => instructionsFor(values, from, short),
     long: () => instructionsFor(values, from, long),

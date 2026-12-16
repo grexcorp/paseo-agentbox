@@ -249,10 +249,11 @@ test("a project over the highest limit is still seen to be over it", () => {
 // ---------------------------------------------------------------------------------------------
 // Agent instructions.
 
-const ALPHA = { projectId: "prj_aaaaaaaaaaaaaaaa", projectDisplayName: "Alpha" };
-const BETA = { projectId: "prj_bbbbbbbbbbbbbbbb", projectDisplayName: "Beta" };
-const GAMMA = { projectId: "prj_cccccccccccccccc", projectDisplayName: "Gamma" };
-const DELTA = { projectId: "prj_dddddddddddddddd", projectDisplayName: "Delta" };
+// Each with a root path, as Paseo lists a project a message can reach (`messageTargets`).
+const ALPHA = { projectId: "prj_aaaaaaaaaaaaaaaa", projectDisplayName: "Alpha", projectRootPath: "/projects/alpha" };
+const BETA = { projectId: "prj_bbbbbbbbbbbbbbbb", projectDisplayName: "Beta", projectRootPath: "/projects/beta" };
+const GAMMA = { projectId: "prj_cccccccccccccccc", projectDisplayName: "Gamma", projectRootPath: "/projects/gamma" };
+const DELTA = { projectId: "prj_dddddddddddddddd", projectDisplayName: "Delta", projectRootPath: "/projects/delta" };
 const PROJECTS = [ALPHA, BETA, GAMMA, DELTA] as unknown as PaseoProject[];
 
 const rule = (from: { projectId: string }, to: { projectId: string }, over: Record<string, unknown> = {}) => ({
@@ -300,13 +301,16 @@ test("only allowed rules count: doubled, incomplete and own-project rules with t
 });
 
 test("a name Paseo lists twice, a name not on one line, a blank one, one over 100 characters and an unlisted project are left out", () => {
-  const twins = [{ projectId: "prj_t1", projectDisplayName: "Twin" }, { projectId: "prj_t2", projectDisplayName: "Twin" }];
+  const twins = [
+    { projectId: "prj_t1", projectDisplayName: "Twin", projectRootPath: "/projects/t1" },
+    { projectId: "prj_t2", projectDisplayName: "Twin", projectRootPath: "/projects/t2" },
+  ];
   const odd = [
-    { projectId: "prj_line", projectDisplayName: "Two\nLines" },
-    { projectId: "prj_bidi", projectDisplayName: "Evil‮eman" },
-    { projectId: "prj_blank", projectDisplayName: "   " },
-    { projectId: "prj_long", projectDisplayName: "L".repeat(101) },
-    { projectId: "prj_edge", projectDisplayName: "E".repeat(100) },
+    { projectId: "prj_line", projectDisplayName: "Two\nLines", projectRootPath: "/projects/line" },
+    { projectId: "prj_bidi", projectDisplayName: "Evil‮eman", projectRootPath: "/projects/bidi" },
+    { projectId: "prj_blank", projectDisplayName: "   ", projectRootPath: "/projects/blank" },
+    { projectId: "prj_long", projectDisplayName: "L".repeat(101), projectRootPath: "/projects/long" },
+    { projectId: "prj_edge", projectDisplayName: "E".repeat(100), projectRootPath: "/projects/edge" },
   ];
   const projects = [...PROJECTS, ...twins, ...odd] as unknown as PaseoProject[];
   const targets = [...twins, ...odd, { projectId: "prj_unlisted" }, BETA];

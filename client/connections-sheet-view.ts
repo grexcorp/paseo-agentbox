@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import { canAddProject, OWN_LISTS_FULL } from "../shared/settings";
+import { canAddProject, type Changed } from "../shared/settings";
+import type { CatalogService } from "../shared/rpc";
 import type { agentSchedulesRpc, Instructions, Lists, TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
@@ -23,7 +24,7 @@ import type { Tone } from "./colors";
 import type { ModelRoute } from "./connections-model";
 import { CONNECTION_TEXTS, sentence } from "./connections-texts";
 import { lockedText, PHASE_TEXTS, phaseView, type Known } from "./sb-phase";
-import { notInCatalog } from "../shared/assignment";
+import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { lacksService } from "./sb-routes";
 
 /*
@@ -63,8 +64,8 @@ export interface SheetInputs {
    */
   settled: { lists: Known<Lists>; schedules: Known<AgentSchedulesAnswer> };
   instructions: Known<Instructions>;
-  /** Agent Vault's catalog, by service name, for Add the Service. */
-  catalog: Known<readonly string[]>;
+  /** Agent Vault's catalog with each service's hosts, for Add the Service's write as its preview tries it. */
+  catalog: Known<readonly CatalogService[]>;
 }
 
 export interface Option {
@@ -116,7 +117,8 @@ export interface SheetView {
   removed: { text: string; summary: string; waits: string | null } | null;
   /**
    * The project lacks the messages service: the sentence above Add the Service, and why the service can't be added
-   * now (the catalog read, can't be read or does not list it), else null; null while it has it or that is not known.
+   * now (the catalog read or can't be read, or the write, tried on the document as read, refuses it), else null; null
+   * while it has it or that is not known.
    */
   lacking: { text: string; problem: string | null } | null;
   ticks: Tick[];
@@ -217,6 +219,17 @@ function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>
   return { lines, note: lines.length === 0 ? T.noSchedules : null };
 }
 
+/**
+ * Add the Service's change with its refusal in the sheet's words (`addRefused`): the one wording of its preview and of
+ * its toast, which name no control the sheet does not have.
+ */
+export function addServiceWorded(change: (doc: VaultSettings) => Changed<VaultSettings, AddServiceProblem>): (doc: VaultSettings) => Changed<VaultSettings> {
+  return (doc) => {
+    const changed = change(doc);
+    return { values: changed.values, problem: changed.problem === null ? null : T.addRefused(changed.problem) };
+  };
+}
+
 export function sheetView(inputs: SheetInputs): SheetView {
   const { projectId: id, messages, projects } = inputs;
   const phase = phaseView(messages, inputs.takeover);
@@ -240,6 +253,8 @@ export function sheetView(inputs: SheetInputs): SheetView {
 
   const service = messages.messagesService;
   const catalog = inputs.catalog;
+  // Why the service can't be added: the write itself, tried on the document as read, so the button says before it is
+  // pressed every refusal the write would give.
   const lacking =
     service !== null && project !== undefined && inputs.vault.state === "read" && lacksService(inputs.vault.value, id, service)
       ? {
@@ -249,11 +264,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
               ? T.catalogReading
               : catalog.state === "failed"
                 ? T.catalogUnread
-                : !catalog.value.includes(service)
-                  ? notInCatalog(service)
-                  : canAddProject(inputs.vault.value.assignments, id)
-                    ? null
-                    : sentence(OWN_LISTS_FULL),
+                : addServiceWorded((doc) => addSingleService(doc, id, service, catalog.value))(inputs.vault.value).problem,
         }
       : null;
   // The project's rules for schedules set by agents are kept in a record by project, which has a cap; and a document

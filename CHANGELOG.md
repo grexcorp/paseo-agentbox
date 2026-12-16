@@ -37,6 +37,13 @@
   is being read) instead of *Switchboard still sends these messages*, a refused change says the phase's sentence, and
   the listener's state and a refused service token or delete no longer point to Switchboard. With refused keys and no Switchboard, the *Messages* tab says the keys must be
   made anew instead of *Turn it off, then on again*.
+- A route to a project whose name Paseo lists for another project too is *Not working*, with why, in every tab,
+  instead of *Working*: no message can name such a project. Agents are no longer told a target no message reaches
+  (such a name, or a project without a root path), nor how to reply in a project no message reaches. In a project's
+  sheet, *Add the Service* says before it is pressed
+  why it can't be added when the project has 50 services and bundles already (its own list or the defaults it
+  follows) or uses a service on the same host, and points to the *Agent Vault* tab instead of naming controls the
+  sheet does not have.
 - A threads screen, opened from *Messages* at the foot of Paseo's sidebar and from the command center, lists the
   threads of the last 7 days with their state (*Busy*, *Needs a look*, *Done*, *Failed*, *Archived*; finished ones
   folded) and opens a thread's agent. It never shows a message or a reply, and a thread list that could not be read

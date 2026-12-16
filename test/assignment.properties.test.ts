@@ -4,7 +4,6 @@ import fc from "fast-check";
 import ts from "typescript";
 import {
   addSingleService,
-  notInCatalog,
   switchServiceOn,
   bundleEntry,
   bundleOf,
@@ -483,7 +482,7 @@ test("final review: switching on a service that clashes with one saved meanwhile
   assert.deepEqual(setSingleService([], "svc-api2", true, catalog), ["svc-api2"]);
 });
 
-test("A8: Add the Service (the Connections tab) is the picker's switch-on applied to the project's list: the same list, refused with the picker's words on a clash or with one sentence when the catalog does not list it, and no write when the project has it already", () => {
+test("A8: Add the Service (the Connections tab) is the picker's switch-on applied to the project's list: the same list, refused by its code on a clash (naming the services it clashes with), when the catalog does not list it or past a cap of the list, and no write when the project has it already", () => {
   const vaultArb = validCaseArb.chain(({ catalog, entries }) =>
     fc.record({
       catalog: fc.constant(catalog),
@@ -499,18 +498,19 @@ test("A8: Add the Service (the Connections tab) is the picker's switch-on applie
       const listed = assignedServices(vault, "p");
       const clash = switchOnClash(listed, name, catalog);
       if (catalog.every((s) => s.name !== name)) {
-        assert.deepEqual(added, { values: vault, problem: notInCatalog(name) });
+        assert.deepEqual(added, { values: vault, problem: { kind: "not-in-catalog", service: name } });
       } else if (expandEntries(listed, catalog).services.includes(name)) {
         assert.deepEqual(added, { values: vault, problem: null });
         assert.equal(added.values, vault);
       } else if (clash !== null) {
-        assert.deepEqual(added, { values: vault, problem: describeSwitchOnClash(clash) });
+        assert.deepEqual(added, { values: vault, problem: { kind: "clash", service: name, with: clash.with } });
         // The picker's switch-on on a clash: the list reaches what it reached, with the clash to say.
         const switched = switchServiceOn(listed, name, catalog);
         assert.deepEqual(switched.clash, clash);
         assert.deepEqual(expandEntries(switched.entries, catalog).services, expandEntries(listed, catalog).services);
       } else {
-        assert.deepEqual(added, setAssignment(vault, "p", setSingleService(listed, name, true, catalog)));
+        const set = setAssignment(vault, "p", setSingleService(listed, name, true, catalog));
+        assert.deepEqual(added, { values: set.values, problem: set.problem === null ? null : { kind: set.problem.kind, service: name } });
         // The picker's switch-on, the one rule both take.
         assert.deepEqual(switchServiceOn(listed, name, catalog), { entries: setSingleService(listed, name, true, catalog), clash: null });
         assert.ok(expandEntries(assignedServices(added.values, "p"), catalog).services.includes(name));
@@ -529,7 +529,8 @@ test("A8: one composition: a client file switches a service on only through swit
     );
   assert.deepEqual(calls("setSingleService").map(([file, args]) => [file, args[2]]), [["client/bundle-picker.tsx", "false"]]);
   assert.deepEqual(calls("switchServiceOn").map(([file]) => file), ["client/bundle-picker.tsx"]);
-  assert.deepEqual(new Set(calls("addSingleService").map(([file]) => file)), new Set(["client/connections-sheet.tsx"]));
+  // The sheet's write, and its preview, which tries the write on the document as read.
+  assert.deepEqual(new Set(calls("addSingleService").map(([file]) => file)), new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]));
   assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
   assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });

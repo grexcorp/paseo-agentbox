@@ -32,6 +32,7 @@ import type { Limits } from "./limits";
 import type { Counted } from "./rate";
 import type { AgentNow, Reads } from "./reads";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
+import { messageTargets, PASEO_FIELDS, startRoot } from "./targets";
 import type { ThreadState } from "./thread-state";
 import { detailText, refusalFor, type DecisionReason, type Response, type WriteKind } from "./texts";
 
@@ -217,10 +218,9 @@ export async function decideMessage(ctx: RequestContext, to: unknown, at: Messag
   if (typeof to !== "string") return { ...refuse("unknown-target"), targetProject: null };
   const projects = await projectsNow(ctx);
   if (isRefusal(projects)) return { ...no(projects), targetProject: null };
-  const matches = projects.filter((project) => project.projectDisplayName === to);
-  if (matches.length === 0) return { ...no(refuse("unknown-target")), targetProject: null };
-  if (matches.length > 1) return { ...no(refuse("ambiguous-target")), targetProject: null };
-  const target = matches[0]!;
+  const found = messageTargets(projects, PASEO_FIELDS).byName(to);
+  if (!found.ok) return { ...no(refuse(found.reason)), targetProject: null };
+  const target = found.project;
   const targetProject = target.projectId;
   const refusedIn = (refusal: Refusal): MessageDecision => ({ ...no(refusal), targetProject });
 
@@ -238,12 +238,13 @@ export async function decideMessage(ctx: RequestContext, to: unknown, at: Messag
   if (targetProject === from && !sameProjectAllowed(settings, targetProject)) return refusedIn(refuse("same-project"));
   const rule = pairRule(settings, from, targetProject);
   if (rule === null) return refusedIn(refuse("pair-not-allowed"));
-  if (!target.projectRootPath) return refusedIn(refuse("no-root-path"));
+  const root = startRoot(target.projectRootPath);
+  if (root === null) return refusedIn(refuse("no-root-path"));
   if (at.write !== "create-agent") {
     if (targetProject !== at.made.targetProject) return refusedIn(refuse("target-changed"));
     if (!sameData(rule, at.made.rule)) return refusedIn(refuse("rule-changed"));
   }
-  return { ok: true, targetProject, root: target.projectRootPath, rule, decisionTime };
+  return { ok: true, targetProject, root, rule, decisionTime };
 }
 
 /** A reply decided, with the thread once a valid thread record was found, refused or not. */

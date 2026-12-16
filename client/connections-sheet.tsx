@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
 import { Icon, Modal, SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { addSingleService } from "../shared/assignment";
+import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
 import type { Lists, TakeoverStatus } from "../shared/switchboard/rpc";
 import {
@@ -24,7 +24,7 @@ import type { TabProject } from "./boxes-view";
 import { strongerColors } from "./colors";
 import type { ModelRoute } from "./connections-model";
 import { useSbLists, useSheetReads } from "./connections-sheet-reads";
-import { agentOptions, defaultAgent, limitValue, sheetView, type RouteDetail, type SheetView, type Tick } from "./connections-sheet-view";
+import { addServiceWorded, agentOptions, defaultAgent, limitValue, sheetView, type RouteDetail, type SheetView, type Tick } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import type { TabId } from "./nav";
@@ -55,8 +55,8 @@ interface SheetWrites {
   busy: boolean;
   /** A change of the messages document through one of the route writes. */
   messages(change: (doc: MessagesSettings) => MessagesChange, then?: () => void): void;
-  /** A change of the Agent Vault settings: only Add the Service. */
-  vault(change: (doc: VaultSettings) => Changed<VaultSettings>): void;
+  /** A change of the Agent Vault settings: only Add the Service, its refusal said in the sheet's words (`addServiceWorded`). */
+  vault(change: (doc: VaultSettings) => Changed<VaultSettings, AddServiceProblem>): void;
   /** Deletes one agent schedule through Paseo. */
   remove(scheduleId: string, then: () => void): void;
   /** Remove Its Settings: the project's whole entry, and the sheet closes once it is written. */
@@ -82,7 +82,7 @@ function useSheetWrites(
   return {
     busy: dialog.busy,
     messages: (change, then) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then }),
-    vault: (change) => dialog.send(async () => said(await updateChanged(updateVault, change, SETTINGS_TEXTS.notSaved)), { stay: true }),
+    vault: (change) => dialog.send(async () => said(await updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)), { stay: true }),
     remove: (scheduleId, then) =>
       dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
     forget: (change) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved))),
@@ -126,7 +126,7 @@ export function ConnectionsSheet(props: SheetProps) {
     schedules: reads.schedules,
     settled: { lists: listsRead.settled, schedules: reads.schedulesSettled },
     instructions: reads.instructions,
-    catalog: reads.services.state === "read" ? { state: "read", value: reads.services.value.map((s) => s.name) } : reads.services,
+    catalog: reads.services,
   });
   // Every control is locked while a write runs, and while Switchboard does the job.
   const locked = writes.busy || !view.editable;
