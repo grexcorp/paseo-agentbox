@@ -1,9 +1,13 @@
 // The Switchboard part's module rules (Switchboard's `scripts/check-rules.mjs` and its test, here as a source
 // check over `server/switchboard/`), read as the compiler parses the code (`test/source-code.ts`):
 // - Paseo changes only in `writes.ts`: the calls `PASEO_CALLS` marks `"change"`, a notification (`notify`) and the
-//   CLI's create and delete (their argv builders), however they are reached.
+//   CLI's create and delete (their argv builders).
 // - Paseo reads only in `reads.ts`, which gives each its time limit: the calls `PASEO_CALLS` marks `"read"`, an
 //   agent's `timeline`, a settings `read` and the CLI's schedule list (its argv builder).
+// Both rules find a method by its name, called or not: `.archive`, `["archive"]`, `const { archive } = …` and
+// `({ archive: a }) => …`; and an argv builder used under any name an import or export gives it, or as a property or
+// destructured key (`writesIn` in `test/source-code.ts`). They do not see a method reached by a computed key
+// (`ref[key]`), nor a call of a value handed on without its name (`const f = ref.archive` is found, `f()` is not).
 // - Log lines and errors are built only in `texts.ts`, and none carries an error's own text: elsewhere, no `log`
 //   with a literal, no error built, called, defined or `super()`, no console; everywhere, no read of `message` or
 //   `stack` and no throw of a literal.
@@ -21,9 +25,10 @@
 //   `requests.ts`, with a decision as the last await before it in its function: nothing is awaited between the
 //   decision's reads and the answer (SR10's rule for answers, SS9). A use of `RESPONSES` that names no answer is
 //   refused, as no check could see what it gives out.
-// Two rules are held by types instead: a route reads nothing of Paseo itself, as only `request-decision.ts` opens a
-// request's reads (`RequestReads`), and `keys.ts` writes the keys only through `KeyFolder` (`key-folder.ts`), whose one
-// write of a change awaits its `KeyCheck` right before the files (SK7).
+// Two rules are held by types instead, as far as docs/invariants.md says: a route gets no read of Paseo from its context
+// or deps, as only `request-decision.ts` opens a request's reads (`RequestReads`, SR10), and `keys.ts` writes the keys
+// only through `KeyFolder` (`key-folder.ts`), whose `write` awaits the `KeyCheck` it is handed right before the files
+// (SK7).
 // A rule about a file that does not exist yet passes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
