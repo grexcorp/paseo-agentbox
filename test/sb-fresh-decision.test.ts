@@ -6,11 +6,25 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
+import { pairRule, settingsSchema } from "../shared/switchboard/settings";
+import type { ListedSchedule } from "../server/switchboard/agent-schedules";
+import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
+import {
+  decideDelete,
+  decideList,
+  decideMessage,
+  decideReply,
+  decideSchedule,
+  requestContext,
+  type ContextFields,
+  type RequestContext,
+} from "../server/switchboard/request-decision";
+import { fakeRequestReads } from "./switchboard/fake-reads";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { answer, prompt, type FakeProject, type Host, type PartOptions } from "./switchboard/harness";
 import { active, addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./switchboard/runs";
 import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
-import { ALPHA, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
+import { ALPHA, ALPHA_ON, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
 
 // ---- stage 1 ----
 
@@ -215,4 +229,83 @@ test("switched back to Switchboard while paseo schedule create runs: the schedul
   await answered;
   assert.equal(paseo.calls.filter((call) => call.argv[1] === "create").length, 1, "the create ran");
   assert.deepEqual(host.notifications, [], "a push while Switchboard does the job");
+});
+
+// ---- the token and the badge, asked right after each decision's settings read ----
+
+const NOW_TIME = "2026-12-05T10:00:00.000Z";
+const SECRET = Buffer.alloc(32, 7);
+/** The rule from `from` to `to`. */
+const pair = (from: FakeProject, to: FakeProject) => ({ fromProject: from.projectId, toProject: to.projectId, provider: "claude", model: "opus", mode: "plan" });
+/** Messages and replies between Alpha and Beta, Alpha's agent schedules on, the job here. */
+const OPEN_SETTINGS = settingsSchema.parse({ activeIn: "agent-vault", stage2Enabled: true, pairs: [pair(ALPHA, BETA), pair(BETA, ALPHA)], agentSchedules: ALPHA_ON });
+/** The thread record agent-1 in Alpha holds: a message from agent-0 in Beta, replied to once. */
+const HELD = sealThread(SECRET, "agent-1", { v: 1, fromAgent: "agent-0", fromProject: BETA.projectId, toProject: ALPHA.projectId, created: NOW_TIME, replies: 1 });
+
+/** A schedule of Alpha in Paseo's list, its mark signed with `secret`. */
+const markedRow = (id: string, secret: Buffer): ListedSchedule => ({
+  id,
+  name: `Daily build check #${newMark(secret, ALPHA.projectId, new Date(Date.parse(NOW_TIME) + 7 * 24 * 3600_000)).mark}`,
+  cron: "0 9 * * *",
+  timezone: null,
+  everyMs: null,
+  status: "active",
+  nextRunAt: null,
+  lastRunAt: null,
+});
+
+/**
+ * A request of agent-1 in Alpha whose service token is replaced once its `flipAt`-th settings read began, with every
+ * read a decision of a route makes answered so that it gets that far.
+ */
+function tokenReplacedAt(flipAt: number) {
+  let settingsReads = 0;
+  const open = (project: FakeProject) => ({ state: "open", project: { id: project.projectId, name: project.name }, metadata: { [THREAD_KEY]: HELD }, agent: {} }) as never;
+  const reads = fakeRequestReads({
+    projects: async () => ({ ok: true, value: [ALPHA, BETA].map((p) => ({ projectId: p.projectId, projectDisplayName: p.name, projectRootPath: p.rootPath })) as never }),
+    agent: async (id) => (id === "agent-1" ? open(ALPHA) : id === "agent-0" || id === "agent-new" ? open(BETA) : { state: "unknown" }),
+    scheduleList: async () => ({ ok: true, rows: new Map([["a0000001", markedRow("a0000001", SECRET)]]) }),
+    settings: async () => {
+      settingsReads++;
+      return { state: "ready", values: OPEN_SETTINGS };
+    },
+  });
+  const fields = {
+    sender: { agentId: "agent-1", projectId: ALPHA.projectId, projectName: ALPHA.name },
+    credentials: () => (settingsReads >= flipAt ? "service-token" : null),
+    stopped: () => false,
+    active: () => true,
+    counted: { over: () => false },
+    clock: () => new Date(NOW_TIME),
+    secret: SECRET,
+    threads: { fresh: (_secret: Buffer, _holder: string, held: unknown) => held },
+    limits: { cliMs: 1000 },
+    unclear: { count: () => 0 },
+  };
+  return { ctx: requestContext(reads, fields as unknown as ContextFields), settingsReads: () => settingsReads };
+}
+
+/** Every decision of a request's routes, made on `ctx`: allowed, or refused with its reason. */
+const DECISIONS: Record<string, (ctx: RequestContext) => Promise<{ ok: boolean; reason?: string }>> = {
+  "a message's create": (ctx) => decideMessage(ctx, BETA.name, { write: "create-agent" }),
+  "a message's record": (ctx) => decideMessage(ctx, BETA.name, { write: "write-record", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+  "a message's send": (ctx) => decideMessage(ctx, BETA.name, { write: "send-message", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+  "a reply's count": (ctx) => decideReply(ctx, null),
+  "a reply's send": (ctx) => decideReply(ctx, HELD),
+  "a schedule's create": (ctx) => decideSchedule(ctx, { ...VALID }),
+  "the schedule list": (ctx) => decideList(ctx),
+  "a schedule's delete": (ctx) => decideDelete(ctx, "a0000001"),
+};
+
+test("every decision of a request refuses a service token replaced while any of its settings reads ran", async () => {
+  for (const [what, decide] of Object.entries(DECISIONS)) {
+    // Without a change, the decision allows; how many settings reads it makes is what is varied below.
+    const unchanged = tokenReplacedAt(Infinity);
+    const allowed = await decide(unchanged.ctx);
+    assert.ok(allowed.ok && unchanged.settingsReads() > 0, `${what}: ${JSON.stringify(allowed)}`);
+    for (let at = 1; at <= unchanged.settingsReads(); at++) {
+      const decided = await decide(tokenReplacedAt(at).ctx);
+      assert.equal(decided.reason, "service-token", `${what}, token replaced during settings read ${at}`);
+    }
+  }
 });
