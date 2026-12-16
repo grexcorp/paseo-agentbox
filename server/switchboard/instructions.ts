@@ -4,8 +4,8 @@
 // on its own, so a text that is out of date (pairs changed since the agent opened) costs a 404 at most.
 import type { Instructions } from "../../shared/switchboard/rpc";
 import { agentUrl, pairRule, stage3Rules, type Settings } from "../../shared/switchboard/settings";
-import { firstBy } from "./first-by";
 import type { PaseoProject, Reads } from "./reads";
+import { messageTargets, PASEO_FIELDS } from "./targets";
 import { instructionsText, oneLine } from "./texts";
 
 /** The longest target name the text names; a longer one is left out. */
@@ -18,8 +18,8 @@ const nameable = (name: string): boolean => name.trim() !== "" && oneLine(name) 
  * The text for an agent in `projectId` under `values`, or why it gets none: stage 2 off (`messages-off`), no address for
  * agents that counts (`no-address`), or neither an allowed pair rule from or to the project nor schedules set by agents
  * on for it (`nothing`), or allowed rules only from it, none of whose targets the text can name (`no-target`). The
- * targets are the projects of the allowed rules from it, by the name Paseo lists, in name order; a name Paseo lists for
- * more than one project is left out, since a message to it is refused, and so is one the text cannot name as it is.
+ * targets are the projects of the allowed rules from it that a message reaches (`messageTargets`: a name Paseo lists
+ * for that project alone, and a root path), by that name, in name order; one the text cannot name as it is is left out.
  */
 export function instructionsAnswer(values: Settings, projectId: string, projects: readonly PaseoProject[]): Instructions {
   if (!values.stage2Enabled) return { told: "none", why: "messages-off" };
@@ -27,14 +27,12 @@ export function instructionsAnswer(values: Settings, projectId: string, projects
   if (url === null) return { told: "none", why: "no-address" };
   const allowed = values.pairs.filter((rule) => pairRule(values, rule.fromProject, rule.toProject) === rule);
   const replies = allowed.some((rule) => rule.toProject === projectId);
-  const names = new Map<string, number>();
-  for (const p of projects) names.set(p.projectDisplayName, (names.get(p.projectDisplayName) ?? 0) + 1);
-  // One target per rule, so looked up through one map made once: Paseo's project list has no cap.
-  const byId = firstBy(projects, (p) => p.projectId);
+  // One target per rule, so looked up through maps made once: Paseo's project list has no cap.
+  const reachable = messageTargets(projects, PASEO_FIELDS);
   const out = allowed.filter((rule) => rule.fromProject === projectId);
   const targets = out
-    .map((rule) => byId.get(rule.toProject)?.projectDisplayName)
-    .filter((name): name is string => name !== undefined && nameable(name) && names.get(name) === 1)
+    .map((rule) => reachable.reach(rule.toProject))
+    .flatMap(({ name, why }) => (name !== null && why.length === 0 && nameable(name) ? [name] : []))
     .sort((a, b) => a.localeCompare(b));
   const schedules = stage3Rules(values, projectId);
   if (targets.length === 0 && !replies && schedules === null) return { told: "none", why: out.length > 0 ? "no-target" : "nothing" };

@@ -11,6 +11,7 @@ import { createHost, startPart, type Host } from "./switchboard/harness";
 const ALPHA = "prj_aaaaaaaaaaaaaaaa";
 const BETA = "prj_bbbbbbbbbbbbbbbb";
 const GONE = "prj_gggggggggggggggg";
+const TWIN = "prj_tttttttttttttttt";
 
 /** The part on a fake host. The RPC is a read, so it answers whichever plugin does the job. */
 async function start(t: TestContext, limits: { paseoCallMs?: number } = {}): Promise<Host> {
@@ -64,6 +65,16 @@ test("a to project Paseo lists with an empty root path gets the root-path note",
   host.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "" });
   await host.setSettings({ pairs: [rule(), rule({ fromProject: BETA, toProject: ALPHA })] });
   assert.deepEqual(await noteKinds(host), [["to-no-root"], []]);
+});
+
+test("MT2: a to project whose name Paseo lists for another project too gets the shared-name note, since no message can name it", async (t) => {
+  const host = await start(t);
+  host.projects.set(TWIN, { projectId: TWIN, name: "Beta", rootPath: "/projects/twin" });
+  await host.setSettings({ pairs: [rule(), rule({ fromProject: BETA, toProject: ALPHA })] });
+  assert.deepEqual(await noteKinds(host), [["to-name-shared"], []]);
+  // Both reasons where both hold: the name shared and no root path.
+  host.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "" });
+  assert.deepEqual(await noteKinds(host), [["to-name-shared", "to-no-root"], []]);
 });
 
 test("a provider missing from Paseo's snapshot, or present but disabled, gets the provider note", async (t) => {

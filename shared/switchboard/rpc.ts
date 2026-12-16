@@ -77,7 +77,7 @@ export const listsRpc = defineRpc({
 export type Lists = z.output<typeof listsRpc.output>;
 
 /** Why a pair rule cannot work, as Paseo's lists show it now. */
-export const PAIR_NOTE_KINDS = ["from-unlisted", "to-unlisted", "to-no-root", "provider-not-offered", "model-not-offered"] as const;
+export const PAIR_NOTE_KINDS = ["from-unlisted", "to-unlisted", "to-name-shared", "to-no-root", "provider-not-offered", "model-not-offered"] as const;
 export type PairNoteKind = (typeof PAIR_NOTE_KINDS)[number];
 
 /**
