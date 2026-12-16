@@ -683,7 +683,7 @@ The model an agent is judged for comes from one function, `modelFor` in `server/
 last, else the one the waiting agent stopped with (kept on disk), else the model of its move while that holds; so a
 restart, which forgets what Paseo said, keeps it; a source check fails when other code reads `agentModels`.
 For a model, `stateFor` reads only the checks with it that told its limit (`limitChecks`; a failed check tells
-nothing, see the next row): a limit that ended since counts as unchecked for that model, and a limit found with the
+nothing, see the next section): a limit that ended since counts as unchecked for that model, and a limit found with the
 model holds while the general check is stale or failed; at both a general limit and the model's own, the one that ends
 later counts, and a move notes the model when its limit ends last (`limitModel`), so the move holds until that reset.
 Before a move after a failed turn, the accounts the agent may move to are checked with its model, as at an open;
@@ -765,7 +765,7 @@ written there by hand in the usual forms (`z.array`, `.array()`, `z.record`, `z.
 `shared/box-profiles.ts`) is refused past `MAX_PROFILES` the same way, before any entry is checked.
 The bound before the work also holds for text and lists from Paseo and Infisical, which no schema caps: text through
 one module (`shared/outside-text.ts`), checked by a source check of every regex (`test/regex-source.test.ts`), and
-lists looked up through a map made once; the next row says how, and what is still open.
+lists looked up through a map made once; the next section says how, and what is still open.
 
 **Covered by:**
 
@@ -1387,7 +1387,7 @@ A text the plugin shows (the tabs, a log line, an agent's instructions) builds e
 (`REPLY_LIMIT`, `RATE_LIMIT_DEFAULT`, `PORT_RETRY_MS`), and a test compares the text with the constant.
 Numbers in the prose of docs/ that a reader needs (limits, sizes, intervals) stand there by hand on purpose and no
 test checks them: a change of such a constant searches docs/ for its old value.
-A test name the docs quote (in docs/invariants.md, and in this table's "Covered by") is the name of a test in `test/`,
+A test name the docs quote (in docs/invariants.md, and in this section's Covered by lists) is the name of a test in `test/`,
 in the file the docs name with it.
 A fact about what a part may write, refuse or leave (the badge SL1 replaces, a reply after a stop SX7 allows, what the
 Connections tab writes N7 lists) stands at its invariant; docs/limits.md, docs/security.md and the CHANGELOG link

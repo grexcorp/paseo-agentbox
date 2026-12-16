@@ -128,7 +128,7 @@ function quotedNames(page: string, isName: (name: string) => boolean, { prose = 
   const lines = readFileSync(join(ROOT, page), "utf8").split("\n");
   const out: Quote[] = [];
   for (const [header, ...rows] of tables(lines)) {
-    assert.match(header!.cells.at(-1)!, /^(Tests?|Covered by)$/, `${page}:${header!.line}: a table whose last column names no tests`);
+    assert.match(header!.cells.at(-1)!, /^Tests?$/, `${page}:${header!.line}: a table whose last column names no tests`);
     for (const row of rows) {
       assert.equal(row.cells.length, header!.cells.length, `${page}:${row.line}: a row with another number of cells than its header`);
       out.push(...quotesIn(row.cells.at(-1)!, `${page}:${row.line}`, isName, true));
