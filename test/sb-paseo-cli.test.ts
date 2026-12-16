@@ -27,7 +27,7 @@ import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 
 /*
- * Invariants PC1 to PC7 of the runner for Paseo's CLI (docs/invariants/paseo-cli.md): the three argv builders,
+ * Invariants PC1 to PC7 of the runner for Paseo's CLI (docs/invariants.md): the three argv builders,
  * the environment, the time limit, the output cap, the stop, and that no output reaches a failure.
  * The program is `paseo` from the PATH the runner hands on; the tests put test/fixtures/paseo-cli.mjs
  * there under that name. It behaves as the file `behavior` in its PASEO_HOME says. The seed is fixed

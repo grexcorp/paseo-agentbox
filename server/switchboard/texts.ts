@@ -684,7 +684,7 @@ export const detailText = {
 
 /**
  * A response: status and body. Only its type leaves this file, so only `refusalFor` and `RESPONSES` build one, and a
- * refusal's status is never picked at its call site (docs/invariants/messages-listener.md SL8). The private field keeps an object literal
+ * refusal's status is never picked at its call site (invariant SL8). The private field keeps an object literal
  * of status and body, or a spread of a response with another status, from type-checking as one.
  */
 class BuiltResponse {
@@ -706,7 +706,7 @@ export type Refused = RefusalReason | DecisionReason | "failed";
 export type RefusalStatus = 400 | 404 | 413 | 429 | 503;
 
 /**
- * The one home of the listener's refusals (docs/invariants/messages-listener.md SL8): each reason's status. Every refused check answers
+ * The one home of the listener's refusals (invariant SL8): each reason's status. Every refused check answers
  * the same 404, so a request learns nothing of which check failed; only a malformed body (400), a body or text over its
  * size (413), the rate limit and the cap (429) and a request before the part has a Paseo API (503) are told apart.
  * docs/messages.md, "Status codes", is this table (`test/sb-answers.test.ts`).

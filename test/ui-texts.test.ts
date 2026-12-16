@@ -1,4 +1,4 @@
-// The casing of the client's button, toggle and jump labels (CONTRIBUTING.md, "UI texts"; L6 in docs/invariants/look.md): every
+// The casing of the client's button, toggle and jump labels (CONTRIBUTING.md, "UI texts"; invariant L6): every
 // label is found where it is handed to a button and followed back to the text it is made of, through names, view
 // models and the texts modules, with the TypeScript checker.
 import { test } from "node:test";

@@ -33,7 +33,7 @@ output and hits files first, open a diff only around a hit, never whole.
 Kept here; a run does not derive them anew.
 
 - **Paseo** (`@getpaseo/plugin`): the imports in `index.*`, `server/`, `shared/`, `client/`, values only from the
-  entries in `SHIPPED_PACKAGES` (`test/plugin.test.ts`, LG3 in docs/invariants/log-lines.md), the server entries only for their types, since
+  entries in `SHIPPED_PACKAGES` (`test/plugin.test.ts`, invariant LG3), the server entries only for their types, since
   `spawnProcess`, `execCommand` and `runAcpProvider` there start a program with the daemon's output and
   environment: a helper that starts a program in an entry the plugin imports values from is a finding; in
   `server/plugin.ts` the hooks `agent.open.before`, `terminal.create.before`, `command.run.before` (return the
@@ -46,7 +46,7 @@ Kept here; a run does not derive them anew.
   plugin assumes nothing about what Paseo calls during or after its stop, nor about what Paseo does with a call
   the plugin makes then: it refuses its own RPCs, hooks and usage reads, its changing Paseo calls and its
   notifications once the stop has begun, also those of work under way, and its writes once the stop is over
-  (docs/invariants/stop.md, P1-P3). It answers every request within `PASEO_REQUEST_BUDGET_MS` (25 s, `server/stop.ts`,
+  (invariants P1 to P3). It answers every request within `PASEO_REQUEST_BUDGET_MS` (25 s, `server/stop.ts`,
   RB1-RB4), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
   `packages/server/src/server/plugins/runtime.ts` as of 0.21.2, also for usage reads and hooks): it relies on
   Paseo calling one plugin's handlers of a hook one after another in one request and checking for its cancel
@@ -135,16 +135,15 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/app/src/components/project-icon-view.tsx`), no request of the plugin's, and falls back to a coloured
   initial drawn as a `Text`, which a screen reader would read, so the plugin hides the whole mark. A change of its
   props, of what it reads of the reference, of its size or fallback, or a request it makes in the plugin's name is a
-  question for `ProjectMark` and for N7 (docs/invariants/connections.md) and L9
-  (docs/invariants/look.md).
+  question for `ProjectMark` and for invariants N7 and L9.
 - **Paseo, type scale** (`typeScale` in `client/type-scale.ts`, which every text size of `client/` and the Connections
   tab's widths come from): `theme.fontSize` (`PluginFontSizes`: `sm`, `base`, `lg`, `xl`, `2xl`, `3xl`, `4xl`,
   `content`, `code`, plain numbers), optional in the plugin SDK and missing before Paseo 0.21, where the plugin
   draws at its default; scaled by Settings > Appearance > Interface size (`content` and `code` by their own sizes).
   The defaults are sm 12, base 14, lg 16, xl 18, 2xl 20, 3xl 22, 4xl 26; Interface size scales each by
   `Math.round(X * uiBase / 14)` with `uiBase` from 10 to 21 (14 by default on the web, 15 on a phone), which the
-  plugin matches: it reads only `base`, clamps it to 10 to 21 and rounds its own sizes the same way (L10,
-  docs/invariants/look.md). A changed range, default, rounding or field, or a theme that no longer carries the sizes or no
+  plugin matches: it reads only `base`, clamps it to 10 to 21 and rounds its own sizes the same way (invariant
+  L10). A changed range, default, rounding or field, or a theme that no longer carries the sizes or no
   longer changes when the size does (the plugin redraws with the theme), is a question for `client/type-scale.ts`,
   its tests and N8's phone budget.
 - **Paseo, theme colours** (`client/colors.ts`): the theme a plugin gets (`toPluginTheme` in
@@ -280,7 +279,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   is a question for the cap, the mark, the minimum interval or the lists that show these schedules.
 - **Paseo, the schedule list** (the owner's schedules RPC, `readScheduleList` in
   `server/switchboard/schedule-list.ts`): what it relies on, and the limit that the list can show the run before
-  the last, are in docs/invariants/agent-schedules.md (SS8). Does Paseo still set `lastRunAt` only when a
+  the last, are in invariant SS8. Does Paseo still set `lastRunAt` only when a
   run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`) (premise `last-run-at-run-end`: `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
   and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
   question for the list's last run and that limit.
@@ -290,7 +289,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `paseoHome` does; disabling a plugin stops it (its listener closes) and keeps that folder, removing it deletes
   the folder. Does Paseo still store plugin settings at this path and in this shape? A change is a question for the
   takeover, which then refuses with one sentence and changes nothing. The same folders decide where the messages job
-  is while the messages document does not set it (`switchboardFound`, `jobAssigned`, docs/invariants/messages-tab.md MT6): if
+  is while the messages document does not set it (`switchboardFound`, `jobAssigned`, invariant MT6): if
   Paseo starts deleting a disabled plugin's folders, or keeps them after a removal, the job moves at the next start;
   a change is a question for MT6 too.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo

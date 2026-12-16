@@ -160,7 +160,7 @@ export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
  * switch's reopening runs after that. Each handler answers within its bound and hands the rest on as work the
  * stop counts (`answerWithin`), so Paseo is held only for the bound: the share of `agent.turn.after` is kept small,
  * as it and the share of the Switchboard part's handler, registered after it, together fill that hook's request
- * budget, so raising it fails the part's registration at start; see RB2 in docs/invariants/request-budget.md.
+ * budget, so raising it fails the part's registration at start; see invariant RB2.
  */
 const TURN_BEFORE_SHARE_MS = 3_000;
 const TURN_BEFORE_BOUND_MS = 1_000;

@@ -257,7 +257,7 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
 }
 
 /**
- * Which line a tab's plugin cards take (L7 in docs/invariants/look.md): `strong` in a tab made of plugin cards alone (Boxes,
+ * Which line a tab's plugin cards take (invariant L7): `strong` in a tab made of plugin cards alone (Boxes,
  * Connections), `paseo` where plugin cards stand beside Paseo's own settings cards (Overview, Agent Vault, Claude
  * accounts), so one tab shows one border. The tab decides; a shared piece takes it as a prop.
  */

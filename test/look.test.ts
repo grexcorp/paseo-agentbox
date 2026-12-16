@@ -1,4 +1,4 @@
-// The one look of every tab (docs/invariants/look.md): the More panel, the summary line, the card radius, the
+// The one look of every tab (invariants L1 to L10): the More panel, the summary line, the card radius, the
 // account piece, the pill on a phone, the map's count and names and the type scale, read from the source as the other
 // source checks.
 import { test } from "node:test";

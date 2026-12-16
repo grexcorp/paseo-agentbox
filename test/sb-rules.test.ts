@@ -11,12 +11,12 @@
 // - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
 // - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
 //   before each write is a decision: no other await lies between the decision's reads and the write (the class rule
-//   "the last read before a write decides", docs/invariants/scheduled-runs.md SR10). A function that awaits no decision makes one of
+//   "the last read before a write decides", invariant SR10). A function that awaits no decision makes one of
 //   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls. A write handed to
 //   `timedWrite` as its call (`() => write`), which `timedWrite` runs at once, counts as made where `timedWrite` is called.
 // - In `writes.ts`, in every function of stage 1's writes (one with a parameter typed `RunWriteDeps`), each write
 //   comes after a call of `stopped()` in the same function with no await between them, so stage 1 asks the stop right
-//   before its call and logs the stop's begin as such, not as a failed write (docs/invariants/scheduled-runs.md SR11).
+//   before its call and logs the stop's begin as such, not as a failed write (invariant SR11).
 // - In `requests.ts`, a route reads nothing of Paseo itself: a method of the request's reads (`Reads` in `reads.ts`,
 //   however reached) is named only in `identify`, so whatever a route answers or writes rests on its decision's reads
 //   (`request-decision.ts`). An answer that gives out Paseo's data (`DATA_ANSWERS` of `RESPONSES`, however imported)

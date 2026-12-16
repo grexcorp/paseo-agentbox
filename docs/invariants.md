@@ -10,8 +10,8 @@ Test names are quoted exactly as in the test files: every quote in an invariant'
 section's name or an invariant's own text, is a test's name (an ellipsis standing for any text), in the file its list
 item names for it. `test/doc-test-names.test.ts` checks that in these files and in the Covered by lists of the Known
 classes of [CONTRIBUTING.md](../CONTRIBUTING.md).
-A reference to an invariant names its area's file and the ID (`docs/invariants/stop.md` P1);
-`test/doc-test-names.test.ts` checks that the file holds the ID.
+A reference to an invariant names its ID alone (invariant SR8), never an area's file, so it cannot point at the wrong
+file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.test.ts` checks both.
 
 ## Areas
 

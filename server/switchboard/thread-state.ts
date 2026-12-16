@@ -9,7 +9,7 @@
 // Neither plugin knows the other's count, so while the job moves between the two within a thread's lifetime, its
 // agent can put back an older record (one Switchboard sealed, or one the part sealed before Switchboard counted on),
 // and the thread can get at most `REPLY_LIMIT` replies beyond its limit from this plugin, plus whatever Switchboard
-// allowed (the rest window, docs/invariants/messages-replies.md SN4).
+// allowed (the rest window, invariant SN4).
 //
 // The file is written only through `DataFolder` and read once, when the part starts, as the keys are. A thread past
 // its lifetime takes no replies, so its count is dropped with the next write.

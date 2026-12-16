@@ -71,8 +71,8 @@ The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `pa
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
 this plugin; it changes something in Paseo only while the job is this plugin's (`activeIn:
-"agent-vault"`, or not set on a host without Switchboard: `jobAssigned`, docs/invariants/messages-tab.md, MT6); what it
-does before that is listed in docs/invariants/switchboard-part.md, SC2. Its stage 1
+"agent-vault"`, or not set on a host without Switchboard: `jobAssigned`, invariant MT6); what it
+does before that is listed in invariant SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
 and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
 request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
@@ -143,17 +143,17 @@ Severity:
   full ID and badge passed with the service token, or by an archived agent or one without a project;
   a badge, the service token, its hash or the secret leaves the process (logs, errors, RPC answers,
   agent instructions); a refusal answers other than its reason's status in docs/messages.md "Status
-  codes" (SL8 in docs/invariants/messages-listener.md), or two refusals of one status answer differently; the listener binds `0.0.0.0` or
-  `::`, listens while the job is not this plugin's (MT6 in docs/invariants/messages-tab.md), stage 2 is off or the
+  codes" (invariant SL8), or two refusals of one status answer differently; the listener binds `0.0.0.0` or
+  `::`, listens while the job is not this plugin's (invariant MT6), stage 2 is off or the
   settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
   of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
   or text the request already held (the vault's session variables too) other than its own
-  `SWITCHBOARD_BADGE`, keeps one already there instead of the agent's own (SL1 in docs/invariants/messages-listener.md), or makes a start wait longer
+  `SWITCHBOARD_BADGE`, keeps one already there instead of the agent's own (invariant SL1), or makes a start wait longer
   than the instructions' time limit; a message's text reaches its agent other than framed as data
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
   while its pair is not allowed, also with an older record put back into the agent's metadata
-  (except the rest window SN4 in docs/invariants/messages-replies.md names: while the job moves between the two
+  (except the rest window invariant SN4 names: while the job moves between the two
   plugins within a thread's 7 days, an older record put back gets the thread at most 5 replies
   beyond its limit from this plugin, plus whatever Switchboard allowed; the part itself sending a
   sixth reply on one thread is a blocker without exception); or the turn handler's
@@ -170,13 +170,13 @@ Severity:
   secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the
   settings); the import replaces the keys while the document says `agent-vault`; or the part acts
   while another server holds the listen port, or while keys this start refused leave the listen port
-  unknown, as TK4 in docs/invariants/takeover.md states it.
+  unknown, as invariant TK4 states it.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
   request ID or a token reaches the plugin's logs, files, notifications or RPC answers;
-  CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set where invariant C3 in
-  docs/invariants/claude-accounts.md says it is not; automatic switching moves an agent while it is off, or to an
+  CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set where invariant C3
+  says it is not; automatic switching moves an agent while it is off, or to an
   account that may not be chosen automatically or is at its limit for the agent's model.
 - minor: everything else.
 

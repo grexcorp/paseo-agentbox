@@ -152,7 +152,7 @@
   The choice is kept on this device; a narrow screen shows the list, and so does a map wider than the tab, with
   *Too many to draw here; this is the list.* (docs/reference.md, "The map"). The tab only reads what the client
   already has (no new call, nothing on the daemon) and shows names only, never an address, a token or a path; what
-  a project's sheet (above) writes is N7 in docs/invariants/connections.md.
+  a project's sheet (above) writes is invariant N7.
 - The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,
   renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
   Each group is a section with its count that can be folded away on this device; the rest shows under

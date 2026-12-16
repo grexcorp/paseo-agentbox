@@ -327,8 +327,8 @@ of its own (the settings read: its own share): it goes through `untilAborted` wi
 signal or calls another of these functions.
 A source check over these named functions fails on any other, with `stop.end()` as its one named exception; what the
 functions they call do with the signal is not part of it.
-The details, the settings read's share of the stop's time, and what is left as it is: P5 in
-[docs/invariants/stop.md](docs/invariants/stop.md).
+The details, the settings read's share of the stop's time, and what is left as it is:
+invariant P5.
 
 **Covered by:**
 
@@ -564,7 +564,7 @@ Labels live in the texts modules or at the button.
 
 **Covered by:**
 
-- L6 in [docs/invariants/look.md](docs/invariants/look.md): "L6: every button, toggle and jump label in client/ is in Title
+- invariant L6: "L6: every button, toggle and jump label in client/ is in Title
   Case, and each can be followed to its text" and "L6: every disclosure toggle says Less while open, checked in each
   screen: Boxes' More and Advanced, Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details
   and its text too" in `test/ui-texts.test.ts`, with "L6: the label check follows a label to its text through a view
@@ -607,7 +607,7 @@ One sink (`logSink` in `server/plugin.ts`) puts every line on one line with the 
 Each value in a log text goes through `logPart`, which keeps it on one line and short.
 The Switchboard part uses the same rule: its modules log only through `log` in `createSwitchboard`
 (`server/switchboard/index.ts`), which puts the whole line on one line with that `oneLine` (re-exported by
-`server/switchboard/texts.ts`; where else the part uses it: [docs/invariants/log-lines.md](docs/invariants/log-lines.md)) and
+`server/switchboard/texts.ts`; where else the part uses it: invariants LG1 to LG3) and
 hands it to the sink.
 A source check fails on any other way to the console or the process's output in the daemon's code (by name, through
 the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see)
@@ -1413,8 +1413,7 @@ other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/` (a key built at r
   its default, the port retry" (`test/sb-messages-view.test.ts`), "the number in a session lifetime's and an account
   name's refusal comes from its constant, the one the settings check with" (`test/caps.test.ts`), "the tab says how
   often an agent is moved at most by the pause the move decision keeps" (`test/claude.view.test.ts`)
-- SL1 in docs/invariants/messages-listener.md, SX7 in docs/invariants/across-stages.md and N7 in
-  docs/invariants/connections.md
+- invariants SL1, SX7 and N7
 - "FC_SEED is taken at each end of the seed range and refused one past it", "the seed CI draws lies in the range
   propertyOptions takes" and "seed source check: outside test/property.ts, nothing in test/ or scripts/ reads FC_SEED
   or FC_RUNS" (`test/property-seed.test.ts`)

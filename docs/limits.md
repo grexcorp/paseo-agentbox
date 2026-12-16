@@ -64,4 +64,4 @@
   plugin restarts.
 - Rarely, an agent a message started stays open in the target project: when the plugin stops while it handles the
   message, or when Paseo refuses to archive it (the log says so). Whether it can still reply, its thread record
-  decides ([invariants](invariants/across-stages.md), SX7); archive it by hand.
+  decides (invariant SX7); archive it by hand.
