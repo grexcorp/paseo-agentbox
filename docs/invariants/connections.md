@@ -37,12 +37,19 @@ each once; its entries are exactly those the projects use, each once (a bundle c
 ones in the settings' order, each project's account one of them; its counts are the lengths of its lists, the accounts
 and services counts unknown (null) while their settings are not ready.
 A document still loading reads as loading; an error, values that do not match or no values read as not readable.
+How each project gets its account is worded from the accounts' cards made once per model (`claudeProjectViews` in
+`client/boxes-view.ts`, the Boxes tab's `claudeProjectView` for many projects), and its account is found by name in a
+map made once, never by a walk over the accounts per project, so the model at the schema's limits (1000 projects with
+50 services each, none shared, and an account of their own out of 20, each with a token date) stays within a fixed
+budget.
 
 **Test:**
 
 - "N1: the model has every project of the host once, sorted by title, and counts what it lists", plus "the model while a
   settings document loads or cannot be read: unknown, never none" and "a settings document as Paseo hands it: loading
   while it loads; an error, values that do not match or no values cannot be read"
+- "N1: the model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each,
+  none shared, and an account of their own out of 20, each with a token date"
 
 ### N2
 
