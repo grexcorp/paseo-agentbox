@@ -310,6 +310,8 @@ A source check allows `within(` only in `server/switchboard/reads.ts` and in `ti
   connection's check" in `test/plugin.test.ts`
 - "example: a session request without an answer at a stop that overtakes a connection change is not left to the next
   start" in `test/session.model.test.ts`
+- "example: a session request without an answer at a stop that overtakes a connection change and cannot read the
+  settings in its share may stay, and the log says so" in `test/session.model.test.ts`
 - "final review: a later request without an answer does not put off the check for an earlier one" in
   `test/units.test.ts`
 - SC5 (`test/sb-rules.test.ts`)

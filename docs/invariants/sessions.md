@@ -91,6 +91,7 @@ the settings could not be read in time, they make another connection, or the sto
 *Corrected in the final review:* the check excused every lost session as soon as any such line was in the log, and runs
 with a stop were not checked.
 The same holds for a credential change a stop overtook.
+*Corrected for seed -1157612752:* the check took only a client the plugin retired as replaced, but a stop that cannot read the settings in time retires none, and the next start still uses the new connection.
 
 **Tests:**
 
@@ -102,6 +103,8 @@ The same holds for a credential change a stop overtook.
   start"
 - "example: a session request without an answer before a stop that cannot read the settings in its share may stay, and
   the log says so"
+- "example: a session request without an answer at a stop that overtakes a connection change and cannot read the
+  settings in its share may stay, and the log says so"
 
 ### S1-over
 

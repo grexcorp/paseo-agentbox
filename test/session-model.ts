@@ -359,6 +359,8 @@ export class World {
   instance = 0;
   /** The connection in use when the plugin was last stopped. */
   private apiAtStop: number | null = null;
+  /** When the plugin was last stopped. */
+  private stopAt: number | null = null;
   private time = 0;
   /** The plugin's periodic upkeep, run by `time` events. */
   private upkeep: (() => void) | null = null;
@@ -863,6 +865,7 @@ export class World {
         if (this.stopped || !this.stopPlugin) return;
         this.stopped = true;
         this.apiAtStop = this.apis.at(-1)?.k ?? null;
+        this.stopAt = this.tick();
         const op = this.op(tag, "stop", (x) => x.asked < (op.end ?? Infinity));
         op.short = e.short ?? false;
         this.stopRead = e.readShort ?? false;
@@ -1035,7 +1038,7 @@ export class World {
       );
     return this.sessions
       .filter((s) => s.lost && !this.endedBy(s, Infinity))
-      .filter((s) => !(mayStay && this.api(s.conn).retired !== null))
+      .filter((s) => !(mayStay && this.replaced(this.api(s.conn))))
       .filter((s) => !((nextStart || currentMayStay) && s.conn === this.apiAtStop))
       .map((s) => ({
         inv: "S1-lost" as const,
@@ -1043,6 +1046,21 @@ export class World {
           `session #${s.n} (${s.project}, conn #${s.conn}), created although its answer was lost, is still active ` +
           (atStop ? "after the stop" : "after the checks for leftovers"),
       }));
+  }
+
+  /**
+   * The connection was replaced (S1-lost): the plugin retired it, or it was in use at the stop and the
+   * settings saved before the stop make another connection (a change the stop overtook; the next
+   * start uses the new one). A stop that cannot read the settings in time retires no client, so its
+   * retirement alone does not tell.
+   */
+  private replaced(api: ApiRec): boolean {
+    if (api.retired !== null) return true;
+    if (api.k !== this.apiAtStop || this.stopAt === null) return false;
+    const saved = nth(this.history, this.historyAt(this.stopAt)).values;
+    return (["infisicalUrl", "projectId", "clientIdFile", "clientSecretFile"] as const).some(
+      (f) => saved[f] !== api.settings[f],
+    );
   }
 
   /**
