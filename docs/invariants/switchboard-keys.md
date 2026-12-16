@@ -99,8 +99,15 @@ once the changes queued before it landed, right before its files; nothing else i
 the write, and a check that refuses leaves the files and the values held as they were.
 A wait in the queue is a wait like any other: a switch saved while a change waits there is seen (TK6, SL5).
 Only a first start's secret (`open`, SC2) is written without one.
-A source check holds it: in `keys.ts` the data folder is written (any method of `DataFolder`) only in `open`, or in a
-function that takes a `KeyCheck` and awaits it first, then only writes of the folder.
+What the type holds: `keys.ts` imports no `DataFolder` and gets only a `KeyFolder`
+(`server/switchboard/key-folder.ts`), which writes the keys only for a first start's secret (`open`) or in `write`,
+which awaits the `KeyCheck` it is handed right before the files; in `keys.ts` a write of the keys past `write` is a type
+error. A `KeyCheck` is a plain function, so the type does not hold that the check handed to `write` is the change's own
+and asked at its turn rather than when the change is queued; the tests below hold that: the two SK7 tests in
+`test/sb-keys.test.ts` the order of the check, and the two interleave tests that a switch saved while the change waits
+refuses it.
+The gap left: a module that holds the plugin's `DataFolder` (`index.ts`, `takeover.ts`) could write into
+`switchboard/` by path or build its own `KeyFolder` (`KeyFolder.in`) and write with any check, and no check sees it.
 
 **Test:**
 
@@ -113,7 +120,5 @@ function that takes a `KeyCheck` and awaits it first, then only writes of the fo
 - "token.set: the job is back with Switchboard after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
-  `test/sb-wait-interleave.test.ts`
-- "the part keeps its module rules"
-- "in keys.ts, a change of the keys asks its KeyCheck first, right before its files; only a first start's open writes
-  without one" and "the rules take every method of the data folder and of a request's reads" in `test/sb-rules.test.ts`
+  `test/sb-wait-interleave.test.ts` (the write of the change ahead is a call of the flow, so a check asked when the
+  change is queued, not at its turn, fails both)

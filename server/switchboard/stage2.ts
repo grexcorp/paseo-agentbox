@@ -18,7 +18,7 @@ import { BADGE_VARIABLE, badgeFor, type SwitchboardKeys } from "./keys";
 import type { Limits } from "./limits";
 import { createListener, listenTarget, sameTarget, type ListenTarget, type ListenerLimits } from "./listener";
 import type { Reads, ReadsModule } from "./reads";
-import type { RequestLimits } from "./request-decision";
+import { requestReads, type RequestLimits } from "./request-decision";
 import { createRequestHandler } from "./requests";
 import type { TurnAfter } from "./run-decision";
 import { createSerialQueue } from "./serial";
@@ -124,7 +124,7 @@ export function createStage2(deps: Stage2Deps) {
     keys: () => keys,
     threads: () => threads,
     limits: deps.limits,
-    reads: deps.reads,
+    reads: requestReads(deps.reads),
     cli: deps.cli,
     host: deps.host,
     paseo: () => paseo,

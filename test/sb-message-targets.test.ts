@@ -10,13 +10,13 @@ import { checklist, messagesTile, type MessagesReads } from "../client/sb-messag
 import { instructionsAnswer } from "../server/switchboard/instructions";
 import { pairNotes } from "../server/switchboard/pair-notes";
 import type { PaseoProject } from "../server/switchboard/reads";
-import { decideMessage, type RequestContext } from "../server/switchboard/request-decision";
+import { decideMessage, requestContext, type ContextFields, type RequestContext } from "../server/switchboard/request-decision";
 import { pairNoteText } from "../server/switchboard/texts";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import type { Lists } from "../shared/switchboard/rpc";
 import { settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, TAKEOVER_ALONE } from "./connections.fixtures";
-import { fakeReads } from "./switchboard/fake-reads";
+import { fakeRequestReads } from "./switchboard/fake-reads";
 import { propertyOptions } from "./property";
 
 /** A project as Paseo lists it: its ID, the name a message gives, and its root path. */
@@ -52,20 +52,20 @@ const listsOf = (projects: readonly Listed[]): Lists => ({
 
 /** A request from an agent open in `from`, with only what a message's create decision reads. */
 function requestFrom(from: Listed, projects: readonly Listed[], values: Settings): RequestContext {
-  const ctx = {
+  const reads = fakeRequestReads({
+    projects: async () => ({ ok: true, value: paseoProjects(projects) }),
+    agent: async (id) => (id === "agent-1" ? { state: "open", project: { id: from.id, name: from.name } } : { state: "unknown" }) as never,
+    settings: async () => ({ state: "ready", values }),
+  });
+  const fields = {
     sender: { agentId: "agent-1", projectId: from.id, projectName: from.name },
     credentials: () => null,
     stopped: () => false,
     active: () => true,
     counted: { over: () => false },
     clock: () => new Date("2026-12-16T12:00:00.000Z"),
-    reads: fakeReads({
-      projects: async () => ({ ok: true, value: paseoProjects(projects) }),
-      agent: async (id) => (id === "agent-1" ? { state: "open", project: { id: from.id, name: from.name } } : { state: "unknown" }) as never,
-      settings: async () => ({ state: "ready", values }),
-    }),
   };
-  return ctx as unknown as RequestContext;
+  return requestContext(reads, fields as unknown as ContextFields);
 }
 
 /** Whether some target a sender can give (any listed name, the project's ID or its root path) reaches `to` from `from`. */

@@ -183,6 +183,8 @@ function decideOn(
   // project with settings for schedules set by agents can have one (they are created only while it allows them, and its
   // settings are removed only once Paseo lists none still running), so no other run costs a list read.
   const projectId = now.project?.id;
+  // Asked anew at every call: this makes no read, and every read is followed by another call, so the decision verifies
+  // the mark with the secret held after its last read (keys taken over meanwhile count).
   const secret = deps.secret();
   let agentSchedule = false;
   if (

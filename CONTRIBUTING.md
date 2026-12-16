@@ -148,14 +148,16 @@ the rest window after the last read); the workspace check counts the run itself,
 archive keeps its workspace; the owner's push about a new agent schedule too, read again after the create
 (`decidePush` in `server/switchboard/request-decision.ts`).
 An answer that gives out Paseo's data is decided as a write is: `GET /schedules` answers from `decideList`, which
-reads the sender and the settings again after Paseo's list, and a source check keeps every read of Paseo out of the
-routes in `server/switchboard/requests.ts` and every such answer there, right after its decision, however the answers
-are imported (SS9).
+reads the sender and the settings again after Paseo's list; the routes in `server/switchboard/requests.ts` hold no read
+of Paseo (their context and deps give them none: a request's reads open only in `request-decision.ts`, SR10), and a
+source check keeps every such answer there, right after its decision, however the answers are imported (SS9).
 A request's token and badge are decided again with every decision, from memory right after its last settings read
-(`settingsRead`), so a token set while the request waited refuses it (SL4).
+(`settingsRead`, the one way besides the owner's push to the settings), so a token set while the request waited
+refuses it (SL4); a decision verifies marks and records with the secret held after its last read.
 The wait in a shared queue is an await like any other: a change of the keys carries its decision (`KeyCheck`) and runs
 it when its turn in the keys' queue comes, right before its files, so the takeover's import (TK6) and `token.set`
-(SL5) decide there, and a source check holds every write of the keys, by any method of `DataFolder`, to it (SK7); an
+(SL5) decide there; `keys.ts` writes the keys only through `KeyFolder.write`, which awaits the check it is handed
+right before the files (SK7 says what the type holds, what the tests hold and the gap left); an
 agent's start gets its badge on the settings applied once the instructions' reads are over, not before them
 (`openBefore` in `server/switchboard/stage2.ts`, SL1).
 In the Claude accounts part, a decision about an agent (a move, a wait, a waiting agent going on, the account at an
@@ -194,9 +196,12 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   or answers after the stop is over
 - SR3 (`test/sb-stage1-last-check.test.ts`) and SR10 (a change after every call of stage 1's turn handler,
   `test/sb-stage1-interleave.test.ts`; the decision check in `test/sb-rules.test.ts`)
-- SX1, SL4, SS9, SK7, TK6 and SL5 (a change after every call of each route of the listener, the import and
-  `token.set`, the wait in each queue included, `test/sb-wait-interleave.test.ts`; the request and key checks in
-  `test/sb-rules.test.ts`; the waits in a queue in `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
+- SX1, SL4, SS9, SK7, TK6 and SL5 (every change of one list after every call of each route of the listener, the import
+  and `token.set`, the wait in each queue included as the release or write of what is held ahead,
+  `test/sb-wait-interleave.test.ts`; the answer check in `test/sb-rules.test.ts`; types for the rest: a request's reads
+  open only in `request-decision.ts`, the keys written in `keys.ts` only through `KeyFolder.write` (SK7);
+  the settings read and the secret after the last read in `test/sb-fresh-decision.test.ts`; the waits in a queue in
+  `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
   `test/sb-takeover.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
 - The field lock and the latest-refresh rule on the settings screen have no automated test
 - The decision time: "the thread record's created is the decision time of the record write: the clock moved on during

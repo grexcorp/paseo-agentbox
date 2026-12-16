@@ -11,6 +11,7 @@ import fc from "fast-check";
 import { DataFolder } from "../server/data-dir";
 import { PluginStop } from "../server/stop";
 import { SwitchboardKeys, agentScheduleOf, badgeFor, newMark, sealThread, verifyThread } from "../server/switchboard/keys";
+import { KeyFolder } from "../server/switchboard/key-folder";
 import { rpcError } from "../server/switchboard/texts";
 import { MAX_SETTINGS_BYTES } from "../server/switchboard/takeover";
 import {
@@ -243,7 +244,7 @@ test("TK3: a badge, a thread record and a schedule mark made with Switchboard's 
   const listed = await host.rpc(agentSchedulesRpc.name, {});
   assert.deepEqual(listed.schedules.map((s: { id: string }) => s.id), ["a0000009"], "the mark verifies with the part's secret now");
 
-  const keys = await SwitchboardKeys.open(new DataFolder(join(host.dir, "data"), new PluginStop()));
+  const keys = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(join(host.dir, "data"), new PluginStop())));
   const record = sealThread(source.secret, "agent-7", {
     v: 1, fromAgent: "agent-1", fromProject: "prj_aaaaaaaaaaaaaaaa", toProject: "prj_bbbbbbbbbbbbbbbb", created: NOW, replies: 2,
   });
@@ -271,7 +272,7 @@ test("TK3: keys this start refused (they did not belong together) are taken over
   assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: false, usable: false }, "the keys are refused");
   await host.rpc(takeoverImportRpc.name, {});
   assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: true, usable: true });
-  const keys = await SwitchboardKeys.open(new DataFolder(join(host.dir, "data"), new PluginStop()));
+  const keys = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(join(host.dir, "data"), new PluginStop())));
   assert.equal(keys.secret.toString("hex"), SOURCE_SECRET, "a next start opens them");
 });
 

@@ -13,8 +13,20 @@ import { createUnclearCreates, scheduleRow, type CliRunner } from "./agent-sched
 import { bodyFields, parseObject, readBody } from "./body";
 import { badgeMatches, tokenMatches, type SwitchboardKeys } from "./keys";
 import { createRateWindow, type Counted } from "./rate";
-import type { Reads, ReadsModule } from "./reads";
-import { admitStage3, decideList, isRefusal, refuse, settingsRead, type Refusal, type RequestContext, type RequestLimits, type Sender } from "./request-decision";
+import {
+  admitStage3,
+  decideList,
+  isRefusal,
+  refuse,
+  requestContext,
+  senderOf,
+  settingsRead,
+  type Refusal,
+  type RequestContext,
+  type RequestLimits,
+  type RequestReads,
+  type Sender,
+} from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
@@ -37,7 +49,8 @@ interface RequestDeps {
   /** The part's count of thread replies; open whenever `keys` gives keys. */
   threads(): ThreadState | null;
   limits: RequestLimits;
-  reads: ReadsModule;
+  /** A request's reads with a Paseo API, which only its decisions open (`request-decision.ts`). */
+  reads(paseo: PaseoCalls): RequestReads;
   /** The part's one runner of Paseo's CLI, for the schedules' creates and deletes. */
   cli: CliRunner;
   /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
@@ -262,20 +275,16 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     return { keys, agentId };
   }
 
-  /** The service token, the badge, and an agent that exists, is not archived and has a project. */
-  async function identify(presented: Presented, reads: Reads): Promise<Identified> {
+  /** The service token, the badge, and an agent that exists, is not archived and has a project (`senderOf`). */
+  async function identify(presented: Presented, reads: RequestReads): Promise<Identified> {
     const matched = credentialsOf(presented);
     if ("refused" in matched) return matched;
     const { keys, agentId } = matched;
-    // Only the exact agent the badge was made for counts.
-    const now = await reads.agent(agentId);
-    if (now.state === "unread") return { refused: "lookup-failed" };
-    if (now.state === "unknown") return { refused: "unknown-agent" };
-    if (now.state === "archived") return { refused: "archived-agent" };
-    if (now.project === null) return { refused: "no-project" };
+    const found = await senderOf(reads, agentId);
+    if ("refused" in found) return found;
     const threads = deps.threads();
     if (threads === null) return { refused: "service-token" };
-    return { sender: { agentId, projectId: now.project.id, projectName: now.project.name }, keys, threads };
+    return { sender: found.sender, keys, threads };
   }
 
   /** Decides one request: the response and its log line. */
@@ -293,7 +302,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     // The body cap, before anything else is looked at.
     const body = await readBody(req);
     if (body.kind === "too-large") return refuseEarly("body-too-large");
-    const reads = deps.reads.on(paseo);
+    const reads = deps.reads(paseo);
     const presented: Presented = { token: bearer(req), agentId: header(req, "x-switchboard-agent"), badge: header(req, "x-switchboard-badge") };
     const identified = await identify(presented, reads);
     if ("refused" in identified) return refuseEarly(identified.refused);
@@ -318,18 +327,17 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   /** What every decision and write of the request needs. */
   function contextFor(
     paseo: PaseoCalls,
-    reads: Reads,
+    reads: RequestReads,
     sender: Sender,
     counted: Counted,
     secret: Buffer,
     threads: ThreadState,
     credentials: RequestContext["credentials"],
   ): RequestContext {
-    return {
+    return requestContext(reads, {
       sender,
       credentials,
       paseo,
-      reads,
       stopped: deps.stopped,
       active: deps.active,
       counted,
@@ -341,7 +349,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       unclear,
       host: deps.host,
       log: deps.log,
-    };
+    });
   }
 
   function answer(res: ServerResponse, response: Response): void {

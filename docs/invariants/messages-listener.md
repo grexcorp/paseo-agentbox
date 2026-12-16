@@ -76,6 +76,9 @@ Headers and bodies that never finish are cut off.
 - "with the private folder refused, stage 2 on opens no port"
 - "a settings read over the time limit switches stage 2 off: no badge, the listener closed, one log line"
 - "a settings read that settles late, after the time limit, with stage 2 on does not switch stage 2 back on"
+- the change that gives the job back to Switchboard, in each route's case in `test/sb-wait-interleave.test.ts`: the
+  listener's close cuts the request's connection, not its handler, which goes on and writes nothing, as its next
+  decision refuses (`inactive`)
 
 ### SL4
 
@@ -105,8 +108,9 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 - "only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other
   method and path gets the same 404"
 - "blocker: a POST /message that waited in its project's queue while the owner set a new token is refused as a wrong
-  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the change that sets a new
-  service token, in each route's case in `test/sb-wait-interleave.test.ts`
+  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the changes that set a new
+  service token and that take the keys over from Switchboard with the same token (so only the badge no longer matches,
+  the late badge refusal), in each route's case in `test/sb-wait-interleave.test.ts`
 
 ### SL5
 
@@ -134,7 +138,7 @@ saved meanwhile, which the part is still to bind, refuses nothing.
 - "token.set: the job is back with Switchboard after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
-  `test/sb-wait-interleave.test.ts`
+  `test/sb-wait-interleave.test.ts` (the switch back also right before the import's write ahead of the token lands)
 
 ### SL6
 

@@ -14,6 +14,7 @@ import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { PluginStop, type PaseoCalls } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
+import { KeyFolder } from "../server/switchboard/key-folder";
 import { ANSWER_MAX } from "../server/switchboard/answer";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
@@ -313,7 +314,7 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   assert.deepEqual(host.notifications, [], "no notification");
   assert.deepEqual(entriesIn(dir), keys, "nothing in the data folder changed after the keys landed");
   // A next start opens the keys only when the fingerprint belongs to the secret; opening them writes nothing.
-  const reopened = await SwitchboardKeys.open(new DataFolder(dir, new PluginStop()));
+  const reopened = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(dir, new PluginStop())));
   assert.equal(reopened.secret.toString("hex"), readFileSync(join(dir, "switchboard", "secret"), "utf8"), "the secret and fingerprint belong together");
   return { dir, seeded };
 }
@@ -386,13 +387,13 @@ test("keys that do not belong together are logged as such, holding neither value
   const host = createHost();
   const dir = join(host.dir, "data");
   // A token change cut off between its files: the token hash landed, its fingerprint did not.
-  const keys = await SwitchboardKeys.open(new DataFolder(dir, { land: (write) => write() }));
+  const keys = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(dir, { land: (write) => write() })));
   // The check allows each change: the test is about the files, not about the decision a change rests on.
   await keys.setTokenHash(sha256("service-token-1"), allowed);
   const cut = new DataFolder(dir, { land: (write) => write() });
   const original = cut.writeTogether.bind(cut);
   cut.writeTogether = (files) => original(files.slice(0, 1));
-  await (await SwitchboardKeys.open(cut)).setTokenHash(sha256("service-token-2"), allowed);
+  await (await SwitchboardKeys.open(KeyFolder.in(cut))).setTokenHash(sha256("service-token-2"), allowed);
   const values = [keys.secret.toString("hex"), sha256("service-token-1").toString("hex"), sha256("service-token-2").toString("hex")];
   const files = () => ["secret", "token-sha256", "fingerprint"].map((name) => readFileSync(join(dir, "switchboard", name), "utf8"));
   const before = files();

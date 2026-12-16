@@ -160,8 +160,9 @@ the job, stage 3 on for its project, the rate limit), read last; nothing is awai
 which gives out only that list's agent schedules of the project.
 A sender moved to another project, the settings changed or a new token set while its request waited in its project's
 queue or its `ls` ran gets that refusal's status (404, or 429 for a lowered rate limit) and nothing of the old project.
-A source check holds it: a route in `requests.ts` reads nothing of Paseo itself, and an answer with Paseo's data is
-built only there, right after its decision, however the answers are imported.
+A route in `requests.ts` reads nothing of Paseo itself: its context and the listener's deps give it no read to make,
+a type error otherwise (SR10 says what the type leaves open). A source check holds the rest: an answer with Paseo's data is built only there, right after its decision, however the
+answers are imported.
 *Rest window*, as Paseo has no lock on an agent or on the settings: a move after the sender's last read (only the
 settings read follows) and a change of the settings after their last read (only the answer follows) are not seen.
 
@@ -175,6 +176,6 @@ settings read follows) and a change of the settings after their last read (only 
   answer acts on the state before it, but in the rest window" and "the check: an answer or write after a call outside
   the rest window, or after a read that sees the change, acts on the old state" in `test/sb-wait-interleave.test.ts`
 - "the part keeps its module rules"
-- "in requests.ts, a route reads nothing itself, and an answer with Paseo's data comes right after its decision" and
+- "in requests.ts, an answer with Paseo's data comes right after its decision" and
   "every answer built from values says where its values come from: a decision's reads or the request's own write" in
   `test/sb-rules.test.ts`

@@ -186,8 +186,9 @@ schedule deleted in Paseo), a later read sees it and no write acts on the state 
 SR3's rest window.
 The same rule holds where a wait hides in a shared queue or the data is given out instead of written: every route of the
 listener, which waits in its sending project's queue (SX1, SL4), with its answer that gives out Paseo's data (SS9), and
-a change of the keys, which waits in the keys' queue behind another (SK7), each with its source check and a change after
-every call of its flow, the wait in each queue included (`test/sb-wait-interleave.test.ts`).
+a change of the keys, which waits in the keys' queue behind another (SK7), each with its type or source check and every
+change of one list after every call of its flow, the wait in each queue included: the release of a request, or the
+write of a change of the keys, held ahead of it is a call of the flow (`test/sb-wait-interleave.test.ts`).
 
 **Test:**
 
@@ -195,6 +196,20 @@ every call of its flow, the wait in each queue included (`test/sb-wait-interleav
   says …" (silent and a report each) and the check's self-test in `test/sb-stage1-interleave.test.ts`
 - "the part keeps its module rules" and "in writes.ts, a function that awaits a decision awaits nothing else between it
   and each write" in `test/sb-rules.test.ts`
+- A route holds no read: a request's reads sit behind keys only `request-decision.ts` can name (`RequestReads`,
+  `requestContext`), so a route in `requests.ts` gets no `Reads` from its context or the listener's deps, nor a write
+  of a request in `writes.ts` from its context, and a read through them is a type error. The type does not keep a
+  module from holding `Reads` of its own: `writes.ts` holds one for stage 1's writes and the owner's delete, and
+  `requests.ts` could import `createReads` from `reads.ts`; a call of Paseo's API itself is kept in `reads.ts` by the
+  module rules. The settings are kept apart from the other reads, so a decision reads them only through `jobSettings`:
+  "every decision of a request refuses a service token replaced while any of its settings reads ran", and "the list of
+  a request's decisions names every decision request-decision.ts exports", so a new one is not left out, in
+  `test/sb-fresh-decision.test.ts`
+- What decides uses the secret held after the last read, keys taken over meanwhile included: "the owner's delete
+  verifies the mark with the secret held after its last read: keys taken over meanwhile count", "a run's decision
+  verifies its schedule's mark with the secret held after the schedule list was read" and "archive when done verifies
+  the agent's record with the secret held after its settings read: keys taken over meanwhile keep it" in
+  `test/sb-fresh-decision.test.ts`
 
 ### SR11
 

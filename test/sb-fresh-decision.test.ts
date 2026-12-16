@@ -6,11 +6,31 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
+import { pairRule, settingsSchema } from "../shared/switchboard/settings";
+import type { PaseoCalls } from "../server/stop";
+import type { ListedSchedule } from "../server/switchboard/agent-schedules";
+import { decideDone } from "../server/switchboard/done-decision";
+import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
+import * as requestDecision from "../server/switchboard/request-decision";
+import {
+  decideDelete,
+  decideList,
+  decideMessage,
+  decideOwnerDelete,
+  decideReply,
+  decideSchedule,
+  requestContext,
+  type ContextFields,
+  type RequestContext,
+} from "../server/switchboard/request-decision";
+import { SCHEDULE_LABEL, decideRun, type TurnAfter } from "../server/switchboard/run-decision";
+import type { ThreadState } from "../server/switchboard/thread-state";
+import { fakeReads, fakeRequestReads } from "./switchboard/fake-reads";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { answer, prompt, type FakeProject, type Host, type PartOptions } from "./switchboard/harness";
 import { active, addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./switchboard/runs";
 import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
-import { ALPHA, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
+import { ALPHA, ALPHA_ON, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
 
 // ---- stage 1 ----
 
@@ -215,4 +235,168 @@ test("switched back to Switchboard while paseo schedule create runs: the schedul
   await answered;
   assert.equal(paseo.calls.filter((call) => call.argv[1] === "create").length, 1, "the create ran");
   assert.deepEqual(host.notifications, [], "a push while Switchboard does the job");
+});
+
+// ---- the token and the badge, asked right after each decision's settings read ----
+
+const NOW_TIME = "2026-12-05T10:00:00.000Z";
+const SECRET = Buffer.alloc(32, 7);
+/** The rule from `from` to `to`. */
+const pair = (from: FakeProject, to: FakeProject) => ({ fromProject: from.projectId, toProject: to.projectId, provider: "claude", model: "opus", mode: "plan" });
+/** Messages and replies between Alpha and Beta, Alpha's agent schedules on, the job here. */
+const OPEN_SETTINGS = settingsSchema.parse({ activeIn: "agent-vault", stage2Enabled: true, pairs: [pair(ALPHA, BETA), pair(BETA, ALPHA)], agentSchedules: ALPHA_ON });
+/** The thread record agent-1 in Alpha holds: a message from agent-0 in Beta, replied to once. */
+const HELD = sealThread(SECRET, "agent-1", { v: 1, fromAgent: "agent-0", fromProject: BETA.projectId, toProject: ALPHA.projectId, created: NOW_TIME, replies: 1 });
+
+/** A schedule of Alpha in Paseo's list, its mark signed with `secret`. */
+const markedRow = (id: string, secret: Buffer): ListedSchedule => ({
+  id,
+  name: `Daily build check #${newMark(secret, ALPHA.projectId, new Date(Date.parse(NOW_TIME) + 7 * 24 * 3600_000)).mark}`,
+  cron: "0 9 * * *",
+  timezone: null,
+  everyMs: null,
+  status: "active",
+  nextRunAt: null,
+  lastRunAt: null,
+});
+
+/**
+ * A request of agent-1 in Alpha whose service token is replaced once its `flipAt`-th settings read began, with every
+ * read a decision of a route makes answered so that it gets that far.
+ */
+function tokenReplacedAt(flipAt: number) {
+  let settingsReads = 0;
+  const open = (project: FakeProject) => ({ state: "open", project: { id: project.projectId, name: project.name }, metadata: { [THREAD_KEY]: HELD }, agent: {} }) as never;
+  const reads = fakeRequestReads({
+    projects: async () => ({ ok: true, value: [ALPHA, BETA].map((p) => ({ projectId: p.projectId, projectDisplayName: p.name, projectRootPath: p.rootPath })) as never }),
+    agent: async (id) => (id === "agent-1" ? open(ALPHA) : id === "agent-0" || id === "agent-new" ? open(BETA) : { state: "unknown" }),
+    scheduleList: async () => ({ ok: true, rows: new Map([["a0000001", markedRow("a0000001", SECRET)]]) }),
+    settings: async () => {
+      settingsReads++;
+      return { state: "ready", values: OPEN_SETTINGS };
+    },
+  });
+  const fields = {
+    sender: { agentId: "agent-1", projectId: ALPHA.projectId, projectName: ALPHA.name },
+    credentials: () => (settingsReads >= flipAt ? "service-token" : null),
+    stopped: () => false,
+    active: () => true,
+    counted: { over: () => false },
+    clock: () => new Date(NOW_TIME),
+    secret: SECRET,
+    threads: { fresh: (_secret: Buffer, _holder: string, held: unknown) => held },
+    limits: { cliMs: 1000 },
+    unclear: { count: () => 0 },
+  };
+  return { ctx: requestContext(reads, fields as unknown as ContextFields), settingsReads: () => settingsReads };
+}
+
+/**
+ * Every decision of a request's routes, made on `ctx`: allowed, or refused with its reason. Keyed by the function of
+ * `request-decision.ts` each case calls, so a new decision there is missed only by a test that fails (below).
+ */
+const DECISIONS: Record<string, Record<string, (ctx: RequestContext) => Promise<{ ok: boolean; reason?: string }>>> = {
+  decideMessage: {
+    "a message's create": (ctx) => decideMessage(ctx, BETA.name, { write: "create-agent" }),
+    "a message's record": (ctx) => decideMessage(ctx, BETA.name, { write: "write-record", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+    "a message's send": (ctx) => decideMessage(ctx, BETA.name, { write: "send-message", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+  },
+  decideReply: {
+    "a reply's count": (ctx) => decideReply(ctx, null),
+    "a reply's send": (ctx) => decideReply(ctx, HELD),
+  },
+  decideSchedule: { "a schedule's create": (ctx) => decideSchedule(ctx, { ...VALID }) },
+  decideList: { "the schedule list": (ctx) => decideList(ctx) },
+  decideDelete: { "a schedule's delete": (ctx) => decideDelete(ctx, "a0000001") },
+};
+
+/**
+ * The decisions of `request-decision.ts` that are not a request's decision before a write or answer: the owner's push
+ * after a create reads the settings alone, without the request's token (SX1), and the owner's delete is the owner's,
+ * with no request and no token.
+ */
+const OTHER_DECISIONS = ["decideOwnerDelete", "decidePush"];
+
+test("the list of a request's decisions names every decision request-decision.ts exports", () => {
+  const exported = Object.entries(requestDecision)
+    .filter(([name, value]) => name.startsWith("decide") && typeof value === "function")
+    .map(([name]) => name)
+    .filter((name) => !OTHER_DECISIONS.includes(name))
+    .sort();
+  assert.deepEqual(Object.keys(DECISIONS).sort(), exported);
+});
+
+test("every decision of a request refuses a service token replaced while any of its settings reads ran", async () => {
+  for (const [what, decide] of Object.values(DECISIONS).flatMap((cases) => Object.entries(cases))) {
+    // Without a change, the decision allows; how many settings reads it makes is what is varied below.
+    const unchanged = tokenReplacedAt(Infinity);
+    const allowed = await decide(unchanged.ctx);
+    assert.ok(allowed.ok && unchanged.settingsReads() > 0, `${what}: ${JSON.stringify(allowed)}`);
+    for (let at = 1; at <= unchanged.settingsReads(); at++) {
+      const decided = await decide(tokenReplacedAt(at).ctx);
+      assert.equal(decided.reason, "service-token", `${what}, token replaced during settings read ${at}`);
+    }
+  }
+});
+
+// ---- keys taken over while a decision reads ----
+
+const OLD_SECRET = Buffer.alloc(32, 1);
+const NEW_SECRET = Buffer.alloc(32, 2);
+
+test("the owner's delete verifies the mark with the secret held after its last read: keys taken over meanwhile count", async () => {
+  let secret = OLD_SECRET;
+  const reads = fakeReads({
+    scheduleList: async () => ({ ok: true, rows: new Map([["a0000001", markedRow("a0000001", NEW_SECRET)]]) }),
+    settings: async () => {
+      // The takeover replaces the keys while the settings are read.
+      secret = NEW_SECRET;
+      return { state: "ready", values: OPEN_SETTINGS };
+    },
+  });
+  const decided = await decideOwnerDelete({ get secret() { return secret; } }, reads, () => true, "a0000001");
+  assert.equal(decided.ok, true, JSON.stringify(decided));
+});
+
+test("a run's decision verifies its schedule's mark with the secret held after the schedule list was read", async () => {
+  let secret = OLD_SECRET;
+  const run = { id: "run-1", background: false, parentAgentId: null, workspaceId: null, metadata: {} };
+  const reads = fakeReads({
+    agent: async () => ({
+      state: "open",
+      project: { id: ALPHA.projectId, name: ALPHA.name },
+      metadata: {},
+      agent: { ...run, labels: { [SCHEDULE_LABEL]: "a0000001" }, pendingPermissions: [] } as never,
+    }),
+    settings: async () => ({ state: "ready", values: OPEN_SETTINGS }),
+    scheduleList: async () => {
+      // The takeover replaces the keys while Paseo's list is read; the list shows the schedule under the new ones.
+      secret = NEW_SECRET;
+      return { ok: true, rows: new Map([["a0000001", markedRow("a0000001", NEW_SECRET)]]) };
+    },
+    firstTurn: async () => ({ kind: "one-turn", answer: "2 checks failed" }),
+  });
+  const deps = { reads: () => reads, secret: () => secret, active: () => true };
+  const event = { agent: run, turnId: "t1", outcome: { kind: "completed" } } as unknown as TurnAfter;
+  const decided = await decideRun(deps, event, {} as PaseoCalls, "first");
+  assert.equal(decided.row, "report", JSON.stringify(decided));
+});
+
+test("archive when done verifies the agent's record with the secret held after its settings read: keys taken over meanwhile keep it", async () => {
+  let secret = OLD_SECRET;
+  const record = sealThread(OLD_SECRET, "agent-msg", { v: 1, fromAgent: "agent-1", fromProject: ALPHA.projectId, toProject: BETA.projectId, created: NOW_TIME, replies: 1, done: true });
+  const values = settingsSchema.parse({ ...OPEN_SETTINGS, pairs: [{ ...pair(ALPHA, BETA), archiveWhenDone: true }] });
+  const reads = fakeReads({
+    agent: async () => ({ state: "open", project: { id: BETA.projectId, name: BETA.name }, metadata: { [THREAD_KEY]: record }, agent: { status: "idle" } as never }),
+    settings: async () => {
+      // The takeover replaces the keys while the settings are read: the record no longer verifies.
+      secret = NEW_SECRET;
+      return { state: "ready", values };
+    },
+  });
+  const threads = { fresh: (_secret: Buffer, _holder: string, held: unknown) => held } as unknown as ThreadState;
+  const deps = { reads: () => reads, secret: () => secret, threads: () => threads, stopped: () => false, active: () => true };
+  const event = { agent: { id: "agent-msg", metadata: { [THREAD_KEY]: record } }, turnId: "t1", outcome: { kind: "completed" } } as unknown as TurnAfter;
+  const decided = await decideDone(deps, event, {} as PaseoCalls);
+  assert.deepEqual(decided, { archive: false, reason: "no-thread", quiet: true });
 });
