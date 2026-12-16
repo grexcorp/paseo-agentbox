@@ -892,14 +892,15 @@ const ACTING = ["move", "wait", "goOn"];
 
 /**
  * What breaks the rule that a decision about an agent is acted on only while it holds, in `code` (the text of
- * server/claude-accounts.ts): only `decidedNow` makes a `Decided`. The type holds that: `Decided` is a class of
- * the file, not exported, with a private field, so an object literal or a copy spread from an older decision is a
- * type error (the C12 test "... is no Decided to the typecheck" shows it); this check reads that it is such a
- * class, that `new Decided` stands only in `decidedNow` and that no assertion to `Decided` stands anywhere. Only
- * `goOn` opens an agent again or tells it to go on (the reopen RPC opens the agents the owner asks for, decided
- * as the request comes); a move is recorded only by `move` (taking one off, with null, needs no decision; who
- * writes a wait is `waitingWriteProblems`'s); each of `move`, `wait` and `goOn` takes a `Decided` first and asks
- * `staleBecause`; and every await of a decision goes through `step`.
+ * server/claude-accounts.ts): only `decidedNow` makes a `Decided`. The type holds most of that: `Decided` is a
+ * class of the file, not exported, with a private field, so an object literal or a copy spread from an older
+ * decision is a type error (the C12 test "... is no Decided to the typecheck" shows it), and `staleBecause` refuses
+ * any other copy at run time (the C12 tests "... is refused at run time ..." in test/claude.plugin.test.ts); this
+ * check reads that it is such a class, that `new Decided` stands only in `decidedNow` and that no assertion to
+ * `Decided` stands anywhere. Only `goOn` opens an agent again or tells it to go on (the reopen RPC opens the
+ * agents the owner asks for, decided as the request comes); a move is recorded only by `move` (taking one off,
+ * with null, needs no decision; who writes a wait is `waitingWriteProblems`'s); each of `move`, `wait` and `goOn`
+ * takes a `Decided` first and asks `staleBecause`; and every await of a decision goes through `step`.
  */
 function decisionProblems(code: string): string[] {
   const source = parseSource("claude-accounts.ts", code);

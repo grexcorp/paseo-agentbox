@@ -103,8 +103,9 @@ const NO_CHANGES: AgentChanges = Object.freeze({ messages: 0, closes: 0, archive
  * `decidedNow` made it: the settings it read, what had happened to the agent and its wait then. Only
  * `decidedNow` makes one: a class with a private field, so an object literal or a copy spread from an
  * older decision is no `Decided` to the typecheck, and a source check keeps `new Decided` and any
- * assertion to it out of other code. What acts on a decision (`move`, `wait`, `goOn`) takes one and
- * does nothing once it no longer holds (`staleBecause`).
+ * assertion to it out of other code; any other copy (`Object.assign`, `structuredClone`) types as one
+ * but lacks the field, which `staleBecause` refuses at run time (`Decided.made`). What acts on a
+ * decision (`move`, `wait`, `goOn`) takes one and does nothing once it no longer holds (`staleBecause`).
  */
 class Decided {
   /** Only this class's constructor gives a value this field: what holds the rule above. */
@@ -125,6 +126,11 @@ class Decided {
     this.settings = settings;
     this.changes = changes;
     this.waiting = waiting;
+  }
+
+  /** Whether `value` is one the constructor made, not a copy of one: only those have the private field. */
+  static made(value: Decided): boolean {
+    return #byDecidedNow in value;
   }
 }
 
@@ -258,11 +264,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
 
   /**
-   * Why `decision` no longer holds, or null while it does: the settings changed since, the agent was
+   * Why `decision` no longer holds, or null while it does: it is a copy, not one `decidedNow` made
+   * (`Decided.made`), the settings changed since, the agent was
    * archived, closed or written to, or its wait is no longer `waiting` (by default the one the decision
    * saw); for a change to Paseo (`paseo`), also once the stop has begun.
    */
   function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): string | null {
+    if (!Decided.made(decision)) return "the decision was not made by decidedNow";
     if (decision.settings !== settings) return "the Claude accounts settings changed";
     const now = changesOf(decision.agentId);
     if (now.archives !== decision.changes.archives) return "it was archived";

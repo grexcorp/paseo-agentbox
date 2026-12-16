@@ -1,11 +1,13 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { getEventListeners } from "node:events";
 import { probe } from "../server/claude-probe";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
@@ -138,6 +140,8 @@ interface StartOptions {
   rounds?: Array<() => void>;
   /** Called after each await of a decision about an agent (`ClaudeDeps.awaited`). */
   awaited?: (step: string) => void | Promise<void>;
+  /** The plugin to start: the one in server/plugin.ts by default. */
+  plugin?: typeof createPlugin;
 }
 
 function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {}) {
@@ -172,7 +176,7 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
     };
   }) as typeof h.server.registerSettings;
   const logs: string[] = [];
-  const stop = createPlugin(h.server, {
+  const stop = (options.plugin ?? createPlugin)(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
     log: boundChecked((m) => logs.push(m)),
@@ -1549,6 +1553,71 @@ test("C12: a waiting agent whose message to go on fails after the settings chang
   );
   assert.ok(!run.logs.some((l) => /goes on|could not be opened again/.test(l)), `no log line says it goes on or that it failed: ${run.logs.join(" | ")}`);
 });
+
+/**
+ * `createPlugin` of server/plugin.ts with `edit` applied to the text of server/claude-accounts.ts: both copied to a
+ * folder of their own, every other module they import still the shipped one, by its file. Removed once loaded.
+ */
+async function pluginWithAccounts(edit: (code: string) => string): Promise<typeof createPlugin> {
+  const server = join(import.meta.dirname, "..", "server");
+  const folder = mkdtempSync(join(tmpdir(), "claude-accounts-"));
+  const moduleOf = (spec: string) => {
+    if (!spec.startsWith(".")) {
+      try {
+        return import.meta.resolve(spec);
+      } catch {
+        return spec; // a module only types come from: the import is erased
+      }
+    }
+    const base = resolve(server, spec);
+    const file = [`${base}.ts`, `${base}.tsx`, join(base, "index.ts"), base].find((f) => existsSync(f));
+    assert.ok(file, `the module ${spec} is found`);
+    return pathToFileURL(file).href;
+  };
+  const rewired = (code: string) =>
+    code.replace(/(\bfrom\s+|\bimport\s*\(\s*)"([^"]+)"/g, (_, lead: string, spec: string) =>
+      spec === "./claude-accounts" ? `${lead}"./claude-accounts.ts"` : `${lead}"${moduleOf(spec)}"`,
+    );
+  const accounts = readFileSync(join(server, "claude-accounts.ts"), "utf8");
+  const edited = edit(accounts);
+  assert.notEqual(edited, accounts, "the edit changes the module");
+  writeFileSync(join(folder, "claude-accounts.ts"), rewired(edited));
+  writeFileSync(join(folder, "plugin.ts"), rewired(readFileSync(join(server, "plugin.ts"), "utf8")));
+  try {
+    const loaded: { createPlugin: typeof createPlugin } = await import(pathToFileURL(join(folder, "plugin.ts")).href);
+    return loaded.createPlugin;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+// Each copy holds the very records the decision does, so only how it was made sets it apart.
+const DECISION_COPIES = {
+  "Object.assign": "Object.assign({}, decision, { changes: decision.changes })",
+  structuredClone: "Object.assign(structuredClone(decision), { settings: decision.settings, changes: decision.changes, waiting: decision.waiting })",
+};
+
+for (const [how, copy] of Object.entries(DECISION_COPIES)) {
+  test(`C12: a decision about an agent copied from one decidedNow made, by ${how}, is refused at run time: the waiting agent is not opened again or told to go on`, async () => {
+    const anchor = '        const outcome = await step("resume: go on", goOn(paseo, decision));';
+    const plugin = await pluginWithAccounts((code) =>
+      code.replace(anchor, `        const copied = ${copy};\n${anchor.replace("goOn(paseo, decision)", "goOn(paseo, copied)")}`),
+    );
+    const run = start({ autoSwitch: true }, { plugin });
+    await leaveWaiting(run.h);
+    gateway.answers.b = usage(0.1, 0.9);
+    await run.h.rpc("agent-vault.claude.check", { account: "b" });
+    await settle(100);
+    assert.deepEqual(run.h.reloaded, [], `not opened again: ${run.logs.join(" | ")}`);
+    assert.deepEqual(run.h.sent, [], "not told to go on");
+    assert.ok(recordOf(run.dataDir, "agent-1").waiting, `still waiting: ${run.logs.join(" | ")}`);
+    assert.ok(
+      run.logs.includes("agent agent-1 keeps waiting for a Claude account: the decision was not made by decidedNow"),
+      `the log says why: ${run.logs.join(" | ")}`,
+    );
+    await run.stop();
+  });
+}
 
 test("C12: a waiting agent written to while it is opened again is not told to go on, and the log says it no longer waits", async () => {
   const run = await resumeWithSend((r) => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }), "reload");
