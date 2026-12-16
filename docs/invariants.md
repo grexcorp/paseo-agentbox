@@ -1,7 +1,7 @@
 # Invariants and the tests that check them
 
-What the tests check today. Where a test checks less than the invariant first planned, the entry says so
-and why.
+What the tests check today.
+Where a test checks less than the invariant first planned, the entry says so and why.
 Each invariant is a section: its ID as the heading, its text with each sentence starting a line of its own, and its
 tests as a list, one item per test or group of them with their file.
 Lines stay short (at most 400 characters, `test/doc-test-names.test.ts` checks it), so two pull requests that change
@@ -377,13 +377,6 @@ offers, so one added later is covered without a change to the tests. P5's check 
 instead: it covers the stop path's functions named in the test, so a function added to the stop path is covered
 only once it is named there.
 
-Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
-agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the
-plugin makes no such call once the stop has begun. Requests to Infisical are not refused either: the stop's own
-revocations go on after it ran out of time, while the process lives, so that fewer sessions stay active, and a
-connection test under way may still fetch its one-minute test session, which it revokes itself. An agent's
-open whose Claude account decision outlasts the open hook's share is refused (RB2).
-
 ### P1
 
 Once the stop has begun, nothing new starts, and nothing changes Paseo or sends a notification, also not work already
@@ -535,8 +528,8 @@ few file operations, see P3); it is the source check's one named exception, `sto
   also when a launch ends just after"
 - "P5: a stop a launch holds up past its time says what may stay active, naming the connection in use"
 - "P5: a stop's turn that launches hold up past its time still reads the settings and retires a client they replaced"
-- "P5: no await or returned call in the stop path's functions waits without the stop's deadline, except stop.end()"
-- with the check's own tests "P5: the stop path's source check finds a signal variable that does not hold the stop's
+- "P5: no await or returned call in the stop path's functions waits without the stop's deadline, except stop.end()",
+  with the check's own tests "P5: the stop path's source check finds a signal variable that does not hold the stop's
   signal"
 - "P5: the stop path's source check finds a promise a stop-path function returns without the stop's deadline"
 - "P5: the stop path's source check takes only its own functions for stop-path functions"
@@ -548,6 +541,13 @@ few file operations, see P3); it is the source check's one named exception, `sto
 - "P5: the stop path's source check counts an await using as a wait without a deadline"
 - "P5: the stop path's source check finds the stop's signal assigned through a type assertion or a non-null assertion"
 
+Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
+agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the
+plugin makes no such call once the stop has begun. Requests to Infisical are not refused either: the stop's own
+revocations go on after it ran out of time, while the process lives, so that fewer sessions stay active, and a
+connection test under way may still fetch its one-minute test session, which it revokes itself. An agent's
+open whose Claude account decision outlasts the open hook's share is refused (RB2).
+
 ## Request budget (`server/stop.ts`, `server/plugin.ts`, `server/claude-accounts.ts`, `server/switchboard/limits.ts`)
 
 In `test/call-budget.test.ts`. Paseo gives every request it makes of the plugin 30 s (`REQUEST_TIMEOUT_MS`, Paseo
@@ -558,23 +558,6 @@ request, calling none once the time has passed, nor any after a handler of a lau
 own for it. RB1 and RB2 call every RPC, usage read and hook the plugin registered, so one added later is covered without a
 change to the tests; the test stands in for every outside call with one that never answers and fires the budgets
 itself, so it waits for none of them.
-
-Not covered: a hook handler that ran out of its share has refused the launch or left Paseo's request as it was; what
-it still does afterwards (the open's session) does not reach that request. The shares of the launch hooks
-(`LAUNCH_SHARE_MS`) are larger than the launch's own budget and than the bound of an agent's account decision
-(`OPEN_ACCOUNT_MS`), so the launch's own failure handling (`onFailure`) and the account decided with what is known
-decide first (RB2 checks it at the registration). A handler's own bound (`HookShare.boundMs`) is what its
-registration names from its constants: that its awaits keep to it is shown by each handler's own tests (RB2 for
-an agent's open and for the three that hand their work on, the Claude accounts' message and failed turn and the
-workspace's note, each answering at the timer of the bound it declares while its work hangs; SR8 for the Switchboard
-part's turn handler; RB3 for `answerWithin`), and measured in every test: `PluginStop.host` starts a deadline over the
-bound when it calls a handler (handed to the handler in its context) and logs one line naming the hook when the handler
-still runs `BOUND_SLACK_MS` (100 ms) after it, and the test harnesses fail any test whose plugin logs it ("RB2: a hook
-handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a
-handler that keeps it"). An await added to a handler without a time limit so fails a test that makes it wait past the
-bound; one that no test makes wait is left to review. A handler still running once the stop is over is measured no
-longer: nothing of it lands then. A blocking synchronous step (a regular expression running long) keeps every timer from firing, the
-budget's too.
 
 ### RB1
 
@@ -681,16 +664,31 @@ anything else, as a property, by key or by destructuring.
 
 **Test:**
 
-- "RB4: RPCs and hooks are registered only on the PluginHost of server/stop.ts, where every one gets its budget"
-- with the check's own test "RB4: the source check finds a registration on Paseo's own context, as a call, by key and by
+- "RB4: RPCs and hooks are registered only on the PluginHost of server/stop.ts, where every one gets its budget", with
+  the check's own test "RB4: the source check finds a registration on Paseo's own context, as a call, by key and by
   destructuring"
+
+Not covered: a hook handler that ran out of its share has refused the launch or left Paseo's request as it was; what
+it still does afterwards (the open's session) does not reach that request. The shares of the launch hooks
+(`LAUNCH_SHARE_MS`) are larger than the launch's own budget and than the bound of an agent's account decision
+(`OPEN_ACCOUNT_MS`), so the launch's own failure handling (`onFailure`) and the account decided with what is known
+decide first (RB2 checks it at the registration). A handler's own bound (`HookShare.boundMs`) is what its
+registration names from its constants: that its awaits keep to it is shown by each handler's own tests (RB2 for
+an agent's open and for the three that hand their work on, the Claude accounts' message and failed turn and the
+workspace's note, each answering at the timer of the bound it declares while its work hangs; SR8 for the Switchboard
+part's turn handler; RB3 for `answerWithin`), and measured in every test: `PluginStop.host` starts a deadline over the
+bound when it calls a handler (handed to the handler in its context) and logs one line naming the hook when the handler
+still runs `BOUND_SLACK_MS` (100 ms) after it, and the test harnesses fail any test whose plugin logs it ("RB2: a hook
+handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a
+handler that keeps it"). An await added to a handler without a time limit so fails a test that makes it wait past the
+bound; one that no test makes wait is left to review. A handler still running once the stop is over is measured no
+longer: nothing of it lands then. A blocking synchronous step (a regular expression running long) keeps every timer from firing, the
+budget's too.
 
 ## Projects in the settings documents (`shared/settings.ts`, `shared/claude-settings.ts`, `shared/capped.ts`)
 
 Both settings documents keep something per Paseo project: the own lists (`assignments`) and the own Claude
 accounts (`projectAccounts`). In `test/caps.test.ts`; the property tests run with their own seed (see below).
-
-That the app shows the sentence as a toast is not tested.
 
 ### R1
 
@@ -730,14 +728,12 @@ Whether an account can be added is checked in one place, `canAddAccount`, which 
 - "adding an account keeps the settings valid: past the cap, or a name in the list or not valid, it changes nothing and
   says why"
 
+That the app shows the sentence as a toast is not tested.
+
 ## Settings drafts and saves (`client/draft.ts`, `client/settings-update.ts`)
 
 D1-D3 in `test/draft.test.ts`, over random sequences of edits, section saves, discards, saves made elsewhere and
 reopening the page; D4 and D5 in `test/settings-update.test.ts`, over random document states and failures.
-
-Not covered by an automated test: that the settings screen locks its fields while a save runs, and that only
-the latest catalog refresh shows its result (`client/settings-screen.tsx`). D1 relies on the lock: steps run
-one at a time.
 
 ### D1
 
@@ -859,6 +855,10 @@ not checked.
 - "D5: the offer check finds the reviewer's shape, an offer taken with ! where there may be none, and a status compared
   with the literal invalid however written"
 
+Not covered by an automated test: that the settings screen locks its fields while a save runs, and that only
+the latest catalog refresh shows its result (`client/settings-screen.tsx`). D1 relies on the lock: steps run
+one at a time.
+
 ## Host lock and shared reads (`server/host-lock.ts`, `server/shared-read.ts`)
 
 In `test/host-lock.test.ts`.
@@ -976,9 +976,9 @@ and handed on by its name is held only by the sink (LG2), not by `logPart`.
 
 - "source check: in the daemon's code only the log sink reaches the console or process output, and every value in a log
   text outside switchboard goes through logPart" and "source check: the shipped code imports only the allowed built-ins
-  and packages, starts a program only by the one spawn in server/child-run.ts, and runs no code made from a text"
-- with the checks' own tests "source check of the log lines: it finds each way to the console or process output and a
-  value outside logPart"
+  and packages, starts a program only by the one spawn in server/child-run.ts, and runs no code made from a text", with
+  the checks' own tests "source check of the log lines: it finds each way to the console or process output and a value
+  outside logPart"
 - "source check of the shipped code: a Node built-in only from the allowlist, child_process only in server/child-run.ts
   as a named spawn"
 - "source check of the shipped code: one spawn, in server/child-run.ts, with the env of childEnv and ignore or pipe;
@@ -1028,13 +1028,10 @@ not read is in its comment.
 **Test:**
 
 - "no regex in the shipped code or the scripts has either backtracking shape or costs more than linear time on a run of
-  a piece it repeats"
-- with its self-tests "the regex check finds each shape, inside a group, a string or a template too, and passes the
-  linear ones" and "the cost check finds a regex that costs more than linear time on a run it repeats, anchored at $ or
-  not, before or after another atom, and passes the linear ones" (`test/regex-source.test.ts`)
-- the Infisical client's cuts
-- made without a regex
-- in `test/infisical-client.test.ts`
+  a piece it repeats", with its self-tests "the regex check finds each shape, inside a group, a string or a template
+  too, and passes the linear ones" and "the cost check finds a regex that costs more than linear time on a run it
+  repeats, anchored at $ or not, before or after another atom, and passes the linear ones"
+  (`test/regex-source.test.ts`); the Infisical client's cuts, made without a regex, in `test/infisical-client.test.ts`
 
 ## Claude accounts (`shared/claude-model.ts`, `server/claude-accounts.ts`)
 
@@ -1325,20 +1322,18 @@ The stop's begin does not undo a record already decided (P2).
 - "C12: the store replaces an agent's wait only while the record there is the one expected, and keeps what it wrote"
 - "C12: only decidedNow makes a decision about an agent, only goOn opens it again and tells it to go on, a move or a
   wait is recorded only with a decision that still holds, and every await of a decision goes through step" (source
-  check, `test/claude.model.test.ts`)
-- with the check's own test "C12: the decision rule's source check finds a decision made elsewhere, a reload or move
-  outside its function and an await not through step"
-- and "C12: a decision about an agent made outside decidedNow, by spreading an older one or as an object literal, is no
-  Decided to the typecheck" (`test/claude.model.test.ts`)
+  check, `test/claude.model.test.ts`), with the check's own test "C12: the decision rule's source check finds a decision
+  made elsewhere, a reload or move outside its function and an await not through step", and "C12: a decision about an
+  agent made outside decidedNow, by spreading an older one or as an object literal, is no Decided to the typecheck"
+  (`test/claude.model.test.ts`)
 - "C12: a decision about an agent copied from one decidedNow made, by Object.assign, is refused at run time: the waiting
   agent is not opened again or told to go on" and "C12: a decision about an agent copied from one decidedNow made, by
   structuredClone, is refused at run time: the waiting agent is not opened again or told to go on"
   (`test/claude.plugin.test.ts`)
 - "C12: the waiting record is written only by compare and set: the store's one writer replaces a wait only while it is
   the one expected, and the accounts part hands it the wait its decision saw" (source check,
-  `test/claude.model.test.ts`)
-- with its own test "C12: the waiting record's source check finds a raw write, a write outside its functions, a compare
-  with another record and a wait ended elsewhere"
+  `test/claude.model.test.ts`), with its own test "C12: the waiting record's source check finds a raw write, a write
+  outside its functions, a compare with another record and a wait ended elsewhere"
 
 ## Boxes (`shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`)
 
@@ -1350,13 +1345,6 @@ programs in `test/fixtures/box-*.mjs`, one behavior each (`box-profiles.mjs` rea
 `agent-vault.boxes.action` RPC in `test/box-actions.test.ts`, against `test/fixtures/box-act.mjs`, which
 behaves by the box name it gets; what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
 `test/boxes.view.test.ts`.
-
-The tab's screen (`client/boxes-screen.tsx`) has no automated test: that it draws these views, that *Preview*
-hands the preview to `openPreview` (the last test of B9) and that it sends only the view model's requests (B18)
-are checked only by reading its source. That a dialog's button sends the request of the dialog shown (a change
-dialog is kept as the view model made it when the value was chosen), that a select shows the value it is given,
-that the screen marks an action as sent until the next read, and that it keeps refusals and closed notices, are
-not tested.
 
 ### B1
 
@@ -1699,12 +1687,19 @@ What left the group is never killed by the plugin.
 
 **Test:**
 
-- "B23: after a normal end the program's process group is not killed; what it started there runs on"
-- the other half: "after a stop or the time limit the run's pipes are released, also when a setsid helper holds them"
+- "B23: after a normal end the program's process group is not killed; what it started there runs on"; the other half:
+  "after a stop or the time limit the run's pipes are released, also when a setsid helper holds them"
   (`test/child-run.test.ts`)
 - "B5: a program left holding the output open cannot hold up the answer, and is killed"
 - "B5: a program that never ends is killed at the deadline"
 - "B8: a stop ends a profiles run under way at once, with what it started"
+
+The tab's screen (`client/boxes-screen.tsx`) has no automated test: that it draws these views, that *Preview*
+hands the preview to `openPreview` (the last test of B9) and that it sends only the view model's requests (B18)
+are checked only by reading its source. That a dialog's button sends the request of the dialog shown (a change
+dialog is kept as the view model made it when the value was chosen), that a select shows the value it is given,
+that the screen marks an action as sent until the next read, and that it keeps refusals and closed notices, are
+not tested.
 
 ## Own groups (`shared/box-groups.ts`, `client/boxes-view.ts`, `client/box-groups-view.ts`, `client/collapsed.ts`)
 
@@ -1713,17 +1708,6 @@ their own (`box-groups`); which sections are folded away is kept on the device (
 of the document and its changes in `test/box-groups.test.ts`; the sections, the dialogs and what the tab may send
 with groups in `test/boxes.view.test.ts`. Group names show as plain text only, as every client file is held to
 by the last test of B9.
-
-The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
-group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: names to change, Delete per
-group, a field to add one, Done checks every name"); that a change the groups saved by then leave nothing to do
-is told in one sentence, and that a move to a new group whose name was made meanwhile goes into that group, in "a
-group change the groups saved by then make pointless says so in one sentence; one the shown groups make
-pointless writes nothing"; that a change of several steps one of which the groups saved by then refuse leaves them
-as they are and says so, in "a group change of several steps is made all or none: a step the groups saved by then
-refuse leaves them as they are, and says so". That a dialog keeps its input until its write answered is held by
-`useDialogWrite` and D4's source check. That the screen writes the change of the dialog shown, that its effect applies `dialogShown` when the offer comes or
-goes, and that a fold is saved on the device, are not tested.
 
 ### G1
 
@@ -1739,9 +1723,8 @@ an ID a membership still names.
 - "G1: every change on any valid document gives a valid document, and does what it says or nothing"
 - plus the examples "refused changes leave the document as it is"
 - "renames are made as a whole, checked against the names they end with" and "a new group's ID is not used by a group or
-  a membership"
-- the dialogs check the limits only with the changes' own predicates (`canAddGroup`, `canMoveKey`): "one home for the
-  limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
+  a membership"; the dialogs check the limits only with the changes' own predicates (`canAddGroup`, `canMoveKey`): "one
+  home for the limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
 
 ### G2
 
@@ -1854,6 +1837,17 @@ nothing of them; on the daemon only `server/plugin.ts` names them, to register t
 - "G7: groups are display only: every request the tab can send is the same with any groups, or none"
 - "G7: nothing on the box action path reads the groups; the daemon only registers their document"
 
+The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
+group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: names to change, Delete per
+group, a field to add one, Done checks every name"); that a change the groups saved by then leave nothing to do
+is told in one sentence, and that a move to a new group whose name was made meanwhile goes into that group, in "a
+group change the groups saved by then make pointless says so in one sentence; one the shown groups make
+pointless writes nothing"; that a change of several steps one of which the groups saved by then refuse leaves them
+as they are and says so, in "a group change of several steps is made all or none: a step the groups saved by then
+refuse leaves them as they are, and says so". That a dialog keeps its input until its write answered is held by
+`useDialogWrite` and D4's source check. That the screen writes the change of the dialog shown, that its effect applies `dialogShown` when the offer comes or
+goes, and that a fold is saved on the device, are not tested.
+
 ## Connections (`client/connections-model.ts`, `client/connections-list.ts`, `client/connections-map.ts`, `client/connections-layout.ts`, `client/connections-choice.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet.tsx`, `client/connections-sheet-reads.ts`, `client/sb-routes.ts`, `client/sb-route-reads.ts`, `shared/switchboard/settings.ts`, `shared/paseo-values.ts`)
 
 The *Connections* tab shows what each project of the host uses: its box, its Claude account and its Agent Vault
@@ -1884,15 +1878,6 @@ selection and the card below, and where each line runs; the widths of the column
 token-like value or a path in every field of the settings and the box list that is not a name; the widths in
 `test/connections.layout.test.ts`; the choice in `test/connections.choice.test.ts`.
 
-The screen (`client/connections-screen.tsx`) has no automated test beyond source checks: N7, N8, N13 (the route reads
-and their pace, one line per kind of row, the route pill's slot and its place on a phone, the tiles two by two on a
-phone, the project nodes' height), and that tile labels are never cut, the search spans the width on a phone, a title takes up to two lines there, every jump, under More and
-in a notice, sits at the right end of its line, the tab leaves room below its last card and the search shows focus on
-its round edge, that each project is its own card with More inside it, and that the list's More and the map's card of
-a project are one component. That it draws these views, that the columns line up on screen, that the map's lines meet
-their nodes once laid out, that a jump opens the right tab and that it redraws at a new Interface size are checked
-only by reading its source and in the app.
-
 ### N1
 
 The model has every project of the host once, sorted by title, each with the entries its own list or the defaults give,
@@ -1903,9 +1888,9 @@ A document still loading reads as loading; an error, values that do not match or
 
 **Test:**
 
-- "N1: the model has every project of the host once, sorted by title, and counts what it lists"
-- plus "the model while a settings document loads or cannot be read: unknown, never none" and "a settings document as
-  Paseo hands it: loading while it loads; an error, values that do not match or no values cannot be read"
+- "N1: the model has every project of the host once, sorted by title, and counts what it lists", plus "the model while a
+  settings document loads or cannot be read: unknown, never none" and "a settings document as Paseo hands it: loading
+  while it loads; an error, values that do not match or no values cannot be read"
 
 ### N2
 
@@ -2089,8 +2074,8 @@ more on a card in every Paseo theme and clearly stronger than the border.
   Less too"
 - "N8: on a phone with large text, a row's services take a third line where the layout says so, below its box and
   account"
-- in `test/connections.layout.test.ts`
-- each over every Interface size (base 10 to 21): "N8: at scale 1 every width is today's"
+- in `test/connections.layout.test.ts`, each over every Interface size (base 10 to 21): "N8: at scale 1 every width is
+  today's"
 - "N8: on a phone, the second line of a row (box, account, services) fits a 360 px phone, and the account gets all the
   width the others leave"
 - "N8: compact, the columns follow the type scale, the tab's measured width and the columns shown: the account gets all
@@ -2141,9 +2126,9 @@ why; its tile then says it cannot be read, where loading shows *…*.
 - "Agent Vault settings still loading: services say Checking, the tile has no number"
 - "Agent Vault settings that cannot be read: one sentence with where to look, the services column left out, never no
   services"
-- "the box line while the list loads, without a box overview, and when the call failed"
-- on the map (the settings' sentences stand in their columns, the box list's above the map): "N9 on the map: while a
-  document loads or cannot be read, nothing says there are no accounts or no services"
+- "the box line while the list loads, without a box overview, and when the call failed"; on the map (the settings'
+  sentences stand in their columns, the box list's above the map): "N9 on the map: while a document loads or cannot be
+  read, nothing says there are no accounts or no services"
 - "Claude account settings still loading or not readable: the column says so, with the list's sentence and jump; never
   no account"
 - "Agent Vault settings still loading or not readable: the column says so, with the list's sentence and jump; never no
@@ -2464,15 +2449,23 @@ never its text or a number made of it.
   hour and day"
 - "N16: no file but shared/paseo-values.ts splits or joins a model reference: no split, search or cut at a slash and no
   `${a}/${b}` in the app, the shared code and the Switchboard part, but the listed slashes that are no model reference"
-  (source check, `test/paseo-values.test.ts`)
-- with its own test "N16: the model reference check finds a split, a search and a cut at a slash and a join, in every
-  form, and none in the module"
+  (source check, `test/paseo-values.test.ts`), with its own test "N16: the model reference check finds a split, a search
+  and a cut at a slash and a join, in every form, and none in the module"
 - "a row's last run at a time Paseo gives with an offset reads as the same instant; one that cannot be read is not
-  known, never a number" (`test/sb-runs-view.test.ts`)
-- and the source check "N16: no file but shared/paseo-values.ts reads a point in time Paseo gives: no Date.parse or new
-  Date of a schedule's or an agent's time in the app, the shared code and the Switchboard part" with its own test "N16:
-  the time check finds a Paseo time read by Date.parse or new Date, directly or through a function's parameter, and
-  leaves the plugin's own times and the module" (`test/paseo-values.test.ts`)
+  known, never a number" (`test/sb-runs-view.test.ts`), and the source check "N16: no file but shared/paseo-values.ts
+  reads a point in time Paseo gives: no Date.parse or new Date of a schedule's or an agent's time in the app, the shared
+  code and the Switchboard part" with its own test "N16: the time check finds a Paseo time read by Date.parse or new
+  Date, directly or through a function's parameter, and leaves the plugin's own times and the module"
+  (`test/paseo-values.test.ts`)
+
+The screen (`client/connections-screen.tsx`) has no automated test beyond source checks: N7, N8, N13 (the route reads
+and their pace, one line per kind of row, the route pill's slot and its place on a phone, the tiles two by two on a
+phone, the project nodes' height), and that tile labels are never cut, the search spans the width on a phone, a title takes up to two lines there, every jump, under More and
+in a notice, sits at the right end of its line, the tab leaves room below its last card and the search shows focus on
+its round edge, that each project is its own card with More inside it, and that the list's More and the map's card of
+a project are one component. That it draws these views, that the columns line up on screen, that the map's lines meet
+their nodes once laid out, that a jump opens the right tab and that it redraws at a new Interface size are checked
+only by reading its source and in the app.
 
 ## Theme colours (`client/colors.ts`)
 
@@ -2509,9 +2502,9 @@ review.
   throws"
 - "T1: a contributed theme whose base surface has alpha counts by the surface's own colour, since what lies under the
   page is unknown"
-- "T1: one reader of theme colours: no file of the app but client/colors.ts parses or builds a colour by hand"
-- with its patterns checked by "T1: the source check knows every way a colour is read or built by hand, and leaves
-  colours handed on as they are"
+- "T1: one reader of theme colours: no file of the app but client/colors.ts parses or builds a colour by hand", with its
+  patterns checked by "T1: the source check knows every way a colour is read or built by hand, and leaves colours handed
+  on as they are"
 
 ### T2
 
@@ -2849,10 +2842,9 @@ document.
 **Test:**
 
 - "a messages document past a cap is refused as a whole before any item of it is read"
-- "a huge messages document is refused at the cost of listing its keys: 200k pairs, 200k projects, 200k confirmed"
-- and in `test/caps.test.ts` "the settings documents cap their lists and records only through shared/capped.ts, which
-  checks the cap first" with "the caps source check sees a list, record or cap written by hand in any of the usual
-  forms"
+- "a huge messages document is refused at the cost of listing its keys: 200k pairs, 200k projects, 200k confirmed", and
+  in `test/caps.test.ts` "the settings documents cap their lists and records only through shared/capped.ts, which checks
+  the cap first" with "the caps source check sees a list, record or cap written by hand in any of the usual forms"
 
 ### SB3
 
@@ -2914,8 +2906,8 @@ The texts of the part that live in the Connections tab's files (`client/connecti
 - "the Switchboard part says "approved provider and mode", not "approved pair, pair (for provider and mode)""
 - "the Switchboard part says "agent schedule", not "deleted schedule""
 - "the Switchboard part says "agent schedule", not "recorded schedule""
-- "the Switchboard part says "mark", not "tag""
-- and "the part's files and pages are there to be read" (`test/sb-words.test.ts`)
+- "the Switchboard part says "mark", not "tag"", and "the part's files and pages are there to be read"
+  (`test/sb-words.test.ts`)
 
 ### RW1
 
@@ -3327,8 +3319,7 @@ that is no JSON, of another version or invalid for the moved schema, a key that 
 
 **Test:**
 
-- "TK2: <case> is refused with one sentence, and nothing is written or changed"
-- one test per case
+- "TK2: <case> is refused with one sentence, and nothing is written or changed", one test per case
 
 ### TK3
 
@@ -3363,9 +3354,8 @@ listening there and does not hold it back.
   retry after that server closes" (property over random event sequences)
 - "TK4: the waiting part logs the taken port once, not at every retry"
 - "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held by
-  Switchboard); the way back works" and the same with the port free
-- "TK4: with the count of thread replies refused and a listen target set, the part does no job and opens no port;
-  without one stage 1 runs"
+  Switchboard); the way back works" and the same with the port free, "TK4: with the count of thread replies refused and
+  a listen target set, the part does no job and opens no port; without one stage 1 runs"
 - "a refused private folder with stage 2 on: not listening, the private folder cannot be used"
 
 ### TK5
@@ -3456,10 +3446,8 @@ Your files on disk are never touched.
 
 **Test:**
 
-- "a silent run of an enabled schedule is archived with its workspace"
-- the cases named row 1 to row 6
-- the workspace protection cases and "archiving a run and its workspace never touches the files on disk" in
-  `test/sb-stage1.test.ts`
+- "a silent run of an enabled schedule is archived with its workspace", the cases named row 1 to row 6, the workspace
+  protection cases and "archiving a run and its workspace never touches the files on disk" in `test/sb-stage1.test.ts`
 - "property: a run is archived exactly when its first answer is silent, and its push holds only fixed texts, the project
   name, the count and the tags"
 
@@ -3471,11 +3459,9 @@ logged and never retried.
 
 **Test:**
 
-- "row 3: a run that already carries the run record is left alone"
-- the four cases "a run Switchboard already marked (on …) is never handled again: …" (on the event, or on Paseo's
-  snapshot)
-- "the run record is written before any action"
-- the cases of `test/sb-time-limits.test.ts` whose call never settles
+- "row 3: a run that already carries the run record is left alone", the four cases "a run Switchboard already marked (on
+  …) is never handled again: …" (on the event, or on Paseo's snapshot)
+- "the run record is written before any action", the cases of `test/sb-time-limits.test.ts` whose call never settles
 
 ### SR3
 
@@ -3497,21 +3483,19 @@ run's and the settings'), to the list of open agents after its read (only the wr
 
 **Test:**
 
-- every case of `test/sb-stage1-last-check.test.ts`
-- among them "a switch back to Switchboard while the last check reads the timeline: the run is not archived (inactive)"
+- every case of `test/sb-stage1-last-check.test.ts`, among them "a switch back to Switchboard while the last check reads
+  the timeline: the run is not archived (inactive)"
 - "a switch back to Switchboard while the check before the push reads the timeline: no push (inactive)"
 - "a switch back to Switchboard while the first decision reads the timeline: no run record (inactive)" and the two cases
-  on the order of the reads
-- "a switch back to Switchboard while a run is handled keeps the run: the last check sees it (inactive)"
-- the stage 1 cases of `test/sb-fresh-decision.test.ts`
+  on the order of the reads; "a switch back to Switchboard while a run is handled keeps the run: the last check sees it
+  (inactive)", the stage 1 cases of `test/sb-fresh-decision.test.ts`
 - "workspace protection: a run opened again right after its archive keeps its workspace"
 - "workspace protection: a run opened again before the workspace's decision reads it for the last time keeps its
   workspace (opened-again)"
 - "workspace protection: a run opened again while the workspace's decision reads the settings for the last time keeps
-  its workspace (the open agents count it)"
-- the two cases "workspace protection (blocker): a second agent that joins the workspace while its decision makes its
-  last read …" and "workspace protection: a switch back to Switchboard while the workspace's decision reads the run for
-  the last time keeps the workspace (inactive)" in `test/sb-stage1.test.ts`
+  its workspace (the open agents count it)", the two cases "workspace protection (blocker): a second agent that joins
+  the workspace while its decision makes its last read …" and "workspace protection: a switch back to Switchboard while
+  the workspace's decision reads the run for the last time keeps the workspace (inactive)" in `test/sb-stage1.test.ts`
 
 ### SR4
 
@@ -3521,11 +3505,10 @@ and never retried, and `suppressed` is never logged as a failure.
 
 **Test:**
 
-- `test/sb-push.test.ts`
-- "a push status a later Paseo adds is logged with fixed words and not retried"
+- `test/sb-push.test.ts`; "a push status a later Paseo adds is logged with fixed words and not retried"
 - "a push Paseo answers suppressed is logged with fixed words, never as a failure, and never retried" and its rate
-  limited and deduplicated cases
-- "a Paseo without notifications: the push is logged as not sent, with fixed words, and not retried"
+  limited and deduplicated cases, "a Paseo without notifications: the push is logged as not sent, with fixed words, and
+  not retried"
 
 ### SR5
 
@@ -3608,8 +3591,8 @@ tried every start position in a run of spaces.
 - "a run's first answer is read no further than ANSWER_MAX code units, never splitting a character" in
   `test/sb-core.test.ts`
 - "firstLine, isSilent and reportLine stay under 100 ms on an answer of up to 1e6 spaces between two words" and
-  "firstLine keeps the whitespace inside a line and trims it around, also on a long line" in `test/sb-answer.test.ts`
-- the helpers in OT1.
+  "firstLine keeps the whitespace inside a line and trims it around, also on a long line" in `test/sb-answer.test.ts`;
+  the helpers in OT1.
 
 ### SR10
 
@@ -3652,13 +3635,10 @@ enabled schedule ("schedule not enabled"), so nothing is done and no line is log
 
 **Test:**
 
-- the seven SR11 cases in `test/sb-stage1-stop.test.ts`
-- which begin the stop at each step of a report run and of a silent run
-- of an enabled schedule and of an agent schedule
-- and of a report run with push off
-- a silent run without a workspace and a silent run whose workspace another open agent shares
-- "in writes.ts, a stage 1 write function asks stopped() after its last await, right before each write" and the module
-  rules' check in `test/sb-rules.test.ts`
+- the seven SR11 cases in `test/sb-stage1-stop.test.ts`, which begin the stop at each step of a report run and of a
+  silent run, of an enabled schedule and of an agent schedule, and of a report run with push off, a silent run without a
+  workspace and a silent run whose workspace another open agent shares; "in writes.ts, a stage 1 write function asks
+  stopped() after its last await, right before each write" and the module rules' check in `test/sb-rules.test.ts`
 
 ## The Scheduled runs tab (`client/sb-runs-view.ts`, `client/sb-runs-screen.tsx`, `shared/switchboard/settings.ts`)
 
@@ -3771,9 +3751,6 @@ document as saved by then (`applyImport` through `importedInto`, `switchTo`, `sw
 `setPushLanguage`, `setMessagesService`, `saveDraft`), written one at a time through `updateChanged` inside the tab's one
 runner (Advanced's Save too); the token goes only through `setTokenRpc` in `useDialogWrite`. What every surface shows
 and allows in each phase of the takeover is one table in `client/sb-phase.ts`, read through `phaseView`.
-
-Not covered by a test, seen only in a real Paseo: the takeover status is read again every 2 s while the part waits
-for Switchboard (`useTakeoverStatus`), and the screen draws the view models as described.
 
 ### MT1
 
@@ -4041,6 +4018,9 @@ start; a change that changes nothing writes nothing.
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible" (`test/connections.sheet.test.ts`)
 
+Not covered by a test, seen only in a real Paseo: the takeover status is read again every 2 s while the part waits
+for Switchboard (`useTakeoverStatus`), and the screen draws the view models as described.
+
 ## The threads screen (`client/sb-threads-view.ts`, `client/sb-threads-screen.tsx`, `index.client.tsx`)
 
 Switchboard's threads screen, ported with its rows and its test (`thread-rows`) in `test/sb-threads-view.test.ts`, in
@@ -4051,9 +4031,6 @@ the sender unless it is open). The Messages tab's Threads card and the Overview'
 with the same view model. The screen only reads, so it shows the same whoever does the job; while this plugin does
 not do it, it says so in the takeover phase's one sentence (`phaseView`, as RT2), and once it does, that messages are
 off while they are.
-
-Not covered by a test, seen only in a real Paseo: the sidebar row and the command center entry, the screen's
-scrolling, and a row opening its agent.
 
 ### TH1
 
@@ -4089,6 +4066,9 @@ where the app has none.
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes"
 
+Not covered by a test, seen only in a real Paseo: the sidebar row and the command center entry, the screen's
+scrolling, and a row opening its agent.
+
 ## Messages, the parts that decide (stage 2: `server/switchboard/body.ts`, `rate.ts`, `instructions.ts`, `done-decision.ts`)
 
 Switchboard's body caps, rate window, agent instructions and decision of archive when done (its `docs/stage-2.md`),
@@ -4113,9 +4093,8 @@ cap.
 
 - "a declared length over the cap, or one that is not a number, is refused before a byte is read"
 - "an undeclared or understated body stops being read once it passes the cap"
-- "a body that arrives slowly is read whole once it ends, and refused at the chunk that passes the cap"
-- the body fields cases
-- "a text of up to 4096 UTF-8 bytes passes; one byte more is a 413 that names its size"
+- "a body that arrives slowly is read whole once it ends, and refused at the chunk that passes the cap", the body fields
+  cases, "a text of up to 4096 UTF-8 bytes passes; one byte more is a 413 that names its size"
 - "a body that is no JSON object gets 400, and so does a prompt that is not a string"
 - "with the sender's project's stage-3 switch off, POST /schedules gets the identity refusal's 404 and Paseo's CLI is
   never called" (`test/sb-schedules.test.ts`)
@@ -4286,9 +4265,8 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 - "only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other
   method and path gets the same 404"
 - "blocker: a POST /message that waited in its project's queue while the owner set a new token is refused as a wrong
-  token is, and makes no write" (and the same for GET /schedules and POST /schedules)
-- the change that sets a new service token
-- in each route's case in `test/sb-wait-interleave.test.ts`
+  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the change that sets a new
+  service token, in each route's case in `test/sb-wait-interleave.test.ts`
 
 ### SL5
 
@@ -4344,10 +4322,9 @@ the secret or an error's message.
 - "the token RPC when the hash cannot be stored: the log line gives the error's code, not its message"
 - "settings that cannot be applied: the log line gives the error's code, not its message"
 - "an error of the running listener: the log line gives the error's code, not its message"
-- "the instructions RPC with Paseo's project list failing: the log line carries no part of the upstream message"
-- and the same for `lists`
-- `pair-notes` and `agent-schedules` ("agent-vault.sb.lists with providers.snapshot failing: the log line carries no
-  part of the upstream message" and its two siblings)
+- "the instructions RPC with Paseo's project list failing: the log line carries no part of the upstream message", and
+  the same for `lists`, `pair-notes` and `agent-schedules` ("agent-vault.sb.lists with providers.snapshot failing: the
+  log line carries no part of the upstream message" and its two siblings)
 
 ### SL8
 
@@ -4392,8 +4369,7 @@ A thread record write that completes after its time limit leaves no thread recor
 - "nothing in the request affects the created agent's configuration"
 - "the record is written only after the placement check, never with the create call"
 - "an agent Paseo places outside project B gets no thread record and no text; it is archived and the answer is the
-  common 404"
-- the cases of `test/sb-late-send.test.ts`
+  common 404", the cases of `test/sb-late-send.test.ts`
 - "SN1, MT2: a route to a project whose name Paseo lists for another project too is not working on any surface, and its
   sender is told no target"
 - "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches it,
@@ -4410,8 +4386,8 @@ The subject reaches only the agent's title, one line, cut to 60 characters.
 
 - "the prompt starts with the fixed framing, then the text between nonce delimiters, and a reply hint last"
 - "text that imitates the framing or the delimiters cannot close the block"
-- "a reply's framing names the replying project on one line, and text imitating the delimiters cannot close the block"
-- the cases of `test/sb-subject.test.ts`
+- "a reply's framing names the replying project on one line, and text imitating the delimiters cannot close the block",
+  the cases of `test/sb-subject.test.ts`
 
 ### SN3
 
@@ -4461,10 +4437,9 @@ codes and fixed words only, one per request.
 **Test:**
 
 - "one log line per request: time, sender agent and project, target project, code and text length, never the text"
-- "one log line per reply: time, holder, project, thread, code and text length, never the text"
-- the "a Paseo error on … that repeats the message text never puts the text in the log; the line keeps a fixed word and
-  the error's code" cases
-- the end-of-test sweep of `test/switchboard/stage2.ts`
+- "one log line per reply: time, holder, project, thread, code and text length, never the text", the "a Paseo error on …
+  that repeats the message text never puts the text in the log; the line keeps a fixed word and the error's code" cases,
+  the end-of-test sweep of `test/switchboard/stage2.ts`
 
 ### SN6
 
@@ -4715,18 +4690,16 @@ request began.
 
 **Test:**
 
-- the request model's I1
-- every case of `test/sb-decided-before-write.test.ts`
-- the stage 2 and 3 cases of `test/sb-fresh-decision.test.ts`
+- the request model's I1; every case of `test/sb-decided-before-write.test.ts`; the stage 2 and 3 cases of
+  `test/sb-fresh-decision.test.ts`
 - "once the stop has begun, an agent created for a message is not archived, and the log says why"
 - "once the stop has begun, an agent create that completes after its time limit is not archived, and that is logged"
   (`test/sb-late-send.test.ts`)
 - "once the stop has begun, the owner's push about a new agent schedule is not sent" (`test/sb-schedules.test.ts`)
 - "switched back to Switchboard while paseo schedule create runs: the schedule stays, the owner's push is not sent"
-  (`test/sb-fresh-decision.test.ts`)
-- the cases of every route in `test/sb-wait-interleave.test.ts` ("POST /message: every change after any call of the
-  request, also while it waits in its project's queue: no write or answer acts on the state before it, but in the rest
-  window" and the same for the other routes)
+  (`test/sb-fresh-decision.test.ts`); the cases of every route in `test/sb-wait-interleave.test.ts` ("POST /message:
+  every change after any call of the request, also while it waits in its project's queue: no write or answer acts on the
+  state before it, but in the rest window" and the same for the other routes)
 
 ### SX2
 
@@ -4784,8 +4757,8 @@ refused (`no-thread`).
 
 **Test:**
 
-- the request model's I7
-- "SX7: an agent left open at the stop after its thread record was written can reply after a restart with the same keys"
+- the request model's I7; "SX7: an agent left open at the stop after its thread record was written can reply after a
+  restart with the same keys"
 - "SX7: an agent left open at the stop before its thread record was written cannot reply after a restart"
   (`test/sb-late-send.test.ts`)
 
