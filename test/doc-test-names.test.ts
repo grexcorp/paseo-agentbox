@@ -239,7 +239,7 @@ const PAGES: Array<[string, string[]]> = [
 /** A path or link to an area's file: `invariants/` and a name ending in `.md`. */
 const AREA_FILE = /(?<![\w-])(?:docs\/)?invariants\/[^\s)\]`'"]*\.md/g;
 /** A line of the index's list of areas, the one place outside docs/invariants/ that links an area's file. */
-const AREA_ITEM = /^- \[[^\]]+\]\(invariants\/[a-z0-9-]+\.md\): /;
+const AREA_ITEM = /^- \[[^\]]+\]\(invariants\/[a-z0-9-]+\.md\)$/;
 /** An invariant's ID: capitals and a number, then letters (A5b) or a dash and a word (A4-stale), if any. */
 const ID = String.raw`[A-Z]{1,3}\d+(?:-[a-z]+|[a-z]+)?(?![A-Za-z0-9_])`;
 /** Space within a reference, also across a comment's line break (`//`, `*` or `#` starting the next line). */
@@ -278,7 +278,9 @@ export function areaPathProblems(text: string, page: string): string[] {
 
 /**
  * What is wrong in `text` (a page called `page`): each ID written after the word "invariant" or "invariants" (each of
- * a list, both ends of a range) that is no `###` heading of docs/invariants/ (`held`).
+ * a list, both ends of a range) that is no `###` heading of docs/invariants/ (`held`). It reads the plain form this
+ * repository writes its references in: `invariant <ID>`, `invariants <ID>, <ID> and <ID>`, `invariants <ID> to <ID>`.
+ * Other shapes (an ID in backticks or brackets, or after a colon) are not read.
  */
 export function invariantIdProblems(text: string, page: string, held: Set<string>): string[] {
   const read = current(text, page);
@@ -500,7 +502,7 @@ test("no page outside docs/invariants/ names an area's file: not the index's int
   const cases: Array<[string, string, string[]]> = [
     ["F.ts", "const a = 1; // see AREA/stop.md P1", ["F.ts:1: names AREA/stop.md; name the invariant's ID instead"]],
     ["F.md", "The rule\n([invariants](LINK/look.md#l9)) says so.", ["F.md:2: names LINK/look.md; name the invariant's ID instead"]],
-    ["docs/invariants.md", "- [Stop](LINK/stop.md): P1 to P5\nSee (`AREA/stop.md`).", ["docs/invariants.md:2: names AREA/stop.md; name the invariant's ID instead"]],
+    ["docs/invariants.md", "- [Stop](LINK/stop.md)\nSee (`AREA/stop.md`).", ["docs/invariants.md:2: names AREA/stop.md; name the invariant's ID instead"]],
     ["AREA/look.md", "As AREA/stop.md says.", []],
     ["F.md", "See the index, docs/invariants.md, and AREA/.", []],
     ["CHANGELOG.md", "## Unreleased\n\n- A, AREA/stop.md.\n\n## 1.0.0\n\n- B, AREA/stop.md.", ["CHANGELOG.md:3: names AREA/stop.md; name the invariant's ID instead"]],

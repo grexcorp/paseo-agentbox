@@ -15,35 +15,35 @@ file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.tes
 
 ## Areas
 
-- [Assignment](invariants/assignment.md): A1 to A8
-- [Sessions](invariants/sessions.md): S1 to S7
-- [Stop](invariants/stop.md): P1 to P5
-- [Request budget](invariants/request-budget.md): RB1 to RB4
-- [Projects in the settings documents](invariants/settings-projects.md): R1 to R2
-- [Settings drafts and saves](invariants/settings-drafts.md): D1 to D5
-- [Host lock and shared reads](invariants/host-lock.md): H1 to H4
-- [Log lines](invariants/log-lines.md): LG1 to LG3
-- [Text from outside](invariants/outside-text.md): OT1 to OT2
-- [Claude accounts](invariants/claude-accounts.md): C1 to C12
-- [Boxes](invariants/boxes.md): B1 to B23
-- [Own groups](invariants/own-groups.md): G1 to G7
-- [Connections](invariants/connections.md): N1 to N16
-- [Theme colours](invariants/theme-colours.md): T1 to T3
-- [Look](invariants/look.md): L1 to L10
-- [Messages settings document](invariants/messages-settings.md): SB1 to SB6, RW1 to RW2
-- [Paseo CLI](invariants/paseo-cli.md): PC1 to PC7
-- [Switchboard keys](invariants/switchboard-keys.md): SK1 to SK7
-- [Switchboard part](invariants/switchboard-part.md): SC1 to SC6
-- [Taking over from Switchboard](invariants/takeover.md): TK1 to TK8
-- [Scheduled runs, stage 1](invariants/scheduled-runs.md): SR1 to SR11
-- [The Scheduled runs tab](invariants/scheduled-runs-tab.md): RT1 to RT6
-- [The Messages tab](invariants/messages-tab.md): MT1 to MT6
-- [The threads screen](invariants/threads-screen.md): TH1 to TH3
-- [Messages, the parts that decide](invariants/messages-decide.md): SM1 to SM5
-- [Messages, the listener and the badge](invariants/messages-listener.md): SL1 to SL8
-- [Messages and replies](invariants/messages-replies.md): SN1 to SN8
-- [Schedules set by agents](invariants/agent-schedules.md): SS1 to SS9
-- [Across stages 2 and 3](invariants/across-stages.md): SX1 to SX7
+- [Assignment](invariants/assignment.md)
+- [Sessions](invariants/sessions.md)
+- [Stop](invariants/stop.md)
+- [Request budget](invariants/request-budget.md)
+- [Projects in the settings documents](invariants/settings-projects.md)
+- [Settings drafts and saves](invariants/settings-drafts.md)
+- [Host lock and shared reads](invariants/host-lock.md)
+- [Log lines](invariants/log-lines.md)
+- [Text from outside](invariants/outside-text.md)
+- [Claude accounts](invariants/claude-accounts.md)
+- [Boxes](invariants/boxes.md)
+- [Own groups](invariants/own-groups.md)
+- [Connections](invariants/connections.md)
+- [Theme colours](invariants/theme-colours.md)
+- [Look](invariants/look.md)
+- [Messages settings document](invariants/messages-settings.md)
+- [Paseo CLI](invariants/paseo-cli.md)
+- [Switchboard keys](invariants/switchboard-keys.md)
+- [Switchboard part](invariants/switchboard-part.md)
+- [Taking over from Switchboard](invariants/takeover.md)
+- [Scheduled runs, stage 1](invariants/scheduled-runs.md)
+- [The Scheduled runs tab](invariants/scheduled-runs-tab.md)
+- [The Messages tab](invariants/messages-tab.md)
+- [The threads screen](invariants/threads-screen.md)
+- [Messages, the parts that decide](invariants/messages-decide.md)
+- [Messages, the listener and the badge](invariants/messages-listener.md)
+- [Messages and replies](invariants/messages-replies.md)
+- [Schedules set by agents](invariants/agent-schedules.md)
+- [Across stages 2 and 3](invariants/across-stages.md)
 
 ## Other seeds and replaying a failure
 
