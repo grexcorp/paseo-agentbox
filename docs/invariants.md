@@ -3175,7 +3175,8 @@ below catch both.
 - "token.set: the job is back with Switchboard after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
-  `test/sb-wait-interleave.test.ts`
+  `test/sb-wait-interleave.test.ts` (the write of the change ahead is a call of the flow, so a check asked when the
+  change is queued, not at its turn, fails both)
 
 ## Switchboard part (`server/switchboard/index.ts`, `server/switchboard/reads.ts`)
 
@@ -3396,7 +3397,7 @@ the keys as that write leaves them, and the takeover record follows them.
 - "the import: the job moves to Agent Vault after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
-  `test/sb-wait-interleave.test.ts`
+  `test/sb-wait-interleave.test.ts` (the switch also right before the token write ahead of the import lands)
 
 ### TK7
 
@@ -3606,8 +3607,9 @@ schedule deleted in Paseo), a later read sees it and no write acts on the state 
 SR3's rest window.
 The same rule holds where a wait hides in a shared queue or the data is given out instead of written: every route of the
 listener, which waits in its sending project's queue (SX1, SL4), with its answer that gives out Paseo's data (SS9), and
-a change of the keys, which waits in the keys' queue behind another (SK7), each with its type or source check and a change after
-every call of its flow, the wait in each queue included (`test/sb-wait-interleave.test.ts`).
+a change of the keys, which waits in the keys' queue behind another (SK7), each with its type or source check and every
+change of one list after every call of its flow, the wait in each queue included: the release of a request, or the
+write of a change of the keys, held ahead of it is a call of the flow (`test/sb-wait-interleave.test.ts`).
 
 **Test:**
 
@@ -4245,6 +4247,9 @@ Headers and bodies that never finish are cut off.
 - "with the private folder refused, stage 2 on opens no port"
 - "a settings read over the time limit switches stage 2 off: no badge, the listener closed, one log line"
 - "a settings read that settles late, after the time limit, with stage 2 on does not switch stage 2 back on"
+- the change that gives the job back to Switchboard, in each route's case in `test/sb-wait-interleave.test.ts`: the
+  listener's close cuts the request's connection, not its handler, which goes on and writes nothing, as its next
+  decision refuses (`inactive`)
 
 ### SL4
 
@@ -4274,8 +4279,9 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 - "only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other
   method and path gets the same 404"
 - "blocker: a POST /message that waited in its project's queue while the owner set a new token is refused as a wrong
-  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the change that sets a new
-  service token, in each route's case in `test/sb-wait-interleave.test.ts`
+  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the changes that set a new
+  service token and that take the keys over from Switchboard with the same token (so only the badge no longer matches,
+  the late badge refusal), in each route's case in `test/sb-wait-interleave.test.ts`
 
 ### SL5
 
@@ -4303,7 +4309,7 @@ saved meanwhile, which the part is still to bind, refuses nothing.
 - "token.set: the job is back with Switchboard after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
-  `test/sb-wait-interleave.test.ts`
+  `test/sb-wait-interleave.test.ts` (the switch back also right before the import's write ahead of the token lands)
 
 ### SL6
 

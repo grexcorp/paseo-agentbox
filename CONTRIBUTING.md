@@ -196,11 +196,12 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   or answers after the stop is over
 - SR3 (`test/sb-stage1-last-check.test.ts`) and SR10 (a change after every call of stage 1's turn handler,
   `test/sb-stage1-interleave.test.ts`; the decision check in `test/sb-rules.test.ts`)
-- SX1, SL4, SS9, SK7, TK6 and SL5 (a change after every call of each route of the listener, the import and
-  `token.set`, the wait in each queue included, `test/sb-wait-interleave.test.ts`; the answer check in
-  `test/sb-rules.test.ts`; types for the rest: a request's reads open only in `request-decision.ts`, the keys written
-  only through `KeyFolder`, which asks the change's check itself; the settings read and the secret after the last read
-  in `test/sb-fresh-decision.test.ts`; the waits in a queue in `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
+- SX1, SL4, SS9, SK7, TK6 and SL5 (every change of one list after every call of each route of the listener, the import
+  and `token.set`, the wait in each queue included as the release or write of what is held ahead,
+  `test/sb-wait-interleave.test.ts`; the answer check in `test/sb-rules.test.ts`; types for the rest: a request's reads
+  open only in `request-decision.ts`, the keys written only through `KeyFolder`, which asks the change's check itself;
+  the settings read and the secret after the last read in `test/sb-fresh-decision.test.ts`; the waits in a queue in
+  `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
   `test/sb-takeover.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
 - The field lock and the latest-refresh rule on the settings screen have no automated test
 - The decision time: "the thread record's created is the decision time of the record write: the clock moved on during
