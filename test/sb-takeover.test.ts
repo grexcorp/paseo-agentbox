@@ -28,7 +28,7 @@ import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { createHost, openPart, spyKeys, startPart, SWITCHBOARD_DIRS, SWITCHBOARD_FIXTURES as FIXTURES, withSwitchboard, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
 import { freePort, openRequest, sha256 } from "./switchboard/stage2";
 
@@ -346,7 +346,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
         await switchboard.close().catch(() => undefined);
       }
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });
 
@@ -865,6 +865,6 @@ test("TK8: applyImport, switchTo and switchBack are safe on any document: valid,
       assert.deepEqual(withoutMove(applied), imported, "everything else is Switchboard's");
       assert.deepEqual(applyImport(applied, imported), applied, "repeatable");
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });

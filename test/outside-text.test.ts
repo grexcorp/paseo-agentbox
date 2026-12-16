@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { boundText, trimAscii, withoutTrailing } from "../shared/outside-text";
 import { underOnLongText } from "./linear-cost";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 
 /** Text of the characters the helpers tell apart: ASCII whitespace, other whitespace, slashes, a surrogate pair. */
 const text = fc
@@ -18,7 +18,7 @@ test("trimAscii takes exactly the ASCII whitespace `\\s` takes at both ends, and
       // The reference: the trim as a regex, on short text only.
       assert.equal(trimAscii(t), t.replace(/^[ \t\n\v\f\r]+/, "").replace(/[ \t\n\v\f\r]+$/, ""));
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });
 
@@ -29,7 +29,7 @@ test("withoutTrailing takes every given character at the end, and only there", (
       while (expected.endsWith(char)) expected = expected.slice(0, -1);
       assert.equal(withoutTrailing(t, char), expected);
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
   assert.throws(() => withoutTrailing("a//", "//"));
   assert.throws(() => withoutTrailing("a", ""));
@@ -45,7 +45,7 @@ test("boundText keeps text up to its bound as it is, and cuts longer text to its
       const splits = /[\ud800-\udbff]/.test(t[max - 1] ?? "");
       assert.equal(cut.length, splits ? max - 1 : max);
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });
 

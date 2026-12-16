@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { PAIR_NOTE_KINDS } from "../shared/switchboard/rpc";
 import { carriesScreenText, errorCode, pairNoteText, rpcError, rpcText, storeError } from "../server/switchboard/texts";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261216), numRuns: Number(process.env.FC_RUNS ?? 300) };
+const params = propertyOptions({ seed: 20261216, numRuns: 300 });
 
 const CANARY = "canary-4d1e8b72-from-the-error";
 /** An error as Paseo or Node might raise it: the canary in its message, and a code when given. */

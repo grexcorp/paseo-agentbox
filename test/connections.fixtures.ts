@@ -17,6 +17,7 @@ import { settingsSchema as messagesSchema, type Settings as MessagesSettings } f
 import { pairNoteText } from "../server/switchboard/texts";
 import type { Known } from "../client/sb-phase";
 import type { ListenerStatus } from "../client/sb-routes";
+import { propertyOptions } from "./property";
 
 export const NOW = Date.UTC(2026, 11, 13, 12, 0);
 export const CHECKED = NOW - 60_000;
@@ -268,7 +269,7 @@ export const anyHost = secrets.chain((s) =>
       anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, takeover, now: NOW } as Inputs })),
     ),
 );
-export const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 400) };
+export const params = propertyOptions({ seed: 20261215, numRuns: 400 });
 
 /** Every string anywhere in a value. */
 export function stringsIn(value: unknown, out: string[] = []): string[] {

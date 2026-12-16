@@ -7,8 +7,9 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { deviceSettings, deviceValue, deviceWriteStep, heldChange, MAX_DEVICE_KEYS, withDeviceValue, type DeviceDocument, type DeviceKey } from "../client/nav";
 import { setCollapsed } from "../client/collapsed";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 400) };
+const params = propertyOptions({ seed: 20261215, numRuns: 400 });
 const ROOT = join(import.meta.dirname, "..");
 
 /** A stored document as another version of the plugin, or another app, may have left it: odd values in the known keys, unknown keys. */

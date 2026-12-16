@@ -667,9 +667,10 @@ forgets the creates with an unclear outcome, so SX3 checks the cap at each creat
 
 ## Other seeds and replaying a failure
 
-Every random test takes its seed from `FC_SEED` and its number of runs from `FC_RUNS`, with the default seed and
-runs named where its file reads them, or its shared module does (`test/connections.fixtures.ts`,
-`test/switchboard/property.ts`); a few properties set or scale their runs beside their call.
+Every random test takes its seed from `FC_SEED` and its number of runs from `FC_RUNS` through `propertyOptions`
+(`test/property.ts`), which fails the test on a value out of range, with the default seed and runs named where its
+file calls it, or its shared module does (`test/connections.fixtures.ts`); a few properties set or scale their runs
+beside their call.
 
 ```bash
 FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts

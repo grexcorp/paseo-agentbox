@@ -22,6 +22,7 @@ import type { CatalogService } from "../shared/rpc";
 import { nth } from "./harness";
 import { nodesIn, parseSource, printed } from "./source-code";
 import { sourcesIn } from "./sources";
+import { propertyOptions } from "./property";
 
 /*
  * Invariants A1-A7 of the assignment logic, checked over generated catalogs and entry lists. Pools
@@ -34,10 +35,7 @@ import { sourcesIn } from "./sources";
  * it shows to another list, as saved meanwhile elsewhere.
  */
 
-const params = {
-  seed: Number(process.env.FC_SEED ?? 20261203),
-  numRuns: Number(process.env.FC_RUNS ?? 400),
-};
+const params = propertyOptions({ seed: 20261203, numRuns: 400 });
 
 const SERVICE_POOL = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
 const BUNDLE_POOL = ["b0", "b1", "b2"];

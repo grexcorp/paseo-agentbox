@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { LOG_LINE_MAX, LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261217), numRuns: Number(process.env.FC_RUNS ?? 400) };
+const params = propertyOptions({ seed: 20261217, numRuns: 400 });
 
 /**
  * What must not be on one line, spelled out rather than by Unicode property: the control characters (Cc),

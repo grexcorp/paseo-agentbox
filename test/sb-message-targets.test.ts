@@ -17,7 +17,7 @@ import type { Lists } from "../shared/switchboard/rpc";
 import { settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, TAKEOVER_ALONE } from "./connections.fixtures";
 import { fakeReads } from "./switchboard/fake-reads";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 
 /** A project as Paseo lists it: its ID, the name a message gives, and its root path. */
 interface Listed {
@@ -168,6 +168,6 @@ test("SN1, MT2, SM3: where the request path refuses a route's target, the route 
         else assert.deepEqual(replies, { told: "none", why: "no-target" });
       }
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });

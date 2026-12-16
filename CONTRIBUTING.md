@@ -12,9 +12,10 @@ npm run check         # the three above, as CI's check job runs them
 Locally, run `npm run typecheck` after each change and the test files the change touches, each once
 (`node --import tsx --test test/<file>.test.ts`). The full suite, the build check and the stress run are left to
 CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a new
-seed. So every random test (each file that reads `FC_SEED`) runs on new inputs, and every test that depends on
-timing is repeated, with no list of files to keep. The seed is drawn from the range `propertyOptions` takes
-(`randomSeed` in `test/switchboard/property.ts`) and named in the log and in a notice of the run as `FC_SEED`;
+seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
+inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
+range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as
+`FC_SEED`;
 docs/invariants.md, "Other seeds and replaying a failure", says how to replay it. The stress job runs
 `scripts/seed-sweep.sh`; a change to the random tests or their seeds runs it locally before its pull request, so
 every failure new seeds find shows in one run, with its seed, rather than one per CI round. A deliberate bug to see a
@@ -1395,8 +1396,9 @@ there.
 The seed list is one sentence (docs/invariants.md, "Other seeds and replaying a failure").
 Which tests CI runs with a new seed and repeats is not listed by hand: its stress job runs the whole suite, with a
 seed from the range `propertyOptions` takes.
-Open: most random test files read `FC_SEED` with `Number` and no check of the range, beside `propertyOptions`;
-planned: one reader for all.
+The seed and runs of the random tests: one reader, `propertyOptions` in `test/property.ts`, which takes each file's
+defaults and fails the test on a value out of range; a source check, read as the compiler parses the code, finds any
+other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/` (a key built at run time it does not see).
 
 **Covered by:**
 
@@ -1412,5 +1414,6 @@ planned: one reader for all.
   name's refusal comes from its constant, the one the settings check with" (`test/caps.test.ts`), "the tab says how
   often an agent is moved at most by the pause the move decision keeps" (`test/claude.view.test.ts`)
 - SL1, SX7 and N7 (docs/invariants.md)
-- "FC_SEED is taken at each end of the seed range and refused one past it" and "the seed CI draws lies in the range
-  propertyOptions takes" (`test/property-seed.test.ts`)
+- "FC_SEED is taken at each end of the seed range and refused one past it", "the seed CI draws lies in the range
+  propertyOptions takes" and "seed source check: outside test/property.ts, nothing in test/ or scripts/ reads FC_SEED
+  or FC_RUNS" (`test/property-seed.test.ts`)

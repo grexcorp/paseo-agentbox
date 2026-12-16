@@ -16,13 +16,14 @@ import {
   type Field,
 } from "../client/draft";
 import { DEFAULT_SETTINGS } from "../shared/settings";
+import { propertyOptions } from "./property";
 
 /*
  * The draft bookkeeping of the settings screen. The screen locks its inputs while a save runs, so a
  * draft only changes through these steps one at a time; they are checked over random sequences.
  * Values come from a small pool so that typing the saved value back happens often.
  */
-const RUNS = { numRuns: Number(process.env.FC_RUNS ?? 300), seed: Number(process.env.FC_SEED ?? 42) };
+const RUNS = propertyOptions({ seed: 42, numRuns: 300 });
 
 const value = fc.constantFrom("", "a", "b", " a ");
 const field = fc.constantFrom(...DRAFT_FIELDS);

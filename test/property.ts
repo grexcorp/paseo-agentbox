@@ -1,24 +1,23 @@
-// Seed and number of runs for the property tests. The default seed is fixed, so that `npm test`
-// repeats exactly; `FC_SEED` and `FC_RUNS` set seed and runs for one call, for example
-// `FC_SEED=7 FC_RUNS=1000 npm test`.
+// Seed and number of runs for every random test, the one module that reads `FC_SEED` and `FC_RUNS` (a source check in
+// test/property-seed.test.ts holds every other file to it). Each file names its default seed and runs, fixed so that
+// `npm test` repeats exactly; `FC_SEED` and `FC_RUNS` set seed and runs for one call, for example
+// `FC_SEED=7 FC_RUNS=1000 npm test`, and a value out of range fails the test.
 import { randomInt } from "node:crypto";
 
 /** The seeds `FC_SEED` takes: fast-check's 32 bits with sign. CI draws its seed here (`randomSeed`). */
 export const SEED_MIN = -(2 ** 31);
 export const SEED_MAX = 2 ** 31 - 1;
 
-const DEFAULT_SEED = 45;
-const DEFAULT_RUNS = 100;
-
 export interface PropertyOptions {
   seed: number;
   numRuns: number;
 }
 
-export function propertyOptions(env: NodeJS.ProcessEnv = process.env): PropertyOptions {
+/** Seed and runs from `FC_SEED` and `FC_RUNS`, each the file's default (`defaults`) when unset or empty. */
+export function propertyOptions(defaults: PropertyOptions, env: NodeJS.ProcessEnv = process.env): PropertyOptions {
   return {
-    seed: integer(env, "FC_SEED", DEFAULT_SEED, SEED_MIN, SEED_MAX),
-    numRuns: integer(env, "FC_RUNS", DEFAULT_RUNS, 1, 1_000_000),
+    seed: integer(env, "FC_SEED", defaults.seed, SEED_MIN, SEED_MAX),
+    numRuns: integer(env, "FC_RUNS", defaults.numRuns, 1, 1_000_000),
   };
 }
 

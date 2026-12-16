@@ -24,6 +24,7 @@ import {
   type ModelEvent,
   type Violation,
 } from "./session-model";
+import { propertyOptions } from "./property";
 
 /*
  * The session invariants (listed in test/session-model.ts) over random sequences of events, run
@@ -51,10 +52,7 @@ import {
  * final rounds run as for other runs.
  */
 
-const params = {
-  seed: Number(process.env.FC_SEED ?? 20261203),
-  numRuns: Number(process.env.FC_RUNS ?? 400),
-};
+const params = propertyOptions({ seed: 20261203, numRuns: 400 });
 
 const mocks = {} as Record<MockName, MockInfisical>;
 before(async () => {

@@ -20,8 +20,9 @@ import {
 } from "../shared/switchboard/settings";
 import { refusedAtKeyCost, watched } from "./cap-cost";
 import { originalSettingsSchema } from "./switchboard/original-settings";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261216), numRuns: Number(process.env.FC_RUNS ?? 300) };
+const params = propertyOptions({ seed: 20261216, numRuns: 300 });
 
 test("the messages document is a host document of its own", () => {
   assert.equal(settingsDefinition.id, "messages");

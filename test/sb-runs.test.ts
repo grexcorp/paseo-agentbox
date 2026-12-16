@@ -13,14 +13,14 @@ import { createHarness, openRequest, boundChecked } from "./harness";
 import { answer, createHost, openPart, prompt, SWITCHBOARD_DIRS } from "./switchboard/harness";
 import { takeoverStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 import { addRun, archivedAgents, NOW, RUN_RECORD_KEY, runRecord, start, turnAfter } from "./switchboard/runs";
 
 /** The Paseo calls of the fake host that change something, and a notification. */
 const CHANGES = new Set(["agent.setMetadata", "agent.archive", "agent.send", "agent.create", "workspace.archive", "notifications.send"]);
 
 test("property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is logged", async (t) => {
-  const options = propertyOptions();
+  const options = propertyOptions({ seed: 45, numRuns: 100 });
   const runCase = fc.record({
     // Set to Switchboard's, or not set on a host with Switchboard (not set on a host without it gives the job here, MT6).
     activeIn: fc.constantFrom<"not-here" | undefined>("not-here", undefined),

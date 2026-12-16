@@ -24,6 +24,7 @@ import {
 import { PluginStop } from "../server/stop";
 import { PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
 import { shippedSources } from "./sources";
+import { propertyOptions } from "./property";
 
 /*
  * Invariants PC1 to PC7 of the runner for Paseo's CLI (docs/invariants.md): the three argv builders,
@@ -33,10 +34,7 @@ import { shippedSources } from "./sources";
  * so a run is reproducible; set FC_SEED and FC_RUNS to explore further.
  */
 
-const params = {
-  seed: Number(process.env.FC_SEED ?? 20261213),
-  numRuns: Number(process.env.FC_RUNS ?? 400),
-};
+const params = propertyOptions({ seed: 20261213, numRuns: 400 });
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "paseo-cli.mjs");
 const MARKER = "PASEO-OUTPUT-MARKER-7d2a";

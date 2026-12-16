@@ -81,9 +81,10 @@ import { mapView } from "../client/connections-map";
 import { sheetView } from "../client/connections-sheet-view";
 import { listenerStatusText, listenerText } from "../server/switchboard/texts";
 import { listenTarget } from "../server/switchboard/listener";
+import { propertyOptions } from "./property";
 
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
-const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
+const params = propertyOptions({ seed: 20261214, numRuns: 300 });
 
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 const NOW = new Date("2026-12-05T13:00:00.000Z");

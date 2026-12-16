@@ -27,6 +27,7 @@ import {
   type Settings,
   type MessagesChange,
 } from "../shared/switchboard/settings";
+import { propertyOptions } from "./property";
 
 /*
  * The Connections tab's writes (task 16), each on any messages document: refused, it gives the same document back with
@@ -35,7 +36,7 @@ import {
  * when the document already says so. The seed is fixed; set FC_SEED and FC_RUNS to explore further.
  */
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 400) };
+const params = propertyOptions({ seed: 20261214, numRuns: 400 });
 
 /** Project IDs: plain ones, blank, untrimmed, and one past what a record by project keeps. */
 const ids = ["a", "b", "c"] as const;

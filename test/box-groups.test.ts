@@ -30,8 +30,9 @@ import {
 } from "../shared/box-groups";
 import { sourcesIn } from "./sources";
 import { parseSource } from "./source-code";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 400) };
+const params = propertyOptions({ seed: 20261214, numRuns: 400 });
 
 const doc = (groups: Array<[string, string]>, memberOf: Record<string, string> = {}): BoxGroups => ({
   groups: groups.map(([id, name]) => ({ id, name })),

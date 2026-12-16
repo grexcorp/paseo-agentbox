@@ -1,6 +1,6 @@
 #!/bin/bash
 # The stress job's rounds: the whole suite once per round, each with a new seed from `randomSeed`
-# (test/switchboard/property.ts), through the shared lock. Prints each round's seed and its failing tests, so all the
+# (test/property.ts), through the shared lock. Prints each round's seed and its failing tests, so all the
 # failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI (CI set)
 # to the log, with a notice naming the seed. Usage: scripts/seed-sweep.sh [rounds, default 3]
 set -uo pipefail
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 mkdir -p tmp
 status=0
 for round in $(seq 1 "${1:-3}"); do
-  seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/switchboard/property.ts"; console.log(randomSeed())')
+  seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/property.ts"; console.log(randomSeed())')
   [[ "$seed" =~ ^-?[0-9]+$ ]] || { echo "seed-sweep: cannot draw a seed (got \"$seed\")" >&2; exit 1; }
   if [ -n "${CI:-}" ]; then
     echo "::notice title=Round $round::FC_SEED=$seed"
