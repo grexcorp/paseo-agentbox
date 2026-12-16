@@ -220,14 +220,14 @@ test("KE: the pattern's names are read as awk reads them: top-level choices, pla
 
 /**
  * Every premise an invariant states as Paseo's behavior in a version ("as Paseo 0.21.2 sends …", "as of 0.20.3 and
- * 0.21.2"), with the key it names (`premise \`<key>\`` before the clause ends at a `;`, a table cell's end or a blank
- * line), or null when it names none.
+ * 0.21.2"), with the key it names (`premise \`<key>\`` before the clause ends at a `;` or a blank line), or null when
+ * it names none; a line break within a clause counts as a space.
  */
 function premisesIn(text: string): Array<{ clause: string; key: string | null }> {
-  return [...text.matchAll(/\bas (?:Paseo|of) \d+\.\d+\.\d+/g)].map((m) => {
+  return [...text.matchAll(/\bas\s+(?:Paseo|of)\s+\d+\.\d+\.\d+/g)].map((m) => {
     const rest = text.slice(m.index);
-    const end = rest.search(/;|\||\n\n/);
-    const clause = end === -1 ? rest : rest.slice(0, end);
+    const end = rest.search(/;|\n\s*\n/);
+    const clause = (end === -1 ? rest : rest.slice(0, end)).replace(/\s+/g, " ");
     return { clause: clause.slice(0, 80), key: /premise `([a-z0-9-]+)`/.exec(clause)?.[1] ?? null };
   });
 }
@@ -248,9 +248,9 @@ test("KE: every invariant that says what Paseo does as of a version names a prem
 });
 
 test("KE: an invariant's premise is found with the key before its clause ends, and one whose key comes only after it counts as none", () => {
-  assert.deepEqual(premisesIn("x, as Paseo 0.21.2 sends a (premise `a-b`); as of 0.20.3 does c | d"), [
+  assert.deepEqual(premisesIn("x, as Paseo 0.21.2 sends a (premise\n`a-b`); as\nof 0.20.3 does c\n\nd"), [
     { clause: "as Paseo 0.21.2 sends a (premise `a-b`)", key: "a-b" },
-    { clause: "as of 0.20.3 does c ", key: null },
+    { clause: "as of 0.20.3 does c", key: null },
   ]);
   assert.deepEqual(premisesIn("as Paseo 0.21.2 sends a; then (premise `a-b`)"), [{ clause: "as Paseo 0.21.2 sends a", key: null }]);
 });
