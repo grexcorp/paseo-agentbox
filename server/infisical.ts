@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { withoutTrailing } from "../shared/outside-text";
-import type { CatalogService } from "../shared/rpc";
+import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import type { CredentialPair } from "./credentials";
 
 /**
@@ -66,7 +66,7 @@ export function forgetRefusedLogins(): void {
 
 const PAGE = 100;
 const MAX_PAGES = 50;
-/** The most sessions or services one list call returns. */
+/** The most sessions one list call returns (the catalog has its own cap, `MAX_CATALOG`). */
 export const LIST_LIMIT = PAGE * MAX_PAGES;
 
 export class InfisicalClient {
@@ -104,8 +104,14 @@ export class InfisicalClient {
     await this.login(signal);
   }
 
+  /**
+   * The catalog, sorted by name. One that lists more than `MAX_CATALOG` services fails the read before any of its
+   * services is looked at, rather than being cut: a session built from a part of the catalog would quietly lose a
+   * service the project's list names.
+   */
   async listServices(signal?: AbortSignal): Promise<CatalogService[]> {
     const out: CatalogService[] = [];
+    let seen = 0;
     for (let page = 0; page < MAX_PAGES; page++) {
       const query = new URLSearchParams({
         projectId: this.options.projectId,
@@ -117,11 +123,13 @@ export class InfisicalClient {
         totalCount?: number;
       };
       const items = Array.isArray(body.services) ? body.services : [];
+      const total = typeof body.totalCount === "number" ? body.totalCount : 0;
+      seen += items.length;
+      if (Math.max(total, seen) > MAX_CATALOG) throw tooManyServices(Math.max(total, seen));
       for (const item of items) {
         const service = toCatalogService(item);
         if (service) out.push(service);
       }
-      const total = typeof body.totalCount === "number" ? body.totalCount : 0;
       if (items.length < PAGE || (page + 1) * PAGE >= total) break;
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -385,6 +393,15 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 
 function stringArrayOrNull(value: unknown): string[] | null {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
+}
+
+/** The read of a catalog past `MAX_CATALOG`, which fails rather than leave services out. */
+function tooManyServices(count: number): InfisicalError {
+  return new InfisicalError(
+    `Infisical lists ${count} services for this host's identity, more than the ${MAX_CATALOG} the plugin reads; grant it fewer for sessions to start again.`,
+    200,
+    null,
+  );
 }
 
 /** Keeps `http` and `mcp` services; other kinds are out of scope for this plugin. */

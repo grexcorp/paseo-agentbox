@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
+import { MAX_CATALOG } from "../shared/rpc";
 
 /** A client of a stand-in that logs in and refuses every other request, with the addresses it was sent to. */
 function refusing(baseUrl: string) {
@@ -49,4 +50,47 @@ test("the base address is used without its trailing slashes", async () => {
     await refusal(client.revokeSession("abc"));
     assert.deepEqual(sent, [`${root}/api/v1/auth/universal-auth/login`, `${root}/api/v1/agent-vault/sessions/abc/revoke`], base);
   }
+});
+
+/** A client of a stand-in whose catalog says `total` services and serves `page(offset, limit)` as each page's list. */
+function catalogOf(total: number, page: (offset: number, limit: number) => unknown[]) {
+  const asked: number[] = [];
+  const client = new InfisicalClient({
+    baseUrl: "https://vault.test",
+    projectId: "p",
+    readCredentials: async () => ({ id: "id-0123", secret: "secret-0123" }),
+    fetch: (async (url: string) => {
+      if (url.endsWith("/api/v1/auth/universal-auth/login")) return new Response(JSON.stringify({ accessToken: "t", expiresIn: 600 }), { status: 200 });
+      const query = new URL(url).searchParams;
+      const offset = Number(query.get("offset"));
+      asked.push(offset);
+      return new Response(JSON.stringify({ services: page(offset, Number(query.get("limit"))), totalCount: total }), { status: 200 });
+    }) as unknown as typeof fetch,
+  });
+  return { client, asked };
+}
+
+const listed = (i: number) => ({ name: `svc-${String(i).padStart(5, "0")}`, type: "http", hostPattern: `h${i}.example` });
+const pages = (total: number) => (offset: number, limit: number) =>
+  Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, k) => listed(offset + k));
+
+test("the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page, naming its size", async () => {
+  const whole = catalogOf(MAX_CATALOG, pages(MAX_CATALOG));
+  const services = await whole.client.listServices();
+  assert.equal(services.length, MAX_CATALOG);
+  assert.equal(new Set(services.map((s) => s.name)).size, MAX_CATALOG);
+
+  for (const total of [MAX_CATALOG + 1, 50 * MAX_CATALOG]) {
+    const over = catalogOf(total, pages(total));
+    const message = await refusal(over.client.listServices());
+    assert.equal(
+      message,
+      `Infisical lists ${total} services for this host's identity, more than the ${MAX_CATALOG} the plugin reads; grant it fewer for sessions to start again.`,
+    );
+    assert.deepEqual(over.asked, [0], "no page is read after the one that says the size");
+  }
+
+  // A catalog whose pages hold more than its count says: the services read count, not the count.
+  const lying = catalogOf(5, (offset) => (offset === 0 ? Array.from({ length: MAX_CATALOG + 1 }, (_, i) => listed(i)) : []));
+  assert.match(await refusal(lying.client.listServices()), new RegExp(`^Infisical lists ${MAX_CATALOG + 1} services`));
 });
