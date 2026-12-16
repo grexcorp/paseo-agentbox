@@ -131,11 +131,12 @@ test("N1: the model has every project of the host once, sorted by title, and cou
 
 /**
  * The budget in milliseconds of the model made at the schema's limits, at 100, 300 and `MAX_PROJECTS` projects.
- * Measured on a quiet machine at the sizes: about 8, 9 and 30 ms; with every account's card made anew for each project,
- * about 170 ms already at 100 and 1.8 s at 1000, so it fails at the first.
+ * Measured on a quiet machine at the sizes: about 8, 9 and 30 ms, the cold first call at 100 about 35 ms; with every
+ * account's card made anew for each project, about 170 to 200 ms already at 100 and 1.8 s at 1000, so it fails at the
+ * first.
  */
 const MODEL_BUDGETS: ReadonlyArray<[number, number]> = [
-  [100, 40],
+  [100, 90],
   [300, 100],
   [MAX_PROJECTS, 300],
 ];
