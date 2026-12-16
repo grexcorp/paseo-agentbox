@@ -372,7 +372,8 @@ test("N4: with a search, every list shows exactly the projects whose title holds
 
 /**
  * The sections by Claude accounts and by services with the IDs of their rows, by a walk over the projects for each
- * section: the list's way before its index, kept only here as the reference. Null while the list's settings are not ready.
+ * section: the list's way before its index, kept only here as the reference (an account's projects by its name, which
+ * the settings give once). Null while the list's settings are not ready.
  */
 function sectionsByWalk(model: ConnectionsModel, tab: TabState): [string, string[]][] | null {
   const needle = tab.search.trim().toLowerCase();

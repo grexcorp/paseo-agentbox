@@ -352,8 +352,8 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     if (searching && rows.length === 0) return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noRouteMatch, hint: null } };
     return { tiles, columns, notices, sections: [section("routes", CONNECTION_TEXTS.routes, rows, { count: String(rows.length), empty: rows.length === 0 ? CONNECTION_TEXTS.noRoutes : null })], empty: null };
   }
-  // By account and by service: each section's projects come from one index of the projects shown, made once, never
-  // from a walk over them per section (`projectIndex`).
+  // By account and by service: the projects of each account's and each entry's section come from one index of the
+  // projects shown, made once, never from a walk over them per account or entry (`projectIndex`).
   const projectsOf = projectIndex(shown);
   if (state.pivot === "accounts") {
     if (model.claude !== "ready") return unknown(model.claude);

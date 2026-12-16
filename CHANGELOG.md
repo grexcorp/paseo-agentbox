@@ -73,9 +73,9 @@
   service's projects are found through one index instead of a walk over all projects for each (about 1.5 s per drawing
   at 300 projects with 50 services each, now well under a second at 1000).
 - The Connections list by services no longer freezes the tab with many projects and services: each service's projects
-  are found through the map's index instead of a walk over all projects for each service (about 1.8 s per drawing at
-  300 projects with 50 services each and 22 s at 1000, now well under a tenth of a second at 1000). The list by Claude
-  accounts reads the same index.
+  are found through an index, as on the map, instead of a walk over all projects for each service (making the list
+  took about 1.8 s per drawing at 300 projects with 50 services each and 22 s at 1000, now well under a tenth of a
+  second at 1000). The list by Claude accounts is made the same way.
 - Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
   waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
   message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the
