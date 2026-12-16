@@ -426,10 +426,11 @@ test(`in ${REQUESTS}, an answer with Paseo's data comes right after its decision
   assert.deepEqual(check({ [REQUESTS]: decided }), []);
   const undecided = (line: number, use = "RESPONSES") =>
     `${REQUESTS}:${line}: ${use}.listed gives out Paseo's data after an await that is not its decision; answer right after the decision`;
-  // The flaw this rule was made for: the list read before the answer, the sender never looked up again after it.
+  // The flaw this rule was made for: the list read before the answer, the sender never looked up again after it. The
+  // request's context holds no read, but a route can still build reads of its own (SR10 names that gap).
   const read = [
     "async function listSchedules(ctx: RequestContext) {",
-    "  const listed = await ctx.reads.scheduleList();",
+    "  const listed = await createReads(readsDeps).on(ctx.paseo).scheduleList();",
     "  return answered(RESPONSES.listed(listed.rows.map(scheduleRow)));",
     "}",
     "",
@@ -438,14 +439,13 @@ test(`in ${REQUESTS}, an answer with Paseo's data comes right after its decision
   // The same, with the answers imported under another name.
   const renamed = [
     "async function listSchedules(ctx: RequestContext) {",
-    "  const { scheduleList } = ctx.reads;",
-    "  const listed = await scheduleList();",
+    "  const listed = await createReads(readsDeps).on(ctx.paseo).scheduleList();",
     "  return answered(R.listed(listed.rows.map(scheduleRow)));",
     "}",
     'import { RESPONSES as R } from "./texts";',
     "",
   ].join("\n");
-  assert.deepEqual(check({ [REQUESTS]: renamed }), [undecided(4, "R")]);
+  assert.deepEqual(check({ [REQUESTS]: renamed }), [undecided(3, "R")]);
   const after = [
     "async function listSchedules(ctx: RequestContext) {",
     "  const decided = await decideList(ctx);",
