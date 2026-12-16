@@ -251,7 +251,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   }, shares.turnAfter);
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
-  // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it.
+  // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it, but
+  // for its own SWITCHBOARD_BADGE, which it replaces (SL1).
   host.addHook("agent.open.before", async ({ request }, { paseo }) => {
     stage2.keepPaseo(paseo);
     if (request.purpose === "history") return undefined;

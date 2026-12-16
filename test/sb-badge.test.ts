@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { badgeFor } from "../server/switchboard/keys";
 import type { Host } from "./switchboard/harness";
 import { BADGE_VARIABLE, assertNoSecrets, badgeOf, openRequest, start, stored, waitFor } from "./switchboard/stage2";
 
@@ -56,6 +57,16 @@ test("the badge is added to env; the rest of the request, other plugins' variabl
   const request = openRequest("agent-1", { env: { PATH: "/usr/bin", OTHER: "x" }, reason: "refresh", appendSystemPrompt: ["Follow the team guide."] });
   const opened = await host.open(request);
   assert.deepEqual(opened, { ...request, env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: badgeOf(host, "agent-1") } });
+});
+
+test("SL1: a SWITCHBOARD_BADGE already in the request is replaced by the agent's own; every other variable stays", async (t) => {
+  const { host } = await start(t, ON);
+  await badgeAppears(host);
+  // Another agent's valid badge, planted: kept, it would let agent-1 send as agent-2.
+  const request = openRequest("agent-1", { env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: badgeOf(host, "agent-2") } });
+  const opened = await host.open(request);
+  const own = badgeFor({ secret: Buffer.from(stored(host).secret, "hex") }, "agent-1");
+  assert.deepEqual(opened, { ...request, env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: own } });
 });
 
 test("a history open gets no badge", async (t) => {

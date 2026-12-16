@@ -17,15 +17,18 @@ const RECORD = "switchboard/thread";
 /** The time limit for Paseo calls in these tests. */
 const LIMIT_MS = 50;
 
-/** Stage 2 on and listening with A → B allowed, a token set, agent-1 in Alpha; a small time limit. */
-async function ready(t: TestContext, deps: PartOptions["deps"] = {}) {
+/**
+ * Stage 2 on and listening with A → B allowed, a token set, agent-1 in Alpha; a small time limit. On `on`, a host
+ * an earlier part ran on, as after a restart of the plugin: same data folder, same keys.
+ */
+async function ready(t: TestContext, deps: PartOptions["deps"] = {}, on?: Host) {
   const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100 };
-  const { host, part } = await start(t, initial, { limits: { paseoCallMs: LIMIT_MS }, ...deps });
+  const { host, part, stop } = await start(t, initial, { limits: { paseoCallMs: LIMIT_MS }, ...deps }, on === undefined ? {} : { host: on });
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const p of [ALPHA, BETA]) host.projects.set(p.projectId, p);
-  addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
+  if (!host.agents.has("agent-1")) addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
   const headers = (agentId: string): Record<string, string> => ({
     "content-type": "application/json",
     authorization: `Bearer ${TOKEN}`,
@@ -36,7 +39,7 @@ async function ready(t: TestContext, deps: PartOptions["deps"] = {}) {
   const message = () => send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }) });
   /** POST /reply as `agentId`. */
   const reply = (agentId: string) => send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "The invoice is fine." }) });
-  return { host, part, settings, message, reply };
+  return { host, part, stop, settings, message, reply };
 }
 
 const archives = (host: Host) => host.ops("agent.archive").map((c) => c.id);
@@ -128,6 +131,51 @@ test("once the stop has begun, an agent create that completes after its time lim
   await waitFor(() => about().length > 0, "the log line");
   assert.deepEqual(about(), ["switchboard: agent created-1 was created for a message after the time limit and is not archived, the plugin's stop has begun"]);
   assert.deepEqual(archives(host), []);
+});
+
+test("SX7: an agent left open at the stop after its thread record was written can reply after a restart with the same keys", async (t) => {
+  const first = await ready(t);
+  const { host } = first;
+  // The stop begins right after Paseo stored the thread record, before the send's decision.
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const inner = ref(id);
+    return {
+      ...inner,
+      setMetadata: async (patch: Parameters<typeof inner.setMetadata>[0]) => {
+        await inner.setMetadata(patch);
+        if ((patch as Record<string, unknown>)[RECORD]) first.part.stop.begin();
+      },
+    };
+  };
+  const before = host.logs.length;
+  await first.message().catch(() => undefined);
+  await waitFor(() => host.logs.slice(before).some((line) => line.includes("created-1")), "the request's log line");
+  assert.equal(host.agents.get("created-1")!.archivedAt, null, "left open");
+  assert.deepEqual(host.ops("agent.send").filter((c) => c.id === "created-1"), [], "it never got the message");
+  await first.stop();
+  host.paseo.agents.ref = ref;
+  const again = await ready(t, {}, host);
+  assert.equal((await again.reply("created-1")).status, 202);
+  assert.equal(host.ops("agent.send").filter((c) => c.id === "agent-1").length, 1, "the reply reached agent-1");
+});
+
+test("SX7: an agent left open at the stop before its thread record was written cannot reply after a restart", async (t) => {
+  const first = await ready(t);
+  const { host } = first;
+  duringCreate(host, () => first.part.stop.begin());
+  const before = host.logs.length;
+  await first.message().catch(() => undefined);
+  await waitFor(() => host.logs.slice(before).some((line) => line.includes("created-1")), "the request's log line");
+  const agent = host.agents.get("created-1")!;
+  assert.equal(agent.archivedAt, null, "left open");
+  assert.equal(agent.metadata[RECORD], undefined, "no record");
+  await first.stop();
+  const again = await ready(t, {}, host);
+  const logged = host.logs.length;
+  assert.equal((await again.reply("created-1")).status, 404);
+  assert.ok(host.logs.slice(logged).some((line) => line.includes("(no-thread)")), host.logs.slice(logged).join("\n"));
+  assert.deepEqual(host.ops("agent.send").filter((c) => c.id === "agent-1"), []);
 });
 
 /** The ways a message is discarded after its thread record was written. */

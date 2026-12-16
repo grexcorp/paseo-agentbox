@@ -1,12 +1,15 @@
 import type { z } from "zod";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
-import type { PairNotes, ScheduleListRow, TakeoverStatus, ThreadRow, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { PORT_RETRY_MS, type PairNotes, type ScheduleListRow, type TakeoverStatus, type ThreadRow, type tokenStatusRpc } from "../shared/switchboard/rpc";
 import {
   agentOrigin,
   agentScheduleRules,
   agentUrl,
   applyImport,
+  LISTEN_PORT_MAX,
   NOT_HERE,
+  RATE_LIMIT_DEFAULT,
+  RATE_LIMIT_MAX,
   type Imported,
   type PairRule,
   type Refusal,
@@ -40,6 +43,9 @@ function listOf(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
 }
 
+/** How soon the part takes the job once the listen port is free: as often as it tries the port. */
+const WITHIN_RETRY = `within ${PORT_RETRY_MS / 1000} seconds`;
+
 /** Every text of the tab and of its Overview tiles, in one place. */
 export const MESSAGES_TEXTS = {
   intro: "Lets agents in projects that run apart message each other and set up their own schedules, through Agent Vault.",
@@ -60,11 +66,11 @@ export const MESSAGES_TEXTS = {
     backCopy: "Copy Again takes its keys over anew and replaces every setting here with Switchboard's.",
     waiting: {
       title: "Waiting for Switchboard to stop",
-      hint: "Turn it off in Paseo's plugin list. Agent Vault takes over within 2 seconds after. Keep Switchboard installed: its settings are your way back.",
+      hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after. Keep Switchboard installed: its settings are your way back.`,
     },
     starting: {
       title: "Agent Vault is starting this job",
-      hint: "It starts once the listen port is free, within 2 seconds. If this stays, another program uses the port: choose another under Advanced.",
+      hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
     },
     keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job. Switch back to Switchboard, then take its keys over again." },
     keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
@@ -206,7 +212,11 @@ export const MESSAGES_TEXTS = {
     },
     listenPort: { label: "Listen port", hint: "", placeholder: "for example 8787" },
     agentAddress: { label: "Address for agents", hint: "Where agents send through Agent Vault. Empty: the listen address and port.", placeholder: "http://<listen address>:<port>" },
-    rateLimitPerHour: { label: "Requests per hour", hint: "Per project, refused ones included; 6 by default.", placeholder: "6" },
+    rateLimitPerHour: {
+      label: "Requests per hour",
+      hint: `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
+      placeholder: String(RATE_LIMIT_DEFAULT),
+    },
   },
   notSaved: "Not saved yet",
   saveLabel: "Save",
@@ -693,8 +703,10 @@ const ADDRESS_MAX = 255;
  * plain origin.
  */
 export function problemOf(field: ListenerField, text: string): string | null {
-  if (field === "listenPort") return text.trim() === "" || wholeWithin(text, { min: 1, max: 65535 }) ? null : "A whole number from 1 to 65535, or empty.";
-  if (field === "rateLimitPerHour") return wholeWithin(text, { min: 1, max: 1000 }) ? null : "A whole number from 1 to 1000.";
+  if (field === "listenPort") {
+    return text.trim() === "" || wholeWithin(text, { min: 1, max: LISTEN_PORT_MAX }) ? null : `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`;
+  }
+  if (field === "rateLimitPerHour") return wholeWithin(text, { min: 1, max: RATE_LIMIT_MAX }) ? null : `A whole number from 1 to ${RATE_LIMIT_MAX}.`;
   if (text.trim().length > ADDRESS_MAX) return `At most ${ADDRESS_MAX} characters.`;
   if (field === "agentAddress") return text.trim() === "" || agentOrigin(text) !== null ? null : "An http or https address with a host and at most a port, or empty.";
   return null;

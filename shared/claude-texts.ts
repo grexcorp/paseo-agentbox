@@ -1,4 +1,4 @@
-import { CHECK_EVERY_MS, MINUTE, type CheckError } from "./claude-model";
+import { CHECK_EVERY_MS, MINUTE, SWITCH_COOLDOWN_MS, type CheckError } from "./claude-model";
 
 /** How often the plugin checks each account, in words: "10 minutes". */
 export const CHECK_EVERY = `${CHECK_EVERY_MS / MINUTE} minutes`;
@@ -117,6 +117,9 @@ export function windowLabel(key: string): { label: string; short: string } {
   const short = weekly ? "wk" : `${size}${unit}`;
   return scope ? { label: `${label} (${scope})`, short: `${short} ${scope}` } : { label, short };
 }
+
+/** How often one agent is moved at most (`SWITCH_COOLDOWN_MS`), for the tab's text on moving agents. */
+export const MOVED_AT_MOST = `Each agent is moved at most once in ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`;
 
 /** What an agent left waiting at the limit does, for the notification and the tab alike. */
 export const GOES_ON_BY_ITSELF = "goes on by itself once an account has room.";

@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { accountViews, claudeTiles, recommendationView, switchLine, waitingLine } from "../client/claude-view";
-import { DAY, HOUR, MINUTE, type Reading } from "../shared/claude-model";
+import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
-import { NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
+import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
 const GATEWAY = "http://gateway.example.com/account/{account}";
@@ -230,4 +230,8 @@ test("C10: a model at its own limit says other models have room only while the g
   }
   const [fresh] = accountViews(settings(), status({ work: [ok(0.15, 0.54)] }, { models }), NOW);
   assert.match(fresh!.models[0]!, /^claude-fable-5-2: at its limit here, free again at [^.]+\. Agents with other models still have room\.$/);
+});
+
+test("the tab says how often an agent is moved at most by the pause the move decision keeps", () => {
+  assert.equal(MOVED_AT_MOST, `Each agent is moved at most once in ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`);
 });

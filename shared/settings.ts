@@ -21,6 +21,9 @@ export const MAX_ENTRIES = 50;
 /** Most projects a settings document keeps something of their own for: services, a Claude account. */
 export const MAX_PROJECTS = 1000;
 
+/** The longest session the settings accept, in hours (30 days); the shortest is 1 hour. */
+export const SESSION_TTL_MAX_HOURS = 24 * 30;
+
 /**
  * Paseo project ID → `value`, for at most `MAX_PROJECTS` projects; a larger record is refused
  * before any key or value is read. The one schema of both settings documents' records by project.
@@ -64,7 +67,7 @@ export const settingsSchema = z.object({
   clientSecretFile: trimmed.max(1024).default(""),
   proxyUrl: trimmed.max(512).default(""),
   caFile: trimmed.max(1024).default(""),
-  sessionTtlHours: z.number().int().min(1).max(24 * 30).default(24),
+  sessionTtlHours: z.number().int().min(1).max(SESSION_TTL_MAX_HOURS).default(24),
   gitUrls: cappedArray(trimmed.max(512), 50).default([]),
   generalProxy: z.boolean().default(false),
   includeProjectName: z.boolean().default(true),
@@ -167,6 +170,12 @@ export function missingConnectionSettings(settings: Settings): string[] {
   else if (!settings.clientSecretFile) missing.push("client secret file");
   if (!settings.proxyUrl) missing.push("proxy URL");
   return missing;
+}
+
+/** Checks a session lifetime as typed: whole hours the settings accept. */
+export function sessionTtlProblem(value: string): string | null {
+  const hours = Number(value);
+  return Number.isInteger(hours) && hours >= 1 && hours <= SESSION_TTL_MAX_HOURS ? null : `Whole hours from 1 to ${SESSION_TTL_MAX_HOURS}`;
 }
 
 /** Checks a proxy URL: http or https, a host, no credentials, path or query. */

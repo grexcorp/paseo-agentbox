@@ -46,10 +46,10 @@
 // Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
 //
-// Two narrowings of I7, for agents the plugin cannot archive and nothing looks for later: an agent of
-// a message the plugin was handling when it stopped (with the Paseo API disposed, it can be left
-// open without a record, or appear later), and an agent whose archive Paseo refused, when the log
-// says so.
+// Two narrowings of I7, for agents the plugin cannot archive: an agent of a message the plugin was
+// handling when it stopped (with the Paseo API disposed, it can be left open with or without a
+// record, or appear later), and an agent whose archive Paseo refused, when the log says so. One left
+// with a record that verifies can still reply under its thread's rules (SX7 in docs/invariants.md).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";

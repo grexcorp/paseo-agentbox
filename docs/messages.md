@@ -226,13 +226,11 @@ get a `404` from a check made before it is read.
 
 | Status | Body | Reasons |
 |---|---|---|
-| `400` | `{"error":"bad request"}` | `bad-body`: a body its route cannot read (below) |
+| `400` | `{"error":"bad request"}` | `bad-body`: a body SM1 in [invariants](invariants.md) refuses, which also says which fields are ignored |
 | `404` | `{"error":"not found"}` | every other reason: each failed check gets the same answer, so a request learns nothing of which one failed |
 | `413` | `{"error":"too large"}` | `body-too-large`, a body over 16 KB; `text-too-large`, a message's or a reply's text over 4096 bytes |
 | `429` | `{"error":"too many requests"}` | `rate-limited`, over the project's requests per hour; `over-cap`, a schedule at the project's cap |
 | `503` | `{"error":"unavailable"}` | `no-paseo-api`: any request, whatever its path, until a hook or a call from Paseo has handed the plugin its handle on Paseo after a start |
-
-Which bodies are `bad-body` is SM1 in [invariants](invariants.md).
 
 ## Schedules set by agents
 

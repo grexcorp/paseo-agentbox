@@ -43,8 +43,10 @@ every call within 25 seconds: a call from the app whose work takes longer answer
 time* while the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not
 keep Paseo from calling the next (the scheduled runs' handler of a turn ending has 20 seconds). A start of an agent,
 a terminal or a setup command that the plugin cannot decide within its 15 seconds (for an agent, 4 more for the
-Switchboard part, which waits at most 2 of them for the agent instructions) fails with that message, whatever
-*When no session can be fetched* says: it never starts without the services it should get.
+Switchboard part, which waits at most 2 of them for the agent instructions) fails, whatever *When no session can be
+fetched* says: it never starts without the services it should get. Paseo then shows *Plugin agent-vault <hook>
+failed:* and the plugin's sentence that it took too long to get the start ready and held it back, to start it
+again (`PluginLateLaunchError` in `server/stop.ts`).
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
@@ -147,6 +149,9 @@ Paseo does not remove it when you uninstall the plugin.
 - `switchboard/fingerprint` (mode 600): a SHA-256 hash of the secret and the token hash, so a set whose change was
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
+- `switchboard/threads.json` (mode 600): the Switchboard part's own count of each thread's replies and whether it is
+  done, so a thread record an agent puts back counts for no more than the part last counted; no text. While it
+  cannot be read, messages stay off (SN4 in [invariants](invariants.md)).
 
 - `switchboard/takeover.json` (mode 600): written by the takeover from Switchboard: when, SHA-256 fingerprints of
   Switchboard's settings file and keys then, and a hash and count of the schedules, pairs and project rules taken
@@ -415,16 +420,18 @@ messages settings, and saves each change right away; a change that can't be made
 nothing. While a change is saved, every control of the sheet waits.
 
 - **Routes:** every other project Paseo lists with a root path, each with a tick and the route's pill: ticked, its
-  agents may message that project; ticking starts there the first provider's default model, in plan mode where it has
-  one. A route to a project without a root path, or one Paseo no longer lists, stands below, only to untick. No route
-  can be added while the most routes are set, or while Paseo's providers are read, can't be read or offer none.
+  agents may message that project; ticking gives the route the agent a new route starts
+  ([Routes](messages.md#routes)). A route to a project without a root path, or one Paseo no longer lists, stands
+  below, only to untick. No route can be added while the most routes are set, or while Paseo's providers are read,
+  can't be read or offer none.
 - **Schedules set by agents:** the switch *Agents may set up schedules here*, with its limits in one line.
-- **Details:** for each route its agent (provider, model and mode; a new provider starts at its default model) and
-  *Archive when done*, which can't be changed while the route has two rules (remove it and set it again); *Within this
-  project*, the switch *Agents here may message each other*; the limits for schedules set by agents (each kept when its
-  field is left with a whole number in its range); the providers, models and modes approved for them, each with
-  *Remove*, and *Approve* for one more; the project's current agent schedules, each with *Delete*, asked once more; and
-  *More* shows what agents here are told, with every address in it as `<address for agents>`.
+- **Details:** for each route its agent (provider, model and mode; a provider chosen there starts at its default model
+  and mode, as for a new route) and *Archive when done*, which can't be changed while the route has two rules (remove
+  it and set it again); *Within this project*, the switch *Agents here may message each other*; the limits for
+  schedules set by agents (each kept when its field is left with a whole number in its range); the providers, models
+  and modes approved for them, each with *Remove*, and *Approve* for one more; the project's current agent schedules,
+  each with *Delete*, asked once more; and *More* shows what agents here are told, with every address in it as
+  `<address for agents>`.
 - A project without the messages service gets one sentence above *Add the Service*, which adds that one service to
   its list as the Agent Vault tab's switch would, or says why it can't before it is pressed: Agent Vault's catalog is
   read, can't be read or does not list the service, the service shares a host with one the project uses, the project

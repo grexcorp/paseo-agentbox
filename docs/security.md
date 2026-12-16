@@ -116,9 +116,9 @@ stage 1 does not mount the socket either. This is a boundary of Paseo, not a che
 checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
 ([invariants](invariants.md), stage 1).
 
-A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first 64 KiB and
-reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon or the next turn handler
-(SR9 in [invariants](invariants.md)).
+A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first
+`ANSWER_MAX` code units and reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon
+or the next turn handler (SR9 in [invariants](invariants.md), which says how much that is).
 
 ## Messages listener
 
@@ -160,12 +160,10 @@ settings values go to the app, which writes them into the messages document, whi
 anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.json`: when, SHA-256 fingerprints
 of the three files and hashes of the parts the owner may change afterwards, never a key or a value.
 
-The two plugins never do the job at once: the listen port is the lock. Once the document says `agent-vault`, the
-part does nothing while another server holds the listen port, and tries again every 2 s; Switchboard's stop closes
-its listener ([invariants](invariants.md), TK4). With keys this start refused, the part never binds the listen port,
-so it cannot tell whether Switchboard holds it: while a listen address and port are set it then does nothing at all
-and opens no port. The way back is the *Messages* tab's: on a host with Switchboard, switch the job back to it and
-take its keys over again; without it, new keys (see the reference, `switchboard/fingerprint`).
+The two plugins never do the job at once: the listen port is the lock. How the part waits for it, also with keys
+this start refused, is TK4 in [invariants](invariants.md). The way back is the *Messages* tab's: on a host with
+Switchboard, switch the job back to it and take its keys over again; without it, new keys (see the reference,
+`switchboard/fingerprint`).
 
 ## Connections tab
 
@@ -174,23 +172,16 @@ The *Connections* tab adds no daemon code and no request of its own: it reads th
 every connected app gets anyway, and, for the state of the routes between projects, the two reads the *Messages* tab
 makes, with the same query keys: `agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, as often as the
 box list, and where the job is (`agent-vault.sb.takeover.status`, the key every tab reads it with), which it uses only
-to decide whether the job is here. It changes nothing but whether this device shows the list or the map, kept in the plugin's device settings,
-never on the host. It shows names and fixed words only: no address (Infisical, proxy, gateway, Git, preview, the
-listener's address or port, the address for agents), token, folder path or credential file, not even behind *More*,
-on the map or in the sheet (what agents are told is shown with every address in it in fixed words); of the
-listener's answer only its state counts, and a note on a route is shown with the
-fixed text the server sends for its kind. It reads no data of another plugin.
+to decide whether the job is here. Outside a project's sheet (below) it changes only whether this device shows the
+list or the map, kept in the plugin's device settings, never on the host. It shows names and fixed words only: no
+address (Infisical, proxy, gateway, Git, preview, the listener's address or port, the address for agents), token,
+folder path or credential file, not even behind *More*, on the map or in the sheet (what agents are told is shown
+with every address in it in fixed words); of the listener's answer only its state counts, and a note on a route is
+shown with the fixed text the server sends for its kind. It reads no data of another plugin.
 
-While the job of messages is here, a project's sheet *Change…* is the tab's one place that writes host settings, and
-only these (N7, checked on the parsed code): in the messages document the project's routes out, its messages within
-it, its rules for schedules set by agents and, for a project Paseo no longer lists, its whole entry, each through its
-named function (`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
-`withoutProject` in `shared/switchboard/settings.ts`), and in the Agent Vault settings one service added to the
-project's list (`addSingleService` in `shared/assignment.ts`, the picker's own switch-on, A8). Each is applied to the
-document as saved by then; the route writes refuse while Switchboard does the job (RW1), and the sheet offers no
-change then, *Add the Service* neither. Its one other action deletes one of the
-project's agent schedules in Paseo, through the plugin's own `agent-vault.sb.agent-schedules.delete`, whose server
-side deletes only an agent schedule Paseo lists with a valid mark, and only while the job is here. For its choices it reads, only while a sheet is open, the agent schedules
+A project's sheet is the tab's one place that writes: what it writes and deletes is N7 in
+[invariants](invariants.md), its route writes refuse while Switchboard does the job (RW1), and its delete takes only
+an agent schedule with a valid mark (SS2). For its choices it reads, only while a sheet is open, the agent schedules
 (`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
 Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose
 projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own

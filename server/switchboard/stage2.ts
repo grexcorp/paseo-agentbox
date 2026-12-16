@@ -234,7 +234,8 @@ export function createStage2(deps: Stage2Deps) {
    * agent's start wait, for at most `instructionsMs`; a read that fails or runs late only leaves the text out. The
    * badge is decided again after them, on the settings applied by then: a switch back to Switchboard, or the stop,
    * while they ran leaves the start as it is. It keeps everything the request holds, earlier handlers' variables and
-   * texts too, and only adds. Never rejects.
+   * texts too, and only adds, but for `SWITCHBOARD_BADGE`: one already there is replaced by the agent's own (SL1).
+   * Never rejects.
    */
   async function openBefore(request: OpenRequest, api: PaseoCalls): Promise<OpenResult> {
     if (badgeKeys() === null) return undefined;

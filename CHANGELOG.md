@@ -25,7 +25,7 @@
 - A new *Scheduled runs* tab lists every schedule Paseo has, those that need a look first, each with its rhythm in
   words, its last run and a *Tidy up* switch, and under *More* its next run and its push; *Learn More* has the setup
   steps, with the sentence for silent runs to copy. A schedule waits for its first run only while it has never run.
-  A run's push opens this tab. The tab never shows a prompt or a run's answer.
+  A run's push opens the run in Paseo. The tab never shows a prompt or a run's answer.
 - A new *Messages* tab: a card that takes the job over from Switchboard (*Take Over From Switchboard*, then *Switch
   to Agent Vault*, with *Switch Back to Switchboard* under *More*), or turns it on and off on a host without
   Switchboard; a checklist of what messages still need, with *Check Again*; a *Threads* card; and under *Advanced*
@@ -93,8 +93,6 @@
   instructions. The Claude accounts hold Paseo at most 3 seconds after a failed turn (was 10) and 1 second at a
   message to an agent; their checks, and a move to another account, go on after that. Marking a new workspace as
   untrusted holds Paseo at most 3 seconds; its writes go on after that.
-- A start the plugin held back because it took too long to get it ready (an agent, a terminal or a command) now
-  tells why in plain words and to start it again, instead of only *The plugin did not answer in time*.
 - Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
   and *Done*, *Move* and *Clear Groups* close their dialog only once the groups are saved; when the write fails the
   input stays and the toast says so. While a write runs, the dialog's buttons and fields (but *Cancel*) are disabled,
@@ -149,8 +147,8 @@
   lights up what belongs to it and shows it below (for a project the same details as *More*); *Show All* clears it.
   The choice is kept on this device; a narrow screen shows the list, and so does a map wider than the tab, with
   *Too many to draw here; this is the list.* (docs/reference.md, "The map"). The tab only reads what the client
-  already has (no new call, nothing on the daemon), changes nothing but which view this device shows and shows names
-  only, never an address, a token or a path.
+  already has (no new call, nothing on the daemon) and shows names only, never an address, a token or a path; what
+  a project's sheet (above) writes is N7 in docs/invariants.md.
 - The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,
   renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
   Each group is a section with its count that can be folded away on this device; the rest shows under
@@ -226,9 +224,9 @@
   after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
   telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. Starting an agent,
   a terminal or a setup command that the plugin cannot decide within 15 seconds (for an agent, 4 more for the
-  Switchboard part) fails with *The plugin did not answer in time*, whatever *When no session
-  can be fetched* says, as it failed before once Paseo gave up after 30 seconds: it never starts without its
-  services.
+  Switchboard part) fails and says in plain words that Agent Vault took too long to get it ready, held it back
+  and that it can be started again, whatever *When no session can be fetched* says, as it failed before once Paseo
+  gave up after 30 seconds: it never starts without its services.
 
 ## 1.5.0
 

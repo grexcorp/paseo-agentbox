@@ -14,7 +14,7 @@ import {
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
-import { ADD_ACCOUNT, CHECK_EVERY } from "../shared/claude-texts";
+import { ADD_ACCOUNT, CHECK_EVERY, MOVED_AT_MOST } from "../shared/claude-texts";
 import { claudeCheckRpc, claudeReopenRpc, claudeStatusRpc, type ClaudeStatus } from "../shared/claude-rpc";
 import {
   addAccount,
@@ -423,7 +423,7 @@ function Switching({ values, save, theme, status, now }: Shared & { status: Clau
             lines={[
               "When an agent stops because its account is at the limit, the plugin moves it to the account that lasts longest, opens it again and tells it to go on. The conversation stays; the first answer after the move takes a little longer.",
               "An agent that opens while its account is at the limit gets the account that lasts longest instead.",
-              "Each agent is moved at most once in 30 minutes. When every account is at its limit, nothing moves, and you get a notice saying when the first one is free. The agent waits and goes on by itself once an account has room; writing to it or archiving it ends the wait.",
+              `${MOVED_AT_MOST} When every account is at its limit, nothing moves, and you get a notice saying when the first one is free. The agent waits and goes on by itself once an account has room; writing to it or archiving it ends the wait.`,
               "Accounts with Can be chosen automatically off are never chosen. Every move is listed here and sent as a notification.",
             ]}
             theme={theme}

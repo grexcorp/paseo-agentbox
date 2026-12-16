@@ -147,7 +147,8 @@ Severity:
   `::`, listens while the job is not this plugin's (MT6), stage 2 is off or the
   settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
   of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
-  or text the request already held (the vault's session variables too), or makes a start wait longer
+  or text the request already held (the vault's session variables too) other than its own
+  `SWITCHBOARD_BADGE`, keeps one already there instead of the agent's own (SL1), or makes a start wait longer
   than the instructions' time limit; a message's text reaches its agent other than framed as data
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or

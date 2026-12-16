@@ -63,4 +63,5 @@
   list shows the schedule: when Paseo carries out a create after that time, and when one is under way while the
   plugin restarts.
 - Rarely, an agent a message started stays open in the target project: when the plugin stops while it handles the
-  message, or when Paseo refuses to archive it (the log says so). It cannot reply; archive it by hand.
+  message, or when Paseo refuses to archive it (the log says so). Whether it can still reply, its thread record
+  decides ([invariants](invariants.md), SX7); archive it by hand.
