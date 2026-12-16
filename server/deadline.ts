@@ -102,7 +102,12 @@ export class Deadline {
       return Promise.reject(error);
     }
     return new Promise<T>((resolve, reject) => {
-      const late = () => reject(new DeadlineError(ms));
+      // Once it has rejected, the call is let go: a call that never answers stays held by no deadline, also not by one
+      // that lives as long as the plugin (`Deadline.none()`).
+      const late = () => {
+        done();
+        reject(new DeadlineError(ms));
+      };
       // The deadline's own timer covers a cap that reaches past its end; a shorter cap, or a deadline whose timer was
       // let go, needs a timer of its own.
       const own = Number.isFinite(ms) && (this.released || ms < this.end - this.clock.now());
