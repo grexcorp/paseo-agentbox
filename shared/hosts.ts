@@ -40,29 +40,96 @@ export interface HostConflict {
   keys: string[];
 }
 
-/** Every pair of the given services that cannot share a session. */
-export function findConflicts(
-  services: ReadonlyArray<{ name: string; hostPattern: string | null }>,
-): HostConflict[] {
-  const conflicts: HostConflict[] = [];
-  const keyed = services.map((s) => ({ name: s.name, keys: new Set(hostKeys(s.hostPattern)) }));
-  keyed.forEach((a, i) => {
-    for (const b of keyed.slice(i + 1)) {
-      const shared = [...a.keys].filter((k) => b.keys.has(k));
-      if (shared.length > 0) conflicts.push({ a: a.name, b: b.name, keys: shared });
+type Hosted = { name: string; hostPattern: string | null };
+
+/** A service as `HostIndex` holds it: where it was added, its name and its keys. */
+interface Held {
+  at: number;
+  name: string;
+  keys: ReadonlySet<string>;
+}
+
+/**
+ * Services by host key, for checking a candidate against all of them at a cost of its keys and the services that
+ * share one, never a walk over all of them: made once per list, then asked once per candidate.
+ */
+export class HostIndex {
+  private readonly holders = new Map<string, Held[]>();
+  private added = 0;
+
+  constructor(services: Iterable<Hosted> = []) {
+    for (const service of services) this.add(service);
+  }
+
+  add(service: Hosted): void {
+    const held: Held = { at: this.added++, name: service.name, keys: new Set(hostKeys(service.hostPattern)) };
+    for (const key of held.keys) {
+      const list = this.holders.get(key);
+      if (list) list.push(held);
+      else this.holders.set(key, [held]);
     }
-  });
+  }
+
+  /** `conflictsWith(candidate, the services added, in the order added)`. */
+  conflicts(candidate: Hosted): HostConflict[] {
+    const keys = hostKeys(candidate.hostPattern);
+    const partners = new Map<number, Held>();
+    for (const key of keys) {
+      for (const held of this.holders.get(key) ?? []) if (held.name !== candidate.name) partners.set(held.at, held);
+    }
+    return [...partners.values()].sort((x, y) => x.at - y.at).map((b) => conflictOf(candidate.name, keys, b));
+  }
+
+  /** The first of `conflicts(candidate)`, or null: each key's list is read up to its first service of another name. */
+  firstConflict(candidate: Hosted): HostConflict | null {
+    const keys = hostKeys(candidate.hostPattern);
+    let first: Held | null = null;
+    for (const key of keys) {
+      const held = this.holders.get(key)?.find((h) => h.name !== candidate.name);
+      if (held && (first === null || held.at < first.at)) first = held;
+    }
+    return first === null ? null : conflictOf(candidate.name, keys, first);
+  }
+}
+
+function conflictOf(a: string, keys: readonly string[], b: Held): HostConflict {
+  return { a, b: b.name, keys: keys.filter((k) => b.keys.has(k)) };
+}
+
+/**
+ * Every pair of the given services that cannot share a session, in the order of the first and then the second. Each
+ * service is checked only against those that share one of its keys, so a list without conflicts costs one pass.
+ */
+export function findConflicts(services: ReadonlyArray<Hosted>): HostConflict[] {
+  const keyed = services.map((s, at): Held => ({ at, name: s.name, keys: new Set(hostKeys(s.hostPattern)) }));
+  const holders = new Map<string, Held[]>();
+  for (const held of keyed) {
+    for (const key of held.keys) {
+      const list = holders.get(key);
+      if (list) list.push(held);
+      else holders.set(key, [held]);
+    }
+  }
+  const conflicts: HostConflict[] = [];
+  for (const a of keyed) {
+    const later = new Map<number, Held>();
+    for (const key of a.keys) for (const b of holders.get(key)!) if (b.at > a.at) later.set(b.at, b);
+    for (const b of [...later.values()].sort((x, y) => x.at - y.at)) conflicts.push(conflictOf(a.name, [...a.keys], b));
+  }
   return conflicts;
 }
 
-/** Services that conflict with `candidate` when added to `chosen`. */
-export function conflictsWith(
-  candidate: { name: string; hostPattern: string | null },
-  chosen: ReadonlyArray<{ name: string; hostPattern: string | null }>,
-): HostConflict[] {
-  return findConflicts([candidate, ...chosen.filter((s) => s.name !== candidate.name)]).filter(
-    (c) => c.a === candidate.name,
-  );
+/** Services that conflict with `candidate` when added to `chosen`; one pass over `chosen`. */
+export function conflictsWith(candidate: Hosted, chosen: ReadonlyArray<Hosted>): HostConflict[] {
+  const keys = hostKeys(candidate.hostPattern);
+  const conflicts: HostConflict[] = [];
+  for (const b of chosen) {
+    if (b.name === candidate.name) continue;
+    const held = new Set(hostKeys(b.hostPattern));
+    const shared = keys.filter((k) => held.has(k));
+    if (shared.length > 0) conflicts.push({ a: candidate.name, b: b.name, keys: shared });
+  }
+  return conflicts;
 }
 
 export function describeConflict(conflict: HostConflict): string {

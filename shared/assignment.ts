@@ -1,4 +1,4 @@
-import { conflictsWith } from "./hosts";
+import { conflictsWith, HostIndex } from "./hosts";
 import type { CatalogService } from "./rpc";
 import { assignedServices, setAssignment, type Changed, type OwnListProblem, type Settings } from "./settings";
 
@@ -46,34 +46,72 @@ export function expandEntries(entries: readonly string[], catalog: readonly List
   dropped: string[];
   leftOut: LeftOut[];
 } {
-  const chosen: Listed[] = [];
+  // One index of the catalog and one of the chosen services' hosts, so each entry and member costs its own lookups.
+  const named = firstByName(catalog);
+  const members = membersIndex(catalog);
+  const chosen: string[] = [];
+  const has = new Set<string>();
+  const hosts = new HostIndex();
+  const choose = (service: Listed) => {
+    chosen.push(service.name);
+    has.add(service.name);
+    hosts.add(service);
+  };
   const dropped: string[] = [];
   const leftOut: LeftOut[] = [];
-  const has = (name: string) => chosen.some((s) => s.name === name);
   for (const entry of [...entries].sort()) {
     if (isBundleEntry(entry)) continue;
-    const service = catalog.find((s) => s.name === entry);
+    const service = named.get(entry);
     if (!service) dropped.push(entry);
-    else if (!has(service.name)) chosen.push(service);
+    else if (!has.has(service.name)) choose(service);
   }
   for (const entry of [...entries].sort()) {
     if (!isBundleEntry(entry)) continue;
     const bundle = bundleOf(entry);
-    const members = membersOf(catalog, bundle);
-    if (members.length === 0) dropped.push(entry);
-    for (const member of members) {
-      if (has(member.name)) continue;
-      const [clash] = conflictsWith(member, chosen);
+    const bundleMembers = members(bundle);
+    if (bundleMembers.length === 0) dropped.push(entry);
+    for (const member of bundleMembers) {
+      if (has.has(member.name)) continue;
+      const clash = hosts.firstConflict(member);
       if (clash) leftOut.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
-      else chosen.push(member);
+      else choose(member);
     }
   }
-  return { services: chosen.map((s) => s.name).sort(), dropped, leftOut };
+  return { services: chosen.sort(), dropped, leftOut };
 }
 
-/** A bundle's services in the order `expandEntries` takes them. */
-function membersOf<T extends Listed>(catalog: readonly T[], bundle: string): T[] {
-  return catalog.filter((s) => s.bundles.includes(bundle)).sort((a, b) => a.name.localeCompare(b.name));
+/** The first service of each name in `catalog`, as a walk with `find` meets it. */
+function firstByName<T extends Listed>(catalog: readonly T[]): Map<string, T> {
+  const named = new Map<string, T>();
+  for (const service of catalog) if (!named.has(service.name)) named.set(service.name, service);
+  return named;
+}
+
+/**
+ * A bundle's services in the order `expandEntries` takes them, from one pass over `catalog` made on the first ask:
+ * each bundle's list is sorted when it is first asked for.
+ */
+function membersIndex<T extends Listed>(catalog: readonly T[]): (bundle: string) => readonly T[] {
+  let byBundle: Map<string, T[]> | null = null;
+  const sorted = new Set<string>();
+  return (bundle) => {
+    if (byBundle === null) {
+      byBundle = new Map();
+      for (const service of catalog) {
+        for (const b of new Set(service.bundles)) {
+          const list = byBundle.get(b);
+          if (list) list.push(service);
+          else byBundle.set(b, [service]);
+        }
+      }
+    }
+    const list = byBundle.get(bundle) ?? [];
+    if (!sorted.has(bundle)) {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      sorted.add(bundle);
+    }
+    return list;
+  };
 }
 
 export function describeLeftOut(l: LeftOut): string {
@@ -179,10 +217,11 @@ export function switchOnClash(entries: readonly string[], name: string, catalog:
   const service = catalog.find((s) => s.name === name);
   if (!service) return null;
   const { services, leftOut } = expandEntries(entries, catalog);
-  if (services.includes(name)) return null;
+  const used = new Set(services);
+  if (used.has(name)) return null;
   const clashes = conflictsWith(
     service,
-    catalog.filter((s) => services.includes(s.name)),
+    catalog.filter((s) => used.has(s.name)),
   );
   if (clashes.length === 0) return null;
   return {
@@ -218,23 +257,40 @@ export function setSingleService(
 ): string[] {
   if (on) return switchOnClash(entries, name, catalog) ? tidy(entries) : tidy([...entries, name]);
   const used = new Set(expandEntries(entries, catalog).services);
+  const membersOf = membersIndex(catalog);
   const split = entries
-    .filter((e) => isBundleEntry(e) && membersOf(catalog, bundleOf(e)).some((s) => s.name === name))
+    .filter((e) => isBundleEntry(e) && membersOf(bundleOf(e)).some((s) => s.name === name))
     .sort();
-  const out = entries.filter((e) => e !== name && !split.includes(e));
+  const splitSet = new Set(split);
+  const out = entries.filter((e) => e !== name && !splitSet.has(e));
   const waiting: Listed[] = [];
   for (const entry of split) {
-    for (const member of membersOf(catalog, bundleOf(entry))) {
+    for (const member of membersOf(bundleOf(entry))) {
       if (member.name === name) continue;
       if (used.has(member.name)) out.push(member.name);
       else waiting.push(member);
     }
   }
-  // Each one taken clashes with nothing reached, so it only adds itself to what the list reaches.
+  // Each one taken clashes with nothing reached, so it only adds itself to what the list reaches: what the list
+  // reaches is expanded once, and each one taken joins it and its index of hosts.
+  const inOut = new Set(out);
+  const reached = new Set(expandEntries(out, catalog).services);
+  const withName = new Map<string, Listed[]>();
+  for (const service of catalog) {
+    const list = withName.get(service.name);
+    if (list) list.push(service);
+    else withName.set(service.name, [service]);
+  }
+  const hosts = new HostIndex(catalog.filter((s) => reached.has(s.name)));
   for (const member of waiting) {
-    if (out.includes(member.name)) continue;
-    const reached = new Set(expandEntries(out, catalog).services);
-    if (conflictsWith(member, catalog.filter((s) => reached.has(s.name))).length === 0) out.push(member.name);
+    if (inOut.has(member.name)) continue;
+    if (hosts.firstConflict(member) !== null) continue;
+    out.push(member.name);
+    inOut.add(member.name);
+    if (!reached.has(member.name)) {
+      reached.add(member.name);
+      for (const service of withName.get(member.name) ?? []) hosts.add(service);
+    }
   }
   return tidy(out);
 }
@@ -256,10 +312,11 @@ export function switchServiceOn(entries: readonly string[], name: string, catalo
 export function preferService(entries: readonly string[], name: string, catalog: readonly Listed[]): string[] {
   const service = catalog.find((s) => s.name === name);
   if (!service) return tidy(entries);
+  const listed = new Set(entries);
   const rivals = new Set(
     conflictsWith(
       service,
-      catalog.filter((s) => entries.includes(s.name)),
+      catalog.filter((s) => listed.has(s.name)),
     ).map((c) => c.b),
   );
   return tidy([...entries.filter((e) => !rivals.has(e)), name]);
