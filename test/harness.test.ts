@@ -21,7 +21,7 @@ test("until resolves once the condition holds, and fails with what it waited for
 /**
  * Fixed waits per file of the tests and their helpers (every script file in test/ and its folders but the programs in
  * test/fixtures/, which the tests start), as many as there are today; lower a number when a wait goes. The rule:
- * CONTRIBUTING.md, "Known classes", the row on tests that sleep a fixed time.
+ * CONTRIBUTING.md, "Known classes", the section on tests that sleep a fixed time.
  */
 const FIXED_WAITS: Readonly<Record<string, number>> = {
   "claude.plugin.test.ts": 10,

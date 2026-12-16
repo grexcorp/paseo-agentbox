@@ -3,8 +3,8 @@
 What the tests check today. Where a test checks less than the invariant first planned, the entry says so
 and why. Test names are quoted exactly as in the test files: every quote in a table's Test column and in the
 prose, but a section's name, is a test's name (an ellipsis standing for any text), in the file a table cell names
-right after it. `test/doc-test-names.test.ts` checks that here and in the Known classes of
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+right after it. `test/doc-test-names.test.ts` checks that here and in the Covered by lists of the Known classes
+of [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Assignment (`shared/assignment.ts`, `shared/hosts.ts`)
 

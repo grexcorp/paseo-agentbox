@@ -5,7 +5,7 @@ Paseo plugin "Agent Vault for Infisical".
 ## Read first
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): the commands (top of the file), upstream watch, releasing, and the table of
-  known bug classes; read it before every bug fix.
+  known bug classes (a section per class); read it before every bug fix.
 - [docs/invariants.md](docs/invariants.md): each invariant with its test; random tests with other seeds.
 - [docs/review.md](docs/review.md): the review of every change (one round), the outside-review prompt with its
   counter-check, and which findings are fixed before a release.

@@ -1,4 +1,4 @@
-// The class rule of CONTRIBUTING.md "Known classes" (the row on state read at one point of an async flow and used at a
+// The class rule of CONTRIBUTING.md "Known classes" (the section on state read at one point of an async flow and used at a
 // later one) for what stage 1's interleaving test (`sb-stage1-interleave.test.ts`) does not reach: the listener's
 // routes, which wait in their sending project's queue, and the changes of the keys, which wait in the keys' queue (the
 // takeover's import, `token.set`). Each case lets the owner or Paseo change something right before the n-th call of
