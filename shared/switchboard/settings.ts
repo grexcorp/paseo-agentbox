@@ -69,16 +69,37 @@ export const approvedSchema = z.object({
 });
 export type ApprovedProviderMode = z.output<typeof approvedSchema>;
 
+/**
+ * One approval for schedules set by agents, as a key: the same provider and mode, as `approvedSchema` reads them
+ * (trimmed), are one approval. Every check whether two entries are the same approval goes through it.
+ */
+export const approvalKey = (entry: ApprovedProviderMode) => `${entry.provider.trim()}\n${entry.mode.trim()}`;
+
+/** `allowed` with each approval once, where it is first given (`approvalKey`). */
+function onceEach(allowed: ApprovedProviderMode[]): ApprovedProviderMode[] {
+  const seen = new Set<string>();
+  return allowed.filter((entry) => {
+    const key = approvalKey(entry);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 const bounded = (bounds: { min: number; max: number }, fallback: number) =>
   z.number().int().min(bounds.min).max(bounds.max).default(fallback);
 
-/** A project's stage-3 rules. Off, cap 3, 30 minutes, 30 days and nothing approved by default. */
+/**
+ * A project's stage-3 rules. Off, cap 3, 30 minutes, 30 days and nothing approved by default. Each approval is read
+ * once (a later copy, also one that differs only by whitespace, is left out), so no document holds one twice and
+ * every change of the rules can leave any document the schema takes (RW1). The cap counts the entries as written.
+ */
 export const agentScheduleRulesSchema = z.object({
   enabled: z.boolean().default(false),
   cap: bounded(AGENT_SCHEDULE_BOUNDS.cap, 3),
   minIntervalMinutes: bounded(AGENT_SCHEDULE_BOUNDS.minIntervalMinutes, 30),
   maxExpiryDays: bounded(AGENT_SCHEDULE_BOUNDS.maxExpiryDays, 30),
-  allowed: cappedArray(approvedSchema, MAX_APPROVED).default([]),
+  allowed: cappedArray(approvedSchema, MAX_APPROVED).transform(onceEach).default([]),
 });
 export type AgentScheduleRules = z.output<typeof agentScheduleRulesSchema>;
 
@@ -467,9 +488,6 @@ export const ROUTE_WRITE_TEXTS = {
   approvedTwice: "This provider, model and mode are already approved",
 } as const;
 
-/** One approval for schedules set by agents, as a key: the same provider and mode are one approval. */
-export const approvalKey = (entry: ApprovedProviderMode) => `${entry.provider}\n${entry.mode}`;
-
 /** The agent a route starts: provider, model and mode, as a pair rule holds them. */
 export type RouteAgent = Pick<PairRule, "provider" | "model" | "mode">;
 
@@ -564,10 +582,33 @@ export function setSameProject(doc: Settings, projectId: string, on: boolean, ag
   return changed({ ...routed.values, allowSameProject: { ...routed.values.allowSameProject, [projectId]: true } });
 }
 
+/** The sheet's Approve, a change for `setAgentScheduleRules`: `entry` added to the approved list. */
+export const approving =
+  (entry: ApprovedProviderMode) =>
+  (rules: AgentScheduleRules): AgentScheduleRules => ({ ...rules, allowed: [...rules.allowed, entry] });
+
+/** The sheet's Remove, a change for `setAgentScheduleRules`: the approved list without `entry`, every copy of it (`approvalKey`). */
+export const unapproving =
+  (entry: ApprovedProviderMode) =>
+  (rules: AgentScheduleRules): AgentScheduleRules => ({ ...rules, allowed: rules.allowed.filter((other) => approvalKey(other) !== approvalKey(entry)) });
+
+/** Whether `after` holds an approval more than once and more often than `before` does: a copy the change adds (`approvalKey`). */
+function addsCopy(before: readonly ApprovedProviderMode[], after: readonly ApprovedProviderMode[]): boolean {
+  const counts = (list: readonly ApprovedProviderMode[]) => {
+    const count = new Map<string, number>();
+    for (const entry of list) count.set(approvalKey(entry), (count.get(approvalKey(entry)) ?? 0) + 1);
+    return count;
+  };
+  const was = counts(before);
+  return [...counts(after)].some(([key, times]) => times > Math.max(1, was.get(key) ?? 0));
+}
+
 /**
  * The document with `projectId`'s rules for schedules set by agents changed by `change` (applied to the rules saved by
- * then, the defaults without an entry). Refused when a limit leaves its range, the approved list passes its cap or holds
- * one entry twice, or a new project would pass the record's cap.
+ * then, the defaults without an entry), saved as the schema reads them. Refused when a limit leaves its range, the
+ * approved list passes its cap, the change adds an approval the list holds already (as the schema reads it,
+ * `approvalKey`), or a new project would pass the record's cap. Only what the change adds is checked for copies, so
+ * rules that hold one approval twice can still be changed; they are saved with it once.
  */
 export function setAgentScheduleRules(
   doc: Settings,
@@ -580,10 +621,9 @@ export function setAgentScheduleRules(
   const before = own ? doc.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
   const after = change(before);
   if (after.allowed.length > MAX_APPROVED) return refused(doc, ROUTE_WRITE_TEXTS.approvedFull);
-  const keys = after.allowed.map(approvalKey);
-  if (new Set(keys).size !== keys.length) return refused(doc, ROUTE_WRITE_TEXTS.approvedTwice);
   const parsed = agentScheduleRulesSchema.safeParse(after);
   if (!parsed.success) return refused(doc, ROUTE_WRITE_TEXTS.bounds);
+  if (addsCopy(before.allowed, after.allowed)) return refused(doc, ROUTE_WRITE_TEXTS.approvedTwice);
   if (sameData(parsed.data, before)) return changed(doc);
   if (!canAddProject(doc.agentSchedules, projectId)) return refused(doc, ROUTE_WRITE_TEXTS.projectsFull);
   return changed({ ...doc, agentSchedules: { ...doc.agentSchedules, [projectId]: parsed.data } });
