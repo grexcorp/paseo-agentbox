@@ -9,6 +9,7 @@ mkdir -p tmp
 status=0
 for round in $(seq 1 "${1:-3}"); do
   seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/switchboard/property.ts"; console.log(randomSeed())')
+  [[ "$seed" =~ ^-?[0-9]+$ ]] || { echo "seed-sweep: cannot draw a seed (got \"$seed\")" >&2; exit 1; }
   if [ -n "${CI:-}" ]; then
     echo "::notice title=Round $round::FC_SEED=$seed"
     echo "Round $round: FC_SEED=$seed"
