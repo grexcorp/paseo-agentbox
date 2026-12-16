@@ -11,7 +11,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle } from "./harness";
+import { createHarness, openRequest, settle, boundChecked } from "./harness";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -50,7 +50,7 @@ function start(settings: Record<string, unknown> = {}) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
   });
@@ -234,7 +234,7 @@ test("a pair whose save was cut off between its two files is not used, and says 
     writeFileSync(join(dataDir, "credentials", replaced), newValue + "\n", { mode: 0o600 });
     mock.loginAttempts = 0;
     const logs: string[] = [];
-    const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: (m) => logs.push(m), pruneIntervalMs: 60_000, dataDir });
+    const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked((m) => logs.push(m)), pruneIntervalMs: 60_000, dataDir });
     await settle(200);
 
     assert.equal((await open())?.AGENT_VAULT_PROXY, undefined, `${replaced}: no session from a mixed pair`);
@@ -265,7 +265,7 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   // The deletion removes the secret first; the plugin ended right after it.
   rmSync(stored.clientSecretFile);
   mock.loginAttempts = 0;
-  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir });
+  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir });
   await settle(200);
   assert.equal((await open())?.AGENT_VAULT_PROXY, undefined);
   const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
@@ -281,7 +281,7 @@ test("a pair stored before there was a fingerprint is still used", async () => {
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await stop();
   rmSync(join(dataDir, "credentials", "fingerprint"));
-  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir });
+  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir });
   await settle(200);
   assert.ok((await open())?.AGENT_VAULT_PROXY);
   await again();

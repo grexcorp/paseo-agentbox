@@ -10,6 +10,7 @@ import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpa
 import type { output as ZodOutput } from "zod";
 import { bindRetried, type NotListeningReason, type listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
+import { Deadline } from "../deadline";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import type { CliRunner } from "./agent-schedules";
 import { readInstructions } from "./instructions";
@@ -242,13 +243,15 @@ export function createStage2(deps: Stage2Deps) {
     const appends = request.capabilities?.appendSystemPrompt !== false;
     let text: string | null = null;
     if (anyInstructions && appends && workspaceId !== null && workspaceId !== "") {
+      // The reads run at once, each under `instructionsMs`, and share it as one deadline, so together they take no longer.
+      const time = { deadline: Deadline.start(deps.limits.instructionsMs), paseoMs: deps.limits.instructionsMs, cliMs: deps.limits.instructionsMs };
       try {
-        const time = { paseoMs: () => deps.limits.instructionsMs, cliMs: () => deps.limits.instructionsMs };
-        // The reads run at once, each under `instructionsMs`, so together they take no longer.
         text = await readInstructions(deps.reads.on(api, time), workspaceId);
       } catch (error) {
         log(stage2Text.instructionsUnread(request.agentId, error));
         text = null;
+      } finally {
+        time.deadline.release();
       }
     }
     // The last check before the start gets anything: the settings applied now, not those before the reads.

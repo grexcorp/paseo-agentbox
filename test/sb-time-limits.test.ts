@@ -4,9 +4,14 @@
 // table" (issue #14). The limit is injected small; the handler must settle well within a second.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { chmodSync, cpSync, existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import fc from "fast-check";
 import { settle, settlesWithin, waitAsLongAgain } from "./harness";
-import type { Host } from "./switchboard/harness";
-import { addRun, archivedAgents, archivedWorkspaces, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
+import { setTokenRpc, takeoverImportRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { createHost, startPart, SWITCHBOARD_DIRS, type Host, type PacedCall } from "./switchboard/harness";
+import { propertyOptions } from "./switchboard/property";
+import { addRun, archivedAgents, archivedWorkspaces, fireTurn, open, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
 
 const LIMIT_MS = 40;
 /** Far above the limit times the calls one event makes, far below "forever". */
@@ -274,4 +279,148 @@ test("a wall clock set back during the turn gives its reads no more time: they s
   await waitAsLongAgain(took, { times: 2, atLeastMs: 6 * PACE_MS });
   Date.now = realNow;
   assert.deepEqual(archivedAgents(host), []);
+});
+
+/** The Paseo writes of stage 1, as the fake host names the calls it paces. */
+const WRITE_OPS = new Set(["agent.setMetadata", "agent.archive", "workspace.archive", "notifications.send"]);
+/** Room for timers on a busy machine: a call that begins at the turn's limit, a handler that ends right after its bound. */
+const TIMER_SLACK_MS = 25;
+
+/**
+ * Fires the run's turn end (`fireTurn`): each call of the turn takes the ms `durationOf` says (null: it never
+ * answers). Answers how long the handler took and when each call began, in ms after the handler was called.
+ */
+async function timedTurn(host: Host, event: unknown, durationOf: (call: PacedCall) => number | null) {
+  const begun: Array<{ op: string; at: number }> = [];
+  const started = performance.now();
+  const answered = settlesWithin(
+    fireTurn(host, event, async (call) => {
+      begun.push({ op: call.op, at: performance.now() - started });
+      const ms = durationOf(call);
+      if (ms === null) return new Promise<void>(() => undefined);
+      if (ms > 0) await settle(ms);
+    }),
+    "the agent.turn.after handler",
+    DEADLINE_MS,
+  );
+  const result = await answered;
+  assert.ok("value" in result, "the handler never throws");
+  return { took: performance.now() - started, begun };
+}
+
+// S2-1 of the final review: reads that answer at once after the turn's limit once still got 1 ms each, so stage 1
+// decided and wrote on, one write after another, past the handler's bound.
+test("SR8: with fast reads and slow writes, no call begins after turnAfterMs and the turn handler ends within turnAfterMs and one write", async (t) => {
+  const TURN_MS = 80;
+  const CALL_MS = 100;
+  const WRITE_MS = 90;
+  const host = await start(t, undefined, { limits: { paseoCallMs: CALL_MS, turnAfterMs: TURN_MS } });
+  const run = addRun(host, { says: "silent" });
+  const { took, begun } = await timedTurn(host, turnAfter(run), (call) => (WRITE_OPS.has(call.op) ? WRITE_MS : 0));
+  const late = begun.filter((call) => call.at > TURN_MS + TIMER_SLACK_MS);
+  assert.deepEqual(late, [], `calls began after the turn's limit of ${TURN_MS} ms: ${JSON.stringify(begun)}`);
+  assert.ok(took <= TURN_MS + CALL_MS + TIMER_SLACK_MS, `the handler took ${Math.round(took)} ms, its bound is ${TURN_MS + CALL_MS} ms`);
+});
+
+test("SR8 (random durations of each read and write): no call begins after turnAfterMs and the turn handler ends within turnAfterMs and one write", async (t) => {
+  const TURN_MS = 60;
+  const CALL_MS = 80;
+  // A call answers at once, soon, around the turn's limit, around the limit for one call, or never; reads answer at
+  // once more often, as a Paseo that answers reads at once and writes slowly once let stage 1 write on past its bound.
+  const duration = (atOnce: number) =>
+    fc.oneof(
+      { arbitrary: fc.constant<number | null>(0), weight: atOnce },
+      { arbitrary: fc.constantFrom<number | null>(2, 20, TURN_MS - 5, TURN_MS + 5, CALL_MS - 10, CALL_MS + 20, null), weight: 3 },
+    );
+  const durations = (atOnce: number) => fc.array(duration(atOnce), { minLength: 12, maxLength: 12 });
+  const options = propertyOptions();
+  // Each run starts the part and waits out the turn: a few runs by default, as many as FC_RUNS asks for when it is set.
+  const numRuns = process.env.FC_RUNS ? options.numRuns : 20;
+  t.diagnostic(`seed ${options.seed}, ${numRuns} runs`);
+  await fc.assert(
+    fc.asyncProperty(durations(6), durations(1), fc.constantFrom("silent", "The report."), async (reads, writes, says) => {
+      const part = await open(undefined, { limits: { paseoCallMs: CALL_MS, turnAfterMs: TURN_MS } });
+      try {
+        const run = addRun(part.host, { says });
+        const next = { read: 0, write: 0 };
+        const { took, begun } = await timedTurn(part.host, turnAfter(run), (call) =>
+          WRITE_OPS.has(call.op) ? writes[next.write++ % writes.length]! : reads[next.read++ % reads.length]!,
+        );
+        assert.ok(took <= TURN_MS + CALL_MS + TIMER_SLACK_MS, `the handler took ${Math.round(took)} ms, its bound is ${TURN_MS + CALL_MS} ms`);
+        const late = begun.filter((call) => call.at > TURN_MS + TIMER_SLACK_MS);
+        assert.deepEqual(late, [], `calls began after the turn's limit of ${TURN_MS} ms: ${JSON.stringify(begun)}`);
+      } finally {
+        await part.close();
+      }
+    }),
+    { seed: options.seed, numRuns },
+  );
+});
+
+// B-R1 of the final review: an RPC's limit once gave each read after it 1 ms, so an RPC that waited past its limit (a
+// takeover queued behind one, a token set behind a settings apply that hangs) still read at once and wrote.
+const RPC_MS = 200;
+
+/** Switchboard's files on `host`, from the valid fixture. */
+function withSwitchboard(host: Host): void {
+  const fixtures = join(import.meta.dirname, "fixtures", "switchboard");
+  cpSync(join(fixtures, "valid"), host.dir, { recursive: true });
+  for (const dir of ["plugin-settings", "plugin-data", ...SWITCHBOARD_DIRS]) chmodSync(join(host.dir, dir), 0o700);
+  for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
+}
+
+/** From `hang()` on, the next settings read never answers; every other one answers at once. Records when each began. */
+function settingsReads(host: Host) {
+  let hangNext = false;
+  let since = 0;
+  const begun: number[] = [];
+  host.paced.by = async (call) => {
+    if (call.op !== "settings.read") return;
+    if (hangNext) {
+      hangNext = false;
+      return new Promise<void>(() => undefined);
+    }
+    if (since > 0) begun.push(performance.now() - since);
+  };
+  return {
+    hang() {
+      hangNext = true;
+      since = performance.now();
+    },
+    begun,
+  };
+}
+
+async function rpcPart(t: TestContext, host: Host): Promise<void> {
+  await startPart(t, { host, settings: {}, deps: { limits: { rpcMs: RPC_MS, paseoCallMs: 5_000 } } });
+  await host.rpc(tokenStatusRpc.name, {});
+}
+
+test("an RPC that waits past its limit in the takeover queue reads nothing after it and writes nothing", async (t) => {
+  const host = createHost();
+  withSwitchboard(host);
+  await rpcPart(t, host);
+  const reads = settingsReads(host);
+  reads.hang();
+  const outcome = (rpc: Promise<unknown>) => rpc.then(() => "ok", () => "refused");
+  const [first, second] = await Promise.all([
+    outcome(host.rpc(takeoverImportRpc.name, {})),
+    outcome(host.rpc(takeoverImportRpc.name, {})),
+  ]);
+  assert.deepEqual([first, second], ["refused", "refused"]);
+  assert.deepEqual(reads.begun.filter((ms) => ms >= RPC_MS), [], `settings reads began after the RPC's limit: ${reads.begun.join(", ")}`);
+  assert.equal(existsSync(join(host.dir, "data", "switchboard", "takeover.json")), false, "no takeover record written");
+});
+
+test("an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token", async (t) => {
+  const host = createHost();
+  await rpcPart(t, host);
+  const reads = settingsReads(host);
+  reads.hang();
+  // The apply's settings read hangs, so the RPC's wait for it runs out.
+  void host.setSettings({});
+  const outcome = await host.rpc(setTokenRpc.name, { token: "tok" }).then(() => "ok", () => "refused");
+  assert.equal(outcome, "refused");
+  assert.deepEqual(reads.begun.filter((ms) => ms >= RPC_MS), [], `settings reads began after the RPC's limit: ${reads.begun.join(", ")}`);
+  assert.equal(((await host.rpc(tokenStatusRpc.name, {})) as { set: boolean }).set, false, "no token hash written");
 });

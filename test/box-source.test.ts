@@ -8,7 +8,7 @@ import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxComman
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
-import { createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
+import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked } from "./harness";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -331,7 +331,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
   });

@@ -27,6 +27,7 @@ import {
   settle,
   until,
   waitAsLongAgain,
+  boundChecked,
   type PluginApi,
   type SettingsState,
 } from "./harness";
@@ -110,7 +111,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
@@ -960,7 +961,7 @@ for (const failure of ["fails", "says invalid", "throws at once"] as const) {
       if (failure === "fails") return Promise.reject(new Error("EACCES"));
       return Promise.resolve({ status: "invalid", revision: "x", error: "bad" });
     });
-    const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+    const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
     await settle();
     await h.runHook("agent.open.before", { request: openRequest() });
     assert.equal(mock.activeSessions().length, 1);
@@ -996,7 +997,7 @@ function startP5(options: {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: options.log ?? (() => undefined),
+    log: boundChecked(options.log ?? (() => undefined)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     timeLimit: options.timeLimit,

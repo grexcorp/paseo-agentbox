@@ -28,6 +28,7 @@ import {
 } from "../../shared/switchboard/rpc";
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
+import { Deadline } from "../deadline";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
@@ -44,6 +45,7 @@ import { changesSince, countsOf, readRecord, readSwitchboard, recordOf, switchbo
 import { ThreadState } from "./thread-state";
 import { readThreads } from "./threads";
 import type { TurnAfter } from "./run-decision";
+import { limitWithin } from "./within";
 import { deleteOwnerSchedule } from "./writes";
 import {
   carriesScreenText,
@@ -88,6 +90,8 @@ type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 
 /** What an RPC's handler gets of its one time limit: its reads and CLI calls, each with what is left of it. */
 interface RpcTime {
+  /** The RPC's one time limit, started when it begins. */
+  deadline: Deadline;
   reads: Reads;
   cli: () => CliDeps;
   /**
@@ -104,16 +108,6 @@ function timer(ms: number, run: () => void): () => void {
   const handle = setTimeout(run, ms);
   handle.unref();
   return () => clearTimeout(handle);
-}
-
-/**
- * What is left of a time limit of `ms` started now, in whole ms rounded down (the logs name it), at least 1 ms (a CLI
- * time limit of 0 would mean none). It runs on the monotonic clock, as the timers of the request's share do: a wall
- * clock set back never lengthens it.
- */
-function timeLeft(ms: number): () => number {
-  const end = performance.now() + ms;
-  return () => Math.max(1, Math.floor(end - performance.now()));
 }
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
@@ -181,7 +175,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   };
 
   // Stage 1 reads Paseo's schedule list under the time limit for one Paseo call, as its other reads.
-  const runTime: ReadTime = { paseoMs: () => limits.paseoCallMs, cliMs: () => limits.paseoCallMs };
+  const runTime: ReadTime = { deadline: Deadline.none(), paseoMs: limits.paseoCallMs, cliMs: limits.paseoCallMs };
   const stage1 = createStage1({
     reads: (paseo) => reads.on(paseo, runTime),
     secret: () => opened?.secret ?? null,
@@ -212,14 +206,11 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   });
 
   /**
-   * The reads of one turn's end under the turn handler's one time limit, started when the handler begins: each read
-   * gets what is left of it (no more than its own limit), so the reads together never exceed it.
+   * The reads of one turn's end under the turn handler's one time limit, a deadline started when the handler begins
+   * (`server/deadline.ts`, on the monotonic clock): each read gets what is left of it (no more than its own limit), so
+   * the reads together never exceed it, and a read or write begun after it fails closed without a call.
    */
-  const turnTime = (): ReadTime => {
-    const total = timeLeft(limits.turnAfterMs);
-    const left = () => Math.min(limits.paseoCallMs, total());
-    return { paseoMs: left, cliMs: left };
-  };
+  const turnTime = (): ReadTime => ({ deadline: Deadline.start(limits.turnAfterMs), paseoMs: limits.paseoCallMs, cliMs: limits.paseoCallMs });
 
   /** Stage 1 for a scheduled run and archive when done for a message agent, once the part does the job; never rejects. */
   async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
@@ -231,7 +222,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
       }
       // An invalid document is logged where stage 2 applies it.
       if (settings.state === "invalid" || !doesTheJob(settings.values)) return;
-      await Promise.all([keys, threads]);
+      // Within the turn's limit too: keys that take longer to open leave this turn's end alone.
+      await time.deadline.run(Infinity, () => Promise.all([keys, threads]));
       const timed = (api: PaseoCalls) => reads.on(api, time);
       // Neither rejects.
       await Promise.all([stage1.turnAfter(event, paseo, timed), stage2.turnAfter(event, paseo, timed)]);
@@ -250,7 +242,12 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // so the handler ends within that limit and the one write that may be under way then, below its share.
   host.addHook("agent.turn.after", async (event, { paseo }) => {
     stage2.keepPaseo(paseo);
-    await turnAfter(event, paseo, turnTime());
+    const time = turnTime();
+    try {
+      await turnAfter(event, paseo, time);
+    } finally {
+      time.deadline.release();
+    }
   }, shares.turnAfter);
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
@@ -266,15 +263,12 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    * of it (a Paseo call no more than its own limit), so the calls together never exceed it.
    */
   const rpcTime = (paseo: PaseoCalls): RpcTime => {
-    const left = timeLeft(limits.rpcMs);
+    const deadline = Deadline.start(limits.rpcMs);
     return {
-      reads: reads.on(paseo, { paseoMs: () => Math.min(limits.paseoCallMs, left()), cliMs: left }),
-      cli: () => ({ cli: deps.cli, limits: { cliMs: left(), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
-      applied: () => {
-        let cancel: () => void = () => undefined;
-        const limit = new Promise<void>((resolve) => (cancel = timer(left(), resolve)));
-        return Promise.race([stage2.settled(), limit]).finally(() => cancel());
-      },
+      deadline,
+      reads: reads.on(paseo, { deadline, paseoMs: limits.paseoCallMs, cliMs: limits.rpcMs }),
+      cli: () => ({ cli: deps.cli, limits: { cliMs: limitWithin(deadline, limits.rpcMs), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
+      applied: () => deadline.run(Infinity, () => stage2.settled()).catch(() => undefined),
     };
   };
 
@@ -290,12 +284,15 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   ): void {
     host.handle(contract, async (input, { paseo }) => {
       stage2.keepPaseo(paseo);
+      const time = rpcTime(paseo);
       try {
-        return await handler(input, rpcTime(paseo));
+        return await handler(input, time);
       } catch (error) {
         if (carriesScreenText(error)) throw error;
         log(rpcText.failed(contract.name, error));
         throw rpcError[failure]();
+      } finally {
+        time.deadline.release();
       }
     });
   }

@@ -9,7 +9,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
-import { createHarness, openRequest } from "./harness";
+import { createHarness, openRequest, boundChecked } from "./harness";
 import { answer, createHost, openPart, prompt, SWITCHBOARD_DIRS } from "./switchboard/harness";
 import { takeoverStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
@@ -181,7 +181,7 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
     later: () => () => undefined,

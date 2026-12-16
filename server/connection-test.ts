@@ -7,9 +7,9 @@ import {
   type Settings,
 } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
+import { Deadline, DeadlineError, MONOTONIC, type Clock } from "./deadline";
 import { InfisicalClient, InfisicalError } from "./infisical";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
-import { timeoutSignal } from "./signal";
 
 export const TEST_STEPS = [
   ["settings", "Required settings"],
@@ -22,6 +22,13 @@ export const TEST_STEPS = [
 ] as const;
 
 export type StepId = (typeof TEST_STEPS)[number][0];
+
+/** The connection test's total time: no step begins once it has passed. */
+export const CONNECTION_TEST_MS = 25_000;
+/** The longest one step's call to Infisical or the proxy may take, within what is left of the total. */
+export const TEST_STEP_MS = 8_000;
+/** The time the revoke of the test session gets, also after the total: the one clean-up the test runs then. */
+export const TEST_REVOKE_MS = 500;
 
 type TestApi = Pick<
   InfisicalClient,
@@ -37,7 +44,10 @@ export interface ConnectionTestDeps {
   onCa?: (proxyUrl: string, ca: FetchedCa) => void | Promise<void>;
   /** Reads the client ID and secret the settings name, as the plugin's logins do. */
   readCredentials: (settings: Settings) => Promise<CredentialPair>;
+  /** The wall clock, for the time the result names (`ranAt`); `Date.now` by default. */
   now?: () => number;
+  /** The clock of the total and the steps; the monotonic one unless replaced for tests. */
+  clock?: Clock;
   stepTimeoutMs?: number;
   totalBudgetMs?: number;
 }
@@ -47,18 +57,24 @@ class StepFailure extends Error {}
 /**
  * Checks the setup one step at a time and stops at the first failure. It logs in once at most,
  * because Infisical locks Universal Auth after a few failed logins. The test session lives one
- * minute, carries a probe marker and is revoked before this returns, also after an error.
+ * minute, carries a probe marker and is revoked before this returns, also after an error. Each step
+ * gets the smaller of its own limit and what is left of the total, and none begins after the total;
+ * only the revoke of a test session fetched in time runs after it, with its own fixed time.
  */
 export async function runConnectionTest(
   settings: Settings,
   deps: ConnectionTestDeps,
 ): Promise<ConnectionTestResult> {
   const now = deps.now ?? Date.now;
-  const started = now();
-  const total = deps.totalBudgetMs ?? 25_000;
-  const stepTimeout = deps.stepTimeoutMs ?? 8_000;
+  const total = deps.totalBudgetMs ?? CONNECTION_TEST_MS;
+  const deadline = Deadline.start(total, deps.clock ?? MONOTONIC);
+  const stepTimeout = deps.stepTimeoutMs ?? TEST_STEP_MS;
   const steps: TestStep[] = TEST_STEPS.map(([id, label]) => ({ id, label, status: "skipped", detail: null }));
-  const signal = () => timeoutSignal(Math.max(500, Math.min(stepTimeout, total - (now() - started))));
+  /** The signal of a step's call; throws instead once the total has passed, so the call does not begin. */
+  const signal = () => {
+    deadline.limit(stepTimeout);
+    return deadline.signal(stepTimeout);
+  };
 
   async function step<T>(id: StepId, run: () => Promise<{ value: T; detail: string | null }>): Promise<T> {
     const entry = steps.find((s) => s.id === id)!;
@@ -69,7 +85,7 @@ export async function runConnectionTest(
       return value;
     } catch (error) {
       entry.status = "failed";
-      entry.detail = explain(id, error);
+      entry.detail = error instanceof DeadlineError ? `The test used up its ${total / 1000} s before this step was done.` : explain(id, error);
       throw new StepFailure();
     }
   }
@@ -86,7 +102,7 @@ export async function runConnectionTest(
     });
 
     const creds = await step("credentials", async () => {
-      const value = await deps.readCredentials(settings);
+      const value = await deadline.run(Infinity, () => deps.readCredentials(settings));
       return { value, detail: "Both files are readable and not empty." };
     });
 
@@ -121,11 +137,13 @@ export async function runConnectionTest(
     });
 
     await step("session", async () => {
-      await probeSession(api, probe, deps.hostId, signal);
+      await probeSession(api, probe, deps.hostId, signal, () => deadline.cleanup(TEST_REVOKE_MS));
       return { value: null, detail: `Fetched a session for ${probe} and revoked it right away.` };
     });
   } catch (error) {
     if (!(error instanceof StepFailure)) throw error;
+  } finally {
+    deadline.release();
   }
 
   return {
@@ -135,13 +153,19 @@ export async function runConnectionTest(
   };
 }
 
+/**
+ * Fetches a test session with `signal()` (which throws once the total has passed: then nothing is fetched, and
+ * nothing is revoked) and revokes it, also after an error, each call of the revoke with `cleanup()`.
+ */
 async function probeSession(
   api: TestApi,
   service: string,
   hostId: string,
   signal: () => AbortSignal,
+  cleanup: () => AbortSignal,
 ): Promise<void> {
   const probe = randomUUID();
+  const createSignal = signal();
   let id: string | null = null;
   let createError: unknown = null;
   try {
@@ -152,7 +176,7 @@ async function probeSession(
         label: "paseo connection test",
         metadata: { app: "paseo", "paseo-host": hostId, "paseo-probe": probe },
       },
-      signal(),
+      createSignal,
     );
     id = session.id;
   } catch (error) {
@@ -162,10 +186,10 @@ async function probeSession(
     const ids = id
       ? [id]
       : await api
-          .listOwnActiveSessions({ "paseo-probe": probe }, signal())
+          .listOwnActiveSessions({ "paseo-probe": probe }, cleanup())
           .then((list) => list.map((s) => s.id))
           .catch(() => [] as string[]);
-    const results = await Promise.allSettled(ids.map((x) => api.revokeSession(x, signal())));
+    const results = await Promise.allSettled(ids.map((x) => api.revokeSession(x, cleanup())));
     const failed = results.find((r) => r.status === "rejected");
     if (!createError && failed) {
       throw new Error(

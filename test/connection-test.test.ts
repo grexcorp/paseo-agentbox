@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
+import type { Clock } from "../server/deadline";
 import { createPlugin } from "../server/plugin";
 import { InfisicalClient, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, nth, settle } from "./harness";
+import { createHarness, nth, settle, boundChecked } from "./harness";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -39,7 +41,7 @@ function start(settings: Record<string, unknown> = {}, extra: Record<string, unk
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     ...extra,
@@ -262,3 +264,110 @@ test("proxy CA: fingerprint computed locally, bad answers refused", async () => 
   mock.caPem = "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n";
   await assert.rejects(fetchProxyCa(mock.url), /cannot be read/);
 });
+
+// Class B of the final review: once the test's total had run out, each later step still got 500 ms, so the test ran
+// on past its total and fetched a session after it.
+const TEST_SETTINGS = {
+  infisicalUrl: "https://example.com",
+  projectId: "prj",
+  clientIdFile: "/x/id",
+  clientSecretFile: "/x/secret",
+  proxyUrl: "http://192.0.2.10:8080",
+} as never;
+
+/** Infisical and the proxy as the connection test calls them, each call recorded as `<name>@<ms>` by `at()`. */
+function outside(answer: <T>(name: string, value: T, signal: AbortSignal) => Promise<T>) {
+  return {
+    createApi: () =>
+      ({
+        checkLogin: (signal: AbortSignal) => answer("login", undefined, signal),
+        listServices: (signal: AbortSignal) => answer("catalog", [{ name: "svc", hostPattern: "example.com" }], signal),
+        createSession: (_input: unknown, signal: AbortSignal) => answer("createSession", { id: "s1" }, signal),
+        revokeSession: (_id: string, signal: AbortSignal) => answer("revoke", undefined, signal),
+        listOwnActiveSessions: (_marker: unknown, signal: AbortSignal) => answer("list", [], signal),
+      }) as never,
+    fetchCa: (_url: string, signal: AbortSignal) => answer("fetchCa", { pem: "x" } as never, signal),
+  } satisfies Partial<ConnectionTestDeps>;
+}
+
+/** The calls of `calls` (`<name>@<ms>`) begun after `ms`, the revoke of the test session (its clean-up) left out. */
+const begunAfter = (calls: string[], ms: number) => calls.filter((c) => !/^(revoke|list)@/.test(c) && Number(c.split("@")[1]) > ms);
+
+test("connection test: no step begins after the test's total, while each call answers within its step's limit", async () => {
+  const TOTAL = 300;
+  const CALL_MS = 250;
+  const started = performance.now();
+  const calls: string[] = [];
+  const result = await runConnectionTest(TEST_SETTINGS, {
+    hostId: "host-a",
+    totalBudgetMs: TOTAL,
+    stepTimeoutMs: 280,
+    readCredentials: async () => ({ id: "id", secret: "secret" }),
+    ...outside((name, value, signal) => {
+      calls.push(`${name}@${Math.round(performance.now() - started)}`);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(value), CALL_MS);
+        signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new Error(`${name} aborted`));
+        }, { once: true });
+      });
+    }),
+  });
+  const took = performance.now() - started;
+  assert.deepEqual(begunAfter(calls, TOTAL), [], `calls began after the total of ${TOTAL} ms: ${calls.join(", ")}`);
+  assert.equal(result.ok, false);
+  assert.ok(took <= TOTAL + 100, `the test took ${Math.round(took)} ms, its total is ${TOTAL} ms`);
+});
+
+/** A clock the test moves: each outside call moves it on by the ms `durations` names and answers at once. */
+function movedClock() {
+  let at = 0;
+  let timers: Array<{ due: number; fire: () => void }> = [];
+  const clock: Clock = {
+    now: () => at,
+    timer: (ms, fire) => {
+      const entry = { due: at + ms, fire };
+      timers.push(entry);
+      return () => {
+        timers = timers.filter((t) => t !== entry);
+      };
+    },
+  };
+  const advance = (ms: number) => {
+    at += ms;
+    for (const entry of timers.filter((t) => t.due <= at)) {
+      timers = timers.filter((t) => t !== entry);
+      entry.fire();
+    }
+  };
+  return { clock, advance, at: () => at };
+}
+
+for (const { name, credentialsMs, durations } of [
+  { name: "the credential read takes longer than the total", credentialsMs: 26_000, durations: {} as Record<string, number> },
+  { name: "the login answers just before the total", credentialsMs: 0, durations: { login: 24_900, catalog: 50 } as Record<string, number> },
+]) {
+  test(`connection test with the default limits on a clock the test moves: no step begins after the total (${name})`, async () => {
+    const { clock, advance, at } = movedClock();
+    const calls: string[] = [];
+    const result = await runConnectionTest(TEST_SETTINGS, {
+      hostId: "host-a",
+      clock,
+      // The clock of the steps, as before the deadline module; `ranAt` reads it.
+      now: at,
+      readCredentials: async () => {
+        advance(credentialsMs);
+        return { id: "id", secret: "secret" };
+      },
+      ...outside(async (call, value) => {
+        calls.push(`${call}@${at()}`);
+        advance(durations[call] ?? 100);
+        return value;
+      }),
+    });
+    assert.deepEqual(begunAfter(calls, 25_000), [], `calls began after the total of 25 s: ${calls.join(", ")}`);
+    assert.equal(result.ok, false);
+    assert.ok(!calls.some((c) => c.startsWith("createSession@")), "no test session fetched");
+  });
+}

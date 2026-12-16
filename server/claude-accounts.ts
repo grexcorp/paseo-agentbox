@@ -39,6 +39,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
+import { Deadline, DeadlineError, MONOTONIC } from "./deadline";
 import { answerWithin, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
@@ -665,20 +666,25 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
-    // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`), and the account is decided
-    // with what is known then, so nothing of this open is left to run later.
-    let cancelBound = () => {};
-    const timeUp = new Promise<typeof TIME_UP>((resolve) => (cancelBound = deps.later(OPEN_ACCOUNT_MS, () => resolve(TIME_UP))));
-    const within = <T>(work: Promise<T>) => Promise.race([work, timeUp]);
+    // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline timed by `later`), and the account
+    // is decided with what is known then; a lookup or a check not begun by then is not begun at all, so nothing of
+    // this open is left to run later.
+    const bound = Deadline.start(OPEN_ACCOUNT_MS, { now: MONOTONIC.now, timer: deps.later });
+    const within = <T>(work: () => Promise<T>): Promise<T | typeof TIME_UP> =>
+      bound.run(Infinity, work).catch((error: unknown) => {
+        if (error instanceof DeadlineError) return TIME_UP;
+        throw error;
+      });
     try {
       // Not read in time: no account is known.
-      if ((await step("open: settings", within(ready))) === TIME_UP || deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
+      if ((await step("open: settings", within(() => ready))) === TIME_UP || deps.stop.begun || !settings.providers.includes(request.provider) || settings.accounts.length === 0) {
         agents.delete(request.agentId);
         return null;
       }
       let facts: WorkspaceFacts | null = null;
       if (request.workspaceId) {
-        const found = await step("open: workspace", within(deps.workspace(paseo, request.workspaceId)));
+        const { workspaceId } = request;
+        const found = await step("open: workspace", within(() => deps.workspace(paseo, workspaceId)));
         // Not told in time, as when it cannot be told.
         if (found === TIME_UP || !found || found.untrusted) {
           agents.delete(request.agentId);
@@ -686,7 +692,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         }
         facts = found;
       }
-      const learned = await step("open: model", within(learnModel(paseo, request.agentId)));
+      const learned = await step("open: model", within(() => learnModel(paseo, request.agentId)));
       // Not said in time: the one noted before, as when Paseo does not answer.
       const model = learned === TIME_UP ? modelFor(request.agentId) : learned;
       // Checked first, side by side and not for long: an account whose limit ended since its last
@@ -703,17 +709,18 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       }
       if (fresh.length > 0) {
         let cancel = () => {};
-        await step("open: checks", Promise.race([
-          Promise.all(
-            fresh.map(([name, maxAge, m]) =>
-              check(name, maxAge, m).catch((error: Error) =>
-                log(`could not check Claude account ${logPart(name)}${m ? ` with ${logPart(m)}` : ""} before agent ${logPart(request.agentId)} opens: ${logPart(error.message)}`),
+        await step("open: checks", within(() =>
+          Promise.race([
+            Promise.all(
+              fresh.map(([name, maxAge, m]) =>
+                check(name, maxAge, m).catch((error: Error) =>
+                  log(`could not check Claude account ${logPart(name)}${m ? ` with ${logPart(m)}` : ""} before agent ${logPart(request.agentId)} opens: ${logPart(error.message)}`),
+                ),
               ),
             ),
-          ),
-          new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
-          timeUp,
-        ]));
+            new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
+          ]),
+        ));
         cancel();
       }
       // Decided from here on, without an await, on one read of the settings: they may have changed
@@ -770,7 +777,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       }
       return account;
     } finally {
-      cancelBound();
+      bound.release();
     }
   }
 

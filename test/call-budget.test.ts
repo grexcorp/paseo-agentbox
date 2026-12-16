@@ -7,7 +7,7 @@ import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { createSwitchboard } from "../server/switchboard/index";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
-import { answerWithin, HOOK_MARGIN_MS, PASEO_REQUEST_BUDGET_MS, PluginStop, type HookShare, type PluginHost } from "../server/stop";
+import { answerWithin, BOUND_SLACK_MS, boundPassedText, HOOK_MARGIN_MS, PASEO_REQUEST_BUDGET_MS, PluginStop, type HookShare, type PluginHost } from "../server/stop";
 import { DEFAULT_LIMITS, hookShares } from "../server/switchboard/limits";
 import { boxesRpc, statusRpc } from "../shared/rpc";
 import { claudeCheckRpc } from "../shared/claude-rpc";
@@ -17,7 +17,7 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { createHarness, openRequest, until } from "./harness";
+import { createHarness, openRequest, until, boundChecked } from "./harness";
 import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
@@ -204,7 +204,7 @@ function start(t: TestContext, options: Options = {}) {
       PASEO_HOME: paseoHome,
       XDG_RUNTIME_DIR: bin,
     },
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     switchboard: (host, deps) =>
       createSwitchboard(
         {
@@ -453,6 +453,61 @@ test("RB2: a hook handler whose share would take its hook's shares past the requ
   host.addHook("agent.turn.before", handler, { budgetMs: PASEO_REQUEST_BUDGET_MS, boundMs: 0 });
 });
 
+test("RB2: a hook handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a handler that keeps it", async () => {
+  // A clock the test moves, with its timers.
+  let at = 0;
+  let timers: Array<{ due: number; fire: () => void }> = [];
+  const clock = {
+    now: () => at,
+    timer: (ms: number, fire: () => void) => {
+      const entry = { due: at + ms, fire };
+      timers.push(entry);
+      return () => {
+        timers = timers.filter((t) => t !== entry);
+      };
+    },
+  };
+  const advance = (ms: number) => {
+    at += ms;
+    for (const entry of timers.filter((t) => t.due <= at)) {
+      timers = timers.filter((t) => t !== entry);
+      entry.fire();
+    }
+  };
+  const lines: string[] = [];
+  const h = createHarness({});
+  const host = new PluginStop({ clock, log: (line) => lines.push(line), timer: () => () => undefined }).host(h.server);
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let given: number | null = null;
+  host.addHook("agent.turn.after", async (_event, { deadline }) => {
+    given = deadline.left();
+    await released;
+  }, { budgetMs: 5_000, boundMs: 1_000 });
+  host.addHook("agent.turn.before", async () => undefined, { budgetMs: 5_000, boundMs: 1_000 });
+  // Ends at its bound, by its deadline: also when the clock moves past the bound and the slack at once.
+  host.addHook("workspace.create.after", async (_event, { deadline }) => {
+    await deadline.run(Infinity, () => new Promise<never>(() => undefined)).catch(() => undefined);
+  }, { budgetMs: 5_000, boundMs: 1_000 });
+  const late = h.runHook("agent.turn.after", {});
+  const atBound = h.runHook("workspace.create.after", {});
+  await h.runHook("agent.turn.before", {});
+  assert.equal(given, 1_000, "the handler gets its own bound as a deadline");
+  const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
+  advance(1_000 + BOUND_SLACK_MS - 1);
+  await looked();
+  assert.deepEqual(lines, []);
+  advance(1);
+  await looked();
+  await atBound;
+  assert.deepEqual(lines, [boundPassedText("agent.turn.after", 1_000)], "one line, naming the hook");
+  advance(10_000);
+  await looked();
+  release();
+  await late;
+  assert.equal(lines.length, 1, "logged once");
+});
+
 test("RB2: a hook handler whose own bound and the margin would pass its share cannot be registered", () => {
   const host = new PluginStop().host(createHarness({}).server);
   const handler = async () => undefined;
@@ -505,7 +560,7 @@ function registrations(t: TestContext) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: () => undefined,
+    log: boundChecked(() => undefined),
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
     later: () => () => undefined,

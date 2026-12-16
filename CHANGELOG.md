@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Messages and scheduled runs: once its time limit has passed, the handler of a finished turn starts no more reads
+  or writes, so it no longer runs past its limit when Paseo answers reads at once and writes slowly; the same holds
+  for the settings screen's calls of the *Messages* and *Scheduled runs* tabs.
+- The connection test starts no step once its total time has passed; only the revoke of a test session it fetched
+  in time still runs.
 - The plugin now does the jobs of the Switchboard plugin, which it replaces (do not install both; docs/limits.md,
   "Messages and scheduled runs"): it tidies up scheduled runs (a run that answers `silent` is archived, with its
   workspace when no other agent works there, a report stays open and sends one push), carries messages between

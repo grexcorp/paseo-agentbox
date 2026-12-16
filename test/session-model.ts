@@ -8,7 +8,7 @@ import { expandEntries } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, must, nth, openRequest, replaceSettingsRead } from "./harness";
+import { createHarness, must, nth, openRequest, replaceSettingsRead, boundChecked } from "./harness";
 
 /*
  * A model of the session lifecycle, used by test/session.model.test.ts to check these invariants
@@ -445,7 +445,7 @@ export class World {
     this.stopPlugin = createPlugin(this.h.server, {
       hostId: "testhost-1234",
       daemonEnv: {},
-      log: (m) => this.logs.push(m),
+      log: boundChecked((m) => this.logs.push(m)),
       pruneIntervalMs: 3_600_000,
       dataDir: this.dataDir,
       fetchCa: async () => {

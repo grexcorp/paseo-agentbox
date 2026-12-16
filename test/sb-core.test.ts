@@ -33,7 +33,7 @@ import {
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
-import { createHarness, until } from "./harness";
+import { createHarness, until, boundChecked } from "./harness";
 import { allowed, answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
@@ -58,7 +58,7 @@ function plugin(replace?: (h: Harness) => NonNullable<PluginDeps["switchboard"]>
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: { PATH: "/usr/bin:/bin" },
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     dataDir,
     every: () => () => undefined,
     later: () => () => undefined,

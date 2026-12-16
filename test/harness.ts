@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, afterEach } from "node:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,9 +9,33 @@ import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-sett
 import { settingsDefinition as messagesDefinition, settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
+import { BOUND_PASSED } from "../server/stop";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 
 type Handler = (payload: any, context: any) => Promise<any>;
+
+/** The lines a plugin's stop logged in this test that say a hook handler ran past its own bound (`boundChecked`). */
+const pastBound: string[] = [];
+
+/**
+ * The plugin's log for a test (`createPlugin`'s `log`, a `PluginStop`'s `log`): every line goes to `write`, and a line
+ * the stop logs for a hook handler still running past its own bound (`boundPassedText` in `server/stop.ts`) fails the
+ * test it shows in, so a bound only stated, never kept, fails whatever test meets it. A line that comes only after
+ * its test has ended fails the next test of the file, or the file.
+ */
+export function boundChecked(write: (line: string) => void): (line: string) => void {
+  return (line) => {
+    if (line.includes(BOUND_PASSED)) pastBound.push(line);
+    write(line);
+  };
+}
+
+const checkPastBound = () => {
+  const lines = pastBound.splice(0);
+  assert.deepEqual(lines, [], "a hook handler ran past its own bound (HookShare.boundMs)");
+};
+afterEach(checkPastBound);
+after(checkPastBound);
 
 /** `items[i]` (counted from the end when negative); fails the test when there is no such item. */
 export function nth<T>(items: readonly T[], i: number): T {

@@ -12,7 +12,8 @@
 // - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
 //   before each write is a decision: no other await lies between the decision's reads and the write (the class rule
 //   "the last read before a write decides", docs/invariants.md SR10). A function that awaits no decision makes one of
-//   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls.
+//   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls. A write handed to
+//   `timedWrite` as its call (`() => write`), which `timedWrite` runs at once, counts as made where `timedWrite` is called.
 // - In `writes.ts`, in every function of stage 1's writes (one with a parameter typed `RunWriteDeps`), each write
 //   comes after a call of `stopped()` in the same function with no await between them, so stage 1 asks the stop right
 //   before its call and logs the stop's begin as such, not as a failed write (docs/invariants.md SR11).
@@ -90,9 +91,16 @@ function calleeName(expression: ts.Expression): string | null {
 const isLiteralText = (node: ts.Node | undefined) =>
   node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node));
 
-/** The function a node runs in: the nearest function around it, or null at the top level. */
+/**
+ * Whether `fn` is the write handed to `timedWrite` as its call (`timedWrite(deadline, () => write, …)`): `timedWrite`
+ * runs it at once, so it runs in the function around it.
+ */
+const handedToTimedWrite = (fn: ts.FunctionLikeDeclaration) =>
+  ts.isArrowFunction(fn) && ts.isCallExpression(fn.parent) && calleeName(fn.parent.expression) === "timedWrite" && fn.parent.arguments.some((a) => a === fn);
+
+/** The function a node runs in: the nearest function around it (seen through a write handed to `timedWrite`), or null at the top level. */
 function functionOf(node: ts.Node): ts.FunctionLikeDeclaration | null {
-  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) if (isRunnableFunction(at)) return at;
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) if (isRunnableFunction(at) && !handedToTimedWrite(at)) return at;
   return null;
 }
 
@@ -451,6 +459,11 @@ test(`in ${WRITES}, a function that awaits a decision awaits nothing else betwee
   assert.deepEqual(check({ [WRITES]: between }), [
     `${WRITES}:4: .archive( comes after an await that is not its decision; decide right before the write`,
   ]);
+  // A write handed to timedWrite runs at once, in the function around it: the rule sees through it.
+  const handed = between.replace("  await paseo.workspaces.ref(id).archive();", "  await timedWrite(deadline, () => paseo.workspaces.ref(id).archive(), 10, 'decided-before');");
+  assert.deepEqual(check({ [WRITES]: handed }), [
+    `${WRITES}:4: .archive( comes after an await that is not its decision; decide right before the write`,
+  ]);
   const before = "export async function pushIt(host: Host) {\n  await host.notify(push);\n  await decidePush(ctx);\n}\n";
   assert.deepEqual(check({ [WRITES]: before }), [`${WRITES}:2: .notify( comes after an await that is not its decision; decide right before the write`]);
   // Elsewhere the rule does not apply: writes are refused there anyway.
@@ -602,6 +615,10 @@ test(`in ${WRITES}, a stage 1 write function asks stopped() after its last await
     "",
   ].join("\n");
   assert.deepEqual(check({ [WRITES]: unasked }), [
+    `${WRITES}:3: .archive( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
+  ]);
+  const handed = unasked.replace("  await paseo.agents.ref(id).archive();", "  await timedWrite(deadline, () => paseo.agents.ref(id).archive(), 10, 'decided-before');");
+  assert.deepEqual(check({ [WRITES]: handed }), [
     `${WRITES}:3: .archive( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
   ]);
   // Asked before the decision's await only, or in a callback, the stop is not asked right before the write.

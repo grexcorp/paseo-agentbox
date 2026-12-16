@@ -62,6 +62,7 @@
 import { modelRef } from "../../shared/paseo-values";
 import { SCHEDULE_PUSH_KIND } from "../../shared/switchboard/rpc";
 import type { Settings } from "../../shared/switchboard/settings";
+import { Deadline } from "../deadline";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
 import { scheduleName, type CliDeps } from "./agent-schedules";
@@ -96,7 +97,7 @@ import {
   type PushResult,
   type WorkspaceResult,
 } from "./texts";
-import { within } from "./within";
+import { beginWithin, within } from "./within";
 
 /**
  * What a write that completes after its time limit leaves to do: a clean-up run with what the call answered, or why
@@ -109,15 +110,29 @@ type LateHandling<T> =
   | ("holds-back" | "late-push" | "decided-before" | "counts-as-written" | "takes-rights-away" | "stays-counted");
 
 /**
- * Every timed Paseo write: `call`, failed with the time-limit error after `ms`, and its late handling. Paseo
- * cannot cancel a call; a clean-up runs once a call that lost to the limit completes. Detached, so it never
- * rejects: an unhandled rejection would end the daemon's plugin process.
+ * Every timed Paseo write: `write()`, begun only while `open` (the deadline of the turn or RPC it is made in) has not
+ * passed, else refused with the time-limit error without a call; once begun it keeps its full `ms` (SR8: the one write
+ * under way at the deadline), failed with the time-limit error after them, with its late handling. Paseo cannot cancel
+ * a call; a clean-up runs once a call that lost to the limit completes. Detached, so it never rejects: an unhandled
+ * rejection would end the daemon's plugin process.
  */
-function timedWrite<T>(call: Promise<T>, ms: number, late: LateHandling<T>): Promise<T> {
-  const result = within(call, ms);
+function timedWrite<T>(open: Deadline, write: () => Promise<T>, ms: number, late: LateHandling<T>): Promise<T> {
+  let call: Promise<T>;
+  try {
+    call = beginWithin(open, write);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  const result = within(NO_DEADLINE, ms, () => call);
   if (typeof late === "function") result.catch(() => call.then(late).catch(() => undefined));
   return result;
 }
+
+/**
+ * No deadline beyond a call's own limit: for a write once begun, and as the deadline of a write that only undoes what
+ * its request did (`discardMessageAgent`, the archive of a late agent), made whatever is left of the request's own.
+ */
+const NO_DEADLINE = Deadline.none();
 
 // ---- stage 1 ----
 
@@ -198,7 +213,7 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
     const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };
-    await timedWrite(paseo.agents.ref(event.agent.id).setMetadata(record), deps.paseoCallMs, "holds-back");
+    await timedWrite(deps.reads(paseo).deadline, () => paseo.agents.ref(event.agent.id).setMetadata(record), deps.paseoCallMs, "holds-back");
   } catch (error) {
     return { kind: "not-marked", scheduleId: decision.scheduleId, error };
   }
@@ -223,11 +238,13 @@ export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
   const { now, cutOff } = await decideAgain(deps, event, paseo, "marked", scheduleId, PUSH);
   if (cutOff && deps.stopped()) return { kind: "stopped" };
   if (typeof now === "string") return { kind: "not-sent", reason: now };
-  if (now.push === null) return { kind: "off" };
+  const { push } = now;
+  if (push === null) return { kind: "off" };
   const runId = event.agent.id;
   try {
     const result = await timedWrite(
-      deps.host.notify({ ...now.push, key: `switchboard:run:${runId}`, open: { type: "agent", agentId: runId } }),
+      deps.reads(paseo).deadline,
+      () => deps.host.notify({ ...push, key: `switchboard:run:${runId}`, open: { type: "agent", agentId: runId } }),
       deps.paseoCallMs,
       "late-push",
     );
@@ -256,7 +273,7 @@ export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
   if (cutOff && deps.stopped()) return { kind: "stopped" };
   if (typeof now === "string") return { kind: "kept", reason: now };
   try {
-    await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
+    await timedWrite(deps.reads(paseo).deadline, () => paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
   } catch (error) {
     return { kind: "failed", error };
   }
@@ -282,7 +299,7 @@ export async function archiveRunWorkspace(
   if (workspace.kind !== "archive") return workspace;
   const { workspaceId } = workspace;
   try {
-    const result = await timedWrite(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
+    const result = await timedWrite(deps.reads(paseo).deadline, () => paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
     if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };
     return { kind: "archived", workspaceId };
   } catch (error) {
@@ -334,14 +351,20 @@ export async function createMessageAgent(
   if (!decided.ok) return decided;
   const { targetProject, rule } = decided;
   try {
-    const creating = ctx.paseo.agents.create({
-      cwd: decided.root,
-      config: { provider: modelRef(rule.provider, rule.model), modeId: rule.mode },
-      title: messageText.title(ctx.sender.projectName, messageSubject),
-      labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId, ...MESSAGE_LABEL },
-    });
     const late = (created: unknown) => archiveLate(ctx, idOf(created), requestText.lateAgent);
-    return { ok: true, made: { agentId: idOf(await timedWrite(creating, ctx.limits.paseoCreateMs, late)), targetProject, rule }, targetProject };
+    const creating = timedWrite(
+      ctx.reads.deadline,
+      () =>
+        ctx.paseo.agents.create({
+          cwd: decided.root,
+          config: { provider: modelRef(rule.provider, rule.model), modeId: rule.mode },
+          title: messageText.title(ctx.sender.projectName, messageSubject),
+          labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId, ...MESSAGE_LABEL },
+        }),
+      ctx.limits.paseoCreateMs,
+      late,
+    );
+    return { ok: true, made: { agentId: idOf(await creating), targetProject, rule }, targetProject };
   } catch (error) {
     return { ...failed("create-failed", detailText.error(error)), targetProject };
   }
@@ -358,7 +381,7 @@ async function archiveLate(ctx: RequestContext, agentId: string, line: (agentId:
     return;
   }
   try {
-    await timedWrite(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
+    await timedWrite(NO_DEADLINE, () => ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
     ctx.log(line(agentId, { kind: "archived" }));
   } catch (error) {
     ctx.log(line(agentId, { kind: "failed", error }));
@@ -378,7 +401,7 @@ export async function writeThreadRecord(ctx: RequestContext, to: unknown, made: 
     replies: 0,
   });
   try {
-    await timedWrite(ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs, "counts-as-written");
+    await timedWrite(ctx.reads.deadline, () => ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs, "counts-as-written");
     return null;
   } catch (error) {
     // Without its record the agent could never reply; it is not kept.
@@ -398,7 +421,7 @@ export async function sendMessage(ctx: RequestContext, to: unknown, made: MadeAg
   try {
     const prompt = messageText.prompt(ctx.sender.projectName, nonceFor(text), text, decided.rule.archiveWhenDone === true);
     const late = () => archiveLate(ctx, agentId, requestText.lateSend);
-    await timedWrite(ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }), ctx.limits.paseoCallMs, late);
+    await timedWrite(ctx.reads.deadline, () => ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }), ctx.limits.paseoCallMs, late);
     return null;
   } catch (error) {
     return failed("send-failed", detailText.error(error));
@@ -415,7 +438,7 @@ export async function discardMessageAgent(ctx: RequestContext, agentId: string, 
   let removal: string | null = null;
   if (recorded) {
     try {
-      await timedWrite(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.limits.paseoCallMs, "takes-rights-away");
+      await timedWrite(NO_DEADLINE, () => ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.limits.paseoCallMs, "takes-rights-away");
     } catch (error) {
       // The archive below still runs.
       removal = detailText.recordNotRemoved(agentId, error);
@@ -423,7 +446,7 @@ export async function discardMessageAgent(ctx: RequestContext, agentId: string, 
     if (ctx.stopped()) return detailText.joined([removal, detailText.notArchivedAtStop(agentId)]);
   }
   try {
-    await timedWrite(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
+    await timedWrite(NO_DEADLINE, () => ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
     return detailText.joined([removal, detailText.archived(agentId)]);
   } catch (error) {
     return detailText.joined([removal, detailText.notArchived(agentId, error)]);
@@ -446,7 +469,7 @@ export async function countReply(
   const marked = done ? { done: true as const } : {};
   const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1, ...marked });
   try {
-    await timedWrite(ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs, "stays-counted");
+    await timedWrite(ctx.reads.deadline, () => ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs, "stays-counted");
   } catch (error) {
     return { ...failed("record-failed", detailText.error(error)), thread };
   }
@@ -474,9 +497,11 @@ export async function sendReply(
   if (decided.origin.state !== "open") return { ok: true, dropped: decided.origin.state };
   try {
     await timedWrite(
-      ctx.paseo.agents
-        .ref(counted.fromAgent)
-        .send(replyText.prompt(ctx.sender.projectName, ctx.sender.agentId, nonceFor(text), text), { activeTurnBehavior: "queue" }),
+      ctx.reads.deadline,
+      () =>
+        ctx.paseo.agents
+          .ref(counted.fromAgent)
+          .send(replyText.prompt(ctx.sender.projectName, ctx.sender.agentId, nonceFor(text), text), { activeTurnBehavior: "queue" }),
       ctx.limits.paseoCallMs,
       "stays-counted",
     );
@@ -502,7 +527,7 @@ export async function archiveDone(deps: DoneWriteDeps, event: TurnAfter, paseo: 
   const decided = await decideDone(deps, event, paseo);
   if (!decided.archive) return { kind: "kept", decided };
   try {
-    await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
+    await timedWrite(deps.reads(paseo).deadline, () => paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
     return { kind: "archived" };
   } catch (error) {
     return { kind: "failed", error };
@@ -610,7 +635,8 @@ export async function tellOwnerOfSchedule(ctx: RequestContext, id: string): Prom
   if (!decided.ok) return decided.reason === "plugin-stopped" ? { kind: "stopped" } : { kind: "refused", reason: decided.reason };
   try {
     const result = await timedWrite(
-      ctx.host.notify({ ...schedulePushText(decided.language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: SCHEDULE_PUSH_KIND } }),
+      ctx.reads.deadline,
+      () => ctx.host.notify({ ...schedulePushText(decided.language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: SCHEDULE_PUSH_KIND } }),
       ctx.limits.paseoCallMs,
       "late-push",
     );
