@@ -21,7 +21,7 @@ import { PluginStop } from "../../server/stop";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
 import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
 import type { Limits } from "../../server/switchboard/limits";
-import { PROCESS_START_MS } from "../harness";
+import { PROCESS_START_MS, boundChecked } from "../harness";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => Promise<any> | any;
@@ -951,7 +951,7 @@ export async function startPart(t: TestContext, options: PartOptions = {}): Prom
 export async function openPart(options: PartOptions = {}): Promise<StartedPart> {
   const host = options.host ?? createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
-  const stop = new PluginStop();
+  const stop = new PluginStop({ log: boundChecked((line) => host.logs.push(line)) });
   options.seed?.(join(host.dir, "data"));
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };

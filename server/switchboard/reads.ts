@@ -3,20 +3,21 @@
 // Paseo has no way to cancel a call, so a late result is ignored. `test/sb-rules.test.ts` keeps these
 // reads out of every other module of the part. Paseo is reached only through `PaseoCalls` and its CLI
 // only through the part's one `PaseoCli`. The module is created once with the part's limits; a caller
-// whose reads share a shorter limit (an RPC) or another one (stage 1's schedule list) hands in a
-// `ReadTime`, asked when each read begins.
+// whose reads share one deadline (the turn handler, an RPC) or have other limits (stage 1's schedule list)
+// hands in a `ReadTime`: a read begun after its deadline fails closed without calling Paseo.
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { boundText } from "../../shared/outside-text";
 import { paseoTime } from "../../shared/paseo-values";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
+import { Deadline } from "../deadline";
 import { SCHEDULE_ID, scheduleListArgv, type CliFailure, type PaseoCli } from "../paseo-cli";
 import type { PaseoCalls } from "../stop";
 import type { ListedSchedule } from "./agent-schedules";
 import { ANSWER_MAX } from "./answer";
 import type { Limits } from "./limits";
 import { agentListError } from "./texts";
-import { within } from "./within";
+import { limitWithin, within } from "./within";
 
 type SettingsDocument = PluginSettings<typeof settingsDefinition.schema>;
 type AgentEntry = Awaited<ReturnType<PaseoCalls["agents"]["list"]>>["entries"][number];
@@ -25,12 +26,14 @@ type TimelinePage = Awaited<ReturnType<ReturnType<PaseoCalls["agents"]["ref"]>["
 /** One project of Paseo's project list. */
 export type PaseoProject = Awaited<ReturnType<PaseoCalls["projects"]["list"]>>["projects"][number];
 
-/** The time limits of reads, asked when each read begins. */
+/** The time limits of reads: the deadline they share, and each call's own limit within what is left of it. */
 export interface ReadTime {
+  /** The deadline the reads share (`Deadline.none()` for none): a read begun after it fails closed, without a call. */
+  deadline: Deadline;
   /** For one Paseo call, a settings read included. */
-  paseoMs(): number;
+  paseoMs: number;
   /** For one CLI call. */
-  cliMs(): number;
+  cliMs: number;
 }
 
 /** An agent as Paseo has it now, with the project of its placement (null without one) and its metadata. */
@@ -66,6 +69,8 @@ export type Listed = { ok: true; rows: ReadonlyMap<string, ListedSchedule> } | {
 
 /** The reads, with one Paseo API and one `ReadTime`. None rejects for a Paseo call that fails or runs late. */
 export interface Reads {
+  /** The deadline of the reads (`ReadTime`): a write the decision on them makes begins only while it has not passed. */
+  readonly deadline: Deadline;
   /**
    * The one lookup of an agent: of a run in stage 1, of the sender when a request is identified and in
    * every decision before a write, of a send's recipient and of a reply's origin agent. Only the agent
@@ -139,12 +144,12 @@ async function read<T>(work: () => Promise<T>): Promise<Read<T>> {
 }
 
 export function createReads(deps: ReadsDeps): ReadsModule {
-  const plain: ReadTime = { paseoMs: () => deps.limits.paseoCallMs, cliMs: () => deps.limits.cliMs };
+  const plain: ReadTime = { deadline: Deadline.none(), paseoMs: deps.limits.paseoCallMs, cliMs: deps.limits.cliMs };
 
   async function settings(time: ReadTime): Promise<SettingsNow> {
     let state: Awaited<ReturnType<SettingsDocument["read"]>>;
     try {
-      state = await within(deps.settings.read(), time.paseoMs());
+      state = await within(time.deadline, time.paseoMs, () => deps.settings.read());
     } catch (error) {
       return { state: "unread", error };
     }
@@ -154,8 +159,10 @@ export function createReads(deps: ReadsDeps): ReadsModule {
 
   function on(paseo: PaseoCalls, time: ReadTime = plain): Reads {
     return {
+      deadline: time.deadline,
+
       async agent(agentId) {
-        const got = await read(() => within(paseo.agents.ref(agentId).refresh(), time.paseoMs()));
+        const got = await read(() => within(time.deadline, time.paseoMs, () => paseo.agents.ref(agentId).refresh()));
         if (!got.ok) return { state: "unread", error: got.error };
         const found = got.value;
         // Paseo also resolves ID prefixes and titles; only the exact agent counts.
@@ -173,14 +180,13 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         const entries: AgentEntry[] = [];
         let cursor: string | undefined;
         for (let page = 0; page < MAX_PAGES; page++) {
-          const result = await within(
+          const result = await within(time.deadline, time.paseoMs, () =>
             paseo.agents.list({
               includeBackground,
               // Paseo 0.18.2 ignores `includeInternal`; asked anyway, in case a later Paseo lists them.
               filter: { includeArchived: false, includeBackground, includeInternal: true },
               page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
             }),
-            time.paseoMs(),
           );
           entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
           if (!result.pageInfo.hasMore) return entries;
@@ -196,13 +202,12 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         const after = (e: AgentEntry) => (paseoTime(e.agent.createdAt) ?? -Infinity) >= since.getTime();
         let cursor: string | undefined;
         for (let page = 0; page < MAX_PAGES; page++) {
-          const result = await within(
+          const result = await within(time.deadline, time.paseoMs, () =>
             paseo.agents.list({
               filter: { includeArchived: true },
               sort: [{ key: "created_at", direction: "desc" }],
               page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
             }),
-            time.paseoMs(),
           );
           entries.push(...result.entries.filter(after));
           if (!result.pageInfo.hasMore || result.entries.some((e) => !after(e))) return entries;
@@ -212,17 +217,17 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         throw agentListError.incomplete();
       }),
 
-      projects: () => read(async () => (await within(paseo.projects.list(), time.paseoMs())).projects),
+      projects: () => read(async () => (await within(time.deadline, time.paseoMs, () => paseo.projects.list())).projects),
 
       workspaceProject: (workspaceId) => read(async () => {
-        const found = await within(paseo.workspaces.ref(workspaceId).refresh(), time.paseoMs());
+        const found = await within(time.deadline, time.paseoMs, () => paseo.workspaces.ref(workspaceId).refresh());
         return found && found.id === workspaceId && typeof found.projectId === "string" && found.projectId !== "" ? found.projectId : null;
       }),
 
       lists: () => read(async () => {
         const [{ projects }, { entries }] = await Promise.all([
-          within(paseo.projects.list(), time.paseoMs()),
-          within(paseo.providers.snapshot(), time.paseoMs()),
+          within(time.deadline, time.paseoMs, () => paseo.projects.list()),
+          within(time.deadline, time.paseoMs, () => paseo.providers.snapshot()),
         ]);
         return {
           projects: projects
@@ -242,9 +247,8 @@ export function createReads(deps: ReadsDeps): ReadsModule {
       async firstTurn(agentId, turnId) {
         let page: TimelinePage;
         try {
-          page = await within(
+          page = await within(time.deadline, time.paseoMs, () =>
             paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }),
-            time.paseoMs(),
           );
         } catch {
           return { kind: "unreadable" };
@@ -266,7 +270,16 @@ export function createReads(deps: ReadsDeps): ReadsModule {
 
       settings: () => settings(time),
 
-      scheduleList: () => readListed(deps.cli, { cliMs: time.cliMs(), cliMaxBufferBytes: deps.limits.cliMaxBufferBytes }),
+      scheduleList: () => {
+        let cliMs: number;
+        try {
+          cliMs = limitWithin(time.deadline, time.cliMs);
+        } catch {
+          // Begun after the deadline: no CLI runs.
+          return Promise.resolve({ ok: false, why: { kind: "timed-out", ms: 0 } });
+        }
+        return readListed(deps.cli, { cliMs, cliMaxBufferBytes: deps.limits.cliMaxBufferBytes });
+      },
     };
   }
 

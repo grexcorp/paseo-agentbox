@@ -240,7 +240,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new PluginStop({ timer: deps.budgetTimer });
+  const stop = new PluginStop({ timer: deps.budgetTimer, log });
   const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);

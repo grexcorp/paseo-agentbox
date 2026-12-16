@@ -9,7 +9,7 @@ import type { Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain } from "./harness";
+import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain, boundChecked } from "./harness";
 import { shippedSources, sourcesIn } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -47,7 +47,7 @@ function start(settings: Record<string, unknown> = {}, extra: Record<string, unk
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     ...extra,
@@ -1237,7 +1237,7 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
   first.h.paseo.workspaces.ref = ref;
 
   // A new run with the same data folder and no metadata on the workspace.
-  const again = createPlugin(first.h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(first.h.dir, "data") });
+  const again = createPlugin(first.h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(first.h.dir, "data") });
   await settle();
   assert.equal(await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   assert.equal(mock.activeSessions().length, 0);
@@ -1409,7 +1409,7 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
   const file = join(h.dir, "data", "untrusted.json");
   mkdirSync(join(h.dir, "data"), { recursive: true });
   writeFileSync(file, "{broken");
-  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
   await stop();
   await settle(100);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
@@ -1431,7 +1431,7 @@ test("review 2: a change during the first settings read is not undone by that re
     await settle(100);
     return s;
   });
-  const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: () => {}, pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+  const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
   await settle(20);
   h.setSettings({ defaultServices: [] });
   await settle(250);
@@ -1490,7 +1490,7 @@ test("review 3: waiting for the first settings load counts toward the start's ti
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     hookBudgetMs: 400,

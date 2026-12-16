@@ -11,7 +11,7 @@ import { BAD_ARGUMENTS, BOX_ACTIONS, BOX_JOB_FAILURES, boxActionArgv, NO_BOX, ST
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
-import { createHarness, until, waitAsLongAgain } from "./harness";
+import { createHarness, until, waitAsLongAgain, boundChecked } from "./harness";
 import { shippedSources } from "./sources";
 
 /*
@@ -641,7 +641,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
   });

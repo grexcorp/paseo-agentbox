@@ -11,6 +11,8 @@ import type {
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
+import { logPart } from "../shared/one-line";
+import { Deadline, MONOTONIC, type Clock } from "./deadline";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -103,6 +105,8 @@ export interface RpcContext {
 export interface HookContext {
   paseo: PaseoCalls;
   signal: AbortSignal;
+  /** The handler's own bound (`HookShare.boundMs`), a deadline started when it was called; the stop measures it. */
+  deadline: Deadline;
 }
 
 /** Registers an RPC handler, as `PluginServerContext.handle` does for RPCs. */
@@ -137,6 +141,19 @@ const LAUNCH_HOOKS: Readonly<Record<LaunchHook, true>> = {
  * fires late on a busy daemon, and for what runs after the bound (an open's variables, handed back; a log line).
  */
 export const HOOK_MARGIN_MS = 2_000;
+
+/**
+ * How long past its own bound a hook handler may still run before the stop logs it (`boundPassedText`): room for the
+ * timer of a call that ends right at the bound. Far below `HOOK_MARGIN_MS`.
+ */
+export const BOUND_SLACK_MS = 100;
+
+/** The words of the line the stop logs for a hook handler still running past its own bound; the test harnesses look for them. */
+export const BOUND_PASSED = "still runs past its own bound";
+
+/** The one line the stop logs when a handler of `hook` still runs `BOUND_SLACK_MS` after its own bound of `boundMs`. */
+export const boundPassedText = (hook: string, boundMs: number): string =>
+  `a handler of ${logPart(hook)} ${BOUND_PASSED} of ${boundMs} ms`;
 
 /**
  * A hook handler's share of the request budget, with the handler's own bound within it. Every registration names
@@ -261,11 +278,21 @@ export class PluginStop implements Landing, StopState {
   private readonly removers: Array<() => void> = [];
   /** The shares of the request budget given to each hook's handlers so far, together. */
   private readonly hookShares = new Map<string, number>();
+  /** What ends the measuring of each hook handler under way (`measured`); the stop's end ends it for all. */
+  private readonly measuring = new Set<() => void>();
   private readonly timer: Timer;
+  private readonly clock: Clock;
+  private readonly log: (line: string) => void;
 
-  /** `options.timer` times the request budget; a timer by default, replaceable for tests. */
-  constructor(options: { timer?: Timer } = {}) {
+  /**
+   * `options.timer` times the request budget; a timer by default, replaceable for tests. `options.clock` times each
+   * hook handler's own bound, the monotonic clock by default. `options.log` gets the line of a handler still running
+   * past its bound (`boundPassedText`); without one, nothing is logged (the plugin hands in its log sink).
+   */
+  constructor(options: { timer?: Timer; clock?: Clock; log?: (line: string) => void } = {}) {
     this.timer = options.timer ?? timer;
+    this.clock = options.clock ?? MONOTONIC;
+    this.log = options.log ?? (() => undefined);
   }
 
 
@@ -306,9 +333,13 @@ export class PluginStop implements Landing, StopState {
         }
         this.hookShares.set(name, given + budgetMs);
         const ranOut = Object.hasOwn(LAUNCH_HOOKS, name) ? lateLaunch : nothing;
+        const { boundMs } = share;
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
-            () => handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal }),
+            () => {
+              const deadline = Deadline.start(boundMs, this.clock);
+              return this.measured(name, boundMs, deadline, handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }));
+            },
             nothing,
             budgetMs,
             ranOut,
@@ -369,6 +400,8 @@ export class PluginStop implements Landing, StopState {
   async end(): Promise<void> {
     this.begin();
     this.moment = "over";
+    // A handler still under way once the stop is over is measured no longer: nothing of it lands any more.
+    for (const ended of [...this.measuring]) ended();
     await Promise.all([...this.landings]);
   }
 
@@ -386,6 +419,31 @@ export class PluginStop implements Landing, StopState {
    */
   private refuseOnceBegun(): void {
     if (this.begun) throw new PluginStoppedError();
+  }
+
+  /**
+   * `running`, a handler of `hook` with its own bound of `boundMs`, measured: once it still runs `BOUND_SLACK_MS` after
+   * its bound, the stop logs `boundPassedText` once, so a bound only stated, never kept, shows (the test harnesses fail a
+   * test that logs it). The handler's `deadline` is let go once it has ended, or once the stop is over.
+   */
+  private measured<T>(hook: string, boundMs: number, deadline: Deadline, running: Promise<T>): Promise<T> {
+    // Looked at once what was due by then has run (`setImmediate`): a timer that ends the handler at its bound and the
+    // measuring one may fire in one turn of the loop (a clock moved on by a test), and the handler then ends just after.
+    const cancel = this.clock.timer(boundMs + BOUND_SLACK_MS, () =>
+      setImmediate(() => {
+        if (!this.measuring.delete(ended)) return;
+        const line = boundPassedText(hook, boundMs);
+        this.log(line);
+      }),
+    );
+    const ended = () => {
+      this.measuring.delete(ended);
+      cancel();
+      deadline.release();
+    };
+    this.measuring.add(ended);
+    running.then(ended, ended);
+    return running;
   }
 
   /**

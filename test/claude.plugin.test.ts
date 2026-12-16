@@ -13,7 +13,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until, waitAsLongAgain } from "./harness";
+import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked } from "./harness";
 import { nodesIn, parseSource } from "./source-code";
 
 /*
@@ -175,7 +175,7 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: options.dataDir ?? join(h.dir, "data"),
     every: (_ms, round) => {
@@ -1756,6 +1756,48 @@ test("C11: after a restart, a close that comes while the plugin still reads its 
   await second.h.rpc("agent-vault.claude.status", {});
   await second.stop();
   assert.equal(recordOf(second.dataDir, "agent-1").override, "null", "the close took the move off");
+});
+
+// Class B of the final review: an open past its bound decided with what it knew, but still started the lookup of the
+// agent's model and the checks after it, which ran on in the background.
+test("RB2: an open whose account decision has passed its bound starts no lookup of the agent's model and no check after it", async () => {
+  const timers: Array<{ ms: number; run: () => void; cancelled?: true }> = [];
+  const bounds = () => timers.filter((x) => x.ms === OPEN_ACCOUNT_MS && !x.cancelled);
+  let passed = false;
+  const run = start(
+    { autoSwitch: true },
+    {
+      timers,
+      // The bound passes right after the workspace is told, before the model is asked for.
+      awaited: (step) => {
+        if (step !== "open: workspace" || passed) return;
+        passed = true;
+        bounds()[0]!.run();
+      },
+    },
+  );
+  const { h } = run;
+  h.agentModels.set("agent-1", FABLE);
+  await h.rpc("agent-vault.claude.check", {});
+  const lookups: string[] = [];
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => {
+    const r = ref(id);
+    return {
+      ...r,
+      refresh: () => {
+        lookups.push(id);
+        return r.refresh();
+      },
+    };
+  };
+  gateway.seen = [];
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.ok(passed, "the bound passed during the open");
+  assert.deepEqual(lookups, [], "no lookup of the agent's model after the bound");
+  assert.deepEqual(modelsAsked(), [], "no check after the bound");
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a", "decided at its bound with what is known: a has room");
+  await run.stop();
 });
 
 test("RB2: an open whose account decision runs past its bound gets the account known by then, and what its lookups answer later changes no record", async () => {

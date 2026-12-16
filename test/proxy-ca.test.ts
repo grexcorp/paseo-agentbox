@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, nth, openRequest, settle } from "./harness";
+import { createHarness, nth, openRequest, settle, boundChecked } from "./harness";
 
 /** The plugin's folder at `dir`, written to as while the plugin runs. */
 const folder = (dir: string) => new DataFolder(dir, new PluginStop());
@@ -51,7 +51,7 @@ function start(settings: Record<string, unknown> = {}, dataDir?: string) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
-    log: (m) => logs.push(m),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: dir,
   });
