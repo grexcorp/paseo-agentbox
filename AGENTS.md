@@ -28,7 +28,6 @@ Paseo plugin "Agent Vault for Infisical".
 - Tests live in `test/`, the folder Node's test runner looks in by default, not `tests/`.
 - `npm run check` runs everything CI runs except the stress job, which stays out on purpose: its repeats and random
   seeds look for rare failures and take long (CONTRIBUTING.md, top).
-- No `GLOSSARY.md` and no `docs/adr/`: terms and decisions with their reason stand in the doc of their topic.
 
 ## Agent skills
 
