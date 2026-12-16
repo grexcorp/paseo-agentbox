@@ -147,6 +147,8 @@ under *Routes*. A project without the messages service gets *Add the Service*.
 
 The checklist *What it needs* says what is still missing, with *Check Again*: *Switched on*, *Receives messages*,
 *Agents know where to send*, *Secret shared with Agent Vault*, *Every route works*, *Messages service chosen*.
+*Receives messages* is done only while the listener listens on the saved address and port: right after a change it
+says *Checking* until the plugin has applied it, and when the address or port can't be used, *Advanced* shows why.
 
 ### Routes
 
