@@ -3,9 +3,9 @@
 // hooks, and awaits its `close()` in the stop. It reaches Paseo only through the plugin's `PluginHost`
 // (and the `PaseoCalls` its handlers get), files only through the plugin's `DataFolder` and Paseo's CLI
 // only through the plugin's one `PaseoCli`. While the messages document does not give the job to this plugin
-// (`activeIn`, and where it is not set whether Switchboard is on the host: `jobAssigned`, MT6), it is not here: the part changes nothing in Paseo and its RPCs still
-// answer reads (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still
-// writes the keys, and the takeover may take Switchboard's over (docs/invariants/switchboard-part.md, SC2). Once it is
+// (`activeIn`, and where it is not set whether Switchboard is on the host: `jobAssigned`, MT6 in
+// docs/invariants/messages-tab.md), it is not here: the part changes nothing in Paseo and its RPCs still answer reads
+// (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still writes the keys, and the takeover may take Switchboard's over (docs/invariants/switchboard-part.md, SC2). Once it is
 // here, the listen port is the lock: while another server (Switchboard) holds it, or keys this
 // start refused keep the part from binding the listen target set, the part still does nothing
 // (`doesTheJob`, task 10).

@@ -180,8 +180,9 @@ with every address in it in fixed words); of the listener's answer only its stat
 shown with the fixed text the server sends for its kind. It reads no data of another plugin.
 
 A project's sheet is the tab's one place that writes: what it writes and deletes is N7 in
-[invariants](invariants/connections.md), its route writes refuse while Switchboard does the job (RW1), and its delete takes only
-an agent schedule with a valid mark (SS2). For its choices it reads, only while a sheet is open, the agent schedules
+[invariants](invariants/connections.md), its route writes refuse while Switchboard does the job (RW1 in
+[invariants](invariants/messages-settings.md)), and its delete takes only an agent schedule with a valid mark (SS2 in
+[invariants](invariants/agent-schedules.md)). For its choices it reads, only while a sheet is open, the agent schedules
 (`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
 Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose
 projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own

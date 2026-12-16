@@ -7,9 +7,11 @@
 // wait in the sending project's queue lies before the first call made in it, and the wait in the keys' queue is the
 // call `keys.queued`, made once the flow's change is queued behind another change held there. A write, or an answer
 // with Paseo's data, that the change forbids may still happen only in the rest window (`actedOnOld`): no read that
-// sees the change and no other call came after it, only the reads the rest window names (docs/invariants/across-stages.md SX1,
-// SL4, SS9, TK6, SL5, SK7). The job moved back to Switchboard is no change of a route's: the listener closes then and
-// cuts every request under way (SL3).
+// sees the change and no other call came after it, only the reads the rest window names (SX1 in
+// docs/invariants/across-stages.md, SL4 and SL5 in docs/invariants/messages-listener.md, SS9 in
+// docs/invariants/agent-schedules.md, TK6 in docs/invariants/takeover.md, SK7 in docs/invariants/switchboard-keys.md).
+// The job moved back to Switchboard is no change of a route's: the listener closes then and cuts every request under
+// way (SL3).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
