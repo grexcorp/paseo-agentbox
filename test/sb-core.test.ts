@@ -302,6 +302,7 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   assert.deepEqual(opened.env, { KEPT: "1" }, "an agent's start is left as it is");
   assert.equal(listeners(), before, "no listener while the part runs");
   await started.close();
+  assert.equal(listeners(), before, "no listener after the stop");
 
   assert.deepEqual(
     fake.calls.map((call) => call.argv),
