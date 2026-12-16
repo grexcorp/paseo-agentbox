@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { chmodSync, cpSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import { settle, settlesWithin, waitAsLongAgain } from "./harness";
-import { setTokenRpc, takeoverImportRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { settle, settlesWithin, until, waitAsLongAgain } from "./harness";
+import { listenerStatusRpc, setTokenRpc, takeoverImportRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { createHost, startPart, SWITCHBOARD_DIRS, type Host, type PacedCall } from "./switchboard/harness";
 import { propertyOptions } from "./switchboard/property";
 import { addRun, archivedAgents, archivedWorkspaces, fireTurn, open, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
@@ -369,31 +369,59 @@ function withSwitchboard(host: Host): void {
   for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
 }
 
-/** From `hang()` on, the next settings read never answers; every other one answers at once. Records when each began. */
+/**
+ * From `hang()` on, the next settings read never answers; every other one answers at once. Records when each read
+ * after `hang()` began (`performance.now()`), the one held first.
+ */
 function settingsReads(host: Host) {
   let hangNext = false;
-  let since = 0;
+  let watching = false;
   const begun: number[] = [];
   host.paced.by = async (call) => {
-    if (call.op !== "settings.read") return;
+    if (call.op !== "settings.read" || !watching) return;
+    begun.push(performance.now());
     if (hangNext) {
       hangNext = false;
       return new Promise<void>(() => undefined);
     }
-    if (since > 0) begun.push(performance.now() - since);
   };
   return {
     hang() {
       hangNext = true;
-      since = performance.now();
+      watching = true;
     },
     begun,
   };
 }
 
+/**
+ * Calls an RPC and notes when it started. The fake host calls the handler at once, and the handler starts the RPC's
+ * time limit before its first await, so the limit ends no later than `started + RPC_MS`: a read that begins then or
+ * later began after the RPC's own limit. Measured from each RPC's own start, not from a moment before it, as a read
+ * just inside the limit of an RPC that started a little later is one the code allows.
+ */
+function rpcFrom(host: Host, name: string, input: unknown): { outcome: Promise<"ok" | "refused">; started: number } {
+  const outcome = host.rpc(name, input).then(
+    () => "ok" as const,
+    () => "refused" as const,
+  );
+  return { outcome, started: performance.now() };
+}
+
+/** The reads among `begun` that began at or after the limit of the RPC started at `started`, in ms after that start. */
+const pastLimit = (begun: readonly number[], started: number): string[] =>
+  begun.filter((at) => at >= started + RPC_MS).map((at) => (at - started).toFixed(1));
+
+/**
+ * Starts the part with `RPC_MS` and waits until its start's settings apply has ended, so the reads a test records
+ * are its RPCs' alone: the apply's read once began after `hang()` on a busy machine and counted as an RPC's.
+ */
 async function rpcPart(t: TestContext, host: Host): Promise<void> {
   await startPart(t, { host, settings: {}, deps: { limits: { rpcMs: RPC_MS, paseoCallMs: 5_000 } } });
-  await host.rpc(tokenStatusRpc.name, {});
+  await until(
+    async () => ((await host.rpc(listenerStatusRpc.name, {})) as { state: string }).state !== "pending",
+    "the start's settings apply has ended",
+  );
 }
 
 test("an RPC that waits past its limit in the takeover queue reads nothing after it and writes nothing", async (t) => {
@@ -402,13 +430,16 @@ test("an RPC that waits past its limit in the takeover queue reads nothing after
   await rpcPart(t, host);
   const reads = settingsReads(host);
   reads.hang();
-  const outcome = (rpc: Promise<unknown>) => rpc.then(() => "ok", () => "refused");
-  const [first, second] = await Promise.all([
-    outcome(host.rpc(takeoverImportRpc.name, {})),
-    outcome(host.rpc(takeoverImportRpc.name, {})),
-  ]);
-  assert.deepEqual([first, second], ["refused", "refused"]);
-  assert.deepEqual(reads.begun.filter((ms) => ms >= RPC_MS), [], `settings reads began after the RPC's limit: ${reads.begun.join(", ")}`);
+  // The first import holds the takeover queue with a read that never answers, until its limit; the second waits
+  // behind it. The first read is the first import's; every later one is the second's, as the first never reads again.
+  const first = rpcFrom(host, takeoverImportRpc.name, {});
+  const second = rpcFrom(host, takeoverImportRpc.name, {});
+  const outcomes = await Promise.all([first.outcome, second.outcome]);
+  const [held, ...rest] = reads.begun;
+  assert.ok(held !== undefined, "the first import read the settings");
+  assert.deepEqual(pastLimit([held], first.started), [], "the first import's read began after its limit");
+  assert.deepEqual(pastLimit(rest, second.started), [], `the second import's reads began after its limit, ms after its start`);
+  assert.deepEqual(outcomes, ["refused", "refused"]);
   assert.equal(existsSync(join(host.dir, "data", "switchboard", "takeover.json")), false, "no takeover record written");
 });
 
@@ -417,10 +448,12 @@ test("an RPC whose wait for the settings applies runs out reads nothing after it
   await rpcPart(t, host);
   const reads = settingsReads(host);
   reads.hang();
-  // The apply's settings read hangs, so the RPC's wait for it runs out.
+  // The apply's settings read hangs, so the RPC's wait for it runs out. That read is the apply's; every later one is
+  // the RPC's, as the apply waits on its own read and the next apply waits behind it.
   void host.setSettings({});
-  const outcome = await host.rpc(setTokenRpc.name, { token: "tok" }).then(() => "ok", () => "refused");
+  const token = rpcFrom(host, setTokenRpc.name, { token: "tok" });
+  const outcome = await token.outcome;
+  assert.deepEqual(pastLimit(reads.begun.slice(1), token.started), [], "the RPC's reads began after its limit, ms after its start");
   assert.equal(outcome, "refused");
-  assert.deepEqual(reads.begun.filter((ms) => ms >= RPC_MS), [], `settings reads began after the RPC's limit: ${reads.begun.join(", ")}`);
   assert.equal(((await host.rpc(tokenStatusRpc.name, {})) as { set: boolean }).set, false, "no token hash written");
 });
