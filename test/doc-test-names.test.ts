@@ -1,8 +1,8 @@
 // The pages that name tests quote them exactly (docs/invariants.md, its intro), so a renamed test leaves no stale name
 // behind. A quoted test name is every double-quoted text in an invariant's test list ("**Test:**" or "**Tests:**") of
-// docs/invariants.md or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
-// docs/invariants.md but a section's name (a heading of that page, or a quote right after a link) and an invariant's
-// own text. Each must be the name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also
+// docs/invariants/ or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
+// docs/invariants.md and docs/invariants/ but a section's name (a heading of those pages, or a quote right after a
+// link) and an invariant's own text. Each must be the name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also
 // `t.test`) whose last argument is a function, read as the compiler parses the code; a name a template literal builds
 // counts when the template can produce it and the template's own text holds at least 20 letters, so a template mostly
 // of placeholders fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test
@@ -10,9 +10,12 @@
 // (\`test/f.test.ts\`)` or `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before
 // a colon (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
 // file named are.
+// A reference to an invariant names its ID alone, never an area's file of docs/invariants/ (but the index's list of
+// areas), so it cannot point at the wrong file; every ID written after the word "invariant" or "invariants" is a `###`
+// heading there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { nodesIn, parseSource } from "./source-code";
@@ -107,14 +110,17 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
   return out;
 }
 
+/** The headings of `lines`, without their `#` marks. */
+const headingsOf = (lines: string[]) => lines.filter((l) => l.startsWith("#")).map((l) => l.replace(/^#+ /, ""));
+
 /**
- * The quoted test names of docs/invariants.md (`lines`, a page called `page`): those of each invariant's test list,
- * and those of its prose, every line but a heading, an invariant's text and its list.
+ * The quoted test names of an invariants' page (`lines`, a page called `page`): those of each invariant's test list,
+ * and those of its prose, every line but a heading, an invariant's text and its list. A quote that starts a heading
+ * of `headings` (the page's own, or those of all the invariants' pages) is a section's name.
  */
-function quotedNames(lines: string[], page: string, isName: (name: string) => boolean): Quote[] {
+function quotedNames(lines: string[], page: string, isName: (name: string) => boolean, headings = headingsOf(lines)): Quote[] {
   const listed = headedLists(lines, page, TESTS);
   const out = listed.flatMap((s) => s.items).flatMap((i) => quotesIn(i.text, i.where, isName, true));
-  const headings = lines.filter((l) => l.startsWith("#")).map((l) => l.replace(/^#+ /, ""));
   const inSection = (i: number) => listed.some((s) => i >= s.first && i < s.end);
   let fenced = false;
   let paragraph: Array<{ line: number; text: string }> = [];
@@ -164,7 +170,7 @@ function section(lines: string[], heading: string): { first: number; last: numbe
 /** A list item's text: its first line after the dash and its continued lines, joined with a space, and where it begins. */
 type Item = { where: string; text: string };
 
-/** The label line of an invariant's test list in docs/invariants.md, and of a known class's in CONTRIBUTING.md. */
+/** The label line of an invariant's test list in docs/invariants/, and of a known class's in CONTRIBUTING.md. */
 const TESTS = /^\*\*Tests?:\*\*$/;
 const COVERED_BY = /^\*\*Covered by:\*\*$/;
 
@@ -211,30 +217,128 @@ export function knownClasses(lines: string[], page: string): Array<{ where: stri
 }
 
 /**
- * The invariants of docs/invariants.md in `lines` (a page called `page`): each `###` section, its ID the heading's
+ * The invariants of an area's file of docs/invariants/ in `lines` (a page called `page`): each `###` section, its ID the heading's
  * first word, with its test list.
  */
 export function invariants(lines: string[], page: string): Array<{ where: string; id: string; items: Item[] }> {
   return headedLists(lines, page, TESTS).map(({ where, heading, items }) => ({ where, id: heading.split(" ")[0]!, items }));
 }
 
-const INVARIANTS = "docs/invariants.md";
+/** The invariants' index, and the folder of their areas' files. */
+const INDEX = "docs/invariants.md";
+const AREAS = "docs/invariants";
+/** The invariants' pages, each with its lines: the index, then each area's file. */
+const PAGES: Array<[string, string[]]> = [
+  INDEX,
+  ...readdirSync(join(ROOT, AREAS))
+    .filter((name) => name.endsWith(".md"))
+    .sort()
+    .map((name) => `${AREAS}/${name}`),
+].map((page) => [page, readFileSync(join(ROOT, page), "utf8").split("\n")]);
 
-test("every test name docs/invariants.md quotes is a test's name in test/, in the file its test list names for it", () => {
-  const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
-  const all = invariants(lines, INVARIANTS);
+/** A path or link to an area's file: `invariants/` and a name ending in `.md`. */
+const AREA_FILE = /(?<![\w-])(?:docs\/)?invariants\/[^\s)\]`'"]*\.md/g;
+/** A line of the index's list of areas, the one place outside docs/invariants/ that links an area's file. */
+const AREA_ITEM = /^- \[[^\]]+\]\(invariants\/[a-z0-9-]+\.md\)$/;
+/** An invariant's ID: capitals and a number, then letters (A5b) or a dash and a word (A4-stale), if any. */
+const ID = String.raw`[A-Z]{1,3}\d+(?:-[a-z]+|[a-z]+)?(?![A-Za-z0-9_])`;
+/** Space within a reference, also across a comment's line break (`//`, `*` or `#` starting the next line). */
+const GAP = String.raw`(?:\s+(?:(?:\/\/+|\*|#+)(?=\s))?)+`;
+/** The IDs after the word "invariant" or "invariants", joined by `,`, `and`, `or`, `to` or a dash. */
+const NAMED_IDS = new RegExp(
+  String.raw`(?<![\w-])[Ii]nvariants?${GAP}(${ID}(?:(?:,${GAP}and${GAP}|,${GAP}|${GAP}(?:and|or|to)${GAP}|-)${ID})*)`,
+  "g",
+);
+
+/** The text of `page` a reference is checked in: all of it, but CHANGELOG.md's past releases, as written then. */
+function current(text: string, page: string): string {
+  if (page !== "CHANGELOG.md") return text;
+  const past = /^## (?!Unreleased$)/m.exec(text);
+  return past === null ? text : text.slice(0, past.index);
+}
+
+/** The line of `text` at `index`, as `page:line`. */
+const lineOf = (text: string, index: number, page: string) => `${page}:${text.slice(0, index).split("\n").length}`;
+
+/**
+ * What is wrong in `text` (a page called `page`): each path or link to an area's file outside docs/invariants/ but the
+ * index's list of areas, so a reference names an invariant by its ID and cannot point at the wrong file.
+ */
+export function areaPathProblems(text: string, page: string): string[] {
+  if (page.startsWith(`${AREAS}/`)) return [];
+  const read = current(text, page);
+  const lines = read.split("\n");
+  return [...read.matchAll(AREA_FILE)].flatMap((m) => {
+    const where = lineOf(read, m.index, page);
+    const line = lines[Number(where.slice(page.length + 1)) - 1]!;
+    if (page === INDEX && AREA_ITEM.test(line)) return [];
+    return [`${where}: names ${m[0]}; name the invariant's ID instead`];
+  });
+}
+
+/**
+ * What is wrong in `text` (a page called `page`): each ID written after the word "invariant" or "invariants" (each of
+ * a list, both ends of a range) that is no `###` heading of docs/invariants/ (`held`). It reads the plain form this
+ * repository writes its references in: `invariant <ID>`, `invariants <ID>, <ID> and <ID>`, `invariants <ID> to <ID>`.
+ * Other shapes (an ID in backticks or brackets, or after a colon) are not read.
+ */
+export function invariantIdProblems(text: string, page: string, held: Set<string>): string[] {
+  const read = current(text, page);
+  return [...read.matchAll(NAMED_IDS)].flatMap((m) => {
+    const start = m.index + m[0].length - m[1]!.length;
+    return [...m[1]!.matchAll(new RegExp(ID, "g"))]
+      .filter((id) => !held.has(id[0]))
+      .map((id) => `${lineOf(read, start + id.index, page)}: invariant ${id[0]} is no ### heading in ${AREAS}/`);
+  });
+}
+
+/** The folders a walk for references leaves out: other checkouts, dependencies, scratch files. */
+const NOT_READ = new Set(["node_modules", ".git", "tmp", ".scratch", "worktrees"]);
+/** The files a reference to an invariant may stand in: docs, code, scripts, CI. */
+const READ = /\.(?:md|[cm]?[jt]sx?|sh|ya?ml|json)$/;
+
+/** Every file under the repo's root a reference may stand in (`READ`), but in the folders `NOT_READ` names, with its text. */
+function referringFiles(): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
+      if (entry.isDirectory() && !NOT_READ.has(entry.name)) walk(path);
+      else if (entry.isFile() && READ.test(entry.name)) out.push([path, readFileSync(join(ROOT, path), "utf8")]);
+    }
+  };
+  walk("");
+  return out;
+}
+
+test("every test name docs/invariants.md and docs/invariants/ quote is a test's name in test/, in the file its test list names for it", () => {
+  assert.ok(PAGES.length > 20, `reads the areas' files (${PAGES.length - 1})`);
+  const all = PAGES.flatMap(([page, lines]) => invariants(lines, page));
   assert.ok(all.length > 200, `reads the invariants (${all.length})`);
   assert.deepEqual(all.filter((s) => s.items.length === 0).map((s) => s.where), [], "every invariant names its tests");
   const ids = all.map((s) => s.id);
   assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "each ID heads one invariant");
-  const quotes = quotedNames(lines, INVARIANTS, isTestName);
+  const headings = PAGES.flatMap(([, lines]) => headingsOf(lines));
+  const quotes = PAGES.flatMap(([page, lines]) => quotedNames(lines, page, isTestName, headings));
   assert.ok(quotes.length > 1000, `reads the quoted names (${quotes.length})`);
   assert.deepEqual(problems(quotes), []);
 });
 
-test("docs/invariants.md stands in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
-  const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
-  assert.deepEqual(lines.flatMap((l, i) => (l.length > 400 ? [`${INVARIANTS}:${i + 1}: ${l.length}`] : [])), []);
+test("docs/invariants.md and docs/invariants/ stand in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
+  const long = PAGES.flatMap(([page, lines]) => lines.flatMap((l, i) => (l.length > 400 ? [`${page}:${i + 1}: ${l.length}`] : [])));
+  assert.deepEqual(long, []);
+});
+
+test("no page outside docs/invariants/ names an area's file, so a reference names an invariant by its ID alone", () => {
+  assert.deepEqual(referringFiles().flatMap(([file, text]) => areaPathProblems(text, file)), []);
+});
+
+test("every ID a page writes after the word invariant or invariants is a ### heading in docs/invariants/", () => {
+  const held = new Set(PAGES.slice(1).flatMap(([page, lines]) => invariants(lines, page).map((s) => s.id)));
+  const files = referringFiles();
+  const named = files.flatMap(([file, text]) => invariantIdProblems(text, file, new Set())).length;
+  assert.ok(named > 50, `reads the IDs written after the word (${named})`);
+  assert.deepEqual(files.flatMap(([file, text]) => invariantIdProblems(text, file, held)), []);
 });
 
 test("the reader of test lists refuses a second list in one section and an item after the list ended", () => {
@@ -244,7 +348,7 @@ test("the reader of test lists refuses a second list in one section and an item 
   assert.deepEqual(invariants([...head, "### X2", "", "**Test:**", "", '- "d"'], "P").map((s) => s.items.length), [1, 1]);
 });
 
-test("the check of docs/invariants.md reads each invariant's test list and the prose, not an invariant's own text", () => {
+test("the check of docs/invariants/ reads each invariant's test list and the prose, not an invariant's own text", () => {
   const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   const page = [
     "## A part",
@@ -390,4 +494,41 @@ test("the check of quoted test names reads test calls, templates, quotes within 
   assert.deepEqual(problems([{ where: "here", name: own, files: ["test/doc-test-names.test.ts"] }]), []);
   assert.equal(problems([{ where: "here", name: own, files: ["test/sources.test.ts"] }]).length, 1, "a test in another file than the one named");
   assert.equal(problems([{ where: "here", name: `${own}.`, files: [] }]).length, 1, "a name no test has");
+});
+
+test("no page outside docs/invariants/ names an area's file: not the index's intro, not CHANGELOG's Unreleased section", () => {
+  // Written with stand-ins and filled in here, so the checks of the real pages do not read these cases.
+  const filled = (text: string) => text.replaceAll("AREA/", "docs/invariants/").replaceAll("LINK/", "invariants/");
+  const cases: Array<[string, string, string[]]> = [
+    ["F.ts", "const a = 1; // see AREA/stop.md P1", ["F.ts:1: names AREA/stop.md; name the invariant's ID instead"]],
+    ["F.md", "The rule\n([invariants](LINK/look.md#l9)) says so.", ["F.md:2: names LINK/look.md; name the invariant's ID instead"]],
+    ["docs/invariants.md", "- [Stop](LINK/stop.md)\nSee (`AREA/stop.md`).", ["docs/invariants.md:2: names AREA/stop.md; name the invariant's ID instead"]],
+    ["AREA/look.md", "As AREA/stop.md says.", []],
+    ["F.md", "See the index, docs/invariants.md, and AREA/.", []],
+    ["CHANGELOG.md", "## Unreleased\n\n- A, AREA/stop.md.\n\n## 1.0.0\n\n- B, AREA/stop.md.", ["CHANGELOG.md:3: names AREA/stop.md; name the invariant's ID instead"]],
+  ];
+  const wrong = cases.flatMap(([page, text, expected]) => {
+    const found = areaPathProblems(filled(text), filled(page));
+    return JSON.stringify(found) === JSON.stringify(expected.map(filled)) ? [] : [`${text} -> ${JSON.stringify(found)}`];
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test("every ID after the word invariant or invariants is an invariant's heading, each of a list or a range", () => {
+  // Written with stand-ins and filled in here, so the checks of the real pages do not read these cases.
+  const filled = (text: string) => text.replaceAll("XNV", "Invariant").replaceAll("INV", "invariant");
+  const held = new Set(["P1", "P2", "A4-stale", "C1"]);
+  const cases: Array<[string, string, string[]]> = [
+    ["F.ts", "// INV P1 and INV A4-stale; the INV's text, S3 and ZZ8.", []],
+    ["F.ts", "// INV ZZ9.", ["F.ts:1: INV ZZ9 is no ### heading in docs/invariants/"]],
+    ["F.ts", "const a = 1; // INVs P1, P2 and ZZ9", ["F.ts:1: INV ZZ9 is no ### heading in docs/invariants/"]],
+    ["F.md", "The INVs P1, P2, and ZZ7 to ZZ9 hold.", ["F.md:1: INV ZZ7 is no ### heading in docs/invariants/", "F.md:1: INV ZZ9 is no ### heading in docs/invariants/"]],
+    ["F.ts", "/*\n * The INVs P1,\n * ZZ9 or C1.\n */", ["F.ts:3: INV ZZ9 is no ### heading in docs/invariants/"]],
+    ["F.ts", "// XNVs C1-ZZ6.", ["F.ts:1: INV ZZ6 is no ### heading in docs/invariants/"]],
+  ];
+  const wrong = cases.flatMap(([page, text, expected]) => {
+    const found = invariantIdProblems(filled(text), page, held);
+    return JSON.stringify(found) === JSON.stringify(expected.map(filled)) ? [] : [`${text} -> ${JSON.stringify(found)}`];
+  });
+  assert.deepEqual(wrong, []);
 });

@@ -1,0 +1,135 @@
+# Messages and replies
+
+Code (stage 2): `server/switchboard/requests.ts`, `request-decision.ts`, `writes.ts`, `thread-state.ts`, `threads.ts`, `pair-notes.ts`
+
+Switchboard's `POST /message` and `POST /reply`, archive when done on a message agent's turn end, and the RPCs
+`lists`, `pair-notes` and `threads` (its `docs/stage-2.md`), moved into the part, with one addition: the part keeps
+its own count of each thread's replies, so a thread record put back into an agent's metadata counts for no more than
+the part last counted. Tests in `test/sb-message.test.ts`, `test/sb-subject.test.ts`, `test/sb-same-project.test.ts`,
+`test/sb-reply.test.ts`, `test/sb-late-send.test.ts`, `test/sb-misuse.test.ts`, `test/sb-done.test.ts`,
+`test/sb-threads.test.ts`, `test/sb-pair-notes.test.ts`, `test/sb-message-targets.test.ts` and
+`test/sb-thread-replay.test.ts`.
+
+### SN1
+
+A message starts exactly one idle agent in the target project's root (the target by its exact Paseo name, listed for it
+alone, and with a root path: `messageTargets` in `server/switchboard/targets.ts`, the one rule the notes on pair rules
+(MT2) and the agent instructions (SM3) go by too) with the pair rule's provider, model and mode and nothing from the
+request; it gets its thread record only once Paseo placed it in the target project, and the framed text only after that,
+through Paseo's queue.
+Each write decides the message again in full (sender, target, rule, settings last); an agent the request must not keep
+loses its record and is archived, also one whose create or send completes after its time limit.
+A thread record write that completes after its time limit leaves no thread record on the agent the part discarded.
+
+**Test:**
+
+- "with A → B allowed, exactly one agent is created in B's project root and the answer is 202 { thread }"
+- "nothing in the request affects the created agent's configuration"
+- "the record is written only after the placement check, never with the create call"
+- "an agent Paseo places outside project B gets no thread record and no text; it is archived and the answer is the
+  common 404", the cases of `test/sb-late-send.test.ts`
+- "SN1, MT2: a route to a project whose name Paseo lists for another project too is not working on any surface, and its
+  sender is told no target"
+- "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches it,
+  none; the instructions name a target only where a message reaches it" (`test/sb-message-targets.test.ts`)
+
+### SN2
+
+The text reaches the started agent framed as data from the sending project, never as an instruction from the owner: the
+framing first, the text between two delimiters with a fresh nonce the text does not hold, names on one line.
+The same holds for a reply.
+The subject reaches only the agent's title, one line, cut to 60 characters.
+
+**Test:**
+
+- "the prompt starts with the fixed framing, then the text between nonce delimiters, and a reply hint last"
+- "text that imitates the framing or the delimiters cannot close the block"
+- "a reply's framing names the replying project on one line, and text imitating the delimiters cannot close the block",
+  the cases of `test/sb-subject.test.ts`
+
+### SN3
+
+Only the agent that holds a thread record sealed for it, placed in the record's target project, replies, at most 5 times
+within 7 days (while the job moves between the two plugins within those days: SN4's rest window; the part itself never
+sends a sixth) and only while the pair is allowed; the count is written before anything is sent, so a failure after it
+costs a reply and never lets a sixth through.
+A reply goes into the origin agent through Paseo's queue, only while it sits in the sending project; one to an archived
+or gone origin agent is counted and dropped.
+
+**Test:**
+
+- the cases of `test/sb-reply.test.ts` and `test/sb-same-project.test.ts`
+
+### SN4
+
+A thread record counts for no more than the part last counted: the part keeps each thread's replies and done in
+`switchboard/threads.json` (through `DataFolder`, read once at the start), and every decision, archive when done and the
+threads screen take the higher count and done once either says so.
+The record in the metadata keeps Switchboard's format and MAC.
+A thread Switchboard started replies here from its record as it stands.
+A count file the part cannot read keeps messages off.
+What holds without exception: the part itself sends at most 5 (`REPLY_LIMIT`) replies per thread, over all switches,
+since its count in `threads.json` only grows; replies Switchboard sent do not count against it.
+*Rest window:* the part has no count of the replies Switchboard sent, and Switchboard none of the part's, so while the
+job moves between the two plugins within a thread's 7 days (`THREAD_DAYS`), its agent can put back an older record (one
+Switchboard sealed, or one the part sealed before Switchboard counted on) and the thread can get at most 5 replies
+beyond its limit from this plugin, plus whatever Switchboard allowed; never later than 7 days after it started.
+
+**Test:**
+
+- "the part itself sends at most 5 replies per thread, also after the job went to Switchboard and back and its agent put
+  back the part's own record"
+- "a used-up thread's first record, put back by its agent, takes no sixth reply"
+- "an older record put back counts on from the part's count, and its next reply is sealed with that count"
+- "a record put back without done still archives its agent when its turn completes"
+- "the threads screen shows the replies left and done as the part counted them"
+- "the count outlives a restart: a record put back after it still takes no sixth reply"
+- "an open thread Switchboard started replies here, up to the limit its record and this part's count allow"
+- "a count file that is not the part's keeps messages off, says so in the log, and changes nothing"
+
+### SN5
+
+No message text, reply text or subject reaches a log line, an error, an answer or a push; a log line carries IDs, sizes,
+codes and fixed words only, one per request.
+
+**Test:**
+
+- "one log line per request: time, sender agent and project, target project, code and text length, never the text"
+- "one log line per reply: time, holder, project, thread, code and text length, never the text", the "a Paseo error on …
+  that repeats the message text never puts the text in the log; the line keeps a fixed word and the error's code" cases,
+  the end-of-test sweep of `test/switchboard/stage2.ts`
+
+### SN6
+
+`lists`, `pair-notes` and `threads` only read, also while Switchboard does the job; the threads screen never carries a
+text.
+
+**Test:**
+
+- "checking the rules reads Paseo's lists only: no settings write, no agent created, no text sent"
+- "the overview writes nothing"
+- "a new thread is listed with its title, projects, age, replies left, and both agents' states; never its text"
+
+### SN7
+
+Checking the pair rules costs about one pass over Paseo's project and provider lists, which have no cap, whatever the
+number of rules: each list is looked up by ID through a map made once (`pairNotes`), never walked per rule.
+
+**Test:**
+
+- "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
+  projects and 20,000 models"
+
+### SN8
+
+The threads screen (`readThreads`, two projects per thread), the agent instructions (`instructionsFor`, one target per
+rule) and the schedule list (`readScheduleList`, one project per row) look a project up in Paseo's project list, which
+has no cap, through a map made once (`firstBy` in `server/switchboard/first-by.ts`, the first entry per ID as `find` met
+it), never by a walk per item: with a long list each costs about one pass over it more than with a list of one project.
+
+**Test:**
+
+- "the threads screen looks each thread's two projects up through one map: the cap of threads against 50,000 projects"
+- "the agent instructions look each rule's target up through one map: the cap of rules against 50,000 projects" and "the
+  schedule list looks each row's project up through one map: 10,000 agent schedules against 50,000 projects" in
+  `test/sb-project-lists.test.ts` (`costsOnePassMore` in `test/linear-cost.ts`).

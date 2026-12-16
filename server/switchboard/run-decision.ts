@@ -125,7 +125,7 @@ type Step = RunDecision | { need: "settings" | "list" | "timeline" | "open-agent
  * workspace it then reads the list of open agents, last, in a round with no other slow read: the workspace's
  * archive rests on it most (another open agent in the workspace, the run opened again among them), so nothing is
  * read after it. So a change to the agent or the settings while a slow read is made is seen; what changes after
- * the last read of its kind is not (docs/invariants.md SR3, SR10). An agent Paseo answers for with another ID
+ * the last read of its kind is not (invariants SR3 and SR10). An agent Paseo answers for with another ID
  * counts as gone.
  */
 export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoCalls, stage: RunStage): Promise<RunDecision> {

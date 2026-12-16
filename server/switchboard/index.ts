@@ -3,10 +3,10 @@
 // hooks, and awaits its `close()` in the stop. It reaches Paseo only through the plugin's `PluginHost`
 // (and the `PaseoCalls` its handlers get), files only through the plugin's `DataFolder` and Paseo's CLI
 // only through the plugin's one `PaseoCli`. While the messages document does not give the job to this plugin
-// (`activeIn`, and where it is not set whether Switchboard is on the host: `jobAssigned`, MT6), it is not here: the part changes nothing in Paseo and its RPCs still
-// answer reads (the schedule list runs the CLI's `schedule ls`); a start with no stored secret still
-// writes the keys, and the takeover may take Switchboard's over (docs/invariants.md, SC2). Once it is
-// here, the listen port is the lock: while another server (Switchboard) holds it, or keys this
+// (`activeIn`, and where it is not set whether Switchboard is on the host: `jobAssigned`, invariant MT6), it is not
+// here: the part changes nothing in Paseo and its RPCs still answer reads (the schedule list runs the CLI's
+// `schedule ls`); a start with no stored secret still writes the keys, and the takeover may take Switchboard's over
+// (invariant SC2). Once it is here, the listen port is the lock: while another server (Switchboard) holds it, or keys this
 // start refused keep the part from binding the listen target set, the part still does nothing
 // (`doesTheJob`, task 10).
 import type { PluginRpcContract } from "@getpaseo/plugin";
@@ -239,7 +239,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   const shares = hookShares(limits);
 
   // The part's turn handler runs after the Claude accounts' one (registered before it in server/plugin.ts); its share
-  // comes from `hookShares` (RB2 in docs/invariants.md). It never throws, so Paseo goes on with the hook whatever the
+  // comes from `hookShares` (invariant RB2). It never throws, so Paseo goes on with the hook whatever the
   // part meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed,
   // so the handler ends within that limit and the one write that may be under way then, below its share.
   host.addHook("agent.turn.after", async (event, { paseo }) => {
@@ -506,7 +506,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
       // The last read decides: the keys ask it when their write has its turn in their queue, right before it, so a
       // switch saved while Switchboard's files were read, or while the write waited for a token's, refuses the
       // import, and it never replaces the keys of a part that does the job by then. Only the keys' own write follows
-      // that read (the rest window, docs/invariants.md TK6).
+      // that read (the rest window, invariant TK6).
       await importKeys(source.secretHex, source.tokenHashHex, stillSwitchboards);
       await writeRecord(deps.data, recordOf(source, now()));
       const counts = countsOf(source.values);

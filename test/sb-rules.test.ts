@@ -15,20 +15,20 @@
 // - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
 // - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
 //   before each write is a decision: no other await lies between the decision's reads and the write (the class rule
-//   "the last read before a write decides", docs/invariants.md SR10). A function that awaits no decision makes one of
+//   "the last read before a write decides", invariant SR10). A function that awaits no decision makes one of
 //   the writes that need no read (`writes.ts` names them) or is a helper a deciding function calls. A write handed to
 //   `timedWrite` as its call (`() => write`), which `timedWrite` runs at once, counts as made where `timedWrite` is called.
 // - In `writes.ts`, in every function of stage 1's writes (one with a parameter typed `RunWriteDeps`), each write
 //   comes after a call of `stopped()` in the same function with no await between them, so stage 1 asks the stop right
-//   before its call and logs the stop's begin as such, not as a failed write (docs/invariants.md SR11).
+//   before its call and logs the stop's begin as such, not as a failed write (invariant SR11).
 // - An answer that gives out Paseo's data (`DATA_ANSWERS` of `RESPONSES`, however imported) is built only in
 //   `requests.ts`, with a decision as the last await before it in its function: nothing is awaited between the
 //   decision's reads and the answer (SR10's rule for answers, SS9). A use of `RESPONSES` that names no answer is
 //   refused, as no check could see what it gives out.
-// Two rules are held by types instead, as far as docs/invariants.md says: a route gets no read of Paseo from its context
-// or deps, as only `request-decision.ts` opens a request's reads (`RequestReads`, SR10), and `keys.ts` writes the keys
-// only through `KeyFolder` (`key-folder.ts`), whose `write` awaits the `KeyCheck` it is handed right before the files
-// (SK7).
+// Two rules are held by types instead, as far as invariants SR10 and SK7 say: a route gets no read of Paseo from its
+// context or deps, as only `request-decision.ts` opens a request's reads (`RequestReads`, SR10), and `keys.ts` writes
+// the keys only through `KeyFolder` (`key-folder.ts`), whose `write` awaits the `KeyCheck` it is handed right before
+// the files (SK7).
 // A rule about a file that does not exist yet passes.
 import { test } from "node:test";
 import assert from "node:assert/strict";

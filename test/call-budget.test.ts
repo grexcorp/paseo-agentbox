@@ -24,7 +24,7 @@ import { ROOT, sourcesIn } from "./sources";
 /*
  * Invariants RB1-RB4: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
  * plugin's handlers of it) is answered within the request budget, whatever an outside call does; long work runs
- * on after the answer, counted by the stop. See docs/invariants.md.
+ * on after the answer, counted by the stop. See invariants RB1 to RB4.
  */
 
 /**

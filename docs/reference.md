@@ -151,7 +151,7 @@ Paseo does not remove it when you uninstall the plugin.
   can open and a value that is not 64 hex digits are refused too.
 - `switchboard/threads.json` (mode 600): the Switchboard part's own count of each thread's replies and whether it is
   done, so a thread record an agent puts back counts for no more than the part last counted; no text. While it
-  cannot be read, messages stay off (SN4 in [invariants](invariants.md)).
+  cannot be read, messages stay off (invariant SN4).
 
 - `switchboard/takeover.json` (mode 600): written by the takeover from Switchboard: when, SHA-256 fingerprints of
   Switchboard's settings file and keys then, and a hash and count of the schedules, pairs and project rules taken

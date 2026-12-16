@@ -5,10 +5,11 @@ Paseo plugin "Agent Vault for Infisical".
 ## Read first
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): the commands (top of the file), upstream watch, releasing, and the known bug
-  classes (a section per class); read it before every bug fix.
+  classes (a section per class). Before a bug fix, `grep -n '^### ' CONTRIBUTING.md` lists the classes; read the one
+  that matches.
 - [docs/invariants.md](docs/invariants.md): each invariant with its test; random tests with other seeds.
-- [docs/review.md](docs/review.md): the review of every change (one round), the outside-review prompt with its
-  counter-check, and which findings are fixed before a release.
+- [docs/review.md](docs/review.md): before a release, the outside-review prompt with its counter-check and which
+  findings are fixed.
 - [docs/infisical-api.md](docs/infisical-api.md) and [docs/limits.md](docs/limits.md): the Infisical behavior the
   plugin relies on.
 
@@ -21,13 +22,9 @@ Paseo plugin "Agent Vault for Infisical".
 - Run heavy local commands (a test file, the typecheck, `npm run setup`, the build check, `npm run check`) through
   `scripts/locked.sh`: a lock shared by every session on this repository, so two test runs never share the machine.
   What runs locally: CONTRIBUTING.md.
-- The `.git/hooks/commit-msg` hook stays local; it is never committed.
-- The root holds more than the usual files: `paseo-plugin.json`, `index.client.tsx`, `index.server.ts` and
-  `OVERVIEW.md` because Paseo's plugin format wants them there (`OVERVIEW.md` beside `paseo-plugin.json` is the
-  registry page), and `CHANGELOG.md` where releases and readers expect it.
+- The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
+  there: Paseo's plugin format wants them there.
 - Tests live in `test/`, the folder Node's test runner looks in by default, not `tests/`.
-- `npm run check` runs everything CI runs except the stress job, which stays out on purpose: its repeats and random
-  seeds look for rare failures and take long (CONTRIBUTING.md, top).
 
 ## Agent skills
 

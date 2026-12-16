@@ -25,7 +25,7 @@
 //   may not replay it), which would keep every such workspace.
 // Each of the four then asks whether the plugin's stop has begun (`stopped`), after its decision and right before its
 // call, with nothing awaited in between: from then on stage 1 makes no Paseo change and sends no push, and its log
-// line says that the stop has begun rather than report the refusal as a failure (docs/invariants.md SR11). The line
+// line says that the stop has begun rather than report the refusal as a failure (invariant SR11). The line
 // names the stop only when the decision still wanted the write or rests on a read the stop may have cut off
 // (`decideAgain`); a decision that wants no write (push off, no workspace, a workspace kept) is logged as without a
 // stop.
@@ -58,7 +58,7 @@
 //   (`discardMessageAgent`), also when its create or send completed after the time limit. Premise: it only undoes
 //   what this request did, and only makes the agent unable to act.
 // It still asks whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
-// change and sends no push (docs/invariants.md SX1), and an agent left so is one SX7 excuses.
+// change and sends no push (invariant SX1), and an agent left so is one SX7 excuses.
 import { modelRef } from "../../shared/paseo-values";
 import { SCHEDULE_PUSH_KIND } from "../../shared/switchboard/rpc";
 import type { Settings } from "../../shared/switchboard/settings";
@@ -266,7 +266,7 @@ export type RunArchived =
 /**
  * The last check and the archive of a marked silent run. The decision reads the run and the settings, the
  * timeline, then the run and the settings again, each up to the time limit for one Paseo call, and Paseo has
- * no lock on an agent: a change made after the last read of its kind is not seen (docs/invariants.md SR3).
+ * no lock on an agent: a change made after the last read of its kind is not seen (invariant SR3).
  */
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls, scheduleId: string): Promise<RunArchived> {
   const { now, cutOff } = await decideAgain(deps, event, paseo, "marked", scheduleId, RUN_ARCHIVE);

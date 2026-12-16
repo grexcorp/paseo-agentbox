@@ -6,7 +6,7 @@
 // `KeyFolder` writes the keys only in two ways: a first start's secret (`open`), and a change that awaits the check it
 // is handed (`KeyCheck`) right before its files (`write`). So `keys.ts`, which gets only a `KeyFolder`, writes the keys
 // only after a check: a write past `write` is a type error there. That the check is the change's own, asked at its
-// turn, the tests hold; docs/invariants.md SK7 names them and the gap a module with the `DataFolder` leaves.
+// turn, the tests hold; invariant SK7 names them and the gap a module with the `DataFolder` leaves.
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { DataFolder, FileWrite } from "../data-dir";
@@ -25,7 +25,7 @@ const MAX_FILE_BYTES = 64;
 /**
  * The decision a change of the keys rests on: it reads what the change needs (the settings) and throws to refuse
  * it. A change runs it when its turn comes, right before its files are written, so a wait for the changes queued
- * before it counts as a wait like any other (docs/invariants.md SK7).
+ * before it counts as a wait like any other (invariant SK7).
  */
 export type KeyCheck = () => Promise<void>;
 

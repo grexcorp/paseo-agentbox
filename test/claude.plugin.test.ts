@@ -21,7 +21,7 @@ import { nodesIn, parseSource } from "./source-code";
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
  * stand-in for the gateway (a local HTTP server, reached with the plugin's real request), the
- * usage cards, and automatic switching after a failed turn. Invariants C1-C6 in docs/invariants.md.
+ * usage cards, and automatic switching after a failed turn. Invariants C1 to C6.
  */
 
 const HOUR = 3_600_000;

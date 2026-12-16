@@ -11,7 +11,7 @@
 // another change of the keys is held, and its write is the call `ahead.write`, made once the flow's change is queued
 // (`keys.queued`) behind it. A write, or an answer with Paseo's data, that the change forbids may still happen only in
 // the rest window (`actedOnOld`): no read that sees the change and no other call came after it, only the reads the rest
-// window names (docs/invariants.md SX1, SL4, SS9, TK6, SL5, SK7). The job back with Switchboard, and the takeover of the
+// window names (invariants SX1, SL4, SS9, TK6, SL5 and SK7). The job back with Switchboard, and the takeover of the
 // keys on the way, close the listener: that cuts the request's connection, not its handler, which goes on and is
 // refused by its next decision (SL3). So every case waits for the handler's log line and checks the writes it made, not
 // only the answer.
