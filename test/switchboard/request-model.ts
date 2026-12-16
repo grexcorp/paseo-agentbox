@@ -71,6 +71,8 @@ const DAY = 24 * 60 * 60 * 1000;
 /** The rate limit's window: one hour (GLOSSARY "Rate limit"). */
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 export const LIMITS = { paseoCallMs: 10_000, paseoCreateMs: 30_000, cliMs: 30_000 };
+/** How long, in real time, the end of a run waits for the plugin's stop. */
+const STOP_LIMIT_MS = 10_000;
 
 export type ProjectKey = "alpha" | "beta" | "gamma";
 export const PROJECTS: Record<ProjectKey, { id: string; name: string; renamed: string; root: string }> = {
@@ -394,6 +396,10 @@ export class World {
   live = 0;
   private instance = 0;
   private stopPlugin: (() => Promise<void>) | null = null;
+  /** The stops under way. */
+  private readonly stops = new Set<Promise<void>>();
+  /** The run's events, for the report when a stop does not end (`runModel` sets them). */
+  events: readonly ModelEvent[] = [];
   private clock = Date.parse(NOW);
   private port = 0;
   private createdCount = 0;
@@ -414,6 +420,9 @@ export class World {
   private readonly answers: Array<{ n: number; line: string }> = [];
   /** Once set, calls answer at once, so that a run cut short can still stop. */
   private draining = false;
+  /** Answers the calls already waiting on the scheduler once the run is cut short: its stop waits for them. */
+  private drain: () => void = () => undefined;
+  private readonly drained = new Promise<void>((resolve) => (this.drain = resolve));
 
   constructor(
     readonly s: fc.Scheduler,
@@ -574,12 +583,19 @@ export class World {
     this.checkStep();
   }
 
-  /** Ends the run whatever state it is in: everything answers at once, the plugin stops, files go. */
+  /**
+   * Ends the run whatever state it is in: everything answers at once, the calls already waiting included, the plugin
+   * stops, files go. Every stop under way (a restart's, the end's, and the one started here) must end within
+   * `STOP_LIMIT_MS` of real time; one that does not leaves a stop running that could reach the next run, so the test
+   * process ends at once with this run's story (`stuck`).
+   */
   async dispose(): Promise<void> {
     this.draining = true;
+    this.drain();
     try {
       mock.timers.reset();
-      if (this.live !== 0) await this.stop();
+      if (this.live !== 0) void this.stop().catch(() => undefined);
+      await this.withinStopLimit(Promise.all([...this.stops]));
     } finally {
       current = null;
       rmSync(this.host.dir, { recursive: true, force: true });
@@ -597,6 +613,31 @@ export class World {
   /** The whole story of the run, without anything random, for comparing runs. */
   digest(): string {
     return createHash("sha256").update(this.story.join("\n")).digest("hex");
+  }
+
+  private async withinStopLimit(stopping: Promise<unknown>): Promise<void> {
+    const timer = setTimeout(() => this.stuck(), STOP_LIMIT_MS);
+    try {
+      await stopping;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Ends the test process: a stop still runs, and no later run in this process could be trusted. */
+  private stuck(): never {
+    process.stderr.write(
+      [
+        `the plugin did not stop within ${STOP_LIMIT_MS} ms; the test process ends here, as the stop still runs.`,
+        "Events:",
+        ...this.events.map((e, i) => `  ${i + 1}. ${describeEvent(e)}`),
+        `Faults: ${JSON.stringify(this.faults)}`,
+        "What happened:",
+        ...this.story.map((line) => `  ${line}`),
+        "",
+      ].join("\n"),
+    );
+    process.exit(1);
   }
 
   // ---- plugin lifecycle ----
@@ -622,7 +663,16 @@ export class World {
     this.owner("token", () => this.host.rpc(setTokenRpc.name, { token: TOKEN }));
   }
 
-  private async stop(): Promise<void> {
+  /** Stops the plugin; the stop is kept in `stops` while it runs, for `dispose` to bound. */
+  private stop(): Promise<void> {
+    const stopping = this.stopOnce();
+    this.stops.add(stopping);
+    const done = () => void this.stops.delete(stopping);
+    stopping.then(done, done);
+    return stopping;
+  }
+
+  private async stopOnce(): Promise<void> {
     const instance = this.live;
     const stop = this.stopPlugin;
     // As Paseo: the Paseo API is disposed first, then the plugin's cleanup runs.
@@ -887,7 +937,7 @@ export class World {
     rec.fails = this.faulting && (this.faults.paseo[this.faultAt.paseo++] ?? false);
     this.note(`${label}: begins${rec.fails ? " (will fail)" : ""}`);
     this.writeBegins(rec);
-    return this.s.schedule(Promise.resolve(), label).then(() => {
+    return Promise.race([this.s.schedule(Promise.resolve(), label), this.drained]).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
       if (call.op === "settings.read") rec.version = this.versions.length - 1;
@@ -927,7 +977,7 @@ export class World {
     const label = this.label(`${op}${call.argv[2] && call.argv[1] !== "create" ? ` ${call.argv[2]}` : ""}`, undefined, who);
     this.note(`${label}: begins (${call.answer})`);
     this.writeBegins(rec);
-    return this.s.schedule(Promise.resolve(), label).then(() => {
+    return Promise.race([this.s.schedule(Promise.resolve(), label), this.drained]).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
       this.note(`${label}: answers${call.killed ? " after the CLI gave up" : ""}`);
@@ -1342,6 +1392,7 @@ export class World {
  */
 export async function runModel(s: fc.Scheduler, events: ModelEvent[], faults: Faults): Promise<World> {
   const world = new World(s, faults);
+  world.events = events;
   try {
     await world.begin();
     if (world.violations.length === 0) {
