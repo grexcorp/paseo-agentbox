@@ -391,6 +391,10 @@ export class World {
   live = 0;
   private instance = 0;
   private stopPlugin: (() => Promise<void>) | null = null;
+  /** The stops under way. */
+  private readonly stops = new Set<Promise<void>>();
+  /** The run's events, for the report when a stop does not end (`runModel` sets them). */
+  events: readonly ModelEvent[] = [];
   private clock = Date.parse(NOW);
   private port = 0;
   private createdCount = 0;
@@ -576,14 +580,17 @@ export class World {
 
   /**
    * Ends the run whatever state it is in: everything answers at once, the calls already waiting included, the plugin
-   * stops, files go. A stop that does not end within `STOP_LIMIT_MS` (real time) fails the run instead of hanging it.
+   * stops, files go. Every stop under way (a restart's, the end's, and the one started here) must end within
+   * `STOP_LIMIT_MS` of real time; one that does not leaves a stop running that could reach the next run, so the test
+   * process ends at once with this run's story (`stuck`).
    */
   async dispose(): Promise<void> {
     this.draining = true;
     this.drain();
     try {
       mock.timers.reset();
-      if (this.live !== 0) await this.withinStopLimit(this.stop());
+      if (this.live !== 0) void this.stop().catch(() => undefined);
+      await this.withinStopLimit(Promise.all([...this.stops]));
     } finally {
       current = null;
       rmSync(this.host.dir, { recursive: true, force: true });
@@ -603,16 +610,29 @@ export class World {
     return createHash("sha256").update(this.story.join("\n")).digest("hex");
   }
 
-  private async withinStopLimit(stopping: Promise<void>): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`the plugin did not stop within ${STOP_LIMIT_MS} ms:\n${this.story.join("\n")}`)), STOP_LIMIT_MS);
-    });
+  private async withinStopLimit(stopping: Promise<unknown>): Promise<void> {
+    const timer = setTimeout(() => this.stuck(), STOP_LIMIT_MS);
     try {
-      await Promise.race([stopping, late]);
+      await stopping;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Ends the test process: a stop still runs, and no later run in this process could be trusted. */
+  private stuck(): never {
+    process.stderr.write(
+      [
+        `the plugin did not stop within ${STOP_LIMIT_MS} ms; the test process ends here, as the stop still runs.`,
+        "Events:",
+        ...this.events.map((e, i) => `  ${i + 1}. ${describeEvent(e)}`),
+        `Faults: ${JSON.stringify(this.faults)}`,
+        "What happened:",
+        ...this.story.map((line) => `  ${line}`),
+        "",
+      ].join("\n"),
+    );
+    process.exit(1);
   }
 
   // ---- plugin lifecycle ----
@@ -638,7 +658,16 @@ export class World {
     this.owner("token", () => this.host.rpc(setTokenRpc.name, { token: TOKEN }));
   }
 
-  private async stop(): Promise<void> {
+  /** Stops the plugin; the stop is kept in `stops` while it runs, for `dispose` to bound. */
+  private stop(): Promise<void> {
+    const stopping = this.stopOnce();
+    this.stops.add(stopping);
+    const done = () => void this.stops.delete(stopping);
+    stopping.then(done, done);
+    return stopping;
+  }
+
+  private async stopOnce(): Promise<void> {
     const instance = this.live;
     const stop = this.stopPlugin;
     // As Paseo: the Paseo API is disposed first, then the plugin's cleanup runs.
@@ -1338,6 +1367,7 @@ export class World {
  */
 export async function runModel(s: fc.Scheduler, events: ModelEvent[], faults: Faults): Promise<World> {
   const world = new World(s, faults);
+  world.events = events;
   try {
     await world.begin();
     if (world.violations.length === 0) {

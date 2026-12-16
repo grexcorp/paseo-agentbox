@@ -6,6 +6,7 @@
 // what happened. `FC_SEED` and `FC_RUNS` set seed and runs (test/switchboard/property.ts); runs repeat
 // exactly when this file runs alone (node --import tsx --test test/sb-request.model.test.ts).
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
@@ -107,6 +108,26 @@ test("request model: a run cut short while a hook waits on the scheduler still s
     await world.dispose();
   }
   assert.ok(world.story.includes("plugin stopped #1"), world.story.join("\n"));
+});
+
+// A stop that does not end leaves the process in a state no later run can trust (it may still run and reach the
+// next run's hooks), so the test process ends at once with the stuck run's story: for the end's own stop and for a
+// restart's stop still under way.
+test("request model: a stop that does not end, its own or a restart's, ends the test process with the run's story", { timeout: 60_000 }, async () => {
+  const run = (mode: string) =>
+    new Promise<{ code: number | null; out: string }>((resolve) => {
+      const child = spawn(process.execPath, ["--import", "tsx", "test/switchboard/stuck-stop.ts", mode], { stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      child.on("close", (code) => resolve({ code, out }));
+    });
+  for (const [mode, result] of await Promise.all(["own", "restart"].map(async (mode) => [mode, await run(mode)] as const))) {
+    assert.equal(result.code, 1, `${mode}: ${result.out}`);
+    assert.match(result.out, /did not stop within \d+ ms/, mode);
+    assert.match(result.out, /What happened:\n.*plugin stop #1/s, mode);
+    assert.doesNotMatch(result.out, /dispose returned/, mode);
+  }
 });
 
 test("request model: every invariant holds over random event sequences", async (t) => {
