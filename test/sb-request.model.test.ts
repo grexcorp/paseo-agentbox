@@ -117,3 +117,45 @@ test("request model: every invariant holds over random event sequences", async (
   t.diagnostic(`outcomes ${JSON.stringify(Object.fromEntries([...outcomes].sort()))}`);
   assert.ok(outcomes.size > 0);
 });
+
+/**
+ * A scheduler that releases the tasks in `order` (fast-check's task IDs, as a failure prints them), then the
+ * longest waiting task each time, so that a replayed path can run on to its end.
+ */
+function replay(order: number[]): fc.Scheduler {
+  const s: fc.Scheduler = fc.schedulerFor(
+    new Proxy(order, {
+      get(target, key, receiver) {
+        if (key === "length") return Number.MAX_SAFE_INTEGER;
+        if (typeof key === "string" && /^\d+$/.test(key) && Number(key) >= target.length) {
+          return s.report().find((task) => task.status === "pending")?.taskId;
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    }),
+  );
+  return s;
+}
+
+// Seed -564625559: request #4's cap check listed two schedules, the owner's delete then removed one, and the
+// 429 came after it. The cap was reached when the request read the list; I4 counts what its own list showed.
+test("request model: a 429 rests on the count when the request read it, not when it answered", async () => {
+  const events: ModelEvent[] = [
+    { t: "schedule", from: 0, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" },
+    { t: "schedule", from: 0, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" },
+    { t: "reply", from: 0, body: "ok" },
+    { t: "delete", from: 0, pick: 0 },
+    { t: "reply", from: -1, body: "ok" },
+    { t: "list", from: 0 },
+    { t: "owner-delete", pick: 0 },
+    { t: "message", from: 0, to: "Alpha", body: "ok" },
+    { t: "archive", agent: 0 },
+  ];
+  const order = [
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 15, 19, 22, 23, 21, 24, 20, 26, 27, 29, 28, 31, 25],
+    ...[30, 32, 34, 33, 35, 38, 37, 40, 39, 42, 41, 36, 45, 43, 46, 44, 47],
+  ];
+  const world = await runModel(replay(order), events, { paseo: [], cli: [] });
+  assert.ok(world.story.includes('answer #4: 429 {"error":"too many requests"}'), world.story.join("\n"));
+  assert.deepEqual(world.violations, []);
+});
