@@ -47,10 +47,4 @@ jobs:
           cache: npm
       - run: npm run setup
       - name: The whole suite with a new seed, three times
-        run: |
-          for round in 1 2 3; do
-            seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/switchboard/property.ts"; console.log(randomSeed())')
-            echo "::notice title=Round $round::FC_SEED=$seed"
-            echo "Round $round: FC_SEED=$seed"
-            FC_SEED=$seed npm test
-          done
+        run: scripts/seed-sweep.sh 3
