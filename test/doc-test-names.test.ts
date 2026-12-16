@@ -1,14 +1,14 @@
-// The pages that name tests quote them exactly (docs/invariants.md, its intro line), so a renamed test leaves no stale
-// name behind. A quoted test name is every double-quoted text in the last column of a table of docs/invariants.md
-// ("Test") or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
-// docs/invariants.md but a section's name (a heading of that page, or a quote right after a link). Each must be the
-// name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also `t.test`) whose last
-// argument is a function, read as the compiler parses the code; a name a template literal builds counts when the
-// template can produce it and the template's own text holds at least 20 letters, so a template mostly of placeholders
-// fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test it fits, and needs
-// 20 letters of its own the same way. Where a table cell or list item names a file right after a quote (`"…"
-// (\`test/f.test.ts\`)` or `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before a
-// colon (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
+// The pages that name tests quote them exactly (docs/invariants.md, its intro), so a renamed test leaves no stale name
+// behind. A quoted test name is every double-quoted text in an invariant's test list ("**Test:**" or "**Tests:**") of
+// docs/invariants.md or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
+// docs/invariants.md but a section's name (a heading of that page, or a quote right after a link) and an invariant's
+// own text. Each must be the name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also
+// `t.test`) whose last argument is a function, read as the compiler parses the code; a name a template literal builds
+// counts when the template can produce it and the template's own text holds at least 20 letters, so a template mostly
+// of placeholders fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test
+// it fits, and needs 20 letters of its own the same way. Where a list item names a file right after a quote (`"…"
+// (\`test/f.test.ts\`)` or `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before
+// a colon (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
 // file named are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -70,7 +70,7 @@ const FILE = /`(test\/[^`\s]+\.test\.ts)`/g;
 /**
  * The quoted names in `text`. A quote opens after a start, space or bracket and closes before an end, space or
  * punctuation; a name may hold quotes itself, so a quote closes at the first closing quote that makes it a test's
- * name, or else at the first one. `fileChecks` reads the file a cell names for its quotes.
+ * name, or else at the first one. `fileChecks` reads the file a list item names for its quotes.
  */
 export function quotesIn(text: string, where: string, isName: (name: string) => boolean, fileChecks: boolean): Quote[] {
   const out: Array<Quote & { open: number; end: number }> = [];
@@ -107,35 +107,15 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
   return out;
 }
 
-/** The rows of the tables in `page`'s lines, as cells, each with its line number; the header first. */
-function tables(lines: string[]): Array<Array<{ line: number; cells: string[] }>> {
-  const out: Array<Array<{ line: number; cells: string[] }>> = [];
-  let table: Array<{ line: number; cells: string[] }> | null = null;
-  lines.forEach((line, i) => {
-    if (!line.startsWith("|")) {
-      table = null;
-      return;
-    }
-    if (/^\|[-| :]+\|$/.test(line)) return;
-    if (table === null) out.push((table = []));
-    table.push({ line: i + 1, cells: line.replace(/^\| ?/, "").replace(/ ?\|$/, "").split(" | ") });
-  });
-  return out;
-}
-
-/** The quoted test names in the last column of `page`'s tables, and in its prose if asked. */
-function quotedNames(page: string, isName: (name: string) => boolean, { prose = false } = {}): Quote[] {
-  const lines = readFileSync(join(ROOT, page), "utf8").split("\n");
-  const out: Quote[] = [];
-  for (const [header, ...rows] of tables(lines)) {
-    assert.match(header!.cells.at(-1)!, /^Tests?$/, `${page}:${header!.line}: a table whose last column names no tests`);
-    for (const row of rows) {
-      assert.equal(row.cells.length, header!.cells.length, `${page}:${row.line}: a row with another number of cells than its header`);
-      out.push(...quotesIn(row.cells.at(-1)!, `${page}:${row.line}`, isName, true));
-    }
-  }
-  if (!prose) return out;
+/**
+ * The quoted test names of docs/invariants.md (`lines`, a page called `page`): those of each invariant's test list, and those of its prose,
+ * every line but a heading, an invariant's text and its list.
+ */
+function quotedNames(lines: string[], page: string, isName: (name: string) => boolean): Quote[] {
+  const listed = headedLists(lines, page, TESTS);
+  const out = listed.flatMap((s) => s.items).flatMap((i) => quotesIn(i.text, i.where, isName, true));
   const headings = lines.filter((l) => l.startsWith("#")).map((l) => l.replace(/^#+ /, ""));
+  const inSection = (i: number) => listed.some((s) => i >= s.first && i < s.end);
   let fenced = false;
   let paragraph: Array<{ line: number; text: string }> = [];
   const flush = () => {
@@ -149,7 +129,7 @@ function quotedNames(page: string, isName: (name: string) => boolean, { prose = 
   };
   lines.forEach((line, i) => {
     if (line.startsWith("```")) fenced = !fenced;
-    if (fenced || line.startsWith("```") || line.startsWith("|") || line.startsWith("#") || line.trim() === "") flush();
+    if (fenced || line.startsWith("```") || line.startsWith("#") || line.trim() === "" || inSection(i)) flush();
     else paragraph.push({ line: i + 1, text: line });
   });
   flush();
@@ -184,35 +164,123 @@ function section(lines: string[], heading: string): { first: number; last: numbe
 /** A list item's text: its first line after the dash and its continued lines, joined with a space, and where it begins. */
 type Item = { where: string; text: string };
 
+/** The label line of an invariant's test list in docs/invariants.md, and of a known class's in CONTRIBUTING.md. */
+const TESTS = /^\*\*Tests?:\*\*$/;
+const COVERED_BY = /^\*\*Covered by:\*\*$/;
+
 /**
- * The classes of the "Known classes" section in `lines` (a page called `page`): each `###` heading with the items of
- * the "**Covered by:**" list under it, an item's continued (indented) lines joined to it.
+ * The `###` sections of `lines` (a page called `page`) from index `from` up to `to`, each with its heading, the items of
+ * the list under the line `label` matches (an item's continued, indented lines joined to it), and the indices it spans
+ * from its heading up to the end of that list (`first`, `end`; without a list, the heading alone).
  */
-export function knownClasses(lines: string[], page: string): Array<{ where: string; items: Item[] }> {
-  const { first, last } = section(lines, "Known classes");
-  const out: Array<{ where: string; items: Item[] }> = [];
+function headedLists(lines: string[], page: string, label: RegExp, from = 0, to = lines.length): Listed[] {
+  const out: Listed[] = [];
   let list: "before" | "in" | "after" = "after";
-  for (let i = first + 1; i < last; i++) {
+  for (let i = from; i < to; i++) {
     const line = lines[i]!;
     const current = out.at(-1);
     if (line.startsWith("### ")) {
-      out.push({ where: `${page}:${i + 1}`, items: [] });
+      out.push({ where: `${page}:${i + 1}`, heading: line.slice(4), items: [], first: i, end: i + 1 });
       list = "after";
-    } else if (line === "**Covered by:**") list = "before";
+    } else if (/^##? /.test(line)) {
+      list = "after";
+      if (current !== undefined) current.end = Math.min(current.end, i);
+    } else if (current !== undefined && label.test(line)) list = "before";
     else if (current === undefined || list === "after" || line.trim() === "") continue;
     else if (line.startsWith("- ")) {
       current.items.push({ where: `${page}:${i + 1}`, text: line.slice(2).trim() });
+      current.end = i + 1;
       list = "in";
-    } else if (list === "in" && /^\s+\S/.test(line)) current.items.at(-1)!.text += ` ${line.trim()}`;
-    else list = "after";
+    } else if (list === "in" && /^\s+\S/.test(line)) {
+      current.items.at(-1)!.text += ` ${line.trim()}`;
+      current.end = i + 1;
+    } else list = "after";
   }
   return out;
 }
 
-test("every test name docs/invariants.md quotes is a test's name in test/, in the file a table cell names for it", () => {
-  const quotes = quotedNames("docs/invariants.md", isTestName, { prose: true });
-  assert.ok(quotes.length > 500, `reads the quoted names (${quotes.length})`);
+type Listed = { where: string; heading: string; items: Item[]; first: number; end: number };
+
+/** The classes of the "Known classes" section in `lines` (a page called `page`), each with its "**Covered by:**" list. */
+export function knownClasses(lines: string[], page: string): Array<{ where: string; items: Item[] }> {
+  const { first, last } = section(lines, "Known classes");
+  return headedLists(lines, page, COVERED_BY, first + 1, last).map(({ where, items }) => ({ where, items }));
+}
+
+/** The invariants of docs/invariants.md in `lines` (a page called `page`): each `###` section, its ID the heading's first word, with its test list. */
+export function invariants(lines: string[], page: string): Array<{ where: string; id: string; items: Item[] }> {
+  return headedLists(lines, page, TESTS).map(({ where, heading, items }) => ({ where, id: heading.split(" ")[0]!, items }));
+}
+
+const INVARIANTS = "docs/invariants.md";
+
+test("every test name docs/invariants.md quotes is a test's name in test/, in the file its test list names for it", () => {
+  const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
+  const all = invariants(lines, INVARIANTS);
+  assert.ok(all.length > 200, `reads the invariants (${all.length})`);
+  assert.deepEqual(all.filter((s) => s.items.length === 0).map((s) => s.where), [], "every invariant names its tests");
+  const ids = all.map((s) => s.id);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "each ID heads one invariant");
+  const quotes = quotedNames(lines, INVARIANTS, isTestName);
+  assert.ok(quotes.length > 1000, `reads the quoted names (${quotes.length})`);
   assert.deepEqual(problems(quotes), []);
+});
+
+test("docs/invariants.md stands in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
+  const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
+  assert.deepEqual(lines.flatMap((l, i) => (l.length > 400 ? [`${INVARIANTS}:${i + 1}: ${l.length}`] : [])), []);
+});
+
+test("the check of docs/invariants.md reads each invariant's test list and the prose, not an invariant's own text", () => {
+  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
+  const page = [
+    "## A part",
+    "",
+    'Prose before the invariants: "a quote in prose".',
+    "",
+    "### X1",
+    "",
+    'The invariant\'s text, with a quote that is no test: "never".',
+    "",
+    "**Test:**",
+    "",
+    "- model",
+    `- "${own}" (\`test/doc-test-names.test.ts\`)`,
+    "- in `test/sources.test.ts`: \"the check",
+    '  of nothing"',
+    "",
+    "### X2",
+    "",
+    "**Tests:**",
+    "",
+    `- "${own}" in \`test/sources.test.ts\``,
+    "",
+    'Prose after a list: "another quote".',
+  ];
+  assert.deepEqual(
+    invariants(page, "P").map((s) => [s.where, s.id, s.items.map((i) => i.where)]),
+    [
+      ["P:5", "X1", ["P:11", "P:12", "P:13"]],
+      ["P:16", "X2", ["P:20"]],
+    ],
+  );
+  const quotes = quotedNames(page, "P", isTestName);
+  assert.deepEqual(
+    quotes.map((q) => [q.where, q.name, q.files.join()]),
+    [
+      ["P:12", own, "test/doc-test-names.test.ts"],
+      ["P:13", "the check of nothing", "test/sources.test.ts"],
+      ["P:20", own, "test/sources.test.ts"],
+      ["P:3", "a quote in prose", ""],
+      ["P:22", "another quote", ""],
+    ],
+  );
+  assert.deepEqual(problems(quotes), [
+    'P:13: no test is named "the check of nothing"',
+    `P:20: "${own}" is in test/doc-test-names.test.ts, not in test/sources.test.ts`,
+    'P:3: no test is named "a quote in prose"',
+    'P:22: no test is named "another quote"',
+  ]);
 });
 
 test("every test name a Covered by list of CONTRIBUTING.md's Known classes quotes is a test's name in test/", () => {
@@ -232,7 +300,7 @@ test("CONTRIBUTING.md's Known classes stand in lines of at most 400 characters, 
 });
 
 test("the check of Known classes reads each class's Covered by list, an item's continued lines too, and nothing past the section", () => {
-  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a cell names";
+  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   const page = [
     "## Known classes",
     "",
@@ -273,7 +341,7 @@ test("the check of Known classes reads each class's Covered by list, an item's c
   assert.deepEqual(problems(quotes), ['P:10: no test is named "the check of nothing"'], "a name no test has, in a list item");
 });
 
-test("the check of quoted test names reads test calls, templates, quotes within names and the file a cell names", () => {
+test("the check of quoted test names reads test calls, templates, quotes within names and the file a list item names", () => {
   const source = [
     'test("plain name", () => {});',
     "test(`P1: a hook under way when the stop begins does nothing (${hook})`, async () => {});",
@@ -290,9 +358,9 @@ test("the check of quoted test names reads test calls, templates, quotes within 
   assert.ok(!is("x: y (z)"), "a template mostly of placeholders fits no name");
   assert.ok(is("P1: a hook under way when the stop begins … (…)") && is("P1: a hook under way when the stop begins does nothing (...)"), "an ellipsis stands for any text");
   assert.ok(!is("plain …") && !is("P1: a hook under way when the stop begins … (x) more"), "a name with an ellipsis has text of its own and fits a test");
-  const cell = '"plain name", "the Switchboard part says "mark, framing", not "marker"" (`test/x.test.ts`), "a subtest" in `test/y.test.ts`; in `test/z.test.ts`: "gone"';
+  const item = '"plain name", "the Switchboard part says "mark, framing", not "marker"" (`test/x.test.ts`), "a subtest" in `test/y.test.ts`; in `test/z.test.ts`: "gone"';
   assert.deepEqual(
-    quotesIn(cell, "cell", is, true).map((q) => [q.name, q.files.join()]),
+    quotesIn(item, "item", is, true).map((q) => [q.name, q.files.join()]),
     [
       ["plain name", ""],
       ['the Switchboard part says "mark, framing", not "marker"', "test/x.test.ts"],
@@ -301,11 +369,11 @@ test("the check of quoted test names reads test calls, templates, quotes within 
     ],
   );
   assert.deepEqual(
-    quotesIn('N1 in `test/z.test.ts`: "plain name" and "a subtest"', "cell", is, true).map((q) => q.files.join()),
+    quotesIn('N1 in `test/z.test.ts`: "plain name" and "a subtest"', "item", is, true).map((q) => q.files.join()),
     ["test/z.test.ts", "test/z.test.ts"],
     "a file named before the first quote",
   );
-  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a cell names";
+  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   assert.deepEqual(problems([{ where: "here", name: own, files: ["test/doc-test-names.test.ts"] }]), []);
   assert.equal(problems([{ where: "here", name: own, files: ["test/sources.test.ts"] }]).length, 1, "a test in another file than the one named");
   assert.equal(problems([{ where: "here", name: `${own}.`, files: [] }]).length, 1, "a name no test has");
