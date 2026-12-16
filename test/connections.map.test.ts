@@ -9,13 +9,13 @@ import ts from "typescript";
 import type { PluginFontSizes } from "@getpaseo/plugin";
 import { connectionsView, START } from "../client/connections-list";
 import { MAP, mapColumnMin, mapGaps, mapWidth, PROJECT_CARD, projectNodeHeight } from "../client/connections-layout";
-import { crossings, mapLeast, mapView, placed, projectIndex, routes, routesOnce, select, type ColumnKey, type Gap, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
-import { connectionsModel, type ConnectionsModel, type Inputs, type ModelRoute } from "../client/connections-model";
+import { crossings, mapLeast, mapView, placed, routes, routesOnce, select, type ColumnKey, type Gap, type MapEdge, type MapView, type Placed, type Point, type Rect, type Route, type Selection } from "../client/connections-map";
+import { connectionsModel, projectIndex, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
-import { answer, anyHost, component, inputs, NOW, pair, params, read, ROUTES, stringsIn } from "./connections.fixtures";
+import { answer, anyHost, bigModel, component, inputs, NOW, pair, params, read, ROUTES, stringsIn, withRoutes } from "./connections.fixtures";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { underOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
@@ -1007,54 +1007,6 @@ test("N11: the lines of a map at the schema's limits are worked out in a fixed b
 });
 
 /**
- * A model of `projects` projects with `MAX_ENTRIES` services each, none shared, all in the catalog, and three accounts,
- * each project on one of them: what `mapView` gets with Map chosen at the schema's limits.
- */
-function bigModel(projects: number): ConnectionsModel {
-  const accounts = Array.from({ length: 3 }, (_, slot) => ({ name: `a${slot}`, label: `A${slot}`, initial: "A", slot, active: slot === 0 }));
-  const entries = Array.from({ length: projects * MAX_ENTRIES }, (_, s) => ({ entry: `s${s}`, label: `s${s}` }));
-  return {
-    projects: Array.from({ length: projects }, (_, p) => ({
-      id: `p${p}`,
-      title: `p${p}`,
-      box: null,
-      account: accounts[p % accounts.length]!,
-      how: "",
-      entries: entries.slice(p * MAX_ENTRIES, (p + 1) * MAX_ENTRIES),
-      routes: { out: [], in: [], within: null },
-    })),
-    boxes: "none",
-    claude: "ready",
-    vault: "ready",
-    messages: "ready",
-    accounts,
-    entries,
-    routes: [],
-    job: { settingsWritable: true, connections: null },
-    counts: { projects, accounts: accounts.length, services: entries.length, routes: 0 },
-  };
-}
-
-/**
- * `model` with `n` routes, the first `out` of them from its first project to the next ones in turn, the rest between
- * projects spread over the list, each to the one some rows on, all working: what `mapView` gets with that many routes.
- */
-function withRoutes(model: ConnectionsModel, n: number, out = 0): ConnectionsModel {
-  const ps = model.projects.map((p) => ({ ...p, routes: { out: [] as ModelRoute[], in: [] as ModelRoute[], within: null } }));
-  const end = (i: number) => ({ id: ps[i]!.id, title: ps[i]!.title, listed: true });
-  const routes: ModelRoute[] = [];
-  for (let k = 0; k < n; k++) {
-    const [a, b] = k < out && k + 1 < ps.length ? [0, 1 + k] : [(k * 7) % ps.length, (k * 7 + 1 + (k % 13)) % ps.length];
-    if (a === b || routes.some((r) => r.key === `${ps[a]!.id}>${ps[b]!.id}`)) continue;
-    const route: ModelRoute = { key: `${ps[a]!.id}>${ps[b]!.id}`, from: end(a), to: end(b), within: false, state: { tone: "success", word: "Working", reason: null } };
-    routes.push(route);
-    ps[a]!.routes.out.push(route);
-    ps[b]!.routes.in.push(route);
-  }
-  return { ...model, projects: ps, routes, counts: { ...model.counts, routes: routes.length } };
-}
-
-/**
  * Projects with `MAX_ENTRIES` distinct services each, and the budget in milliseconds of `mapView` three times (without a
  * selection, a service and an account selected). Measured on a quiet machine at the sizes: about 19, 70 and 350 ms;
  * with a walk over the projects for each node, 680 ms already at 100 and 4.6 s at 300, so it fails at the first.
@@ -1120,7 +1072,7 @@ test("N10: the map's projects per node come from one index: the map with it is e
   const m = connectionsModel(inputs());
   const twice = { ...m, projects: m.projects.map((p) => (p.entries === null ? p : { ...p, entries: [...p.entries, ...p.entries] })) };
   const none: Selection[] = [{ kind: "service", key: "none" }, { kind: "account", key: "none" }];
-  for (const sel of [...selections(twice).filter((s) => s !== null), ...none]) assert.deepEqual(projectIndex(twice)(sel), projectsByWalk(twice)(sel), JSON.stringify(sel));
+  for (const sel of [...selections(twice).filter((s) => s !== null), ...none]) assert.deepEqual(projectIndex(twice.projects)(sel), projectsByWalk(twice)(sel), JSON.stringify(sel));
 });
 
 // ---- The screen, by its source -------------------------------------------------------------------

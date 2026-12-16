@@ -1,5 +1,5 @@
 import { BOX_TEXTS } from "./boxes-texts";
-import type { BoxPart, ConnectionsModel, Known, ModelAccount, ModelProject, ModelRoute, RouteEnd } from "./connections-model";
+import { projectIndex, type BoxPart, type ConnectionsModel, type Known, type ModelAccount, type ModelProject, type ModelRoute, type RouteEnd } from "./connections-model";
 import type { Mark } from "./claude-view";
 import type { Tone } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -352,6 +352,9 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     if (searching && rows.length === 0) return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noRouteMatch, hint: null } };
     return { tiles, columns, notices, sections: [section("routes", CONNECTION_TEXTS.routes, rows, { count: String(rows.length), empty: rows.length === 0 ? CONNECTION_TEXTS.noRoutes : null })], empty: null };
   }
+  // By account and by service: each section's projects come from one index of the projects shown, made once, never
+  // from a walk over them per section (`projectIndex`).
+  const projectsOf = projectIndex(shown);
   if (state.pivot === "accounts") {
     if (model.claude !== "ready") return unknown(model.claude);
     const none = section(
@@ -366,16 +369,14 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
       return section(
         `account:${a.name}`,
         part.name,
-        shown.filter((p) => p.account === a).map((p) => pick(p, "accounts")),
+        projectsOf({ kind: "account", key: a.name }).map((p) => pick(p, "accounts")),
         { mark: part.mark, ...accountFacts(a) },
       );
     });
     return finish(none.rows.length > 0 ? [...sections, none] : sections);
   }
   if (model.vault !== "ready" || model.entries === null) return unknown(model.vault);
-  const sections = model.entries.map(({ entry, label }) =>
-    section(`entry:${entry}`, label, shown.filter((p) => p.entries?.some((e) => e.entry === entry)).map((p) => pick(p, "services"))),
-  );
+  const sections = model.entries.map(({ entry, label }) => section(`entry:${entry}`, label, projectsOf({ kind: "service", key: entry }).map((p) => pick(p, "services"))));
   const none = section("no-services", CONNECTION_TEXTS.noServices, shown.filter((p) => p.entries?.length === 0).map((p) => pick(p, "services")));
   return finish(none.rows.length > 0 ? [...sections, none] : sections);
 }
