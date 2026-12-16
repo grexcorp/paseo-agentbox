@@ -3158,11 +3158,15 @@ once the changes queued before it landed, right before its files; nothing else i
 the write, and a check that refuses leaves the files and the values held as they were.
 A wait in the queue is a wait like any other: a switch saved while a change waits there is seen (TK6, SL5).
 Only a first start's secret (`open`, SC2) is written without one.
-The type holds it: `keys.ts` holds no `DataFolder`, only a `KeyFolder` (`server/switchboard/key-folder.ts`), which
-writes the keys only for a first start's secret (`open`) or in `write`, which awaits the change's `KeyCheck` itself
-right before the files; a write without it, also through a helper module, is a type error. What the type does not
-hold: `keys.ts` handing `write` another check than the change's, or asking the check before the queue; the tests
-below catch both.
+What the type holds: `keys.ts` imports no `DataFolder` and gets only a `KeyFolder`
+(`server/switchboard/key-folder.ts`), which writes the keys only for a first start's secret (`open`) or in `write`,
+which awaits the `KeyCheck` it is handed right before the files; in `keys.ts` a write of the keys past `write` is a type
+error. A `KeyCheck` is a plain function, so the type does not hold that the check handed to `write` is the change's own
+and asked at its turn rather than when the change is queued; the tests below hold that: the two SK7 tests in
+`test/sb-keys.test.ts` the order of the check, and the two interleave tests that a switch saved while the change waits
+refuses it.
+The gap left: a module that holds the plugin's `DataFolder` (`index.ts`, `takeover.ts`) could write into
+`switchboard/` by path or build its own `KeyFolder` (`KeyFolder.in`) and write with any check, and no check sees it.
 
 **Test:**
 
@@ -3383,7 +3387,7 @@ Switching back closes the listener and frees the port, and the part does nothing
 The import is refused while the document says `agent-vault` (also while the part waits for the port), with one sentence,
 and writes nothing.
 It reads the settings again after reading Switchboard's files, when its write of the keys has its turn in the keys'
-queue, right before it (SK7, held by the type of the keys' folder), and that last read decides: a switch saved meanwhile, while Switchboard's files are read
+queue, right before it (SK7), and that last read decides: a switch saved meanwhile, while Switchboard's files are read
 or while the write waits for a change queued before it (a token's), refuses it.
 *Rest window:* a switch saved while the keys themselves are being written is not seen; the part then does the job with
 the keys as that write leaves them, and the takeover record follows them.
@@ -4292,8 +4296,8 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 The service token is stored only as its SHA-256 hash (SK3), never returned or logged; `token.set` refuses while
 Switchboard does the job, with the settings unread or the keys refused, each with one sentence for the screen, and
 stores nothing.
-It reads the settings again when its write has its turn in the keys' queue, right before it (SK7, held by the type of
-the keys' folder), and that last read decides: a switch back saved while the write waits there, behind the import's, refuses it.
+It reads the settings again when its write has its turn in the keys' queue, right before it (SK7), and that last read
+decides: a switch back saved while the write waits there, behind the import's, refuses it.
 There only a switch counts: the listen port is decided by the first read, once the applies under way settled, so a port
 saved meanwhile, which the part is still to bind, refuses nothing.
 *Rest window:* a switch saved while the hash itself is being written is not seen.

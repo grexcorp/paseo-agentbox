@@ -3,10 +3,10 @@
 // written with every change in one `writeTogether` and checked on every open, so a set whose change was cut off
 // between its files is refused rather than used. They are written only through `DataFolder` (folder 0700, files 0600).
 //
-// This module alone holds the data folder the keys are written to (`KeyFolder`), and writes them only in two ways: a
-// first start's secret (`open`), and a change that awaits the decision it rests on (`KeyCheck`) itself, right before
-// its files (`write`). So `keys.ts`, and any module it hands its folder to, can write the keys only after the check:
-// a write without it is a type error there (docs/invariants.md SK7).
+// `KeyFolder` writes the keys only in two ways: a first start's secret (`open`), and a change that awaits the check it
+// is handed (`KeyCheck`) right before its files (`write`). So `keys.ts`, which gets only a `KeyFolder`, writes the keys
+// only after a check: a write past `write` is a type error there. That the check is the change's own, asked at its
+// turn, the tests hold; docs/invariants.md SK7 names them and the gap a module with the `DataFolder` leaves.
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { DataFolder, FileWrite } from "../data-dir";
