@@ -72,7 +72,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 export const LIMITS = { paseoCallMs: 10_000, paseoCreateMs: 30_000, cliMs: 30_000 };
 /** How long, in real time, the end of a run waits for the plugin's stop. */
-const STOP_LIMIT_MS = 10_000;
+export const STOP_LIMIT_MS = 10_000;
 
 export type ProjectKey = "alpha" | "beta" | "gamma";
 export const PROJECTS: Record<ProjectKey, { id: string; name: string; renamed: string; root: string }> = {
@@ -328,6 +328,9 @@ const WRITE_OPS = new Set(["agent.create", "agent.send", "agent.setMetadata", "a
 
 // The world of the run under way, for the hooks on Node's HTTP server below.
 let current: World | null = null;
+// The story of a run whose stop did not end within `STOP_LIMIT_MS`: that stop may still run and reach the hooks,
+// so no later run in this process can be trusted, and each fails at once.
+let stuckStop: string | null = null;
 const als = new AsyncLocalStorage<Who>();
 
 /**
@@ -391,6 +394,8 @@ export class World {
   live = 0;
   private instance = 0;
   private stopPlugin: (() => Promise<void>) | null = null;
+  /** A stop that ran past `STOP_LIMIT_MS` and may still run; null otherwise. */
+  private stopping: Promise<void> | null = null;
   private clock = Date.parse(NOW);
   private port = 0;
   private createdCount = 0;
@@ -419,6 +424,7 @@ export class World {
     readonly s: fc.Scheduler,
     readonly faults: Faults,
   ) {
+    if (stuckStop !== null) throw new Error(`an earlier run's stop never ended, so no later run is reliable:\n${stuckStop}`);
     this.host = createHost();
     this.host.paced.by = (call) => this.paced(call);
     this.cli = inProcessPaseo({ now: () => new Date(this.clock).toISOString(), begin: (call) => this.cliBegins(call) });
@@ -586,7 +592,10 @@ export class World {
       if (this.live !== 0) await this.withinStopLimit(this.stop());
     } finally {
       current = null;
-      rmSync(this.host.dir, { recursive: true, force: true });
+      const remove = () => rmSync(this.host.dir, { recursive: true, force: true });
+      // A stop still running may write its files: they go when it ends.
+      if (this.stopping === null) remove();
+      else void this.stopping.then(remove, remove);
     }
   }
 
@@ -606,7 +615,12 @@ export class World {
   private async withinStopLimit(stopping: Promise<void>): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`the plugin did not stop within ${STOP_LIMIT_MS} ms:\n${this.story.join("\n")}`)), STOP_LIMIT_MS);
+      timer = setTimeout(() => {
+        const story = this.story.join("\n");
+        stuckStop = story;
+        this.stopping = stopping;
+        reject(new Error(`the plugin did not stop within ${STOP_LIMIT_MS} ms:\n${story}`));
+      }, STOP_LIMIT_MS);
     });
     try {
       await Promise.race([stopping, late]);
