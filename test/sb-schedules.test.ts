@@ -349,11 +349,11 @@ test("the project's own minimum interval applies", async (t) => {
 });
 
 test("the runs are those of the schedule's time zone, including a wall-clock time repeated when summer time ends", async (t) => {
-  // Europe/Berlin leaves summer time on 2026-10-25: 02:30 happens at 00:30 and at 01:30 UTC, an hour apart.
+  // Europe/Paris leaves summer time on 2026-10-25: 02:30 happens at 00:30 and at 01:30 UTC, an hour apart.
   const rules = { agentSchedules: alphaWith({ minIntervalMinutes: 90 }) };
   const daily = { ...VALID, cron: "30 2 * * *", expiresIn: "10d" };
   const cases: Array<[string, Record<string, unknown>, number]> = [
-    ["Europe/Berlin across the end of summer time", { ...daily, timezone: "Europe/Berlin" }, 404],
+    ["Europe/Paris across the end of summer time", { ...daily, timezone: "Europe/Paris" }, 404],
     ["UTC, no time zone", daily, 202],
     ["Asia/Tokyo, no summer time", { ...daily, timezone: "Asia/Tokyo" }, 202],
     ["Asia/Kathmandu, offset 5:45", { ...daily, timezone: "Asia/Kathmandu" }, 202],
@@ -394,7 +394,7 @@ test("a cron expression or time zone the plugin cannot evaluate gets 404 and no 
   ];
   const { create, cli, port } = await ready(t);
   for (const cron of crons) await refusedWithoutCli(cli, await create({ ...VALID, cron }), 404, JSON.stringify(cron), port);
-  for (const timezone of ["Mars/Olympus", "-Europe/Berlin", "Europe/Berlin; id", "../../etc/passwd", "", 1]) {
+  for (const timezone of ["Mars/Olympus", "-Europe/Paris", "Europe/Paris; id", "../../etc/passwd", "", 1]) {
     await refusedWithoutCli(cli, await create({ ...VALID, timezone }), 404, `time zone ${JSON.stringify(timezone)}`, port);
   }
 });
@@ -588,7 +588,7 @@ test("a name with line breaks or control characters stays on one line", async (t
 
 test("the CLI call: a time zone, when given, follows the cron expression", async (t) => {
   const { create, cli } = await ready(t);
-  const body = { ...VALID, timezone: "Europe/Berlin" };
+  const body = { ...VALID, timezone: "Europe/Paris" };
   assert.equal((await create(body)).status, 202);
   assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "604800s", "Switchboard: Daily build check"));
 });

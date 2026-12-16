@@ -205,7 +205,7 @@ function smallestGap(runs: readonly number[]): number | null {
 const TIME_ZONES = [
   undefined,
   "UTC",
-  "Europe/Berlin",
+  "Europe/Paris",
   "Europe/London",
   "America/New_York",
   "America/St_Johns",
