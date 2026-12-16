@@ -31,8 +31,8 @@ chat with the owner uses.
 The tests run without network against a stand-in for the Infisical API (`test/mock-infisical.ts`).
 [docs/infisical-api.md](docs/infisical-api.md) lists the Infisical behavior the plugin relies on, as checked
 against Infisical Cloud.
-[docs/invariants.md](docs/invariants.md) lists the invariants the tests check, each with its test, and how to
-run the random tests with other seeds.
+[docs/invariants.md](docs/invariants.md) lists the invariants the tests check, one file per area in
+`docs/invariants/`, each with its test, and says how to run the random tests with other seeds.
 [docs/review.md](docs/review.md) says how every change is reviewed and its findings fixed, and holds the prompt
 for an outside review and the rules that decide which findings are fixed before a release.
 
@@ -106,14 +106,14 @@ could find a sibling by looking for the same pattern; the same area brings new f
 ([docs/review.md](docs/review.md)).
 
 A class gets a test over the class, not the instance (an invariant over many generated inputs or event
-sequences), listed in [docs/invariants.md](docs/invariants.md). If its change of approach is too big for now,
-fix the instance and add the class below with the planned change; not so for a class that showed
+sequences), listed in its area's file in [docs/invariants/](docs/invariants.md). If its change of approach is
+too big for now, fix the instance and add the class below with the planned change; not so for a class that showed
 itself by new findings in the same area in two review rounds, which is solved at its root before the pull
 request is merged.
 
 ## Known classes
 
-Invariant IDs refer to [docs/invariants.md](docs/invariants.md).
+Invariant IDs refer to the files in `docs/invariants/`, listed in [docs/invariants.md](docs/invariants.md).
 The Switchboard part brought its ten classes along (Switchboard's `CODING_STANDARDS.md`, "Classes"): each is a
 section here or part of one, named there by its old name in italics, so a reference to it still finds its section.
 Each class is a section: its name as the heading (the rest of a long name below it), "How it is handled" with each
@@ -328,7 +328,7 @@ signal or calls another of these functions.
 A source check over these named functions fails on any other, with `stop.end()` as its one named exception; what the
 functions they call do with the signal is not part of it.
 The details, the settings read's share of the stop's time, and what is left as it is: P5 in
-[docs/invariants.md](docs/invariants.md).
+[docs/invariants/stop.md](docs/invariants/stop.md).
 
 **Covered by:**
 
@@ -564,7 +564,7 @@ Labels live in the texts modules or at the button.
 
 **Covered by:**
 
-- L6 in [docs/invariants.md](docs/invariants.md): "L6: every button, toggle and jump label in client/ is in Title
+- L6 in [docs/invariants/look.md](docs/invariants/look.md): "L6: every button, toggle and jump label in client/ is in Title
   Case, and each can be followed to its text" and "L6: every disclosure toggle says Less while open, checked in each
   screen: Boxes' More and Advanced, Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details
   and its text too" in `test/ui-texts.test.ts`, with "L6: the label check follows a label to its text through a view
@@ -607,7 +607,7 @@ One sink (`logSink` in `server/plugin.ts`) puts every line on one line with the 
 Each value in a log text goes through `logPart`, which keeps it on one line and short.
 The Switchboard part uses the same rule: its modules log only through `log` in `createSwitchboard`
 (`server/switchboard/index.ts`), which puts the whole line on one line with that `oneLine` (re-exported by
-`server/switchboard/texts.ts`; where else the part uses it: [docs/invariants.md](docs/invariants.md), "Log lines") and
+`server/switchboard/texts.ts`; where else the part uses it: [docs/invariants/log-lines.md](docs/invariants/log-lines.md)) and
 hands it to the sink.
 A source check fails on any other way to the console or the process's output in the daemon's code (by name, through
 the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see)
@@ -1388,8 +1388,8 @@ A text the plugin shows (the tabs, a log line, an agent's instructions) builds e
 (`REPLY_LIMIT`, `RATE_LIMIT_DEFAULT`, `PORT_RETRY_MS`), and a test compares the text with the constant.
 Numbers in the prose of docs/ that a reader needs (limits, sizes, intervals) stand there by hand on purpose and no
 test checks them: a change of such a constant searches docs/ for its old value.
-A test name the docs quote (in docs/invariants.md, and in this section's Covered by lists) is the name of a test in `test/`,
-in the file the docs name with it.
+A test name the docs quote (in docs/invariants.md and docs/invariants/, and in this section's Covered by lists) is
+the name of a test in `test/`, in the file the docs name with it.
 A fact about what a part may write, refuse or leave (the badge SL1 replaces, a reply after a stop SX7 allows, what the
 Connections tab writes N7 lists) stands at its invariant; docs/limits.md, docs/security.md and the CHANGELOG link
 there.
@@ -1413,7 +1413,8 @@ other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/` (a key built at r
   its default, the port retry" (`test/sb-messages-view.test.ts`), "the number in a session lifetime's and an account
   name's refusal comes from its constant, the one the settings check with" (`test/caps.test.ts`), "the tab says how
   often an agent is moved at most by the pause the move decision keeps" (`test/claude.view.test.ts`)
-- SL1, SX7 and N7 (docs/invariants.md)
+- SL1 in docs/invariants/messages-listener.md, SX7 in docs/invariants/across-stages.md and N7 in
+  docs/invariants/connections.md
 - "FC_SEED is taken at each end of the seed range and refused one past it", "the seed CI draws lies in the range
   propertyOptions takes" and "seed source check: outside test/property.ts, nothing in test/ or scripts/ reads FC_SEED
   or FC_RUNS" (`test/property-seed.test.ts`)

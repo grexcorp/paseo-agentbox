@@ -49,7 +49,7 @@ import { propertyOptions } from "./property";
 
 /*
  * The Claude account model: what a check's answer means (C1), the pace and the limit, the token's
- * end, and the choice of an account (C4, C5). See docs/invariants.md. The seed is fixed so a run is
+ * end, and the choice of an account (C4, C5). See docs/invariants/claude-accounts.md. The seed is fixed so a run is
  * reproducible; set FC_SEED and FC_RUNS to explore further.
  */
 

@@ -18,7 +18,7 @@ import { propertyOptions } from "./property";
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
  * command, how an action's outcome is told without passing its output on, the jobs, and the stop.
- * See docs/invariants.md. The seed is fixed so a run is reproducible; set FC_SEED and FC_RUNS to
+ * See docs/invariants/boxes.md. The seed is fixed so a run is reproducible; set FC_SEED and FC_RUNS to
  * explore further.
  */
 

@@ -1,4 +1,4 @@
-// The listener's answers have one home (docs/invariants.md SL8): each refusal's status and body come from its reason
+// The listener's answers have one home (docs/invariants/messages-listener.md SL8): each refusal's status and body come from its reason
 // through `REFUSAL_STATUS` in `server/switchboard/texts.ts`, the only place that builds a `Response`, and the table in
 // docs/messages.md, "Status codes", is that table, so the page and the code cannot say different things.
 import { test } from "node:test";

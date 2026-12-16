@@ -220,13 +220,13 @@ message or a reply; a thread list that could not be read whole shows the error, 
 
 Every answer to a refused request comes from one table in the code (`REFUSAL_STATUS` in
 `server/switchboard/texts.ts`), and this is that table: a test holds the two together (SL8 in
-[invariants](invariants.md)). A reason is the word the plugin's log names for a refused request (`failed`: the
+[invariants](invariants/messages-listener.md)). A reason is the word the plugin's log names for a refused request (`failed`: the
 request's handling threw). The checks run one after another and the first that fails answers, so the same body can
 get a `404` from a check made before it is read.
 
 | Status | Body | Reasons |
 |---|---|---|
-| `400` | `{"error":"bad request"}` | `bad-body`: a body SM1 in [invariants](invariants.md) refuses, which also says which fields are ignored |
+| `400` | `{"error":"bad request"}` | `bad-body`: a body SM1 in [invariants](invariants/messages-decide.md) refuses, which also says which fields are ignored |
 | `404` | `{"error":"not found"}` | every other reason: each failed check gets the same answer, so a request learns nothing of which one failed |
 | `413` | `{"error":"too large"}` | `body-too-large`, a body over 16 KB; `text-too-large`, a message's or a reply's text over 4096 bytes |
 | `429` | `{"error":"too many requests"}` | `rate-limited`, over the project's requests per hour; `over-cap`, a schedule at the project's cap |
@@ -279,4 +279,4 @@ counted, listed, deleted or tidied up as an agent schedule, even with the same n
 ## Words
 
 The words this part avoids, and the ones it says instead, are held in one place: `test/sb-words.test.ts` (SB6 in
-[invariants](invariants.md)).
+[invariants](invariants/messages-settings.md)).

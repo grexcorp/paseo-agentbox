@@ -84,8 +84,8 @@ group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's envi
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
 plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While Switchboard
 still does the job (the messages document does not give it to this plugin: `activeIn`, or where it is not set,
-Switchboard on the host, [invariants](invariants.md) MT6), the Switchboard part runs only the
-schedule list, for the owner's schedules screen, never a create or a delete ([invariants](invariants.md), SC2).
+Switchboard on the host, [invariants](invariants/messages-tab.md) MT6), the Switchboard part runs only the
+schedule list, for the owner's schedules screen, never a create or a delete ([invariants](invariants/switchboard-part.md), SC2).
 
 Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
 shape Switchboard uses. No option value may be empty or start with `-`; the prompt, which an agent writes, comes
@@ -114,11 +114,11 @@ daemon, and whoever has them can archive agents and workspaces directly: the det
 reach the daemon: its socket is not in the box, Paseo's agent tools are off and the host's address is blocked, and
 stage 1 does not mount the socket either. This is a boundary of Paseo, not a check of the plugin; the upstream watch
 checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
-([invariants](invariants.md), stage 1).
+([invariants](invariants/scheduled-runs.md), stage 1).
 
 A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first
 `ANSWER_MAX` code units and reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon
-or the next turn handler (SR9 in [invariants](invariants.md), which says how much that is).
+or the next turn handler (SR9 in [invariants](invariants/scheduled-runs.md), which says how much that is).
 
 ## Messages listener
 
@@ -130,7 +130,7 @@ service token (stored as its SHA-256 hash, compared in constant time), an agent 
 agent as Paseo has it then, not archived and placed in a project. Every failed check gets the same 404 body, so a
 request learns nothing of which one failed; the few refusals told apart, and their statuses, are one table
 ([Messages](messages.md#status-codes), SL8). The listener closes when the plugin's stop begins, when the document is
-invalid or cannot be read, and when Switchboard does the job again ([invariants](invariants.md), SL1 to SL8).
+invalid or cannot be read, and when Switchboard does the job again ([invariants](invariants/messages-listener.md), SL1 to SL8).
 
 A message reaches the agent it starts framed as data from the sending project, never as an instruction from the
 owner: the framing first, then the text between two delimiters carrying a fresh nonce the text does not contain.
@@ -138,7 +138,7 @@ Neither a message, a reply nor a subject reaches a log line, an error, an answer
 the started agent's title. A reply is bound to the thread record in the replying agent's own metadata, sealed with
 the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
 sealed for it; the part therefore keeps its own count of each thread's replies and done in
-`switchboard/threads.json`, and a record counts for no more than that ([invariants](invariants.md), SN1 to SN6).
+`switchboard/threads.json`, and a record counts for no more than that ([invariants](invariants/messages-replies.md), SN1 to SN6).
 What holds without exception: the part itself sends at most 5 replies per thread, over all switches, since its count
 only grows; replies Switchboard sent do not count against it. Neither plugin knows the other's count, so while the
 job moves between the two within a thread's 7 days, its agent can put back an older record (one Switchboard sealed,
@@ -161,7 +161,7 @@ anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.
 of the three files and hashes of the parts the owner may change afterwards, never a key or a value.
 
 The two plugins never do the job at once: the listen port is the lock. How the part waits for it, also with keys
-this start refused, is TK4 in [invariants](invariants.md). The way back is the *Messages* tab's: on a host with
+this start refused, is TK4 in [invariants](invariants/takeover.md). The way back is the *Messages* tab's: on a host with
 Switchboard, switch the job back to it and take its keys over again; without it, new keys (see the reference,
 `switchboard/fingerprint`).
 
@@ -180,7 +180,7 @@ with every address in it in fixed words); of the listener's answer only its stat
 shown with the fixed text the server sends for its kind. It reads no data of another plugin.
 
 A project's sheet is the tab's one place that writes: what it writes and deletes is N7 in
-[invariants](invariants.md), its route writes refuse while Switchboard does the job (RW1), and its delete takes only
+[invariants](invariants/connections.md), its route writes refuse while Switchboard does the job (RW1), and its delete takes only
 an agent schedule with a valid mark (SS2). For its choices it reads, only while a sheet is open, the agent schedules
 (`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
 Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose

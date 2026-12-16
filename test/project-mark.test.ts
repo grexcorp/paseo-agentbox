@@ -1,4 +1,4 @@
-// A project's mark before its name (docs/invariants.md, "Look", L9): Paseo's project icon, drawn by one component
+// A project's mark before its name (docs/invariants/look.md, L9): Paseo's project icon, drawn by one component
 // (`ProjectMark` in client/visuals.tsx) in the four lists that name a project, hidden from screen readers, keeping its
 // slot without a reference; the references kept by `useTabProjects`; and the room the mark takes in the layout.
 import { test } from "node:test";

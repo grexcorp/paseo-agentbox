@@ -215,7 +215,7 @@ function fingerprintOf(secretHex: string, tokenHashHex: string | null): string {
 /**
  * The decision a change of the keys rests on: it reads what the change needs (the settings) and throws to refuse
  * it. A change runs it when its turn comes, right before its files are written, so a wait for the changes queued
- * before it counts as a wait like any other (docs/invariants.md SK7).
+ * before it counts as a wait like any other (docs/invariants/switchboard-keys.md SK7).
  */
 export type KeyCheck = () => Promise<void>;
 

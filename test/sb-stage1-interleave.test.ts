@@ -1,5 +1,5 @@
 // Stage 1's class rule (CONTRIBUTING.md, "Known classes", the section on state read at one point of an async flow and
-// used at a later one; docs/invariants.md SR10): the last read before a write decides, and no fresh read is filtered
+// used at a later one; docs/invariants/scheduled-runs.md SR10): the last read before a write decides, and no fresh read is filtered
 // by an earlier decision. Each case lets the owner or Paseo change something right after the n-th call of the turn
 // handler answered, for every n: the run opened again, the job back with Switchboard, the schedule switched off, a
 // second agent in the run's workspace; for a run of an agent schedule also its project's settings for agent schedules
@@ -17,7 +17,7 @@ import { addAlphaRun, ready } from "./switchboard/stage3";
 const WRITES = new Set(["agent.setMetadata", "notifications.send", "agent.archive", "workspace.archive"]);
 
 /**
- * The rest window of a change to the settings (docs/invariants.md SR3): after their last read only the write follows,
+ * The rest window of a change to the settings (docs/invariants/scheduled-runs.md SR3): after their last read only the write follows,
  * but for the workspace's archive, whose decision reads the list of open agents after them.
  */
 const settingsRest = (write: string): ReadonlySet<string> => new Set(write === "workspace.archive" ? ["agents.list"] : []);

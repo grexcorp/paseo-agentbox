@@ -33,7 +33,7 @@ export interface Limits {
    * A read started after it fails closed, so the handler ends within this and the limit of the one write that may
    * be under way then (`paseoCallMs`). The two together are the handler's own bound (`HookShare.boundMs`), and with
    * `HOOK_MARGIN_MS` its share of the request budget (`hookShares`), so a longer limit can fail the part's
-   * registration at start (RB2 in docs/invariants.md).
+   * registration at start (RB2 in docs/invariants/request-budget.md).
    */
   turnAfterMs: number;
   /**

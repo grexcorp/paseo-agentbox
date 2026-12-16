@@ -37,7 +37,7 @@ import { installFakePaseo } from "./switchboard/fake-paseo";
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work, and nothing, also
  * work under way, changes Paseo or sends a notification; work one began before it ends before the
- * stop does; once the stop is over, nothing lands. See docs/invariants.md.
+ * stop does; once the stop is over, nothing lands. See docs/invariants/stop.md.
  */
 
 /** What every RPC answers once the plugin stopped. */

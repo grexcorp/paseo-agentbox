@@ -8,7 +8,7 @@ Both have rules that make review rounds end.
 
 Every change is reviewed once it is committed and before its pull request is marked ready: one round, by a
 reviewer (a person or a review agent) who comes to the diff fresh, without having worked on the change. It checks
-the diff against the rules in this repository (CONTRIBUTING.md, docs/invariants.md) and against what the change
+the diff against the rules in this repository (CONTRIBUTING.md, docs/invariants/) and against what the change
 set out to do.
 A change to docs or texts only needs green CI.
 
@@ -33,7 +33,7 @@ review by a reviewer who has not seen the first review's findings.
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
 to agents). Do not change any file; report only.
 
-Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages, switchboard-move), CONTRIBUTING.md (its "Known classes"), docs/invariants.md.
+Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages, switchboard-move), CONTRIBUTING.md (its "Known classes"), docs/invariants/ (one file per area, listed in docs/invariants.md).
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
@@ -71,8 +71,8 @@ The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `pa
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
 this plugin; it changes something in Paseo only while the job is this plugin's (`activeIn:
-"agent-vault"`, or not set on a host without Switchboard: `jobAssigned`, docs/invariants.md, MT6); what it
-does before that is listed in docs/invariants.md, SC2. Its stage 1
+"agent-vault"`, or not set on a host without Switchboard: `jobAssigned`, docs/invariants/messages-tab.md, MT6); what it
+does before that is listed in docs/invariants/switchboard-part.md, SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
 and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
 request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
@@ -153,7 +153,7 @@ Severity:
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
   while its pair is not allowed, also with an older record put back into the agent's metadata
-  (except the rest window SN4 in docs/invariants.md names: while the job moves between the two
+  (except the rest window SN4 in docs/invariants/messages-replies.md names: while the job moves between the two
   plugins within a thread's 7 days, an older record put back gets the thread at most 5 replies
   beyond its limit from this plugin, plus whatever Switchboard allowed; the part itself sending a
   sixth reply on one thread is a blocker without exception); or the turn handler's
@@ -170,13 +170,13 @@ Severity:
   secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the
   settings); the import replaces the keys while the document says `agent-vault`; or the part acts
   while another server holds the listen port, or while keys this start refused leave the listen port
-  unknown, as TK4 in docs/invariants.md states it.
+  unknown, as TK4 in docs/invariants/takeover.md states it.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a
   request ID or a token reaches the plugin's logs, files, notifications or RPC answers;
   CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set where invariant C3 in
-  docs/invariants.md says it is not; automatic switching moves an agent while it is off, or to an
+  docs/invariants/claude-accounts.md says it is not; automatic switching moves an agent while it is off, or to an
   account that may not be chosen automatically or is at its limit for the agent's model.
 - minor: everything else.
 
