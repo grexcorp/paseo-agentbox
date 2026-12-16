@@ -28,7 +28,7 @@ import type { Deadline } from "../deadline";
 import type { CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
 import { agentSchedulesOf, everyAgentSchedule, type AgentSchedule, type CliDeps, type UnclearCreates } from "./agent-schedules";
-import { THREAD_KEY, THREAD_LIFETIME_MS, agentScheduleOf, canMark, verifyThread, type ThreadRecord } from "./keys";
+import { THREAD_KEY, THREAD_LIFETIME_MS, agentScheduleOf, canMark, verifyThread, type BadgeKey, type ThreadRecord } from "./keys";
 import type { Limits } from "./limits";
 import type { Counted } from "./rate";
 import type { AgentNow, Reads, ReadsModule } from "./reads";
@@ -484,12 +484,12 @@ export type OwnerDeleteRefusal =
 
 /**
  * The owner's delete on the settings screen: one `ls`, then the settings, last: only while the part does the job
- * (fail closed when they cannot be read), and then the schedule: only one whose mark, signed with `secret`, verifies
- * for the project it names, whichever that is, and that Paseo has not completed. It reads no project list and no
- * project's rules: the owner's own action needs no other rule.
+ * (fail closed when they cannot be read), and then the schedule: only one whose mark, signed with the secret `keys`
+ * hold after that read, verifies for the project it names, whichever that is, and that Paseo has not completed. It
+ * reads no project list and no project's rules: the owner's own action needs no other rule.
  */
 export async function decideOwnerDelete(
-  secret: Buffer,
+  keys: BadgeKey,
   reads: Reads,
   active: (settings: Settings) => boolean,
   id: string,
@@ -500,6 +500,7 @@ export async function decideOwnerDelete(
   if (settings.state === "unread") return { ok: false, why: "settings-unread", error: settings.error };
   if (settings.state === "invalid") return { ok: false, why: "settings-invalid" };
   if (!active(settings.values)) return { ok: false, why: "inactive" };
-  const schedule = everyAgentSchedule(secret, listed.rows).find((s) => s.listed.id === id);
+  // The secret as held now, after the last read: keys taken over while the reads ran sign the marks that count.
+  const schedule = everyAgentSchedule(keys.secret, listed.rows).find((s) => s.listed.id === id);
   return schedule === undefined ? { ok: false, why: "unknown" } : { ok: true, schedule };
 }

@@ -67,7 +67,7 @@ import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } 
 import type { PluginHost, PaseoCalls } from "../stop";
 import { scheduleName, type CliDeps } from "./agent-schedules";
 import { decideDone, type DoneDecision, type DoneDecisionDeps } from "./done-decision";
-import { THREAD_KEY, newMark, sealThread, type ThreadRecord } from "./keys";
+import { THREAD_KEY, newMark, sealThread, type BadgeKey, type ThreadRecord } from "./keys";
 import type { AgentNow, Reads } from "./reads";
 import {
   decideDelete,
@@ -614,13 +614,13 @@ export async function deleteOwnSchedule(ctx: RequestContext, id: string): Promis
  * left of the screen's one time limit when it starts.
  */
 export async function deleteOwnerSchedule(
-  secret: Buffer,
+  keys: BadgeKey,
   reads: Reads,
   active: (settings: Settings) => boolean,
   cli: () => CliDeps,
   id: string,
 ): Promise<OwnerDeleteRefusal | { ok: true; deleted: Deleted }> {
-  const decided = await decideOwnerDelete(secret, reads, active, id);
+  const decided = await decideOwnerDelete(keys, reads, active, id);
   if (!decided.ok) return decided;
   return { ok: true, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }

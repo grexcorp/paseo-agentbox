@@ -360,7 +360,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     await applied();
     const opened = await keys;
     if (opened === null) throw rpcError.storeUnusable();
-    const outcome = await deleteOwnerSchedule(opened.secret, reads, doesTheJob, cli, id);
+    const outcome = await deleteOwnerSchedule(opened, reads, doesTheJob, cli, id);
     if (!outcome.ok) {
       switch (outcome.why) {
         case "unlisted":
