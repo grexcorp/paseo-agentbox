@@ -1,0 +1,124 @@
+# Assignment
+
+Code: `shared/assignment.ts`, `shared/hosts.ts`
+
+Property tests over generated catalogs and entry lists, all in `test/assignment.properties.test.ts`.
+Single entries are never left out, so two single entries on one host would clash in the session. No change
+the picker applies adds such a pair, also when the saved list changed since the picker showed it (A4-stale);
+A1 and A4 start from lists without such a pair.
+
+### A1
+
+For a list the picker can produce, no two services of the expansion share a host:port key; for any list, the only
+clashes left are between two single entries.
+*Narrowed:* the plan said "never", but a single entry is never left out.
+
+**Test:**
+
+- "A1: the services of an assignment never share a host:port key"
+
+### A2
+
+Every service of the expansion is in the catalog, appears once and is reached by a single entry or a whole bundle;
+`dropped` is exactly the entries with nothing behind them in the catalog; the order of the entries does not matter.
+*Narrowed:* "reaches nothing" means "has no service in the catalog"; an entry whose services are all left out or already
+reached is not dropped.
+
+**Test:**
+
+- "A2: services come from the catalog, entries that reach nothing are dropped"
+- "A2: the order of the entries does not matter"
+
+### A3
+
+Single entries are always kept; a bundle member that clashes is in `leftOut` (with the bundle, the service it clashes
+with and the shared keys), never in `services`; every member of a whole bundle is either used or left out.
+
+**Test:**
+
+- "A3: single entries win; a clashing bundle member is left out, not used"
+
+### A4
+
+From a list the picker can produce, no change ends in two single entries on one host, also over many steps from an empty
+list.
+Covers the changes the picker offers, plus whole-bundle switches, switching any service on or off and `preferService`
+called directly.
+*Narrowed:* only from lists without two clashing single entries.
+
+**Test:**
+
+- "A4: no change the picker offers ends in two single entries on one host"
+- "A4: the switches without a pick from the picker"
+
+### A4-stale
+
+A change the picker decides on the list it shows and applies to another list, as saved meanwhile elsewhere, never ends
+in two single entries on one host: switching on a service that clashes with one the saved list uses leaves that list as
+it is.
+Added in the final review: the picker checked the list on screen and wrote to the saved one.
+
+**Test:**
+
+- "A4-stale: a change decided on the list shown and applied to the list saved by then adds no clash"
+- plus the example "final review: switching on a service that clashes with one saved meanwhile leaves the list as it is"
+
+### A5
+
+Switching a service off removes it entirely, keeps every other single entry and keeps every other member of the split
+bundles that was used before.
+
+**Test:**
+
+- "A5: switching a service off removes it and keeps the rest of its bundles"
+- plus the examples "a member left out only for the service switched off comes in" and "switching off keeps the members
+  used before over what another bundle could now bring"
+
+### A5b
+
+Switching a service off brings in every member of its split bundles that then clashes with nothing used.
+
+**Test:**
+
+- "A5b: switching a service off brings in the members of its bundles that clash with nothing"
+
+### A6
+
+Taking a left-out service (`preferService`) makes it used and no longer left out.
+
+**Test:**
+
+- "A6: taking a left-out service makes it used"
+
+### A7
+
+The summary mentions left-out services exactly when `leftOut` is non-empty, with their count.
+
+**Test:**
+
+- "A7: the summary mentions left-out services exactly when there are some"
+
+### A8
+
+Switching one service on has one rule, `switchServiceOn` (the list with it as a single entry, or the list as it is with
+the clash, said in the picker's words), which the Agent Vault tab's picker and Add the Service both take.
+Add the Service, which the Connections tab's sheet offers a project without the messages service (`addSingleService`),
+applies it to the project's list as saved: the same list the picker's switch makes, refused by a code
+(`AddServiceProblem`) on a clash (with the services it clashes with, never their host), when the catalog does not list
+the service or past a cap of the list (`OwnListProblem`, which `setAssignment` and `changeProjectList` give and the
+Agent Vault tab words by `OWN_LIST_TEXTS`), and no write when the project has the service already (by a single entry or
+a bundle); the sheet words the code for the button before it is pressed and for its toast alike (`addServiceWorded`,
+N14).
+A list made from the one a project has is changed through one function (`changeProjectList`, which
+`client/project-services.tsx` calls too); in client/ a service is switched on only through `switchServiceOn` (the
+picker) or `addSingleService` (the sheet's write and its preview, which tries the write on the document as read),
+`setSingleService` is called only to switch one off, and `setAssignment` only to drop a project's own list.
+
+**Test:**
+
+- "A8: Add the Service (the Connections tab) is the picker's switch-on applied to the project's list: the same list,
+  refused by its code on a clash (naming the services it clashes with), when the catalog does not list it or past a cap
+  of the list, and no write when the project has it already"
+- "A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or
+  addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list
+  (null); a list made from the one a project has goes through changeProjectList"

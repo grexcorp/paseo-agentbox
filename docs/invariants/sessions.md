@@ -1,0 +1,230 @@
+# Sessions
+
+Code: `server/sessions.ts`, `server/plugin.ts`
+
+Most of these are checked by the session model: random event sequences against the real plugin and two mock
+Infisicals (`test/session-model.ts`, which also defines each check), in `test/session.model.test.ts`, test
+"session model: S1, S2, S3, S4, S5-renew, S6 and S7 hold in full over random event sequences". The same file
+holds fixed examples, the smallest cases found; each is listed below with the invariant it checks.
+
+After the events have settled, every run goes on the same way: when the events stopped the plugin, S1-lost is
+checked at the stop and the plugin starts anew on the same data folder, as after a restart; then one launch
+per project, the leftover rounds and the renewal round; then a stop of its own. So S2-latest, S1-lost and
+S5-renew are checked in runs with a stop too.
+
+The operations S1 speaks of are a panel revoke of a project, a stop, a connection change and a credential
+change (save or delete).
+
+### S1
+
+Once everything has settled, no session an operation must end (created before it completed, or asked for before that) is
+still active in Infisical, unless a revocation failed and the log says so.
+Sessions whose answer was lost are left to S1-lost.
+
+**Tests:**
+
+- model
+- "example: an assignment changed and changed back does not revoke a session that fits"
+- "example: a stop that runs out of time says so"
+- in `test/stop.test.ts`: "a stop whose read of the settings fails still revokes with the connection in use, logging in
+  again", "a stop whose read of the settings says invalid still revokes with the connection in use, logging in again"
+
+### S1-known
+
+Sessions the plugin had before an operation began are revoked when it completes (unless another such operation was still
+running when it began).
+
+**Tests:**
+
+- model
+
+### S1-strict
+
+The rest of S1 at completion: also sessions under way when the operation began or asked for while it ran, and operations
+that began while another one ran.
+
+**Tests:**
+
+- model
+- "example: a panel revoke waits for a session of the project that is being created"
+- "example: a stop waits for a session that is being created"
+- "example: a connection change waits for a session that is being created"
+- "example: a credential change waits for a session that is being created"
+- "example: a credential change during a connection change runs after it"
+- "example: a stop during a credential change"
+
+### S1-handout
+
+No launch that starts after an operation completed gets a session that operation had to end.
+
+**Tests:**
+
+- model
+- "example: a stop during a credential change"
+
+### S1-stop
+
+A stop that ran out of time says so in the log when sessions it had to end are still active.
+*Narrowed:* such a stop is excused from S1-known and S1-strict, because Paseo ends the plugin then and the next start's
+leftover check revokes the rest; S1 still applies.
+
+**Tests:**
+
+- model
+- "example: a stop that runs out of time says so"
+
+### S1-lost
+
+A session Infisical created although its answer never reached the plugin is revoked once the leftover checks had their
+turn.
+The one excuse: the session belongs to a connection that was replaced, and the log says sessions of a replaced
+connection may stay active until they expire.
+A connection whose change was saved but which a stop overtook before it was applied counts as replaced: the next start
+uses the new one, and the stop retires the old client.
+In a run with a stop it is checked at the stop too, where a session of the connection in use is also excused when the
+stop's log says the next start's check revokes it; then the plugin starts anew and that check must revoke it.
+At the stop, a session of the connection in use is also excused when the stop's log says the sessions of the connection
+in use at the stop may stay active until they expire.
+The plugin logs that line when a check for that connection is still noted and the stop leaves nothing to the next start:
+the settings could not be read in time, they make another connection, or the stop's time was up before its turn decided
+(P5).
+*Corrected in the final review:* the check excused every lost session as soon as any such line was in the log, and runs
+with a stop were not checked.
+The same holds for a credential change a stop overtook.
+
+**Tests:**
+
+- model
+- "example: a session request without an answer while leftovers are listed is looked for later"
+- "example: a session request without an answer is looked for after a connection change"
+- "example: a session request without an answer before a stop is looked for at the stop"
+- "example: a session request without an answer at a stop that overtakes a connection change is not left to the next
+  start"
+- "example: a session request without an answer before a stop that cannot read the settings in its share may stay, and
+  the log says so"
+
+### S1-over
+
+A session is not revoked while it fitted the assignment all along and nothing else (an operation, another connection, a
+catalog change or read) ended it.
+
+**Tests:**
+
+- model
+- "example: a launch that runs out of time during its workspace lookup does not stop renewals"
+- "example: an assignment changed and changed back does not revoke a session that fits"
+
+### S2
+
+A launch's token comes from a connection whose Infisical, project and credential files match settings saved before the
+launch ended, and its proxy URL, CA file, Git URLs and general-proxy flag all come from one such settings version; the
+session belongs to the launch's project.
+A proxy CA whose write waits while the proxy changes is dropped.
+
+**Tests:**
+
+- model
+- "example: a stop during a credential change"
+- "example: an assignment saved while a connection change revokes reaches the launches waiting for it"
+- "example: an assignment changed and changed back does not revoke a session that fits"
+
+### S2-latest
+
+Once everything has settled, a launch gets the connection and the variables of the settings as last saved.
+Added in PR 2: S2 alone allows an older consistent snapshot.
+
+**Tests:**
+
+- model
+- "example: a credential change during a connection change keeps the settings as saved"
+- "example: a stop during a credential change"
+- "example: an assignment saved while a connection change revokes reaches the launches waiting for it"
+
+### S3
+
+A launch that starts after a successful catalog refresh gets no service its assignment (any version current while the
+launch ran) does not reach with the catalog the refresh returned or a later one.
+
+**Tests:**
+
+- model
+- "example: a catalog refresh does not join a read that began before it was asked for"
+- "example: a stop during a credential change"
+- "example: an assignment saved while a connection change revokes reaches the launches waiting for it"
+- "example: an assignment changed and changed back does not revoke a session that fits"
+
+### S3-asked
+
+The same, checked against the catalog as it was when the refresh was asked for, so a refresh never reports a read that
+began earlier.
+
+**Tests:**
+
+- model
+- "example: a catalog refresh does not join a read that began before it was asked for"
+
+### S4
+
+A launch in a workspace marked untrusted gets no session.
+The model covers created and trusted workspaces; the unknown and unreadable cases are examples.
+
+**Tests:**
+
+- model
+- `test/plugin.test.ts`: "no workspace, history opens and untrusted workspaces get nothing", "hardening: an untrusted
+  workspace stays blocked after a restart even when the metadata write failed", "review 2: an unreadable list of
+  untrusted workspaces blocks sessions until it can be read"
+
+### S5
+
+Concurrent launches of one project share one fetch; a panel revoke in one project does not hold up launches in another
+(only connection and credential changes and stop are host-wide).
+Not checked by the random model.
+
+**Tests:**
+
+- `test/plugin.test.ts`: "concurrent starts in one project share one fetch", "review 3: a panel revoke does not hold up
+  starts in other projects"
+- `test/session.model.test.ts`: "example: a panel revoke does not hold up launches in other projects"
+
+### S5-renew
+
+A session past half its lifetime is renewed at the next launch (or the status says why not); a launch that ran out of
+time never stops its project from renewing.
+
+**Tests:**
+
+- model
+- "example: a launch that runs out of time during its workspace lookup does not stop renewals"
+
+### S6
+
+The client secret, client ID, session tokens and access tokens never appear in logs, RPC answers, errors or the
+settings.
+
+**Tests:**
+
+- model
+- `test/plugin.test.ts`: "no token in logs, status or settings", "source never logs request or response objects whole",
+  "hardening: a login error that repeats the request does not carry the secret", "review 2: a long echoed secret does
+  not leak in part"
+- `test/connection-test.test.ts`: "connection test: nothing secret in the result or the log"
+- `test/credentials.test.ts`: "a pair whose save was cut off between its two files is not used, and says so"
+
+### S7
+
+Once an assignment change or a catalog read has been applied and the project's turn ran, no active session of the
+connection in use holds a service the assignment as last saved does not reach with the catalog as the plugin last read
+it, unless its revocation failed and the log says so.
+Checked after every settle.
+The model also writes a project's entries another way with the same reach (single entries folded into a whole bundle, a
+whole bundle written as its services), which keeps the session.
+Added in the final review: nothing checked that these revocations happen.
+What one connection's fetch found dropped is not shown for the next connection.
+
+**Tests:**
+
+- model
+- "example: a session kept for entries written another way is revoked when a service leaves the bundle"
+- `test/plugin.test.ts`: "final review: a session kept for entries written another way is revoked when a service leaves
+  the bundle", "final review: an older session agents still use is checked against the assignment as it is now"

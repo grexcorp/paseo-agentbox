@@ -1,5 +1,5 @@
 // The plugin's type scale (client/type-scale.ts): its text follows Paseo's Interface size (`theme.fontSize`), as
-// Paseo's own text does (docs/invariants.md, "Look", L10).
+// Paseo's own text does (invariant L10).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginFontSizes } from "@getpaseo/plugin";

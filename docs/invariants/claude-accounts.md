@@ -1,0 +1,303 @@
+# Claude accounts
+
+Code: `shared/claude-model.ts`, `server/claude-accounts.ts`
+
+Property tests in `test/claude.model.test.ts`; the plugin tests in `test/claude.plugin.test.ts` run the real
+request against a stand-in gateway (a local HTTP server). See [Claude accounts](../claude-accounts.md).
+
+### C1
+
+A check goes only to the gateway address of the settings, follows no redirect and carries a placeholder token; a reading
+holds numbers and an error kind, never text of the answer, a request ID or a token, also on disk.
+
+**Test:**
+
+- "C1: a check goes only to the gateway address, as Claude Code asks, with a placeholder token, and keeps no text"
+- "C1: no gateway address, no check; a redirect is not followed"
+- "C1: a check's answer: numbers from Anthropic's headers, else the error the answer shows"
+- "C1: a reading holds no text of the answer, whatever the headers say"
+
+### C2
+
+A move whose agent cannot be opened again or told to go on is still logged, as not continued; the record holds no text
+of the agent.
+No text of an agent is kept or shown, neither its error text nor a prompt.
+
+**Test:**
+
+- "C2: an agent that cannot be opened again or told to go on is listed as not continued; the record holds no text of it"
+
+### C3
+
+Only names that match `ACCOUNT_NAME` (`shared/claude-settings.ts`) reach the settings, the gateway address and
+`CLAUDE_GATEWAY_ACCOUNT`; the open hook sets the project's account over the active one, and nothing for another
+provider, a history view or an untrusted workspace.
+
+**Test:**
+
+- "C3: only names of the pattern go into the settings, the address and the variable"
+- "C3: the open hook sets the account: the project's own over the active one; nothing for another provider, a history
+  view or an untrusted workspace"
+
+### C4
+
+The recommendation, and with it every automatic choice, never picks an account that is flagged, at its limit, failing,
+unchecked for 30 minutes or within 7 days of its token's end.
+
+**Test:**
+
+- "C4: the recommendation never picks an account that is flagged, full, failing, unchecked or about to lose its token"
+- "C4: a flagged account is never switched to; with no account left, nothing moves and the notice says which is free
+  first"
+
+### C5
+
+An agent is moved only with automatic switching on, only off an account at its limit, at most once in 30 minutes, and
+never to the account it is on.
+
+**Test:**
+
+- "C5: a switch only with automatic switching on, only off a full account, at most once per cooldown, never to the same
+  account"
+- "C5: a failed turn at the limit moves the agent, opens it again and tells it to go on; not again within the cooldown"
+
+### C6
+
+Paseo's usage list gets one card per listed account and the agent's own account in its popover, with the two limits,
+their pace, *Active* and the token's end, or the error text instead of numbers.
+
+**Test:**
+
+- "C6: Paseo's usage cards: every account, the agent's own in its popover, numbers with pace, Active and the token's
+  end"
+
+### C7
+
+An agent that stopped at a limit with every other account full, with switching on, waits, also across a restart, and
+goes on (opened again, told to continue) once the account it would get at its next open has room by a check (for its
+model, which the wait keeps across a restart, also by a check with that model made in the last half hour that told its
+limit, which is made first when there is none), while switching is on: switched off, also while that check runs, it
+keeps waiting (`resumeAccount` gives no account then, and C12 stops what was decided before); at most once, and a
+failure to open it again is told.
+The move its open would make to that account is kept first, with its model, so the open after it gets the account the
+log and the notification name.
+It leaves the list once it was told to go on, or once its reopening or message failed while the resume's decision still
+held (told, as above), and only the wait the resume decided on: a message that fails after a settings change or the
+stop's begin made the decision stale (C12) leaves it waiting (a message to the agent has ended the wait already), and a
+wait its new turn wrote meanwhile (stopped at a limit again) stays; the turn that message starts is not taken for
+someone writing to it, also in the log (as Paseo 0.21.2 runs agent.turn.before for it before `send` answers, premise
+`turn-before-send-answers`; a hook that comes only after finds no wait left to end and says nothing).
+Writing to it (also while the failed turn is still handled) or archiving it ends the wait, also before the plugin has
+read its files after a start (`endWait` waits for that read, which would otherwise put the wait back).
+
+**Test:**
+
+- "C7: an agent left waiting with every account full goes on once an account has room, also after a restart"
+- "C7: after a restart, a waiting agent goes on at the first hook of any kind, not only an agent's"
+- "C7: a waiting agent someone writes to, or that is archived, is not resumed"
+- "C7: an agent archived while another waiting agent is opened again is not told to go on"
+- "C7: a message while the check after the failed turn runs keeps the agent from waiting"
+- "C7: waiting agents stay put while automatic switching is off, and one that cannot be opened again is reported"
+- "C7: an agent waiting at its model's own limit stays waiting after a restart while only the general check finds room,
+  and goes on once a round's check with its model does"
+- "C7: a waiting agent goes on with an account only once a check with its model finds room there, not by the general
+  check alone"
+- "C7: automatic switching turned off while a waiting agent's account is checked with its model keeps the agent waiting:
+  not opened again, not told to go on"
+- "C7: a waiting agent goes on only while automatic switching is on, and with the move its open would make"
+  (`test/claude.model.test.ts`)
+- "C10: a waiting agent goes on with the account its log names, also when it opens with no model known: its move is kept
+  for that open"
+- "C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it"
+- "C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it, also when
+  agent.turn.before comes only after send answered"
+- "C7: a wait written while a resumed agent is told to go on (its new turn stopped at the limit again) stays: the resume
+  takes off only the wait it saw"
+- "C7: a waiting agent whose message to go on fails while nothing its resume was decided on changed leaves the list, and
+  a notification says it could not go on"
+- "C7: after a restart, an archive or a message that comes while the plugin still reads its files ends the wait the
+  files hold"
+
+### C8
+
+A limit ends with the reset that was ahead when the check found it; a check whose limit has ended says nothing until the
+account is checked again: 30 seconds after the reset, in the next round, or before an agent opens on it.
+A check that failed (no answer, an error other than a refusal) neither ends nor hides a limit found before it, however
+many follow: one rule for the general checks and those with an agent's model (`limitChecks` in
+`shared/claude-model.ts`), and the checks kept, general or with a model, always hold the newest one that told the limit
+(`keepLimitChecks`); the account is still checked just after that limit's reset, with the model for a model's limit.
+Only after the limit's end does a failed general check make the account count as failing.
+While the limit holds, the newest failed check is still told where a failed check is told, and as long (a check older
+than 30 minutes says nothing, with or without the limit): the card says *Problem* with the limit, when it is free again
+and the failure, Paseo's usage card the limit, how long it lasts and the failure, and an agent's open warns of it.
+For a model, once its limit has ended, the account has no room for that model until a check with it finds some.
+
+**Test:**
+
+- "C8: a limit a general check found holds through any run of failed checks until its end; only after it does the newest
+  failed check decide" (generated check sequences)
+- "C8: a weekly limit found before a failed general check counts for an agent's model whose own limit ends earlier"
+- "C8: a run of failed general checks, longer than the checks kept, leaves the account's limit standing and the check
+  just after its reset planned"
+- "C8: an account at its limit whose newest check failed: Paseo's usage card and the open warning tell the failure
+  beside the limit"
+- "C8: an account at its limit whose newest check failed shows the problem, and when it is free again"
+  (`test/claude.view.test.ts`)
+- "C8: a failed check after a limit is told beside it only while it is recent, as without the limit"
+- "C8: an account at its limit whose newest check failed long ago: no warning at an open, as without the limit"
+- "C8: an account at its limit whose newest check failed long ago shows the limit alone, as without the limit"
+  (`test/claude.view.test.ts`)
+- "C8: a refusal ends with the reset that was ahead at the check, not with a later one"
+- "C8: a limit that ended since the last check is no longer known: the account counts as unchecked until checked again"
+- "C8: a full account is checked again just after its reset, and a waiting agent goes on then"
+- "C8: an agent opening after its account's reset, before the next round, gets a fresh check first"
+- "C8: a model's limit that ended since its check is no longer known: no room for that model until it is checked with it
+  again"
+- "C8: a turn that fails at a model's own limit moves the agent to an account whose limit for that model ended since its
+  check, once a check with the model finds room"
+- "C8: a failed check with a waiting agent's model leaves its model's limit standing: the agent waits, and the account
+  is checked with the model just after the reset the refusal named"
+- "C8: keeping only the newest checks never changes what they tell, in general and for a model, however many failed
+  after a limit" (generated check sequences)
+- "C8: a run of failed checks with a waiting agent's model, longer than the checks kept, leaves its model's limit
+  standing and the check just after its reset planned"
+
+### C9
+
+No clock time is made on the daemon: notifications and usage cards say how long; clock times are written only in the app
+(`client/clock.ts`).
+
+**Test:**
+
+- "C9: no clock time is made on the daemon: server/ and shared/ never format one"
+- "C9: no clock time is written on the daemon: usage cards and notifications say how long, the app says when"
+
+### C10
+
+Every unified window of a check's answer is read with whether it refused; a further window that is full without refusing
+limits nothing.
+An account refused for one model counts as full for that model only; accounts are checked with an agent's model (a
+Claude model id from Paseo's view of the agent, its bracket suffix such as `[1m]` dropped at a cost linear in the name
+and a name over `MODEL_TEXT_MAX` (128) none, never the general check's own) only for models agents use now (open and
+waiting agents', and those of moves that hold, also after a restart); every judgment reads an agent's model from one
+place (`modelFor` in `server/claude-accounts.ts`), and a source check keeps any other code from reading `agentModels`;
+for a model, an account has room only when the general check finds room and the newest check with that model that told
+its limit (numbers or a refusal; a failed check tells nothing) found room, or none did; a limit found with a model holds
+until its reset, as a general one does, also while the general check is stale or failed; at both a general limit and the
+model's own, the one that ends later counts; a card says that agents with other models still have room only while the
+general check finds room; opening, moving and resuming an agent only pick accounts with room for its model, and before
+moving an agent after a failed turn the accounts it may move to are checked with its model, as at an open.
+
+**Test:**
+
+- "C10: every unified window of an answer is read, with whether it refused; only windows have numbers"
+- "C10: an account full for one model is full for that model only"
+- "C10: the model an agent is checked with: its model as Paseo reports it, only a Claude model id"
+- "C10: an agent opens on an account with room for its model, though the general check finds room on its own"
+- "C10: a turn that fails at a model's own limit moves the agent, though the general check finds room"
+- "C10: checks with a model only for models agents use now; the general check stays the small one"
+- "C10: the usage card shows further windows, and a model at its own limit"
+- "C10: further windows show as meters, and a model at its own limit as a line of its own"
+- "C10: a Paseo that cannot say an agent's model still gives the agent its account"
+- "C10: a check with an agent's model that failed tells nothing of its limit: a refusal before it still holds for that
+  model"
+- "C10: for an agent's model, an account has room only when the newest check with that model that answered found room
+  (or none did), whatever failed after it" (generated check sequences)
+- "C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads
+  agentModels" (source check)
+- "C10: a turn that fails at a model's own limit, the model known only then, has the other accounts checked with it
+  before a move"
+- "C10: a limit found with an agent's model holds until its reset, also while the general check is stale or failed"
+- "C10: an account at both a general limit and its model's own is free for that model at the later of the two"
+- "C10: for an agent's model, an account at a general limit and the model's own counts as full until the later one, when
+  moving, waiting and ending a move" (generated readings)
+- "C10: a model at its own limit says other models have room only while the general check finds room"
+- "C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters,
+  under 100 ms"
+
+### C11
+
+A move to another account ends once a check finds room on the account left (for the model of the move, when its own
+limit ends last), at the latest at the reset it named (at both a general limit and the model's own, the later one);
+every round checks every account, also one at its limit, and with the model of each move that holds, also after a
+restart.
+A close or an archive of the agent ends its move, also one that comes after a restart before the plugin has read its
+files (the move is taken off once that read is over, which would otherwise put it back).
+
+**Test:**
+
+- "C11: a move ends once the account it left has room again by a check, not only at the reset it named"
+- "C11: a full account is checked in every round, and a move ends once the account left has room again"
+- "C11: after a restart, a move made at a model's own limit ends once a round's check with that model finds room on the
+  account left"
+- "C11: a move off an account at its 5-hour limit and its model's own holds until the model's reset, not the 5-hour one;
+  the agent is not moved again"
+- "C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold"
+
+### C12
+
+A decision about an agent (moving it after a failed turn, leaving it waiting, letting a waiting one go on, the account
+and move at its open) is made by `decidedNow` in `server/claude-accounts.ts` after the last await before it (a
+`Decided`: a class of that file, not exported, with a private field, so an object literal or a copy spread from an older
+decision is a type error, a source check keeps `new Decided` in `decidedNow` and any assertion to `Decided` out, and
+`staleBecause` refuses any other copy, by `Object.assign` or `structuredClone`, at run time, as it lacks the field), on
+one read of the settings: it records the settings object it read (a change replaces it, never changes it), what happened
+to the agent from outside (`AgentChanges`: a message, a close and an archive each count one on; nothing resets or
+deletes a count while the plugin runs, so a close or an archive followed by an opening and a new turn still shows, as
+Paseo 0.21.2 sends an archive of an open agent as agent.archive.after and then agent.close.after (premise
+`archive-then-close`); the agent's own turn that `goOn`'s `Continue.` starts counts nothing, as Paseo 0.21.2 runs
+agent.turn.before for the turn `send` starts before `send` answers (premise `turn-before-send-answers`); a close Paseo
+sends while `goOn` opens the agent again is held apart until Paseo answers, and counts unless Paseo refused the opening,
+as Paseo 0.21.2 sends a close of its own only for an opening that fails, so a close during one that succeeds is
+someone's (premise `close-only-on-failed-open`); one that does not answer in time holds nothing back after `goOn` gave
+up on it) and the agent's wait, the record itself.
+What acts on it (`move` records a move, `wait` a wait, `goOn` opens the agent again and tells it to go on) takes it and
+does nothing once the settings changed, someone wrote to the agent, closed or archived it, or its wait is no longer that
+record (the log names which); `goOn` checks right before opening the agent again and right before telling it, then also
+whether the stop has begun (before the reopening, the stop's refusal of the reload, P1, is the call's error).
+The waiting record is written only by compare and set (`ClaudeStore.replaceWaiting`, the store's one writer of it): it
+replaces an agent's wait only while the record there is the one expected, and does nothing when another is there.
+`wait` and `leave` hand it the wait their decision saw, so a wait written since stays; only a message
+(`agent.turn.before`) and an archive (`forget`) end whatever wait there is (`endWait`); a source check holds who writes
+and with what.
+A move whose reopening such a check stops is recorded as not gone on, and no notification says it goes on; a wait whose
+decision no longer holds once it is recorded gets no notification either.
+A waiting agent stays on the list unless it was told or its reopening or message failed while the decision held, and the
+log says it keeps waiting only while it does (otherwise that it is not told to go on).
+Every move, also one a resume makes, is in the switch log.
+Taking a move off needs no decision; taking a wait off needs the record it takes off.
+The stop's begin does not undo a record already decided (P2).
+
+**Test:**
+
+- "C12: at every await of a decision about an agent, a settings change, a message to it, its archive, its close and a
+  turn after it, or the stop's begin keeps what was decided before from moving it, opening it again, telling it to go on
+  or leaving it waiting" (every step of the code: `step`, each one changed after in turn, in flows where the agent has
+  had a turn)
+- "C12: a waiting agent whose message to go on fails after the settings changed stays on the list, and the log says so"
+- "C12: a waiting agent written to while it is opened again is not told to go on, and the log says it no longer waits"
+- "C12: a waiting agent archived while it is opened again is not told to go on, and the log says it was archived"
+- "C12: a waiting agent closed while it is told to go on, whose message then fails, keeps waiting, and the log says it
+  was closed"
+- "C12: a reopening that fails once Paseo closed the agent is the resume's own failure, not a change: the wait ends and
+  the failure is told"
+- "C12: a waiting agent closed while it is opened again, which then succeeds, is not told to go on, and the log says it
+  was closed"
+- "C12: a close after a reopening that never answered is a change: the next decision about the agent notices it"
+- "C12: the turn a moved agent's message to go on starts is its own, not someone writing to it: a message that then
+  fails is told as failed"
+- "C12: the store replaces an agent's wait only while the record there is the one expected, and keeps what it wrote"
+- "C12: only decidedNow makes a decision about an agent, only goOn opens it again and tells it to go on, a move or a
+  wait is recorded only with a decision that still holds, and every await of a decision goes through step" (source
+  check, `test/claude.model.test.ts`), with the check's own test "C12: the decision rule's source check finds a decision
+  made elsewhere, a reload or move outside its function and an await not through step", and "C12: a decision about an
+  agent made outside decidedNow, by spreading an older one or as an object literal, is no Decided to the typecheck"
+  (`test/claude.model.test.ts`)
+- "C12: a decision about an agent copied from one decidedNow made, by Object.assign, is refused at run time: the waiting
+  agent is not opened again or told to go on" and "C12: a decision about an agent copied from one decidedNow made, by
+  structuredClone, is refused at run time: the waiting agent is not opened again or told to go on"
+  (`test/claude.plugin.test.ts`)
+- "C12: the waiting record is written only by compare and set: the store's one writer replaces a wait only while it is
+  the one expected, and the accounts part hands it the wait its decision saw" (source check,
+  `test/claude.model.test.ts`), with its own test "C12: the waiting record's source check finds a raw write, a write
+  outside its functions, a compare with another record and a wait ended elsewhere"

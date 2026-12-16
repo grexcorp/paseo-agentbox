@@ -49,7 +49,7 @@
 // Two narrowings of I7, for agents the plugin cannot archive: an agent of a message the plugin was
 // handling when it stopped (with the Paseo API disposed, it can be left open with or without a
 // record, or appear later), and an agent whose archive Paseo refused, when the log says so. One left
-// with a record that verifies can still reply under its thread's rules (SX7 in docs/invariants.md).
+// with a record that verifies can still reply under its thread's rules (invariant SX7).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";

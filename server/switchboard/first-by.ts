@@ -1,5 +1,5 @@
 // Paseo's lists (projects, providers) have no cap, so the part looks an item up in one through a map made once, never
-// by a walk of the list per item (CONTRIBUTING.md, "Known classes"; SN7 and SN8 in docs/invariants.md).
+// by a walk of the list per item (CONTRIBUTING.md, "Known classes"; invariants SN7 and SN8).
 
 /** The first entry for each key, as a walk with `find` would meet it. */
 export function firstBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T> {
