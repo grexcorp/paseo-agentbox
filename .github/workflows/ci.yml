@@ -34,11 +34,11 @@ jobs:
       - name: Build with Paseo's own compiler
         run: npm run build:check
 
-  # Timing-dependent tests repeated, and the random model test with a new seed each run.
-  # A failure prints the seed; FC_SEED=<seed> reproduces it.
+  # The whole suite three more times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
+  # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
   stress:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -46,13 +46,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run setup
-      - name: Repeat the proxy CA and plugin tests
+      - name: The whole suite with a new seed, three times
         run: |
-          for i in 1 2 3 4 5; do
-            node --import tsx --test test/proxy-ca.test.ts test/plugin.test.ts
+          for round in 1 2 3; do
+            seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/switchboard/property.ts"; console.log(randomSeed())')
+            echo "::notice title=Round $round::FC_SEED=$seed"
+            echo "Round $round: FC_SEED=$seed"
+            FC_SEED=$seed npm test
           done
-      - name: Model test with a random seed
-        run: |
-          seed=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
-          echo "FC_SEED=$seed"
-          FC_SEED=$seed FC_RUNS=400 node --import tsx --test test/session.model.test.ts test/assignment.properties.test.ts test/draft.test.ts
