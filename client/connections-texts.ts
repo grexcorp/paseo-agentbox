@@ -146,7 +146,6 @@ export const CONNECTION_TEXTS = {
     archive: "Archive when done",
     archiveHint: "Archives the started agent once it marks its answer done.",
     twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),
-    approvedTwice: "This project approves one provider, model and mode twice; remove one of them first.",
     within: WITHIN,
     withinSwitch: "Agents here may message each other",
     withinHint: "For agents of one project that run in separate containers.",

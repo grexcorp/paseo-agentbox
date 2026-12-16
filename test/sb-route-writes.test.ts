@@ -5,6 +5,8 @@ import { MAX_PROJECTS } from "../shared/settings";
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
+  agentScheduleRules,
+  approving,
   canAddRoute,
   MAX_APPROVED,
   MAX_LIST,
@@ -17,6 +19,7 @@ import {
   setRouteDetails,
   setSameProject,
   settingsSchema,
+  unapproving,
   withoutProject,
   type AgentScheduleRules,
   type PairRule,
@@ -52,21 +55,23 @@ const ruleArb = fc.record({
 });
 const fullPairs = (n: number) => Array.from({ length: n }, (_, i) => ({ fromProject: `f${i}`, toProject: "z", provider: "claude", model: "opus", mode: "plan" }));
 const fullRecord = <T>(value: T) => Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, i) => [`full${i}`, value]));
-const approvedArb = fc.record({ provider: fc.constantFrom("claude/opus", "codex/gpt", "bad"), mode: fc.constantFrom("plan", "auto") });
+/** Approvals, some with whitespace around them: the same approval as written another way. */
+const approvedArb = fc.record({ provider: fc.constantFrom("claude/opus", "codex/gpt", "bad", " claude/opus", "codex/gpt "), mode: fc.constantFrom("plan", "auto", "plan ") });
 const rulesArb = fc.record({
   enabled: fc.boolean(),
   cap: fc.integer({ min: 1, max: 20 }),
   minIntervalMinutes: fc.constantFrom(5, 30, 600),
   maxExpiryDays: fc.integer({ min: 1, max: 90 }),
+  // As written, also one approval twice or written another way, as Switchboard's page or another writer could save it.
   allowed: fc.oneof(
-    fc.uniqueArray(approvedArb, { selector: (a) => `${a.provider}|${a.mode}`, maxLength: 3 }),
+    fc.array(approvedArb, { maxLength: 5 }),
     fc.constant(Array.from({ length: MAX_APPROVED }, (_, i) => ({ provider: `p${i}/m`, mode: "plan" }))),
+    fc.constant(Array.from({ length: MAX_APPROVED }, (_, i) => ({ provider: `p${i % 2}/m`, mode: i % 3 === 0 ? "plan " : "plan" }))),
   ),
 });
 
-/** Messages documents as Paseo hands them over: parsed, some at their caps, some with Switchboard doing the job. */
-const docArb: fc.Arbitrary<Settings> = fc
-  .record({
+/** Messages documents as written, some at their caps, some with Switchboard doing the job. */
+const rawDocArb = fc.record({
     activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault", "agent-vault"),
     pairs: fc.oneof(
       fc.array(ruleArb, { maxLength: 6 }),
@@ -75,8 +80,12 @@ const docArb: fc.Arbitrary<Settings> = fc
     ),
     allowSameProject: fc.oneof(fc.dictionary(fc.constantFrom<string>(...ids), fc.boolean(), { maxKeys: 3 }), fc.constant(fullRecord(true))),
     agentSchedules: fc.oneof(fc.dictionary(fc.constantFrom<string>(...ids), rulesArb, { maxKeys: 3 }), fc.constant(fullRecord({}))),
-  })
-  .map((doc) => settingsSchema.parse(doc));
+  });
+/** Messages documents as Paseo hands them over: parsed. */
+const docArb: fc.Arbitrary<Settings> = rawDocArb.map((doc) => settingsSchema.parse(doc));
+
+/** Whether two approvals are the same as the schema reads them: provider and mode, trimmed. */
+const sameApproval = (a: { provider: string; mode: string }, b: { provider: string; mode: string }) => a.provider.trim() === b.provider.trim() && a.mode.trim() === b.mode.trim();
 
 /** A change of a project's rules for schedules set by agents, as the sheet makes them: a field set, an approval added or removed. */
 type RulesChange = { name: string; change(rules: AgentScheduleRules): AgentScheduleRules };
@@ -85,11 +94,9 @@ const rulesChangeArb: fc.Arbitrary<RulesChange> = fc.oneof(
   fc.integer({ min: -1, max: 25 }).map((cap) => ({ name: `cap ${cap}`, change: (r: AgentScheduleRules) => ({ ...r, cap }) })),
   fc.integer({ min: 0, max: 8 * 24 * 60 }).map((minutes) => ({ name: `interval ${minutes}`, change: (r: AgentScheduleRules) => ({ ...r, minIntervalMinutes: minutes }) })),
   fc.integer({ min: 0, max: 100 }).map((days) => ({ name: `expiry ${days}`, change: (r: AgentScheduleRules) => ({ ...r, maxExpiryDays: days }) })),
-  approvedArb.map((entry) => ({
-    name: "approve",
-    change: (r: AgentScheduleRules) => (r.allowed.some((a) => a.provider === entry.provider && a.mode === entry.mode) ? r : { ...r, allowed: [...r.allowed, entry] }),
-  })),
+  approvedArb.map((entry) => ({ name: "approve", change: (r: AgentScheduleRules) => (r.allowed.some((a) => sameApproval(a, entry)) ? r : approving(entry)(r)) })),
   approvedArb.map((entry) => ({ name: "approve twice", change: (r: AgentScheduleRules) => ({ ...r, allowed: [...r.allowed, entry, entry] }) })),
+  approvedArb.map((entry) => ({ name: "sheet's remove", change: unapproving(entry) })),
   approvedArb.map((entry) => ({
     name: "unapprove",
     change: (r: AgentScheduleRules) => ({ ...r, allowed: r.allowed.filter((a) => a.provider !== entry.provider || a.mode !== entry.mode) }),
@@ -159,6 +166,33 @@ test("RW1: every write of the Connections tab is safe on any document: refused, 
     }),
     params,
   );
+});
+
+test("RW1: from every document the schema takes, approvals given twice or with whitespace around them too, the sheet's Remove of each approval and its switch off are taken", () => {
+  let doubled = 0;
+  fc.assert(
+    fc.property(rawDocArb, (raw) => {
+      const written = { ...raw, activeIn: "agent-vault" as const };
+      const doc = settingsSchema.parse(written);
+      const writtenRules = written.agentSchedules as Record<string, { allowed?: Array<{ provider: string; mode: string }> }>;
+      for (const id of ids) {
+        const asWritten = Object.hasOwn(writtenRules, id) ? (writtenRules[id]!.allowed ?? []) : [];
+        if (asWritten.some((a, at) => asWritten.findIndex((b) => sameApproval(a, b)) !== at)) doubled++;
+        const read = Object.hasOwn(doc.agentSchedules, id) ? doc.agentSchedules[id]!.allowed : [];
+        for (const entry of read) {
+          const removed = setAgentScheduleRules(doc, id, unapproving(entry));
+          assert.equal(removed.problem, null, `remove ${JSON.stringify(entry)} of ${id}`);
+          const left = removed.values.agentSchedules[id]!.allowed;
+          assert.deepEqual([left.some((a) => sameApproval(a, entry)), left.length], [false, read.length - 1], `remove ${JSON.stringify(entry)} of ${id}`);
+        }
+        const off = setAgentScheduleRules(doc, id, (r) => ({ ...r, enabled: false }));
+        assert.equal(off.problem, null, `switch off ${id}`);
+        assert.equal(agentScheduleRules(off.values, id), null);
+      }
+    }),
+    params,
+  );
+  assert.ok(doubled > 0, "no document with an approval twice");
 });
 
 test("RW2: each write does what it says on a document it can change", () => {
@@ -241,6 +275,27 @@ test("setAgentScheduleRules changes the project's rules as saved, writes no entr
   assert.deepEqual(setAgentScheduleRules(ON, "a", (r) => ({ ...r, allowed: many })), { values: ON, problem: ROUTE_WRITE_TEXTS.approvedFull });
   const full = settingsSchema.parse({ ...ON, agentSchedules: fullRecord({}) });
   assert.deepEqual(setAgentScheduleRules(full, "a", (r) => ({ ...r, enabled: true })), { values: full, problem: ROUTE_WRITE_TEXTS.projectsFull });
+});
+
+test("RW1: the write refuses only an approval the change adds twice: one written with whitespace around it is the same, and rules holding one twice can still be changed and are saved with it once", () => {
+  const A = { provider: "claude/opus", mode: "plan" };
+  const B = { provider: "codex/gpt", mode: "auto" };
+  const C = { provider: "claude/sonnet", mode: "plan" };
+  const listed = { ...ON, agentSchedules: { a: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [A] } } };
+  // T-1: the same approval with whitespace around it is already approved, as the schema reads it.
+  assert.deepEqual(setAgentScheduleRules(listed, "a", approving({ provider: " claude/opus", mode: "plan " })), { values: listed, problem: ROUTE_WRITE_TEXTS.approvedTwice });
+  assert.deepEqual(setAgentScheduleRules(listed, "a", (r) => ({ ...r, allowed: [...r.allowed, { provider: "claude/opus ", mode: "plan" }] })), {
+    values: listed,
+    problem: ROUTE_WRITE_TEXTS.approvedTwice,
+  });
+  // Rules that hold A and B twice each, as a value that no schema read may: each change that adds no copy is taken.
+  const held: Settings = { ...ON, agentSchedules: { a: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [A, A, B, { provider: " codex/gpt", mode: "auto" }] } } };
+  assert.deepEqual(setAgentScheduleRules(held, "a", unapproving(A)).values.agentSchedules.a, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [B] });
+  assert.deepEqual(setAgentScheduleRules(held, "a", (r) => ({ ...r, enabled: false })).values.agentSchedules.a, { ...AGENT_SCHEDULE_DEFAULTS, allowed: [A, B] });
+  assert.deepEqual(setAgentScheduleRules(held, "a", (r) => ({ ...r, cap: 5 })).values.agentSchedules.a, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, cap: 5, allowed: [A, B] });
+  assert.deepEqual(setAgentScheduleRules(held, "a", approving(C)).values.agentSchedules.a, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [A, B, C] });
+  // A third copy is one the change adds.
+  assert.deepEqual(setAgentScheduleRules(held, "a", approving(A)), { values: held, problem: ROUTE_WRITE_TEXTS.approvedTwice });
 });
 
 test("withoutProject removes the project's routes from and to it, its switch within it and its rules for agent schedules, in one save, and nothing else", () => {

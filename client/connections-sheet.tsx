@@ -9,12 +9,15 @@ import { modelRef } from "../shared/paseo-values";
 import type { Lists, TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
+  approvalKey,
+  approving,
   removeRoute,
   setAgentScheduleRules,
   setRoute,
   setRouteDetails,
   setSameProject,
   settingsDefinition as messagesDefinition,
+  unapproving,
   withoutProject,
   type ApprovedProviderMode,
   type MessagesChange,
@@ -376,7 +379,6 @@ function Approved({
   const options = agentOptions(lists, agent);
   const entry: ApprovedProviderMode = { provider: modelRef(agent.provider, agent.model), mode: agent.mode };
   const ready = agent.provider !== "" && agent.model !== "" && agent.mode !== "";
-  const same = (a: ApprovedProviderMode) => (b: ApprovedProviderMode) => a.provider === b.provider && a.mode === b.mode;
   return (
     <>
       <Heading text={T.approved} theme={theme} />
@@ -388,7 +390,7 @@ function Approved({
               kind="plain"
               label={T.remove}
               disabled={locked}
-              onPress={() => writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, allowed: rules.allowed.filter((b) => !same(a.entry)(b)) })))}
+              onPress={() => writes.messages((doc) => setAgentScheduleRules(doc, id, unapproving(a.entry)))}
               theme={theme}
             />
           </SettingsRow>
@@ -407,8 +409,8 @@ function Approved({
       <Actions>
         <Button
           label={T.approve}
-          disabled={locked || view.approveProblem !== null || !ready || view.approved.some((a) => same(a.entry)(entry))}
-          onPress={() => writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, allowed: [...rules.allowed, entry] })))}
+          disabled={locked || view.approveProblem !== null || !ready || view.approved.some((a) => approvalKey(a.entry) === approvalKey(entry))}
+          onPress={() => writes.messages((doc) => setAgentScheduleRules(doc, id, approving(entry)))}
           theme={theme}
         />
       </Actions>

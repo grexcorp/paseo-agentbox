@@ -58,6 +58,10 @@
   OpenCode, Pi or OpenRouter models with slashes in their IDs no longer look the same, and an agent schedule's next
   run shows in your own time zone instead of a cut UTC time. In *Scheduled runs*, a last run whose time Paseo gives
   in a form that cannot be read says "last run not known" instead of a number.
+- An approval for schedules set by agents that a project's settings hold twice (as Switchboard's page could save
+  them, also with spaces around one of them) counts and shows once, so the project's rules can be changed and
+  switched off again in its sheet; before, every change of them was refused. Approving one that differs from an
+  approved one only by spaces says it is approved already instead of saving it a second time.
 - The Connections map no longer freezes the tab with many projects and services: where its lines cross is counted
   with sorted lanes instead of pair by pair (300 projects with 50 services each took about two minutes, now well
   under a second), where the lines run is worked out once per change, not on every drawing, and each account's and

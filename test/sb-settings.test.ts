@@ -2,11 +2,14 @@
 // defaults, its caps checked before any item is read, and its helpers that fail closed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import fc from "fast-check";
 import { MAX_PROJECTS } from "../shared/settings";
 import {
   agentOrigin,
   agentUrl,
+  approvalKey,
+  approvedSchema,
   MAX_APPROVED,
   MAX_LIST,
   pairRule,
@@ -105,6 +108,43 @@ test("single values stay lenient as in Switchboard: a value that does not parse 
   assert.equal(parsed.agentSchedules[ALPHA]?.enabled, false);
 });
 
+test("a project's approvals are read trimmed and once each: [A,A,B,B], and entries that differ only by whitespace, give one approval each, first given first", () => {
+  const A = { provider: "claude/opus", mode: "plan" };
+  const B = { provider: "codex/gpt", mode: "auto" };
+  const read = (allowed: unknown[]) => settingsSchema.parse({ agentSchedules: { [ALPHA]: rules({ allowed }) } }).agentSchedules[ALPHA]!.allowed;
+  assert.deepEqual(read([A, A, B, B]), [A, B]);
+  assert.deepEqual(read([A, B, A, B]), [A, B]);
+  assert.deepEqual(read([B, { provider: " codex/gpt ", mode: "auto " }, A]), [B, A]);
+  // The same model in another mode, or another model, is another approval; so is one whose line break sits elsewhere.
+  assert.deepEqual(read([A, { provider: "claude/opus", mode: "auto" }, { provider: "claude/sonnet", mode: "plan" }]), [
+    A,
+    { provider: "claude/opus", mode: "auto" },
+    { provider: "claude/sonnet", mode: "plan" },
+  ]);
+  assert.deepEqual(read([{ provider: "a\nb", mode: "c" }, { provider: "a", mode: "b\nc" }]), [
+    { provider: "a\nb", mode: "c" },
+    { provider: "a", mode: "b\nc" },
+  ]);
+  // The cap counts the entries as written, before any is read (SB2): 50 copies of one approval are taken, 51 refused.
+  assert.deepEqual(read(Array.from({ length: MAX_APPROVED }, () => A)), [A]);
+  assert.equal(settingsSchema.safeParse({ agentSchedules: { [ALPHA]: rules({ allowed: Array.from({ length: MAX_APPROVED + 1 }, () => A) }) } }).success, false);
+  // What the app saves again parses to the same document.
+  const parsed = settingsSchema.parse({ agentSchedules: { [ALPHA]: rules({ allowed: [A, A, B] }) } });
+  assert.deepEqual(settingsSchema.parse(JSON.parse(JSON.stringify(parsed))), parsed);
+});
+
+test("approvalKey reads an approval as the schema does: two entries are one approval exactly when the schema reads them the same", () => {
+  // Whitespace around a value, also beyond ASCII (as zod trims it), and a line break inside one.
+  const field = (...words: string[]) => fc.tuple(fc.constantFrom("", " ", "\t", "\u00a0"), fc.constantFrom(...words), fc.constantFrom("", " ", "\n", "\u00a0")).map((parts) => parts.join(""));
+  const entryArb = fc.record({ provider: field("claude/opus", "Claude/opus", "a", "a\nb"), mode: field("plan", "Plan", "c", "b\nc") });
+  fc.assert(
+    fc.property(entryArb, entryArb, (a, b) => {
+      assert.equal(approvalKey(a) === approvalKey(b), isDeepStrictEqual(approvedSchema.parse(a), approvedSchema.parse(b)));
+    }),
+    params,
+  );
+});
+
 test("a silentConfirmed that is an array is read as empty, as Switchboard reads it, whatever its length and without reading an item", () => {
   for (const n of [MAX_LIST + 1, 200_000]) {
     const list = watched(n, () => "2026-12-04T08:00:00.000Z", "array");
@@ -148,6 +188,8 @@ test("records by project take Paseo project IDs of 1 to 128 characters; another 
 const keyArb = fc.constantFrom(ALPHA, BETA, " ", "", "p".repeat(128), "p".repeat(129), "p".repeat(200), "p".repeat(201));
 const looseArb = fc.constantFrom<unknown>(true, false, "true", 1, null, [], {}, "2026-12-04T08:00:00.000Z", "x".repeat(65));
 const approved = { provider: "claude/opus", mode: "plan" };
+/** Approvals as Switchboard's page could save them: one twice, once with whitespace around it, and another. */
+const approvedArb = fc.constantFrom<unknown>(approved, { provider: " claude/opus", mode: "plan " }, { provider: "codex/gpt", mode: "auto" });
 /** Mostly documents Switchboard takes: plain values where its schema is strict, loose ones where it is lenient. */
 const switchboardDocumentArb = fc.record(
   {
@@ -167,10 +209,11 @@ const switchboardDocumentArb = fc.record(
           {
             enabled: looseArb,
             cap: fc.integer({ min: 0, max: 21 }),
-            allowed: fc.oneof(fc.array(fc.constant<unknown>(approved), { maxLength: 2 }), fc.constant(Array.from({ length: MAX_APPROVED + 1 }, () => approved)), looseArb),
+            allowed: fc.oneof(fc.array(approvedArb, { maxLength: 4 }), fc.constant(Array.from({ length: MAX_APPROVED + 1 }, () => approved)), looseArb),
           },
           { requiredKeys: [] },
         ),
+        fc.record({ enabled: fc.boolean(), allowed: fc.array(approvedArb, { minLength: 2, maxLength: 4 }) }),
         looseArb,
       ),
       { maxKeys: 3 },
@@ -198,8 +241,17 @@ function withinMovedLimits(doc: Record<string, unknown>): boolean {
   return projectKeysFit(doc.allowSameProject) && projectKeysFit(doc.agentSchedules) && approvedFit && confirmedFit;
 }
 
-test("a document Switchboard takes is read here the same way, unless it is past a cap or has a project key Paseo never makes", () => {
+type SwitchboardRead = ReturnType<typeof originalSettingsSchema.parse>;
+/** Switchboard's read with each project's approvals once, where first given (as its schema trims them), as SB1 decides. */
+function approvalsOnce(read: SwitchboardRead): SwitchboardRead {
+  const once = (allowed: SwitchboardRead["agentSchedules"][string]["allowed"]) =>
+    allowed.filter((entry, at) => allowed.findIndex((other) => other.provider === entry.provider && other.mode === entry.mode) === at);
+  return { ...read, agentSchedules: Object.fromEntries(Object.entries(read.agentSchedules).map(([id, rules]) => [id, { ...rules, allowed: once(rules.allowed) }])) };
+}
+
+test("a document Switchboard takes is read here the same way, unless it is past a cap or has a project key Paseo never makes, with each approval once", () => {
   let compared = 0;
+  let doubled = 0;
   fc.assert(
     fc.property(switchboardDocumentArb, (doc) => {
       const before = originalSettingsSchema.safeParse(doc);
@@ -210,11 +262,14 @@ test("a document Switchboard takes is read here the same way, unless it is past 
       if (!after.success) return;
       const { activeIn, messagesService, ...rest } = after.data;
       assert.deepEqual([activeIn, messagesService], [null, null]);
-      assert.deepEqual(rest, before.data);
+      const expected = approvalsOnce(before.data);
+      if (JSON.stringify(expected) !== JSON.stringify(before.data)) doubled++;
+      assert.deepEqual(rest, expected);
     }),
     params,
   );
   assert.ok(compared >= params.numRuns / 2, `only ${compared} documents compared`);
+  assert.ok(doubled > 0, "no document with an approval twice compared");
 });
 
 // ---- Caps ------------------------------------------------------------------------------------------

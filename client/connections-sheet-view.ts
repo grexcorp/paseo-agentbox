@@ -279,14 +279,8 @@ export function sheetView(inputs: SheetInputs): SheetView {
                 : addServiceWorded((doc) => addSingleService(doc, id, service, catalog.value))(inputs.vault.value).problem,
         }
       : null;
-  // The project's rules for schedules set by agents are kept in a record by project, which has a cap; and a document
-  // holding one approval twice (the schema lets it) has every change of them refused until one of the two goes.
-  const keys = own.allowed.map(approvalKey);
-  const rulesProblem = !canAddProject(messages.agentSchedules, id)
-    ? sentence(ROUTE_WRITE_TEXTS.projectsFull)
-    : new Set(keys).size !== keys.length
-      ? T.approvedTwice
-      : null;
+  // The project's rules for schedules set by agents are kept in a record by project, which has a cap.
+  const rulesProblem = !canAddProject(messages.agentSchedules, id) ? sentence(ROUTE_WRITE_TEXTS.projectsFull) : null;
 
   const out = inputs.routes.filter((r) => r.from.id === id && !r.within);
   const rulesOf = (to: string) => messages.pairs.filter((r) => r.fromProject === id && r.toProject === to);
@@ -367,8 +361,8 @@ export function sheetView(inputs: SheetInputs): SheetView {
     routes,
     within,
     rules: own,
-    // By place too, so a document holding one approval twice (refused by every write until one goes) keeps its keys apart.
-    approved: own.allowed.map((entry, at) => ({ key: `${at}\n${approvalKey(entry)}`, label: approvedLabel(entry, lists), entry })),
+    // The schema reads each approval once, so its key is its own.
+    approved: own.allowed.map((entry) => ({ key: approvalKey(entry), label: approvedLabel(entry, lists), entry })),
     approveProblem,
     agentSchedules,
     told,

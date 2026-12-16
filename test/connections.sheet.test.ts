@@ -30,6 +30,7 @@ import {
   setAgentScheduleRules,
   setSameProject,
   settingsSchema as messagesSchema,
+  unapproving,
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import { MAX_PROJECTS } from "../shared/settings";
@@ -419,11 +420,16 @@ test("caps where something is added: the control says why before it is pressed, 
   const crowdedView = sheet("p-shop", { messages: crowded });
   assert.deepEqual([crowdedView.rulesProblem, crowdedView.approveProblem], [`${ROUTE_WRITE_TEXTS.projectsFull}.`, `${ROUTE_WRITE_TEXTS.projectsFull}.`]);
   assert.equal(setAgentScheduleRules(crowded, "p-shop", (r) => ({ ...r, enabled: true })).problem, ROUTE_WRITE_TEXTS.projectsFull);
-  // One approval held twice: every change of the rules is refused, so the controls say so before they are pressed.
-  const twice = { ...base, agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, allowed: [{ provider: "claude/opus", mode: "plan" }, { provider: "claude/opus", mode: "plan" }] } } };
+  // Approvals written twice, also with whitespace around one, as Paseo hands the document over (read by the schema): each
+  // shows once, no control is held back for it, and switching off and Remove are taken (RW1).
+  const A = { provider: "claude/opus", mode: "plan" };
+  const B = { provider: "claude/sonnet", mode: "plan" };
+  const twice = messagesSchema.parse({ ...base, agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [A, A, B, { provider: " claude/sonnet", mode: "plan " }] } } });
   const twiceView = sheet("p-shop", { messages: twice });
-  assert.deepEqual([twiceView.rulesProblem, twiceView.approveProblem], [T.approvedTwice, T.approvedTwice]);
-  assert.notEqual(setAgentScheduleRules(twice, "p-shop", (r) => ({ ...r, enabled: true })).problem, null);
+  assert.deepEqual(twiceView.approved.map((a) => a.entry), [A, B]);
+  assert.deepEqual([twiceView.rulesProblem, twiceView.approveProblem], [null, null]);
+  assert.equal(setAgentScheduleRules(twice, "p-shop", (r) => ({ ...r, enabled: false })).problem, null);
+  assert.equal(setAgentScheduleRules(twice, "p-shop", unapproving(A)).problem, null);
   // Messages within the project: the rule list's cap and the switches' record; switching off always works.
   const pairs = Array.from({ length: MAX_LIST }, (_, n) => pair(`x${n}`, `y${n}`));
   const routesFull = { ...base, pairs, allowSameProject: {} };
