@@ -115,11 +115,15 @@ test("a project's approvals are read trimmed and once each: [A,A,B,B], and entri
   assert.deepEqual(read([A, A, B, B]), [A, B]);
   assert.deepEqual(read([A, B, A, B]), [A, B]);
   assert.deepEqual(read([B, { provider: " codex/gpt ", mode: "auto " }, A]), [B, A]);
-  // The same model in another mode, or another model, is another approval.
+  // The same model in another mode, or another model, is another approval; so is one whose line break sits elsewhere.
   assert.deepEqual(read([A, { provider: "claude/opus", mode: "auto" }, { provider: "claude/sonnet", mode: "plan" }]), [
     A,
     { provider: "claude/opus", mode: "auto" },
     { provider: "claude/sonnet", mode: "plan" },
+  ]);
+  assert.deepEqual(read([{ provider: "a\nb", mode: "c" }, { provider: "a", mode: "b\nc" }]), [
+    { provider: "a\nb", mode: "c" },
+    { provider: "a", mode: "b\nc" },
   ]);
   // The cap counts the entries as written, before any is read (SB2): 50 copies of one approval are taken, 51 refused.
   assert.deepEqual(read(Array.from({ length: MAX_APPROVED }, () => A)), [A]);
@@ -130,8 +134,9 @@ test("a project's approvals are read trimmed and once each: [A,A,B,B], and entri
 });
 
 test("approvalKey reads an approval as the schema does: two entries are one approval exactly when the schema reads them the same", () => {
-  const field = (...words: string[]) => fc.tuple(fc.constantFrom("", " ", "\t"), fc.constantFrom(...words), fc.constantFrom("", " ", "\n")).map((parts) => parts.join(""));
-  const entryArb = fc.record({ provider: field("claude/opus", "Claude/opus", "codex/gpt"), mode: field("plan", "Plan", "auto") });
+  // Whitespace around a value, also beyond ASCII (as zod trims it), and a line break inside one.
+  const field = (...words: string[]) => fc.tuple(fc.constantFrom("", " ", "\t", "\u00a0"), fc.constantFrom(...words), fc.constantFrom("", " ", "\n", "\u00a0")).map((parts) => parts.join(""));
+  const entryArb = fc.record({ provider: field("claude/opus", "Claude/opus", "a", "a\nb"), mode: field("plan", "Plan", "c", "b\nc") });
   fc.assert(
     fc.property(entryArb, entryArb, (a, b) => {
       assert.equal(approvalKey(a) === approvalKey(b), isDeepStrictEqual(approvedSchema.parse(a), approvedSchema.parse(b)));

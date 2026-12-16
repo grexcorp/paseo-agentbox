@@ -71,9 +71,10 @@ export type ApprovedProviderMode = z.output<typeof approvedSchema>;
 
 /**
  * One approval for schedules set by agents, as a key: the same provider and mode, as `approvedSchema` reads them
- * (trimmed), are one approval. Every check whether two entries are the same approval goes through it.
+ * (trimmed), are one approval. Every check whether two entries are the same approval goes through it. Written as JSON,
+ * so no character inside a value (a line break) can join two different approvals into one key.
  */
-export const approvalKey = (entry: ApprovedProviderMode) => `${entry.provider.trim()}\n${entry.mode.trim()}`;
+export const approvalKey = (entry: ApprovedProviderMode) => JSON.stringify([entry.provider.trim(), entry.mode.trim()]);
 
 /** `allowed` with each approval once, where it is first given (`approvalKey`). */
 function onceEach(allowed: ApprovedProviderMode[]): ApprovedProviderMode[] {
