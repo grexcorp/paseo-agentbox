@@ -406,15 +406,16 @@ export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now:
 /**
  * The document once the push of schedule `schedule` is switched to `push`, and nothing else changed: an
  * owner's schedule keeps its entries with the new push (none, nothing changes); an agent schedule is listed
- * with push off while its push is off, and not at all once it is on (`enabledSchedule`).
+ * with push off while its push is off, and not at all once it is on (`enabledSchedule`). An ID the document
+ * cannot keep is refused: a blank one enables nothing, so its push would not read back as written.
  */
 export function setPush(doc: Settings, schedule: { id: string; agent: boolean }, push: boolean): MessagesChange {
   if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!keptId(schedule.id)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   const listed = doc.schedules.some((s) => s.scheduleId === schedule.id);
   if (schedule.agent && push) return listed ? changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== schedule.id) }) : changed(doc);
   if (!listed) {
     if (!schedule.agent) return changed(doc);
-    if (!keptId(schedule.id)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
     if (doc.schedules.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
     return changed({ ...doc, schedules: [...doc.schedules, { scheduleId: schedule.id, push }] });
   }
