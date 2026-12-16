@@ -108,8 +108,8 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
 }
 
 /**
- * The quoted test names of docs/invariants.md (`lines`, a page called `page`): those of each invariant's test list, and those of its prose,
- * every line but a heading, an invariant's text and its list.
+ * The quoted test names of docs/invariants.md (`lines`, a page called `page`): those of each invariant's test list,
+ * and those of its prose, every line but a heading, an invariant's text and its list.
  */
 function quotedNames(lines: string[], page: string, isName: (name: string) => boolean): Quote[] {
   const listed = headedLists(lines, page, TESTS);
@@ -175,26 +175,29 @@ const COVERED_BY = /^\*\*Covered by:\*\*$/;
  */
 function headedLists(lines: string[], page: string, label: RegExp, from = 0, to = lines.length): Listed[] {
   const out: Listed[] = [];
-  let list: "before" | "in" | "after" = "after";
+  let current: Listed | undefined;
+  let list: "none" | "before" | "in" | "done" = "none";
   for (let i = from; i < to; i++) {
     const line = lines[i]!;
-    const current = out.at(-1);
+    const where = `${page}:${i + 1}`;
     if (line.startsWith("### ")) {
-      out.push({ where: `${page}:${i + 1}`, heading: line.slice(4), items: [], first: i, end: i + 1 });
-      list = "after";
-    } else if (/^##? /.test(line)) {
-      list = "after";
-      if (current !== undefined) current.end = Math.min(current.end, i);
-    } else if (current !== undefined && label.test(line)) list = "before";
-    else if (current === undefined || list === "after" || line.trim() === "") continue;
-    else if (line.startsWith("- ")) {
-      current.items.push({ where: `${page}:${i + 1}`, text: line.slice(2).trim() });
+      out.push((current = { where, heading: line.slice(4), items: [], first: i, end: i + 1 }));
+      list = "none";
+    } else if (/^##? /.test(line)) current = undefined;
+    else if (current === undefined || line.trim() === "") continue;
+    else if (label.test(line)) {
+      // A second list, or an item after the list ended, would be read as prose, its file unchecked.
+      assert.equal(list, "none", `${where}: a second list in one section`);
+      list = "before";
+    } else if (line.startsWith("- ") && list !== "none") {
+      assert.notEqual(list, "done", `${where}: a list item after the section's list ended`);
+      current.items.push({ where, text: line.slice(2).trim() });
       current.end = i + 1;
       list = "in";
     } else if (list === "in" && /^\s+\S/.test(line)) {
       current.items.at(-1)!.text += ` ${line.trim()}`;
       current.end = i + 1;
-    } else list = "after";
+    } else if (list === "in") list = "done";
   }
   return out;
 }
@@ -207,7 +210,10 @@ export function knownClasses(lines: string[], page: string): Array<{ where: stri
   return headedLists(lines, page, COVERED_BY, first + 1, last).map(({ where, items }) => ({ where, items }));
 }
 
-/** The invariants of docs/invariants.md in `lines` (a page called `page`): each `###` section, its ID the heading's first word, with its test list. */
+/**
+ * The invariants of docs/invariants.md in `lines` (a page called `page`): each `###` section, its ID the heading's
+ * first word, with its test list.
+ */
 export function invariants(lines: string[], page: string): Array<{ where: string; id: string; items: Item[] }> {
   return headedLists(lines, page, TESTS).map(({ where, heading, items }) => ({ where, id: heading.split(" ")[0]!, items }));
 }
@@ -229,6 +235,13 @@ test("every test name docs/invariants.md quotes is a test's name in test/, in th
 test("docs/invariants.md stands in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
   const lines = readFileSync(join(ROOT, INVARIANTS), "utf8").split("\n");
   assert.deepEqual(lines.flatMap((l, i) => (l.length > 400 ? [`${INVARIANTS}:${i + 1}: ${l.length}`] : [])), []);
+});
+
+test("the reader of test lists refuses a second list in one section and an item after the list ended", () => {
+  const head = ["### X1", "", "**Test:**", "", '- "a"', "", 'Prose "wrong".', ""];
+  assert.throws(() => invariants([...head, "**Tests:**", "", '- "b"'], "P"), /P:9: a second list in one section/);
+  assert.throws(() => invariants([...head, '- "c" (`test/wrong.test.ts`)'], "P"), /P:9: a list item after the section's list ended/);
+  assert.deepEqual(invariants([...head, "### X2", "", "**Test:**", "", '- "d"'], "P").map((s) => s.items.length), [1, 1]);
 });
 
 test("the check of docs/invariants.md reads each invariant's test list and the prose, not an invariant's own text", () => {
