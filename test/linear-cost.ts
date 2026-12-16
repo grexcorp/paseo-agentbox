@@ -35,6 +35,16 @@ export function underOnLongText(name: string, text: (n: number) => string, read:
  * machine (a garbage collection, a busy neighbour) does not fail it.
  */
 export function underOnLongList<T>(name: string, unit: string, sizes: ReadonlyArray<[number, number]>, list: (n: number) => T, work: (list: T) => unknown): void {
+  const over = overBudget(sizes, list, work);
+  if (over !== null) assert.fail(`${name} on ${over.n} ${unit}: ${over.best.toFixed(0)} ms, over ${over.budget} ms`);
+}
+
+/**
+ * The first size of `sizes` at which `work` on `list(n)` takes its budget or more, with its best time; null when it
+ * stays under at each. Timed as `underOnLongList` says, which asserts on it; it stops at the first size over, so code
+ * that is slower than quadratic fails at a small size rather than running for hours at a large one.
+ */
+export function overBudget<T>(sizes: ReadonlyArray<[number, number]>, list: (n: number) => T, work: (list: T) => unknown): { n: number; best: number; budget: number } | null {
   for (const [n, budget] of sizes) {
     const made = list(n);
     let best = Infinity;
@@ -43,8 +53,9 @@ export function underOnLongList<T>(name: string, unit: string, sizes: ReadonlyAr
       work(made);
       best = Math.min(best, performance.now() - started);
     }
-    assert.ok(best < budget, `${name} on ${n} ${unit}: ${best.toFixed(0)} ms, over ${budget} ms`);
+    if (best >= budget) return { n, best, budget };
   }
+  return null;
 }
 
 /**
