@@ -71,6 +71,8 @@ const DAY = 24 * 60 * 60 * 1000;
 /** The rate limit's window: one hour (GLOSSARY "Rate limit"). */
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 export const LIMITS = { paseoCallMs: 10_000, paseoCreateMs: 30_000, cliMs: 30_000 };
+/** How long, in real time, the end of a run waits for the plugin's stop. */
+const STOP_LIMIT_MS = 10_000;
 
 export type ProjectKey = "alpha" | "beta" | "gamma";
 export const PROJECTS: Record<ProjectKey, { id: string; name: string; renamed: string; root: string }> = {
@@ -409,6 +411,9 @@ export class World {
   private readonly answers: Array<{ n: number; line: string }> = [];
   /** Once set, calls answer at once, so that a run cut short can still stop. */
   private draining = false;
+  /** Answers the calls already waiting on the scheduler once the run is cut short: its stop waits for them. */
+  private drain: () => void = () => undefined;
+  private readonly drained = new Promise<void>((resolve) => (this.drain = resolve));
 
   constructor(
     readonly s: fc.Scheduler,
@@ -569,12 +574,16 @@ export class World {
     this.checkStep();
   }
 
-  /** Ends the run whatever state it is in: everything answers at once, the plugin stops, files go. */
+  /**
+   * Ends the run whatever state it is in: everything answers at once, the calls already waiting included, the plugin
+   * stops, files go. A stop that does not end within `STOP_LIMIT_MS` (real time) fails the run instead of hanging it.
+   */
   async dispose(): Promise<void> {
     this.draining = true;
+    this.drain();
     try {
       mock.timers.reset();
-      if (this.live !== 0) await this.stop();
+      if (this.live !== 0) await this.withinStopLimit(this.stop());
     } finally {
       current = null;
       rmSync(this.host.dir, { recursive: true, force: true });
@@ -592,6 +601,18 @@ export class World {
   /** The whole story of the run, without anything random, for comparing runs. */
   digest(): string {
     return createHash("sha256").update(this.story.join("\n")).digest("hex");
+  }
+
+  private async withinStopLimit(stopping: Promise<void>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`the plugin did not stop within ${STOP_LIMIT_MS} ms:\n${this.story.join("\n")}`)), STOP_LIMIT_MS);
+    });
+    try {
+      await Promise.race([stopping, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---- plugin lifecycle ----
@@ -881,7 +902,7 @@ export class World {
     rec.fails = this.faulting && (this.faults.paseo[this.faultAt.paseo++] ?? false);
     this.note(`${label}: begins${rec.fails ? " (will fail)" : ""}`);
     this.writeBegins(rec);
-    return this.s.schedule(Promise.resolve(), label).then(() => {
+    return Promise.race([this.s.schedule(Promise.resolve(), label), this.drained]).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
       if (call.op === "settings.read") rec.version = this.versions.length - 1;
@@ -921,7 +942,7 @@ export class World {
     const label = this.label(`${op}${call.argv[2] && call.argv[1] !== "create" ? ` ${call.argv[2]}` : ""}`, undefined, who);
     this.note(`${label}: begins (${call.answer})`);
     this.writeBegins(rec);
-    return this.s.schedule(Promise.resolve(), label).then(() => {
+    return Promise.race([this.s.schedule(Promise.resolve(), label), this.drained]).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
       this.note(`${label}: answers${call.killed ? " after the CLI gave up" : ""}`);

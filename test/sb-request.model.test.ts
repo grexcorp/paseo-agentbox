@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { propertyOptions } from "./switchboard/property";
-import { OWNER_AGENTS, TARGET_NAMES, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
+import { OWNER_AGENTS, TARGET_NAMES, World, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
 
 let uninstall: (() => void) | null = null;
 before(() => {
@@ -85,6 +85,29 @@ const faultsArb: fc.Arbitrary<Faults> = fc.record({
 });
 
 const eventsArb = fc.array(eventArb, { minLength: 1, maxLength: 30, size: "max" });
+
+// Seed -1889897043: a run ended by a violation while the launch hook of an agent a message had just created waited on
+// a Paseo call the scheduler held. The stop waits for that hook, so the end of the run must answer the calls already
+// waiting, not only later ones.
+test("request model: a run cut short while a hook waits on the scheduler still stops", { timeout: 60_000 }, async () => {
+  const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
+  const world = new World(s!, { paseo: [], cli: [] });
+  const turns = () => new Promise((resolve) => setImmediate(resolve));
+  try {
+    await world.begin();
+    world.run({ t: "message", from: 0, to: "Beta", body: "ok" }, 0);
+    for (;;) {
+      for (let i = 0; i < 50; i++) await turns();
+      const created = world.story.some((line) => /^agent\.create for request #\d+: answers$/.test(line));
+      if (created && s!.count() > 0) break;
+      assert.ok(s!.count() > 0, `nothing waits once the agent is created:\n${world.story.join("\n")}`);
+      await s!.waitNext(1);
+    }
+  } finally {
+    await world.dispose();
+  }
+  assert.ok(world.story.includes("plugin stopped #1"), world.story.join("\n"));
+});
 
 test("request model: every invariant holds over random event sequences", async (t) => {
   const options = propertyOptions();
