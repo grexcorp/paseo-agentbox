@@ -13,6 +13,7 @@ import {
   MAX_LIST,
   removeSchedule,
   NOT_HERE,
+  SCHEDULE_WRITE_TEXTS,
   setPush,
   setSchedule,
   settingsSchema,
@@ -550,6 +551,19 @@ test("Push for reports changes the push and nothing else: an agent schedule is l
   const off = { ...doc, schedules: [...list, { scheduleId: "agent1", push: false }] };
   assert.equal(setPush(off, { id: "agent1", agent: true }, false).values, off);
   assert.deepEqual(setPush(off, { id: "agent1", agent: true }, true).values.schedules, list);
+});
+
+test("RT1: Push for reports of a blank schedule ID, which enables nothing, is refused with the document as it is, also where the document lists it", () => {
+  for (const push of [true, false]) {
+    for (const listedPush of [true, false]) {
+      const doc = { ...VALUES, schedules: [...VALUES.schedules, { scheduleId: "", push: listedPush }] };
+      for (const agent of [true, false]) {
+        const changed = setPush(doc, { id: "", agent }, push);
+        assert.equal(changed.values, doc);
+        assert.equal(changed.problem, SCHEDULE_WRITE_TEXTS.badId);
+      }
+    }
+  }
 });
 
 test("RT2: every write is refused while the job is not here, with the code NOT_HERE, and writes nothing", () => {
