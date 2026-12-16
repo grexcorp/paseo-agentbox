@@ -1495,9 +1495,13 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
 /**
  * The resume of `FLOWS` ("a resume"), with Paseo's `send` (or, with `call`, its `reload`) replaced by `send(run)` and
  * then the call itself: agent-1 waits on a, b has room for its model, and the resume opens it again and tells it to
- * go on. Answers the run, ended.
+ * go on. `after(run)` runs once the resume has ended, before the stop. Answers the run, ended.
  */
-async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<void>, call: "send" | "reload" = "send") {
+async function resumeWithSend(
+  send: (run: ReturnType<typeof start>) => Promise<void>,
+  call: "send" | "reload" = "send",
+  after: (run: ReturnType<typeof start>) => Promise<void> = async () => {},
+) {
   const flow = FLOWS.find((f) => f.name === "a resume")!;
   gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
   gateway.modelAnswers = {};
@@ -1523,6 +1527,7 @@ async function resumeWithSend(send: (run: ReturnType<typeof start>) => Promise<v
         }),
   });
   await flow.act(run, (ms) => (t += ms));
+  await after(run);
   await run.stop();
   return run;
 }
@@ -1581,13 +1586,8 @@ test("C7: the turn a resumed agent's message to go on starts is not taken for so
 
 test("C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it, also when agent.turn.before comes only after send answered", async () => {
   // Paseo 0.21.2 runs the hook before `send` answers (the test above, premise `turn-before-send-answers` in the
-  // upstream watch); here it comes right after, while the plugin still takes the agent off the waiting list.
-  let turn: Promise<void> | null = null;
-  const run = await resumeWithSend(async (r) => {
-    turn = new Promise((resolve) => setTimeout(resolve, 0)).then(() => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }));
-  });
-  assert.ok(turn !== null, "told to go on");
-  await turn;
+  // upstream watch); here it comes only after `send` answered and the resume has ended.
+  const run = await resumeWithSend(async () => {}, "send", (r) => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }));
   assert.equal(run.h.sent.length, 1, "told to go on");
   assert.ok(!recordOf(run.dataDir, "agent-1").waiting, "no longer waiting");
   assert.ok(!run.logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${run.logs.join(" | ")}`);
