@@ -10,9 +10,9 @@
 // (\`test/f.test.ts\`)` or `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before
 // a colon (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
 // file named are.
-// A reference to an invariant that names its area's file (`docs/invariants/<area>.md`) and its ID, before or after
-// the file, names a file there that holds that ID as a `###` heading, so a reference cannot go stale when an
-// invariant moves.
+// A sentence that names an area's file (`docs/invariants/<area>.md`) has every invariant ID it holds as a `###`
+// heading of a file it names, and one that names the index (docs/invariants.md) holds none, so a reference cannot go
+// stale when an invariant moves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -237,34 +237,91 @@ const PAGES: Array<[string, string[]]> = [
 ].map((page) => [page, readFileSync(join(ROOT, page), "utf8").split("\n")]);
 
 /** An invariant's ID: capitals and a number, then letters (A5b) or a dash and a word (A4-stale), if any. */
-const ID = "[A-Z]{1,3}\\d+(?:-[a-z]+|[a-z]+)?(?![A-Za-z0-9])";
+const ID = /(?<![A-Za-z0-9_])[A-Z]{1,3}\d+(?:-[a-z]+|[a-z]+)?(?![A-Za-z0-9_])/g;
 /** An area's file, as a page outside docs/ names it or as one in docs/ links it. */
-const AREA_FILE = /(?:docs\/)?invariants\/([a-z0-9-]+)\.md/g;
-/** The ID right before an area's file: `ID in <file>`, `ID in [text](<file>`, `ID (<file>`. */
-const ID_BEFORE = new RegExp(`(${ID})\\s+(?:in\\s+\\[?|in\\s+\\[[^\\]]*\\]\\(|\\()$`);
-/** The ID right after an area's file: `<file> ID`, `<file>, ID`, `[text](<file>), ID`, `<file>, "Area", ID`. */
-const ID_AFTER = new RegExp(`^\`?\\)?(?:,?\\s+"[^"]*",)?,?\\s+(${ID})`);
+const AREA_FILE = /(?<![\w-])invariants\/([a-z0-9-]+)\.md/g;
+/** The index, docs/invariants.md, named or linked. */
+const INDEX_FILE = /(?<![\w-])invariants\.md/g;
 
-/** A reference to an area's file in a text: where it stands, the file, and the ID next to it, if any. */
-type Reference = { where: string; file: string; id: string | null };
+/** A paragraph of a page, its lines joined by spaces, with where in its text each line begins. */
+type Paragraph = { text: string; lines: Array<{ at: number; line: number }> };
 
-/** The references to an area's file in `text` (a page called `page`), each with the ID right before or after it. */
-export function invariantReferences(text: string, page: string): Reference[] {
-  return [...text.matchAll(AREA_FILE)].map((m) => {
-    const where = `${page}:${text.slice(0, m.index).split("\n").length}`;
-    const before = ID_BEFORE.exec(text.slice(Math.max(0, m.index - 80), m.index).replace(/(?:docs\/)?$/, ""));
-    const after = ID_AFTER.exec(text.slice(m.index + m[0].length, m.index + m[0].length + 80));
-    return { where, file: `${AREAS}/${m[1]}.md`, id: (before ?? after)?.[1] ?? null };
+/**
+ * The paragraphs of `text` (a page called `page`): in code, each run of comment lines without their markers (`//`,
+ * `/*`, `*`, `#` in scripts and CI files) and each other line alone; in markdown, each run of lines up to a blank
+ * line, a heading, a list item or a table row. A past release's section of CHANGELOG.md is left out, as written then.
+ */
+function paragraphs(text: string, page: string): Paragraph[] {
+  const code = /\.[cm]?[jt]sx?$/.test(page);
+  const hashed = /\.(?:sh|ya?ml)$/.test(page);
+  const markdown = page.endsWith(".md");
+  const out: Paragraph[] = [];
+  let current: Paragraph | undefined;
+  const end = () => {
+    if (current !== undefined) out.push(current);
+    current = undefined;
+  };
+  const lines = text.split("\n");
+  const past = page === "CHANGELOG.md" ? lines.findIndex((l) => /^## /.test(l) && l !== "## Unreleased") : -1;
+  (past < 0 ? lines : lines.slice(0, past)).forEach((raw, i) => {
+    let line = raw.trim();
+    let joins = markdown;
+    if (code || hashed) {
+      const marker = (code ? /^(?:\/\/+|\/\*+|\*\/|\*(?!\/))/ : /^#+/).exec(line);
+      joins = marker !== null;
+      if (marker) line = line.slice(marker[0].length).replace(/\*\/$/, "").trim();
+    }
+    if (line === "") return end();
+    if (!joins || (markdown && /^(?:#|[-*+] |\d+\. |\|)/.test(line))) end();
+    current ??= { text: "", lines: [] };
+    if (current.text !== "") current.text += " ";
+    current.lines.push({ at: current.text.length, line: i + 1 });
+    current.text += line;
+    if (!joins) end();
   });
+  end();
+  return out;
 }
 
-/** What is wrong with each reference: its file is no area's (`held`: each area file's IDs), or does not hold its ID. */
-export function staleReferences(references: Reference[], held: Map<string, Set<string>>): string[] {
-  return references.flatMap(({ where, file, id }) => {
-    const ids = held.get(file);
-    if (ids === undefined) return [`${where}: ${file} is no file in ${AREAS}/`];
-    return id === null || ids.has(id) ? [] : [`${where}: ${file} holds no invariant ${id}`];
-  });
+/**
+ * What is wrong with the references to an invariant in `text` (a page called `page`; `held`: each area file's IDs).
+ * A sentence that names an area's file has each invariant ID it holds (both ends of a range, each item of a list) as a
+ * `###` heading in one of the area files it names; a sentence that names one and holds no ID, the ones of the
+ * sentence before it (`(C4, C5). See <file>.`). A sentence that names the index with an ID is wrong: an ID's home is
+ * its area's file.
+ */
+export function referenceProblems(text: string, page: string, held: Map<string, Set<string>>): string[] {
+  const out: string[] = [];
+  for (const { text: paragraph, lines } of paragraphs(text, page)) {
+    const lineAt = (at: number) => lines.findLast((l) => l.at <= at)!.line;
+    let previous: string[] = [];
+    let at = 0;
+    for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z[(`"*_])/)) {
+      const start = paragraph.indexOf(sentence, at);
+      at = start + sentence.length;
+      const ids = [...new Set([...sentence.matchAll(ID)].map((m) => m[0]))];
+      const areas = [...sentence.matchAll(AREA_FILE)];
+      const index = INDEX_FILE.exec(sentence);
+      INDEX_FILE.lastIndex = 0;
+      if (index !== null && ids.length > 0) {
+        out.push(`${page}:${lineAt(start + index.index)}: names docs/invariants.md with ${ids.join(", ")}, not the area's file`);
+      }
+      if (areas.length > 0) {
+        const where = `${page}:${lineAt(start + areas[0]!.index)}`;
+        const files = [...new Set(areas.map((m) => `${AREAS}/${m[1]}.md`))];
+        const unknown = files.filter((f) => !held.has(f));
+        out.push(...unknown.map((f) => `${where}: ${f} is no file in ${AREAS}/`));
+        const named = files.filter((f) => held.has(f));
+        if (unknown.length === 0) {
+          for (const id of ids.length > 0 ? ids : previous) {
+            if (!named.some((f) => held.get(f)!.has(id))) out.push(`${where}: ${id} is in none of ${named.join(", ")}`);
+          }
+        }
+      }
+      previous = ids;
+    }
+  }
+  return out;
 }
 
 /** The folders a walk for references leaves out: other checkouts, dependencies, scratch files. */
@@ -306,9 +363,11 @@ test("docs/invariants.md and docs/invariants/ stand in lines of at most 400 char
 
 test("every reference to an invariant names the file in docs/invariants/ that holds its ID", () => {
   const held = new Map(PAGES.slice(1).map(([page, lines]) => [page, new Set(invariants(lines, page).map((s) => s.id))]));
-  const references = referringFiles().flatMap(([file, text]) => invariantReferences(text, file));
-  assert.ok(references.filter((r) => r.id !== null).length > 50, `reads the references (${references.length})`);
-  assert.deepEqual(staleReferences(references, held), []);
+  const files = referringFiles();
+  const referring = files.filter(([, text]) => AREA_FILE.test(text));
+  AREA_FILE.lastIndex = 0;
+  assert.ok(referring.length > 30, `reads the files that name an area's file (${referring.length})`);
+  assert.deepEqual(files.flatMap(([file, text]) => referenceProblems(text, file, held)), []);
 });
 
 test("the reader of test lists refuses a second list in one section and an item after the list ended", () => {
@@ -466,34 +525,38 @@ test("the check of quoted test names reads test calls, templates, quotes within 
   assert.equal(problems([{ where: "here", name: `${own}.`, files: [] }]).length, 1, "a name no test has");
 });
 
-test("the check of invariant references finds a file that is no area's and an ID its file does not hold, before or after the file", () => {
-  const held = new Map([["docs/invariants/stop.md", new Set(["P1", "P2"])]]);
-  // Built here, so the check of the real references does not find this file's stand-in for a file that is no area's.
-  const gone = ["docs", "invariants", "gone.md"].join("/");
-  const text = [
-    "// See docs/invariants/stop.md P1, and P2 in docs/invariants/stop.md; the area alone: docs/invariants/stop.md.",
-    "(docs/invariants/stop.md, \"Stop\", P3) and P4 in [invariants](invariants/stop.md), (SR1 in",
-    `docs/invariants/stop.md) and ${gone}, and [docs/invariants/stop.md](docs/invariants/stop.md), P2`,
-  ].join("\n");
-  const references = invariantReferences(text, "F");
-  assert.deepEqual(
-    references.map((r) => [r.where, r.file, r.id]),
-    [
-      ["F:1", "docs/invariants/stop.md", "P1"],
-      ["F:1", "docs/invariants/stop.md", "P2"],
-      ["F:1", "docs/invariants/stop.md", null],
-      ["F:2", "docs/invariants/stop.md", "P3"],
-      ["F:2", "docs/invariants/stop.md", "P4"],
-      ["F:3", "docs/invariants/stop.md", "SR1"],
-      ["F:3", gone, null],
-      ["F:3", "docs/invariants/stop.md", null],
-      ["F:3", "docs/invariants/stop.md", "P2"],
-    ],
-  );
-  assert.deepEqual(staleReferences(references, held), [
-    "F:2: docs/invariants/stop.md holds no invariant P3",
-    "F:2: docs/invariants/stop.md holds no invariant P4",
-    "F:3: docs/invariants/stop.md holds no invariant SR1",
-    `F:3: ${gone} is no file in docs/invariants/`,
+test("the check of invariant references takes every ID in the sentence that names an area's file, and refuses one beside the index", () => {
+  // Written with stand-ins and filled in here, so the check of the real references does not read these cases.
+  const filled = (text: string) =>
+    text.replaceAll("AREA/", "docs/invariants/").replaceAll("LINK/", "invariants/").replaceAll("INDEX", "docs/invariants.md");
+  const held = new Map([
+    ["docs/invariants/stop.md", new Set(["P1", "P2", "P3"])],
+    ["docs/invariants/look.md", new Set(["L9"])],
+    ["docs/invariants/claude-accounts.md", new Set(["C1", "C4"])],
   ]);
+  const cases: Array<[string, string, string[]]> = [
+    ["F.ts", "// P9 and P1 in AREA/stop.md.", ["F.ts:1: P9 is in none of AREA/stop.md"]],
+    ["F.ts", "// AREA/stop.md P1, P8.", ["F.ts:1: P8 is in none of AREA/stop.md"]],
+    ["F.ts", "// P1 to P7 in AREA/stop.md.", ["F.ts:1: P7 is in none of AREA/stop.md"]],
+    ["F.ts", "// P1 to P6 of the stop (AREA/stop.md).", ["F.ts:1: P6 is in none of AREA/stop.md"]],
+    ["F.ts", "// P1 in INDEX.", ["F.ts:1: names INDEX with P1, not the area's file"]],
+    ["F.ts", "// INDEX P2.", ["F.ts:1: names INDEX with P2, not the area's file"]],
+    ["F.md", "- [Stop](LINK/stop.md): P1 to P5", ["F.md:1: P5 is in none of AREA/stop.md"]],
+    ["F.ts", "const a = 1;\n// The rule, see AREA/stop.md\n// and P4.\nconst b = 2;", ["F.ts:2: P4 is in none of AREA/stop.md"]],
+    ["F.ts", "// AREA/stop.md, invariant ZZ9.", ["F.ts:1: ZZ9 is in none of AREA/stop.md"]],
+    ["F.ts", "// ZZ9 of AREA/stop.md.", ["F.ts:1: ZZ9 is in none of AREA/stop.md"]],
+    ["F.md", "The rule [ZZ9](LINK/stop.md#zz9) says so.", ["F.md:1: ZZ9 is in none of AREA/stop.md"]],
+    ["F.ts", "/*\n * The choice of an account (C4, C5). See AREA/claude-accounts.md.\n */", ["F.ts:2: C5 is in none of AREA/claude-accounts.md"]],
+    ["F.ts", "// P1 in AREA/stop.md and L9 in AREA/look.md; C1 (AREA/look.md).", ["F.ts:1: C1 is in none of AREA/stop.md, AREA/look.md"]],
+    ["F.ts", "// P1 in AREA/gone.md.", ["F.ts:1: AREA/gone.md is no file in AREA/"]],
+    ["F.ts", "// P1, P2 and P3 in AREA/stop.md; the area alone: AREA/look.md.", []],
+    ["F.md", '(AREA/stop.md, "Stop", P3) and [AREA/stop.md](AREA/stop.md), P2, and P1 in [invariants](LINK/stop.md).', []],
+    ["F.md", "The stop (SR1 in\nAREA/stop.md).", ["F.md:2: SR1 is in none of AREA/stop.md"]],
+    ["CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- P1 in INDEX.\n\n## 1.0.0\n\n- P2 in INDEX.", ["CHANGELOG.md:5: names INDEX with P1, not the area's file"]],
+  ];
+  const wrong = cases.flatMap(([page, text, expected]) => {
+    const found = referenceProblems(filled(text), page, held);
+    return JSON.stringify(found) === JSON.stringify(expected.map(filled)) ? [] : [`${text} -> ${JSON.stringify(found)}`];
+  });
+  assert.deepEqual(wrong, []);
 });
