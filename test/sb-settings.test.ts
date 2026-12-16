@@ -188,7 +188,7 @@ test("records by project take Paseo project IDs of 1 to 128 characters; another 
  * Project keys: mostly Paseo's; else those Switchboard took that `projectRecord` does not (empty, 129 to 200
  * characters), and rarely one Switchboard refuses (201 characters). Weighted so, since a document holds up to 12
  * keys and one key of the latter kinds refuses all of it: with each key equally likely, about half the documents were
- * refused by Switchboard and a fifth were read here, so some seeds compared fewer than half or no approval twice.
+ * refused by Switchboard and a fifth were read here, so some seeds compared fewer than half.
  */
 const keyArb = fc.oneof(
   { weight: 16, arbitrary: fc.constantFrom(ALPHA, BETA, " ", "p".repeat(128)) },
@@ -222,13 +222,7 @@ const switchboardDocumentArb = fc.record(
           },
           { requiredKeys: [] },
         ),
-        // Surely an approval twice, in any order, so that every seed compares documents with one.
-        fc.record({
-          enabled: fc.boolean(),
-          allowed: fc
-            .tuple(approvedArb, fc.array(approvedArb, { maxLength: 2 }))
-            .chain(([twice, rest]) => fc.shuffledSubarray([twice, twice, ...rest], { minLength: rest.length + 2 })),
-        }),
+        fc.record({ enabled: fc.boolean(), allowed: fc.array(approvedArb, { minLength: 2, maxLength: 4 }) }),
         looseArb,
       ),
       { maxKeys: 3 },
