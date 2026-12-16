@@ -3158,8 +3158,11 @@ once the changes queued before it landed, right before its files; nothing else i
 the write, and a check that refuses leaves the files and the values held as they were.
 A wait in the queue is a wait like any other: a switch saved while a change waits there is seen (TK6, SL5).
 Only a first start's secret (`open`, SC2) is written without one.
-A source check holds it: in `keys.ts` the data folder is written (any method of `DataFolder`) only in `open`, or in a
-function that takes a `KeyCheck` and awaits it first, then only writes of the folder.
+The type holds it: `keys.ts` holds no `DataFolder`, only a `KeyFolder` (`server/switchboard/key-folder.ts`), which
+writes the keys only for a first start's secret (`open`) or in `write`, which awaits the change's `KeyCheck` itself
+right before the files; a write without it, also through a helper module, is a type error. What the type does not
+hold: `keys.ts` handing `write` another check than the change's, or asking the check before the queue; the tests
+below catch both.
 
 **Test:**
 
@@ -3173,9 +3176,6 @@ function that takes a `KeyCheck` and awaits it first, then only writes of the fo
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
   `test/sb-wait-interleave.test.ts`
-- "the part keeps its module rules"
-- "in keys.ts, a change of the keys asks its KeyCheck first, right before its files; only a first start's open writes
-  without one" and "the rules take every method of the data folder and of a request's reads" in `test/sb-rules.test.ts`
 
 ## Switchboard part (`server/switchboard/index.ts`, `server/switchboard/reads.ts`)
 
@@ -3382,7 +3382,7 @@ Switching back closes the listener and frees the port, and the part does nothing
 The import is refused while the document says `agent-vault` (also while the part waits for the port), with one sentence,
 and writes nothing.
 It reads the settings again after reading Switchboard's files, when its write of the keys has its turn in the keys'
-queue, right before it (SK7), and that last read decides: a switch saved meanwhile, while Switchboard's files are read
+queue, right before it (SK7, held by the type of the keys' folder), and that last read decides: a switch saved meanwhile, while Switchboard's files are read
 or while the write waits for a change queued before it (a token's), refuses it.
 *Rest window:* a switch saved while the keys themselves are being written is not seen; the part then does the job with
 the keys as that write leaves them, and the takeover record follows them.
@@ -3606,7 +3606,7 @@ schedule deleted in Paseo), a later read sees it and no write acts on the state 
 SR3's rest window.
 The same rule holds where a wait hides in a shared queue or the data is given out instead of written: every route of the
 listener, which waits in its sending project's queue (SX1, SL4), with its answer that gives out Paseo's data (SS9), and
-a change of the keys, which waits in the keys' queue behind another (SK7), each with its source check and a change after
+a change of the keys, which waits in the keys' queue behind another (SK7), each with its type or source check and a change after
 every call of its flow, the wait in each queue included (`test/sb-wait-interleave.test.ts`).
 
 **Test:**
@@ -3615,6 +3615,15 @@ every call of its flow, the wait in each queue included (`test/sb-wait-interleav
   says …" (silent and a report each) and the check's self-test in `test/sb-stage1-interleave.test.ts`
 - "the part keeps its module rules" and "in writes.ts, a function that awaits a decision awaits nothing else between it
   and each write" in `test/sb-rules.test.ts`
+- A route holds no read: a request's reads sit behind keys only `request-decision.ts` can name (`RequestReads`,
+  `requestContext`), so a read in `requests.ts` or `writes.ts`, in any form, is a type error; the settings are kept
+  apart from the other reads, so a decision reads them only through `jobSettings`: "every decision of a request refuses
+  a service token replaced while any of its settings reads ran" in `test/sb-fresh-decision.test.ts`
+- What decides uses the secret held after the last read, keys taken over meanwhile included: "the owner's delete
+  verifies the mark with the secret held after its last read: keys taken over meanwhile count", "a run's decision
+  verifies its schedule's mark with the secret held after the schedule list was read" and "archive when done verifies
+  the agent's record with the secret held after its settings read: keys taken over meanwhile keep it" in
+  `test/sb-fresh-decision.test.ts`
 
 ### SR11
 
@@ -4273,8 +4282,8 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 The service token is stored only as its SHA-256 hash (SK3), never returned or logged; `token.set` refuses while
 Switchboard does the job, with the settings unread or the keys refused, each with one sentence for the screen, and
 stores nothing.
-It reads the settings again when its write has its turn in the keys' queue, right before it (SK7), and that last read
-decides: a switch back saved while the write waits there, behind the import's, refuses it.
+It reads the settings again when its write has its turn in the keys' queue, right before it (SK7, held by the type of
+the keys' folder), and that last read decides: a switch back saved while the write waits there, behind the import's, refuses it.
 There only a switch counts: the listen port is decided by the first read, once the applies under way settled, so a port
 saved meanwhile, which the part is still to bind, refuses nothing.
 *Rest window:* a switch saved while the hash itself is being written is not seen.
@@ -4636,8 +4645,9 @@ the job, stage 3 on for its project, the rate limit), read last; nothing is awai
 which gives out only that list's agent schedules of the project.
 A sender moved to another project, the settings changed or a new token set while its request waited in its project's
 queue or its `ls` ran gets that refusal's status (404, or 429 for a lowered rate limit) and nothing of the old project.
-A source check holds it: a route in `requests.ts` reads nothing of Paseo itself, and an answer with Paseo's data is
-built only there, right after its decision, however the answers are imported.
+A route in `requests.ts` reads nothing of Paseo itself: it holds no read to make, a type error otherwise (SR10). A
+source check holds the rest: an answer with Paseo's data is built only there, right after its decision, however the
+answers are imported.
 *Rest window*, as Paseo has no lock on an agent or on the settings: a move after the sender's last read (only the
 settings read follows) and a change of the settings after their last read (only the answer follows) are not seen.
 
@@ -4651,7 +4661,7 @@ settings read follows) and a change of the settings after their last read (only 
   answer acts on the state before it, but in the rest window" and "the check: an answer or write after a call outside
   the rest window, or after a read that sees the change, acts on the old state" in `test/sb-wait-interleave.test.ts`
 - "the part keeps its module rules"
-- "in requests.ts, a route reads nothing itself, and an answer with Paseo's data comes right after its decision" and
+- "in requests.ts, an answer with Paseo's data comes right after its decision" and
   "every answer built from values says where its values come from: a decision's reads or the request's own write" in
   `test/sb-rules.test.ts`
 
