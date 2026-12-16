@@ -1,0 +1,27 @@
+#!/bin/bash
+# The stress job's rounds: the whole suite once per round, each with a new seed from `randomSeed`
+# (test/switchboard/property.ts), through the shared lock. Prints each round's seed and its failing tests, so all the
+# failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI (CI set)
+# to the log, with a notice naming the seed. Usage: scripts/seed-sweep.sh [rounds, default 3]
+set -uo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p tmp
+status=0
+for round in $(seq 1 "${1:-3}"); do
+  seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/switchboard/property.ts"; console.log(randomSeed())')
+  if [ -n "${CI:-}" ]; then
+    echo "::notice title=Round $round::FC_SEED=$seed"
+    echo "Round $round: FC_SEED=$seed"
+    FC_SEED=$seed npm test || status=1
+  else
+    out="tmp/seed-sweep-$seed.txt"
+    if FC_SEED=$seed scripts/locked.sh npm test >"$out" 2>&1; then
+      echo "Round $round: FC_SEED=$seed passes"
+    else
+      status=1
+      echo "Round $round: FC_SEED=$seed fails ($out):"
+      sed -n '/failing tests:/,$p' "$out" | grep -A1 '^test at' | grep '^✖' | sed 's/^/  /'
+    fi
+  fi
+done
+exit $status

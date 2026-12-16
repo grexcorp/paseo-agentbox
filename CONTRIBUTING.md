@@ -15,8 +15,10 @@ CI: it runs the same checks on every pull request, then the whole suite three mo
 seed. So every random test (each file that reads `FC_SEED`) runs on new inputs, and every test that depends on
 timing is repeated, with no list of files to keep. The seed is drawn from the range `propertyOptions` takes
 (`randomSeed` in `test/switchboard/property.ts`) and named in the log and in a notice of the run as `FC_SEED`;
-docs/invariants.md, "Other seeds and replaying a failure", says how to replay it. A deliberate bug to see a test
-fail is only for a new test that guards a rule, and only in the code that test guards.
+docs/invariants.md, "Other seeds and replaying a failure", says how to replay it. The stress job runs
+`scripts/seed-sweep.sh`; a change to the random tests or their seeds runs it locally before its pull request, so
+every failure new seeds find shows in one run, with its seed, rather than one per CI round. A deliberate bug to see a
+test fail is only for a new test that guards a rule, and only in the code that test guards.
 
 When CI fails, reproduce the failure locally and fix it there. Once a pull request is ready to merge, add
 follow-ups as a new pull request rather than pushing to it.
