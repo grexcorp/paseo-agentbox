@@ -32,7 +32,7 @@ import {
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import { MAX_PROJECTS } from "../shared/settings";
-import { addSingleService, notInCatalog, type AddServiceProblem } from "../shared/assignment";
+import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { anyHost, inputs, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
@@ -167,7 +167,7 @@ test("a project without the messages service: one sentence above Add the Service
   assert.deepEqual(sheet("p-blog").lacking, { text: T.lacking("blog", "messages"), problem: null });
   assert.deepEqual(sheet("p-blog", {}, { catalog: { state: "reading" } }).lacking?.problem, T.catalogReading);
   assert.deepEqual(sheet("p-blog", {}, { catalog: { state: "failed" } }).lacking?.problem, T.catalogUnread);
-  assert.deepEqual(sheet("p-blog", {}, { catalog: read([listed("github", "github.example.com")]) }).lacking?.problem, notInCatalog("messages"));
+  assert.deepEqual(sheet("p-blog", {}, { catalog: read([listed("github", "github.example.com")]) }).lacking?.problem, "messages isn't in Agent Vault's catalog, so it can't be added.");
   assert.equal(sheet("p-shop").lacking, null);
   const vault = given().vault as Exclude<Inputs["vault"], string>;
   assert.equal(sheet("p-blog", { vault: { ...vault, defaultServices: ["bundle:team"] } }).lacking, null);
@@ -445,8 +445,8 @@ const ROOT = join(import.meta.dirname, "..");
 const SHEET = "client/connections-sheet.tsx";
 
 /** The tab's projects as Paseo's list holds them for the server: the fields `instructionsAnswer` reads. */
-function paseoProjects(projects: readonly { id: string; title: string }[]): PaseoProject[] {
-  return projects.map((p) => ({ projectId: p.id, projectDisplayName: p.title }) as unknown as PaseoProject);
+function paseoProjects(projects: readonly { id: string; title: string; rootPath: string }[]): PaseoProject[] {
+  return projects.map((p) => ({ projectId: p.id, projectDisplayName: p.title, projectRootPath: p.rootPath }) as unknown as PaseoProject);
 }
 
 /** What the sheet may write, by the function that makes the change, for each of its writes (`useSheetWrites`). */

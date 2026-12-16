@@ -110,24 +110,24 @@ function entriesText(owner: "project" | "defaults"): string {
 }
 
 /** Why a project can't get its own list: the record of projects with one is full. */
-export const OWN_LISTS_FULL = `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`;
+const OWN_LISTS_FULL = `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`;
 
 /**
  * Why a list can't be a project's own: more than `MAX_ENTRIES` entries, or the project has none of its own yet and the
- * record of projects with one is full. A code, so each tab says it with its own controls (`OWN_LIST_TEXTS`, the
- * Connections sheet's Add the Service).
+ * record of projects with one is full. A code that no string is, so the type checker makes each tab say it with its own
+ * controls (`OWN_LIST_TEXTS`, the Connections sheet's Add the Service).
  */
-export type OwnListProblem = "too-many-entries" | "own-lists-full";
+export type OwnListProblem = { kind: "too-many-entries" } | { kind: "own-lists-full" };
 
 /** The Agent Vault tab's sentence for each `OwnListProblem`. */
-export const OWN_LIST_TEXTS: Record<OwnListProblem, string> = {
+export const OWN_LIST_TEXTS: Record<OwnListProblem["kind"], string> = {
   "too-many-entries": entriesText("project"),
   "own-lists-full": OWN_LISTS_FULL,
 };
 
 /** A change of a project's own list with its refusal in the Agent Vault tab's words. */
 export function ownListWorded(changed: Changed<Settings, OwnListProblem>): Changed<Settings> {
-  return { values: changed.values, problem: changed.problem === null ? null : OWN_LIST_TEXTS[changed.problem] };
+  return { values: changed.values, problem: changed.problem === null ? null : OWN_LIST_TEXTS[changed.problem.kind] };
 }
 
 /**
@@ -142,8 +142,8 @@ export function setAssignment(settings: Settings, projectId: string, list: reado
     return { values: { ...settings, assignments }, problem: null };
   }
   const tidy = [...new Set(list)].sort();
-  if (tooManyEntries(tidy.length)) return { values: settings, problem: "too-many-entries" };
-  if (!canAddProject(settings.assignments, projectId)) return { values: settings, problem: "own-lists-full" };
+  if (tooManyEntries(tidy.length)) return { values: settings, problem: { kind: "too-many-entries" } };
+  if (!canAddProject(settings.assignments, projectId)) return { values: settings, problem: { kind: "own-lists-full" } };
   assignments[projectId] = tidy;
   return { values: { ...settings, assignments }, problem: null };
 }

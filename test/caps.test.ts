@@ -147,9 +147,9 @@ test("a change of a project's services keeps the settings valid: past a cap it c
         const refused = tooMany || (tidy !== null && !has(before.assignments, id) && n >= MAX_PROJECTS);
         if (refused) {
           assert.equal(values, before);
-          assert.equal(problem, tooMany ? "too-many-entries" : "own-lists-full");
+          assert.deepEqual(problem, { kind: tooMany ? "too-many-entries" : "own-lists-full" });
           // The Agent Vault tab says it in one sentence that names the cap.
-          assert.match(OWN_LIST_TEXTS[problem!], /^[^.\n]*\bat most \d+ [^.\n]+$/i);
+          assert.match(OWN_LIST_TEXTS[problem!.kind], /^[^.\n]*\bat most \d+ [^.\n]+$/i);
           return;
         }
         assert.equal(problem, null);
@@ -240,7 +240,7 @@ test("adding an account keeps the settings valid: past the cap, or a name in the
 
 test("at the cap, a project's own entry can still change or go, and then another project can take its place", () => {
   let settings: Settings = settingsSchema.parse({ assignments: projects(MAX_PROJECTS, ["github"]) });
-  assert.equal(setAssignment(settings, "new", ["npm"]).problem, "own-lists-full");
+  assert.deepEqual(setAssignment(settings, "new", ["npm"]).problem, { kind: "own-lists-full" });
   assert.equal(OWN_LIST_TEXTS["own-lists-full"], `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`);
   settings = setAssignment(settings, "p0", ["npm"]).values;
   assert.deepEqual(settings.assignments.p0, ["npm"]);

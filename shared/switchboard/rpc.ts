@@ -241,8 +241,9 @@ export type ScheduleListRow = z.output<typeof schedulesRpc.output>["schedules"][
 
 /**
  * Why an agent opened in a project gets no instructions: messages between projects are off (`messages-off`), no address
- * for agents is set (`no-address`), allowed routes start there but Paseo lists none of their targets by a name the text
- * can give (`no-target`), or no allowed route starts or ends there and agent schedules are off for it (`nothing`).
+ * for agents is set (`no-address`), allowed routes start or end there but no message reaches where they lead (a name
+ * Paseo lists for another project too, no root path, or a name the text can't give; `no-target`), or no allowed route
+ * starts or ends there and agent schedules are off for it (`nothing`).
  */
 export const INSTRUCTIONS_NONE = ["messages-off", "no-address", "no-target", "nothing"] as const;
 export type InstructionsNone = (typeof INSTRUCTIONS_NONE)[number];

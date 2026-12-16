@@ -16,26 +16,28 @@ const nameable = (name: string): boolean => name.trim() !== "" && oneLine(name) 
 
 /**
  * The text for an agent in `projectId` under `values`, or why it gets none: stage 2 off (`messages-off`), no address for
- * agents that counts (`no-address`), or neither an allowed pair rule from or to the project nor schedules set by agents
- * on for it (`nothing`), or allowed rules only from it, none of whose targets the text can name (`no-target`). The
- * targets are the projects of the allowed rules from it that a message reaches (`messageTargets`: a name Paseo lists
- * for that project alone, and a root path), by that name, in name order; one the text cannot name as it is is left out.
+ * agents that counts (`no-address`), neither an allowed pair rule from or to the project nor schedules set by agents
+ * on for it (`nothing`), or allowed rules from or to it, none of which a message travels (`no-target`). A message
+ * reaches a project by the request path's rule (`messageTargets`: a name Paseo lists for that project alone, and a root
+ * path). The targets are the projects of the allowed rules from it that a message reaches, by that name, in name order;
+ * one the text cannot name as it is is left out. It is told how to reply only where a message reaches it.
  */
 export function instructionsAnswer(values: Settings, projectId: string, projects: readonly PaseoProject[]): Instructions {
   if (!values.stage2Enabled) return { told: "none", why: "messages-off" };
   const url = agentUrl(values);
   if (url === null) return { told: "none", why: "no-address" };
   const allowed = values.pairs.filter((rule) => pairRule(values, rule.fromProject, rule.toProject) === rule);
-  const replies = allowed.some((rule) => rule.toProject === projectId);
   // One target per rule, so looked up through maps made once: Paseo's project list has no cap.
   const reachable = messageTargets(projects, PASEO_FIELDS);
+  const into = allowed.some((rule) => rule.toProject === projectId);
+  const replies = into && reachable.reach(projectId).why.length === 0;
   const out = allowed.filter((rule) => rule.fromProject === projectId);
   const targets = out
     .map((rule) => reachable.reach(rule.toProject))
     .flatMap(({ name, why }) => (name !== null && why.length === 0 && nameable(name) ? [name] : []))
     .sort((a, b) => a.localeCompare(b));
   const schedules = stage3Rules(values, projectId);
-  if (targets.length === 0 && !replies && schedules === null) return { told: "none", why: out.length > 0 ? "no-target" : "nothing" };
+  if (targets.length === 0 && !replies && schedules === null) return { told: "none", why: out.length > 0 || into ? "no-target" : "nothing" };
   return { told: "text", text: instructionsText(url, targets, replies, schedules) };
 }
 

@@ -510,7 +510,7 @@ test("A8: Add the Service (the Connections tab) is the picker's switch-on applie
         assert.deepEqual(expandEntries(switched.entries, catalog).services, expandEntries(listed, catalog).services);
       } else {
         const set = setAssignment(vault, "p", setSingleService(listed, name, true, catalog));
-        assert.deepEqual(added, { values: set.values, problem: set.problem === null ? null : { kind: set.problem, service: name } });
+        assert.deepEqual(added, { values: set.values, problem: set.problem === null ? null : { kind: set.problem.kind, service: name } });
         // The picker's switch-on, the one rule both take.
         assert.deepEqual(switchServiceOn(listed, name, catalog), { entries: setSingleService(listed, name, true, catalog), clash: null });
         assert.ok(expandEntries(assignedServices(added.values, "p"), catalog).services.includes(name));

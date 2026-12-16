@@ -249,9 +249,6 @@ export function switchServiceOn(entries: readonly string[], name: string, catalo
   return { entries: setSingleService(entries, name, true, catalog), clash: switchOnClash(entries, name, catalog) };
 }
 
-/** Why a service can't be added: the catalog does not list it. */
-export const notInCatalog = (name: string) => `${name} isn't in Agent Vault's catalog, so it can't be added.`;
-
 /**
  * Takes a service a bundle leaves out as a single service, so it wins its host. Single entries it
  * clashes with are removed; services from other bundles that clash with it are then left out instead.
@@ -277,7 +274,7 @@ export function preferService(entries: readonly string[], name: string, catalog:
 export type AddServiceProblem =
   | { kind: "not-in-catalog"; service: string }
   | { kind: "clash"; service: string; with: string[] }
-  | { kind: OwnListProblem; service: string };
+  | { kind: OwnListProblem["kind"]; service: string };
 
 /**
  * The settings with `name` switched on in `projectId`'s list, as the Agent Vault tab's picker switches it on
@@ -292,7 +289,7 @@ export function addSingleService(settings: Settings, projectId: string, name: st
   const { clash } = switchServiceOn(assignedServices(settings, projectId), name, catalog);
   if (clash !== null) return { values: settings, problem: { kind: "clash", service: name, with: clash.with } };
   const changed = changeProjectList(settings, projectId, (list) => switchServiceOn(list, name, catalog).entries);
-  return { values: changed.values, problem: changed.problem === null ? null : { kind: changed.problem, service: name } };
+  return { values: changed.values, problem: changed.problem === null ? null : { kind: changed.problem.kind, service: name } };
 }
 
 /**

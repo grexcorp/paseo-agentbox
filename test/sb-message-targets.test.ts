@@ -1,7 +1,7 @@
-// Display against the code that runs (CONTRIBUTING.md, "Known classes"): what the screens call a working route and what the agent instructions name is
-// what the request path reaches. The target of a message is the project Paseo lists exactly once under the name the
-// message gives (SN1); a route whose target no name reaches has a note (MT2, N13), and the instructions name no such
-// target (SM3).
+// Display against the code that runs (CONTRIBUTING.md, "Known classes"): what the screens call a working route and
+// what the agent instructions name is what the request path reaches. The target of a message is the project Paseo lists exactly once under the name the
+// message gives, and only one with a root path takes a message agent (SN1); a route whose target no message reaches
+// has a note (MT2, N13), and the instructions name no such target and tell no such project how to reply (SM3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
@@ -116,10 +116,13 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
     const route = model.routes!.find((r) => r.from.id === A.id && r.to.id === B.id)!;
     assert.deepEqual(route.state, works ? { tone: "success", word: "Working", reason: null } : { tone: "warning", word: "Not working", reason: pairNoteText["to-name-shared"] });
 
-    // The sender is told the target only where a message reaches it; the receiver is told how to reply either way.
-    assert.deepEqual(instructionsAnswer(values, A.id, paseoProjects(projects)).told === "text", works);
-    if (!works) assert.deepEqual(instructionsAnswer(values, A.id, paseoProjects(projects)), { told: "none", why: "no-target" });
-    assert.equal(instructionsAnswer(values, B.id, paseoProjects(projects)).told, "text");
+    // The sender is told the target, and the receiver how to reply, only where a message reaches it; else both are
+    // told nothing, for the reason that no message reaches where their routes lead.
+    for (const id of [A.id, B.id]) {
+      const answer = instructionsAnswer(values, id, paseoProjects(projects));
+      if (works) assert.equal(answer.told, "text", id);
+      else assert.deepEqual(answer, { told: "none", why: "no-target" }, id);
+    }
   }
 });
 
@@ -152,12 +155,18 @@ test("SN1, MT2, SM3: where the request path refuses a route's target, the route 
       assert.equal(notes.length === 0, reaches, `notes ${JSON.stringify(notes.map((n) => n.kind))}, reached ${reaches}`);
 
       const answer = instructionsAnswer(values, from.id, paseoProjects(projects));
-      const name = projects.find((p) => p.id === to)?.name;
+      const target = projects.find((p) => p.id === to);
       if (!reaches) assert.deepEqual(answer, { told: "none", why: "no-target" });
-      else if (NAMEABLE.has(name!)) {
+      else if (NAMEABLE.has(target!.name)) {
         assert.equal(answer.told, "text");
-        assert.ok(answer.told === "text" && answer.text.includes(`${name}.`), "the instructions name the target");
+        assert.ok(answer.told === "text" && answer.text.includes(`${target!.name}.`), "the instructions name the target");
       } else assert.deepEqual(answer, { told: "none", why: "no-target" });
+      // The receiving project's agents are told how to reply only where a message reaches them.
+      if (target !== undefined) {
+        const replies = instructionsAnswer(values, to, paseoProjects(projects));
+        if (reaches) assert.equal(replies.told, "text", "the receiver is told how to reply");
+        else assert.deepEqual(replies, { told: "none", why: "no-target" });
+      }
     }),
     propertyOptions(),
   );

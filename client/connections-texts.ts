@@ -2,7 +2,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import { ADD_ACCOUNT } from "../shared/claude-texts";
 import { ROUTE_WRITE_TEXTS } from "../shared/switchboard/settings";
 import type { InstructionsNone } from "../shared/switchboard/rpc";
-import { notInCatalog, type AddServiceProblem } from "../shared/assignment";
+import type { AddServiceProblem } from "../shared/assignment";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
@@ -180,7 +180,7 @@ export const CONNECTION_TEXTS = {
     toldNone: {
       "messages-off": "Nothing: messages between projects are off.",
       "no-address": "Nothing: there is no address agents can send to; see Advanced in the Messages tab.",
-      "no-target": "Nothing: Paseo lists no project these routes lead to by a name agents can use.",
+      "no-target": "Nothing: none of these routes leads to a project a message can reach by a name agents can use.",
       nothing: "Nothing: no route starts or ends here and agent schedules are off.",
     } satisfies Record<InstructionsNone, string>,
     toldReading: "Reading the instructions…",
@@ -197,7 +197,7 @@ export const CONNECTION_TEXTS = {
       const elsewhere = `Change its services in the ${tabTitle("vault")} tab.`;
       switch (problem.kind) {
         case "not-in-catalog":
-          return notInCatalog(service);
+          return `${service} isn't in Agent Vault's catalog, so it can't be added.`;
         case "clash":
           return `${service} shares a host with ${problem.with.join(", ")}, which this project uses, so it can't be added here. ${elsewhere}`;
         case "too-many-entries":

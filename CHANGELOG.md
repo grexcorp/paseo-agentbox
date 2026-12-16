@@ -39,7 +39,8 @@
   made anew instead of *Turn it off, then on again*.
 - A route to a project whose name Paseo lists for another project too is *Not working*, with why, in every tab,
   instead of *Working*: no message can name such a project. Agents are no longer told a target no message reaches
-  (such a name, or a project without a root path). In a project's sheet, *Add the Service* says before it is pressed
+  (such a name, or a project without a root path), nor how to reply in a project no message reaches. In a project's
+  sheet, *Add the Service* says before it is pressed
   why it can't be added when the project has 50 services and bundles already (its own list or the defaults it
   follows) or uses a service on the same host, and points to the *Agent Vault* tab instead of naming controls the
   sheet does not have.
