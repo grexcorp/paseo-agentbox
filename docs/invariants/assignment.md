@@ -122,3 +122,37 @@ picker) or `addSingleService` (the sheet's write and its preview, which tries th
 - "A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or
   addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list
   (null); a list made from the one a project has goes through changeProjectList"
+
+### A9
+
+The conflict check of an assignment is linear in the members and the services chosen: `expandEntries` and the
+switches (`setSingleService`, `switchOnClash`, `preferService`) check a service against the chosen ones through an
+index of their hosts made once per list (`HostIndex` in `shared/hosts.ts`), never through `findConflicts` over every
+pair per member, and `setSingleService` expands the list once for all the members it waits on.
+`findConflicts` checks each service only against those that share one of its keys, so a list without conflicts costs
+one pass; the Agent Vault tab's picker asks one `HostIndex` of the chosen services per drawing.
+On a catalog at `MAX_CATALOG` (invariant A10) each stays within a fixed budget that the walk over every pair fails at
+a quarter of it.
+
+**Test:**
+
+- "A9: the conflict check of a catalog at MAX_CATALOG is made in a fixed budget: a whole bundle of services apart, in
+  pairs on one host, and two bundles on the same hosts, with single entries beside them" (`test/assignment.cost.test.ts`)
+- "A9: the switches on a catalog at MAX_CATALOG are made in a fixed budget: on, off with every other member waiting,
+  and taking a left-out one" (`test/assignment.cost.test.ts`)
+- "A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget when there are none, and when each two share
+  a host" (`test/assignment.cost.test.ts`)
+- the behaviour of each is A1 to A8's, unchanged
+
+### A10
+
+The catalog holds at most `MAX_CATALOG` services (`shared/rpc.ts`, the cap of the catalog RPC's list too).
+A catalog Infisical lists with more, by its count or by the services its pages hold, fails the read in
+`listServices` (`server/infisical.ts`) before any of its services is looked at, with one sentence that names the count
+and the cap, which the panel shows as the read's error; it is never cut, so no session is built from a part of the
+catalog.
+
+**Test:**
+
+- "the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page, naming
+  its size" (`test/infisical-client.test.ts`)
