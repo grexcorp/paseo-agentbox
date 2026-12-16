@@ -7,9 +7,8 @@ a host without Switchboard there is nothing to move: the plugin does the job fro
 ## What holds during the move
 
 - **Never both at once.** Only one plugin does the job at a time; otherwise runs would get two pushes and agents two
-  sets of instructions. The listen port is the lock: this plugin starts the job of messages only once it can bind
-  Switchboard's port itself, and until then does none of it (no run tidied up, no badge, no listener), trying the port
-  again every 2 seconds.
+  sets of instructions. The listen port is the lock: this plugin does the job only once Switchboard's port is its
+  own ([Limits](limits.md#messages-and-scheduled-runs); how it waits: TK4 in [invariants](invariants.md)).
 - **Nothing in Switchboard changes.** The takeover only reads Switchboard's settings file and keys; it writes,
   renames and deletes nothing of Switchboard's ([Security](security.md#taking-over-from-switchboard)).
 - **Agents keep working.** The secret, the variable `SWITCHBOARD_BADGE`, the headers and the address for agents stay
@@ -35,8 +34,9 @@ a host without Switchboard there is nothing to move: the plugin does the job fro
 3. **Switch.** Press *Switch to Agent Vault*. With messages on and a listen address and port set, the tab says
    *Waiting for Switchboard to stop*: Switchboard still holds the port, and this plugin does nothing of the job yet.
 4. **Turn Switchboard off** in Paseo's plugin list: deactivate it, do not remove it. Removing it deletes its
-   settings, which are your way back. Its stop closes its listener, and this plugin takes over within 2 seconds. A
-   request that comes in that moment gets an error from Agent Vault's proxy; the agent can send it again.
+   settings, which are your way back. Its stop closes its listener, and this plugin takes over at its next try of
+   the port (TK4 in [invariants](invariants.md)). A request that comes in that moment gets an error from Agent
+   Vault's proxy; the agent can send it again.
 5. **Check.** The *Messages* tab says *Agent Vault does this job* and its checklist is done; a message along a route
    arrives, and a silent run is archived.
 

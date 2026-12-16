@@ -126,7 +126,7 @@ export interface SheetView {
   ticks: Tick[];
   /** Why no route can be added now; null while one can. */
   addProblem: string | null;
-  /** The agent a new route starts: the first provider's default model in plan mode where it has one; null while unknown. */
+  /** The agent a new route starts: `defaultAgent` of the first provider Paseo offers with a model and a mode; null while unknown or none does. */
   newAgent: RouteAgent | null;
   schedulesOn: boolean;
   schedulesHint: string;
