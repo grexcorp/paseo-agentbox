@@ -3,14 +3,14 @@
 // changes, Paseo and CLI calls that are slow, run over their time limit or fail, owner actions and
 // restarts, against the real part. The events, the invariants and the model's assumptions are
 // described in test/switchboard/request-model.ts. A failure prints the seed, the path, the events and
-// what happened. `FC_SEED` and `FC_RUNS` set seed and runs (test/switchboard/property.ts); runs repeat
+// what happened. `FC_SEED` and `FC_RUNS` set seed and runs (test/property.ts); runs repeat
 // exactly when this file runs alone (node --import tsx --test test/sb-request.model.test.ts).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 import { OWNER_AGENTS, TARGET_NAMES, World, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
 
 let uninstall: (() => void) | null = null;
@@ -131,7 +131,7 @@ test("request model: a stop that does not end, its own or a restart's, ends the 
 });
 
 test("request model: every invariant holds over random event sequences", async (t) => {
-  const options = propertyOptions();
+  const options = propertyOptions({ seed: 45, numRuns: 100 });
   const started = Date.now();
   const digest = createHash("sha256");
   const outcomes = new Map<string, number>();

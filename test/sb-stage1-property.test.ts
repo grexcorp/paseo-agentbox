@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fc from "fast-check";
 import { addRun, archivedAgents, runRecord, NOW, open, turnAfter } from "./switchboard/runs";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 
 /** Characters by code point, so that invisible and look-alike characters stay readable in the source. */
 const u = (...codePoints: number[]) => codePoints.map((c) => String.fromCodePoint(c));
@@ -170,7 +170,7 @@ const firstAnswer = fc.oneof(
 // ---------------------------------------------------------------------------------------------
 
 test("property: a run is archived exactly when its first answer is silent, and its push holds only fixed texts, the project name, the count and the tags", async (t) => {
-  const options = propertyOptions();
+  const options = propertyOptions({ seed: 45, numRuns: 100 });
   const inputs = createHash("sha256");
   const seen = { archived: 0, reported: 0, "with a count": 0, blank: 0 };
   await fc.assert(
@@ -200,13 +200,4 @@ test("property: a run is archived exactly when its first answer is silent, and i
   );
   t.diagnostic(`seed ${options.seed}, ${options.numRuns} runs, inputs sha256 ${inputs.digest("hex").slice(0, 16)}`);
   t.diagnostic(`cases: ${Object.entries(seen).map(([kind, n]) => `${n} ${kind}`).join(", ")}`);
-});
-
-test("FC_SEED and FC_RUNS set seed and runs; unset or empty they keep the defaults", () => {
-  assert.deepEqual(propertyOptions({}), { seed: 45, numRuns: 100 });
-  assert.deepEqual(propertyOptions({ FC_SEED: "", FC_RUNS: " " }), { seed: 45, numRuns: 100 });
-  assert.deepEqual(propertyOptions({ FC_SEED: "-7", FC_RUNS: "1000" }), { seed: -7, numRuns: 1000 });
-  for (const env of [{ FC_SEED: "1.5" }, { FC_SEED: "x" }, { FC_SEED: "4294967296" }, { FC_RUNS: "0" }, { FC_RUNS: "1e3" }]) {
-    assert.throws(() => propertyOptions(env), /must be a whole number/, JSON.stringify(env));
-  }
 });

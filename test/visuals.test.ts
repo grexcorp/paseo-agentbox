@@ -28,6 +28,7 @@ import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import { importGraph, nodesIn, parseSource } from "./source-code";
 import { ROOT } from "./sources";
+import { propertyOptions } from "./property";
 
 const LIGHT: Colors = {
   surface0: "#ffffff",
@@ -895,7 +896,7 @@ test("T1: a contributed theme whose base surface has alpha counts by the surface
 });
 
 // Property tests with their own seed: FC_SEED and FC_RUNS (docs/invariants.md).
-const params = { seed: Number(process.env.FC_SEED ?? 20261216), numRuns: Number(process.env.FC_RUNS ?? 400) };
+const params = propertyOptions({ seed: 20261216, numRuns: 400 });
 const channel = fc.integer({ min: 0, max: 255 });
 const hexOf = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 const surface = fc.tuple(channel, channel, channel);

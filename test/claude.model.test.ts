@@ -45,6 +45,7 @@ import { programOf } from "./client-program";
 import { ClaudeStore } from "../server/claude-store";
 import { DataFolder } from "../server/data-dir";
 import { ROOT, sourcesIn } from "./sources";
+import { propertyOptions } from "./property";
 
 /*
  * The Claude account model: what a check's answer means (C1), the pace and the limit, the token's
@@ -52,10 +53,7 @@ import { ROOT, sourcesIn } from "./sources";
  * reproducible; set FC_SEED and FC_RUNS to explore further.
  */
 
-const params = {
-  seed: Number(process.env.FC_SEED ?? 20261211),
-  numRuns: Number(process.env.FC_RUNS ?? 400),
-};
+const params = propertyOptions({ seed: 20261211, numRuns: 400 });
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
 const sec = (ms: number) => String(Math.round(ms / 1000));

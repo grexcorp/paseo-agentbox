@@ -33,10 +33,11 @@ import {
   waitingView,
   type RunsInput,
 } from "../client/sb-runs-view";
+import { propertyOptions } from "./property";
 
 const ZONE = "Etc/GMT-1";
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
-const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
+const params = propertyOptions({ seed: 20261214, numRuns: 300 });
 
 const ROW: ScheduleListRow = {
   id: "0a1b2c3d",

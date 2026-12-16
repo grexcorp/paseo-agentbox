@@ -31,8 +31,9 @@ import {
   type Settings,
 } from "../shared/settings";
 import { refusedAtKeyCost, watched } from "./cap-cost";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 200) };
+const params = propertyOptions({ seed: 20261215, numRuns: 200 });
 
 const CAPPED: Array<{ name: string; schema: z.ZodType; max: number; item: (i: number) => unknown; as: "array" | "record"; doc: (value: unknown) => unknown }> = [
   { name: "groups", schema: boxGroupsSchema, max: MAX_GROUPS, item: (i) => ({ id: `g${i}`, name: `Group ${i}` }), as: "array", doc: (groups) => ({ groups }) },

@@ -16,6 +16,7 @@ import {
   type Box,
 } from "../shared/boxes";
 import { underOnLongText } from "./linear-cost";
+import { propertyOptions } from "./property";
 
 /*
  * Invariants B1, B2, B6 and B21 of the box overview: the box list and the profile list the box
@@ -23,10 +24,7 @@ import { underOnLongText } from "./linear-cost";
  * explore further.
  */
 
-const params = {
-  seed: Number(process.env.FC_SEED ?? 20261212),
-  numRuns: Number(process.env.FC_RUNS ?? 400),
-};
+const params = propertyOptions({ seed: 20261212, numRuns: 400 });
 
 test("B2: only https previews without credentials survive", () => {
   const kept: Array<[string, string]> = [

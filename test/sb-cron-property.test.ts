@@ -21,7 +21,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fc from "fast-check";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 import { addAgent, waitFor } from "./switchboard/stage2";
 import { MINUTE, VALID, creates, ready } from "./switchboard/stage3";
 
@@ -333,7 +333,7 @@ const scenario = fc
 // ---------------------------------------------------------------------------------------------
 
 test("property: POST /schedules refuses a too-short interval or a cron without a run before the expiry exactly when the run times found minute by minute say so", async (t) => {
-  const options = propertyOptions();
+  const options = propertyOptions({ seed: 45, numRuns: 100 });
   const inputs = createHash("sha256");
   const seen = {
     ok: 0,

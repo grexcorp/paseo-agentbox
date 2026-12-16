@@ -13,8 +13,9 @@ import { sendDialogWrite, type AfterWrite } from "../client/dialog-write";
 import { CLIENT, clientProgram } from "./client-program";
 import { isRunnableFunction, nodesIn, parseSource, writesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
+import { propertyOptions } from "./property";
 
-const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
+const params = propertyOptions({ seed: 20261213, numRuns: 300 });
 
 interface Values {
   n: number;

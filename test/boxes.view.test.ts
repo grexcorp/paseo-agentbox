@@ -37,6 +37,7 @@ import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MEMORY_SIZES, type Box } 
 import type { BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
+import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
 const CHECKED = NOW - 60_000;
@@ -688,7 +689,7 @@ const anyTab = fc.record({
     .map((e) => new Map(e.map(([n, reason], i) => [n, refusalOf({ ok: false, reason }, i)!]))),
   dismissed: fc.constant(new Set<string>()),
 });
-const params = { seed: Number(process.env.FC_SEED ?? 20261213), numRuns: Number(process.env.FC_RUNS ?? 300) };
+const params = propertyOptions({ seed: 20261213, numRuns: 300 });
 
 test("B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete option, a profile or memory only from the offered choices; never rm, profile or memory of none", () => {
   fc.assert(

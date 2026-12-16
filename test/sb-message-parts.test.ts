@@ -24,7 +24,7 @@ import type { PaseoCalls } from "../server/stop";
 import { RATE_LIMIT_MAX, settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { fakeReads } from "./switchboard/fake-reads";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 
 // ---------------------------------------------------------------------------------------------
 // Body: the 16 KB cap on the body, the 4096-byte cap on the text, and the `400` cases.
@@ -209,7 +209,7 @@ test("property: never more than the limit of a project's requests pass within an
         assert.ok(within <= limit, `${within} requests of ${project} passed within an hour, limit ${limit}`);
       }
     }),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });
 
@@ -378,7 +378,7 @@ test("property: the text names the header variables, never a badge, the token or
         assert.doesNotMatch(text, /Bearer|Authorization/i);
       },
     ),
-    propertyOptions(),
+    propertyOptions({ seed: 45, numRuns: 100 }),
   );
 });
 

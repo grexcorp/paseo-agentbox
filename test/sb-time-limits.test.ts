@@ -10,7 +10,7 @@ import fc from "fast-check";
 import { settle, settlesWithin, until, waitAsLongAgain } from "./harness";
 import { listenerStatusRpc, setTokenRpc, takeoverImportRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { createHost, startPart, SWITCHBOARD_DIRS, type Host, type PacedCall } from "./switchboard/harness";
-import { propertyOptions } from "./switchboard/property";
+import { propertyOptions } from "./property";
 import { addRun, archivedAgents, archivedWorkspaces, fireTurn, open, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
 
 const LIMIT_MS = 40;
@@ -333,9 +333,9 @@ test("SR8 (random durations of each read and write): no call begins after turnAf
       { arbitrary: fc.constantFrom<number | null>(2, 20, TURN_MS - 5, TURN_MS + 5, CALL_MS - 10, CALL_MS + 20, null), weight: 3 },
     );
   const durations = (atOnce: number) => fc.array(duration(atOnce), { minLength: 12, maxLength: 12 });
-  const options = propertyOptions();
   // Each run starts the part and waits out the turn: a few runs by default, as many as FC_RUNS asks for when it is set.
-  const numRuns = process.env.FC_RUNS ? options.numRuns : 20;
+  const options = propertyOptions({ seed: 45, numRuns: 20 });
+  const { numRuns } = options;
   t.diagnostic(`seed ${options.seed}, ${numRuns} runs`);
   await fc.assert(
     fc.asyncProperty(durations(6), durations(1), fc.constantFrom("silent", "The report."), async (reads, writes, says) => {

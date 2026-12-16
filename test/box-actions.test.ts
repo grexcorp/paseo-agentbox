@@ -13,6 +13,7 @@ import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import { createHarness, until, waitAsLongAgain, boundChecked } from "./harness";
 import { shippedSources } from "./sources";
+import { propertyOptions } from "./property";
 
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
@@ -21,10 +22,7 @@ import { shippedSources } from "./sources";
  * explore further.
  */
 
-const params = {
-  seed: Number(process.env.FC_SEED ?? 20261213),
-  numRuns: Number(process.env.FC_RUNS ?? 400),
-};
+const params = propertyOptions({ seed: 20261213, numRuns: 400 });
 
 const nameArb = fc.oneof(
   fc.stringMatching(BOX_NAME_PATTERN),
