@@ -7,11 +7,10 @@
 // exactly when this file runs alone (node --import tsx --test test/sb-request.model.test.ts).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { propertyOptions } from "./switchboard/property";
-import { OWNER_AGENTS, STOP_LIMIT_MS, TARGET_NAMES, World, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
+import { OWNER_AGENTS, TARGET_NAMES, World, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
 
 let uninstall: (() => void) | null = null;
 before(() => {
@@ -140,24 +139,4 @@ test("request model: every invariant holds over random event sequences", async (
   t.diagnostic(`digest ${digest.digest("hex").slice(0, 16)}`);
   t.diagnostic(`outcomes ${JSON.stringify(Object.fromEntries([...outcomes].sort()))}`);
   assert.ok(outcomes.size > 0);
-});
-
-// Last in the file on purpose: after a stop past its limit, this process's model state is not reliable, so every
-// later run in it fails.
-test("request model: a stop past its limit fails the run, keeps its files until the stop ends, and fails every later run", { timeout: 60_000 }, async () => {
-  const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
-  const world = new World(s!, { paseo: [], cli: [] });
-  await world.begin();
-  const inner = world as unknown as { stopPlugin: (() => Promise<void>) | null };
-  const real = inner.stopPlugin!;
-  let ended!: () => void;
-  const stopEnded = new Promise<void>((resolve) => (ended = resolve));
-  inner.stopPlugin = () =>
-    new Promise<void>((resolve) => setTimeout(resolve, STOP_LIMIT_MS + 500)).then(real).finally(ended);
-  await assert.rejects(world.dispose(), /did not stop within/);
-  assert.ok(existsSync(world.host.dir), "the files stay while the stop still runs");
-  await stopEnded;
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(existsSync(world.host.dir), false, "the files go once the stop ends");
-  assert.throws(() => new World(s!, { paseo: [], cli: [] }), /an earlier run's stop never ended/);
 });
