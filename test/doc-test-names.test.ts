@@ -8,7 +8,8 @@
 // placeholders fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test it
 // fits, and needs 20 letters of its own the same way. Where a table cell names a file right after a quote (`"…" (\`test/f.test.ts\`)` or
 // `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before a colon
-// (`in \`test/f.test.ts\`: "…"`), the tests of the quotes after it up to the next file named are.
+// (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
+// file named are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -89,7 +90,9 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
   }
   if (!fileChecks) return out;
   // A file named right after a quote holds that quote's test; one before a colon, those of the quotes after it.
-  let ahead: string[] = [];
+  const before = (between: string) => [...between.matchAll(/\bin `(test\/[^`\s]+\.test\.ts)`:/g)].at(-1)?.[1];
+  const lead = before(text.slice(0, out[0]?.open ?? 0));
+  let ahead: string[] = lead === undefined ? [] : [lead];
   out.forEach((quote, i) => {
     quote.files = ahead;
     const between = text.slice(quote.end, out[i + 1]?.open ?? text.length);
@@ -97,8 +100,8 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
     if (after) {
       quote.files = [...(after[1] ?? after[2]!).matchAll(FILE)].map((m) => m[1]!);
     }
-    const before = [...between.matchAll(/\bin `(test\/[^`\s]+\.test\.ts)`:/g)].at(-1);
-    if (before) ahead = [before[1]!];
+    const named = before(between);
+    if (named !== undefined) ahead = [named];
     else if (after || between.includes("`test/")) ahead = [];
   });
   return out;
@@ -218,6 +221,11 @@ test("the check of quoted test names reads test calls, templates, quotes within 
       ["a subtest", "test/y.test.ts"],
       ["gone", "test/z.test.ts"],
     ],
+  );
+  assert.deepEqual(
+    quotesIn('N1 in `test/z.test.ts`: "plain name" and "a subtest"', "cell", is, true).map((q) => q.files.join()),
+    ["test/z.test.ts", "test/z.test.ts"],
+    "a file named before the first quote",
   );
   const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a cell names";
   assert.deepEqual(problems([{ where: "here", name: own, files: ["test/doc-test-names.test.ts"] }]), []);
