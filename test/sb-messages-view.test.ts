@@ -46,10 +46,13 @@ import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { until } from "./harness";
 import { runsView } from "../client/sb-runs-view";
-import { NOT_LISTENING_REASONS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import { NOT_LISTENING_REASONS, PORT_RETRY_MS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
+  LISTEN_PORT_MAX,
   NOT_HERE,
+  RATE_LIMIT_DEFAULT,
+  RATE_LIMIT_MAX,
   removeRoute,
   removeSchedule,
   setAgentScheduleRules,
@@ -76,7 +79,8 @@ import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn } fr
 import { connectionsView } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
 import { sheetView } from "../client/connections-sheet-view";
-import { listenerStatusText } from "../server/switchboard/texts";
+import { listenerStatusText, listenerText } from "../server/switchboard/texts";
+import { listenTarget } from "../server/switchboard/listener";
 
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
 const params = { seed: Number(process.env.FC_SEED ?? 20261214), numRuns: Number(process.env.FC_RUNS ?? 300) };
@@ -1709,4 +1713,24 @@ test("MT2: a checklist item's jump goes where the item says: the button's label 
   for (const patch of [{}, { vault: { state: "failed" as const } }, { listener: { state: "failed" as const } }]) for (const item of checklist(ON, reads(patch))) jumps.add(item.jump);
   jumps.add(checklist(ON, reads({ vault: read(vaultSchema.parse({ defaultServices: [] })) })).find((i) => i.step === "routes")!.jump);
   for (const jump of jumps) if (jump !== null) assert.ok((CHECK_JUMPS as readonly string[]).includes(jump), jump);
+});
+
+test("the numbers in the tab's and the listener's texts come from their constants: the port bounds, the rate limit and its default, the port retry", () => {
+  const retry = `within ${PORT_RETRY_MS / 1000} seconds`;
+  assert.ok(MESSAGES_TEXTS.takeover.waiting.hint.includes(retry), MESSAGES_TEXTS.takeover.waiting.hint);
+  assert.ok(MESSAGES_TEXTS.takeover.starting.hint.includes(retry), MESSAGES_TEXTS.takeover.starting.hint);
+  assert.equal(settingsSchema.parse({}).rateLimitPerHour, RATE_LIMIT_DEFAULT);
+  assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.hint, `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`);
+  assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.placeholder, String(RATE_LIMIT_DEFAULT));
+  assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX)), null);
+  assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX + 1)), `A whole number from 1 to ${RATE_LIMIT_MAX}.`);
+  assert.equal(problemOf("listenPort", String(LISTEN_PORT_MAX)), null);
+  assert.equal(problemOf("listenPort", String(LISTEN_PORT_MAX + 1)), `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`);
+  assert.deepEqual(listenTarget("127.0.0.1", LISTEN_PORT_MAX), { address: "127.0.0.1", port: LISTEN_PORT_MAX });
+  assert.equal(listenTarget("127.0.0.1", LISTEN_PORT_MAX + 1), "port");
+  assert.equal(
+    listenerStatusText({ state: "not-listening", reason: "port", code: null }),
+    `Not listening: the listen port is not accepted; it must be a whole number from 1 to ${LISTEN_PORT_MAX}`,
+  );
+  assert.ok(listenerText.invalidTarget("port").includes(`the listen port is not a number from 1 to ${LISTEN_PORT_MAX},`));
 });

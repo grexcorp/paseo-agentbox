@@ -15,7 +15,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
 import { bundleGroups, entryLabel } from "../shared/assignment";
-import { gitUrlProblem, infisicalUrlProblem, proxyUrlProblem, setAssignment, type Settings } from "../shared/settings";
+import { gitUrlProblem, infisicalUrlProblem, proxyUrlProblem, sessionTtlProblem, setAssignment, type Settings } from "../shared/settings";
 import {
   afterDiscard,
   afterSave,
@@ -69,7 +69,6 @@ const PROJECTS_INFO =
   "otherwise every agent can read the others' environment, these settings and the credential files.";
 
 function draftProblems(d: Draft): Record<string, string | null> {
-  const ttl = Number(d.sessionTtlHours);
   const git = parseGitUrls(d.gitUrls)
     .map((u) => {
       const p = gitUrlProblem(u);
@@ -79,7 +78,7 @@ function draftProblems(d: Draft): Record<string, string | null> {
   return {
     infisicalUrl: d.infisicalUrl ? infisicalUrlProblem(d.infisicalUrl) : "Required",
     proxyUrl: proxyUrlProblem(d.proxyUrl),
-    sessionTtlHours: Number.isInteger(ttl) && ttl >= 1 && ttl <= 720 ? null : "Whole hours from 1 to 720",
+    sessionTtlHours: sessionTtlProblem(d.sessionTtlHours),
     gitUrls: git.length > 0 ? git.join("; ") : null,
   };
 }

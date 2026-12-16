@@ -272,13 +272,19 @@ export type Instructions = z.output<typeof instructionsRpc.output>;
 /**
  * Where the job of messages and schedules set by agents is: not known, since the part could not read the messages
  * document (`unread`); with Switchboard (`inactive`), moved here while
- * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every 2 s), moved here
+ * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every `PORT_RETRY_MS`), moved here
  * while keys (or a count of thread replies) this start refused leave the part doing nothing at all, since it cannot
  * bind the listen target set to learn whether Switchboard holds it (`keys-refused`; the way back for keys: switch back
  * to Switchboard and take its keys over again), or done here.
  */
 export const TAKEOVER_STATES = ["unread", "inactive", "waiting-for-switchboard", "keys-refused", "active"] as const;
 export type TakeoverState = (typeof TAKEOVER_STATES)[number];
+
+/**
+ * How often the part tries the listen port again while another server holds it (`waiting-for-switchboard`), and how
+ * often the Messages tab reads the takeover's state again meanwhile; the tab's waiting texts name it.
+ */
+export const PORT_RETRY_MS = 2_000;
 
 /** One part of the document as taken over and as it is now: whether it changed, and how many entries each holds. */
 const changedPart = z.object({ changed: z.boolean(), atImport: z.number().int(), now: z.number().int() });

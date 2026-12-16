@@ -8,8 +8,28 @@ import { join } from "node:path";
 import type { z } from "zod";
 import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
-import { ACCOUNT_NAME, addAccount, canAddAccount, claudeSettingsSchema, MAX_ACCOUNTS, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
-import { MAX_ENTRIES, MAX_PROJECTS, OWN_LIST_TEXTS, setAssignment, setDefaultServices, settingsSchema, type Settings } from "../shared/settings";
+import {
+  ACCOUNT_NAME,
+  ACCOUNT_NAME_MAX,
+  accountNameSchema,
+  addAccount,
+  canAddAccount,
+  claudeSettingsSchema,
+  MAX_ACCOUNTS,
+  setProjectAccount,
+  type ClaudeSettings,
+} from "../shared/claude-settings";
+import {
+  MAX_ENTRIES,
+  MAX_PROJECTS,
+  OWN_LIST_TEXTS,
+  SESSION_TTL_MAX_HOURS,
+  sessionTtlProblem,
+  setAssignment,
+  setDefaultServices,
+  settingsSchema,
+  type Settings,
+} from "../shared/settings";
 import { refusedAtKeyCost, watched } from "./cap-cost";
 
 const params = { seed: Number(process.env.FC_SEED ?? 20261215), numRuns: Number(process.env.FC_RUNS ?? 200) };
@@ -260,4 +280,17 @@ test("at the cap, a project's own entry can still change or go, and then another
   claude = setProjectAccount(claude, "new", "home").values;
   assert.equal(claude.projectAccounts.new, "home");
   assert.equal(Object.keys(claude.projectAccounts).length, MAX_PROJECTS);
+});
+
+test("the number in a session lifetime's and an account name's refusal comes from its constant, the one the settings check with", () => {
+  assert.equal(sessionTtlProblem(String(SESSION_TTL_MAX_HOURS)), null);
+  assert.equal(settingsSchema.safeParse({ sessionTtlHours: SESSION_TTL_MAX_HOURS }).success, true);
+  assert.equal(settingsSchema.safeParse({ sessionTtlHours: SESSION_TTL_MAX_HOURS + 1 }).success, false);
+  for (const typed of ["0", String(SESSION_TTL_MAX_HOURS + 1), "1.5", ""]) {
+    assert.equal(sessionTtlProblem(typed), `Whole hours from 1 to ${SESSION_TTL_MAX_HOURS}`, typed);
+  }
+  assert.equal(ACCOUNT_NAME.test("a".repeat(ACCOUNT_NAME_MAX)), true);
+  const tooLong = accountNameSchema.safeParse("a".repeat(ACCOUNT_NAME_MAX + 1));
+  assert.equal(tooLong.success, false);
+  assert.equal(tooLong.error?.issues[0]?.message, `Lowercase letters and digits, at most ${ACCOUNT_NAME_MAX}`);
 });

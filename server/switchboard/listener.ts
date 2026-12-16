@@ -4,6 +4,7 @@
 // interface, and once the plugin's stop has begun it opens nothing.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, isIP } from "node:net";
+import { LISTEN_PORT_MAX } from "../../shared/switchboard/settings";
 import type { Limits } from "./limits";
 import type { ListenerStatus } from "./stage2";
 import { errorCode, listenerError, listenerText } from "./texts";
@@ -28,7 +29,7 @@ export function listenTarget(address: string | null, port: number | null): Liste
   if (address === null || address === "" || port === null) return "missing";
   const family = isIP(address);
   if (family === 0 || UNSPECIFIED.check(address, family === 4 ? "ipv4" : "ipv6")) return "address";
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return "port";
+  if (!Number.isInteger(port) || port < 1 || port > LISTEN_PORT_MAX) return "port";
   return { address, port };
 }
 

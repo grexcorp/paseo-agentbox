@@ -55,6 +55,12 @@ export type PairRule = z.output<typeof pairSchema>;
 /** The highest request rate limit the settings accept, per sending project and hour. */
 export const RATE_LIMIT_MAX = 1000;
 
+/** The request rate limit per sending project and hour where the settings name none. */
+export const RATE_LIMIT_DEFAULT = 6;
+
+/** The highest listen port the listener takes (the lowest is 1). */
+export const LISTEN_PORT_MAX = 65535;
+
 /** The bounds of a project's stage-3 rules; the settings screen checks them before saving. */
 export const AGENT_SCHEDULE_BOUNDS = {
   cap: { min: 1, max: 20 },
@@ -148,7 +154,7 @@ export const settingsSchema = z.object({
   /** Stage 2: the allowed pairs. Empty by default, so no project can message another. */
   pairs: cappedArray(pairSchema, MAX_LIST).default([]),
   /** Stage 2: requests per sending project within any hour; every identified request counts. */
-  rateLimitPerHour: z.number().int().min(1).max(RATE_LIMIT_MAX).default(6),
+  rateLimitPerHour: z.number().int().min(1).max(RATE_LIMIT_MAX).default(RATE_LIMIT_DEFAULT),
   /**
    * Stage 3: per project ID, whether and under which guard rails its agents may create schedules for
    * it. All off by default. An entry that does not parse counts as off (`projectRulesSchema`).

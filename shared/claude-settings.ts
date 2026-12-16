@@ -11,9 +11,12 @@ import { canAddProject, MAX_PROJECTS, projectRecord, type Changed } from "./sett
  * dates and an address, never a token.
  */
 
+/** The most characters of an account's name. */
+export const ACCOUNT_NAME_MAX = 32;
+
 /** An account's name as the gateway knows it; also the value of `ACCOUNT_ENV`. */
-export const ACCOUNT_NAME = /^[a-z0-9]{1,32}$/;
-export const accountNameSchema = z.string().regex(ACCOUNT_NAME, "Lowercase letters and digits, at most 32");
+export const ACCOUNT_NAME = new RegExp(`^[a-z0-9]{1,${ACCOUNT_NAME_MAX}}$`);
+export const accountNameSchema = z.string().regex(ACCOUNT_NAME, `Lowercase letters and digits, at most ${ACCOUNT_NAME_MAX}`);
 
 /** The environment variable the plugin sets for the agent start; your launcher maps it to a gateway route. */
 export const ACCOUNT_ENV = "CLAUDE_GATEWAY_ACCOUNT";

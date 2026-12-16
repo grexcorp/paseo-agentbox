@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { oneLine } from "../../shared/one-line";
 import { REPLY_LIMIT, THREAD_DAYS, type AgentScheduleRow, type NotListeningReason, type PairNoteKind } from "../../shared/switchboard/rpc";
-import { approvedComplete, type AgentScheduleRules, type PushLanguage } from "../../shared/switchboard/settings";
+import { approvedComplete, LISTEN_PORT_MAX, type AgentScheduleRules, type PushLanguage } from "../../shared/switchboard/settings";
 import type { CliFailure } from "../paseo-cli";
 import type { ReportLine, ReportTag } from "./answer";
 import type { DoneReason } from "./done-decision";
@@ -474,7 +474,7 @@ export const listenerText = {
       ? `${PREFIX} stage 2 is on but the listen address or port is not set, the listener stays off`
       : problem === "address"
         ? `${PREFIX} the listen address is not the IP address of one interface, the listener stays off`
-        : `${PREFIX} the listen port is not a number from 1 to 65535, the listener stays off`,
+        : `${PREFIX} the listen port is not a number from 1 to ${LISTEN_PORT_MAX}, the listener stays off`,
 };
 
 const NOT_LISTENING: Record<NotListeningReason, string> = {
@@ -485,7 +485,7 @@ const NOT_LISTENING: Record<NotListeningReason, string> = {
   "settings-invalid": "the settings document is invalid",
   missing: "the listen address or port is not set",
   address: "the listen address is not accepted; it must be the IP address of one interface, not 0.0.0.0 or ::",
-  port: "the listen port is not accepted; it must be a whole number from 1 to 65535",
+  port: `the listen port is not accepted; it must be a whole number from 1 to ${LISTEN_PORT_MAX}`,
   "bind-failed": "the address and port could not be bound",
   "apply-failed": "applying the settings failed",
 };
