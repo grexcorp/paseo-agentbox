@@ -138,7 +138,7 @@ function replay(order: number[]): fc.Scheduler {
 }
 
 // Seed -564625559: request #4's cap check listed two schedules, the owner's delete then removed one, and the
-// 429 came after it. The cap was reached when the request read the list; I4 counts what it could have seen.
+// 429 came after it. The cap was reached when the request read the list; I4 counts what its own list showed.
 test("request model: a 429 rests on the count when the request read it, not when it answered", async () => {
   const events: ModelEvent[] = [
     { t: "schedule", from: 0, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" },
