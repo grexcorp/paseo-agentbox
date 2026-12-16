@@ -34,7 +34,7 @@ const FIXED_WAITS: Readonly<Record<string, number>> = {
   "stop.test.ts": 43,
 };
 
-/** The sleep helpers the tests write; `setTimeout` is a timer too. */
+/** The sleep helpers the tests write, by name; `setTimeout` is a timer too. A helper under another name is not seen. */
 const SLEEPS = new Set(["settle", "wait", "sleep", "delay"]);
 
 /** The name a call calls, also as a method (`timers.setTimeout`); null for any other callee. */
@@ -57,7 +57,7 @@ function fixedNumber(node: ts.Expression): boolean {
   return false;
 }
 
-/** A call of a timer: a sleep helper (`SLEEPS`) or `setTimeout`, with whatever time. */
+/** A call of a timer: a sleep helper (`SLEEPS`) or `setTimeout`, with whatever time; never `setInterval` or another name. */
 const isTimer = (node: ts.Node): node is ts.CallExpression =>
   ts.isCallExpression(node) && (calleeName(node) === "setTimeout" || SLEEPS.has(calleeName(node) ?? ""));
 
@@ -85,12 +85,24 @@ function isPollingLoop(file: string, node: ts.Node): boolean {
   return nodesIn(node).some(isTimer) && !isUntilsOwnLoop(file, node);
 }
 
-/** The fixed waits in `source` of `file`, read as the compiler parses it: fixed sleeps and polling loops, each once. */
+/**
+ * The fixed waits in `source` of `file`, read as the compiler parses it: fixed sleeps and polling loops, each once.
+ *
+ * What it counts: a call named `setTimeout` (also as a method, `timers.setTimeout`, so `node:timers/promises`' own as
+ * imported, as a namespace or at run time) whose last argument is a number written in place; a call named `settle`,
+ * `wait`, `sleep` or `delay` (also `timers/promises`' `setTimeout` imported as one of them) with no argument or one
+ * number written in place; and a `for`, `while` or `do` loop with a call of either name inside, whatever its time.
+ * What it misses, as it reads names and the call's own arguments only: a sleep helper or an import of `setTimeout`
+ * under another name (`pause`), a time held in a constant (it counts as measured), a `setTimeout` whose last argument
+ * is not its time (`timers/promises`' `setTimeout(100, value)`, a value handed to the callback), a sleep helper with two
+ * arguments, `setInterval` and `setImmediate`, and polling by recursion instead of a loop (only a fixed sleep inside it
+ * counts). `until` with a short `timeoutMs` of its own is a deadline, not a wait, and is not counted.
+ */
 function fixedWaits(file: string, source: string): number {
   return nodesIn(parseSource(file, source)).filter((node) => isFixedSleep(node) || isPollingLoop(file, node)).length;
 }
 
-test("a fixed sleep is counted whatever the timer runs, a measured one is not, and code in a string or a comment is no sleep", () => {
+test("a fixed sleep is counted whatever the timer runs, one whose time is named or measured is not, and code in a string or a comment is no sleep", () => {
   const count = (source: string) => fixedWaits("probe.ts", source);
   assert.equal(count("await new Promise((r) => setTimeout(() => r(), 1_000));"), 1);
   assert.equal(count("await new Promise((r) => setTimeout(r, 1_000)); await settle(2 * 500); await wait(400); await settle();"), 4);
@@ -99,7 +111,7 @@ test("a fixed sleep is counted whatever the timer runs, a measured one is not, a
   assert.equal(count("const text = 'await settle(100)'; // await wait(400)\n/* setTimeout(r, 20) */"), 0);
 });
 
-test("a polling loop is counted like a fixed sleep: any for, while or do with a timer inside, however it ends; until's own is not", () => {
+test("a polling loop is counted like a fixed sleep: any for, while or do with a call of setTimeout or a sleep helper inside, however it ends; until's own is not", () => {
   const count = (source: string, file = "probe.ts") => fixedWaits(file, source);
   // The shapes the box tests had, each a loop and a fixed sleep inside it.
   assert.equal(count("for (let i = 0; i < 100 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));"), 2);
