@@ -36,6 +36,7 @@ import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until, boundChecked } from "./harness";
 import { allowed, answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
+import { freePort } from "./switchboard/stage2";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 
 /** How many TCP servers the process listens with now. */
@@ -114,16 +115,19 @@ test("the plugin's part registers the messages document and opens its keys in th
   assert.deepEqual(logs.filter((line) => line.includes("switchboard")), [], "nothing logged");
 });
 
-/** The part's settings while Switchboard still does the job, with every stage switched on there. */
-const SWITCHBOARD_DOES_THE_JOB = {
+/**
+ * The part's settings while Switchboard still does the job, with every stage switched on there: stage 2 on a port
+ * that was free a moment before, so a part that ignored where the job is would open a listener on it.
+ */
+const switchboardDoesTheJob = (listenPort: number) => ({
   activeIn: "not-here",
   stage2Enabled: true,
   listenAddress: "127.0.0.1",
-  listenPort: 0,
+  listenPort,
   schedules: [{ scheduleId: "sched-1", push: true }],
   pairs: [{ fromProject: "prj_aaaaaaaaaaaaaaaa", toProject: "prj_bbbbbbbbbbbbbbbb", provider: "claude", model: "sonnet", mode: "plan" }],
   agentSchedules: { prj_aaaaaaaaaaaaaaaa: { enabled: true } },
-};
+});
 
 function seedRun(host: Host): void {
   host.workspaces.set("ws-1", { id: "ws-1", projectId: "prj_aaaaaaaaaaaaaaaa", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
@@ -227,16 +231,19 @@ const TOKEN_HASH = join("switchboard", "token-sha256");
 
 /**
  * Starts the part while Switchboard does the job, on a data folder `seed` fills first, and waits until the
- * keys landed: the start may only make the data folder private, write the secret and fingerprint and remove a
- * token hash; every other entry `seed` left stays as it was. Then calls every RPC the part registers, fires every
- * hook it registers and an agent's start, stops the part and checks SC2: an RPC that would change something refused;
- * the CLI ran only the schedule list, once per RPC that lists the schedules; Paseo was only read through the agent, project and provider list; no notification, no listener, the agent's start
- * as it was; nothing in the data folder changed after the keys landed, not even a mode; the secret and fingerprint
- * stored belong together. Returns the data folder's path and what `seed` left there.
+ * keys landed and the settings applied: the start may only make the data folder private, write the secret and
+ * fingerprint and remove a token hash; every other entry `seed` left stays as it was. Then calls every RPC the part
+ * registers, fires every hook it registers and an agent's start, checks that no listener is open while the part
+ * still runs, stops the part and checks the rest of SC2: an RPC that would change something refused; the CLI ran
+ * only the schedule list, once per RPC that lists the schedules; Paseo was only read through the agent, project and
+ * provider list; no notification; the agent's start as it was; nothing in the data folder changed after the keys
+ * landed, not even a mode; the secret and fingerprint stored belong together. Returns the data folder's path and what `seed` left there.
  */
 async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): Promise<{ dir: string; seeded: Record<string, Entry> }> {
-  assert.ok(settingsDefinition.schema.safeParse(SWITCHBOARD_DOES_THE_JOB).success, "a valid document");
+  // Counted before the free port is found: the probe that finds it is still listed a moment after it closed.
   const before = listeners();
+  const settings = switchboardDoesTheJob(await freePort());
+  assert.ok(settingsDefinition.schema.safeParse(settings).success, "a valid document");
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
   fake.schedules.push({
     id: "a0000001", name: "Status", cadence: "cron:0 9 * * *", target: "new-agent:claude", status: "active",
@@ -244,7 +251,7 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   });
   let seeded: Record<string, Entry> = {};
   const started = await startPart(t, {
-    settings: SWITCHBOARD_DOES_THE_JOB,
+    settings,
     exec: fake.exec,
     seed: (dataDir) => {
       seed(dataDir);
@@ -254,6 +261,13 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   const { host } = started;
   const dir = started.data.dir;
   seedRun(host);
+  // The listener's state is pending until the start's settings applied; only then can a listener be counted.
+  let status: { state: string } = { state: "pending" };
+  await until(async () => {
+    status = (await host.rpc(listenerStatusRpc.name, {})) as { state: string };
+    return status.state !== "pending";
+  }, "the start's settings applied");
+  assert.equal(status.state, "not-here", "the listener knows the job is not here");
   // The start writes the keys; wait until both landed and no temporary file is left.
   await until(() => {
     const names = Object.keys(entriesIn(dir));
@@ -286,7 +300,9 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     title: null, background: false, labels: {}, metadata: {}, tools: [], env: { KEPT: "1" }, mcpServers: [],
   });
   assert.deepEqual(opened.env, { KEPT: "1" }, "an agent's start is left as it is");
+  assert.equal(listeners(), before, "no listener while the part runs");
   await started.close();
+  assert.equal(listeners(), before, "no listener after the stop");
 
   assert.deepEqual(
     fake.calls.map((call) => call.argv),
@@ -295,7 +311,6 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   );
   assert.deepEqual(host.calls.filter((call) => !INACTIVE_READS.has(call.op)), [], "Paseo only read through the agent, project and provider list");
   assert.deepEqual(host.notifications, [], "no notification");
-  assert.equal(listeners(), before, "no listener");
   assert.deepEqual(entriesIn(dir), keys, "nothing in the data folder changed after the keys landed");
   // A next start opens the keys only when the fingerprint belongs to the secret; opening them writes nothing.
   const reopened = await SwitchboardKeys.open(new DataFolder(dir, new PluginStop()));

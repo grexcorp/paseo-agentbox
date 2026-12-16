@@ -501,7 +501,7 @@ test("stage row: the tab's info says agent schedules are tidied up as long as Pa
   assert.match(RUNS_TEXTS.info, /your project's files stay as they are/);
 });
 
-test("RT4: the tab's view holds schedule names, projects, rhythms and outcomes, never a prompt or an answer", () => {
+test("RT4: the tab's view holds no prompt and no answer: no prompt key, and not the words answer or output", () => {
   const view = runsView(input({ list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS] } }));
   const keys = JSON.stringify(view);
   for (const word of ["prompt\":", "answer", "output"]) assert.ok(!keys.includes(word), word);

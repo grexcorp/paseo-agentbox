@@ -98,15 +98,18 @@ interface AgentChanges {
 
 const NO_CHANGES: AgentChanges = Object.freeze({ messages: 0, closes: 0, archives: 0 });
 
-declare const decided: unique symbol;
-
 /**
  * A decision about an agent (to move it, leave it waiting, open it again and tell it to go on), as
  * `decidedNow` made it: the settings it read, what had happened to the agent and its wait then. Only
- * `decidedNow` makes one (a source check sees to it), and what acts on a decision (`move`, `wait`,
- * `goOn`) takes one and does nothing once it no longer holds (`staleBecause`).
+ * `decidedNow` makes one: a class with a private field, so an object literal or a copy spread from an
+ * older decision is no `Decided` to the typecheck, and a source check keeps `new Decided` and any
+ * assertion to it out of other code; any other copy (`Object.assign`, `structuredClone`) types as one
+ * but lacks the field, which `staleBecause` refuses at run time (`Decided.made`). What acts on a
+ * decision (`move`, `wait`, `goOn`) takes one and does nothing once it no longer holds (`staleBecause`).
  */
-interface Decided {
+class Decided {
+  /** Only this class's constructor gives a value this field: what holds the rule above. */
+  readonly #byDecidedNow = true;
   readonly agentId: string;
   /** The settings the decision read: the object `settings` held, which a change replaces, never changes. */
   readonly settings: ClaudeSettings;
@@ -117,7 +120,18 @@ interface Decided {
    * record `wait` and `leave` replace (`ClaudeStore.replaceWaiting`), so a wait written since stays.
    */
   readonly waiting: Waiting | undefined;
-  readonly [decided]: true;
+
+  constructor(agentId: string, settings: ClaudeSettings, changes: AgentChanges, waiting: Waiting | undefined) {
+    this.agentId = agentId;
+    this.settings = settings;
+    this.changes = changes;
+    this.waiting = waiting;
+  }
+
+  /** Whether `value` is one the constructor made, not a copy of one: only those have the private field. */
+  static made(value: Decided): boolean {
+    return #byDecidedNow in value;
+  }
 }
 
 /** How long an agent's open waits at most for Paseo to say which model the agent uses. */
@@ -246,15 +260,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * run of code, with no await between.
    */
   function decidedNow(agentId: string): Decided {
-    return { agentId, settings, changes: changesOf(agentId), waiting: store.waitingOf(agentId) } as Decided;
+    return new Decided(agentId, settings, changesOf(agentId), store.waitingOf(agentId));
   }
 
   /**
-   * Why `decision` no longer holds, or null while it does: the settings changed since, the agent was
+   * Why `decision` no longer holds, or null while it does: it is a copy, not one `decidedNow` made
+   * (`Decided.made`), the settings changed since, the agent was
    * archived, closed or written to, or its wait is no longer `waiting` (by default the one the decision
    * saw); for a change to Paseo (`paseo`), also once the stop has begun.
    */
   function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): string | null {
+    if (!Decided.made(decision)) return "the decision was not made by decidedNow";
     if (decision.settings !== settings) return "the Claude accounts settings changed";
     const now = changesOf(decision.agentId);
     if (now.archives !== decision.changes.archives) return "it was archived";

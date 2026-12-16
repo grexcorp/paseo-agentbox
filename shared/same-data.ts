@@ -19,7 +19,11 @@ function isPlainObject(value: object): value is Record<string, unknown> {
  * decides as `isDeepStrictEqual` does, has arrays without holes or named properties, `Map`s with primitive keys and
  * objects without symbol keys; past that it differs: a hole counts as `undefined`, an array's named properties are not
  * read, a `Map` key that is an object matches only itself, and symbol keys are not read. Linear in the size of the
- * data: each item, entry and key is looked at once. Plain data has no cycles; a value with one is not read.
+ * data: each item, entry and key is looked at once. It recurses once per level, so two equal values with a cycle, or
+ * nested deeper than the stack holds, throw a `RangeError`; it does not detect cycles. Its callers never give it such
+ * a value: each compares data of a fixed shape a few levels deep that the plugin builds or a schema checked (the map's
+ * lines and placed nodes, a measured point or rectangle, the pair and agent schedule rules, a thread record), never a
+ * value from outside as it came.
  */
 export function sameData(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;

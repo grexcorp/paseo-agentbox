@@ -46,7 +46,7 @@ function durationMs(value: unknown): number | null {
   } else {
     if (!/^(?:\d{1,7}[smhd])+$/.test(value)) return null;
     const unit = { s: 1, m: 60, h: 3600, d: 86400 } as const;
-    for (const [, amount, u] of value.matchAll(/(\d+)([smhd])/g)) seconds += Number(amount) * unit[u as keyof typeof unit];
+    for (const [, amount, u] of value.matchAll(/(\d{1,7})([smhd])/g)) seconds += Number(amount) * unit[u as keyof typeof unit];
   }
   return seconds > 0 ? seconds * SECOND : null;
 }

@@ -41,9 +41,10 @@ import {
   type ClaudeAccount,
 } from "../shared/claude-settings";
 import { nodesIn, parseSource } from "./source-code";
+import { programOf } from "./client-program";
 import { ClaudeStore } from "../server/claude-store";
 import { DataFolder } from "../server/data-dir";
-import { sourcesIn } from "./sources";
+import { ROOT, sourcesIn } from "./sources";
 
 /*
  * The Claude account model: what a check's answer means (C1), the pace and the limit, the token's
@@ -891,11 +892,15 @@ const ACTING = ["move", "wait", "goOn"];
 
 /**
  * What breaks the rule that a decision about an agent is acted on only while it holds, in `code` (the text of
- * server/claude-accounts.ts): only `decidedNow` makes a `Decided`; only `goOn` opens an agent again or tells it
- * to go on (the reopen RPC opens the agents the owner asks for, decided as the request comes); a move is
- * recorded only by `move` (taking one off, with null, needs no decision; who writes a wait is
- * `waitingWriteProblems`'s); each of `move`, `wait` and `goOn` takes a `Decided` first and asks `staleBecause`;
- * and every await of a decision goes through `step`.
+ * server/claude-accounts.ts): only `decidedNow` makes a `Decided`. The type holds most of that: `Decided` is a
+ * class of the file, not exported, with a private field, so an object literal or a copy spread from an older
+ * decision is a type error (the C12 test "... is no Decided to the typecheck" shows it), and `staleBecause` refuses
+ * any other copy at run time (the C12 tests "... is refused at run time ..." in test/claude.plugin.test.ts); this
+ * check reads that it is such a class, that `new Decided` stands only in `decidedNow` and that no assertion to
+ * `Decided` stands anywhere. Only `goOn` opens an agent again or tells it to go on (the reopen RPC opens the
+ * agents the owner asks for, decided as the request comes); a move is recorded only by `move` (taking one off,
+ * with null, needs no decision; who writes a wait is `waitingWriteProblems`'s); each of `move`, `wait` and `goOn`
+ * takes a `Decided` first and asks `staleBecause`; and every await of a decision goes through `step`.
  */
 function decisionProblems(code: string): string[] {
   const source = parseSource("claude-accounts.ts", code);
@@ -916,8 +921,17 @@ function decisionProblems(code: string): string[] {
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const problems: string[] = [];
   for (const name of [...ACTING, "decidedNow", "staleBecause", ...DECIDING]) if (!named(name)) problems.push(`no function ${name}`);
+  const decided = nodes.find((n): n is ts.ClassDeclaration => ts.isClassDeclaration(n) && n.name?.text === "Decided");
+  if (!decided) problems.push("Decided is no class of this file");
+  else {
+    if (decided.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) problems.push("Decided is exported");
+    if (!decided.members.some((m) => m.name !== undefined && ts.isPrivateIdentifier(m.name))) problems.push("Decided has no private field");
+  }
   for (const node of nodes) {
-    if ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) && node.type.getText() === "Decided" && !inFunction(node, "decidedNow")) {
+    if ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) && node.type.getText() === "Decided") {
+      problems.push(`line ${line(node)}: an assertion to Decided`);
+    }
+    if (ts.isNewExpression(node) && node.expression.getText() === "Decided" && !inFunction(node, "decidedNow")) {
       problems.push(`line ${line(node)}: a Decided made outside decidedNow`);
     }
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) continue;
@@ -958,7 +972,8 @@ test("C12: only decidedNow makes a decision about an agent, only goOn opens it a
 
 test("C12: the decision rule's source check finds a decision made elsewhere, a reload or move outside its function and an await not through step", () => {
   const fine = `
-    function decidedNow(agentId: string): Decided { return { agentId } as Decided; }
+    class Decided { readonly #byDecidedNow = true; constructor(readonly agentId: string) {} }
+    function decidedNow(agentId: string): Decided { return new Decided(agentId); }
     function staleBecause(decided: Decided): string | null { return null; }
     function move(decided: Decided, override: Override) { if (staleBecause(decided)) return; return store.setOverride(decided.agentId, override); }
     function wait(decided: Decided, waiting: Waiting) { if (staleBecause(decided)) return; return store.replaceWaiting(decided.agentId, decided.waiting, waiting); }
@@ -970,7 +985,11 @@ test("C12: the decision rule's source check finds a decision made elsewhere, a r
   `;
   assert.deepEqual(decisionProblems(fine), []);
   const broken: Record<string, string> = {
-    "a Decided made outside decidedNow": fine.replace("async function resumeWaiting() {}", "async function resumeWaiting() { const d = {} as Decided; }"),
+    "a Decided made outside decidedNow": fine.replace("async function resumeWaiting() {}", "async function resumeWaiting() { const d = new Decided('x'); }"),
+    "an assertion to Decided": fine.replace("return new Decided(agentId);", "return { agentId } as Decided;"),
+    "Decided is no class of this file": fine.replace("class Decided {", "interface Decided {").replace("readonly #byDecidedNow = true; constructor(readonly agentId: string) {}", "readonly agentId: string;"),
+    "Decided is exported": fine.replace("class Decided", "export class Decided"),
+    "Decided has no private field": fine.replace("readonly #byDecidedNow = true; ", ""),
     ".reload( outside goOn": fine.replace("async function resumeWaiting() {}", "async function resumeWaiting() { paseo.agents.ref('x').reload(); }"),
     ".send( outside goOn": fine.replace("async function accountForOpen() {}", "async function accountForOpen() { paseo.agents.ref('x').send('Continue.'); }"),
     ".setOverride( with a value outside move": fine.replace('store.setOverride("x", null)', 'store.setOverride("x", next)'),
@@ -980,6 +999,26 @@ test("C12: the decision rule's source check finds a decision made elsewhere, a r
   };
   for (const [problem, code] of Object.entries(broken)) {
     assert.ok(decisionProblems(code).some((p) => p.includes(problem)), `finds: ${problem} (${decisionProblems(code).join("; ")})`);
+  }
+});
+
+test("C12: a decision about an agent made outside decidedNow, by spreading an older one or as an object literal, is no Decided to the typecheck", () => {
+  const file = join(ROOT, "server", "claude-accounts.ts");
+  const anchor = '        const outcome = await step("resume: go on", goOn(paseo, decision));';
+  const shipped = readFileSync(file, "utf8");
+  assert.ok(shipped.includes(anchor), "the line the copies go before is there");
+  const made = {
+    spread: "{ ...decision, changes: changesOf(agentId), waiting: store.waitingOf(agentId) }",
+    literal: "{ agentId, settings: decision.settings, changes: changesOf(agentId), waiting: store.waitingOf(agentId) }",
+  };
+  for (const [how, value] of Object.entries(made)) {
+    const edited = shipped.replace(anchor, `        const fresh: Decided = ${value};\n${anchor.replace("goOn(paseo, decision)", "goOn(paseo, fresh)")}`);
+    const at = edited.split("\n").findIndex((l) => l.includes("const fresh: Decided"));
+    const program = programOf([file], new Map([[file, edited]]));
+    const errors = ts
+      .getPreEmitDiagnostics(program, program.getSourceFile(file))
+      .filter((d) => d.start !== undefined && d.file!.getLineAndCharacterOfPosition(d.start).line === at);
+    assert.ok(errors.length > 0, `a Decided made by ${how} outside decidedNow is a type error`);
   }
 });
 
