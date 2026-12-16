@@ -48,9 +48,10 @@ export interface Sender {
   projectName: string;
 }
 
-// A request's reads are opened only here: they sit behind keys no other module can name, so a route (`requests.ts`) or
-// a write (`writes.ts`) holds no read it could make itself, whatever its form, and what it answers or writes rests on a
-// decision's reads (SR10). The settings sit apart from the other reads, so a decision reads them only through
+// A request's reads are opened only here: they sit behind keys no other module can name, so a route (`requests.ts`)
+// gets no read from its context or the listener's deps, nor a request's write (`writes.ts`) from its context, and what
+// it answers or writes rests on a decision's reads. A module that builds `Reads` of its own is not held by this (SR10
+// names the gap). The settings sit apart from the other reads, so a decision reads them only through
 // `jobSettings`, and through it only `settingsRead` (with the credentials right after) and `decidePush`.
 const READS = Symbol("the request's reads");
 const SETTINGS = Symbol("the request's settings read");

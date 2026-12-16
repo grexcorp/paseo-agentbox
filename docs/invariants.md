@@ -3618,9 +3618,13 @@ write of a change of the keys, held ahead of it is a call of the flow (`test/sb-
 - "the part keeps its module rules" and "in writes.ts, a function that awaits a decision awaits nothing else between it
   and each write" in `test/sb-rules.test.ts`
 - A route holds no read: a request's reads sit behind keys only `request-decision.ts` can name (`RequestReads`,
-  `requestContext`), so a read in `requests.ts` or `writes.ts`, in any form, is a type error; the settings are kept
-  apart from the other reads, so a decision reads them only through `jobSettings`: "every decision of a request refuses
-  a service token replaced while any of its settings reads ran" in `test/sb-fresh-decision.test.ts`
+  `requestContext`), so a route in `requests.ts` gets no `Reads` from its context or the listener's deps, nor a write
+  of a request in `writes.ts` from its context, and a read through them is a type error. The type does not keep a
+  module from holding `Reads` of its own: `writes.ts` holds one for stage 1's writes and the owner's delete, and
+  `requests.ts` could import `createReads` from `reads.ts`; a call of Paseo's API itself is kept in `reads.ts` by the
+  module rules. The settings are kept apart from the other reads, so a decision reads them only through `jobSettings`:
+  "every decision of a request refuses a service token replaced while any of its settings reads ran" in
+  `test/sb-fresh-decision.test.ts`
 - What decides uses the secret held after the last read, keys taken over meanwhile included: "the owner's delete
   verifies the mark with the secret held after its last read: keys taken over meanwhile count", "a run's decision
   verifies its schedule's mark with the secret held after the schedule list was read" and "archive when done verifies
@@ -4651,8 +4655,8 @@ the job, stage 3 on for its project, the rate limit), read last; nothing is awai
 which gives out only that list's agent schedules of the project.
 A sender moved to another project, the settings changed or a new token set while its request waited in its project's
 queue or its `ls` ran gets that refusal's status (404, or 429 for a lowered rate limit) and nothing of the old project.
-A route in `requests.ts` reads nothing of Paseo itself: it holds no read to make, a type error otherwise (SR10). A
-source check holds the rest: an answer with Paseo's data is built only there, right after its decision, however the
+A route in `requests.ts` reads nothing of Paseo itself: its context and the listener's deps give it no read to make,
+a type error otherwise (SR10 says what the type leaves open). A source check holds the rest: an answer with Paseo's data is built only there, right after its decision, however the
 answers are imported.
 *Rest window*, as Paseo has no lock on an agent or on the settings: a move after the sender's last read (only the
 settings read follows) and a change of the settings after their last read (only the answer follows) are not seen.

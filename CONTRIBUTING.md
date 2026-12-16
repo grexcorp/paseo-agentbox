@@ -149,8 +149,8 @@ archive keeps its workspace; the owner's push about a new agent schedule too, re
 (`decidePush` in `server/switchboard/request-decision.ts`).
 An answer that gives out Paseo's data is decided as a write is: `GET /schedules` answers from `decideList`, which
 reads the sender and the settings again after Paseo's list; the routes in `server/switchboard/requests.ts` hold no read
-of Paseo (a request's reads open only in `request-decision.ts`, a type error elsewhere), and a source check keeps every
-such answer there, right after its decision, however the answers are imported (SS9).
+of Paseo (their context and deps give them none: a request's reads open only in `request-decision.ts`, SR10), and a
+source check keeps every such answer there, right after its decision, however the answers are imported (SS9).
 A request's token and badge are decided again with every decision, from memory right after its last settings read
 (`settingsRead`, the one way besides the owner's push to the settings), so a token set while the request waited
 refuses it (SL4); a decision verifies marks and records with the secret held after its last read.
