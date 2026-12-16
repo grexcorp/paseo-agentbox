@@ -1,14 +1,15 @@
-// The pages that name tests quote them exactly (docs/invariants.md, its intro line), so a renamed test leaves no
-// stale name behind. A quoted test name is every double-quoted text in the last column of a table of
-// docs/invariants.md ("Test") or of CONTRIBUTING.md's "Known classes" ("Covered by"), and every one in the prose of
+// The pages that name tests quote them exactly (docs/invariants.md, its intro line), so a renamed test leaves no stale
+// name behind. A quoted test name is every double-quoted text in the last column of a table of docs/invariants.md
+// ("Test") or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
 // docs/invariants.md but a section's name (a heading of that page, or a quote right after a link). Each must be the
 // name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also `t.test`) whose last
 // argument is a function, read as the compiler parses the code; a name a template literal builds counts when the
-// template can produce it and the template's own text holds at least 20 letters, so a template mostly of
-// placeholders fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test it
-// fits, and needs 20 letters of its own the same way. Where a table cell names a file right after a quote (`"…" (\`test/f.test.ts\`)` or
-// `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before a colon
-// (`in \`test/f.test.ts\`: "…"`), the tests of the quotes after it up to the next file named are.
+// template can produce it and the template's own text holds at least 20 letters, so a template mostly of placeholders
+// fits no name. An ellipsis (… or ...) in a quote stands for any text, so the quote names every test it fits, and needs
+// 20 letters of its own the same way. Where a table cell or list item names a file right after a quote (`"…"
+// (\`test/f.test.ts\`)` or `"…" in \`test/f.test.ts\``), that quote's test is in that file; where it names one before a
+// colon (`in \`test/f.test.ts\`: "…"`), also before its first quote, the tests of the quotes after it up to the next
+// file named are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -89,7 +90,9 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
   }
   if (!fileChecks) return out;
   // A file named right after a quote holds that quote's test; one before a colon, those of the quotes after it.
-  let ahead: string[] = [];
+  const before = (between: string) => [...between.matchAll(/\bin `(test\/[^`\s]+\.test\.ts)`:/g)].at(-1)?.[1];
+  const lead = before(text.slice(0, out[0]?.open ?? 0));
+  let ahead: string[] = lead === undefined ? [] : [lead];
   out.forEach((quote, i) => {
     quote.files = ahead;
     const between = text.slice(quote.end, out[i + 1]?.open ?? text.length);
@@ -97,8 +100,8 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
     if (after) {
       quote.files = [...(after[1] ?? after[2]!).matchAll(FILE)].map((m) => m[1]!);
     }
-    const before = [...between.matchAll(/\bin `(test\/[^`\s]+\.test\.ts)`:/g)].at(-1);
-    if (before) ahead = [before[1]!];
+    const named = before(between);
+    if (named !== undefined) ahead = [named];
     else if (after || between.includes("`test/")) ahead = [];
   });
   return out;
@@ -120,13 +123,12 @@ function tables(lines: string[]): Array<Array<{ line: number; cells: string[] }>
   return out;
 }
 
-/** The quoted test names in the last column of `page`'s tables (from `firstLine` on), and in its prose if asked. */
-function quotedNames(page: string, isName: (name: string) => boolean, { prose = false, firstLine = 1, lastLine = Infinity } = {}): Quote[] {
+/** The quoted test names in the last column of `page`'s tables, and in its prose if asked. */
+function quotedNames(page: string, isName: (name: string) => boolean, { prose = false } = {}): Quote[] {
   const lines = readFileSync(join(ROOT, page), "utf8").split("\n");
   const out: Quote[] = [];
   for (const [header, ...rows] of tables(lines)) {
-    if (header!.line < firstLine || header!.line > lastLine) continue;
-    assert.match(header!.cells.at(-1)!, /^(Tests?|Covered by)$/, `${page}:${header!.line}: a table whose last column names no tests`);
+    assert.match(header!.cells.at(-1)!, /^Tests?$/, `${page}:${header!.line}: a table whose last column names no tests`);
     for (const row of rows) {
       assert.equal(row.cells.length, header!.cells.length, `${page}:${row.line}: a row with another number of cells than its header`);
       out.push(...quotesIn(row.cells.at(-1)!, `${page}:${row.line}`, isName, true));
@@ -171,13 +173,40 @@ function problems(quotes: Quote[]): string[] {
   });
 }
 
-/** The lines of CONTRIBUTING.md's "Known classes" section. */
-function knownClasses(): { firstLine: number; lastLine: number } {
-  const lines = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n");
-  const first = lines.indexOf("## Known classes");
-  assert.ok(first >= 0, 'CONTRIBUTING.md has a section "Known classes"');
+/** Where the section `heading` (a `##` heading) of `lines` begins and ends: its heading's index and the next `#` or `##` heading's. */
+function section(lines: string[], heading: string): { first: number; last: number } {
+  const first = lines.indexOf(`## ${heading}`);
+  assert.ok(first >= 0, `a section "${heading}"`);
   const next = lines.findIndex((l, i) => i > first && /^##? /.test(l));
-  return { firstLine: first + 1, lastLine: next < 0 ? lines.length : next };
+  return { first, last: next < 0 ? lines.length : next };
+}
+
+/** A list item's text: its first line after the dash and its continued lines, joined with a space, and where it begins. */
+type Item = { where: string; text: string };
+
+/**
+ * The classes of the "Known classes" section in `lines` (a page called `page`): each `###` heading with the items of
+ * the "**Covered by:**" list under it, an item's continued (indented) lines joined to it.
+ */
+export function knownClasses(lines: string[], page: string): Array<{ where: string; items: Item[] }> {
+  const { first, last } = section(lines, "Known classes");
+  const out: Array<{ where: string; items: Item[] }> = [];
+  let list: "before" | "in" | "after" = "after";
+  for (let i = first + 1; i < last; i++) {
+    const line = lines[i]!;
+    const current = out.at(-1);
+    if (line.startsWith("### ")) {
+      out.push({ where: `${page}:${i + 1}`, items: [] });
+      list = "after";
+    } else if (line === "**Covered by:**") list = "before";
+    else if (current === undefined || list === "after" || line.trim() === "") continue;
+    else if (line.startsWith("- ")) {
+      current.items.push({ where: `${page}:${i + 1}`, text: line.slice(2).trim() });
+      list = "in";
+    } else if (list === "in" && /^\s+\S/.test(line)) current.items.at(-1)!.text += ` ${line.trim()}`;
+    else list = "after";
+  }
+  return out;
 }
 
 test("every test name docs/invariants.md quotes is a test's name in test/, in the file a table cell names for it", () => {
@@ -186,10 +215,62 @@ test("every test name docs/invariants.md quotes is a test's name in test/, in th
   assert.deepEqual(problems(quotes), []);
 });
 
-test("every test name the Covered by column of CONTRIBUTING.md's Known classes quotes is a test's name in test/", () => {
-  const quotes = quotedNames("CONTRIBUTING.md", isTestName, knownClasses());
-  assert.ok(quotes.length > 0, "reads the quoted names");
+test("every test name a Covered by list of CONTRIBUTING.md's Known classes quotes is a test's name in test/", () => {
+  const classes = knownClasses(readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n"), "CONTRIBUTING.md");
+  assert.ok(classes.length > 30, `reads the classes (${classes.length})`);
+  assert.deepEqual(classes.filter((c) => c.items.length === 0).map((c) => c.where), [], "every class names what covers it");
+  const quotes = classes.flatMap((c) => c.items).flatMap((i) => quotesIn(i.text, i.where, isTestName, true));
+  assert.ok(quotes.length > 170, `reads the quoted names (${quotes.length})`);
   assert.deepEqual(problems(quotes), []);
+});
+
+test("CONTRIBUTING.md's Known classes stand in lines of at most 400 characters, so two changes to one class merge line by line", () => {
+  const lines = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n");
+  const { first, last } = section(lines, "Known classes");
+  const long = lines.slice(first, last).flatMap((l, i) => (l.length > 400 ? [`CONTRIBUTING.md:${first + i + 1}: ${l.length}`] : []));
+  assert.deepEqual(long, []);
+});
+
+test("the check of Known classes reads each class's Covered by list, an item's continued lines too, and nothing past the section", () => {
+  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a cell names";
+  const page = [
+    "## Known classes",
+    "",
+    "### A class",
+    "",
+    "How it is handled.",
+    "",
+    "**Covered by:**",
+    "",
+    `- "${own}" (\`test/doc-test-names.test.ts\`)`,
+    '- in `test/sources.test.ts`: "the check',
+    '  of nothing"',
+    "",
+    "### A class without a list",
+    "",
+    "### Another class",
+    "",
+    "**Covered by:**",
+    "",
+    "- B1",
+    "",
+    "## Next",
+    "",
+    "**Covered by:**",
+    "",
+    "- not read",
+  ];
+  const classes = knownClasses(page, "P");
+  assert.deepEqual(
+    classes.map((c) => [c.where, c.items.map((i) => [i.where, i.text])]),
+    [
+      ["P:3", [["P:9", `"${own}" (\`test/doc-test-names.test.ts\`)`], ["P:10", 'in `test/sources.test.ts`: "the check of nothing"']]],
+      ["P:13", []],
+      ["P:15", [["P:19", "B1"]]],
+    ],
+  );
+  const quotes = classes.flatMap((c) => c.items).flatMap((i) => quotesIn(i.text, i.where, isTestName, true));
+  assert.deepEqual(problems(quotes), ['P:10: no test is named "the check of nothing"'], "a name no test has, in a list item");
 });
 
 test("the check of quoted test names reads test calls, templates, quotes within names and the file a cell names", () => {
@@ -218,6 +299,11 @@ test("the check of quoted test names reads test calls, templates, quotes within 
       ["a subtest", "test/y.test.ts"],
       ["gone", "test/z.test.ts"],
     ],
+  );
+  assert.deepEqual(
+    quotesIn('N1 in `test/z.test.ts`: "plain name" and "a subtest"', "cell", is, true).map((q) => q.files.join()),
+    ["test/z.test.ts", "test/z.test.ts"],
+    "a file named before the first quote",
   );
   const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a cell names";
   assert.deepEqual(problems([{ where: "here", name: own, files: ["test/doc-test-names.test.ts"] }]), []);

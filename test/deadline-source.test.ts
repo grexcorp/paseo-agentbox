@@ -1,4 +1,4 @@
-// The source check of remaining times (CONTRIBUTING.md, "Known classes", the row of a request of Paseo with no
+// The source check of remaining times (CONTRIBUTING.md, "Known classes", the section on a request of Paseo with no
 // deadline): every remaining time lives in `server/deadline.ts`. Read as the compiler parses the code, it catches these
 // shapes, and only these: a read of `performance.now` and a call `Date.now()` anywhere in `server/` and `shared/` but
 // that module (a reference to `Date.now` as a wall clock handed on, `now = Date.now`, stays allowed), and a

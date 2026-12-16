@@ -1,4 +1,4 @@
-// Stage 1's class rule (CONTRIBUTING.md, "Known classes", the row on state read at one point of an async flow and
+// Stage 1's class rule (CONTRIBUTING.md, "Known classes", the section on state read at one point of an async flow and
 // used at a later one; docs/invariants.md SR10): the last read before a write decides, and no fresh read is filtered
 // by an earlier decision. Each case lets the owner or Paseo change something right after the n-th call of the turn
 // handler answered, for every n: the run opened again, the job back with Switchboard, the schedule switched off, a
