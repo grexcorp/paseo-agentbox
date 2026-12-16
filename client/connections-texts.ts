@@ -171,7 +171,8 @@ export const CONNECTION_TEXTS = {
     delete: titleCase("Delete"),
     notDeleted: "The schedule couldn't be deleted.",
     cancel: titleCase("Cancel"),
-    nextRun: (when: string) => `Next run ${when} UTC`,
+    /** `when` is a time in the reader's zone (`dayClock`). */
+    nextRun: (when: string) => `Next run ${when}`,
     paused: "Paused",
     ends: (date: string) => `Ends ${date}`,
     told: "What agents here are told",

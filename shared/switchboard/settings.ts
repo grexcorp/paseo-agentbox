@@ -3,6 +3,7 @@ import { z } from "zod";
 import { cappedArray, cappedListIn, cappedRecordOrEmpty } from "../capped";
 import { sameData } from "../same-data";
 import { canAddProject, MAX_PROJECTS, projectRecord, serviceNameSchema, type Changed } from "../settings";
+import { fitsAsProvider, writtenModelRef } from "../paseo-values";
 
 /*
  * The messages settings document: Switchboard's settings document, moved into this plugin with every
@@ -61,7 +62,7 @@ export const AGENT_SCHEDULE_BOUNDS = {
   maxExpiryDays: { min: 1, max: 90 },
 } as const;
 
-/** One approved provider and mode of a project for agent schedules: `provider` is "provider/model". */
+/** One approved provider and mode of a project for agent schedules: `provider` is a model reference, "provider/model" (`modelRef`). */
 export const approvedSchema = z.object({
   provider: z.string().trim().max(200),
   mode: z.string().trim().max(200),
@@ -238,14 +239,12 @@ export function stage3Rules(settings: Settings, projectId: string): AgentSchedul
   return settings.stage2Enabled ? agentScheduleRules(settings, projectId) : null;
 }
 
-/** "provider/model": a provider name, a slash and a model, no whitespace, nothing that reads as an option. */
-const PROVIDER_MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[^\s/-]\S*$/;
 /** A mode ID: no whitespace, nothing that reads as an option. */
 const MODE_ID = /^[A-Za-z0-9]\S*$/;
 
 /** Whether an approved provider and mode is complete. An incomplete one approves nothing. */
 export function approvedComplete(entry: ApprovedProviderMode): boolean {
-  return PROVIDER_MODEL.test(entry.provider) && MODE_ID.test(entry.mode);
+  return writtenModelRef(entry.provider) && MODE_ID.test(entry.mode);
 }
 
 /** Whether `provider` and `mode` are exactly a complete entry on the approved list. There is no default mode. */
@@ -270,7 +269,7 @@ export function pairRule(settings: Settings, fromProject: string, toProject: str
   const rules = settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject);
   if (rules.length !== 1) return null;
   const rule = rules[0]!;
-  if (rule.provider === "" || rule.provider.includes("/") || rule.model === "" || rule.mode === "") return null;
+  if (rule.provider === "" || !fitsAsProvider(rule.provider) || rule.model === "" || rule.mode === "") return null;
   return rule;
 }
 
@@ -480,7 +479,7 @@ const keptProject = (id: string) => id.trim() !== "" && id.trim() === id && id.l
 /** Whether `agent` is complete as `pairRule` counts it: no empty field, no "/" in the provider. */
 const completeAgent = (agent: RouteAgent) =>
   [agent.provider, agent.model, agent.mode].every((field) => field.trim() !== "" && field.trim() === field && field.length <= 200) &&
-  !agent.provider.includes("/");
+  fitsAsProvider(agent.provider);
 
 /** The rules of the route `fromProject` → `toProject`. */
 const rulesOf = (doc: Settings, fromProject: string, toProject: string) =>

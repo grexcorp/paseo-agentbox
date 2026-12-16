@@ -2,6 +2,7 @@ import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type Sch
 import { enabledSchedule, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
+import { paseoTime } from "../shared/paseo-values";
 import { phaseView, type Known } from "./sb-phase";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
@@ -229,9 +230,9 @@ function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date): string {
 function nextRunText(row: ScheduleListRow, now: Date): string {
   if (row.status === "paused") return RUNS_TEXTS.next.paused;
   if (row.status === "completed") return RUNS_TEXTS.next.finished;
-  if (row.nextRunAt === null) return RUNS_TEXTS.next.unknown;
-  const ms = Date.parse(row.nextRunAt) - now.getTime();
-  if (Number.isNaN(ms)) return RUNS_TEXTS.next.unknown;
+  const at = paseoTime(row.nextRunAt);
+  if (at === null) return RUNS_TEXTS.next.unknown;
+  const ms = at - now.getTime();
   if (ms <= 0) return RUNS_TEXTS.next.due;
   const { unit, count } = spanOf(ms);
   return RUNS_TEXTS.inTime[unit](count);

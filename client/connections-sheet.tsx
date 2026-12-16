@@ -5,6 +5,7 @@ import { useSettings } from "@getpaseo/plugin/client";
 import { Icon, Modal, SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
+import { modelRef } from "../shared/paseo-values";
 import type { Lists, TakeoverStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
@@ -373,7 +374,7 @@ function Approved({
   const [chosen, setAgent] = useState<RouteAgent | null>(null);
   const agent = chosen ?? view.newAgent ?? { provider: "", model: "", mode: "" };
   const options = agentOptions(lists, agent);
-  const entry: ApprovedProviderMode = { provider: `${agent.provider}/${agent.model}`, mode: agent.mode };
+  const entry: ApprovedProviderMode = { provider: modelRef(agent.provider, agent.model), mode: agent.mode };
   const ready = agent.provider !== "" && agent.model !== "" && agent.mode !== "";
   const same = (a: ApprovedProviderMode) => (b: ApprovedProviderMode) => a.provider === b.provider && a.mode === b.mode;
   return (

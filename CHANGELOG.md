@@ -54,6 +54,9 @@
   schedules set by agents, and under *Details* each route's agent and archive when done, messages within the
   project, the limits and approvals, its agent schedules with *Delete* and what its agents are told; *Add the
   Service* adds the messages service to a project without it.
+- A project's sheet in *Connections* names each approval for schedules set by agents by its whole model, so two
+  OpenCode, Pi or OpenRouter models with slashes in their IDs no longer look the same, and an agent schedule's next
+  run shows in your own time zone instead of a cut UTC time.
 - The Connections map no longer freezes the tab with many projects and services: where its lines cross is counted
   with sorted lanes instead of pair by pair (300 projects with 50 services each took about two minutes, now well
   under a second), where the lines run is worked out once per change, not on every drawing, and each account's and

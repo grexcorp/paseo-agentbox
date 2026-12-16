@@ -1579,6 +1579,20 @@ test("C7: the turn a resumed agent's message to go on starts is not taken for so
   assert.ok(run.h.notifications.some((n) => n.title === "Agent goes on with Claude account Second"), "told it goes on");
 });
 
+test("C7: the turn a resumed agent's message to go on starts is not taken for someone writing to it, also when agent.turn.before comes only after send answered", async () => {
+  // Paseo 0.21.2 runs the hook before `send` answers (the test above, premise `turn-before-send-answers` in the
+  // upstream watch); here it comes right after, while the plugin still takes the agent off the waiting list.
+  let turn: Promise<void> | null = null;
+  const run = await resumeWithSend(async (r) => {
+    turn = new Promise((resolve) => setTimeout(resolve, 0)).then(() => r.h.runHook("agent.turn.before", { agent: hookAgent("agent-1"), turnId: "turn-2" }));
+  });
+  assert.ok(turn !== null, "told to go on");
+  await turn;
+  assert.equal(run.h.sent.length, 1, "told to go on");
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, "no longer waiting");
+  assert.ok(!run.logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${run.logs.join(" | ")}`);
+});
+
 test("C7: a wait written while a resumed agent is told to go on (its new turn stopped at the limit again) stays: the resume takes off only the wait it saw", async () => {
   let t = Date.now();
   const run = start({ autoSwitch: true }, { now: () => t });

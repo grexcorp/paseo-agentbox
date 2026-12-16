@@ -19,6 +19,7 @@ import {
   type SheetInputs,
 } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { dayClock } from "../client/clock";
 import { PHASE_TEXTS, type Known } from "../client/sb-phase";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
@@ -281,7 +282,7 @@ test("Details: each route out with its agent and the options Paseo offers (a val
 });
 
 test("its agent schedules with Delete, what keeps them from showing, and what its agents are told", () => {
-  assert.deepEqual(sheet("p-shop").agentSchedules, { lines: [{ id: "s1", name: "nightly s1", hint: "Next run 2026-12-15 03:00 UTC · Ends 2027-01-10" }], note: null });
+  assert.deepEqual(sheet("p-shop").agentSchedules, { lines: [{ id: "s1", name: "nightly s1", hint: `Next run ${dayClock(Date.parse("2026-12-15T03:00:00.000Z"))} · Ends 2027-01-10` }], note: null });
   assert.deepEqual(sheet("p-blog").agentSchedules, { lines: [], note: T.noSchedules });
   assert.deepEqual(sheet("p-shop", {}, { schedules: { state: "failed" } }).agentSchedules, { lines: [], note: T.schedulesUnread });
   assert.deepEqual(sheet("p-shop", {}, { schedules: read({ ...SCHEDULES, usable: false }) }).agentSchedules, { lines: [], note: T.schedulesUnusable });
@@ -290,6 +291,51 @@ test("its agent schedules with Delete, what keeps them from showing, and what it
   // Told nothing: the sentence names the server's reason, never "no route" for a project with routes (C-3).
   for (const why of INSTRUCTIONS_NONE) assert.deepEqual(sheet("p-shop", {}, { instructions: read({ told: "none" as const, why }) }).told, { hint: T.toldNone[why], text: null });
   assert.deepEqual(sheet("p-shop", {}, { instructions: { state: "failed" } }).told, { hint: T.toldUnread, text: null });
+});
+
+/** OpenCode's models as Paseo 0.21.2 lists them: `<vendor>/<model>`, and OpenRouter's through it with two slashes. */
+const OPENCODE: Lists["providers"][number] = {
+  provider: "opencode",
+  label: "OpenCode",
+  models: [
+    { id: "anthropic/claude-sonnet-4-5", label: "Claude Sonnet 4.5", isDefault: true },
+    { id: "anthropic/claude-opus-4-1", label: "Claude Opus 4.1", isDefault: false },
+    { id: "openrouter/openai/gpt-5", label: "GPT-5", isDefault: false },
+  ],
+  modes: [{ id: "build", label: "Build" }],
+};
+
+test("approvals and the agent within the project whose model ID holds one or two slashes keep the whole ID: each shows its own model, by Paseo's label where it lists one", () => {
+  const allowed = [
+    { provider: "opencode/anthropic/claude-sonnet-4-5", mode: "build" },
+    { provider: "opencode/anthropic/claude-opus-4-1", mode: "build" },
+    { provider: "opencode/openrouter/openai/gpt-5", mode: "build" },
+    { provider: "opencode/openrouter/google/gemini-2.5-pro", mode: "build" },
+  ];
+  const base = messagesOf(given());
+  const messages = messagesSchema.parse({
+    ...base,
+    pairs: [...base.pairs.filter((r) => !(r.fromProject === "p-shop" && r.toProject === "p-shop")), pair("p-shop", "p-shop", { provider: "opencode", model: "openrouter/openai/gpt-5", mode: "build" })],
+    agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed } },
+  });
+  const lists = read({ ...LISTS, providers: [...LISTS.providers, OPENCODE] });
+  const view = sheet("p-shop", { messages }, { lists, listsLatest: lists });
+  assert.deepEqual(view.approved.map((a) => a.label), [
+    "OpenCode · Claude Sonnet 4.5 · Build",
+    "OpenCode · Claude Opus 4.1 · Build",
+    "OpenCode · GPT-5 · Build",
+    "OpenCode · openrouter/google/gemini-2.5-pro · Build",
+  ]);
+  assert.equal(view.within.hint, `${T.withinHint} ${T.agent}: OpenCode · GPT-5 · Build.`);
+});
+
+test("an agent schedule's next run is read as an instant: written with Z or with an offset, the same instant shows the same time; one that cannot be read shows none", () => {
+  const hint = (nextRunAt: string | null) =>
+    sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { nextRunAt })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint;
+  assert.equal(hint("2026-12-15T03:00:00+02:00"), hint("2026-12-15T01:00:00.000Z"));
+  assert.notEqual(hint("2026-12-15T03:00:00+02:00"), hint("2026-12-15T03:00:00.000Z"));
+  assert.equal(hint("tomorrow-ish"), "Ends 2027-01-10");
+  assert.equal(hint(null), "Ends 2027-01-10");
 });
 
 test("removed projects (Switchboard's projects test): an ID with settings left that Paseo's project list, read, does not hold; none while that list is not read; Remove waits while the project has agent schedules or they are not read", () => {

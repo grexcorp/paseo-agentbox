@@ -97,3 +97,160 @@ test("the watch's Paseo pattern takes every name the plugin imports from Paseo's
   const unwatched = names.filter((name) => !watched(pattern, `+export declare function ${name}(text: string): void;`) || !watched(pattern, `+export { ${name} } from "./ui";`));
   assert.deepEqual(unwatched, []);
 });
+
+const COLLECT = readFileSync(join(import.meta.dirname, "..", ".claude/skills/upstream-watch/collect.sh"), "utf8");
+const SKILL = readFileSync(join(import.meta.dirname, "..", ".claude/skills/upstream-watch/SKILL.md"), "utf8");
+const PASEO_ANY = /^PASEO_ANY='(.*)'$/m.exec(COLLECT)![1]!;
+const PASEO_REMOVED = /^PASEO_REMOVED='(.*)'$/m.exec(COLLECT)![1]!;
+
+/** Whether collect.sh's `hits` takes the diff line `line` (`+` or `-` first): it matches PASEO_ANY, or, removed, PASEO_REMOVED. */
+function hit(line: string): boolean {
+  return watched(PASEO_ANY, line) || (line.startsWith("-") && watched(PASEO_REMOVED, line));
+}
+
+/** The fields of a `paseo schedule ls --json` row the server reads: every `row.<field>` in `listedRow` (server/switchboard/reads.ts). */
+function lsFieldsRead(): string[] {
+  const file = "server/switchboard/reads.ts";
+  const source = parseSource(file, readFileSync(join(import.meta.dirname, "..", file), "utf8"));
+  const fn = nodesIn(source).find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "listedRow");
+  assert.ok(fn !== undefined, `${file} has listedRow`);
+  const fields = new Set<string>();
+  for (const n of nodesIn(fn)) {
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "row") fields.add(n.name.text);
+  }
+  return [...fields].sort();
+}
+
+/**
+ * The lines of Paseo 0.21.2 that make each field of an ls row (`toScheduleRow`, `formatCadence` and `formatDurationMs` in
+ * `packages/cli/src/commands/schedule/shared.ts`; the schedule's schema in `packages/protocol`), and that write
+ * `nextRunAt` (`packages/server/src/server/schedule/service.ts`). A change of any is to show up in a run's hits.
+ */
+const LS_ROW_LINES: Record<string, readonly string[]> = {
+  id: ["    id: schedule.id,"],
+  name: ["    name: schedule.name,"],
+  cadence: [
+    "    cadence: formatCadence(schedule.cadence),",
+    "    return `cron:${cadence.expression}${timezoneSuffix}`;",
+    '    const timezoneSuffix = cadence.timezone ? ` (${cadence.timezone})` : "";',
+    "  return `every:${formatDurationMs(cadence.everyMs)}`;",
+    "    parts.push(`${hours}h`);",
+    "    everyMs: z.number().int().positive(),",
+  ],
+  status: ["    status: schedule.status,", "  status: ScheduleStatusSchema,"],
+  nextRunAt: ["    nextRunAt: schedule.nextRunAt,", "  nextRunAt: z.string().nullable(),", "            nextRunAt: nextRunAt.toISOString(),"],
+  lastRunAt: ["    lastRunAt: schedule.lastRunAt,"],
+};
+
+test("KE: every field the server reads from `paseo schedule ls --json` is a hit of the watch, changed in a line of Paseo 0.21.2 that makes it, and named in SKILL.md with both cadence forms", () => {
+  const fields = lsFieldsRead();
+  assert.deepEqual(fields, Object.keys(LS_ROW_LINES).sort(), "each field read has the lines that make it");
+  const missed = fields.flatMap((field) => LS_ROW_LINES[field]!.flatMap((line) => ["-", "+"].filter((sign) => !hit(sign + line)).map((sign) => `${field}: ${sign}${line}`)));
+  assert.deepEqual(missed, []);
+  assert.deepEqual(fields.filter((field) => !SKILL.includes(`\`${field}\``)), [], "SKILL.md names each field");
+  assert.deepEqual(["`cron:", "`every:"].filter((form) => !SKILL.includes(form)), [], "SKILL.md names both cadence forms");
+});
+
+test("KE: the order a failed create relies on (Paseo registers an agent only after its open) is a hit of the watch", () => {
+  // Lines of Paseo 0.21.2 (`packages/server/src/server/agent/agent-manager.ts`), moved or changed.
+  const lines = [
+    "        return this.launchAgent(resolvedAgentId, () => this.createAgentSession(config, resolvedAgentId, options, historyOptions));",
+    "        const launchContext = await this.buildLaunchContext(resolvedAgentId, client, storedConfig.cwd, paseoToolPolicy, options?.env, {",
+    "        const agent = await this.registerSession(session, storedConfig, resolvedAgentId, {",
+  ];
+  assert.deepEqual(lines.flatMap((line) => ["-", "+"].map((sign) => sign + line)).filter((line) => !hit(line)), []);
+});
+
+/** `pattern`'s alternatives at its top level, as awk reads `|` outside groups and bracket expressions. */
+function alternatives(pattern: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let bracket = false;
+  let current = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]!;
+    if (c === "\\") {
+      current += c + (pattern[++i] ?? "");
+      continue;
+    }
+    if (bracket) bracket = c !== "]";
+    else if (c === "[") bracket = true;
+    else if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === "|" && depth === 0) {
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += c;
+  }
+  return [...out, current];
+}
+
+/**
+ * The names an alternative of the pattern takes, one each: a group of plain alternatives (`Settings(Row|Card)`) is
+ * written out (`SettingsRow`, `SettingsCard`); a group with a bracket expression, an anchor or an empty choice (a word
+ * boundary such as `([^A-Za-z0-9_]|$)`), or one made optional, stays as it is.
+ */
+function namesOf(alternative: string): string[] {
+  for (const group of alternative.matchAll(/\(([^()[\]]*)\)(?![?*+])/g)) {
+    const choices = alternatives(group[1]!);
+    if (choices.length < 2 || choices.some((c) => c === "" || c === "^" || c === "$")) continue;
+    const [before, after] = [alternative.slice(0, group.index), alternative.slice(group.index + group[0].length)];
+    return choices.flatMap((c) => namesOf(before + c + after));
+  }
+  return [alternative];
+}
+
+test("KE: every name the watch's Paseo pattern takes is named in SKILL.md, so a hit has a premise to be checked against", () => {
+  const names = alternatives(PASEO_ANY).flatMap(namesOf);
+  assert.ok(names.includes("SettingsSection") && names.includes("createAgentSession"), names.join(" "));
+  // Read as JavaScript reads it: the pattern uses no class or construct the two read differently.
+  assert.deepEqual(names.filter((name) => !new RegExp(name, "m").test(SKILL)), []);
+});
+
+test("KE: the pattern's names are read as awk reads them: top-level choices, plain groups written out, word boundaries kept", () => {
+  assert.deepEqual(alternatives(`a|b(c|d)|[|]x|\\|y`), ["a", "b(c|d)", "[|]x", "\\|y"]);
+  assert.deepEqual(namesOf("Usage(Report|Window)"), ["UsageReport", "UsageWindow"]);
+  assert.deepEqual(namesOf("PluginHook(s|Payload)"), ["PluginHooks", "PluginHookPayload"]);
+  assert.deepEqual(namesOf("(^|[^A-Za-z0-9_])(Icon|Loading)([^A-Za-z0-9_]|$)"), ["(^|[^A-Za-z0-9_])Icon([^A-Za-z0-9_]|$)", "(^|[^A-Za-z0-9_])Loading([^A-Za-z0-9_]|$)"]);
+  assert.deepEqual(namesOf("useProjects?([^A-Za-z0-9_]|$)"), ["useProjects?([^A-Za-z0-9_]|$)"]);
+  assert.deepEqual(namesOf("react-native(-web)?\""), ["react-native(-web)?\""]);
+});
+
+/**
+ * Every premise an invariant states as Paseo's behavior in a version ("as Paseo 0.21.2 sends …", "as of 0.20.3 and
+ * 0.21.2"), with the key it names (`premise \`<key>\`` before the clause ends at a `;`, a table cell's end or a blank
+ * line), or null when it names none.
+ */
+function premisesIn(text: string): Array<{ clause: string; key: string | null }> {
+  return [...text.matchAll(/\bas (?:Paseo|of) \d+\.\d+\.\d+/g)].map((m) => {
+    const rest = text.slice(m.index);
+    const end = rest.search(/;|\||\n\n/);
+    const clause = end === -1 ? rest : rest.slice(0, end);
+    return { clause: clause.slice(0, 80), key: /premise `([a-z0-9-]+)`/.exec(clause)?.[1] ?? null };
+  });
+}
+
+test("KE: every invariant that says what Paseo does as of a version names a premise the watch holds in SKILL.md", () => {
+  const invariants = readFileSync(join(import.meta.dirname, "..", "docs/invariants.md"), "utf8");
+  const premises = premisesIn(invariants);
+  assert.ok(premises.length >= 3, "the C12 clauses and the schedule list's are found");
+  assert.deepEqual(premises.filter((p) => p.key === null).map((p) => p.clause), [], "each names its premise");
+  const held = new Set([...SKILL.matchAll(/\(premise `([a-z0-9-]+)`\)/g)].map((m) => m[1]!));
+  assert.deepEqual(premises.filter((p) => !held.has(p.key!)).map((p) => `${p.key}: ${p.clause}`), [], "SKILL.md holds each");
+  // C12 names the premise that the turn goOn's message starts comes before send answers (`telling`), and SKILL.md has it.
+  assert.ok(premises.some((p) => p.key === "turn-before-send-answers"), "C12 names it");
+  // The value forms' module names its premises the same way.
+  const module = readFileSync(join(import.meta.dirname, "..", "shared/paseo-values.ts"), "utf8");
+  const named = [...module.matchAll(/premise `([a-z0-9-]+)`/g)].map((m) => m[1]!);
+  assert.deepEqual(named.filter((key) => !held.has(key)), []);
+});
+
+test("KE: an invariant's premise is found with the key before its clause ends, and one whose key comes only after it counts as none", () => {
+  assert.deepEqual(premisesIn("x, as Paseo 0.21.2 sends a (premise `a-b`); as of 0.20.3 does c | d"), [
+    { clause: "as Paseo 0.21.2 sends a (premise `a-b`)", key: "a-b" },
+    { clause: "as of 0.20.3 does c ", key: null },
+  ]);
+  assert.deepEqual(premisesIn("as Paseo 0.21.2 sends a; then (premise `a-b`)"), [{ clause: "as Paseo 0.21.2 sends a", key: null }]);
+});

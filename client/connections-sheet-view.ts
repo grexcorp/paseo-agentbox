@@ -26,6 +26,8 @@ import { CONNECTION_TEXTS, sentence } from "./connections-texts";
 import { lockedText, PHASE_TEXTS, phaseView, type Known } from "./sb-phase";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { lacksService } from "./sb-routes";
+import { modelRef, paseoTime, splitModelRef } from "../shared/paseo-values";
+import { dayClock } from "./clock";
 
 /*
  * What a project's sheet "Change" shows and allows (client/connections-sheet.tsx), worked out without React: the
@@ -193,13 +195,23 @@ export function limitValue(field: keyof typeof AGENT_SCHEDULE_BOUNDS, text: stri
   return /^\d+$/.test(text.trim()) && value >= min && value <= max ? { value } : { problem: T.bounds(min, max) };
 }
 
-/** An approval in words: the provider's label and the model, then the mode's label, from Paseo's lists where it offers them. */
+/**
+ * An approval in words: the provider's label and the model, then the mode's label, from Paseo's lists where it offers
+ * them. The model is the whole rest after the provider (`splitModelRef`), so two approvals of models with slashes in
+ * their IDs read apart; a model the lists do not hold shows its full ID.
+ */
 function approvedLabel(entry: ApprovedProviderMode, lists: Lists | null): string {
-  const [provider = "", model = ""] = entry.provider.split("/", 2);
+  const { provider, model } = splitModelRef(entry.provider) ?? { provider: entry.provider, model: "" };
   const p = lists?.providers.find((x) => x.provider === provider);
   const modelLabel = p?.models.find((m) => m.id === model)?.label ?? model;
   const modeLabel = p?.modes.find((m) => m.id === entry.mode)?.label ?? entry.mode;
   return `${p?.label ?? provider} · ${modelLabel} · ${modeLabel}`;
+}
+
+/** A schedule's next run in the reader's zone, or none when Paseo gives none or one that cannot be read (`paseoTime`). */
+function nextRunWords(nextRunAt: string | null): string | null {
+  const at = paseoTime(nextRunAt);
+  return at === null ? null : T.nextRun(dayClock(at));
 }
 
 function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>): { lines: ScheduleLine[]; note: string | null } {
@@ -212,7 +224,7 @@ function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>
     .map((row) => ({
       id: row.id,
       name: row.name ?? row.id,
-      hint: [row.status === "paused" ? T.paused : row.nextRunAt === null ? null : T.nextRun(row.nextRunAt.slice(0, 16).replace("T", " ")), T.ends(row.expiresAt.slice(0, 10))]
+      hint: [row.status === "paused" ? T.paused : nextRunWords(row.nextRunAt), T.ends(row.expiresAt.slice(0, 10))]
         .filter((part) => part !== null)
         .join(" · "),
     }));
@@ -403,5 +415,5 @@ export function leftOf(messages: MessagesSettings, projectId: string, projects: 
 
 /** A rule's agent in words: provider, model and mode by their labels where Paseo offers them. */
 function agentWords(rule: PairRule, lists: Lists | null): string {
-  return approvedLabel({ provider: `${rule.provider}/${rule.model}`, mode: rule.mode }, lists);
+  return approvedLabel({ provider: modelRef(rule.provider, rule.model), mode: rule.mode }, lists);
 }
