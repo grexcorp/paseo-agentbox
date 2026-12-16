@@ -353,7 +353,7 @@ export async function createMessageAgent(
   try {
     const late = (created: unknown) => archiveLate(ctx, idOf(created), requestText.lateAgent);
     const creating = timedWrite(
-      ctx.reads.deadline,
+      ctx.deadline,
       () =>
         ctx.paseo.agents.create({
           cwd: decided.root,
@@ -401,7 +401,7 @@ export async function writeThreadRecord(ctx: RequestContext, to: unknown, made: 
     replies: 0,
   });
   try {
-    await timedWrite(ctx.reads.deadline, () => ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs, "counts-as-written");
+    await timedWrite(ctx.deadline, () => ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs, "counts-as-written");
     return null;
   } catch (error) {
     // Without its record the agent could never reply; it is not kept.
@@ -421,7 +421,7 @@ export async function sendMessage(ctx: RequestContext, to: unknown, made: MadeAg
   try {
     const prompt = messageText.prompt(ctx.sender.projectName, nonceFor(text), text, decided.rule.archiveWhenDone === true);
     const late = () => archiveLate(ctx, agentId, requestText.lateSend);
-    await timedWrite(ctx.reads.deadline, () => ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }), ctx.limits.paseoCallMs, late);
+    await timedWrite(ctx.deadline, () => ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }), ctx.limits.paseoCallMs, late);
     return null;
   } catch (error) {
     return failed("send-failed", detailText.error(error));
@@ -469,7 +469,7 @@ export async function countReply(
   const marked = done ? { done: true as const } : {};
   const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1, ...marked });
   try {
-    await timedWrite(ctx.reads.deadline, () => ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs, "stays-counted");
+    await timedWrite(ctx.deadline, () => ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs, "stays-counted");
   } catch (error) {
     return { ...failed("record-failed", detailText.error(error)), thread };
   }
@@ -497,7 +497,7 @@ export async function sendReply(
   if (decided.origin.state !== "open") return { ok: true, dropped: decided.origin.state };
   try {
     await timedWrite(
-      ctx.reads.deadline,
+      ctx.deadline,
       () =>
         ctx.paseo.agents
           .ref(counted.fromAgent)
@@ -635,7 +635,7 @@ export async function tellOwnerOfSchedule(ctx: RequestContext, id: string): Prom
   if (!decided.ok) return decided.reason === "plugin-stopped" ? { kind: "stopped" } : { kind: "refused", reason: decided.reason };
   try {
     const result = await timedWrite(
-      ctx.reads.deadline,
+      ctx.deadline,
       () => ctx.host.notify({ ...schedulePushText(decided.language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: SCHEDULE_PUSH_KIND } }),
       ctx.limits.paseoCallMs,
       "late-push",

@@ -24,13 +24,14 @@ import {
   type PushLanguage,
   type Settings,
 } from "../../shared/switchboard/settings";
+import type { Deadline } from "../deadline";
 import type { CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
 import { agentSchedulesOf, everyAgentSchedule, type AgentSchedule, type CliDeps, type UnclearCreates } from "./agent-schedules";
 import { THREAD_KEY, THREAD_LIFETIME_MS, agentScheduleOf, canMark, verifyThread, type ThreadRecord } from "./keys";
 import type { Limits } from "./limits";
 import type { Counted } from "./rate";
-import type { AgentNow, Reads } from "./reads";
+import type { AgentNow, Reads, ReadsModule } from "./reads";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import { messageTargets, PASEO_FIELDS, startRoot } from "./targets";
 import type { ThreadState } from "./thread-state";
@@ -47,9 +48,52 @@ export interface Sender {
   projectName: string;
 }
 
+// A request's reads are opened only here: they sit behind keys no other module can name, so a route (`requests.ts`) or
+// a write (`writes.ts`) holds no read it could make itself, whatever its form, and what it answers or writes rests on a
+// decision's reads (SR10). The settings sit apart from the other reads, so a decision reads them only through
+// `jobSettings`, and through it only `settingsRead` (with the credentials right after) and `decidePush`.
+const READS = Symbol("the request's reads");
+const SETTINGS = Symbol("the request's settings read");
+
+/** The reads of one request with one Paseo API, closed to every module but this one. */
+export interface RequestReads {
+  readonly [READS]: Reads;
+}
+
+/** The request reads of `module` with a Paseo API, for the listener's requests. */
+export const requestReads =
+  (module: ReadsModule) =>
+  (paseo: PaseoCalls): RequestReads => ({ [READS]: module.on(paseo) });
+
+/** What identifies a request's sender as Paseo has it, or why it does not. */
+export type SenderFound = { sender: Sender } | { refused: "lookup-failed" | "unknown-agent" | "archived-agent" | "no-project" };
+
 /**
- * What every decision and write of one request needs, built once the sender is identified and the request counted.
- * Its CLI runner and limits are the writes' (`writes.ts`).
+ * The agent `agentId` a request's badge was made for, as Paseo has it: it exists, is not archived and has a project.
+ * The one read a request makes before its decisions: it says who the sender is, every decision then reads it again.
+ */
+export async function senderOf(reads: RequestReads, agentId: string): Promise<SenderFound> {
+  // Only the exact agent the badge was made for counts.
+  const now = await reads[READS].agent(agentId);
+  if (now.state === "unread") return { refused: "lookup-failed" };
+  if (now.state === "unknown") return { refused: "unknown-agent" };
+  if (now.state === "archived") return { refused: "archived-agent" };
+  if (now.project === null) return { refused: "no-project" };
+  return { sender: { agentId, projectId: now.project.id, projectName: now.project.name } };
+}
+
+/** What a request's context holds besides its reads, which `requestContext` puts in. */
+export type ContextFields = Omit<RequestContext, typeof READS | typeof SETTINGS | "deadline">;
+
+/** The context of one request: `fields` and the request's reads, opened for this module's decisions alone. */
+export function requestContext(reads: RequestReads, fields: ContextFields): RequestContext {
+  const { settings, deadline, ...rest } = reads[READS];
+  return { ...fields, deadline, [READS]: rest, [SETTINGS]: settings };
+}
+
+/**
+ * What every decision and write of one request needs, built once the sender is identified and the request counted
+ * (`requestContext`). Its CLI runner and limits are the writes' (`writes.ts`).
  */
 export interface RequestContext extends CliDeps {
   /** The agent the request comes from, as identified; every decision looks it up again. */
@@ -62,8 +106,12 @@ export interface RequestContext extends CliDeps {
   credentials(): "service-token" | "badge" | null;
   /** The Paseo API the request's writes use: the one a hook or RPC of the part handed over. */
   paseo: PaseoCalls;
-  /** Every read of the request's decisions, under the part's limits. */
-  reads: Reads;
+  /** The deadline of the request's reads: a write the decision on them makes begins only while it has not passed. */
+  readonly deadline: Deadline;
+  /** Every read of the request's decisions but the settings, under the part's limits; only this module opens it. */
+  readonly [READS]: Omit<Reads, "settings" | "deadline">;
+  /** The settings as saved, unread told apart from invalid; only `jobSettings` reads them. */
+  readonly [SETTINGS]: Reads["settings"];
   /** Whether the plugin's stop has begun. */
   stopped(): boolean;
   /** Whether the part does the job under `settings`. */
@@ -109,7 +157,7 @@ export const isRefusal = (value: unknown): value is Refusal => typeof value === 
  * answers after the stop has begun decides nothing. Only the owner's push reads them so alone (`decidePush`).
  */
 async function jobSettings(ctx: RequestContext): Promise<Settings | Refusal> {
-  const settings = await ctx.reads.settings();
+  const settings = await ctx[SETTINGS]();
   if (ctx.stopped()) return refuse("plugin-stopped");
   if (settings.state === "unread") return refuse("settings-unknown", detailText.error(settings.error));
   if (settings.state === "invalid") return refuse("settings-unknown");
@@ -158,7 +206,7 @@ const before =
 /** Switchboard's GLOSSARY "Sender": it must still exist, not be archived and be placed in the project it was identified in. */
 async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state: "open" }> | Refusal> {
   const { sender } = ctx;
-  const now = await ctx.reads.agent(sender.agentId);
+  const now = await ctx[READS].agent(sender.agentId);
   if (now.state === "unread") return refuse("lookup-failed", detailText.error(now.error));
   if (now.state === "unknown") return refuse("sender-unknown");
   if (now.state === "archived") return refuse("sender-archived");
@@ -168,7 +216,7 @@ async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state
 
 /** A send's recipient: open and placed in `project`. */
 async function recipientNow(ctx: RequestContext, agentId: string, project: string): Promise<Refusal | null> {
-  const now = await ctx.reads.agent(agentId);
+  const now = await ctx[READS].agent(agentId);
   if (now.state === "unread") return refuse("lookup-failed", detailText.error(now.error));
   if (now.state !== "open") return refuse("recipient-gone");
   if (now.project?.id !== project) return refuse("recipient-moved");
@@ -177,7 +225,7 @@ async function recipientNow(ctx: RequestContext, agentId: string, project: strin
 
 /** Paseo's project list; refused when it cannot be read in time or is not a list. */
 async function projectsNow(ctx: RequestContext) {
-  const projects = await ctx.reads.projects();
+  const projects = await ctx[READS].projects();
   if (!projects.ok) return refuse("projects-unread", detailText.error(projects.error));
   if (!Array.isArray(projects.value)) return refuse("projects-unread");
   return projects.value;
@@ -282,7 +330,7 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   if (record.toProject !== ctx.sender.projectId) return refusedOn(refuse("thread-elsewhere"));
   if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return refusedOn(refuse("thread-used-up"));
 
-  const origin = await ctx.reads.agent(record.fromAgent);
+  const origin = await ctx[READS].agent(record.fromAgent);
   if (origin.state === "unread") return refusedOn(refuse("lookup-failed", detailText.error(origin.error)));
   // A reply is bound to the pair: an open origin agent placed outside the sending project, or nowhere, is
   // refused. An archived or unknown one is not: the reply is counted and dropped.
@@ -336,7 +384,7 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
   if (!check.ok) return badBody(refuse(check.reason));
 
   // Paseo's list for the cap. A list that cannot be read refuses (fail closed).
-  const listed = await ctx.reads.scheduleList();
+  const listed = await ctx[READS].scheduleList();
   if (!listed.ok) return refused(refuse("cli-failed", detailText.cli("ls", listed.why)));
 
   // The project and its root come from the sender's placement, never from the body.
@@ -389,7 +437,7 @@ export async function decidePush(ctx: RequestContext): Promise<{ ok: true; langu
  */
 async function ownSchedulesNow(ctx: RequestContext, no: (refusal: Refusal) => Refusal): Promise<AgentSchedule[] | Refusal> {
   if (ctx.stopped()) return no(refuse("plugin-stopped"));
-  const listed = await ctx.reads.scheduleList();
+  const listed = await ctx[READS].scheduleList();
   if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));
   const own = await senderNow(ctx);
   if (isRefusal(own)) return no(own);
