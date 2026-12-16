@@ -1607,14 +1607,14 @@ for (const [how, copy] of Object.entries(DECISION_COPIES)) {
     await leaveWaiting(run.h);
     gateway.answers.b = usage(0.1, 0.9);
     await run.h.rpc("agent-vault.claude.check", { account: "b" });
-    await settle(100);
+    // The refusal is logged once the decision was acted on; only then can "not opened again" be observed.
+    await until(
+      () => run.logs.includes("agent agent-1 keeps waiting for a Claude account: the decision was not made by decidedNow"),
+      "the log says why",
+    );
     assert.deepEqual(run.h.reloaded, [], `not opened again: ${run.logs.join(" | ")}`);
     assert.deepEqual(run.h.sent, [], "not told to go on");
     assert.ok(recordOf(run.dataDir, "agent-1").waiting, `still waiting: ${run.logs.join(" | ")}`);
-    assert.ok(
-      run.logs.includes("agent agent-1 keeps waiting for a Claude account: the decision was not made by decidedNow"),
-      `the log says why: ${run.logs.join(" | ")}`,
-    );
     await run.stop();
   });
 }
