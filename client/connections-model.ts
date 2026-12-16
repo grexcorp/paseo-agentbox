@@ -3,7 +3,7 @@ import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/clau
 import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, TakeoverStatus } from "../shared/switchboard/rpc";
 import type { PairRule, Settings as MessagesSettings } from "../shared/switchboard/settings";
-import { boxesView, claudeProjectView, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
+import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { phaseView, type Known as Read, type PhaseView } from "./sb-phase";
@@ -17,8 +17,9 @@ import { notesOf, routeState, type ListenerStatus, type RouteServices, type Rout
  * route's state needs (the notes on the pair rules, the listener's state). Names only (project titles,
  * box state words, account display names, service and bundle names, route state words), never an
  * address, a port, a token, a path or a credential. A project's box is worded by the Boxes tab's own
- * view model (`boxesView`), how it gets its account by `claudeProjectView`, and a route's state by
- * `routeState` (client/sb-routes.ts), so the tabs never word one fact differently.
+ * view model (`boxesView`), how it gets its account by `claudeProjectViews` (the Boxes tab's
+ * `claudeProjectView`, with the accounts' cards made once), and a route's state by `routeState`
+ * (client/sb-routes.ts), so the tabs never word one fact differently.
  */
 
 /** A settings document as the screen has it: its values, still loading, or not readable (an error, or values that do not match). */
@@ -172,11 +173,14 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   });
   const parts = boxParts(projects, boxes, now);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });
+  const claudeOf = claudeProjectViews(claude, null, now);
+  const accountByName = new Map<string, ModelAccount>();
+  for (const a of accounts) if (!accountByName.has(a.name)) accountByName.set(a.name, a);
   /** How a project gets its account, in the Boxes tab's words, or that it is not known. */
   const howOf = (id: string): string => {
     if (claudeKnown === "loading") return CONNECTION_TEXTS.checking;
     if (claudeKnown === "unreadable") return CONNECTION_TEXTS.cantRead;
-    const how = claudeProjectView(claude, null, id, now);
+    const how = claudeOf(id);
     return how === null ? CONNECTION_TEXTS.noAccounts : how.kind === "none" ? how.text : how.how;
   };
   const messages = typeof inputs.messages === "string" ? null : inputs.messages;
@@ -187,7 +191,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
         id: p.id,
         title: p.title,
         box: parts.get(p.id) ?? null,
-        account: accounts.find((a) => a.name === name) ?? null,
+        account: (name === null ? undefined : accountByName.get(name)) ?? null,
         how: howOf(p.id),
         entries: vault === null ? null : assignedServices(vault, p.id).map(entry).sort(byLabel),
         routes: messages === null ? null : { out: [], in: [], within: null },
