@@ -21,13 +21,16 @@ import {
   type TabState,
 } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
-import { connectionsModel, type Inputs } from "../client/connections-model";
+import { connectionsModel, type ConnectionsModel, type Inputs, type ModelProject } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { spokenLine } from "../client/ui-texts";
 import type { Fact } from "../client/visuals";
 import { claudeSettingsSchema } from "../shared/claude-settings";
+import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
+import { MAX_LIST } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, component, inputs, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
+import { answer, anyHost, bigModel, component, inputs, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE, withRoutes } from "./connections.fixtures";
+import { underOnLongList } from "./linear-cost";
 import { sourcesIn } from "./sources";
 import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
 
@@ -365,6 +368,71 @@ test("N4: with a search, every list shows exactly the projects whose title holds
     }),
     params,
   );
+});
+
+/**
+ * The sections by Claude accounts and by services with the IDs of their rows, by a walk over the projects for each
+ * section: the list's way before its index, kept only here as the reference (an account's projects by its name, which
+ * the settings give once). Null while the list's settings are not ready.
+ */
+function sectionsByWalk(model: ConnectionsModel, tab: TabState): [string, string[]][] | null {
+  const needle = tab.search.trim().toLowerCase();
+  const found = model.projects.filter((p) => p.title.toLowerCase().includes(needle));
+  const idsOf = (wanted: (p: ModelProject) => boolean) => found.filter(wanted).map((p) => p.id);
+  const kept = (sections: [string, string[]][], none: [string, string[]]): [string, string[]][] =>
+    [...sections, ...(none[1].length > 0 ? [none] : [])].filter(([, rows]) => needle === "" || rows.length > 0);
+  if (tab.pivot === "accounts") {
+    if (model.claude !== "ready") return null;
+    const none: [string, string[]] = ["no-account", idsOf((p) => p.account === null)];
+    if (model.accounts.length === 0) return kept([none], ["", []]);
+    return kept(model.accounts.map((a) => [`account:${a.name}`, idsOf((p) => p.account?.name === a.name)]), none);
+  }
+  if (model.vault !== "ready" || model.entries === null) return null;
+  return kept(model.entries.map(({ entry }) => [`entry:${entry}`, idsOf((p) => p.entries!.some((e) => e.entry === entry))]), ["no-services", idsOf((p) => p.entries!.length === 0)]);
+}
+
+test("N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for it, in the list's order, for any host and search", () => {
+  const rowsOf = (v: ListView) => v.sections.map((s) => [s.key, s.rows.map((r) => r.id)]);
+  fc.assert(
+    fc.property(anyCase, fc.constantFrom<Pivot>("accounts", "services"), ({ input: given, tab }, pivot) => {
+      if (given.projects.length === 0) return;
+      const model = connectionsModel(given);
+      const at = { ...tab, pivot };
+      assert.deepEqual(rowsOf(connectionsView(model, at)), sectionsByWalk(model, at) ?? []);
+    }),
+    params,
+  );
+  // A project that names a service twice stands once in that service's section.
+  const m = connectionsModel(inputs());
+  const twice = { ...m, projects: m.projects.map((p) => (p.entries === null ? p : { ...p, entries: [...p.entries, ...p.entries] })) };
+  for (const search of ["", "b"]) {
+    const at = state({ pivot: "services", search });
+    assert.deepEqual(rowsOf(connectionsView(twice, at)), sectionsByWalk(twice, at));
+    assert.deepEqual(rowsOf(connectionsView(twice, at)), rowsOf(connectionsView(m, at)));
+  }
+});
+
+/**
+ * Projects with `MAX_ENTRIES` distinct services each and the schema's most routes (`MAX_LIST`), and the budget in
+ * milliseconds of the list made nine times: in each of its four orders, without and with a search, and by projects with
+ * every row opened. Measured on a quiet machine at the sizes: about 5, 15 and 75 ms; with a walk over the projects for
+ * each service, 195 ms already at 100 and 2 s at 300, so it fails at the first.
+ */
+const LIST_BUDGETS: ReadonlyArray<[number, number]> = [
+  [100, 80],
+  [300, 300],
+  [MAX_PROJECTS, 1000],
+];
+
+test("N4: the list of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, in each of its four orders, with and without a search, and with every row opened", () => {
+  const host = (n: number) => {
+    const model = withRoutes(bigModel(n), MAX_LIST, 40);
+    return { model, opened: new Set(model.projects.map((p) => p.id)) };
+  };
+  underOnLongList("connectionsView", `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`, LIST_BUDGETS, host, ({ model, opened }) => {
+    for (const pivot of ["projects", "accounts", "services", "routes"] as const) for (const search of ["", "p1"]) connectionsView(model, state({ pivot, search }));
+    connectionsView(model, state({ opened }));
+  });
 });
 
 test("N5: the counts in the tiles are the model's and equal what the lists show", () => {

@@ -1,17 +1,17 @@
 // Shared by the tests of the Connections tab (test/connections.*.test.ts): a host with four projects, generators
 // for any host, with an address, a token-like value or a path in every field of the settings and the box list that
-// is not a name, and the source of one component of the screen.
+// is not a name, the source of one component of the screen, and a model at the schema's limits for the cost tests.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import type { BoxesAnswer, TabProject } from "../client/boxes-view";
-import type { Inputs } from "../client/connections-model";
+import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections-model";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
 import type { Box } from "../shared/boxes";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
-import { settingsSchema, type Settings } from "../shared/settings";
+import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
 import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, SWITCHBOARD_FOUND, TAKEOVER_STATES, type PairNotes, type TakeoverStatus } from "../shared/switchboard/rpc";
 import { settingsSchema as messagesSchema, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
@@ -286,4 +286,52 @@ export function component(name: string, file = "connections-screen.tsx"): string
   assert.ok(start >= 0, name);
   const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
   return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
+}
+
+/**
+ * A model of `projects` projects with `MAX_ENTRIES` services each, none shared, all in the catalog, and three accounts,
+ * each project on one of them: what the list and the map are made from at the schema's limits.
+ */
+export function bigModel(projects: number): ConnectionsModel {
+  const accounts = Array.from({ length: 3 }, (_, slot) => ({ name: `a${slot}`, label: `A${slot}`, initial: "A", slot, active: slot === 0 }));
+  const entries = Array.from({ length: projects * MAX_ENTRIES }, (_, s) => ({ entry: `s${s}`, label: `s${s}` }));
+  return {
+    projects: Array.from({ length: projects }, (_, p) => ({
+      id: `p${p}`,
+      title: `p${p}`,
+      box: null,
+      account: accounts[p % accounts.length]!,
+      how: "",
+      entries: entries.slice(p * MAX_ENTRIES, (p + 1) * MAX_ENTRIES),
+      routes: { out: [], in: [], within: null },
+    })),
+    boxes: "none",
+    claude: "ready",
+    vault: "ready",
+    messages: "ready",
+    accounts,
+    entries,
+    routes: [],
+    job: { settingsWritable: true, connections: null },
+    counts: { projects, accounts: accounts.length, services: entries.length, routes: 0 },
+  };
+}
+
+/**
+ * `model` with `n` routes, the first `out` of them from its first project to the next ones in turn, the rest between
+ * projects spread over the list, each to the one some rows on, all working: the same host with that many routes.
+ */
+export function withRoutes(model: ConnectionsModel, n: number, out = 0): ConnectionsModel {
+  const ps = model.projects.map((p) => ({ ...p, routes: { out: [] as ModelRoute[], in: [] as ModelRoute[], within: null } }));
+  const end = (i: number) => ({ id: ps[i]!.id, title: ps[i]!.title, listed: true });
+  const routes: ModelRoute[] = [];
+  for (let k = 0; k < n; k++) {
+    const [a, b] = k < out && k + 1 < ps.length ? [0, 1 + k] : [(k * 7) % ps.length, (k * 7 + 1 + (k % 13)) % ps.length];
+    if (a === b || routes.some((r) => r.key === `${ps[a]!.id}>${ps[b]!.id}`)) continue;
+    const route: ModelRoute = { key: `${ps[a]!.id}>${ps[b]!.id}`, from: end(a), to: end(b), within: false, state: { tone: "success", word: "Working", reason: null } };
+    routes.push(route);
+    ps[a]!.routes.out.push(route);
+    ps[b]!.routes.in.push(route);
+  }
+  return { ...model, projects: ps, routes, counts: { ...model.counts, routes: routes.length } };
 }

@@ -3,7 +3,7 @@ import type { Dot } from "./boxes-view";
 import type { Tone } from "./colors";
 import { MAP, mapGaps, mapWidth } from "./connections-layout";
 import { accountFacts, JUMPS, markOf, moreView, NO_ACCOUNTS, noticesOf, projectNeedsLook, type Jump, type Mark, type MoreView, type Notice, type RoutePill } from "./connections-list";
-import type { ConnectionsModel, ModelProject, ModelRoute } from "./connections-model";
+import { projectIndex, type ConnectionsModel, type ModelProject, type ModelRoute, type ProjectsKey, type ProjectsOf } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TypeScale } from "./type-scale";
 
@@ -16,13 +16,10 @@ import type { TypeScale } from "./type-scale";
  * (`JUMPS`). The screen only draws this; where a line runs comes from `routes`.
  */
 
-export type MapKind = "account" | "project" | "service";
+export type MapKind = ProjectsKey["kind"];
 
-/** What is selected: an account by its name, a project by its ID, a service by its entry (a service name or `bundle:NAME`). */
-export interface Selection {
-  kind: MapKind;
-  key: string;
-}
+/** What is selected: an account by its name, a project by its ID, a service by its entry, as the index finds its projects (`projectIndex`). */
+export type Selection = ProjectsKey;
 
 export interface MapNode {
   /** `account:NAME`, `project:ID` or `service:ENTRY`. */
@@ -142,30 +139,6 @@ export function select(current: Selection | null, pressed: Selection): Selection
   return same(current, pressed) ? null : pressed;
 }
 
-/** The projects a node stands for, in the model's order: a project itself, an account's projects, a service's projects. */
-export type ProjectsOf = (sel: Selection) => readonly ModelProject[];
-
-/**
- * `ProjectsOf` for one model, found through an index made in one pass over the projects and their entries, never by a
- * walk over the projects per node, which costs services times projects on every drawing (about 1.5 s per drawing at 300
- * projects with 50 services each; CONTRIBUTING.md, "Known classes"). A project that names an entry twice counts once
- * for it.
- */
-export function projectIndex(model: ConnectionsModel): ProjectsOf {
-  const index: Record<MapKind, Map<string, ModelProject[]>> = { account: new Map(), project: new Map(), service: new Map() };
-  const add = (kind: MapKind, key: string, p: ModelProject) => {
-    const projects = index[kind].get(key);
-    if (projects === undefined) index[kind].set(key, [p]);
-    else projects.push(p);
-  };
-  for (const p of model.projects) {
-    add("project", p.id, p);
-    if (p.account !== null) add("account", p.account.name, p);
-    for (const entry of new Set((p.entries ?? []).map((e) => e.entry))) add("service", entry, p);
-  }
-  return ({ kind, key }) => index[kind].get(key) ?? [];
-}
-
 /** For a project its account, services and the projects of its routes; for an account its projects and their services; for a service its projects and their accounts. */
 function relatedTo(projectsOf: ProjectsOf, sel: Selection): Set<string> {
   const lit = new Set([idOf(sel.kind, sel.key)]);
@@ -223,8 +196,8 @@ function routePlans(model: ConnectionsModel, routes: readonly ModelRoute[]): { p
   return { plans, ports };
 }
 
-/** The map of `model` with `wanted` selected. `projectsOf` is `projectIndex(model)`, or a reference one in a test. */
-export function mapView(model: ConnectionsModel, wanted: Selection | null, projectsOf: ProjectsOf = projectIndex(model)): MapView {
+/** The map of `model` with `wanted` selected. `projectsOf` is the index of the model's projects (`projectIndex`), or a reference one in a test. */
+export function mapView(model: ConnectionsModel, wanted: Selection | null, projectsOf: ProjectsOf = projectIndex(model.projects)): MapView {
   const listed = model.accounts.length > 0;
   const dots = model.boxes === "ready" || model.boxes === "loading";
 

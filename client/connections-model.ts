@@ -256,3 +256,45 @@ function routesOf(list: readonly ModelProject[], messages: MessagesSettings, awa
   }
   return routes;
 }
+
+/** What projects are found by: an account by its name, a project by its ID, a service by its entry (a service name or `bundle:NAME`). */
+export interface ProjectsKey {
+  kind: "account" | "project" | "service";
+  key: string;
+}
+
+/** The projects a key stands for, in the order they were given: a project itself, an account's projects, a service's projects. */
+export type ProjectsOf = (by: ProjectsKey) => readonly ModelProject[];
+
+/**
+ * `ProjectsOf` for `projects` (the model's, or those of them a search finds), found through an index made once for each
+ * kind of key, at the first question of that kind, in one pass over the projects (and their entries, for the services),
+ * never by a walk over the projects per account or service, which costs services times projects on every drawing (at
+ * 300 projects with 50 services each about 1.5 s per drawing of the map and 1.8 s of the list by services;
+ * CONTRIBUTING.md, "Known classes"). A project that names an entry twice counts once for it. The one way the tab finds
+ * them: the map's nodes and the list's sections by account and by service each make their index with it.
+ */
+export function projectIndex(projects: readonly ModelProject[]): ProjectsOf {
+  const keysOf: Record<ProjectsKey["kind"], (p: ModelProject) => Iterable<string>> = {
+    account: (p) => (p.account === null ? [] : [p.account.name]),
+    project: (p) => [p.id],
+    service: (p) => new Set((p.entries ?? []).map((e) => e.entry)),
+  };
+  const made = new Map<ProjectsKey["kind"], Map<string, ModelProject[]>>();
+  const indexOf = (kind: ProjectsKey["kind"]): Map<string, ModelProject[]> => {
+    let index = made.get(kind);
+    if (index === undefined) {
+      index = new Map();
+      for (const p of projects) {
+        for (const key of keysOf[kind](p)) {
+          const found = index.get(key);
+          if (found === undefined) index.set(key, [p]);
+          else found.push(p);
+        }
+      }
+      made.set(kind, index);
+    }
+    return index;
+  };
+  return ({ kind, key }) => indexOf(kind).get(key) ?? [];
+}
