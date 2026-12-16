@@ -83,7 +83,7 @@ const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, c
 const VALID: ScheduleCreateInput = {
   cwd: "/home/user/web-shop",
   cron: "0 9 * * 1-5",
-  timeZone: "Europe/Paris",
+  timeZone: "Etc/GMT-1",
   provider: "claude",
   mode: "default",
   expiryMs: 7 * 24 * 3600 * 1000,
@@ -188,7 +188,7 @@ test("PC1: examples: Switchboard's create, with and without a time zone; a promp
   assert.deepEqual(
     [...scheduleCreateArgv(VALID)!],
     [
-      "schedule", "create", "--cwd", "/home/user/web-shop", "--cron", "0 9 * * 1-5", "--timezone", "Europe/Paris", "--provider", "claude",
+      "schedule", "create", "--cwd", "/home/user/web-shop", "--cron", "0 9 * * 1-5", "--timezone", "Etc/GMT-1", "--provider", "claude",
       "--mode", "default", "--expires-in", "604800s", "--no-archive-on-finish", "--name", VALID.name, "--json", "--", "Check the build.",
     ],
   );
