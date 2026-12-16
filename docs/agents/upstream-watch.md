@@ -76,7 +76,7 @@ what they print and the hunks around their hits.
 
    ```
    <n> info[ deadline]
-   Q<question> <Breaks|Surface|Security assumption|Dependencies>: <short title>
+   Q<question> <Breaks|Surface|Security premise|Dependencies>: <short title>
    Finding: <what changed, one or two sentences>
    File: <plugin file(s)>
    Source: <upstream path @ tag, or build step and version>
