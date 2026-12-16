@@ -405,7 +405,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 
    ```
    <n> info[ deadline]
-   Q<question> <Breaks|Surface|Security assumption|Dependencies>: <short title>
+   Q<question> <Breaks|Surface|Security premise|Dependencies>: <short title>
    Finding: <what changed, one or two sentences>
    File: <plugin file(s)>
    Source: <upstream path @ tag, or build step and version>
