@@ -1,6 +1,6 @@
 import { conflictsWith } from "./hosts";
 import type { CatalogService } from "./rpc";
-import { assignedServices, setAssignment, type Changed, type Settings } from "./settings";
+import { assignedServices, setAssignment, type Changed, type OwnListProblem, type Settings } from "./settings";
 
 /**
  * A project's assignment is a list of entries: a service name, or `bundle:<name>` for a whole
@@ -269,24 +269,36 @@ export function preferService(entries: readonly string[], name: string, catalog:
 }
 
 /**
+ * Why Add the Service can't switch a service on in a project's list: the catalog does not list it, it clashes with a
+ * service the list uses (`with`, by name: never the host), or the list can't be the project's own (`OwnListProblem`).
+ * A code, not a sentence, so the type checker makes the sheet word it with its own controls, for its preview and its
+ * toast alike.
+ */
+export type AddServiceProblem =
+  | { kind: "not-in-catalog"; service: string }
+  | { kind: "clash"; service: string; with: string[] }
+  | { kind: OwnListProblem; service: string };
+
+/**
  * The settings with `name` switched on in `projectId`'s list, as the Agent Vault tab's picker switches it on
  * (`switchServiceOn` on the list the project has now, the defaults without its own, saved through `changeProjectList`):
- * the one way another tab adds a service to a project (the Connections tab's "Add the Service"). A clash with a service
- * the list uses is refused with the picker's words, and a service the catalog does not list with one sentence; a
- * service the list reaches already changes nothing.
+ * the one way another tab adds a service to a project (the Connections tab's "Add the Service", whose preview is this
+ * write on the document as read). Refused by its code when the catalog does not list the service, it clashes with a
+ * service the list uses, or the list would pass a cap; a service the list reaches already changes nothing.
  */
-export function addSingleService(settings: Settings, projectId: string, name: string, catalog: readonly Listed[]): Changed<Settings> {
-  if (!catalog.some((s) => s.name === name)) return { values: settings, problem: notInCatalog(name) };
+export function addSingleService(settings: Settings, projectId: string, name: string, catalog: readonly Listed[]): Changed<Settings, AddServiceProblem> {
+  if (!catalog.some((s) => s.name === name)) return { values: settings, problem: { kind: "not-in-catalog", service: name } };
   if (expandEntries(assignedServices(settings, projectId), catalog).services.includes(name)) return { values: settings, problem: null };
   const { clash } = switchServiceOn(assignedServices(settings, projectId), name, catalog);
-  if (clash !== null) return { values: settings, problem: describeSwitchOnClash(clash) };
-  return changeProjectList(settings, projectId, (list) => switchServiceOn(list, name, catalog).entries);
+  if (clash !== null) return { values: settings, problem: { kind: "clash", service: name, with: clash.with } };
+  const changed = changeProjectList(settings, projectId, (list) => switchServiceOn(list, name, catalog).entries);
+  return { values: changed.values, problem: changed.problem === null ? null : { kind: changed.problem, service: name } };
 }
 
 /**
  * The settings with `projectId`'s own list made `next` of the list it has now (its own, or the defaults it follows):
  * the one place a project's list is changed from what it is, for the Agent Vault tab's picker and `addSingleService`.
  */
-export function changeProjectList(settings: Settings, projectId: string, next: (entries: string[]) => readonly string[]): Changed<Settings> {
+export function changeProjectList(settings: Settings, projectId: string, next: (entries: string[]) => readonly string[]): Changed<Settings, OwnListProblem> {
   return setAssignment(settings, projectId, next(assignedServices(settings, projectId)));
 }
