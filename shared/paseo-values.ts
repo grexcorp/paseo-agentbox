@@ -1,7 +1,8 @@
 // Paseo's value forms, read and written in one place: a model reference (`provider/model`) and a point in time
-// (a schedule's `nextRunAt`). Every other file goes through these functions, so a change of a form Paseo writes is
-// one change here (CONTRIBUTING.md, "Known classes", "A value format assumed from Paseo"; a source check in
-// test/paseo-values.test.ts holds that no file splits or joins a model reference by itself). What Paseo does with
+// (a schedule's `nextRunAt` and last run, an agent's creation and archive). Every other file goes through these
+// functions, so a change of a form Paseo writes is one change here (CONTRIBUTING.md, "Known classes", "A value format
+// assumed from Paseo"; source checks in test/paseo-values.test.ts hold that no file splits or joins a model reference
+// or reads one of Paseo's points in time by itself). What Paseo does with
 // these forms is a premise of the upstream watch (.claude/skills/upstream-watch/SKILL.md).
 
 /**
@@ -49,10 +50,11 @@ export function writtenModelRef(ref: string): boolean {
 }
 
 /**
- * A point in time Paseo gives as text (a schedule's `nextRunAt`), in milliseconds, or null when it cannot be read.
- * Paseo 0.21.2 writes it with `toISOString()`, so always in UTC with `Z` (premise `iso-time-z` in the upstream watch);
- * an offset such as `+02:00` is read as the same instant all the same. Shown only through the client's clock
- * (`client/clock.ts`), never cut from the text.
+ * A point in time Paseo gives as text (a schedule's `nextRunAt` or `lastRunAt`, an agent's `createdAt` or
+ * `archivedAt`), in milliseconds, or null when it cannot be read, which each caller handles in its own words.
+ * Paseo 0.21.2 writes a schedule's `nextRunAt` with `toISOString()`, so in UTC with `Z` (premise `iso-time-z` in the
+ * upstream watch); an offset such as `+02:00` is read as the same instant all the same. Compared as an instant and
+ * shown only through the client's clock (`client/clock.ts`) or as a span ("3 h ago"), never cut from the text.
  */
 export function paseoTime(text: string | null): number | null {
   if (text === null) return null;

@@ -237,7 +237,7 @@ test("KE: every invariant that says what Paseo does as of a version names a prem
   const premises = premisesIn(invariants);
   assert.ok(premises.length >= 3, "the C12 clauses and the schedule list's are found");
   assert.deepEqual(premises.filter((p) => p.key === null).map((p) => p.clause), [], "each names its premise");
-  const held = new Set([...SKILL.matchAll(/\(premise `([a-z0-9-]+)`\)/g)].map((m) => m[1]!));
+  const held = new Set([...SKILL.matchAll(/\(premise `([a-z0-9-]+)`[):]/g)].map((m) => m[1]!));
   assert.deepEqual(premises.filter((p) => !held.has(p.key!)).map((p) => `${p.key}: ${p.clause}`), [], "SKILL.md holds each");
   // C12 names the premise that the turn goOn's message starts comes before send answers (`telling`), and SKILL.md has it.
   assert.ok(premises.some((p) => p.key === "turn-before-send-answers"), "C12 names it");
@@ -253,4 +253,36 @@ test("KE: an invariant's premise is found with the key before its clause ends, a
     { clause: "as of 0.20.3 does c ", key: null },
   ]);
   assert.deepEqual(premisesIn("as Paseo 0.21.2 sends a; then (premise `a-b`)"), [{ clause: "as Paseo 0.21.2 sends a", key: null }]);
+});
+
+/** Each premise `text` holds, with the Paseo files written after its key: ``(premise `<key>`: `<path>`, `<path>`)``. */
+function premiseFiles(text: string): Array<{ key: string; files: string[] }> {
+  return [...text.matchAll(/\(premise `([a-z0-9-]+)`(?::([^)]*))?\)/g)].map((m) => ({
+    key: m[1]!,
+    files: [...(m[2] ?? "").matchAll(/`([^`]+)`/g)].map((f) => f[1]!),
+  }));
+}
+
+/** The paths in Paseo's repository that `script` (collect.sh) diffs between two releases: each `diff_to paseo` line's. */
+function diffedPaths(script: string): string[] {
+  const joined = script.replace(/\\\n\s*/g, " ");
+  return [...joined.matchAll(/^\s*diff_to paseo \S+ \S+ \S+\.diff (.*?) \|\| return 1$/gm)].flatMap((m) => m[1]!.trim().split(/\s+/));
+}
+
+test("every premise SKILL.md holds names the Paseo files it rests on, and collect.sh diffs each of them", () => {
+  const premises = premiseFiles(SKILL);
+  assert.ok(premises.length >= 6, premises.map((p) => p.key).join(" "));
+  assert.deepEqual(premises.filter((p) => p.files.length === 0).map((p) => p.key), [], "each names its files");
+  const paths = diffedPaths(COLLECT);
+  assert.ok(paths.includes("packages/server/src/server/schedule") && paths.includes("packages/server/src/server/agent/agent-manager.ts"), paths.join(" "));
+  const covered = (file: string) => paths.some((path) => file === path || file.startsWith(`${path}/`));
+  assert.deepEqual(premises.flatMap((p) => p.files.filter((file) => !covered(file)).map((file) => `${p.key}: ${file}`)), [], "collect.sh diffs each");
+});
+
+test("a premise's files are read after its key, and collect.sh's diff paths across continued lines", () => {
+  assert.deepEqual(premiseFiles("a (premise `a-b`: `x/y.ts`, `x/z`) and (premise `c`)"), [
+    { key: "a-b", files: ["x/y.ts", "x/z"] },
+    { key: "c", files: [] },
+  ]);
+  assert.deepEqual(diffedPaths('  diff_to paseo "$from" "$newest" p.diff a/b \\\n    c/d.ts || return 1\n  hits x\n'), ["a/b", "c/d.ts"]);
 });

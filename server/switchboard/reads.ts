@@ -7,6 +7,7 @@
 // `ReadTime`, asked when each read begins.
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { boundText } from "../../shared/outside-text";
+import { paseoTime } from "../../shared/paseo-values";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleListArgv, type CliFailure, type PaseoCli } from "../paseo-cli";
@@ -191,7 +192,8 @@ export function createReads(deps: ReadsDeps): ReadsModule {
 
       recentAgents: (since) => read(async () => {
         const entries: AgentEntry[] = [];
-        const after = (e: AgentEntry) => Date.parse(e.agent.createdAt) >= since.getTime();
+        // An agent whose creation time cannot be read counts as older than `since`, so the read stops at it.
+        const after = (e: AgentEntry) => (paseoTime(e.agent.createdAt) ?? -Infinity) >= since.getTime();
         let cursor: string | undefined;
         for (let page = 0; page < MAX_PAGES; page++) {
           const result = await within(

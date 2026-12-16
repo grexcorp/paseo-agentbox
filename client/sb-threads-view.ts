@@ -117,7 +117,7 @@ const projectOf = (project: ThreadRow["fromProject"]): ThreadProject => ({ id: p
  * with its age, the replies left, done unless the pill says it, and the origin agent unless open.
  */
 export function threadLine(row: ThreadRow, now: Date): ThreadLine {
-  const hint = [agoText(row.created, now), row.repliesLeft > 0 ? THREADS_TEXTS.repliesLeft(row.repliesLeft) : THREADS_TEXTS.noReplies];
+  const hint = [agoText(Date.parse(row.created), now), row.repliesLeft > 0 ? THREADS_TEXTS.repliesLeft(row.repliesLeft) : THREADS_TEXTS.noReplies];
   if (row.done && row.state !== "done") hint.push(THREADS_TEXTS.markedDone);
   if (row.origin !== "open") hint.push(THREADS_TEXTS.sender[row.origin]);
   const title = row.title ?? THREADS_TEXTS.untitled;
