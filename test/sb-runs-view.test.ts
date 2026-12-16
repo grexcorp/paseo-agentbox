@@ -169,6 +169,14 @@ test("a row's last run: each result, none known, not run yet", () => {
   assert.equal(last(null), "not run yet");
 });
 
+test("a row's last run at a time Paseo gives with an offset reads as the same instant; one that cannot be read is not known, never a number", () => {
+  const last = (lastRun: ScheduleListRow["lastRun"]) =>
+    rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, lastRun }] } }))).hint.split(" · ")[1];
+  assert.equal(last({ at: "2026-12-05T13:55:00+01:00", result: "report" }), "last run 5 min ago: report");
+  assert.equal(last({ at: "tomorrow-ish", result: "report" }), "last run not known: report");
+  assert.equal(last({ at: "", result: null }), "last run not known");
+});
+
 test("a row's next run: in minutes, hours or days, due, paused or finished as Paseo's status says, or not known; an agent schedule says so", () => {
   const view = (over: Partial<ScheduleListRow>) => rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, ...over }] } })));
   assert.equal(view({ nextRunAt: "2026-12-05T13:20:00.000Z" }).more.nextRun, "in 20 min");

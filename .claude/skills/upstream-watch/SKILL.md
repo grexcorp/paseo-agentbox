@@ -173,14 +173,19 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   hook seeing a reload as a new open. A decision about an agent counts its messages, closes and archives
   (`AgentChanges`) and relies on how Paseo sends them (as of 0.21.2, in `packages/server/src/server/agent/agent-manager.ts`
   and `session.ts`): an archive of an open agent sends `agent.archive.after` and then, as it closes the agent,
-  `agent.close.after` (`archiveAgentUnlocked`, `persistArchivedRecord`, `closeAgentRuntime`, `emitClosedAgent`); a
-  reload (`refreshAgentFromPersistence`) un-archives the agent first, sends no `agent.close.after` when it succeeds,
-  and when the opening fails after the agent's session was closed sends `agent.close.after` before its error reaches
-  the plugin (`reopenAgentSession`), so a close while the plugin's own reload is under way is held apart until the
-  reload answers: that reload's own when it fails, someone's (the user's, Paseo's cleanup of idle agents) when it
-  succeeds; and an agent's reloads, closes and archives run one after another (`runLifecycleMutation`). A reload that
-  closes the agent on success, a close.after sent after the reload's error, or an agent's lifecycle steps no longer
-  run one after another is a finding.
+  `agent.close.after` (`archiveAgentUnlocked`, `persistArchivedRecord`, `closeAgentRuntime`, `emitClosedAgent`)
+  (premise `archive-then-close`: `packages/server/src/server/agent/agent-manager.ts`); a reload (`refreshAgentFromPersistence`, `unarchiveAgentState`) un-archives the
+  agent first, sends no `agent.close.after` when it succeeds, and when the opening fails after the agent's session was
+  closed sends `agent.close.after` before its error reaches the plugin (`reopenAgentSession`), so a close while the
+  plugin's own reload is under way is held apart until the reload answers: that reload's own when it fails, someone's
+  (the user's, Paseo's cleanup of idle agents) when it succeeds (premise `close-only-on-failed-open`: `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/session.ts`, `packages/server/src/server/agent/agent-prompt.ts`); and an agent's
+  reloads, closes and archives run one after another (`runLifecycleMutation`). The turn a waiting agent's `Continue.`
+  starts is the agent's own and no message to it (`telling`), as Paseo runs `agent.turn.before` for the turn `send`
+  starts before `send` answers (`publishAcceptedForegroundStart` before `settleForegroundStart` in
+  `agent-manager.ts`) (premise `turn-before-send-answers`: `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/agent/agent-run-state.ts`); a hook that came only after the answer would count as a
+  message to the agent. A reload that closes the agent on success, a close.after sent after the
+  reload's error, an agent's lifecycle steps no longer run one after another, or `send` answering before the turn's
+  `agent.turn.before` is a finding.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
@@ -238,11 +243,17 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is not
   the exact ID asked for (Paseo resolves prefixes and titles there) counts as unknown. The listener is the part's own
   `node:http` server, bound only while the part does the job; Paseo knows nothing of it. A message (`writes.ts`)
-  creates its agent with `agents.create({ cwd, config: { provider: "<provider>/<model>", modeId }, title, labels })`
-  and relies on Paseo placing it in the project whose root path is `cwd`, and on a create whose launch fails (an
-  `agent.open.before` handler that throws, as the part's own does once its share ran out) leaving no agent, as Paseo
-  registers it only after its open (`createAgentSession` in `agent-manager.ts`, `paseo-agent-lifecycle.diff`), so a
-  failed create archives nothing; it writes the thread record with `setMetadata({ "switchboard/thread": … })` (a key
+  creates its agent with `agents.create({ cwd, config: { provider: "<provider>/<model>", modeId }, title, labels })`,
+  where Paseo splits the model reference at its first slash and keeps the whole rest as the model ID, which may hold
+  slashes itself (OpenCode, Pi and OMP list their models as `<vendor>/<model>`, OpenRouter's through them with two
+  slashes): `resolveRequiredProviderModel` and its `slashIndex` in `packages/server/src/server/agent/mcp-shared.ts`,
+  called for a reference with a slash, `formatProviderModel` in `create-agent/create.ts`, and the CLI's `--provider`
+  alike. The plugin joins and splits a reference only in `shared/paseo-values.ts`, and its approvals for schedules
+  set by agents are references of the same form (premise `model-ref-first-slash`: `packages/server/src/server/agent/mcp-shared.ts`, `packages/server/src/server/agent/create-agent/create.ts`). It relies on Paseo placing the
+  agent in the project whose root path is `cwd`, and on a create whose launch fails (an `agent.open.before` handler
+  that throws, as the part's own does once its share ran out) leaving no agent, as Paseo registers it only after its
+  open (`createAgentSession` in `agent-manager.ts` runs the open hooks in `buildLaunchContext` and only then
+  `registerSession`, `paseo-agent-lifecycle.diff`), so a failed create archives nothing; it writes the thread record with `setMetadata({ "switchboard/thread": … })` (a key
   set to `null` is removed) and relies on Paseo applying one agent's changes in the order they come; it sends a
   message or a reply with `send(text, { activeTurnBehavior: "queue" })` and no sending agent ID, which waits behind a
   running turn and leaves an open permission as it is. The threads screen lists agents with `filter.includeArchived`
@@ -256,13 +267,20 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   zone's offset from UTC read with `Intl`'s `timeZoneName: "longOffset"` floored to whole minutes
   (`createCronOffsetReader` in `packages/server/src/server/schedule/cron.ts`, the same in 0.20.3 and 0.21.2); a
   schedule completes at its expiry before a run due at the same moment; `create` trims the name and prompt at both
-  ends only, so the mark at the name's end arrives whole; `ls` lists every schedule unpaged with its name, cadence
-  (`cron:<expr>[ (<zone>)]`), status (`completed` no longer counts), next and last run. A change to any of these is
-  a question for the cap, the mark or the minimum interval.
+  ends only, so the mark at the name's end arrives whole; `ls --json` lists every schedule unpaged, a row each as
+  `toScheduleRow` builds it (`ScheduleRow` in `packages/cli/src/commands/schedule/shared.ts`), of which the plugin
+  reads `id`, `name`, `cadence`, `status`, `nextRunAt` and `lastRunAt` (`listedRow` in `server/switchboard/reads.ts`):
+  `toScheduleRow` copies `schedule.id`, `schedule.name` and `schedule.status` (`ScheduleStatusSchema`; `completed` no
+  longer counts) as they are; `formatCadence` writes the cadence as `cron:<expr>`, with ` (<zone>)` after it for a
+  schedule with a zone (`timezoneSuffix`), or as `every:<h>h<m>m<s>s` from `everyMs`, each unit only when it is not
+  zero (`formatDurationMs` and its `parts.push`); Paseo writes `nextRunAt` with `toISOString()`, so in UTC with `Z`
+  (`packages/server/src/server/schedule/service.ts`), and the plugin reads it as an instant, an offset too, and shows
+  it in the reader's zone (`paseoTime` in `shared/paseo-values.ts`) (premise `iso-time-z`: `packages/server/src/server/schedule/service.ts`). A change to any of these
+  is a question for the cap, the mark, the minimum interval or the lists that show these schedules.
 - **Paseo, the schedule list** (the owner's schedules RPC, `readScheduleList` in
   `server/switchboard/schedule-list.ts`): what it relies on, and the limit that the list can show the run before
   the last, are in docs/invariants.md ("Schedules set by agents", SS8). Does Paseo still set `lastRunAt` only when a
-  run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
+  run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`) (premise `last-run-at-run-end`: `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
   and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
   question for the list's last run and that limit.
 - **Paseo, the takeover from Switchboard** (`server/switchboard/takeover.ts`): Paseo keeps a plugin's settings
@@ -279,6 +297,28 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`
   that stops unexpectedly stops the whole daemon; this plugin is not marked `required`, and docs/setup.md
   ("Before you start and install") gives this as the reason, so a change here is a question for that sentence.
+- **Paseo, the names behind the premises above** (`PASEO_ANY` in `collect.sh` takes each, so a change of one is a
+  hit; `test/upstream-watch.test.ts` fails on a name it takes that is not named here). For the SDK's entries and
+  what starts a program: `terminateProcess`, `child_process`, a value import `from "./server/`, and the entries of
+  the SDK's `package.json` (`"./client/ui": {` with `"types": "./`, `"source": "./` and `"default": "./`). For the
+  hooks, RPCs and settings: `defineSettings`, `PluginSettings`, `defineRpc`, `PluginRpcContract`, `PluginHooks`,
+  `PluginHookPayload`, `PluginHookResult`, `PluginHookEvents`, `PluginHookContext`, `PluginHandlerContext`,
+  `PluginServerContext`, `PluginNotificationSend`, `hook.cancel` (the request's cancel), `saveError`, `reset(` and
+  `scope: "device"`. For the agent and workspace calls and the Switchboard part's reads: `reload(`, `archive(`,
+  `pageInfo`, `nextCursor`, `includeBackground`, `wholeTurns` and `projectId`. For the data folder and the stop:
+  `plugin-data`, `dataDir`, `SIGTERM` and `shutdown`. For the usage source: `UsageReport`, `UsageWindow`,
+  `UsageDetail`, `UsageAccount` and `UsageScope`. For the client hooks and UI components the tabs use: `useRpc`,
+  `useWorkspace`, `useToast`, `SettingsAction`, `SettingsCard`, `SettingsSection`, `WorkspaceRowBadge`,
+  `ExternalLink`, `Icon`, `PluginSurfaceProps`, `PluginHostProps`, `PluginWorkspace`, `PluginClientContext`, `role=`
+  and `"react-native"` among the compiler's externals. For the theme colours: `deriveBorder`, `translucentStep`,
+  `paintHexOver`, `foregroundMuted`, `statusSuccess`, `statusWarning`, `statusDanger`, `border:`, `appearance` and a
+  hex colour such as `#fff`; for the type scale: `FONT_SIZE` and `UI_BASE_FONT_SIZE`. For a plugin marked
+  required: `RequiredPlugin`, `requiredRestart` and `requiredFailure`. For the Paseo CLI's daemon: `PASEO_PASSWORD`,
+  `PASEO_WORKSPACE_ID` and `TARGET_AMBIGUOUS`. For schedules set by agents and the schedule list: `expiresAt`,
+  `trimOptionalName`, `normalizePrompt`, `agentId: null` (a run without an agent), `ScheduleTargetGoneError`,
+  `targetGone`, `assertNewAgentCwdDirectory`, `createScheduleRunWorkspace`, `recordRunWorkspace`, `schedule.runs`,
+  `handleDeleteAgentRequest` and `agentStorage.remove` (a deleted run agent). For the labels a client sets:
+  `RESERVED_AGENT_LABEL`, `isReservedAgentLabel`, `OWNER_POLICY` and `assertMutableLabels`.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model
@@ -381,4 +421,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 A pull request that changes the plugin's use of Paseo or Infisical (API call, hook, CLI call, setting, security
 premise) updates "Surface and premises" here and the paths and patterns in `collect.sh` (`PASEO_ANY`,
 `INFISICAL_ANY`, the diff paths) in the same pull request (CONTRIBUTING.md). `PASEO_ANY` takes every name the
-shipped code imports from Paseo's SDK; a test fails on one it does not take (`test/upstream-watch.test.ts`).
+shipped code imports from Paseo's SDK, and the lines that make each field the server reads from `paseo schedule ls
+--json`; every name it takes is named in "Surface and premises", and every invariant that says what Paseo does as of a
+version names its premise here as ``(premise `<key>`: `<path>`, …)``, with the files in Paseo's repository it rests on, each of
+them in the diff paths of `collect.sh`. Tests fail on each (`test/upstream-watch.test.ts`).

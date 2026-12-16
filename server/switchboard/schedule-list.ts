@@ -1,6 +1,7 @@
 // The schedule list's read (Switchboard's GLOSSARY "Schedule list"): every schedule Paseo's list shows, with its project and its
 // last run. It only reads: one `paseo schedule ls --json`, the agent list back to 35 days, and the project list. No
 // prompt reaches the answer: the plugin reads none.
+import { paseoTime } from "../../shared/paseo-values";
 import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type ScheduleRun } from "../../shared/switchboard/rpc";
 import type { CliFailure } from "../paseo-cli";
 import { withoutMark } from "./agent-schedules";
@@ -14,13 +15,14 @@ type Entry = Extract<Awaited<ReturnType<Reads["recentAgents"]>>, { ok: true }>["
 
 /**
  * Whether a run Switchboard skipped was archived when it wrote the record at `at`: archived before it read the run, as
- * Paseo does with "Archive on finish" on. A run skipped for another reason and archived later is not.
+ * Paseo does with "Archive on finish" on. A run skipped for another reason and archived later is not, nor one whose
+ * archive time (Paseo's) or record time (the plugin's own) cannot be read.
  */
 function archivedBefore(archivedAt: string | null | undefined, at: unknown): boolean {
-  if (archivedAt == null || typeof at !== "string") return false;
-  const archived = Date.parse(archivedAt);
+  if (typeof at !== "string") return false;
+  const archived = paseoTime(archivedAt ?? null);
   const recorded = Date.parse(at);
-  return Number.isFinite(archived) && Number.isFinite(recorded) && archived <= recorded;
+  return archived !== null && Number.isFinite(recorded) && archived <= recorded;
 }
 
 /** A run's result: its run record's outcome (with whether it is archived), else what its agent does now; else null. */

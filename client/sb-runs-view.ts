@@ -2,6 +2,7 @@ import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type Sch
 import { enabledSchedule, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
+import { paseoTime } from "../shared/paseo-values";
 import { phaseView, type Known } from "./sb-phase";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
@@ -212,16 +213,17 @@ function spanOf(ms: number): { unit: "minutes" | "hours" | "days"; count: number
   return { unit: "days", count: Math.floor(minutes / (24 * 60)) };
 }
 
-/** How long before `now` the time `at` was, the same in every list ("3 h ago"): a run's, a thread's. */
-export function agoText(at: string, now: Date): string {
-  const { unit, count } = spanOf(now.getTime() - Date.parse(at));
+/** How long before `now` the time `at` (in milliseconds) was, the same in every list ("3 h ago"): a run's, a thread's. */
+export function agoText(at: number, now: Date): string {
+  const { unit, count } = spanOf(now.getTime() - at);
   return RUNS_TEXTS.ago[unit](count);
 }
 
-/** A schedule's last run: how long ago and its result, or not run yet. */
+/** A schedule's last run: how long ago (not known when Paseo's time cannot be read) and its result, or not run yet. */
 function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date): string {
   if (lastRun === null) return RUNS_TEXTS.notRun;
-  const when = agoText(lastRun.at, now);
+  const at = paseoTime(lastRun.at);
+  const when = at === null ? RUNS_TEXTS.next.unknown : agoText(at, now);
   return lastRun.result === null ? RUNS_TEXTS.lastRun(when) : RUNS_TEXTS.lastRunResult(when, RUNS_TEXTS.result[lastRun.result]);
 }
 
@@ -229,9 +231,9 @@ function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date): string {
 function nextRunText(row: ScheduleListRow, now: Date): string {
   if (row.status === "paused") return RUNS_TEXTS.next.paused;
   if (row.status === "completed") return RUNS_TEXTS.next.finished;
-  if (row.nextRunAt === null) return RUNS_TEXTS.next.unknown;
-  const ms = Date.parse(row.nextRunAt) - now.getTime();
-  if (Number.isNaN(ms)) return RUNS_TEXTS.next.unknown;
+  const at = paseoTime(row.nextRunAt);
+  if (at === null) return RUNS_TEXTS.next.unknown;
+  const ms = at - now.getTime();
   if (ms <= 0) return RUNS_TEXTS.next.due;
   const { unit, count } = spanOf(ms);
   return RUNS_TEXTS.inTime[unit](count);
@@ -270,9 +272,12 @@ export const pushOn = (values: Settings, scheduleId: string): boolean => enabled
  */
 function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boolean {
   if (!Object.hasOwn(values.silentConfirmed, row.id)) return false;
-  const confirmed = Date.parse(values.silentConfirmed[row.id]!);
-  if (!Number.isFinite(confirmed) || confirmed < now.getTime() - RUNS_BACK_MS) return false;
-  return row.lastSilentAt === null || !(Date.parse(row.lastSilentAt) > confirmed);
+  // The answer keeps the last run's time as Paseo wrote it (`confirmSilent`).
+  const confirmed = paseoTime(values.silentConfirmed[row.id]!);
+  if (confirmed === null || confirmed < now.getTime() - RUNS_BACK_MS) return false;
+  // A silent run whose time cannot be read counts as none after the answer.
+  const silent = paseoTime(row.lastSilentAt);
+  return silent === null || silent <= confirmed;
 }
 
 type DoubtKind = "archive" | "error" | "silent";

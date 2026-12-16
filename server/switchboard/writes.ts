@@ -59,6 +59,7 @@
 //   what this request did, and only makes the agent unable to act.
 // It still asks whether the plugin's stop has begun, right before each call: from then on the part makes no Paseo
 // change and sends no push (docs/invariants.md SX1), and an agent left so is one SX7 excuses.
+import { modelRef } from "../../shared/paseo-values";
 import { SCHEDULE_PUSH_KIND } from "../../shared/switchboard/rpc";
 import type { Settings } from "../../shared/switchboard/settings";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
@@ -335,7 +336,7 @@ export async function createMessageAgent(
   try {
     const creating = ctx.paseo.agents.create({
       cwd: decided.root,
-      config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
+      config: { provider: modelRef(rule.provider, rule.model), modeId: rule.mode },
       title: messageText.title(ctx.sender.projectName, messageSubject),
       labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId, ...MESSAGE_LABEL },
     });
