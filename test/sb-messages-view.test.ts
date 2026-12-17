@@ -1746,11 +1746,11 @@ test("the numbers in the tab's and the listener's texts come from their constant
 /**
  * One takeover card at the document's limits takes well under a millisecond, too short to time against a fixed budget
  * on a busy machine, so each timed call makes it `TAKEOVER_RUNS` times. The budget in milliseconds is about midway (by
- * ratio) between the count over the projects once and a walk over them per project, measured on a quiet machine for
- * the ten runs: about 3 ms against 130 to 160.
+ * ratio) between the count over the projects once and the cheapest walk over them per project (a look for each in
+ * the list of their IDs), measured on a quiet machine for the fifty runs: about 14 ms against 105 to 110.
  */
-const TAKEOVER_RUNS = 10;
-const TAKEOVER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_PROJECTS, 25]];
+const TAKEOVER_RUNS = 50;
+const TAKEOVER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_PROJECTS, 40]];
 
 test("MT8: the takeover card with the document's lists at the schema's limits is made in a fixed budget: MAX_LIST schedules and routes, and MAX_PROJECTS projects with schedules set by agents on", () => {
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -1765,7 +1765,7 @@ test("MT8: the takeover card with the document's lists at the schema's limits is
   const status = read(statusOf({ state: "inactive" }));
   const card = takeoverView(atCap(MAX_PROJECTS), status, NOW.getTime());
   assert.equal(card.phase, "copied");
-  assert.equal(card.facts?.[2]?.value, String(MAX_PROJECTS));
+  assert.equal(card.facts?.find((fact) => fact.label === MESSAGES_TEXTS.takeover.facts.agentProjects)?.value, String(MAX_PROJECTS));
   underOnLongList(`takeoverView, ${TAKEOVER_RUNS} times`, "projects with schedules set by agents", TAKEOVER_AT_CAP, atCap, (values) => {
     for (let i = 0; i < TAKEOVER_RUNS; i++) takeoverView(values, status, NOW.getTime());
   });
