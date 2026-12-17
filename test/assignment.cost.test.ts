@@ -15,10 +15,11 @@ const SIZES: ReadonlyArray<[number, number]> = [
 ];
 
 /**
- * One list at the cap for the conflicts of a list, which a walk over every pair makes in tens of milliseconds
- * (about 25 ms none sharing, 35 ms in pairs) and one pass in about one or two.
+ * One list at the cap for the conflicts of a list, each shape with its budget about midway (by ratio) between the walk
+ * over every pair and one pass: none sharing a host, about 25 ms against 1; each two sharing one, about 40 ms against 2.
  */
-const LIST_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 10]];
+const NONE_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
+const PAIRS_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 10]];
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const name = (prefix: string, i: number) => `${prefix}-${String(i).padStart(5, "0")}`;
@@ -71,6 +72,6 @@ test("A9: the switches on a catalog at MAX_CATALOG are made in a fixed budget: o
 });
 
 test("A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget when there are none, and when each two share a host", () => {
-  underOnLongList("no conflicts", "services", LIST_AT_CAP, apart, findConflicts);
-  underOnLongList("each two sharing a host", "services", LIST_AT_CAP, pairs, findConflicts);
+  underOnLongList("no conflicts", "services", NONE_AT_CAP, apart, findConflicts);
+  underOnLongList("each two sharing a host", "services", PAIRS_AT_CAP, pairs, findConflicts);
 });
