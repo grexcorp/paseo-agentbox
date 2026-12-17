@@ -2,7 +2,7 @@
  * Live smoke test against a real Infisical and Agent Vault proxy: login, service list, a session
  * with one whole bundle, a request through the proxy, the host conflict check and revocation.
  *
- *   SMOKE_PROXY_URL=https://proxy.example.com:17324 npm run smoke
+ *   SMOKE_PROXY_URL=https://proxy.example.com:17324 npm run smoke:live
  *
  * Settings, all optional except the proxy URL:
  *   SMOKE_INFISICAL_URL      default https://app.infisical.com
