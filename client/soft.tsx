@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccessibilityInfo, Animated } from "react-native";
-import { motionEasing, moveMs, partLook } from "./motion";
+import { glideFrom, motionEasing, partLook } from "./motion";
 
 /*
  * The one place that moves a value on the screen (invariant L11): a part that opens and closes (SoftPart) and a value
@@ -54,12 +54,13 @@ export function useGlide(target: 0 | 1, still = false): { value: Animated.Value;
     glide.stopAnimation((stands) => {
       now = stands;
     });
-    if (now === target) {
+    const move = glideFrom(now, target, reduced || still);
+    if (move === null) {
       setRest(target);
       return;
     }
     setRest(null);
-    Animated.timing(glide, { toValue: target, duration: moveMs(now, target, 1, reduced || still), easing: motionEasing, useNativeDriver: false }).start(({ finished }) => {
+    Animated.timing(glide, { toValue: move.toValue, duration: move.duration, easing: motionEasing, useNativeDriver: false }).start(({ finished }) => {
       if (finished) setRest(target);
     });
   }, [glide, target, reduced, still]);

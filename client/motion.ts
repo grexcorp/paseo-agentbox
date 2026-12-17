@@ -1,7 +1,7 @@
 /*
  * The soft transitions' length and curve, in one place (invariant L11): every part that opens or closes and every
  * highlight on the Connections map moves for MOTION_MS, eased out as Easing.out(Easing.cubic), and not at all under
- * Reduce Motion. Pure, for the tests; client/soft.tsx hands these numbers to Animated.timing.
+ * Reduce Motion. Pure, for the tests; client/soft.tsx asks glideFrom for each move and hands it to Animated.timing.
  */
 
 /** How long a whole move takes, in ms (the owner's choice "Calm"). */
@@ -26,10 +26,13 @@ export function moveMs(from: number, to: number, span: number, reduced: boolean)
   return motionMs(reduced) * Math.min(1, Math.abs(to - from) / span);
 }
 
-/** Where a move stands `elapsed` ms after it began; exactly `to` when ms <= 0 or elapsed >= ms. */
-export function valueAt(from: number, to: number, ms: number, elapsed: number): number {
-  if (ms <= 0 || elapsed >= ms) return to;
-  return from + (to - from) * motionEasing(Math.max(0, elapsed) / ms);
+/**
+ * The move useGlide starts when its target is `target` and the value stands at `now` (0 to 1): none when it stands
+ * there already, else to exactly `target`, over the way left (moveMs with the whole way 0 to 1).
+ */
+export function glideFrom(now: number, target: 0 | 1, reduced: boolean): { toValue: 0 | 1; duration: number } | null {
+  if (now === target) return null;
+  return { toValue: target, duration: moveMs(now, target, 1, reduced) };
 }
 
 /** How a part that opens is drawn: not at all, free (no height or opacity, as without a move), or moving. */

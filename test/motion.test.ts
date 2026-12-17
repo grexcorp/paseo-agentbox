@@ -1,9 +1,11 @@
 // The soft transitions' timing and their end states (client/motion.ts): invariant L11. What runs on the screen
-// (client/soft.tsx) hands Animated.timing these numbers and this curve, so the tests run the same move.
+// (client/soft.tsx) asks glideFrom for each move and partLook for each drawing, and hands Animated.timing the move and
+// motionEasing, so the tests check the moves the screen starts. Animated.timing runs from where the value stands to
+// toValue along the curve: with the curve's ends at 0 and 1 and no overshoot, it ends exactly at toValue.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { MOTION_MS, motionEasing, motionMs, moveMs, partLook, valueAt } from "../client/motion";
+import { glideFrom, MOTION_MS, motionEasing, motionMs, partLook } from "../client/motion";
 import { propertyOptions } from "./property";
 
 const OPTIONS = propertyOptions({ seed: 2112, numRuns: 300 });
@@ -23,28 +25,28 @@ test("L11: the move's length and curve come from one place: 250 ms, eased out as
 test("L11: under Reduce Motion every move takes 0 ms and stands at its target at once", () => {
   assert.equal(motionMs(true), 0);
   fc.assert(
-    fc.property(fc.double({ min: 0, max: 2000, noNaN: true }), fc.double({ min: 0, max: 2000, noNaN: true }), (from, to) => {
-      assert.equal(moveMs(from, to, Math.max(1, Math.abs(to - from)), true), 0);
-      assert.equal(valueAt(from, to, 0, 0), to);
+    fc.property(fc.double({ min: 0, max: 1, noNaN: true }), fc.constantFrom<0 | 1>(0, 1), (now, target) => {
+      const move = glideFrom(now, target, true);
+      assert.ok(move === null || (move.toValue === target && move.duration === 0), `${now} to ${target}: ${JSON.stringify(move)}`);
     }),
     OPTIONS,
   );
 });
 
 test("L11: a move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", () => {
-  fc.assert(
-    fc.property(fc.double({ min: 1, max: 2000, noNaN: true }), fc.integer({ min: 0, max: 1000 }), (height, late) => {
-      // Opening: the height from 0 to what the content measures, the content's opacity from 0 to 1; closing back.
-      assert.equal(valueAt(0, height, MOTION_MS, MOTION_MS + late), height);
-      assert.equal(valueAt(height, 0, MOTION_MS, MOTION_MS + late), 0);
-      assert.equal(valueAt(0, 1, MOTION_MS, MOTION_MS + late), 1);
-      assert.equal(valueAt(1, 0, MOTION_MS, MOTION_MS + late), 0);
-      // It starts where it stands: no jump at its first frame.
-      assert.equal(valueAt(0, height, MOTION_MS, 0), 0);
-      assert.equal(valueAt(height, 0, MOTION_MS, 0), height);
-    }),
-    OPTIONS,
-  );
+  // Opening and closing from rest: the whole way, MOTION_MS long, to exactly the target.
+  assert.deepEqual(glideFrom(0, 1, false), { toValue: 1, duration: MOTION_MS });
+  assert.deepEqual(glideFrom(1, 0, false), { toValue: 0, duration: MOTION_MS });
+  // Standing at its target already: no move, the value is at rest.
+  assert.equal(glideFrom(0, 0, false), null);
+  assert.equal(glideFrom(1, 1, false), null);
+  // The curve Animated.timing runs along starts where the value stands, ends at the target and never overshoots.
+  assert.equal(motionEasing(0), 0);
+  assert.equal(motionEasing(1), 1);
+  for (let i = 1; i <= 1000; i++) {
+    const [before, now] = [motionEasing((i - 1) / 1000), motionEasing(i / 1000)];
+    assert.ok(now >= before && now <= 1, `t = ${i / 1000}: ${now}`);
+  }
   // At rest no height, opacity or transform is left: open as without a move, closed not drawn at all.
   assert.deepEqual(partLook(true, false), { kind: "free" });
   assert.deepEqual(partLook(false, false), { kind: "none" });
@@ -55,23 +57,15 @@ test("L11: a move ends exactly at its target, and a part at rest is drawn as wit
 
 test("L11: a second click during a move turns it back from where it stands, at the same speed, and it ends at its target", () => {
   fc.assert(
-    fc.property(fc.double({ min: 1, max: 2000, noNaN: true }), fc.integer({ min: 1, max: MOTION_MS - 1 }), fc.boolean(), (span, after, opening) => {
-      const [from, to] = opening ? [0, span] : [span, 0];
-      const first = moveMs(from, to, span, false);
-      assert.equal(first, MOTION_MS);
-      // Clicked again part way: the new move starts where the first one stands and goes back.
-      const here = valueAt(from, to, first, after);
-      const back = moveMs(here, from, span, false);
-      assert.ok(back > 0 && back <= MOTION_MS, `back ${back}`);
+    fc.property(fc.double({ min: 0, max: 1, noNaN: true }), fc.constantFrom<0 | 1>(0, 1), (now, target) => {
+      // Clicked again part way: the value stands at `now`, and the new move goes from there to the other end.
+      const move = glideFrom(now, target, false);
+      if (now === target) return assert.equal(move, null);
+      assert.ok(move !== null);
+      assert.equal(move.toValue, target);
       // The same speed: the way left over the whole way, of the whole length.
-      assert.ok(Math.abs(back - (MOTION_MS * Math.abs(from - here)) / span) < 1, `back ${back} for ${Math.abs(from - here)} of ${span}`);
-      assert.equal(valueAt(here, from, back, 0), here);
-      assert.equal(valueAt(here, from, back, back), from);
-      // Each step lies between where it turned and where it goes: it never overshoots.
-      for (let t = 0; t <= back; t += Math.max(1, back / 20)) {
-        const v = valueAt(here, from, back, t);
-        assert.ok(v >= Math.min(here, from) - 1e-9 && v <= Math.max(here, from) + 1e-9, `t ${t}: ${v}`);
-      }
+      assert.ok(move.duration > 0 && move.duration <= MOTION_MS, `duration ${move.duration}`);
+      assert.ok(Math.abs(move.duration - MOTION_MS * Math.abs(target - now)) < 1e-9, `duration ${move.duration} for ${Math.abs(target - now)}`);
     }),
     OPTIONS,
   );

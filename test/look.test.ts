@@ -865,7 +865,10 @@ test("L11: the soft transitions have one home: only client/soft.tsx moves a valu
   assert.deepEqual([...config.keys()].sort(), ["duration", "easing", "toValue", "useNativeDriver"]);
   assert.equal(config.get("easing"), "motionEasing");
   assert.equal(config.get("useNativeDriver"), "false");
-  assert.match(config.get("duration")!, /^moveMs\(/);
+  // The move is the one client/motion.ts works out (test/motion.test.ts checks it): its end and its length.
+  assert.equal(config.get("toValue"), "move.toValue");
+  assert.equal(config.get("duration"), "move.duration");
+  assert.deepEqual(initializers(soft, "move").map(printed), ["glideFrom(now, target, reduced || still)"]);
   const calls = nodesIn(soft).filter(ts.isCallExpression).map(printed);
   assert.ok(calls.some((c) => c.startsWith("AccessibilityInfo.isReduceMotionEnabled(")), "reads Reduce Motion");
   assert.ok(calls.some((c) => c.startsWith('AccessibilityInfo.addEventListener("reduceMotionChanged"')), "follows a change of Reduce Motion");
