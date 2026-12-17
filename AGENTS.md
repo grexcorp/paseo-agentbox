@@ -15,8 +15,8 @@ Paseo plugin "Agent Vault for Infisical".
 
 ## Exceptions and pitfalls
 
-- The smoke test is not part of done: `npm run smoke` calls the real Infisical with credentials from the owner's
-  config folder. Run it only when the owner asks.
+- The live smoke test is not part of done: `npm run smoke:live` calls the real Infisical with credentials from the
+  owner's config folder. Run it only when the owner asks. `npm run smoke` is offline and part of `npm run check`.
 - Publishing runs only through the tag workflow (CONTRIBUTING.md, "Releasing"); `npm login` and `npm publish` are
   never run in the agent's box.
 - Run heavy local commands (a test file, the typecheck, `npm run setup`, the build check, `npm run check`) through

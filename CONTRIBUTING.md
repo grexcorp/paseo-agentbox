@@ -6,7 +6,8 @@ npm run setup         # installs the locked dependencies (npm ci)
 npm run typecheck
 npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
-npm run check         # the three above, as CI's check job runs them
+npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
+npm run check         # typecheck, test and smoke (smoke holds the build check), as CI's check job runs them
 ```
 
 Locally, run `npm run typecheck` after each change and the test files the change touches, each once
@@ -38,7 +39,7 @@ for an outside review and the rules that decide which findings are fixed before 
 
 ## Checking against a real Infisical
 
-`npm run smoke` checks the Infisical behavior the plugin relies on against a real Infisical and proxy: login, service list, a session with
+`npm run smoke:live` checks the Infisical behavior the plugin relies on against a real Infisical and proxy: login, service list, a session with
 one whole bundle, a request the proxy brokers and one it refuses, the host conflict between two services, and
 revocation. Use a test identity with test bundles; the script revokes every session it opens and never prints
 tokens or secrets.
@@ -46,11 +47,11 @@ tokens or secrets.
 ```bash
 SMOKE_INFISICAL_URL=https://eu.infisical.com \
 SMOKE_PROXY_URL=https://proxy.example.com:17324 \
-npm run smoke
+npm run smoke:live
 ```
 
 It reads `client-id`, `client-secret` and `project-id` from `~/.config/paseo-agent-vault` (or
-`SMOKE_CREDENTIALS_DIR`). The other settings are listed at the top of [scripts/smoke.ts](scripts/smoke.ts).
+`SMOKE_CREDENTIALS_DIR`). The other settings are listed at the top of [scripts/smoke-live.ts](scripts/smoke-live.ts).
 
 ## Upstream watch
 
