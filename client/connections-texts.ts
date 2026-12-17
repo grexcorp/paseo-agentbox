@@ -173,7 +173,7 @@ export const CONNECTION_TEXTS = {
     /** `when` is a time in the reader's zone (`dayClock`). */
     nextRun: (when: string) => `Next run ${when}`,
     paused: "Paused",
-    ends: (date: string) => `Ends ${date}`,
+    ends: (when: string) => `Ends ${when}`,
     told: "What agents here are told",
     toldHint: "Added to the instructions of every agent here. It names the variables that hold the secrets, never their values.",
     /** Why agents here are told nothing, by the server's reason. */

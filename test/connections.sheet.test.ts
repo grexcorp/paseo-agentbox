@@ -90,6 +90,8 @@ const row = (id: string, projectId: string, patch: Partial<AgentScheduleRow> = {
   stage3On: true,
   ...patch,
 });
+/** The end of `row`'s schedules as the sheet writes it: in the reader's zone, like the next run. */
+const ENDS = `Ends ${dayClock(Date.parse("2027-01-10T00:00:00.000Z"))}`;
 const SCHEDULES: AgentSchedulesAnswer = { schedules: [row("s1", "p-shop"), row("s2", "p-notes")], usable: true, listed: true };
 /** A service of Agent Vault's catalog on `host`, in no bundle. */
 const listed = (name: string, host: string) => ({ name, type: "http" as const, description: null, hostPattern: host, allowedMethods: null, allowedPathPrefixes: null, bundles: [] });
@@ -291,11 +293,11 @@ test("Details: each route out with its agent and the options Paseo offers (a val
 });
 
 test("its agent schedules with Delete, what keeps them from showing, and what its agents are told", () => {
-  assert.deepEqual(sheet("p-shop").agentSchedules, { lines: [{ id: "s1", name: "nightly s1", hint: `Next run ${dayClock(Date.parse("2026-12-15T03:00:00.000Z"))} · Ends 2027-01-10` }], note: null });
+  assert.deepEqual(sheet("p-shop").agentSchedules, { lines: [{ id: "s1", name: "nightly s1", hint: `Next run ${dayClock(Date.parse("2026-12-15T03:00:00.000Z"))} · ${ENDS}` }], note: null });
   assert.deepEqual(sheet("p-blog").agentSchedules, { lines: [], note: T.noSchedules });
   assert.deepEqual(sheet("p-shop", {}, { schedules: { state: "failed" } }).agentSchedules, { lines: [], note: T.schedulesUnread });
   assert.deepEqual(sheet("p-shop", {}, { schedules: read({ ...SCHEDULES, usable: false }) }).agentSchedules, { lines: [], note: T.schedulesUnusable });
-  assert.deepEqual(sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { status: "paused" })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint, "Paused · Ends 2027-01-10");
+  assert.deepEqual(sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { status: "paused" })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint, `Paused · ${ENDS}`);
   assert.deepEqual(sheet("p-shop").told.hint, T.toldHint);
   // Told nothing: the sentence names the server's reason, never "no route" for a project with routes (C-3).
   for (const why of INSTRUCTIONS_NONE) assert.deepEqual(sheet("p-shop", {}, { instructions: read({ told: "none" as const, why }) }).told, { hint: T.toldNone[why], text: null });
@@ -343,8 +345,25 @@ test("an agent schedule's next run is read as an instant: written with Z or with
     sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { nextRunAt })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint;
   assert.equal(hint("2026-12-15T03:00:00+02:00"), hint("2026-12-15T01:00:00.000Z"));
   assert.notEqual(hint("2026-12-15T03:00:00+02:00"), hint("2026-12-15T03:00:00.000Z"));
-  assert.equal(hint("tomorrow-ish"), "Ends 2027-01-10");
-  assert.equal(hint(null), "Ends 2027-01-10");
+  assert.equal(hint("tomorrow-ish"), ENDS);
+  assert.equal(hint(null), ENDS);
+});
+
+test("an agent schedule's end shows in the reader's zone, like its next run beside it: the day after in a zone east of UTC, the day before in one west of it; an end that cannot be read shows none", () => {
+  const hint = (expiresAt: string, tz: string) => {
+    const before = process.env.TZ;
+    // Node takes a new zone from TZ at once, as the app does when the system's zone changes.
+    process.env.TZ = tz;
+    try {
+      return sheet("p-shop", {}, { schedules: read({ schedules: [row("s1", "p-shop", { expiresAt, nextRunAt: null })], usable: true, listed: true }) }).agentSchedules.lines[0]!.hint;
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  };
+  assert.equal(hint("2027-01-09T23:30:00.000Z", "Europe/Berlin"), "Ends 10 Jan 00:30");
+  assert.equal(hint("2027-01-10T00:15:00.000Z", "America/New_York"), "Ends 9 Jan 19:15");
+  assert.equal(hint("not a time", "Europe/Berlin"), "");
 });
 
 test("removed projects (Switchboard's projects test): an ID with settings left that Paseo's project list, read, does not hold; none while that list is not read; Remove waits while the project has agent schedules or they are not read", () => {
