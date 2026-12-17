@@ -212,7 +212,8 @@ export function BundlePicker({
               value
               disabled={disabled}
               onValueChange={(value) => {
-                if (!value) onChange((latest) => latest.filter((e) => e !== entry));
+                // The write says its own failure (a toast) and never rejects (updateChanged).
+                if (!value) void onChange((latest) => latest.filter((e) => e !== entry));
               }}
             />
           ))}
