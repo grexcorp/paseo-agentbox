@@ -1,33 +1,29 @@
 // The class rule of CONTRIBUTING.md "Known classes" (the section on state read at one point of an async flow and used at a
 // later one) for what stage 1's interleaving test (`sb-stage1-interleave.test.ts`) does not reach: the listener's
-// routes, which wait in their sending project's queue, and the changes of the keys, which wait in the keys' queue (the
-// takeover's import, `token.set`). One table drives it: a flow for every route (`Record<Route, RouteFlow>`, so a new
+// routes, which wait in their sending project's queue, and the changes of the keys, which wait in the keys' queue
+// (`token.set`). One table drives it: a flow for every route (`Record<Route, RouteFlow>`, so a new
 // route without a flow is a type error) and one list of changes, each made right before the n-th call of the flow takes
 // effect, for every n: for a route, the sender moved to another project, the owner's rule for the request removed, a
-// new service token set, the keys taken over from Switchboard with the same token (so only the badge no longer
-// matches), and the job turned off; for the keys, the job moved. The wait in a queue is a call too: another
+// new service token set, and the job turned off; for the keys, the job turned off. The wait in a queue is a call too: another
 // request is held in its first call in the sending project's queue (and in the other project's, where a moved sender
 // waits), and its release is the call `queue.ahead`, made once the flow's request waits behind it; in the keys' queue
 // another change of the keys is held, and its write is the call `ahead.write`, made once the flow's change is queued
 // (`keys.queued`) behind it. A write, or an answer with Paseo's data, that the change forbids may still happen only in
 // the rest window (`actedOnOld`): no read that sees the change and no other call came after it, only the reads the rest
-// window names (invariants SX1, SL4, SS9, TK6, SL5 and SK7). The job turned off, and the takeover of the
-// keys on the way, close the listener: that cuts the request's connection, not its handler, which goes on and is
+// window names (invariants SX1, SL4, SS9, SL5 and SK7). The job turned off closes the listener: that cuts the request's connection, not its handler, which goes on and is
 // refused by its next decision (SL3). So every case waits for the handler's log line and checks the writes it made, not
 // only the answer.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { THREAD_KEY } from "../server/switchboard/keys";
 import type { RequestSubject } from "../server/switchboard/texts";
-import { setTokenRpc, takeoverImportRpc, takeoverStatusRpc } from "../shared/switchboard/rpc";
-import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
+import { setTokenRpc, takeoverStatusRpc } from "../shared/switchboard/rpc";
+import { settingsSchema, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { createHost, spyKeys, startPart, withSwitchboard, type Host, type PacedCall } from "./switchboard/harness";
-import { NOW, TOKEN, addAgent, send, sha256, type Reply } from "./switchboard/stage2";
+import { createHost, spyKeys, startPart, type Host, type PacedCall } from "./switchboard/harness";
+import { NOW, addAgent, send, type Reply } from "./switchboard/stage2";
 import { ALPHA, BETA, ready } from "./switchboard/stage3";
 
 /** Set while a change of a case is made: what the part does in reply to it is not the flow's. */
@@ -95,14 +91,11 @@ type Route = RequestSubject["route"];
 type Routed = Awaited<ReturnType<typeof readyToRoute>>;
 
 /**
- * The part listening with stage 3 on for Alpha and the pair Alpha to Beta, agent-3 beside agent-1 in Alpha, Switchboard's
- * files on the host with the part's service token (a takeover changes the secret alone), and the in-process fake
- * `paseo` whose every call is a call.
+ * The part listening with stage 3 on for Alpha and the pair Alpha to Beta, agent-3 beside agent-1 in Alpha, and the
+ * in-process fake `paseo` whose every call is a call.
  */
 async function readyToRoute(t: TestContext, seen: (call: PacedCall) => Promise<void>) {
   const host = createHost();
-  withSwitchboard(host);
-  writeFileSync(join(host.dir, "plugin-data", "switchboard", "token-sha256"), sha256(TOKEN), { mode: 0o600 });
   const cli = inProcessPaseo({ now: () => NOW, begin: (call) => seen({ op: `schedule.${call.argv[1]}` }) });
   const part = await ready(t, { pairs: [PAIR] }, {}, { exec: cli.exec, host });
   addAgent(part.host, "agent-3", { id: ALPHA.projectId, name: ALPHA.name });
@@ -251,17 +244,7 @@ async function switchJob(part: Routed, next: Record<string, unknown>, state: "ac
   await until(async () => (await status(part.host)) === state, `the part is ${state}`);
 }
 
-/**
- * The keys taken over from Switchboard: the job turned off, the import, the job here
- * again. The token stays the same, the secret is Switchboard's: only the request's badge no longer matches.
- */
-async function takeOverKeys(part: Routed): Promise<void> {
-  await switchJob(part, { activeIn: "not-here" }, "inactive");
-  await part.host.rpc(takeoverImportRpc.name, {});
-  await switchJob(part, {}, "active");
-}
-
-/** The changes for a route: the sender moved, the owner's rule removed, a new token set, the badge no longer matching, the job turned off. */
+/** The changes for a route: the sender moved, the owner's rule removed, a new token set, the job turned off. */
 function routeChanges(flow: RouteFlow): Array<Change<Routed>> {
   // Each but the move is checked by the decisions' settings read and, right after it from memory, the token and badge.
   const bySettings = { seenBy: new Set(["settings.read"]), rest: new Set<string>() };
@@ -269,7 +252,6 @@ function routeChanges(flow: RouteFlow): Array<Change<Routed>> {
     { what: "the sender is moved to another project", make: (part) => moveToOtherProject(part, flow.sender), seenBy: new Set(["sender.read"]), rest: new Set(flow.afterSender) },
     { what: flow.rule.what, make: flow.rule.make, ...bySettings },
     { what: "a new service token is set", make: (part) => part.host.rpc(setTokenRpc.name, { token: "the-next-token" }), ...bySettings },
-    { what: "the keys are taken over from Switchboard with the same token", make: takeOverKeys, ...bySettings },
     { what: "the job is turned off", make: (part) => switchJob(part, { activeIn: "not-here" }, "inactive"), ...bySettings },
   ];
 }
@@ -367,7 +349,7 @@ for (const flow of Object.values(ROUTES)) {
   });
 }
 
-// ---- The keys' queue: the import and token.set ----
+// ---- The keys' queue: token.set ----
 
 const stateOf = (doc: Settings) => (doc.activeIn === "agent-vault" ? "active" : "inactive");
 
@@ -375,7 +357,7 @@ interface KeyFlow {
   what: string;
   /** The document the change held ahead of the flow's in the keys' queue is started on. */
   doc: Partial<Settings>;
-  /** That change, and the switch saved while it is held: the document the flow starts on. */
+  /** That change, and the document saved while it is held: the one the flow starts on. */
   ahead: { run(host: Host): Promise<unknown>; then(doc: Settings): Settings };
   run(host: Host): Promise<unknown>;
   /** The switch that forbids the flow's write of the keys. */
@@ -384,21 +366,9 @@ interface KeyFlow {
 
 const KEY_FLOWS: KeyFlow[] = [
   {
-    what: "the import",
-    doc: { activeIn: "agent-vault" },
-    ahead: { run: (host) => host.rpc(setTokenRpc.name, { token: "the-owner-token" }), then: turnOff },
-    run: (host) => host.rpc(takeoverImportRpc.name, {}),
-    change: {
-      what: "the job moves to Agent Vault",
-      make: ({ host, doc }) => host.setSettings(switchTo(doc)),
-      seenBy: new Set(["settings.read"]),
-      rest: new Set(),
-    },
-  },
-  {
     what: "token.set",
-    doc: { activeIn: "not-here" },
-    ahead: { run: (host) => host.rpc(takeoverImportRpc.name, {}), then: switchTo },
+    doc: { activeIn: "agent-vault" },
+    ahead: { run: (host) => host.rpc(setTokenRpc.name, { token: "the-owner-token" }), then: (doc) => doc },
     run: (host) => host.rpc(setTokenRpc.name, { token: "the-next-token" }),
     change: {
       what: "the job is turned off",
@@ -410,15 +380,14 @@ const KEY_FLOWS: KeyFlow[] = [
 ];
 
 /**
- * The part with Switchboard on the host and its keys open, a change of the keys held in their queue (its write waits)
- * and the switch `ahead.then` saved meanwhile, so the flow's change waits behind it. Each write of the keys is the
- * call `keys.write` (the takeover record `record.write`), and the flow's change once queued the call `keys.queued`,
+ * The part with its keys open, a change of the keys held in their queue (its write waits) and the document
+ * `ahead.then` saved meanwhile, so the flow's change waits behind it. Each write of the keys is the call
+ * `keys.write`, and the flow's change once queued the call `keys.queued`,
  * after which the change ahead lands: its write is the flow's call `ahead.write`, made while the flow's change waits
  * behind it. `finish` lets it land for a flow refused before it queued its change.
  */
 async function readyForKeys(t: TestContext, flow: KeyFlow, seen: (call: PacedCall) => Promise<void>) {
   const host = createHost();
-  withSwitchboard(host);
   let doc = settingsSchema.parse(flow.doc);
   const part = await startPart(t, { host, settings: doc, deps: { now: () => new Date(NOW) } });
   await until(async () => (await status(host)) === stateOf(doc), "the job is where the document says");
@@ -433,7 +402,7 @@ async function readyForKeys(t: TestContext, flow: KeyFlow, seen: (call: PacedCal
         await inFlow(() => seen({ op: "ahead.write", arg: names }));
         return;
       }
-      await seen({ op: names.includes("takeover.json") ? "record.write" : "keys.write", arg: names });
+      await seen({ op: "keys.write", arg: names });
     },
     async onQueued(change) {
       await seen({ op: "keys.queued", arg: change });
@@ -489,8 +458,6 @@ for (const flow of KEY_FLOWS) {
         made++;
         const ops = rec.calls.map((c) => c.op);
         const w = ops.indexOf("keys.write", at);
-        // The takeover record is written only after the keys it records.
-        if (ops.includes("record.write")) assert.ok(ops.indexOf("keys.write") >= 0 && ops.indexOf("keys.write") < ops.indexOf("record.write"), ops.join(", "));
         if (w < 0) return;
         assert.equal(actedOnOld(rec.calls, at, w, flow.change), null, ops.join(", "));
       });
@@ -504,7 +471,7 @@ test("the check: an answer or write after a call outside the rest window, or aft
     read === "sender.read" ? { op: "agent.refresh", id: "agent-1" } : read === "agent.read" ? { op: "agent.refresh", id: "agent-2" } : { op: read };
   const calls = (...reads: string[]) => reads.map(call);
   const label = routeLabel("agent-1");
-  const [moved, stage3Off, token, keys, back] = routeChanges(ROUTES.list);
+  const [moved, stage3Off, token, back] = routeChanges(ROUTES.list);
   assert.equal(actedOnOld(calls("sender.read", "settings.read", "schedule.ls"), 1, 3, moved!, label), "after settings.read, schedule.ls");
   assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 2, 3, moved!, label), null);
   assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 1, 3, moved!, label), "after sender.read, settings.read");
@@ -512,14 +479,14 @@ test("the check: an answer or write after a call outside the rest window, or aft
   assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 3, 3, token!, label), null);
   // The wait in the project's queue is no read of any rest window.
   assert.equal(actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 1, 2, moved!, label), "after queue.ahead");
-  for (const change of [keys!, back!]) assert.equal(actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 2, 3, change, label), "after settings.read");
+  assert.equal(actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 2, 3, back!, label), "after settings.read");
   // A message's write into its agent reads that agent after the sender: in the rest window of a move of the sender.
   const [messageMoved] = routeChanges(ROUTES.message);
   assert.equal(actedOnOld(calls("sender.read", "agent.read", "settings.read", "agent.send"), 1, 3, messageMoved!, label), null);
   assert.equal(actedOnOld(calls("sender.read", "agent.read", "settings.read", "agent.send"), 0, 3, messageMoved!, label), "after sender.read, agent.read, settings.read");
-  const importing = KEY_FLOWS[0]!.change;
-  assert.equal(actedOnOld(calls("settings.read", "settings.read", "keys.queued", "keys.write"), 2, 3, importing), "after keys.queued");
+  const turningOff = KEY_FLOWS[0]!.change;
+  assert.equal(actedOnOld(calls("settings.read", "settings.read", "keys.queued", "keys.write"), 2, 3, turningOff), "after keys.queued");
   // A check asked when the change was queued, not at its turn: the write after the change ahead acts on the old state.
-  assert.equal(actedOnOld(calls("settings.read", "keys.queued", "ahead.write", "keys.write"), 2, 3, importing), "after ahead.write");
-  assert.equal(actedOnOld(calls("settings.read", "keys.queued", "settings.read", "keys.write"), 3, 3, importing), null);
+  assert.equal(actedOnOld(calls("settings.read", "keys.queued", "ahead.write", "keys.write"), 2, 3, turningOff), "after ahead.write");
+  assert.equal(actedOnOld(calls("settings.read", "keys.queued", "settings.read", "keys.write"), 3, 3, turningOff), null);
 });

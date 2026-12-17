@@ -30,8 +30,7 @@ reads of Paseo only the agent and project list (for that RPC and the threads RPC
 pair-notes RPCs) and each open thread's origin agent (for the threads RPC); it makes no call `PASEO_CALLS` marks
 `"change"`, sends no notification, starts no listener, sets no service token (`token.set` refuses), deletes no agent
 schedule (`agent-schedules.delete` refuses) and leaves an agent's start as it is.
-Its only writes: the takeover (`takeover.import`, TK1 to TK3), which with no Switchboard on the host refuses and writes
-nothing; and a start with no stored secret (`SwitchboardKeys.open`) removes a token hash (`switchboard/token-sha256`)
+Its only write: a start with no stored secret (`SwitchboardKeys.open`) removes a token hash (`switchboard/token-sha256`)
 left there without its secret, writes a new `switchboard/secret` and `switchboard/fingerprint` (replacing a fingerprint
 left there without its secret) and makes the data folder and `switchboard/` private (mode 0700), creating them, and the
 data folder's missing parents, when missing.
@@ -57,8 +56,7 @@ enables no agent schedule without the secret), while stage 1 still tidies up the
 enabled, unless the document says `agent-vault` and names a listen target: then the part does none of the job, stage 1
 included (TK4).
 Keys that do not belong together (SK3) are refused again at every start, so their line says so and promises no start:
-they stay off until the keys are stored again (the takeover stores Switchboard's in their place, and they work at once,
-TK3), holding neither value.
+they stay off until the keys are made anew (SK3), holding neither value.
 
 **Test:**
 

@@ -82,7 +82,7 @@ const A: Listed = { id: "prj_a", name: "Alpha", root: "/srv/a/Alpha" };
 const B: Listed = { id: "prj_b", name: "Beta", root: "/srv/b/Beta" };
 const C = (name: string): Listed => ({ id: "prj_c", name, root: `/srv/c/${name}` });
 const VAULT = vaultSchema.parse({ defaultServices: ["messages"] });
-const STATUS = { switchboardFound: "no" as const, imported: { state: "never" as const }, state: "active" as const };
+const STATUS = { switchboardFound: "no" as const, state: "active" as const };
 
 test("SN1, MT2: a route to a project whose name Paseo lists for another project too is not working on any surface, and its sender is told no target", async () => {
   const values = settingsFor(A.id, B.id);

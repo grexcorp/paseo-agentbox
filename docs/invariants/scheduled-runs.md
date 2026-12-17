@@ -148,7 +148,6 @@ takeover queue or for the settings applies.
   and one write"
 - "SR8 (random durations of each read and write): no call begins after turnAfterMs and the turn handler ends within
   turnAfterMs and one write"
-- "an RPC that waits past its limit in the takeover queue reads nothing after it and writes nothing"
 - "an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token" in
   `test/sb-time-limits.test.ts`
 - "RB2: each hook handler of the Switchboard part has its own time limit (the turn handler's with one write under way)
@@ -203,11 +202,6 @@ write of a change of the keys, held ahead of it is a call of the flow (`test/sb-
   module rules. The settings are kept apart from the other reads, so a decision reads them only through `jobSettings`:
   "every decision of a request refuses a service token replaced while any of its settings reads ran", and "the list of
   a request's decisions names every decision request-decision.ts exports", so a new one is not left out, in
-  `test/sb-fresh-decision.test.ts`
-- What decides uses the secret held after the last read, keys taken over meanwhile included: "the owner's delete
-  verifies the mark with the secret held after its last read: keys taken over meanwhile count", "a run's decision
-  verifies its schedule's mark with the secret held after the schedule list was read" and "archive when done verifies
-  the agent's record with the secret held after its settings read: keys taken over meanwhile keep it" in
   `test/sb-fresh-decision.test.ts`
 
 ### SR11

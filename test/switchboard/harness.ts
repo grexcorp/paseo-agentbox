@@ -205,7 +205,7 @@ export function withSwitchboard(host: { dir: string }, fixture: "valid" | "inval
 export const allowed: KeyCheck = async () => undefined;
 
 /** A change of the keys that waits in their queue. */
-export type KeyChange = "importFrom" | "setTokenHash";
+export type KeyChange = "setTokenHash";
 
 /**
  * Spies on a started part's keys until the test ends: each write of its data folder (`writeTogether`, by file names)
@@ -222,7 +222,7 @@ export function spyKeys(
     await spy.onWrite?.(files.map((f) => basename(f.path)));
     return write(files);
   };
-  for (const method of ["importFrom", "setTokenHash"] as const) {
+  for (const method of ["setTokenHash"] as const) {
     const change = SwitchboardKeys.prototype[method] as (...args: unknown[]) => Promise<void>;
     Object.assign(SwitchboardKeys.prototype, {
       async [method](this: SwitchboardKeys, ...args: unknown[]) {

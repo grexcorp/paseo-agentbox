@@ -18,32 +18,26 @@ export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "re
 
 /**
  * Where the job of messages and schedules set by agents is, from the document (which plugin it names) and the
- * takeover's status: `fresh`, a host without Switchboard where it was turned off; `before`, with Switchboard
- * and nothing copied; `copied`, Switchboard's settings copied, not switched; `unsaved`, the copy cut off between its
- * two halves (the part took the keys over and wrote its record, the app never saved the document); `waiting` for
+ * takeover's status: `fresh`, a host without Switchboard where it was turned off; `before`, with Switchboard;
+ * `waiting` for
  * Switchboard to free the port (also before the part has seen the switch); `starting`, the same on a host where it was turned on without Switchboard, so the port is held by another program or the bind is
  * still to come; `keys-refused`, and `keys-refused-alone` where it was turned on without Switchboard; `done`.
  */
-export type Phase = "fresh" | "before" | "copied" | "unsaved" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
+export type Phase = "fresh" | "before" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
 
 /** A row of the table: a phase, or the status still read or not readable. */
 export type PhaseKey = Phase | "reading" | "failed";
 
 /**
- * Where the job came, or comes, from: from Switchboard (`switchboard`) where it is on this host or was copied from;
- * turned on here without it (`here`), where nothing may speak of Switchboard and Turn Off gives the job up; or not known
- * (`unknown`), while the part could not read what tells it (whether Switchboard is on the host, or the copy's record).
+ * Where the job came, or comes, from: from Switchboard (`switchboard`) where it is on this host; turned on here
+ * without it (`here`), where nothing may speak of Switchboard and Turn Off gives the job up; or not known (`unknown`),
+ * while the part could not read whether Switchboard is on the host.
  */
 export type Origin = "switchboard" | "here" | "unknown";
 
 export function originOf(status: TakeoverStatus): Origin {
-  if (status.switchboardFound === "yes" || status.imported.state === "at") return "switchboard";
-  return status.switchboardFound === "no" && status.imported.state === "never" ? "here" : "unknown";
-}
-
-/** When Switchboard's values were last taken over, as the status says; null when never or while that can't be read. */
-export function copiedAt(status: Pick<TakeoverStatus, "imported">): string | null {
-  return status.imported.state === "at" ? status.imported.at : null;
+  if (status.switchboardFound === "yes") return "switchboard";
+  return status.switchboardFound === "no" ? "here" : "unknown";
 }
 
 /**
@@ -105,7 +99,7 @@ export function statusPollMs(values: Settings | null, status: TakeoverStatus | u
 
 /**
  * The row of the table for a status read: `failed` wherever the part could not read what decides it (the document,
- * whether Switchboard is on the host, the copy's record), so nothing claims where the job is then.
+ * whether Switchboard is on the host), so nothing claims where the job is then.
  */
 function phaseOf(values: Pick<Settings, "activeIn">, status: TakeoverStatus): Exclude<PhaseKey, "reading"> {
   if (status.state === "unread") return "failed";
@@ -125,22 +119,8 @@ function phaseOf(values: Pick<Settings, "activeIn">, status: TakeoverStatus): Ex
         return status.state satisfies never;
     }
   }
-  const { imported, switchboardFound } = status;
-  switch (imported.state) {
-    case "unread":
-      return "failed";
-    case "never":
-      return switchboardFound === "unread" ? "failed" : switchboardFound === "yes" ? "before" : "fresh";
-    case "at":
-      // A saved copy sets where the job is (`applyImport`), so a record beside a document that sets nothing means the
-      // app never saved the copy (CONTRIBUTING.md, Known classes, "Files that belong together").
-      // Its only way on, Copy Again, rests on Switchboard being found: while that can't be read, failed.
-      if (values.activeIn === null) return switchboardFound === "unread" ? "failed" : "unsaved";
-      // A switched-back document (from before the way back was removed) is copied too: the view before the takeover.
-      return "copied";
-    default:
-      return imported satisfies never;
-  }
+  const { switchboardFound } = status;
+  return switchboardFound === "unread" ? "failed" : switchboardFound === "yes" ? "before" : "fresh";
 }
 
 /** The pieces that more than one sentence of the table is made of, each said once. */
@@ -179,8 +159,6 @@ export const PHASE_TEXTS = {
   routesLater: "Routes can be changed once it is read.",
   unreadShort: `${UNREAD}.`,
   logSaysWhy: `The ${LOG_SAYS_WHY}.`,
-  /** The toast of a copy whose write found the job switched here meanwhile: only the keys were taken over. */
-  notCopied: "Keys taken over, settings not copied: Agent Vault does this job now",
   /** The token form's, where the document's controls can be used but the part does not take a token yet. */
   tokenLater: "The service token can be stored once Agent Vault does this job.",
   tokenUnread: "Whether Agent Vault does this job isn't known yet, so the service token can't be stored now.",
@@ -248,8 +226,6 @@ const T = PHASE_TEXTS;
 const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   fresh: { note: T.fresh, jump: true, tile: { tone: "muted", pill: "Off", messages: T.optional }, locked: T.lockedOff, tokenLocked: null, away: { pill: "Off", text: T.jobOff, hint: T.turnOn } },
   before: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
-  copied: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
-  unsaved: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
   waiting: { note: T.waiting, jump: false, tile: WITH_SWITCHBOARD, locked: null, tokenLocked: T.tokenLater, away: null },
   starting: { note: T.starting, jump: true, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater, away: null },
   "keys-refused": { note: T.keysRefused, jump: true, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater, away: null },

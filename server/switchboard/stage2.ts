@@ -52,8 +52,7 @@ export type PortState = "ours" | "waiting" | "refused";
 
 export interface Stage2Deps {
   /**
-   * The part's keys once opened, or null when they cannot be used (stage 2 then stays off). Read at every apply: a
-   * takeover can store keys this start refused.
+   * The part's keys once opened, or null when they cannot be used (stage 2 then stays off). Read at every apply.
    */
   keys(): Promise<SwitchboardKeys | null>;
   /** The part's count of thread replies once opened, or null when it cannot be used (stage 2 then stays off). */
@@ -155,9 +154,8 @@ export function createStage2(deps: Stage2Deps) {
     if (!values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
     const target = listenTarget(values.listenAddress, values.listenPort);
     if (storeRefused) {
-      // With a listen target the part does no job at all then (`portFor`); for refused keys the status names the way
-      // back (the takeover stores Switchboard's in their place). A count of thread replies that cannot be read is
-      // named in the log.
+      // With a listen target the part does no job at all then (`portFor`); refused keys are named in the status as
+      // such. A count of thread replies that cannot be read is named in the log.
       const reason = typeof target !== "string" && keys === null ? "keys-refused" : "store-refused";
       return { enabled: false, target: null, status: notListening(reason), anyInstructions: false, values };
     }

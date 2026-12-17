@@ -1,25 +1,11 @@
-import type { Changed } from "../shared/settings";
-import { agentOrigin, applyImport, LISTEN_PORT_MAX, NOT_HERE, RATE_LIMIT_MAX, type Imported, type Refusal, type Settings } from "../shared/switchboard/settings";
+import { agentOrigin, LISTEN_PORT_MAX, NOT_HERE, RATE_LIMIT_MAX, type Refusal, type Settings } from "../shared/switchboard/settings";
 import { MESSAGES_TEXTS } from "./sb-messages-view";
-import { PHASE_TEXTS } from "./sb-phase";
 
 /*
- * What the Messages tab (client/sb-messages-screen.tsx) writes into the messages document, without React: the copy of
- * Switchboard's values, and the listener's typed fields (Switchboard's draft, its `client/draft.ts`, its listener
- * part) with Advanced, which hides them only with nothing unsaved. What the tab shows: client/sb-messages-view.ts.
+ * What the Messages tab (client/sb-messages-screen.tsx) writes into the messages document, without React: the listener's
+ * typed fields (Switchboard's draft, its `client/draft.ts`, its listener part) with Advanced,
+ * which hides them only with nothing unsaved. What the tab shows: client/sb-messages-view.ts.
  */
-
-// ---- the copy -----------------------------------------------------------------------------------------------------
-
-/**
- * The document with Switchboard's values `imported` taken over (`applyImport`), only while the document still gives the
- * job to Switchboard: a switch saved since the import was answered keeps the document as it is, so a copy never
- * replaces what the part does the job with, and says that only Switchboard's keys were taken over (the import's
- * answer means they were), not its settings.
- */
-export function importedInto(doc: Settings, imported: Imported): Changed<Settings> {
-  return doc.activeIn !== "agent-vault" ? { values: applyImport(doc, imported), problem: null } : { values: doc, problem: PHASE_TEXTS.notCopied };
-}
 
 // ---- the listener's typed fields (Switchboard's draft, its listener part) ----------------------------------------
 

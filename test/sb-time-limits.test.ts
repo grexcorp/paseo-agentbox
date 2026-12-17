@@ -4,12 +4,10 @@
 // table" (issue #14). The limit is injected small; the handler must settle well within a second.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import fc from "fast-check";
 import { settle, settlesWithin, until, waitAsLongAgain } from "./harness";
-import { listenerStatusRpc, setTokenRpc, takeoverImportRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
-import { createHost, startPart, SWITCHBOARD_DIRS, type Host, type PacedCall } from "./switchboard/harness";
+import { listenerStatusRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { createHost, startPart, type Host, type PacedCall } from "./switchboard/harness";
 import { propertyOptions } from "./property";
 import { addRun, archivedAgents, archivedWorkspaces, fireTurn, open, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
 
@@ -358,16 +356,8 @@ test("SR8 (random durations of each read and write): no call begins after turnAf
 });
 
 // B-R1 of the final review: an RPC's limit once gave each read after it 1 ms, so an RPC that waited past its limit (a
-// takeover queued behind one, a token set behind a settings apply that hangs) still read at once and wrote.
+// token set behind a settings apply that hangs) still read at once and wrote.
 const RPC_MS = 200;
-
-/** Switchboard's files on `host`, from the valid fixture. */
-function withSwitchboard(host: Host): void {
-  const fixtures = join(import.meta.dirname, "fixtures", "switchboard");
-  cpSync(join(fixtures, "valid"), host.dir, { recursive: true });
-  for (const dir of ["plugin-settings", "plugin-data", ...SWITCHBOARD_DIRS]) chmodSync(join(host.dir, dir), 0o700);
-  for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
-}
 
 /**
  * From `hang()` on, the next settings read never answers; every other one answers at once. Records when each read
@@ -423,25 +413,6 @@ async function rpcPart(t: TestContext, host: Host): Promise<void> {
     "the start's settings apply has ended",
   );
 }
-
-test("an RPC that waits past its limit in the takeover queue reads nothing after it and writes nothing", async (t) => {
-  const host = createHost();
-  withSwitchboard(host);
-  await rpcPart(t, host);
-  const reads = settingsReads(host);
-  reads.hang();
-  // The first import holds the takeover queue with a read that never answers, until its limit; the second waits
-  // behind it. The first read is the first import's; every later one is the second's, as the first never reads again.
-  const first = rpcFrom(host, takeoverImportRpc.name, {});
-  const second = rpcFrom(host, takeoverImportRpc.name, {});
-  const outcomes = await Promise.all([first.outcome, second.outcome]);
-  const [held, ...rest] = reads.begun;
-  assert.ok(held !== undefined, "the first import read the settings");
-  assert.deepEqual(pastLimit([held], first.started), [], "the first import's read began after its limit");
-  assert.deepEqual(pastLimit(rest, second.started), [], `the second import's reads began after its limit, ms after its start`);
-  assert.deepEqual(outcomes, ["refused", "refused"]);
-  assert.equal(existsSync(join(host.dir, "data", "switchboard", "takeover.json")), false, "no takeover record written");
-});
 
 test("an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token", async (t) => {
   const host = createHost();

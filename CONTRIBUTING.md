@@ -161,10 +161,10 @@ of Paseo (their context and deps give them none: a request's reads open only in 
 source check keeps every such answer there, right after its decision, however the answers are imported (SS9).
 A request's token and badge are decided again with every decision, from memory right after its last settings read
 (`settingsRead`, the one way besides the owner's push to the settings), so a token set while the request waited
-refuses it (SL4); a decision verifies marks and records with the secret held after its last read.
+refuses it (SL4).
 The wait in a shared queue is an await like any other: a change of the keys carries its decision (`KeyCheck`) and runs
-it when its turn in the keys' queue comes, right before its files, so the takeover's import (TK6) and `token.set`
-(SL5) decide there; `keys.ts` writes the keys only through `KeyFolder.write`, which awaits the check it is handed
+it when its turn in the keys' queue comes, right before its files, so `token.set`
+(SL5) decides there; `keys.ts` writes the keys only through `KeyFolder.write`, which awaits the check it is handed
 right before the files (SK7 says what the type holds, what the tests hold and the gap left); an
 agent's start gets its badge on the settings applied once the instructions' reads are over, not before them
 (`openBefore` in `server/switchboard/stage2.ts`, SL1).
@@ -203,11 +203,11 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   or answers after the stop is over
 - SR3 (`test/sb-stage1-last-check.test.ts`) and SR10 (a change after every call of stage 1's turn handler,
   `test/sb-stage1-interleave.test.ts`; the decision check in `test/sb-rules.test.ts`)
-- SX1, SL4, SS9, SK7, TK6 and SL5 (every change of one list after every call of each route of the listener, the import
-  and `token.set`, the wait in each queue included as the release or write of what is held ahead,
+- SX1, SL4, SS9, SK7 and SL5 (every change of one list after every call of each route of the listener and
+  `token.set`, the wait in each queue included as the release or write of what is held ahead,
   `test/sb-wait-interleave.test.ts`; the answer check in `test/sb-rules.test.ts`; types for the rest: a request's reads
   open only in `request-decision.ts`, the keys written in `keys.ts` only through `KeyFolder.write` (SK7);
-  the settings read and the secret after the last read in `test/sb-fresh-decision.test.ts`; the waits in a queue in
+  the settings read in `test/sb-fresh-decision.test.ts`; the waits in a queue in
   `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
   `test/sb-takeover.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
 - The field lock and the latest-refresh rule on the settings screen have no automated test
@@ -494,8 +494,6 @@ which offers Copy Again and no switch (MT1).
 - "a CA file its record does not describe is not used after a restart" in `test/proxy-ca.test.ts`
 - SK3 (`test/sb-keys.test.ts`)
 - SC3 (`test/sb-core.test.ts`)
-- "a copy whose document was never saved (the save failed or the app is gone) stays to be copied again in the tab, and
-  the second copy lands" in `test/sb-takeover.test.ts`
 
 ### A value format assumed from Paseo
 
@@ -939,10 +937,8 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
   rules, and with the rules at MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
   Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the
   walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
-- MT8 in `test/sb-messages-view.test.ts`: "MT8: the takeover card with the document's lists at the schema's limits is
-  made in a fixed budget: MAX_LIST schedules and routes, and MAX_PROJECTS projects with schedules set by agents on"
-  (`underOnLongList`), with "MT8: the reading again of the listener takes only the document's single fields it reads,
-  no list, and answers as for the whole document"
+- MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
+  fields it reads, no list, and answers as for the whole document"
 - N14 in `test/connections.sheet.test.ts`: "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000
   and 10000 projects, and 100, 1000 and 10000 models or providers, with the cap of routes out and of approvals" and
   "N14: the lines of the removed projects at the schema's limits are made in a fixed budget: 1000, 3000 and 10000
@@ -962,9 +958,9 @@ state instead of what a change adds, so a state the original could leave cannot 
 
 **How it is handled:**
 
-The original's schema is copied once into the tests as the compatibility contract
-(`test/switchboard/original-settings.ts`, never changed to match), and a property test compares the moved schema with
-it on documents the original takes: each is read the same way, and only the deviations the invariant lists refuse it
+As long as the port reads documents the original saved, the original's schema is copied once into the tests as the
+compatibility contract (never changed to match), and a property test compares the moved schema with it on documents the
+original takes: each is read the same way, and only the deviations the invariant lists refuse it
 (caps, project keys) or read it otherwise (each approval once).
 A deviation is decided and written into the invariant, never left to a test name.
 A check of a written value works on the form the schema reads (for approvals `approvalKey`, tied to the schema by a
@@ -1024,8 +1020,7 @@ count sees and which it misses is in the comment of `fixedWaits` (`test/harness.
 
 **Covered by:**
 
-- "an RPC that waits past its limit in the takeover queue reads nothing after it and writes nothing" and "an RPC whose
-  wait for the settings applies runs out reads nothing after its limit and stores no token" in
+- "an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token" in
   `test/sb-time-limits.test.ts`
 - "no new fixed waits in the tests: they wait until what they assert holds", "a fixed sleep is counted whatever the
   timer runs, one whose time is named or measured is not, and code in a string or a comment is no sleep" and "a
@@ -1322,8 +1317,7 @@ line (SM4).
   (`test/sb-identity.test.ts`), "an identified sender's request whose settings cannot be read is a refusal by rule:
   its one log line names the sender and the reason" (`test/sb-message.test.ts`)
 - TK5: "TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the
-  job", "L1: a takeover record that can't be read is answered unread, not as never taken over, with a log line"
-  (`test/sb-takeover.test.ts`)
+  job" (`test/sb-takeover.test.ts`)
 - MT1: "C-4: a status that says the part could not read the document is failed, not off: nothing offered, nothing
   written, and it is read again" (`test/sb-messages-view.test.ts`)
 
@@ -1394,7 +1388,7 @@ name it; another where the write refuses but the button says nothing.
 - MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard where the job is not from it
   or the status is unread, Open in Messages where the Messages tab is the way on, the token writable only once done,
   no plugin's pill while unread", "MT1: no client file but sb-phase.ts reads where the job is (the takeover's
-  switchboardFound, imported or state, the document's activeIn) to decide a text or a lock; the listed reads remain",
+  switchboardFound or state, the document's activeIn) to decide a text or a lock; the listed reads remain",
   "MT1: no surface speaks of Switchboard where the job is not from it or the status is unread: Connections (list, map,
   pills, sheet), the takeover card, the listener's line and every refused write, in every phase", "MT1: a text names
   Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or

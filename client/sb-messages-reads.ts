@@ -3,7 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc } from "../shared/rpc";
 import { threadsRpc, tokenStatusRpc, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
-import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_TAKEOVER_KEY, SB_THREADS_KEY, SB_TOKEN_KEY, tokenKey } from "./keys";
+import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_TAKEOVER_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
 import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
 import type { Known } from "./sb-phase";
 import { threadsRead } from "./sb-threads-view";
@@ -28,8 +28,7 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
   // The listener follows what the part last applied: read again while what was read differs from what the document
   // asks for (`listenerFit`), since the part applies a change a moment after it is saved.
   const listener = useListenerStatus(values, known(status), (data, answers) => (values === null ? false : listenerPollMs(values, known(status), data, answers)));
-  // A copy from Switchboard may take its token over: read again after each.
-  const token = useQuery({ queryKey: tokenKey(status.data), queryFn: () => getToken({}), placeholderData: (previous) => previous });
+  const token = useQuery({ queryKey: SB_TOKEN_KEY, queryFn: () => getToken({}) });
   const notes = usePairNotes(values);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });

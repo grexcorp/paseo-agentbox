@@ -28,23 +28,19 @@ The document holds no token, secret, hash or badge.
 
 **Test:**
 
-- "an empty document gives Switchboard's defaults, where the job is not set (the part decides it by the host, MT6) and
-  no messages service"
-- "a document Switchboard saved parses unchanged, with where the job is not set (the copy sets it, MT6)"
+- "an empty document gives the defaults, where the job is not set (MT6) and no messages service"
+- "a document with every setting parses unchanged, with where the job is not set (MT6)"
 - "single values stay lenient as in Switchboard: a value that does not parse counts as off or nothing"
 - "silentConfirmed is empty by default; a value that does not parse counts as nothing confirmed and keeps the document
   valid"
 - "a silentConfirmed that is an array is read as empty, as Switchboard reads it, whatever its length and without reading
   an item"
 - "records by project take Paseo project IDs of 1 to 128 characters; another key refuses the document"
-- "a document Switchboard takes is read here the same way, unless it is past a cap or has a project key Paseo never
-  makes, with each approval once" (against Switchboard's schema, copied in `test/switchboard/original-settings.ts`)
 - "a project's approvals are read trimmed and once each: [A,A,B,B], and entries that differ only by whitespace, give one
   approval each, first given first"
 - "approvalKey reads an approval as the schema does: two entries are one approval exactly when the schema reads them the
   same"
-- "activeIn takes only not-here, agent-vault or null (not set), not the old switchboard; messagesService a service name
-  or null"
+- "activeIn takes only not-here, agent-vault or null (not set); messagesService a service name or null"
 - "the messages document holds no secret: no token, no hash, no badge"
 
 ### SB2

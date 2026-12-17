@@ -108,9 +108,8 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 - "only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other
   method and path gets the same 404"
 - "blocker: a POST /message that waited in its project's queue while the owner set a new token is refused as a wrong
-  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the changes that set a new
-  service token and that take the keys over from Switchboard with the same token (so only the badge no longer matches,
-  the late badge refusal), in each route's case in `test/sb-wait-interleave.test.ts`
+  token is, and makes no write" (and the same for GET /schedules and POST /schedules); the change that sets a new
+  service token, in each route's case in `test/sb-wait-interleave.test.ts`
 
 ### SL5
 
@@ -118,7 +117,7 @@ The service token is stored only as its SHA-256 hash (SK3), never returned or lo
 Switchboard does the job, with the settings unread or the keys refused, each with one sentence for the screen, and
 stores nothing.
 It reads the settings again when its write has its turn in the keys' queue, right before it (SK7), and that last read
-decides: a Turn Off saved while the write waits there, behind the import's, refuses it.
+decides: a Turn Off saved while the write waits there, behind another token write, refuses it.
 There only a switch counts: the listen port is decided by the first read, once the applies under way settled, so a port
 saved meanwhile, which the part is still to bind, refuses nothing.
 *Rest window:* a switch saved while the hash itself is being written is not seen.
@@ -131,8 +130,8 @@ saved meanwhile, which the part is still to bind, refuses nothing.
 - "while Switchboard does the job, the token is not set here, and the screen is told so in one sentence"
 - "with the settings unread, the token is not set"
 - "with the private folder refused, the token cannot be set and the screen is told so"
-- "SL5: a Turn Off saved while token.set waits in the keys' queue behind the import refuses the token, and it stores
-  nothing" in `test/sb-takeover.test.ts`
+- "SL5: a Turn Off saved while token.set waits in the keys' queue behind another token write refuses the token, and it
+  stores nothing" in `test/sb-takeover.test.ts`
 - "SL5: a listen port saved right before the token's write has its turn in the keys' queue still lets the token be
   stored" in `test/sb-token.test.ts`
 - "token.set: the job is turned off after any call, also while the change waits in the keys' queue behind

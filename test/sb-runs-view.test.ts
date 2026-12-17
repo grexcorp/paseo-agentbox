@@ -63,7 +63,7 @@ const NOW = new Date("2026-12-05T13:00:00.000Z");
 const VALUES: Settings = { ...settingsSchema.parse({}), schedules: [{ scheduleId: ROW.id, push: true }], activeIn: "agent-vault" };
 const OFF: Settings = { ...VALUES, schedules: [] };
 /** The takeover's status with the job here, Switchboard found and copied from. */
-const ACTIVE: TakeoverStatus = { switchboardFound: "yes", imported: { state: "at" as const, at: "2026-12-05T10:42:00.000Z" }, state: "active" };
+const ACTIVE: TakeoverStatus = { switchboardFound: "yes", state: "active" };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
@@ -444,7 +444,7 @@ test("Tidy up: an owner's schedule switches, an agent's is always tidied up and 
 
 test("RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change", () => {
   const values: Settings = { ...VALUES, activeIn: "not-here", schedules: [{ scheduleId: ROW.id, push: true }, { scheduleId: "gone1", push: true }] };
-  const status = { state: "read" as const, value: { ...ACTIVE, imported: { state: "never" as const }, state: "inactive" as const } };
+  const status = { state: "read" as const, value: { ...ACTIVE, state: "inactive" as const } };
   const view = runsView(input({ values, status, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
   assert.equal(view.active, false);
   assert.deepEqual(view.phase, { text: "Switchboard still does this job. Take over in the Messages tab.", jump: true });
@@ -457,7 +457,7 @@ test("RT2: while Switchboard does the job the tab shows what it reads, says so i
 test("RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and waiting points to Paseo's plugin list", () => {
   const off: Settings = { ...VALUES, activeIn: "not-here" };
   const phase = (values: Settings, value: TakeoverStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
-  assert.deepEqual(phase(off, { ...ACTIVE, switchboardFound: "no", imported: { state: "never" as const }, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
+  assert.deepEqual(phase(off, { ...ACTIVE, switchboardFound: "no", state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
   // Switched, while Switchboard still holds the port: the tab can be used, and says what it waits for.
   const waiting = runsView(input({ status: { state: "read", value: { ...ACTIVE, state: "waiting-for-switchboard" } } }));
   assert.deepEqual([waiting.active, waiting.phase], [true, { text: "Waiting for Switchboard to stop. Turn it off in Paseo's plugin list.", jump: false }]);

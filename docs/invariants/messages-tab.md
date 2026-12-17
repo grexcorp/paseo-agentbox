@@ -52,7 +52,7 @@ The table also holds Connections' pieces (`routes`: every route's pill; `connect
 and map), and its sheet's notice and every refused write of the messages document take the sentence above locked
 controls (`lockedText`; a write refuses with the code `NOT_HERE`, which `phaseWorded` words).
 A text names Switchboard only in listed tables (the one table's texts, the takeover card's and checklist's, the part's
-texts for agents and its log lines, and the takeover's own refusals), each with its reason; a parsed source check over
+texts for agents and its log lines), each with its reason; a parsed source check over
 `client/`, `shared/switchboard/` and `server/switchboard/texts.ts` fails on a literal, template or JSX text that names
 it anywhere else.
 Other tabs offer Open in Messages wherever the Messages tab is the way on (fresh, before, copied, a copy not saved,
@@ -66,15 +66,10 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 **Test:**
 
 - "the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not,
-  copied or not, and each of them not read"
-- "a copy is written only while the document still gives the job to Switchboard: a switch saved meanwhile keeps it as it
-  is, and says only the keys were taken over"
+  and each of them not read"
 - "the takeover card while the status is read or can't be read: no button, one sentence"
-- "the takeover card's words in each phase: Title Case buttons, the steps, the facts of the copy and the waiting
-  spinner"
+- "the takeover card's words in each phase: Title Case buttons, the steps and the waiting spinner"
 - "while messages are off, the takeover pill is the muted Off; while on, Working"
-- "an install switched back before the way back was removed sees the view before the takeover, whatever was changed
-  here since the copy"
 - "the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting points to Paseo's
   plugin list"
 - "each step of the move says its state in words too, so a screen reader hears which is done, current or to do"
@@ -87,12 +82,11 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   with the phase's one sentence"
 - "MT1: the check of where the job is read finds a read of the takeover's status or the document's activeIn, however it
   is written, and nothing else"
-- "MT1: no client file but sb-phase.ts reads where the job is (the takeover's switchboardFound, imported or state, the
-  document's activeIn) to decide a text or a lock; the listed reads remain"
+- "MT1: no client file but sb-phase.ts reads where the job is (the takeover's switchboardFound or state, the document's
+  activeIn) to decide a text or a lock; the listed reads remain"
 - "C-4: a status that says the part could not read the document is failed, not off: nothing offered, nothing written,
   and it is read again"
-- "L1, L2: where the part could not read whether Switchboard is on the host or the copy's record, no phase that depends
-  on it is claimed"
+- "L2: where the part could not read whether Switchboard is on the host, no phase that depends on it is claimed"
 - "MT1: no surface speaks of Switchboard where the job is not from it or the status is unread: Connections (list, map,
   pills, sheet), the takeover card, the listener's line and every refused write, in every phase"
 - "refused keys without Switchboard: the card says a restart does not help and the keys must be made anew, naming no
@@ -102,11 +96,7 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 - "the check of texts that name Switchboard finds one planted anywhere else, in a literal, a template or JSX text, and
   no comment" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused on a host without Switchboard, neither the listener's line nor the token's
-  refusal names Switchboard"
-- "a copy whose document was never saved (the save failed or the app is gone) stays to be copied again in the tab, and
-  the second copy lands"
-- "an install switched back after changes made here (a document from before the way back was removed) sees Settings
-  copied, with Copy Again and Switch, and no note of changes" (`test/sb-takeover.test.ts`)
+  refusal names Switchboard" (`test/sb-takeover.test.ts`)
 - "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 
@@ -202,7 +192,7 @@ Messages tile).
 The service token is write-only: the tab shows only Stored or Not stored, the typed token lives in the form alone (a
 secure field, given no value), reaches only `setTokenRpc`, never a text the form shows or says, and is cleared only
 after the write answered true.
-Its state is read again after a token was stored and after every copy from Switchboard, which may take its token over.
+Its state is read again after a token was stored.
 The listen address, the port and the token's form stand only behind Advanced.
 
 **Test:**
@@ -210,7 +200,6 @@ The listen address, the port and the token's form stand only behind Advanced.
 - "the token form shows only Stored or Not stored, never a token; Store Token or Replace Token"
 - "MT4: the token form never shows or echoes a token: the field hides it, the typed token reaches only setToken, and no
   text the form shows or says holds it"
-- "the token's state is read again after every copy from Switchboard, which may take its token over"
 
 ### MT5
 
@@ -258,8 +247,7 @@ start; a change that changes nothing writes nothing.
 
 - "MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the job and
   binds the listen target"
-- "MT6: on a host with Switchboard the document as Paseo creates it leaves the job with Switchboard: nothing is bound
-  and the copy is offered"
+- "MT6: on a host with Switchboard the document as Paseo creates it leaves the job with Switchboard: nothing is bound"
 - "MT6: turned off on a host without Switchboard (where the job is set to Switchboard's), the part stays off"
 - "MT6: where the host can't be looked at (Paseo's plugin-data folder not readable), the job counts as Switchboard's for
   the start, and the log says why" (`test/sb-takeover.test.ts`)
@@ -270,7 +258,7 @@ start; a change that changes nothing writes nothing.
 - "MT6: the type checker takes the messages document for writing only through writableDocument, however the writer is
   written"
 - "the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not,
-  copied or not, and each of them not read" (`test/sb-messages-view.test.ts`)
+  and each of them not read" (`test/sb-messages-view.test.ts`)
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible" (`test/connections.sheet.test.ts`)
 
@@ -305,15 +293,12 @@ server's notes, a list the RPC does not cap, far past them.
 
 ### MT8
 
-The takeover card (`takeoverView` in `client/sb-messages-view.ts`) reads the document's lists only for their length
-and counts the projects with schedules set by agents on in one pass over them, so it stays within a fixed budget with
-`MAX_LIST` schedules and routes and `MAX_PROJECTS` such projects. The reading again of the listener (`listenerPollMs`)
+The takeover card (`takeoverView` in `client/sb-messages-view.ts`) reads none of the document's lists. The reading
+again of the listener (`listenerPollMs`)
 takes only the document's single fields it reads (`activeIn`, `stage2Enabled`, `listenAddress`, `listenPort`), no
 list, and so is no view over one; `listenerFit` and `phaseView`, which it calls, take only theirs too.
 
 **Test:**
 
-- "MT8: the takeover card with the document's lists at the schema's limits is made in a fixed budget: MAX_LIST
-  schedules and routes, and MAX_PROJECTS projects with schedules set by agents on" (`test/sb-messages-view.test.ts`)
 - "MT8: the reading again of the listener takes only the document's single fields it reads, no list, and answers as
   for the whole document" (`test/sb-messages-view.test.ts`)

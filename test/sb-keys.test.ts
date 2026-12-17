@@ -460,60 +460,17 @@ test("a secret file that is a FIFO is refused without hanging", async () => {
   await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_NOT_A_FILE");
 });
 
-test("importFrom writes both values with their fingerprint; the next open returns them", async () => {
-  using f = folder();
-  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
-  await keys.importFrom(SECRET_A.toString("hex"), HASH_1.toString("hex"), allowed);
-  assert.equal(keys.secret.toString("hex"), SECRET_A.toString("hex"));
-  assert.deepEqual(keys.tokenHash(), HASH_1);
-  assert.equal(badgeFor(keys, "agent-1"), "4c550ee62c87e8176e340a16c7eac67f1962a69a5278545402e4a1a25a5f6c10");
-  const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
-  assert.equal(again.secret.toString("hex"), SECRET_A.toString("hex"));
-  assert.deepEqual(again.tokenHash(), HASH_1);
-  for (const name of f.names()) assert.equal(lstatSync(f.file(name)).mode & 0o777, 0o600, name);
-
-  await again.importFrom(SECRET_B.toString("hex"), null, allowed);
-  assert.equal(again.tokenHash(), null);
-  assert.deepEqual(f.names(), ["fingerprint", "secret"], "no token hash left from before");
-  const third = await SwitchboardKeys.open(KeyFolder.in(f.data));
-  assert.equal(third.secret.toString("hex"), SECRET_B.toString("hex"));
-  assert.equal(third.tokenHash(), null);
-});
-
-test("importFrom refuses malformed values and changes nothing", async () => {
-  using f = folder();
-  const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
-  await keys.setTokenHash(HASH_1, allowed);
-  const before = f.snapshot();
-  const secret = keys.secret.toString("hex");
-  for (const [s, h] of [
-    ["ab".repeat(31), null],
-    [SECRET_A.toString("hex").toUpperCase(), null],
-    [`${SECRET_A.toString("hex")}\n`, null],
-    [SECRET_A.toString("hex"), "ab".repeat(31)],
-    [SECRET_A.toString("hex"), ""],
-  ] as Array<[string, string | null]>) {
-    await refused(keys.importFrom(s, h, allowed), "STORE_NOT_STORABLE", [SECRET_A.toString("hex")]);
-  }
-  assert.deepEqual(f.snapshot(), before);
-  assert.equal(keys.secret.toString("hex"), secret);
-  assert.deepEqual(keys.tokenHash(), HASH_1);
-});
-
 test("changes run one after another: after several at once the files and the values held agree", async () => {
   using f = folder();
   const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
+  const secret = keys.secret.toString("hex");
   const hashes = Array.from({ length: 8 }, (_, i) => sha256(`token-${i}`));
-  await Promise.all([
-    ...hashes.slice(0, 4).map((h) => keys.setTokenHash(h, allowed)),
-    keys.importFrom(SECRET_B.toString("hex"), null, allowed),
-    ...hashes.slice(4).map((h) => keys.setTokenHash(h, allowed)),
-  ]);
+  await Promise.all(hashes.map((h) => keys.setTokenHash(h, allowed)));
   const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
-  assert.equal(again.secret.toString("hex"), SECRET_B.toString("hex"));
+  assert.equal(again.secret.toString("hex"), secret);
   assert.deepEqual(again.tokenHash(), hashes[7]);
   assert.deepEqual(keys.tokenHash(), hashes[7]);
-  assert.equal(keys.secret.toString("hex"), SECRET_B.toString("hex"));
+  assert.equal(keys.secret.toString("hex"), secret);
 });
 
 test("a change that fails leaves the values held as they were, and the next change runs", async () => {
@@ -524,7 +481,6 @@ test("a change that fails leaves the values held as they were, and the next chan
   const viaFlaky = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, flaky)));
   await assert.rejects(viaFlaky.setTokenHash(HASH_1, allowed));
   assert.equal(viaFlaky.tokenHash(), null);
-  await assert.rejects(viaFlaky.importFrom(SECRET_A.toString("hex"), null, allowed));
   assert.equal(viaFlaky.secret.toString("hex"), keys.secret.toString("hex"));
   fail = false;
   await viaFlaky.setTokenHash(HASH_2, allowed);
@@ -538,7 +494,7 @@ test("SK7: a change asks its check when its turn comes, once the changes before 
   const own = keys.secret.toString("hex");
   order.length = 0;
   const first = keys.setTokenHash(HASH_1, async () => void order.push("check 1"));
-  const second = keys.importFrom(SECRET_A.toString("hex"), null, async () => {
+  const second = keys.setTokenHash(sha256("token-refused"), async () => {
     order.push(`check 2, ${keys.tokenHash()?.equals(HASH_1) ? "the first landed" : "the first not landed"}`);
     throw new Error("refused by the check");
   });
@@ -551,22 +507,6 @@ test("SK7: a change asks its check when its turn comes, once the changes before 
   const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(again.secret.toString("hex"), own);
   assert.deepEqual(again.tokenHash(), HASH_2);
-});
-
-test("SK7: replacing refused keys asks its check right before its files; a refused check writes nothing", async () => {
-  const order: string[] = [];
-  using f = folder({ land: (write) => (order.push("write"), write()) });
-  await assert.rejects(
-    SwitchboardKeys.replace(KeyFolder.in(f.data), SECRET_A.toString("hex"), HASH_1.toString("hex"), async () => {
-      order.push("check");
-      throw new Error("refused by the check");
-    }),
-    /refused by the check/,
-  );
-  assert.deepEqual([order, f.names()], [["check"], []]);
-  const replaced = await SwitchboardKeys.replace(KeyFolder.in(f.data), SECRET_A.toString("hex"), HASH_1.toString("hex"), async () => void order.push("check"));
-  assert.deepEqual(order, ["check", "check", "write"]);
-  assert.deepEqual(replaced.tokenHash(), HASH_1);
 });
 
 test("P3: once the stop is over, the keys create or change no file, and the values they hold stay", async () => {
@@ -586,8 +526,6 @@ test("P3: once the stop is over, the keys create or change no file, and the valu
     const before = f.snapshot();
     await stop.end();
     await assert.rejects(keys.setTokenHash(HASH_2, allowed), (error: Error) => error.message === STOPPED);
-    await assert.rejects(keys.importFrom(SECRET_A.toString("hex"), null, allowed), (error: Error) => error.message === STOPPED);
-    await assert.rejects(keys.importFrom(SECRET_A.toString("hex"), HASH_2.toString("hex"), allowed), (error: Error) => error.message === STOPPED);
     assert.deepEqual(f.snapshot(), before, "no file written or deleted");
     assert.deepEqual(keys.tokenHash(), HASH_1);
     assert.equal(keys.secret.toString("hex"), secret);

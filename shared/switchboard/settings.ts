@@ -186,24 +186,6 @@ export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
 
 /**
- * Switchboard's own values: the messages document without the two settings of the move. The takeover
- * reads Switchboard's document with `settingsSchema` and answers these; the client writes them with
- * `applyImport`.
- */
-export const importedSchema = settingsSchema.omit({ activeIn: true, messagesService: true });
-export type Imported = z.output<typeof importedSchema>;
-
-/**
- * The document with Switchboard's values taken over: everything but `activeIn` and `messagesService`,
- * which stay as they are, but that a job not set yet becomes Switchboard's: the copy is a step on a host with
- * Switchboard, and the job stays there until the switch, whatever the host is like at a later start (MT6).
- * Applied to the document as saved by then, so it is safe on any of them, and repeatable.
- */
-export function applyImport(doc: Settings, imported: Imported): Settings {
-  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn ?? "not-here", messagesService: doc.messagesService };
-}
-
-/**
  * Whether the job is this plugin's under where the document puts it and whether Switchboard is on the host: as
  * set, else (not set yet) here unless Switchboard is on the host. The part's one rule (MT6); the client follows the
  * part's answer (`jobHere` in client/sb-phase.ts).
@@ -412,8 +394,7 @@ export type MessagesChange = Changed<Settings, Refusal>;
  * (`updateChanged` in client/settings-update.ts), so each is safe on any document: it gives back the same
  * document (nothing written) when there is nothing to change, or when it is refused, with why (`Refusal`);
  * otherwise a document that reads back as written, changed only in `schedules` and `silentConfirmed`. Every
- * one is refused (`NOT_HERE`) while the job is not this plugin's, so the tab never changes what Switchboard will
- * import.
+ * one is refused (`NOT_HERE`) while the job is not this plugin's.
  */
 
 /** Why a write of the Scheduled runs tab is refused, besides `NOT_HERE`. */
@@ -501,7 +482,7 @@ export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: stri
  * The Messages tab's writes, each a change applied to the messages document as saved by then, as the Scheduled runs
  * tab's above: the same document (nothing written) when there is nothing to change or when it is refused, with why
  * (`Refusal`); refused (`NOT_HERE`) while the job is not this plugin's. The listener's typed fields are saved by `saveDraft` in
- * client/sb-messages-view.ts, and the takeover's writes are `applyImport`, `switchTo` and `turnOff`.
+ * client/sb-messages-view.ts, and the switch's writes are `switchTo` and `turnOff`.
  */
 
 /** Why a write of the Messages tab is refused, besides `NOT_HERE`. */

@@ -60,9 +60,9 @@ const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault
 export const read = <T>(value: T): Known<T> => ({ state: "read", value });
 export const LISTENING: ListenerStatus = { state: "listening", address: "192.0.2.10", port: 8787, text: "Listening on 192.0.2.10:8787." };
 /** Where the job is, as the part answers on a host without Switchboard where it does the job. */
-export const TAKEOVER_ALONE: Known<TakeoverStatus> = read({ switchboardFound: "no", imported: { state: "never" as const }, state: "active" });
+export const TAKEOVER_ALONE: Known<TakeoverStatus> = read({ switchboardFound: "no", state: "active" });
 /** The same on a host with Switchboard, nothing copied: Switchboard's (MT6). */
-export const TAKEOVER_BESIDE: Known<TakeoverStatus> = read({ switchboardFound: "yes", imported: { state: "never" as const }, state: "inactive" });
+export const TAKEOVER_BESIDE: Known<TakeoverStatus> = read({ switchboardFound: "yes", state: "inactive" });
 
 /** The example host. */
 export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), takeover: TAKEOVER_ALONE, now: NOW };
@@ -256,7 +256,6 @@ const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
 const anyTakeover: fc.Arbitrary<Known<TakeoverStatus>> = anyRead(
   fc.record({
     switchboardFound: fc.constantFrom(...SWITCHBOARD_FOUND),
-    imported: fc.constant<TakeoverStatus["imported"]>({ state: "never" }),
     state: fc.constantFrom(...TAKEOVER_STATES),
   }),
 );

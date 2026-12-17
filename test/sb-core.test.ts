@@ -18,7 +18,6 @@ import { KeyFolder } from "../server/switchboard/key-folder";
 import { ANSWER_MAX } from "../server/switchboard/answer";
 import { createReads } from "../server/switchboard/reads";
 import { DEFAULT_LIMITS } from "../server/switchboard/limits";
-import { rpcError } from "../server/switchboard/texts";
 import {
   agentSchedulesRpc,
   deleteAgentScheduleRpc,
@@ -28,7 +27,6 @@ import {
   pairNotesRpc,
   schedulesRpc,
   setTokenRpc,
-  takeoverImportRpc,
   takeoverStatusRpc,
   threadsRpc,
   tokenStatusRpc,
@@ -160,17 +158,10 @@ const RPC_INPUTS: Record<string, unknown> = {
   [pairNotesRpc.name]: {},
   [threadsRpc.name]: {},
   [takeoverStatusRpc.name]: {},
-  [takeoverImportRpc.name]: {},
 };
 
 /** The RPCs that would change something: while Switchboard does the job, they refuse with one sentence. */
 const CHANGING_RPCS = new Set([setTokenRpc.name, deleteAgentScheduleRpc.name]);
-
-/**
- * The takeover, the one change made while Switchboard does the job: with no Switchboard on this host it refuses with
- * one sentence and writes nothing.
- */
-const NOTHING_TO_TAKE_OVER = { [takeoverImportRpc.name]: rpcError.switchboardNotFound().message };
 
 /**
  * The RPCs that read Paseo's schedule list, each through one run of the CLI's `schedule ls`; the delete reads it
@@ -287,7 +278,6 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
     const called = host.rpc(name, RPC_INPUTS[name]);
     if (CHANGING_RPCS.has(name)) await assert.rejects(called, /^Error: Agent Vault doesn't do this job now/, `${name} refuses`);
-    else if (name in NOTHING_TO_TAKE_OVER) await assert.rejects(called, { message: NOTHING_TO_TAKE_OVER[name] }, `${name} finds nothing to take over`);
     else await called;
   }
   const hooks = host.hookNames();
@@ -353,6 +343,13 @@ test("SC2: while Switchboard does the job, a first start in a data folder others
     writeFileSync(join(dataDir, "credentials", "client-id"), "client-1", { mode: 0o600 });
     assert.equal(entriesIn(dataDir)["."]?.mode, 0o755, "the data folder is open to others");
   });
+});
+
+test("the part answers no takeover.import RPC", async (t: TestContext) => {
+  const { host } = await startPart(t);
+  const name = "agent-vault.sb.takeover.import";
+  assert.ok(!host.rpcNames().includes(name), "no RPC of that name is registered");
+  await assert.rejects(host.rpc(name, {}), { message: `no rpc ${name}` }, "calling it fails as an unknown RPC");
 });
 
 test("a key folder the part cannot use is logged once, without a path, and changes nothing there; stage 1 runs on without it", async (t: TestContext) => {

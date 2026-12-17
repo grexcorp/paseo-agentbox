@@ -1,6 +1,5 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { importedSchema } from "./settings";
 
 /** Whether a service token is set, and whether the private folder can hold one. Never the token. */
 export const tokenStatusRpc = defineRpc({
@@ -289,45 +288,16 @@ export const PORT_RETRY_MS = 2_000;
 export const SWITCHBOARD_FOUND = ["yes", "no", "unread"] as const;
 export type SwitchboardFound = (typeof SWITCHBOARD_FOUND)[number];
 
-/** When Switchboard's values were last taken over: never, at a time, or the takeover record could not be read. */
-const importedState = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("never") }),
-  z.object({ state: z.literal("at"), at: z.string() }),
-  z.object({ state: z.literal("unread") }),
-]);
-
 /**
- * The takeover's state: whether Switchboard's settings file or private folder exists on this host, when its
- * values were last taken over, and where the job is. What the part could not read has its own value (`unread`),
- * never one of a read.
+ * The takeover's state: whether Switchboard's settings file or private folder exists on this host, and where the
+ * job is. What the part could not read has its own value (`unread`), never one of a read.
  */
 export const takeoverStatusRpc = defineRpc({
   name: "agent-vault.sb.takeover.status",
   input: z.object({}),
   output: z.object({
     switchboardFound: z.enum(SWITCHBOARD_FOUND),
-    imported: importedState,
     state: z.enum(TAKEOVER_STATES),
   }),
 });
 export type TakeoverStatus = z.output<typeof takeoverStatusRpc.output>;
-
-/**
- * Takes Switchboard's keys over and answers its settings values, which the client writes with
- * `applyImport`, and what they hold: schedules, pairs, projects with agent schedules on, and whether a listen
- * address is set. Refused while the job is moved here; reads Switchboard's files and changes none of them.
- */
-export const takeoverImportRpc = defineRpc({
-  name: "agent-vault.sb.takeover.import",
-  input: z.object({}),
-  output: z.object({
-    values: importedSchema,
-    counts: z.object({
-      schedules: z.number().int(),
-      pairs: z.number().int(),
-      agentScheduleProjects: z.number().int(),
-      listenAddressSet: z.boolean(),
-    }),
-  }),
-});
-export type TakeoverImport = z.output<typeof takeoverImportRpc.output>;
