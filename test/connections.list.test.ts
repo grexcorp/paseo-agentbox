@@ -20,7 +20,7 @@ import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, bigModel, component, inputs, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE, withRoutes } from "./connections.fixtures";
+import { answer, anyHost, bigModel, component, inputs, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, withRoutes } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { sourcesIn } from "./sources";
 import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
@@ -1263,7 +1263,7 @@ test("More shows a project's routes: out and in, each with the other project and
   );
 });
 
-test("while messages are off or Switchboard still sends them: every route's pill says so, and one sentence above says it once, with the jump to the Messages tab", () => {
+test("while messages are off or the job is turned off: every route's pill says so, and one sentence above says it once, with the jump to the Messages tab", () => {
   const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
   const off = view({ ...ROUTES, messages: { ...values, stage2Enabled: false } }, { opened: new Set(["p-shop"]) });
   assert.deepEqual(off.notices, [
@@ -1272,14 +1272,10 @@ test("while messages are off or Switchboard still sends them: every route's pill
   // The pill says it; the reason is not repeated on every line.
   for (const line of row(off, "web-shop").more!.routes.filter((l) => l.pill !== null)) assert.deepEqual([line.pill, line.reason], [{ tone: "muted", word: "Off" }, null], line.key);
   assert.equal(off.tiles[3]!.attention, false);
-  // Turned off on this host without Switchboard: the phase's sentence, which names no Switchboard (MT1).
+  // Turned off: the phase's sentence, which names no Switchboard (MT1).
   const turnedOff = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" } });
   assert.deepEqual(turnedOff.notices, [
     { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
-  ]);
-  const switchboard = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" }, takeover: TAKEOVER_BESIDE });
-  assert.deepEqual(switchboard.notices, [
-    { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
   ]);
   // The routes could not be checked: said once, with where to look.
   const unchecked = view({ ...ROUTES, notes: { state: "failed" } });
@@ -1295,19 +1291,16 @@ test("while messages are off or Switchboard still sends them: every route's pill
   assert.deepEqual(noVault.notices, [vaultNotice]);
   // A read of the Messages tab that fails too still has its own sentence.
   assert.deepEqual(view({ ...ROUTES, vault: "unreadable", listener: { state: "failed" } }).notices, [vaultNotice, unchecked.notices[0]]);
-  // Without a route, nothing to say: off or with Switchboard holds up no route.
+  // Without a route, nothing to say: off holds up no route.
   assert.deepEqual(view({ messages: { ...values, pairs: [], stage2Enabled: false } }).notices, []);
   assert.deepEqual(view(ROUTES).notices, []);
 });
 
-test("inactive-safe: while the job is not here, one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every route's pill is the phase's, With Switchboard only beside Switchboard", () => {
+test("inactive-safe: while the job is not here, one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every route's pill is the phase's", () => {
   const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
   const jump = { label: "Open in Messages", tab: "messages" };
-  // Turned off on this host without Switchboard (the fixture's host), and beside Switchboard.
-  const phases = [
-    { takeover: TAKEOVER_ALONE, notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump }, pill: "Off" },
-    { takeover: TAKEOVER_BESIDE, notice: { key: "messages", text: "Switchboard still sends these messages.", hint: "Take over in the Messages tab.", jump }, pill: "With Switchboard" },
-  ];
+  // Turned off.
+  const phases = [{ takeover: TAKEOVER_ALONE, notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump }, pill: "Off" }];
   for (const { takeover, notice, pill } of phases) {
     for (const stage2Enabled of [true, false]) {
       for (const pairs of [values.pairs, []]) {

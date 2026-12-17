@@ -73,8 +73,8 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const takeover = useTakeoverStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
-  // Every write goes to the document with the job set here where it is not set yet and the job is here (MT6).
-  const update = useSettingsUpdater<Settings>(writableDocument(settings, known(takeover)));
+  // Every write goes to the document with the job set here where it is not set yet (MT6).
+  const update = useSettingsUpdater<Settings>(writableDocument(settings));
   // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
   const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");

@@ -475,17 +475,16 @@ A project with 40 routes out is laid out in the budget of one with 4.
   name, each in its projects' lists"
 - in `test/connections.list.test.ts`: "routes: a fourth tile counts them and marks that one needs a look; each row says
   how many routes it has", "More shows a project's routes: out and in, each with the other project and its pill, why one
-  does not work, and the one within it", "while messages are off or Switchboard still sends them: every route's pill
-  says so, and one sentence above says it once, with the jump to the Messages tab", "inactive-safe: while the job is not
-  here, one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every
-  route's pill is the phase's, With Switchboard only beside Switchboard", "the messages document still loading or not
-  readable: its tile, its column and More say so, never that there is no route", "by routes: every route once, those
-  that need a look first, each with its two projects, why it does not work or what it allows, and its pill", "N2 for
-  routes: no address, port or token of the messages document or the listener reaches the list, in any order with every
-  row opened", "each kind of row is drawn by its own line, which takes that kind alone: a project's, a pick's and a
-  route's", "a route's pill stands in a slot as wide as the widest of the route words, wherever a route stands: More's
-  lines, the list by routes and the sheet's ticks", "the tiles: the fourth counts the routes and marks in the warning
-  colour that one needs a look; on a phone two by two"
+  does not work, and the one within it", "while messages are off or the job is turned off: every route's pill says so,
+  and one sentence above says it once, with the jump to the Messages tab", "inactive-safe: while the job is not here,
+  one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every route's
+  pill is the phase's", "the messages document still loading or not readable: its tile, its column and More say so,
+  never that there is no route", "by routes: every route once, those that need a look first, each with its two projects,
+  why it does not work or what it allows, and its pill", "N2 for routes: no address, port or token of the messages
+  document or the listener reaches the list, in any order with every row opened", "each kind of row is drawn by its own
+  line, which takes that kind alone: a project's, a pick's and a route's", "a route's pill stands in a slot as wide as
+  the widest of the route words, wherever a route stands: More's lines, the list by routes and the sheet's ticks", "the
+  tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two"
 - in `test/sb-messages-view.test.ts`: "where the job is on the Connections tab: no Connections file reads activeIn or
   the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
   in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", "one state per route in both tabs: the

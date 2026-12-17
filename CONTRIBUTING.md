@@ -1318,8 +1318,8 @@ line (SM4).
   its one log line names the sender and the reason" (`test/sb-message.test.ts`)
 - TK5: "TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the
   job" (`test/sb-takeover.test.ts`)
-- MT1: "C-4: a status that says the part could not read the document is failed, not off: nothing offered, nothing
-  written, and it is read again" (`test/sb-messages-view.test.ts`)
+- MT1: "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card,
+  and it is read again" (`test/sb-messages-view.test.ts`)
 
 ### A state not known yet answered as a settled one
 
@@ -1385,14 +1385,13 @@ name it; another where the write refuses but the button says nothing.
 
 **Covered by:**
 
-- MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard where the job is not from it
-  or the status is unread, Open in Messages where the Messages tab is the way on, the token writable only once done,
-  no plugin's pill while unread", "MT1: no client file but sb-phase.ts reads where the job is (the takeover's
-  switchboardFound or state, the document's activeIn) to decide a text or a lock; the listed reads remain",
-  "MT1: no surface speaks of Switchboard where the job is not from it or the status is unread: Connections (list, map,
-  pills, sheet), the takeover card, the listener's line and every refused write, in every phase", "MT1: a text names
-  Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or
-  a Connections file never does" (`test/sb-messages-view.test.ts`)
+- MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
+  Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no client file
+  but sb-phase.ts reads where the job is (the takeover's switchboardFound or state, the document's activeIn) to decide a
+  text or a lock; the listed reads remain", "MT1: no surface speaks of Switchboard: Connections (list, map, pills,
+  sheet), the takeover card, the listener's line and every refused write, in every phase", "MT1: a text names
+  Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
+  Connections file never does" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused on a host without Switchboard, neither the listener's line nor the token's
   refusal names Switchboard" (`test/sb-takeover.test.ts`)
 - "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
@@ -1418,9 +1417,9 @@ Its writers take the messages document only as `writableDocument` gives it (`Pin
 **Covered by:**
 
 - MT6: "MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the
-  job and binds the listen target", "MT6: on a new host without Switchboard every surface lets the job be changed; on
-  one with Switchboard it stays Switchboard's and locked" "MT6: the type checker takes the messages document for
-  writing only through writableDocument, however the writer is written" and the other MT6 tests
+  job and binds the listen target", "MT6: on a new host every surface lets the job be changed, also while the part's
+  status is read or can't be read; turned off, nothing but Turn On" "MT6: the type checker takes the messages document
+  for writing only through writableDocument, however the writer is written" and the other MT6 tests
   (`test/sb-takeover.test.ts`, `test/sb-messages-view.test.ts`)
 
 ### *Recognised by resemblance* (Switchboard's name)

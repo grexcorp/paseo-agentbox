@@ -62,7 +62,7 @@ export type RouteState =
   | { tone: "muted"; word: "Checking" | "Unknown"; reason: null; unread: RouteRead };
 
 /** Every word of a route's pill, so the pill's slot is as wide as the widest. */
-export const ROUTE_WORDS = ["Working", "Not working", "Off", PHASE_TEXTS.withSwitchboard, "Checking", "Unknown"] as const;
+export const ROUTE_WORDS = ["Working", "Not working", "Off", "Checking", "Unknown"] as const;
 
 /** The notes the server found for `rule` (by its fields, as the server read the document). */
 export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {

@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Switch, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon, Loading, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { Loading, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchTo, turnOff, type MessagesChange, type PushLanguage, type Settings } from "../shared/switchboard/settings";
 import { cardLineColor, strongerColors } from "./colors";
@@ -48,12 +48,12 @@ import { typeScale } from "./type-scale";
 import { AttentionCard, Button, Facts, Notice, StateDot, StatusPill, usePhone, WordSlot, type Fact, type Tone } from "./visuals";
 
 /*
- * The Messages tab: the takeover from Switchboard, the switch of messages between projects, what they need, a card
- * that counts the threads and opens the threads screen, and behind Advanced the global settings (the listener, the
+ * The Messages tab: where the job is (Turn On, Turn Off), the switch of messages between projects, what they need, a
+ * card that counts the threads and opens the threads screen, and behind Advanced the global settings (the listener, the
  * service token, the messages service and the push language). What it shows comes from the view models
  * (`client/sb-messages-view.ts`, the card's `client/sb-threads-view.ts`); every change of the document is a function
  * applied to the messages document as saved by then, one write at a time, and every control that writes is locked
- * while one runs, and, but for the takeover, while Switchboard does the job. The token travels only in its own call, typed
+ * while one runs, and, but for Turn On, while the job is turned off. The token travels only in its own call, typed
  * into a field that hides it and kept out of React state; the tab never shows it.
  */
 
@@ -71,8 +71,8 @@ function Messages({ theme }: PluginSurfaceProps) {
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
-  // Every write goes to the document with the job set here where it is not set yet and the job is here (MT6).
-  const update = useSettingsUpdater<Settings>(writableDocument(settings, reads.status));
+  // Every write goes to the document with the job set here where it is not set yet (MT6).
+  const update = useSettingsUpdater<Settings>(writableDocument(settings));
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
 
@@ -125,11 +125,11 @@ function Messages({ theme }: PluginSurfaceProps) {
     void writeInTurn(change).then((said) => {
       if (said !== undefined && said !== null) toast.error(said);
     });
-  /** A switch: Turn On (or Switch to Agent Vault) or Turn Off. The status is read again after it. */
+  /** A switch: Turn On or Turn Off. The status is read again after it. */
   const act = (action: TakeoverAction) =>
     void one(async () => {
       try {
-        if (!(await update(action === "switch" || action === "turn-on" ? switchTo : turnOff))) toast.error(SETTINGS_TEXTS.notSaved);
+        if (!(await update(action === "turn-on" ? switchTo : turnOff))) toast.error(SETTINGS_TEXTS.notSaved);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : SETTINGS_TEXTS.notSaved);
       } finally {
@@ -246,32 +246,9 @@ function LineRow({
   );
 }
 
-/** The three steps of the move, the one under way in the text colour, those done with a check. */
-function Steps({ steps, theme }: { steps: NonNullable<TakeoverView["steps"]>; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 6, paddingHorizontal: 16, paddingTop: 12 }}>
-      {steps.map((step) => (
-        <View key={step.label} accessible accessibilityLabel={step.spoken} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Icon
-            name={step.state === "done" ? "CircleCheck" : step.state === "now" ? "CircleDot" : "Circle"}
-            size={scale.base}
-            color={step.state === "done" ? theme.colors.statusSuccess : step.state === "now" ? theme.colors.foreground : quiet}
-          />
-          <Text style={{ color: step.state === "now" ? theme.colors.foreground : quiet, fontSize: scale.small, lineHeight: scale.smallLine, fontWeight: step.state === "now" ? "600" : "400" }}>
-            {step.label}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 /**
- * The takeover card: the steps while the move is under way, the phase in one title and hint, its buttons (the last the
- * main one) as the status RPC answers; once the job is here the pill (Working, or the muted Off while messages are
- * off) and More (Turn Off where the job was turned on here).
+ * The card of where the job is: the phase in one title and hint, its buttons (the last the main one) as the status RPC
+ * answers; once the job is here the pill (Working, or the muted Off while messages are off) and More (Turn Off).
  */
 function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; busy: boolean; onAction(action: TakeoverAction): void; theme: PluginTheme }) {
   const [open, setOpen] = useState(false);
@@ -306,7 +283,6 @@ function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; bus
   return (
     <AttentionCard theme={theme} lines="strong" tone="neutral">
       <View>
-        {view.steps !== null ? <Steps steps={view.steps} theme={theme} /> : null}
         <LineRow
           label={view.title}
           hint={view.hint}

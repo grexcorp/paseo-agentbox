@@ -179,10 +179,10 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
   }
   assert.equal(threadsView(input()).note, null);
   assert.deepEqual(threadsView(input({ values: { ...ON, stage2Enabled: false } })).note, { text: "Messages are off. Turn them on in the Messages tab.", jump: true });
-  // Before switching, the phase's sentence, as in every tab; the list still shows what was read.
-  const before = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }));
-  assert.deepEqual(before.note, { text: PHASE_TEXTS.before, jump: true });
-  assert.equal(before.open.length, 1);
+  // Turned off, the phase's sentence, as in every tab; the list still shows what was read.
+  const turnedOff = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }));
+  assert.deepEqual(turnedOff.note, { text: PHASE_TEXTS.fresh, jump: true });
+  assert.equal(turnedOff.open.length, 1);
   // The document not read (yet): no claim where the job is.
   assert.deepEqual(threadsView(input({ values: null, loading: true })).note, { text: PHASE_TEXTS.reading, jump: true });
   assert.deepEqual(threadsView(input({ values: null, loading: false })).note, { text: PHASE_TEXTS.unread, jump: true });

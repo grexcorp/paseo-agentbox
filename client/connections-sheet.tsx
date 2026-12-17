@@ -74,8 +74,8 @@ function useSheetWrites(
   close: () => void,
   deleteSchedule: (scheduleId: string) => Promise<string | null>,
 ): SheetWrites {
-  // The first change on a new host without Switchboard sets the job here (`writableDocument`, MT6).
-  const updateMessages = useSettingsUpdater<MessagesSettings>(writableDocument(document, takeover));
+  // The first change sets the job here where the document does not set it yet (`writableDocument`, MT6).
+  const updateMessages = useSettingsUpdater<MessagesSettings>(writableDocument(document));
   const updateVault = useSettingsUpdater<VaultSettings>(useVaultSettings());
   const dialog = useDialogWrite(close);
   const toast = useToast();

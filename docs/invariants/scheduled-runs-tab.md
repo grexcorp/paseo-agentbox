@@ -39,9 +39,9 @@ automated test.
 
 **Test:**
 
-- "RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change"
-- "RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and waiting
-  points to Paseo's plugin list"
+- "RT2: while the job is turned off the tab shows what it reads, says so in one sentence and offers no change"
+- "RT2: the tab's one sentence is the phase's, as in every tab: off where it was turned off, and starting says the
+  Messages tab tells what it waits for"
 - "RT2: every write is refused while the job is not here, with the code NOT_HERE, and writes nothing"
 
 ### RT3

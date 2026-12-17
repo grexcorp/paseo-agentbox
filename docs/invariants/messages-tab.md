@@ -65,32 +65,31 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 
 **Test:**
 
-- "the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not,
-  and each of them not read"
+- "the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set,
+  each of them not read"
 - "the takeover card while the status is read or can't be read: no button, one sentence"
-- "the takeover card's words in each phase: Title Case buttons, the steps and the waiting spinner"
+- "the card's words in each phase: Title Case buttons and the starting spinner"
 - "while messages are off, the takeover pill is the muted Off; while on, Working"
-- "the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting points to Paseo's
-  plugin list"
-- "each step of the move says its state in words too, so a screen reader hears which is done, current or to do"
-- "on a host without Switchboard nothing speaks of it: the start while the port is not free, refused keys, the phase
-  note, the checklist and the locked sentence"
-- "MT1: one table says per phase what every surface shows and allows: no Switchboard where the job is not from it or the
-  status is unread, Open in Messages where the Messages tab is the way on, the token writable only once done, no
-  plugin's pill while unread"
+- "the phase note in other tabs: Open in Messages wherever the job is not done"
+- "nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and
+  the locked sentence"
+- "whatever the status says of Switchboard, the phases are those of a plugin on its own: the document as Paseo creates
+  it with status active is done with Turn Off under More, `not-here` is fresh with Turn On, a port not ours is starting,
+  and no phase, card, tile, route pill or note names Switchboard"
+- "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
+  Messages tab is the way on, the token writable only once done, no plugin's pill while unread"
 - "the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked
   with the phase's one sentence"
 - "MT1: the check of where the job is read finds a read of the takeover's status or the document's activeIn, however it
   is written, and nothing else"
 - "MT1: no client file but sb-phase.ts reads where the job is (the takeover's switchboardFound or state, the document's
   activeIn) to decide a text or a lock; the listed reads remain"
-- "C-4: a status that says the part could not read the document is failed, not off: nothing offered, nothing written,
-  and it is read again"
-- "L2: where the part could not read whether Switchboard is on the host, no phase that depends on it is claimed"
-- "MT1: no surface speaks of Switchboard where the job is not from it or the status is unread: Connections (list, map,
-  pills, sheet), the takeover card, the listener's line and every refused write, in every phase"
-- "refused keys without Switchboard: the card says a restart does not help and the keys must be made anew, naming no
-  Switchboard (docs/reference.md)"
+- "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it
+  is read again"
+- "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the takeover card, the listener's line
+  and every refused write, in every phase"
+- "refused keys: the card says a restart does not help and the keys must be made anew, naming no Switchboard
+  (docs/reference.md)"
 - "MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a
   server refusal or a Connections file never does"
 - "the check of texts that name Switchboard finds one planted anywhere else, in a literal, a template or JSX text, and
@@ -184,7 +183,7 @@ Messages tile).
 - "the Overview tiles: Scheduled runs and Messages, titled as their tabs, beside the plugin's other tiles"
 - "Scheduled runs tile: the schedules tidied up and those that need a look or wait for their first run"
 - "Scheduled runs tile: agent schedules count without being picked; a schedule that never ran waits for its first run"
-- "Scheduled runs tile: while Switchboard does the job, the phase's sentence and With Switchboard"
+- "Scheduled runs tile: while this plugin does not do the job, the phase's sentence and its pill"
 - "Messages tile: off, a phase of the takeover, steps left, routes that do not work, or working with the open threads"
 
 ### MT4
@@ -218,12 +217,12 @@ messages service are refused the same way.
   characters"
 - "after a save, the other edits and a refused value stay unsaved; a discard shows the values saved now"
 - "an empty address or port saves as not set; the address is trimmed and not checked here"
-- "lock: while Switchboard does the job a save writes nothing and says so in one sentence; Advanced can't be hidden
-  while something is unsaved"
+- "lock: while the job is turned off a save writes nothing and says so in one sentence; Advanced can't be hidden while
+  something is unsaved"
 - "every save is safe on any document: it reads back as written, changes only the listener's fields, and nothing while
-  Switchboard does the job"
-- "the switch, the push language and the messages service: each a change of the document as saved, refused while
-  Switchboard does the job"
+  the job is turned off"
+- "the switch, the push language and the messages service: each a change of the document as saved, refused while the job
+  is turned off"
 - "one write at a time in the Messages tab: every write of the document runs inside the tab's one runner, so no control
   writes beside another"
 
@@ -251,14 +250,14 @@ start; a change that changes nothing writes nothing.
 - "MT6: turned off on a host without Switchboard (where the job is set to Switchboard's), the part stays off"
 - "MT6: where the host can't be looked at (Paseo's plugin-data folder not readable), the job counts as Switchboard's for
   the start, and the log says why" (`test/sb-takeover.test.ts`)
-- "MT6: on a new host without Switchboard every surface lets the job be changed; on one with Switchboard it stays
-  Switchboard's and locked"
-- "MT6: the first change on a new host without Switchboard sets where the job is to this plugin, so it stays here;
-  beside Switchboard it is refused and nothing is written"
+- "MT6: on a new host every surface lets the job be changed, also while the part's status is read or can't be read;
+  turned off, nothing but Turn On"
+- "MT6: the first change on a new host sets where the job is to this plugin, so it stays here; turned off it is refused
+  and nothing is written"
 - "MT6: the type checker takes the messages document for writing only through writableDocument, however the writer is
   written"
-- "the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not,
-  and each of them not read" (`test/sb-messages-view.test.ts`)
+- "the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set,
+  each of them not read" (`test/sb-messages-view.test.ts`)
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible" (`test/connections.sheet.test.ts`)
 
