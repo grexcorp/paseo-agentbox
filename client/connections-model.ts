@@ -2,12 +2,12 @@ import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, TakeoverStatus } from "../shared/switchboard/rpc";
-import type { PairRule, Settings as MessagesSettings } from "../shared/switchboard/settings";
+import { PairIndex, type PairRule, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { phaseView, type Known as Read, type PhaseView } from "./sb-phase";
-import { notesOf, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
+import { notesIndex, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Connections tab knows about the host, before any list or map is made of it: each
@@ -236,12 +236,14 @@ function routesOf(list: readonly ModelProject[], messages: MessagesSettings, awa
   const { vault } = inputs;
   const read = readOf(vault);
   const services: Read<RouteServices> = read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
+  const pairs = new PairIndex(messages);
+  const notesFor = notesIndex(inputs.notes);
   const routes: ModelRoute[] = [...first].map(([key, rule]) => ({
     key,
     from: end(rule.fromProject),
     to: end(rule.toProject),
     within: rule.fromProject === rule.toProject,
-    state: routeState(messages, rule, { away, listener: inputs.listener, notes: notesOf(inputs.notes, rule), services }),
+    state: routeState(messages, rule, { away, listener: inputs.listener, notes: notesFor(rule), services }, pairs),
   }));
   routes.sort((a, b) => byTitle(a.from, b.from) || byTitle(a.to, b.to));
   for (const route of routes) {

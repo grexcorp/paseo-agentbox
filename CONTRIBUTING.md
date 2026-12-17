@@ -835,13 +835,16 @@ chosen and stand in a cost test at `MAX_CATALOG` (A9).
 Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view
 (`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), never by a walk over
 them per schedule, and stand in a cost test (RT7).
+A route's state finds its rules and its notes through maps made once per view, the rules per pair by the one index
+`pairRule` decides with too (`PairIndex` in `shared/switchboard/settings.ts`, `notesIndex` in `client/sb-routes.ts`),
+so `routeStates`, the checklist, the overview's tile and the Connections model's routes stand in a cost test at
+`MAX_LIST` rules and with the server's notes far past them (MT7).
 Open, each planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
 `readPrivateFile`; server side); the views not in a cost test yet, each with a walk over one list per item of another
 (planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): a
 project's sheet and the lines of removed projects walk the projects and the rules per route (`sheetView` and `leftOf` in
-`client/connections-sheet-view.ts`), a route's state walks the rules and the notes per route (`pairRule` and `notesOf`,
-through `routeState`), and the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
+`client/connections-sheet-view.ts`), and the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
 bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 
 **Covered by:**
@@ -886,6 +889,10 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
   1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
   "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
   first of an ID, and no push entry for a blank one"
+- MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in a fixed budget with the server's notes far past the
+  rules, and with the rules at MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
+  Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the
+  walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 
 ### A port that refuses, or reads otherwise, what the original took, without saying so
 

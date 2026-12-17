@@ -311,9 +311,42 @@ export function sameProjectAllowed(settings: Settings, projectId: string): boole
  * both are decided here so that new messages and replies cannot disagree.
  */
 export function pairRule(settings: Settings, fromProject: string, toProject: string): PairRule | null {
+  return allowingRule(settings, fromProject, toProject, settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject));
+}
+
+/**
+ * The rules of `settings` for each pair, in one pass over them, in the document's order: for a view that asks for
+ * every route's rule, where `pairRule` per route would walk all rules per route. Made from the same settings it is
+ * asked with.
+ */
+export class PairIndex {
+  private readonly byPair = new Map<string, Map<string, PairRule[]>>();
+
+  constructor(private readonly settings: Settings) {
+    for (const rule of settings.pairs) {
+      let to = this.byPair.get(rule.fromProject);
+      if (to === undefined) this.byPair.set(rule.fromProject, (to = new Map()));
+      const rules = to.get(rule.toProject);
+      if (rules === undefined) to.set(rule.toProject, [rule]);
+      else rules.push(rule);
+    }
+  }
+
+  /** Every rule for `fromProject` → `toProject`, in the document's order. */
+  rulesOf(fromProject: string, toProject: string): readonly PairRule[] {
+    return this.byPair.get(fromProject)?.get(toProject) ?? [];
+  }
+
+  /** What `pairRule` decides for the pair, by the same rule. */
+  pairRule(fromProject: string, toProject: string): PairRule | null {
+    return allowingRule(this.settings, fromProject, toProject, this.rulesOf(fromProject, toProject));
+  }
+}
+
+/** `pairRule`'s decision, given every rule of `settings` for the pair (`rules`). */
+function allowingRule(settings: Settings, fromProject: string, toProject: string, rules: readonly PairRule[]): PairRule | null {
   if (fromProject === "" || toProject === "") return null;
   if (fromProject === toProject && !sameProjectAllowed(settings, fromProject)) return null;
-  const rules = settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject);
   if (rules.length !== 1) return null;
   const rule = rules[0]!;
   if (rule.provider === "" || !fitsAsProvider(rule.provider) || rule.model === "" || rule.mode === "") return null;
