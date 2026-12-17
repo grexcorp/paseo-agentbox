@@ -3,6 +3,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import {
+  CatalogIndex,
   describeLeftOut,
   bundleOf,
   describeSwitchOnClash,
@@ -53,7 +54,9 @@ export function BundlePicker({
 }) {
   const toast = useToast();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const { cards, reached, dropped, chosenHosts } = useMemo(() => pickerView(services, entries), [services, entries]);
+  // One index per catalog, shared by every drawing and every switch of this list.
+  const index = useMemo(() => new CatalogIndex(services), [services]);
+  const { cards, reached, dropped, chosenHosts } = useMemo(() => pickerView(index, entries), [index, entries]);
 
   if (services.length === 0 && dropped.length === 0) {
     return (
@@ -97,8 +100,8 @@ export function BundlePicker({
           let clash: SwitchOnClash | null = null;
           void Promise.resolve(
             onChange((latest) => {
-              if (!value) return setSingleService(latest, service.name, false, services);
-              const on = switchServiceOn(latest, service.name, services);
+              if (!value) return setSingleService(latest, service.name, false, index);
+              const on = switchServiceOn(latest, service.name, index);
               clash = on.clash;
               return on.entries;
             }),
@@ -154,7 +157,7 @@ export function BundlePicker({
             error={groupLeftOut.length > 0 ? groupLeftOut.map(describeLeftOut).join(" ") : null}
             value={whole}
             disabled={disabled || (!whole && !storable)}
-            onValueChange={(value) => onChange((latest) => setWholeBundle(latest, bundle, value, services))}
+            onValueChange={(value) => onChange((latest) => setWholeBundle(latest, bundle, value, index))}
           />
         </View>
         {prefer.map(({ leftOut: l, hint }) => (
@@ -167,8 +170,8 @@ export function BundlePicker({
             onPress={() =>
               onChange((latest) =>
                 // Only while it is still left out in the saved list; another change may have solved it.
-                expandEntries(latest, services).leftOut.some((x) => x.service === l.service)
-                  ? preferService(latest, l.service, services)
+                expandEntries(latest, index).leftOut.some((x) => x.service === l.service)
+                  ? preferService(latest, l.service, index)
                   : [...latest],
               )
             }

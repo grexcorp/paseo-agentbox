@@ -34,6 +34,120 @@ export interface LeftOut {
 }
 
 /**
+ * One catalog looked up by name and by bundle, made once per view (a drawing of the picker, the list of project rows,
+ * the bundle count) and shared by every call of that view, so each entry, bundle or row costs its own lookups and
+ * never a walk of the catalog (CONTRIBUTING.md, "More than linear work on text or lists from outside"; invariant A11).
+ * Every function below that takes a catalog also takes its index; given the list, it makes the index itself.
+ */
+export class CatalogIndex<T extends Listed = CatalogService> {
+  /** The services of each name, as positions in `catalog`. */
+  private readonly withName = new Map<string, number[]>();
+  /** Each bundle's services in the catalog's order, as positions; a service lists a bundle once however often it names it. */
+  private readonly byBundle = new Map<string, number[]>();
+  /** The services without a bundle, as positions. */
+  private readonly loose: number[] = [];
+  private readonly sorted = new Map<string, readonly T[]>();
+  private readonly onlyIn = new Map<string, ReadonlySet<string>>();
+  private grouped: BundleGroup[] | null = null;
+
+  constructor(readonly catalog: readonly T[]) {
+    catalog.forEach((service, i) => {
+      const named = this.withName.get(service.name);
+      if (named) named.push(i);
+      else this.withName.set(service.name, [i]);
+      if (service.bundles.length === 0) this.loose.push(i);
+      for (const b of new Set(service.bundles)) {
+        const list = this.byBundle.get(b);
+        if (list) list.push(i);
+        else this.byBundle.set(b, [i]);
+      }
+    });
+  }
+
+  /** The first service of `name`, as a walk with `find` meets it. */
+  first(name: string): T | undefined {
+    const at = this.withName.get(name);
+    return at ? this.catalog[at[0]!] : undefined;
+  }
+
+  /** Every service of `name`, in the catalog's order. */
+  all(name: string): T[] {
+    return (this.withName.get(name) ?? []).map((i) => this.catalog[i]!);
+  }
+
+  /** A bundle's services in the order `expandEntries` takes them: by name, the catalog's order among equal names. */
+  members(bundle: string): readonly T[] {
+    let list = this.sorted.get(bundle);
+    if (!list) {
+      list = (this.byBundle.get(bundle) ?? []).map((i) => this.catalog[i]!).sort((a, b) => a.name.localeCompare(b.name));
+      this.sorted.set(bundle, list);
+    }
+    return list;
+  }
+
+  /** The names of the services that `bundle` holds and no other bundle does. */
+  onlyInBundle(bundle: string): ReadonlySet<string> {
+    let own = this.onlyIn.get(bundle);
+    if (!own) {
+      own = new Set(
+        (this.byBundle.get(bundle) ?? []).map((i) => this.catalog[i]!).filter((s) => s.bundles.every((b) => b === bundle)).map((s) => s.name),
+      );
+      this.onlyIn.set(bundle, own);
+    }
+    return own;
+  }
+
+  /** How many services a group has: a bundle's, or with `null` those without a bundle. */
+  size(bundle: string | null): number {
+    return bundle === null ? this.loose.length : (this.byBundle.get(bundle)?.length ?? 0);
+  }
+
+  /**
+   * The bundles (`null` for none) each of the services of `names` is in, each with the positions of those services,
+   * so a list's groups cost its own services, not the catalog.
+   */
+  positionsByGroup(names: Iterable<string>): Map<string | null, number[]> {
+    const out = new Map<string | null, number[]>();
+    const add = (group: string | null, i: number) => {
+      const list = out.get(group);
+      if (list) list.push(i);
+      else out.set(group, [i]);
+    };
+    for (const name of names) {
+      for (const i of this.withName.get(name) ?? []) {
+        const service = this.catalog[i]!;
+        if (service.bundles.length === 0) add(null, i);
+        for (const b of new Set(service.bundles)) add(b, i);
+      }
+    }
+    return out;
+  }
+
+  /** The service at a position of `catalog`. */
+  at(i: number): T {
+    return this.catalog[i]!;
+  }
+
+  /** The catalog grouped by bundle (see `bundleGroups`), made on the first ask. */
+  groups(this: CatalogIndex<CatalogService>): BundleGroup[] {
+    if (this.grouped === null) {
+      const names = [...this.byBundle.keys()].sort();
+      this.grouped = names.map((bundle) => ({ bundle, services: this.byBundle.get(bundle)!.map((i) => this.catalog[i]!) }));
+      if (this.loose.length > 0) this.grouped.push({ bundle: null, services: this.loose.map((i) => this.catalog[i]!) });
+    }
+    return this.grouped;
+  }
+}
+
+/** A catalog, or its index made once for a view. */
+export type Catalog<T extends Listed = CatalogService> = readonly T[] | CatalogIndex<T>;
+
+/** The index of `catalog`: the one given, or one made now. */
+export function catalogIndex<T extends Listed>(catalog: Catalog<T>): CatalogIndex<T> {
+  return catalog instanceof CatalogIndex ? catalog : new CatalogIndex(catalog);
+}
+
+/**
  * The services an assignment reaches with the given catalog, and the entries that reach nothing
  * any more: a service no longer granted, or a bundle with none of its services granted.
  *
@@ -41,14 +155,13 @@ export interface LeftOut {
  * shares a host with one already chosen, since one session cannot hold both; this keeps a bundle
  * that gains such a service later from blocking the project's sessions.
  */
-export function expandEntries(entries: readonly string[], catalog: readonly Listed[]): {
+export function expandEntries<T extends Listed>(entries: readonly string[], catalog: Catalog<T>): {
   services: string[];
   dropped: string[];
   leftOut: LeftOut[];
 } {
-  // One index of the catalog and one of the chosen services' hosts, so each entry and member costs its own lookups.
-  const named = firstByName(catalog);
-  const members = membersIndex(catalog);
+  // The catalog's index and one of the chosen services' hosts, so each entry and member costs its own lookups.
+  const index = catalogIndex(catalog);
   const chosen: string[] = [];
   const has = new Set<string>();
   const hosts = new HostIndex();
@@ -61,14 +174,14 @@ export function expandEntries(entries: readonly string[], catalog: readonly List
   const leftOut: LeftOut[] = [];
   for (const entry of [...entries].sort()) {
     if (isBundleEntry(entry)) continue;
-    const service = named.get(entry);
+    const service = index.first(entry);
     if (!service) dropped.push(entry);
     else if (!has.has(service.name)) choose(service);
   }
   for (const entry of [...entries].sort()) {
     if (!isBundleEntry(entry)) continue;
     const bundle = bundleOf(entry);
-    const bundleMembers = members(bundle);
+    const bundleMembers = index.members(bundle);
     if (bundleMembers.length === 0) dropped.push(entry);
     for (const member of bundleMembers) {
       if (has.has(member.name)) continue;
@@ -78,40 +191,6 @@ export function expandEntries(entries: readonly string[], catalog: readonly List
     }
   }
   return { services: chosen.sort(), dropped, leftOut };
-}
-
-/** The first service of each name in `catalog`, as a walk with `find` meets it. */
-function firstByName<T extends Listed>(catalog: readonly T[]): Map<string, T> {
-  const named = new Map<string, T>();
-  for (const service of catalog) if (!named.has(service.name)) named.set(service.name, service);
-  return named;
-}
-
-/**
- * A bundle's services in the order `expandEntries` takes them, from one pass over `catalog` made on the first ask:
- * each bundle's list is sorted when it is first asked for.
- */
-function membersIndex<T extends Listed>(catalog: readonly T[]): (bundle: string) => readonly T[] {
-  let byBundle: Map<string, T[]> | null = null;
-  const sorted = new Set<string>();
-  return (bundle) => {
-    if (byBundle === null) {
-      byBundle = new Map();
-      for (const service of catalog) {
-        for (const b of new Set(service.bundles)) {
-          const list = byBundle.get(b);
-          if (list) list.push(service);
-          else byBundle.set(b, [service]);
-        }
-      }
-    }
-    const list = byBundle.get(bundle) ?? [];
-    if (!sorted.has(bundle)) {
-      list.sort((a, b) => a.name.localeCompare(b.name));
-      sorted.add(bundle);
-    }
-    return list;
-  };
 }
 
 export function describeLeftOut(l: LeftOut): string {
@@ -125,15 +204,8 @@ export interface BundleGroup {
 }
 
 /** The catalog grouped by bundle; a service in two bundles shows up in both. */
-export function bundleGroups(catalog: readonly CatalogService[]): BundleGroup[] {
-  const names = [...new Set(catalog.flatMap((s) => s.bundles))].sort();
-  const groups: BundleGroup[] = names.map((bundle) => ({
-    bundle,
-    services: catalog.filter((s) => s.bundles.includes(bundle)),
-  }));
-  const loose = catalog.filter((s) => s.bundles.length === 0);
-  if (loose.length > 0) groups.push({ bundle: null, services: loose });
-  return groups;
+export function bundleGroups(catalog: Catalog): BundleGroup[] {
+  return catalogIndex(catalog).groups();
 }
 
 /** How much of a bundle an assignment reaches. */
@@ -154,16 +226,22 @@ export const NOT_GRANTED = "Not granted any more";
  * A one-line summary that also shows single services, so a collapsed view never reads as
  * "nothing assigned" when some services are.
  */
-export function describeAssignment(entries: readonly string[], catalog: readonly CatalogService[]): string {
+export function describeAssignment(entries: readonly string[], catalog: Catalog): string {
   if (entries.length === 0) return "No services";
-  const { services, dropped, leftOut } = expandEntries(entries, catalog);
-  const reached = new Set(services);
+  const index = catalogIndex(catalog);
+  const { services, dropped, leftOut } = expandEntries(entries, index);
+  // Only the groups the list touches, in the order of `bundleGroups`: its whole bundles and those of its services.
+  const listed = new Set(entries);
+  const reachedIn = index.positionsByGroup(services);
+  const touched = new Set<string | null>(reachedIn.keys());
+  for (const entry of listed) if (isBundleEntry(entry) && index.size(bundleOf(entry)) > 0) touched.add(bundleOf(entry));
+  const named = [...touched].filter((b): b is string => b !== null).sort();
   const parts: string[] = [];
-  for (const group of bundleGroups(catalog)) {
-    const { whole, on, total } = bundleState(group, entries, reached);
-    if (whole) parts.push(`${group.bundle} (whole bundle)`);
-    else if (on.length > 0) {
-      parts.push(`${group.bundle ?? "other"}: ${on.length} of ${total} (${on.join(", ")})`);
+  for (const bundle of touched.has(null) ? [...named, null] : named) {
+    if (bundle !== null && listed.has(bundleEntry(bundle))) parts.push(`${bundle} (whole bundle)`);
+    else {
+      const on = (reachedIn.get(bundle) ?? []).sort((a, b) => a - b).map((i) => index.at(i).name);
+      if (on.length > 0) parts.push(`${bundle ?? "other"}: ${on.length} of ${index.size(bundle)} (${on.join(", ")})`);
     }
   }
   if (dropped.length > 0) parts.push(`${NOT_GRANTED.toLowerCase()}: ${dropped.map(entryLabel).join(", ")}`);
@@ -184,17 +262,15 @@ function tidy(entries: Iterable<string>): string[] {
  * Switches a whole bundle on or off. On replaces single entries of its own services with the
  * bundle; off removes the bundle and those single entries.
  */
-export function setWholeBundle(
+export function setWholeBundle<T extends Listed>(
   entries: readonly string[],
   bundle: string,
   on: boolean,
-  catalog: readonly Listed[],
+  catalog: Catalog<T>,
 ): string[] {
   // Single entries of services that only this bundle holds are folded into it; a service that is
   // also in another bundle keeps its entry, so that bundle stays as the user set it.
-  const own = new Set(
-    catalog.filter((s) => s.bundles.includes(bundle) && s.bundles.every((b) => b === bundle)).map((s) => s.name),
-  );
+  const own = catalogIndex(catalog).onlyInBundle(bundle);
   const rest = entries.filter((e) => e !== bundleEntry(bundle) && !own.has(e));
   return tidy(on ? [...rest, bundleEntry(bundle)] : rest);
 }
@@ -213,15 +289,16 @@ export interface SwitchOnClash {
  * Whether switching `name` on in `entries` would clash with a service the list uses; null when it
  * can be switched on (or is used already).
  */
-export function switchOnClash(entries: readonly string[], name: string, catalog: readonly Listed[]): SwitchOnClash | null {
-  const service = catalog.find((s) => s.name === name);
+export function switchOnClash<T extends Listed>(entries: readonly string[], name: string, catalog: Catalog<T>): SwitchOnClash | null {
+  const index = catalogIndex(catalog);
+  const service = index.first(name);
   if (!service) return null;
-  const { services, leftOut } = expandEntries(entries, catalog);
+  const { services, leftOut } = expandEntries(entries, index);
   const used = new Set(services);
   if (used.has(name)) return null;
   const clashes = conflictsWith(
     service,
-    catalog.filter((s) => used.has(s.name)),
+    index.catalog.filter((s) => used.has(s.name)),
   );
   if (clashes.length === 0) return null;
   return {
@@ -253,19 +330,19 @@ export function setSingleService(
   entries: readonly string[],
   name: string,
   on: boolean,
-  catalog: readonly Listed[],
+  catalog: Catalog<Listed>,
 ): string[] {
-  if (on) return switchOnClash(entries, name, catalog) ? tidy(entries) : tidy([...entries, name]);
-  const used = new Set(expandEntries(entries, catalog).services);
-  const membersOf = membersIndex(catalog);
+  const index = catalogIndex(catalog);
+  if (on) return switchOnClash(entries, name, index) ? tidy(entries) : tidy([...entries, name]);
+  const used = new Set(expandEntries(entries, index).services);
   const split = entries
-    .filter((e) => isBundleEntry(e) && membersOf(bundleOf(e)).some((s) => s.name === name))
+    .filter((e) => isBundleEntry(e) && index.members(bundleOf(e)).some((s) => s.name === name))
     .sort();
   const splitSet = new Set(split);
   const out = entries.filter((e) => e !== name && !splitSet.has(e));
   const waiting: Listed[] = [];
   for (const entry of split) {
-    for (const member of membersOf(bundleOf(entry))) {
+    for (const member of index.members(bundleOf(entry))) {
       if (member.name === name) continue;
       if (used.has(member.name)) out.push(member.name);
       else waiting.push(member);
@@ -274,14 +351,8 @@ export function setSingleService(
   // Each one taken clashes with nothing reached, so it only adds itself to what the list reaches: what the list
   // reaches is expanded once, and each one taken joins it and its index of hosts.
   const inOut = new Set(out);
-  const reached = new Set(expandEntries(out, catalog).services);
-  const withName = new Map<string, Listed[]>();
-  for (const service of catalog) {
-    const list = withName.get(service.name);
-    if (list) list.push(service);
-    else withName.set(service.name, [service]);
-  }
-  const hosts = new HostIndex(catalog.filter((s) => reached.has(s.name)));
+  const reached = new Set(expandEntries(out, index).services);
+  const hosts = new HostIndex(index.catalog.filter((s) => reached.has(s.name)));
   for (const member of waiting) {
     if (inOut.has(member.name)) continue;
     if (hosts.firstConflict(member) !== null) continue;
@@ -289,7 +360,7 @@ export function setSingleService(
     inOut.add(member.name);
     if (!reached.has(member.name)) {
       reached.add(member.name);
-      for (const service of withName.get(member.name) ?? []) hosts.add(service);
+      for (const service of index.all(member.name)) hosts.add(service);
     }
   }
   return tidy(out);
@@ -300,7 +371,7 @@ export function setSingleService(
  * The list with it added as a single entry (`setSingleService`), or, when it clashes with a service the list uses
  * (`switchOnClash`), the list as it is with that clash, which the caller says in the picker's words.
  */
-export function switchServiceOn(entries: readonly string[], name: string, catalog: readonly Listed[]): { entries: string[]; clash: SwitchOnClash | null } {
+export function switchServiceOn(entries: readonly string[], name: string, catalog: Catalog<Listed>): { entries: string[]; clash: SwitchOnClash | null } {
   // setSingleService leaves the list as it is on a clash; the clash is handed back so the caller can say it.
   return { entries: setSingleService(entries, name, true, catalog), clash: switchOnClash(entries, name, catalog) };
 }
@@ -309,14 +380,15 @@ export function switchServiceOn(entries: readonly string[], name: string, catalo
  * Takes a service a bundle leaves out as a single service, so it wins its host. Single entries it
  * clashes with are removed; services from other bundles that clash with it are then left out instead.
  */
-export function preferService(entries: readonly string[], name: string, catalog: readonly Listed[]): string[] {
-  const service = catalog.find((s) => s.name === name);
+export function preferService(entries: readonly string[], name: string, catalog: Catalog<Listed>): string[] {
+  const index = catalogIndex(catalog);
+  const service = index.first(name);
   if (!service) return tidy(entries);
-  const listed = new Set(entries);
+  // The services the list names singly, looked up by name: which of them clash is all that counts, not their order.
   const rivals = new Set(
     conflictsWith(
       service,
-      catalog.filter((s) => listed.has(s.name)),
+      [...new Set(entries)].flatMap((e) => index.all(e)),
     ).map((c) => c.b),
   );
   return tidy([...entries.filter((e) => !rivals.has(e)), name]);

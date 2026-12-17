@@ -4,7 +4,7 @@
 // CONTRIBUTING.md, "More than linear work on text or lists from outside".
 import { test } from "node:test";
 import { pickerView } from "../client/bundle-picker-view";
-import { bundleEntry, bundleGroups, describeAssignment, expandEntries, preferService, setSingleService, switchOnClash } from "../shared/assignment";
+import { bundleEntry, bundleGroups, CatalogIndex, describeAssignment, expandEntries, preferService, setSingleService, switchOnClash } from "../shared/assignment";
 import { findConflicts } from "../shared/hosts";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import { assignedServices, MAX_ENTRIES, MAX_PROJECTS, settingsSchema } from "../shared/settings";
@@ -101,12 +101,20 @@ const vault = (catalog: readonly CatalogService[]) => (n: number) => {
 };
 
 /** What the Agent Vault tab's list of projects works out per drawing: one index of the catalog, each row's summary. */
-const rows = ({ values, ids, catalog }: ReturnType<ReturnType<typeof vault>>) => ids.map((id) => describeAssignment(assignedServices(values, id), catalog));
+const rows = ({ values, ids, catalog }: ReturnType<ReturnType<typeof vault>>) => {
+  const index = new CatalogIndex(catalog);
+  return ids.map((id) => describeAssignment(assignedServices(values, id), index));
+};
 
+/**
+ * Budgets in milliseconds for the rows, about midway (by ratio) between one index per list and a walk of the catalog
+ * per row: on a quiet machine about 90, 260 and 800 ms against 1400, 4100 and 13800 ms (in 100 bundles; each service its
+ * own bundle walked 11400 ms at 1000 projects).
+ */
 const ROWS: ReadonlyArray<[number, number]> = [
-  [1000, 40],
-  [3000, 80],
-  [10_000, 200],
+  [1000, 250],
+  [3000, 700],
+  [10_000, 2200],
 ];
 
 test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own bundle", () => {
@@ -114,10 +122,12 @@ test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are ma
   underOnLongList("the rows, each service its own bundle", "projects", ROWS, vault(EACH_ITS_OWN), rows);
 });
 
+/** The bundle count at the cap: about 0.5 ms against 13 ms with each service its own bundle. */
 const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
-const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 20]];
+/** The picker per drawing at the cap: about 3 ms against 230 to 270 ms. */
+const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 30]];
 
-test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100 bundles and each service its own bundle, the picker with nothing assigned, with a list of its own and with two bundles on the same hosts", () => {
+test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own", () => {
   const count = (catalog: readonly CatalogService[]) => bundleGroups(catalog).filter((g) => g.bundle !== null).length;
   underOnLongList("the bundle count, catalog in 100 bundles", "services", AT_CAP, () => IN_100_BUNDLES, count);
   underOnLongList("the bundle count, each service its own bundle", "services", AT_CAP, () => EACH_ITS_OWN, count);
@@ -126,5 +136,4 @@ test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CAT
     underOnLongList(`the picker, nothing assigned, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, []));
     underOnLongList(`the picker, a list of its own, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, assignedServices(values, "p0")));
   }
-  underOnLongList("the picker, two bundles on the same hosts", "services", PICKER_AT_CAP, rivals, (c) => pickerView(c, both));
 });

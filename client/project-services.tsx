@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useProject, useProjects, type ProjectRef } from "@getpaseo/plugin/client";
@@ -12,7 +12,7 @@ import {
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
-import { changeProjectList, describeAssignment, entryLabel } from "../shared/assignment";
+import { CatalogIndex, changeProjectList, describeAssignment, entryLabel, type Catalog } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { assignedServices, ownListWorded, setAssignment, setDefaultServices, type Changed, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
@@ -34,14 +34,13 @@ const DEFAULTS_INFO =
   "Changes apply right away and revoke the sessions of every project that follows the defaults. Their running " +
   "agents and terminals lose access within about a minute and need a restart.";
 
-/** The one-line summary; without a readable catalog it lists the entries as they are stored. */
-export function summaryText(
-  entries: readonly string[],
-  services: readonly CatalogService[],
-  catalogError: string | null,
-): string {
+/**
+ * The one-line summary; without a readable catalog it lists the entries as they are stored. A list of summaries passes
+ * the catalog's index, made once for the list.
+ */
+export function summaryText(entries: readonly string[], catalog: Catalog, catalogError: string | null): string {
   if (catalogError) return entries.length > 0 ? entries.map(entryLabel).join(", ") : "No services";
-  return describeAssignment(entries, services);
+  return describeAssignment(entries, catalog);
 }
 
 function Bundles({
@@ -221,11 +220,12 @@ interface Shared {
 function ProjectRow({
   projectRef,
   onEdit,
+  index,
   ...shared
-}: Shared & { projectRef: ProjectRef; onEdit(name: string): void }) {
+}: Shared & { projectRef: ProjectRef; onEdit(name: string): void; index: CatalogIndex }) {
   const name = useProject(projectRef, (p) => p.displayName);
   const id = projectRef.id;
-  const text = summaryText(assignedServices(shared.values, id), shared.services, shared.catalogError);
+  const text = summaryText(assignedServices(shared.values, id), index, shared.catalogError);
   return (
     <SettingsAction
       label={name ?? id}
@@ -255,7 +255,9 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
     setEditing(target);
     setOpen(true);
   };
-  const defaults = summaryText(shared.values.defaultServices, shared.services, shared.catalogError);
+  // One index of the catalog for every row of the list.
+  const index = useMemo(() => new CatalogIndex(shared.services), [shared.services]);
+  const defaults = summaryText(shared.values.defaultServices, index, shared.catalogError);
   return (
     <>
       <SettingsCard>
@@ -276,6 +278,7 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
             key={ref.id}
             projectRef={ref}
             onEdit={(name) => edit({ kind: "project", ref, name })}
+            index={index}
             {...shared}
           />
         ))}
