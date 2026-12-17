@@ -1,10 +1,13 @@
 // The conflict check of an assignment on a catalog at its cap: linear in the members and the services chosen, not a
-// walk over every pair of chosen services per member (CONTRIBUTING.md, "More than linear work on text or lists from
-// outside"; invariant A9).
+// walk over every pair of chosen services per member (invariant A9); and the Agent Vault tab's views of a catalog at
+// its cap, which look it up through one index per view, not a walk per entry, bundle or row (invariant A11).
+// CONTRIBUTING.md, "More than linear work on text or lists from outside".
 import { test } from "node:test";
-import { bundleEntry, describeAssignment, expandEntries, preferService, setSingleService, switchOnClash } from "../shared/assignment";
+import { pickerView } from "../client/bundle-picker-view";
+import { bundleEntry, bundleGroups, describeAssignment, expandEntries, preferService, setSingleService, switchOnClash } from "../shared/assignment";
 import { findConflicts } from "../shared/hosts";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
+import { assignedServices, MAX_ENTRIES, MAX_PROJECTS, settingsSchema } from "../shared/settings";
 import { underOnLongList } from "./linear-cost";
 
 /** Catalog sizes up to the cap, each with its budget in milliseconds: tight at the first, so cubic work fails there. */
@@ -74,4 +77,54 @@ test("A9: the switches on a catalog at MAX_CATALOG are made in a fixed budget: o
 test("A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget when there are none, and when each two share a host", () => {
   underOnLongList("no conflicts", "services", NONE_AT_CAP, apart, findConflicts);
   underOnLongList("each two sharing a host", "services", PAIRS_AT_CAP, pairs, findConflicts);
+});
+
+/** A catalog at the cap, `perBundle` services in each bundle (1: each its own bundle), none sharing a host. */
+const bundled = (perBundle: number) => services(MAX_CATALOG, "s", "", (i) => `h${i}.example`).map((s, i) => ({ ...s, bundles: [`b-${String(Math.floor(i / perBundle)).padStart(5, "0")}`] }));
+const IN_100_BUNDLES = bundled(MAX_CATALOG / 100);
+const EACH_ITS_OWN = bundled(1);
+
+/**
+ * The Agent Vault document for `n` projects on `catalog`: the first `MAX_PROJECTS` with a list of their own (a whole
+ * bundle and single services up to `MAX_ENTRIES`, each project other ones), the rest following the defaults (as long).
+ */
+const vault = (catalog: readonly CatalogService[]) => (n: number) => {
+  const list = (p: number) => [
+    bundleEntry(catalog[(p * 7) % catalog.length]!.bundles[0]!),
+    ...range(MAX_ENTRIES - 1).map((s) => catalog[(p * MAX_ENTRIES + s * 3) % catalog.length]!.name),
+  ];
+  const values = settingsSchema.parse({
+    defaultServices: list(MAX_PROJECTS),
+    assignments: Object.fromEntries(range(Math.min(n, MAX_PROJECTS)).map((p) => [`p${p}`, list(p)])),
+  });
+  return { values, ids: range(n).map((p) => `p${p}`), catalog };
+};
+
+/** What the Agent Vault tab's list of projects works out per drawing: one index of the catalog, each row's summary. */
+const rows = ({ values, ids, catalog }: ReturnType<ReturnType<typeof vault>>) => ids.map((id) => describeAssignment(assignedServices(values, id), catalog));
+
+const ROWS: ReadonlyArray<[number, number]> = [
+  [1000, 40],
+  [3000, 80],
+  [10_000, 200],
+];
+
+test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own bundle", () => {
+  underOnLongList("the rows, catalog in 100 bundles", "projects", ROWS, vault(IN_100_BUNDLES), rows);
+  underOnLongList("the rows, each service its own bundle", "projects", ROWS, vault(EACH_ITS_OWN), rows);
+});
+
+const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
+const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 20]];
+
+test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100 bundles and each service its own bundle, the picker with nothing assigned, with a list of its own and with two bundles on the same hosts", () => {
+  const count = (catalog: readonly CatalogService[]) => bundleGroups(catalog).filter((g) => g.bundle !== null).length;
+  underOnLongList("the bundle count, catalog in 100 bundles", "services", AT_CAP, () => IN_100_BUNDLES, count);
+  underOnLongList("the bundle count, each service its own bundle", "services", AT_CAP, () => EACH_ITS_OWN, count);
+  for (const [shape, catalog] of [["in 100 bundles", IN_100_BUNDLES], ["each service its own bundle", EACH_ITS_OWN]] as const) {
+    const { values } = vault(catalog)(1);
+    underOnLongList(`the picker, nothing assigned, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, []));
+    underOnLongList(`the picker, a list of its own, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, assignedServices(values, "p0")));
+  }
+  underOnLongList("the picker, two bundles on the same hosts", "services", PICKER_AT_CAP, rivals, (c) => pickerView(c, both));
 });
