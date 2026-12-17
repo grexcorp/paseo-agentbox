@@ -5,13 +5,13 @@
 // route without a flow is a type error) and one list of changes, each made right before the n-th call of the flow takes
 // effect, for every n: for a route, the sender moved to another project, the owner's rule for the request removed, a
 // new service token set, the keys taken over from Switchboard with the same token (so only the badge no longer
-// matches), and the job back with Switchboard; for the keys, the job moved. The wait in a queue is a call too: another
+// matches), and the job turned off; for the keys, the job moved. The wait in a queue is a call too: another
 // request is held in its first call in the sending project's queue (and in the other project's, where a moved sender
 // waits), and its release is the call `queue.ahead`, made once the flow's request waits behind it; in the keys' queue
 // another change of the keys is held, and its write is the call `ahead.write`, made once the flow's change is queued
 // (`keys.queued`) behind it. A write, or an answer with Paseo's data, that the change forbids may still happen only in
 // the rest window (`actedOnOld`): no read that sees the change and no other call came after it, only the reads the rest
-// window names (invariants SX1, SL4, SS9, TK6, SL5 and SK7). The job back with Switchboard, and the takeover of the
+// window names (invariants SX1, SL4, SS9, TK6, SL5 and SK7). The job turned off, and the takeover of the
 // keys on the way, close the listener: that cuts the request's connection, not its handler, which goes on and is
 // refused by its next decision (SL3). So every case waits for the handler's log line and checks the writes it made, not
 // only the answer.
@@ -23,7 +23,7 @@ import assert from "node:assert/strict";
 import { THREAD_KEY } from "../server/switchboard/keys";
 import type { RequestSubject } from "../server/switchboard/texts";
 import { setTokenRpc, takeoverImportRpc, takeoverStatusRpc } from "../shared/switchboard/rpc";
-import { settingsSchema, switchBack, switchTo, type Settings } from "../shared/switchboard/settings";
+import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { createHost, spyKeys, startPart, withSwitchboard, type Host, type PacedCall } from "./switchboard/harness";
@@ -252,7 +252,7 @@ async function switchJob(part: Routed, next: Record<string, unknown>, state: "ac
 }
 
 /**
- * The keys taken over from Switchboard, as the owner does it: the job back with Switchboard, the import, the job here
+ * The keys taken over from Switchboard: the job turned off, the import, the job here
  * again. The token stays the same, the secret is Switchboard's: only the request's badge no longer matches.
  */
 async function takeOverKeys(part: Routed): Promise<void> {
@@ -261,7 +261,7 @@ async function takeOverKeys(part: Routed): Promise<void> {
   await switchJob(part, {}, "active");
 }
 
-/** The changes for a route: the sender moved, the owner's rule removed, a new token set, the badge no longer matching, the job back. */
+/** The changes for a route: the sender moved, the owner's rule removed, a new token set, the badge no longer matching, the job turned off. */
 function routeChanges(flow: RouteFlow): Array<Change<Routed>> {
   // Each but the move is checked by the decisions' settings read and, right after it from memory, the token and badge.
   const bySettings = { seenBy: new Set(["settings.read"]), rest: new Set<string>() };
@@ -270,7 +270,7 @@ function routeChanges(flow: RouteFlow): Array<Change<Routed>> {
     { what: flow.rule.what, make: flow.rule.make, ...bySettings },
     { what: "a new service token is set", make: (part) => part.host.rpc(setTokenRpc.name, { token: "the-next-token" }), ...bySettings },
     { what: "the keys are taken over from Switchboard with the same token", make: takeOverKeys, ...bySettings },
-    { what: "the job is back with Switchboard", make: (part) => switchJob(part, { activeIn: "not-here" }, "inactive"), ...bySettings },
+    { what: "the job is turned off", make: (part) => switchJob(part, { activeIn: "not-here" }, "inactive"), ...bySettings },
   ];
 }
 
@@ -386,7 +386,7 @@ const KEY_FLOWS: KeyFlow[] = [
   {
     what: "the import",
     doc: { activeIn: "agent-vault" },
-    ahead: { run: (host) => host.rpc(setTokenRpc.name, { token: "the-owner-token" }), then: switchBack },
+    ahead: { run: (host) => host.rpc(setTokenRpc.name, { token: "the-owner-token" }), then: turnOff },
     run: (host) => host.rpc(takeoverImportRpc.name, {}),
     change: {
       what: "the job moves to Agent Vault",
@@ -401,8 +401,8 @@ const KEY_FLOWS: KeyFlow[] = [
     ahead: { run: (host) => host.rpc(takeoverImportRpc.name, {}), then: switchTo },
     run: (host) => host.rpc(setTokenRpc.name, { token: "the-next-token" }),
     change: {
-      what: "the job is back with Switchboard",
-      make: ({ host, doc }) => host.setSettings(switchBack(doc)),
+      what: "the job is turned off",
+      make: ({ host, doc }) => host.setSettings(turnOff(doc)),
       seenBy: new Set(["settings.read"]),
       rest: new Set(),
     },

@@ -27,7 +27,7 @@ changed only in `schedules` and `silentConfirmed`, and doing what it says.
 While Switchboard does the job (the job is not this plugin's, MT6) the tab shows what it reads and says so in one
 sentence, the takeover phase's as in every tab (`phaseView` in `client/sb-phase.ts`; also while Agent Vault waits for
 the port); it offers no change: every switch and button that writes is locked (the record's `settingsWritable`), and
-every write is refused on the document as saved, so a switch back between showing and writing changes nothing.
+every write is refused on the document as saved, so a change of where the job is between showing and writing changes nothing.
 A messages document that is not ready is only read again here, never reset.
 The tests check the view and the writes: while the job is away the view still holds the rows and questions, says it is
 not `active` (`phaseView`'s `settingsWritable`) and locks every row's Tidy up; its sentence in each phase (still with
@@ -40,8 +40,8 @@ automated test.
 **Test:**
 
 - "RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change"
-- "RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and back and
-  waiting point to Paseo's plugin list"
+- "RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and waiting
+  points to Paseo's plugin list"
 - "RT2: every write is refused while the job is not here, with the code NOT_HERE, and writes nothing"
 
 ### RT3

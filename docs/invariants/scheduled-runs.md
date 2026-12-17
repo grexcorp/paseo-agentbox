@@ -53,29 +53,28 @@ agent in the workspace, or the run opened again, while the run or the settings a
 No fresh read is filtered by an earlier decision: the list of open agents counts the run itself, and the workspace's
 decision keeps a run no longer archived (`opened-again`).
 Anything that changed keeps the run, with one log line naming the reason.
-A switch back to Switchboard keeps it too (`inactive`).
+Turn Off keeps it too (`inactive`).
 Rest window, as Paseo has no lock on an agent or on the settings: a write does not see a change made after the last read
 of its kind: to the settings after their last read (only the write follows it; for the workspace's archive the list of
-open agents, so a switch back to Switchboard then archives only what Switchboard itself would), to the run after its
+open agents), to the run after its
 last read (the settings read follows, and for the workspace the list of open agents, which sees the run opened again),
 to the timeline or Paseo's schedule list after its read (the decision's later reads follow: the other of these, then the
 run's and the settings'), to the list of open agents after its read (only the write follows it).
 
 **Test:**
 
-- every case of `test/sb-stage1-last-check.test.ts`, among them "a switch back to Switchboard while the last check reads
-  the timeline: the run is not archived (inactive)"
-- "a switch back to Switchboard while the check before the push reads the timeline: no push (inactive)"
-- "a switch back to Switchboard while the first decision reads the timeline: no run record (inactive)" and the two cases
-  on the order of the reads; "a switch back to Switchboard while a run is handled keeps the run: the last check sees it
-  (inactive)", the stage 1 cases of `test/sb-fresh-decision.test.ts`
+- every case of `test/sb-stage1-last-check.test.ts`, among them "a Turn Off while the last check reads the timeline: the
+  run is not archived (inactive)"
+- "a Turn Off while the check before the push reads the timeline: no push (inactive)"
+- "a Turn Off while the first decision reads the timeline: no run record (inactive)" and the two cases on the order of
+  the reads; "a Turn Off while a run is handled keeps the run: the last check sees it (inactive)", the stage 1 cases of `test/sb-fresh-decision.test.ts`
 - "workspace protection: a run opened again right after its archive keeps its workspace"
 - "workspace protection: a run opened again before the workspace's decision reads it for the last time keeps its
   workspace (opened-again)"
 - "workspace protection: a run opened again while the workspace's decision reads the settings for the last time keeps
   its workspace (the open agents count it)", the two cases "workspace protection (blocker): a second agent that joins
-  the workspace while its decision makes its last read …" and "workspace protection: a switch back to Switchboard while
-  the workspace's decision reads the run for the last time keeps the workspace (inactive)" in `test/sb-stage1.test.ts`
+  the workspace while its decision makes its last read …" and "workspace protection: a Turn Off while the
+  workspace's decision reads the run for the last time keeps the workspace (inactive)" in `test/sb-stage1.test.ts`
 
 ### SR4
 
@@ -180,7 +179,7 @@ The last read before a write decides, and no fresh read is filtered by an earlie
 `server/switchboard/writes.ts`, a function that awaits a decision awaits nothing else between it and each write, and
 stage 1's decision reads the run and the settings after every slow read it makes but the list of open agents, which it
 reads last, for the workspace's archive (`decideRun`).
-Whatever changes after any call of the turn handler (the run opened again, the job back with Switchboard, the schedule
+Whatever changes after any call of the turn handler (the run opened again, the job turned off, the schedule
 switched off, a second agent in the run's workspace; for an agent schedule also its project's settings removed or the
 schedule deleted in Paseo), a later read sees it and no write acts on the state before it, unless the change lies in
 SR3's rest window.

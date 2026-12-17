@@ -1,7 +1,7 @@
-// Task 10: taking over from Switchboard, switching and switching back. The import reads Switchboard's settings file
+// Task 10: taking over from Switchboard, switching and turning off. The import reads Switchboard's settings file
 // and keys read-only (fixtures in `test/fixtures/switchboard/`, copied into the fake host's Paseo home) and refuses
 // anything it cannot read safely, writing nothing; the port is the lock between the two plugins; the client's writes
-// (`applyImport`, `switchTo`, `switchBack`) are safe on any document.
+// (`applyImport`, `switchTo`, `turnOff`) are safe on any document.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -26,7 +26,7 @@ import {
 import { importedInto } from "../client/sb-messages-edits";
 import { takeoverView } from "../client/sb-messages-view";
 import { phaseView } from "../client/sb-phase";
-import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type Imported, type Settings } from "../shared/switchboard/settings";
+import { applyImport, importedSchema, settingsSchema, switchTo, turnOff, type Imported, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { createHost, openPart, spyKeys, startPart, SWITCHBOARD_DIRS, SWITCHBOARD_FIXTURES as FIXTURES, withSwitchboard, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
@@ -144,9 +144,8 @@ test("TK1: a valid import answers Switchboard's values and counts, takes its key
   const after = await status(host);
   assert.deepEqual(after.imported, { state: "at", at: NOW });
   assert.equal(after.state, "inactive", "the import leaves the job with Switchboard");
-  // The client writes the values on the document saved by then; then nothing differs from the import.
+  // The client writes the values on the document saved by then.
   await host.setSettings(applyImport(savedDocument(host, {}), answer.values));
-  assert.equal((await status(host)).changedSinceImport.changed, false);
 
   // Repeatable.
   await host.rpc(takeoverImportRpc.name, {});
@@ -368,9 +367,9 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
 
 // Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether Switchboard
 // holds it. With a listen target set it does no job at all (fail closed) and opens no port, whoever holds it, and
-// the Messages tab's phase names the way back (MT1).
+// the Messages tab's phase says what to do (MT1).
 for (const held of [true, false]) {
-  test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by Switchboard" : "free"}); the way back works`, async (t) => {
+  test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by Switchboard" : "free"})`, async (t) => {
     const switchboard = held ? await holdPort() : null;
     t.after(() => switchboard?.close().catch(() => undefined));
     const port = switchboard?.port ?? (await freePort());
@@ -399,7 +398,7 @@ for (const held of [true, false]) {
     assert.equal(taken.state, "keys-refused");
     const listener = await host.rpc(listenerStatusRpc.name, {});
     assert.equal(listener.reason, "keys-refused");
-    // The way back is the Messages tab's phase, which knows whether Switchboard is on the host (MT1); the line guesses none.
+    // What to do is the Messages tab's phase, which knows whether Switchboard is on the host (MT1); the line guesses none.
     assert.equal(listener.text, "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set");
     assert.doesNotMatch(listener.text, /Switchboard/);
     const silent = addRun(host, { id: "run-1", says: "silent" });
@@ -412,15 +411,6 @@ for (const held of [true, false]) {
     assert.deepEqual(host.notifications, [], "no notification");
     assert.equal(timer.due, 0, "no retry: the part never binds the port");
     if (!held) assert.equal(await bindable(port), true, "the part opened no port");
-
-    // The way back: switch back to Switchboard, take its keys over again, then switch here once Switchboard is gone.
-    await host.setSettings(switchBack(savedDocument(host, settings)));
-    await host.rpc(takeoverImportRpc.name, {});
-    assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: true, usable: true });
-    await switchboard?.close();
-    await host.setSettings(settings);
-    await until(async () => (await status(host)).state === "active", "the part does the job with the keys taken over");
-    assert.equal(await bindable(port), false, "the part holds the port");
   });
 }
 
@@ -476,7 +466,7 @@ test("TK5: without a listen target the part does the job at once after the switc
   // Turned off on this host (`activeIn` set to not here), so the switch is what moves the job here.
   await started(t, host, { activeIn: "not-here" });
   const before = await status(host);
-  assert.deepEqual(before, { switchboardFound: "no", imported: { state: "never" }, state: "inactive", changedSinceImport: null });
+  assert.deepEqual(before, { switchboardFound: "no", imported: { state: "never" }, state: "inactive" });
   await host.setSettings(switchTo(savedDocument(host, { activeIn: "not-here" })));
   assert.equal((await status(host)).state, "active");
 });
@@ -486,7 +476,7 @@ test("TK5: without a listen target the part does the job at once after the switc
 test("MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen target", async (t) => {
   const host = createHost();
   await started(t, host);
-  assert.deepEqual(await status(host), { switchboardFound: "no", imported: { state: "never" }, state: "active", changedSinceImport: null });
+  assert.deepEqual(await status(host), { switchboardFound: "no", imported: { state: "never" }, state: "active" });
   await assert.rejects(host.rpc(takeoverImportRpc.name, {}), { message: rpcError.takeoverWhileActive().message });
   const port = await freePort();
   await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
@@ -499,7 +489,7 @@ test("MT6: on a host with Switchboard the document as Paseo creates it leaves th
   withSwitchboard(host);
   const port = await freePort();
   await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
-  assert.deepEqual(await status(host), { switchboardFound: "yes", imported: { state: "never" }, state: "inactive", changedSinceImport: null });
+  assert.deepEqual(await status(host), { switchboardFound: "yes", imported: { state: "never" }, state: "inactive" });
   assert.equal(await bindable(port), true, "the part leaves the port alone");
   const opened = await host.open(openRequest("agent-1"));
   assert.equal(opened.env.SWITCHBOARD_BADGE, undefined);
@@ -536,7 +526,6 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
   host.fail.settingsRead = true;
   const unread = await status(host);
   assert.equal(unread.state, "unread");
-  assert.equal(unread.changedSinceImport, null);
   await status(host);
   assert.equal(host.logs.filter((line) => line.includes(`${takeoverStatusRpc.name} failed`)).length, 1, host.logs.join("\n"));
   assert.equal(await bindable(port), false, "the part still holds the port");
@@ -573,14 +562,14 @@ test("L2: whether Switchboard is on the host, where a path can't be looked at, i
   assert.equal(host.logs.filter((line) => line.includes("takeover's status") && line.includes("EACCES")).length, 1, host.logs.join("\n"));
 });
 
-test("TK5: switching back closes the listener and frees the port; the part does nothing then", async (t) => {
+test("TK5: turning off closes the listener and frees the port; the part does nothing then", async (t) => {
   const host = createHost();
   const port = await freePort();
   const on = { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port };
   await started(t, host, on);
   await until(async () => (await status(host)).state === "active", "the part does the job");
   assert.equal(await bindable(port), false, "the part holds the port");
-  await host.setSettings(switchBack(savedDocument(host, on)));
+  await host.setSettings(turnOff(savedDocument(host, on)));
   await until(() => bindable(port), "the port is free");
   assert.equal((await status(host)).state, "inactive");
   const opened = await host.open(openRequest("agent-1"));
@@ -683,7 +672,7 @@ test("TK6: a switch saved while the import waits in the keys' queue behind a tok
   keys.hold(isTokenWrite);
   const token = host.rpc(setTokenRpc.name, { token: "the-owner-token" });
   await until(() => keys.held, "the token's write is held");
-  doc = switchBack(doc);
+  doc = turnOff(doc);
   await host.setSettings(doc);
   const imported = host.rpc(takeoverImportRpc.name, {}).then(
     () => null,
@@ -703,7 +692,7 @@ test("TK6: a switch saved while the import waits in the keys' queue behind a tok
   assert.deepEqual((await status(host)).imported, { state: "never" });
 });
 
-test("SL5: a switch back saved while token.set waits in the keys' queue behind the import refuses the token, and it stores nothing", async (t) => {
+test("SL5: a Turn Off saved while token.set waits in the keys' queue behind the import refuses the token, and it stores nothing", async (t) => {
   const host = createHost();
   withSwitchboard(host);
   let doc: Settings = savedDocument(host, { activeIn: "not-here" });
@@ -721,9 +710,9 @@ test("SL5: a switch back saved while token.set waits in the keys' queue behind t
     (error: Error) => error.message,
   );
   await until(() => keys.queued.setTokenHash === 1, "the token's write waits in the queue");
-  doc = switchBack(doc);
+  doc = turnOff(doc);
   await host.setSettings(doc);
-  await until(async () => (await status(host)).state === "inactive", "the job is Switchboard's again");
+  await until(async () => (await status(host)).state === "inactive", "the job is given up here");
   keys.release();
   await imported;
   assert.equal(await token, rpcError.tokenWithoutJob().message);
@@ -734,31 +723,10 @@ test("SL5: a switch back saved while token.set waits in the keys' queue behind t
   assert.equal(keyFile(host, "token-sha256"), SOURCE_TOKEN_HASH, "Switchboard's token hash, as the import wrote it");
 });
 
-test("TK7: what changed since the import: a pair added is counted, the parts left alone are not", async (t) => {
-  const host = createHost();
-  withSwitchboard(host);
-  await started(t, host);
-  const { values } = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
-  const imported = applyImport(savedDocument(host, {}), values);
-  await host.setSettings(imported);
-  const pair = { fromProject: "prj_bbbbbbbbbbbbbbbb", toProject: "prj_aaaaaaaaaaaaaaaa", provider: "claude", model: "sonnet", mode: "plan", archiveWhenDone: false };
-  await host.setSettings({ ...imported, pairs: [...imported.pairs, pair] });
-  assert.deepEqual((await status(host)).changedSinceImport, {
-    changed: true,
-    schedules: { changed: false, atImport: 2, now: 2 },
-    pairs: { changed: true, atImport: 1, now: 2 },
-    projectRules: { changed: false, atImport: 2, now: 2 },
-  });
-  // A project rule changed counts there.
-  await host.setSettings({ ...imported, allowSameProject: {} });
-  const projectRules = (await status(host)).changedSinceImport.projectRules;
-  assert.deepEqual(projectRules, { changed: true, atImport: 2, now: 2 }, "prj_aaaaaaaaaaaaaaaa still has agent schedule rules");
-});
-
 /** The Messages tab's takeover card under `doc` as saved and the status the part answers now. */
 async function cardOf(host: Host, doc: Settings) {
   const view = takeoverView(doc, { state: "read", value: await status(host) }, Date.parse(NOW));
-  return { phase: view.phase, actions: view.actions, note: view.note, hint: view.hint };
+  return { phase: view.phase, actions: view.actions, hint: view.hint };
 }
 
 // The copy is one step in two halves, the keys and the record written by the part, the document by the app. The
@@ -772,7 +740,7 @@ test("a copy whose document was never saved (the save failed or the app is gone)
   await host.rpc(takeoverImportRpc.name, {});
   // The app's write of the copy (importedInto) never happens: the document stays as Paseo created it.
   const cut = await cardOf(host, doc);
-  assert.deepEqual([cut.phase, cut.actions, cut.note], ["unsaved", ["copy-again"], null], "Copy Again, no switch to an empty document");
+  assert.deepEqual([cut.phase, cut.actions], ["unsaved", ["copy-again"]], "Copy Again, no switch to an empty document");
   const said = [cut.hint, phaseView(doc, { state: "read", value: await status(host) }).note?.text].join(" ");
   assert.doesNotMatch(said, /again\. Turn it on|changes there again/, "nothing advises to change Switchboard's settings");
   // Copy Again: the part takes the import again and the app's write lands.
@@ -785,7 +753,7 @@ test("a copy whose document was never saved (the save failed or the app is gone)
   assert.equal(copied.values.pairs.length, 1, "Switchboard's route is in the document");
 });
 
-test("switched back after changes made here, the tab offers Copy Again, which takes Switchboard's keys over again (the way back from refused keys) and says it replaces every setting here", async (t) => {
+test("an install switched back after changes made here (a document from before the way back was removed) sees Settings copied, with Copy Again and Switch, and no note of changes", async (t) => {
   const host = createHost();
   withSwitchboard(host);
   await started(t, host);
@@ -797,13 +765,14 @@ test("switched back after changes made here, the tab offers Copy Again, which ta
   await until(async () => (await status(host)).state === "active", "the part does the job");
   const changed = { ...here, pairs: [] };
   await host.setSettings(changed);
-  const back = switchBack(changed);
+  // The document as an earlier version's switch back stored it: no write the tab offers now.
+  const back: Settings = { ...changed, activeIn: "not-here" };
   await host.setSettings(back);
+  await until(async () => (await status(host)).state === "inactive", "the job is given up here");
   const card = await cardOf(host, back);
-  assert.equal(card.phase, "back");
+  assert.equal(card.phase, "copied");
   assert.deepEqual(card.actions, ["copy-again", "switch"]);
-  assert.match(card.note ?? "", /^Changed here since the copy/, "the changes Copy Again replaces are named");
-  assert.match(card.hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/, "not only the changes the note names");
+  assert.doesNotMatch(card.hint, /Changed here since the copy/);
   // Copy Again: the part takes the import in this phase too.
   const again = (await host.rpc(takeoverImportRpc.name, {})) as { values: Imported };
   const written = importedInto(back, again.values);
@@ -843,7 +812,7 @@ const anyImport = rawDocument.map((raw) => importedSchema.parse(raw));
 /** Everything but the two settings of the move. */
 const withoutMove = ({ activeIn: _a, messagesService: _m, ...rest }: Settings) => rest;
 
-test("TK8: applyImport, switchTo and switchBack are safe on any document: valid, idempotent, and they change only what they name", () => {
+test("TK7: applyImport, switchTo and turnOff are safe on any document: valid, idempotent, and they change only what they name", () => {
   fc.assert(
     fc.property(anyDocument, anyImport, (doc, imported) => {
       const to = switchTo(doc);
@@ -852,11 +821,11 @@ test("TK8: applyImport, switchTo and switchBack are safe on any document: valid,
       assert.deepEqual({ ...to, activeIn: doc.activeIn }, doc, "switchTo changes only activeIn");
       assert.equal(switchTo(to), to, "switching to again writes nothing");
 
-      const back = switchBack(doc);
-      assert.equal(settingsSchema.safeParse(back).success, true);
-      assert.equal(back.activeIn, "not-here");
-      assert.deepEqual({ ...back, activeIn: doc.activeIn }, doc, "switchBack changes only activeIn");
-      assert.equal(switchBack(back), back, "switching back again writes nothing");
+      const off = turnOff(doc);
+      assert.equal(settingsSchema.safeParse(off).success, true);
+      assert.equal(off.activeIn, "not-here");
+      assert.deepEqual({ ...off, activeIn: doc.activeIn }, doc, "turnOff changes only activeIn");
+      assert.equal(turnOff(off), off, "turning off again writes nothing");
 
       const applied = applyImport(doc, imported);
       assert.deepEqual(settingsSchema.parse(applied), applied, "the result is a valid document as it is");

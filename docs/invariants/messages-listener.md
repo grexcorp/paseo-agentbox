@@ -21,8 +21,8 @@ The one exception is its own variable: a `SWITCHBOARD_BADGE` already in the requ
 A vault failure with `onFailure: "block"` still refuses the start.
 The hook answers from memory; only the instructions' reads make a start wait, for at most `instructionsMs`, and one that
 fails or runs late only leaves the text out.
-The badge is decided again after those reads, on the settings applied by then: a switch back to Switchboard or the stop
-while they ran leaves the start as it is.
+The badge is decided again after those reads, on the settings applied by then: Turn Off or the stop while they ran
+leaves the start as it is.
 *Rest window:* a document saved but not applied yet when that check runs is not seen.
 
 **Test:**
@@ -40,7 +40,7 @@ while they ran leaves the start as it is.
 - "an opened agent gets both its session's variables and SWITCHBOARD_BADGE, and the instructions after them"
 - "with onFailure block, an Infisical failure refuses the start as before, whatever the part would add"
 - "a failed read of the agent instructions keeps the session and the badge, without a text"
-- "switched back to Switchboard while the instructions are read: the agent's start is left as it is, without a badge"
+- "turned off while the instructions are read: the agent's start is left as it is, without a badge"
 
 ### SL2
 
@@ -76,7 +76,7 @@ Headers and bodies that never finish are cut off.
 - "with the private folder refused, stage 2 on opens no port"
 - "a settings read over the time limit switches stage 2 off: no badge, the listener closed, one log line"
 - "a settings read that settles late, after the time limit, with stage 2 on does not switch stage 2 back on"
-- the change that gives the job back to Switchboard, in each route's case in `test/sb-wait-interleave.test.ts`: the
+- the change that turns the job off, in each route's case in `test/sb-wait-interleave.test.ts`: the
   listener's close cuts the request's connection, not its handler, which goes on and writes nothing, as its next
   decision refuses (`inactive`)
 
@@ -118,7 +118,7 @@ The service token is stored only as its SHA-256 hash (SK3), never returned or lo
 Switchboard does the job, with the settings unread or the keys refused, each with one sentence for the screen, and
 stores nothing.
 It reads the settings again when its write has its turn in the keys' queue, right before it (SK7), and that last read
-decides: a switch back saved while the write waits there, behind the import's, refuses it.
+decides: a Turn Off saved while the write waits there, behind the import's, refuses it.
 There only a switch counts: the listen port is decided by the first read, once the applies under way settled, so a port
 saved meanwhile, which the part is still to bind, refuses nothing.
 *Rest window:* a switch saved while the hash itself is being written is not seen.
@@ -131,14 +131,14 @@ saved meanwhile, which the part is still to bind, refuses nothing.
 - "while Switchboard does the job, the token is not set here, and the screen is told so in one sentence"
 - "with the settings unread, the token is not set"
 - "with the private folder refused, the token cannot be set and the screen is told so"
-- "SL5: a switch back saved while token.set waits in the keys' queue behind the import refuses the token, and it stores
+- "SL5: a Turn Off saved while token.set waits in the keys' queue behind the import refuses the token, and it stores
   nothing" in `test/sb-takeover.test.ts`
 - "SL5: a listen port saved right before the token's write has its turn in the keys' queue still lets the token be
   stored" in `test/sb-token.test.ts`
-- "token.set: the job is back with Switchboard after any call, also while the change waits in the keys' queue behind
+- "token.set: the job is turned off after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
-  `test/sb-wait-interleave.test.ts` (the switch back also right before the import's write ahead of the token lands)
+  `test/sb-wait-interleave.test.ts` (the Turn Off also right before the import's write ahead of the token lands)
 
 ### SL6
 

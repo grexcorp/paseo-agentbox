@@ -94,7 +94,7 @@ export const partText = {
   /**
    * The keys could not be opened (see `storeError`): messages and agent schedules stay off. Keys that do not
    * belong together (`STORE_MISMATCH`) are refused at every start, so their line promises no start: they stay
-   * off until the keys are stored again (docs/reference.md names the way back).
+   * off until the keys are stored again (docs/reference.md says what to do).
    */
   keysUnusable: (error: unknown) =>
     codeOf(error) === STORE_MISMATCH
@@ -325,7 +325,7 @@ export const rpcError = {
   notAnAgentSchedule: screen("This is not an agent schedule that Paseo lists now"),
   scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
   notAnswered: screen("The plugin could not answer; see the plugin log"),
-  takeoverWhileActive: screen("This plugin does the job now; switch back to Switchboard before taking over again"),
+  takeoverWhileActive: screen("This plugin does the job now, so there is nothing to take over"),
   switchboardNotFound: screen("Switchboard's settings and keys were not found on this host, so there is nothing to take over"),
   switchboardUnsafe: screen("Switchboard's files are not plain files of this plugin's user that only it can read, so nothing was taken over"),
   switchboardTooLarge: screen("Switchboard's settings file is too large to read, so nothing was taken over"),
@@ -479,7 +479,7 @@ export const listenerText = {
 
 const NOT_LISTENING: Record<NotListeningReason, string> = {
   "store-refused": "the plugin's private folder cannot be used",
-  // No way back here: it depends on whether Switchboard is on the host, which the Messages tab's phase says (MT1).
+  // No next step here: it depends on whether Switchboard is on the host, which the Messages tab's phase says (MT1).
   "keys-refused": "the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set",
   "settings-unread": "the settings could not be read",
   "settings-invalid": "the settings document is invalid",

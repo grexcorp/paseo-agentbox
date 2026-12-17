@@ -51,7 +51,8 @@
 // - the owner's push about a new agent schedule (`tellOwnerOfSchedule`): `decidePush`, the settings only, read after
 //   the create (valid, the part doing the job, and the push language they name). Premise: it reports a create that
 //   happened (the owner may have deleted the schedule since), so no other rule the owner can change makes it wrong to
-//   tell; settings that cannot be read or are invalid, or a switch back to Switchboard, send none.
+//   tell; settings that cannot be read or are invalid, or Turn Off (a document that no longer gives the job here),
+//   send none.
 //
 // Writes that need no Paseo read, and why:
 // - archiving an agent a message created and now discards, and removing its thread record first
@@ -627,8 +628,8 @@ export async function deleteOwnerSchedule(
 
 /**
  * The owner's push about the agent schedule `id`, once the create happened (premise), decided again right before it
- * is sent (`decidePush`): a switch back to Switchboard, or the plugin's stop, while the create ran sends none. Never
- * retried, never throws.
+ * is sent (`decidePush`): Turn Off (a document that no longer gives the job here), or the plugin's stop, while the
+ * create ran sends none. Never retried, never throws.
  */
 export async function tellOwnerOfSchedule(ctx: RequestContext, id: string): Promise<PushResult> {
   const decided = await decidePush(ctx);

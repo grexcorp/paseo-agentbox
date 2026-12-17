@@ -5,14 +5,15 @@
 // `$PASEO_HOME/plugin-data/switchboard/` (`secret`, `token-sha256`). Read only: each file is opened without following
 // a symlink, must be a plain file of this plugin's user that no one else can open, and is refused past its size before
 // it is read; nothing of Switchboard's is written, renamed or deleted. What the takeover keeps is no copy of the values
-// but hashes of the parts the owner may change afterwards, so the screen can tell what changed since.
+// but hashes of the parts the owner may change afterwards: still written, as the record's format has them, but nothing
+// reads them now.
 import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { agentScheduleRules, settingsSchema, type Imported, type Settings } from "../../shared/switchboard/settings";
-import type { SwitchboardFound, TakeoverStatus } from "../../shared/switchboard/rpc";
+import type { SwitchboardFound } from "../../shared/switchboard/rpc";
 import type { DataFolder } from "../data-dir";
 import { checkFolder, readPrivateFile } from "./private-file";
 import { errorCode, storeError, type TakeoverRefusal } from "./texts";
@@ -150,9 +151,8 @@ export async function readSwitchboard(env: NodeJS.ProcessEnv, uid: number | unde
 
 // ---- What the takeover keeps ----
 
-/** The parts of the document the screen compares with the takeover. */
+/** The parts of the document the takeover record keeps a hash and a count of. */
 type Part = "schedules" | "pairs" | "projectRules";
-const PARTS: readonly Part[] = ["schedules", "pairs", "projectRules"];
 
 type Compared = Pick<Settings, "schedules" | "pairs" | "allowSameProject" | "agentSchedules">;
 
@@ -218,14 +218,6 @@ export async function readRecord(
   } catch (error) {
     return { ok: false, error };
   }
-}
-
-/** What changed in the document now since the takeover `record`, part by part, with the counts then and now. */
-export function changesSince(record: TakeoverRecord, values: Compared): NonNullable<TakeoverStatus["changedSinceImport"]> {
-  const now = partsOf(values);
-  const part = (name: Part) => ({ changed: now[name].hash !== record.parts[name].hash, atImport: record.parts[name].count, now: now[name].count });
-  const [schedules, pairs, projectRules] = PARTS.map(part) as [ReturnType<typeof part>, ReturnType<typeof part>, ReturnType<typeof part>];
-  return { changed: schedules.changed || pairs.changed || projectRules.changed, schedules, pairs, projectRules };
 }
 
 /** What the takeover's summary counts of Switchboard's values. */

@@ -78,7 +78,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
       {view.note !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
           <SettingsRow label={view.note.text}>
-            {/* Where the Messages tab is the way on (`phaseView`); while waiting or switched back Paseo's plugin list is. */}
+            {/* Where the Messages tab is the way on (`phaseView`); while waiting Paseo's plugin list is. */}
             {view.note.jump ? (
               <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
             ) : null}

@@ -86,10 +86,10 @@ test("a run moves to this plugin's stage 1 once the document says so, and back t
   await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
   const second = addRun(host, { id: "run-2" });
   await host.fire("agent.turn.after", turnAfter(second));
-  assert.deepEqual(archivedAgents(host), ["run-1"], "back with Switchboard");
+  assert.deepEqual(archivedAgents(host), ["run-1"], "turned off");
 });
 
-test("a switch back to Switchboard while a run is handled keeps the run: the last check sees it (inactive)", async (t) => {
+test("a Turn Off while a run is handled keeps the run: the last check sees it (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
   const ref = host.paseo.agents.ref;

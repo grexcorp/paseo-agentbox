@@ -110,7 +110,7 @@ test("a refused private folder with stage 2 on: not listening, the private folde
       writeFileSync(`${data}/switchboard`, "not a folder");
     },
   });
-  // With a listen target set the part does none of the job (TK4), and the line says so; the way back is the Messages
+  // With a listen target set the part does none of the job (TK4), and the line says so; what to do is the Messages
   // tab's phase, which knows whether Switchboard is on the host (MT1).
   await host.setSettings(on(port));
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "keys-refused", code: null });

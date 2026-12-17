@@ -35,7 +35,7 @@
 ## Messages and scheduled runs
 
 - This plugin replaces Switchboard: do not install Switchboard on a host where this plugin runs, and where Switchboard
-  was there first, move its job here and deactivate it ([Moving from Switchboard](switchboard-move.md)).
+  was there first, move its job here and remove it after the check ([Moving from Switchboard](switchboard-move.md)).
 - Whether Switchboard is on the host is checked once at each start: its settings file
   (`$PASEO_HOME/plugin-settings/switchboard/switchboard.json`) or its own folder (`$PASEO_HOME/plugin-data/switchboard`).
   On a new host without either, the job of messages and scheduled runs is this plugin's from the start. A Switchboard

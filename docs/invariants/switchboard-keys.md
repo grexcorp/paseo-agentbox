@@ -117,7 +117,7 @@ The gap left: a module that holds the plugin's `DataFolder` (`index.ts`, `takeov
   (`test/sb-keys.test.ts`)
 - "the import: the job moves to Agent Vault after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window"
-- "token.set: the job is back with Switchboard after any call, also while the change waits in the keys' queue behind
+- "token.set: the job is turned off after any call, also while the change waits in the keys' queue behind
   another: no write of the keys acts on the state before it, but in the rest window" and "the check: an answer or write
   after a call outside the rest window, or after a read that sees the change, acts on the old state" in
   `test/sb-wait-interleave.test.ts` (the write of the change ahead is a call of the flow, so a check asked when the

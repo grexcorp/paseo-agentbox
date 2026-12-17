@@ -20,20 +20,18 @@ export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "re
  * Where the job of messages and schedules set by agents is, from the document (which plugin it names) and the
  * takeover's status: `fresh`, a host without Switchboard where it was turned off; `before`, with Switchboard
  * and nothing copied; `copied`, Switchboard's settings copied, not switched; `unsaved`, the copy cut off between its
- * two halves (the part took the keys over and wrote its record, the app never saved the document); `back`, switched
- * back after changes made here (only the part changes the document, and only while it does the job, so a change since
- * the copy means the job was here); `waiting` for Switchboard to free the port (also before the part has seen the switch); `starting`, the
- * same on a host where it was turned on without Switchboard, so the port is held by another program or the bind is
+ * two halves (the part took the keys over and wrote its record, the app never saved the document); `waiting` for
+ * Switchboard to free the port (also before the part has seen the switch); `starting`, the same on a host where it was turned on without Switchboard, so the port is held by another program or the bind is
  * still to come; `keys-refused`, and `keys-refused-alone` where it was turned on without Switchboard; `done`.
  */
-export type Phase = "fresh" | "before" | "copied" | "unsaved" | "back" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
+export type Phase = "fresh" | "before" | "copied" | "unsaved" | "waiting" | "starting" | "keys-refused" | "keys-refused-alone" | "done";
 
 /** A row of the table: a phase, or the status still read or not readable. */
 export type PhaseKey = Phase | "reading" | "failed";
 
 /**
  * Where the job came, or comes, from: from Switchboard (`switchboard`) where it is on this host or was copied from;
- * turned on here without it (`here`), where nothing may speak of Switchboard and the way back is Turn Off; or not known
+ * turned on here without it (`here`), where nothing may speak of Switchboard and Turn Off gives the job up; or not known
  * (`unknown`), while the part could not read what tells it (whether Switchboard is on the host, or the copy's record).
  */
 export type Origin = "switchboard" | "here" | "unknown";
@@ -115,7 +113,8 @@ function phaseOf(values: Pick<Settings, "activeIn">, status: TakeoverStatus): Ex
     const origin = originOf(status);
     switch (status.state) {
       case "active":
-        // Once done, where the job came from only picks the way back, which the takeover card leaves out while unknown.
+        // Once done, where the job came from only picks whether Turn Off is offered, which the takeover card leaves out
+        // while unknown.
         return "done";
       case "keys-refused":
         return origin === "unknown" ? "failed" : origin === "switchboard" ? "keys-refused" : "keys-refused-alone";
@@ -137,7 +136,8 @@ function phaseOf(values: Pick<Settings, "activeIn">, status: TakeoverStatus): Ex
       // app never saved the copy (CONTRIBUTING.md, Known classes, "Files that belong together").
       // Its only way on, Copy Again, rests on Switchboard being found: while that can't be read, failed.
       if (values.activeIn === null) return switchboardFound === "unread" ? "failed" : "unsaved";
-      return status.changedSinceImport?.changed === true ? "back" : "copied";
+      // A switched-back document (from before the way back was removed) is copied too: the view before the takeover.
+      return "copied";
     default:
       return imported satisfies never;
   }
@@ -154,10 +154,9 @@ const LOG_SAYS_WHY = "plugin log says why";
 export const PHASE_TEXTS = {
   fresh: `${JOB_OFF} ${TURN_ON}`,
   before: `Switchboard still does this job. ${TAKE_OVER}`,
-  back: "Switchboard does this job again. Turn it on in Paseo's plugin list.",
   waiting: "Waiting for Switchboard to stop. Turn it off in Paseo's plugin list.",
   starting: "Agent Vault is starting this job. The Messages tab says what it waits for.",
-  keysRefused: "Agent Vault can't use its keys. Switch back in the Messages tab.",
+  keysRefused: "Agent Vault can't use its keys. The Messages tab says more.",
   keysRefusedAlone: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
   /** While the takeover's status is read, or can't be read: no more than that. */
   reading: "Reading where this job is…",
@@ -177,8 +176,6 @@ export const PHASE_TEXTS = {
   turnOn: TURN_ON,
   stillSends: "Switchboard still sends these messages.",
   takeOver: TAKE_OVER,
-  sendsAgain: "Switchboard sends these messages again.",
-  switchHere: "Switch to Agent Vault in the Messages tab.",
   routesLater: "Routes can be changed once it is read.",
   unreadShort: `${UNREAD}.`,
   logSaysWhy: `The ${LOG_SAYS_WHY}.`,
@@ -243,7 +240,7 @@ const T = PHASE_TEXTS;
 
 /**
  * The one table. Open in Messages wherever the Messages tab is the way on, also while the status is unread; waiting
- * and back point to Paseo's plugin list. While unread nothing claims where the job is: one sentence that says only
+ * points to Paseo's plugin list. While unread nothing claims where the job is: one sentence that says only
  * that, and the plugin's words for a state not read (Checking, Unknown). Where Switchboard is not on the host (turned
  * on without it, or turned off there) no sentence names it. `done` has no row: the job is here and every surface says
  * its own state.
@@ -253,7 +250,6 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   before: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
   copied: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
   unsaved: { note: T.before, jump: true, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.stillSends, hint: T.takeOver } },
-  back: { note: T.back, jump: false, tile: WITH_SWITCHBOARD, locked: T.locked, tokenLocked: null, away: { pill: T.withSwitchboard, text: T.sendsAgain, hint: T.switchHere } },
   waiting: { note: T.waiting, jump: false, tile: WITH_SWITCHBOARD, locked: null, tokenLocked: T.tokenLater, away: null },
   starting: { note: T.starting, jump: true, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater, away: null },
   "keys-refused": { note: T.keysRefused, jump: true, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater, away: null },

@@ -224,7 +224,7 @@ test("stage-3 rules changed during the cap's ls: the create, checked on the rule
   assert.ok(host.logs.some((l) => l.includes(": 404 (rule-changed); refused before paseo schedule create")));
 });
 
-test("switched back to Switchboard while paseo schedule create runs: the schedule stays, the owner's push is not sent", async (t) => {
+test("turned off while paseo schedule create runs: the schedule stays, the owner's push is not sent", async (t) => {
   let during: () => Promise<unknown> = async () => undefined;
   const paseo = inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async (call) => void (call.argv[1] === "create" ? await during() : undefined) });
   const { host, create, settle } = await readyStage3(t, {}, {}, { exec: paseo.exec });

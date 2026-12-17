@@ -251,7 +251,7 @@ export class SwitchboardKeys implements BadgeKey {
   }
 
   /**
-   * Writes Switchboard's values over keys `open` refused (task 10's way back, for keys that do not belong
+   * Writes Switchboard's values over keys `open` refused (a takeover that meets keys that do not belong
    * together), once `check` allows it, and returns them, held: the same files and checks as `importFrom`, without
    * opening what is there. Allowed only while the part is inactive and holds no keys; `check` asks.
    */

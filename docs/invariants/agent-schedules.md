@@ -132,7 +132,7 @@ The settings screen's two RPCs keep within their one time limit, the list and th
 
 - "the owner gets one push: the project name as title, the fixed body, opening the settings screen"
 - "a push that fails or is rate limited does not undo the schedule: still 202, kept, logged"
-- "switched back to Switchboard while paseo schedule create runs: the schedule stays, the owner's push is not sent"
+- "turned off while paseo schedule create runs: the schedule stays, the owner's push is not sent"
   (`test/sb-fresh-decision.test.ts`)
 - "the settings screen's delete: the ls before it and the delete together stay within the RPC's one time limit"
 - "when Paseo's list cannot be read, the settings screen lists nothing and says so, within its own CLI time limit"

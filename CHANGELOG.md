@@ -24,8 +24,9 @@
   project within the limits you set. Everything an agent already uses stays as Switchboard had it (the variable
   `SWITCHBOARD_BADGE`, the headers, the requests and their answers, the marks of agent schedules), so agents keep
   working across the move. On a host with Switchboard, the *Messages* tab takes its settings and keys over and
-  switches the job here, and back ([Moving from Switchboard](docs/switchboard-move.md)); see [Messages and scheduled
-  runs](docs/messages.md).
+  switches the job here ([Moving from Switchboard](docs/switchboard-move.md)); see [Messages and scheduled
+  runs](docs/messages.md). There is no way back: Switchboard is removed after the check, and a host switched back with
+  an earlier build shows *Settings copied* with *Switch to Agent Vault*.
 - On a new host without Switchboard, the job of messages and scheduled runs is this plugin's from the start: the
   *Scheduled runs*, *Messages* and *Connections* tabs, the threads screen and the Overview's tiles allow changes
   right away, instead of asking to turn the job on first. The plugin checks at each start whether Switchboard is on
@@ -37,16 +38,14 @@
   steps, with the sentence for silent runs to copy. A schedule waits for its first run only while it has never run.
   A run's push opens the run in Paseo. The tab never shows a prompt or a run's answer.
 - A new *Messages* tab: a card that takes the job over from Switchboard (*Take Over From Switchboard*, then *Switch
-  to Agent Vault*, with *Switch Back to Switchboard* under *More*), or turns it on and off on a host without
+  to Agent Vault*), or turns it on and off on a host without
   Switchboard; a checklist of what messages still need, with *Check Again*; a *Threads* card; and under *Advanced*
   the listen address and port, the address for agents, the service token (only *Stored* or *Not stored* is ever
   shown), requests per hour, the push language and the messages service. The Overview gets a *Scheduled runs* and a
   *Messages* tile. Every tab says the same about where the job is, from one table; while Switchboard does the job
   they show what they read and offer no change.
 - A copy from Switchboard that could not be saved (the app was closed, or saving failed) can be made again: the
-  *Messages* tab says *The copy was not saved* and offers *Copy Again*, instead of *Switchboard does this job again*
-  with only a switch to an empty document. After switching back, *Copy Again* is offered too, so Switchboard's keys
-  can be taken over again after changes made here; it replaces every setting here with Switchboard's.
+  *Messages* tab says *The copy was not saved* and offers *Copy Again*.
 - Where Switchboard never was on the host (the job turned on without it, or turned off there), and while it is not
   known where the job is, no tab, sheet or message names Switchboard: *Connections* says the job is off (or that it
   is being read) instead of *Switchboard still sends these messages*, a refused change says the phase's sentence, and

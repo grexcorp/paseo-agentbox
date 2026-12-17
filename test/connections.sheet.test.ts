@@ -664,7 +664,7 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
   const cases = [
     // A change of its own, another document's function, a block body, another argument than the document.
     plant(remove, "writes.messages((doc) => ({ values: { ...doc, stage2Enabled: false }, problem: null }))"),
-    plant(remove, "writes.messages((doc) => switchBack(doc))"),
+    plant(remove, "writes.messages((doc) => turnOff(doc))"),
     plant(remove, "writes.messages((doc) => { return removeRoute(doc, id, tick.id); })"),
     plant(remove, "writes.messages((doc) => removeRoute(props.messages, id, tick.id))"),
     plant("writes.vault((doc) => addSingleService(doc, id, service, services))", "writes.vault((doc) => setAssignment(doc, id, null))"),

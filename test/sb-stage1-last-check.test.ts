@@ -63,9 +63,9 @@ test("while the run record is written, the run's schedule label becomes another 
   assertKept(host, "schedule-changed");
 });
 
-// The last check reads the settings after the run's timeline, so a switch back to Switchboard while that read is
+// The last check reads the settings after the run's timeline, so a Turn Off while that read is
 // under way (up to the time limit for one Paseo call) keeps the run (review finding X-6).
-test("a switch back to Switchboard while the last check reads the timeline: the run is not archived (inactive)", async (t) => {
+test("a Turn Off while the last check reads the timeline: the run is not archived (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
   duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
@@ -73,7 +73,7 @@ test("a switch back to Switchboard while the last check reads the timeline: the 
   assertKept(host, "inactive");
 });
 
-test("a switch back to Switchboard while the check before the push reads the timeline: no push (inactive)", async (t) => {
+test("a Turn Off while the check before the push reads the timeline: no push (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host, { says: "2 deadline" });
   duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
@@ -85,7 +85,7 @@ test("a switch back to Switchboard while the check before the push reads the tim
   );
 });
 
-test("a switch back to Switchboard while the first decision reads the timeline: no run record (inactive)", async (t) => {
+test("a Turn Off while the first decision reads the timeline: no run record (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
   duringTimelineRead(host, 1, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
