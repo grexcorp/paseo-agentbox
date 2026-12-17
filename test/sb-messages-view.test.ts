@@ -38,11 +38,13 @@ import {
   routeState,
   routeStates,
   runsTile,
+  takeoverConfirm,
   takeoverView,
   tokenView,
   type MessagesReads,
+  type TakeoverAction,
 } from "../client/sb-messages-view";
-import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known, type Phase } from "../client/sb-phase";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -399,6 +401,32 @@ test("switched back: the hint says Copy Again replaces every setting here only w
   assert.match(back("yes").hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/);
   assert.deepEqual(back("no").actions, ["switch"]);
   assert.doesNotMatch(back("no").hint, /Copy Again/);
+});
+
+test("Copy Again asks first only where the job was switched back: a dialog in back, none in copied or unsaved, and none for any other button", () => {
+  const phases: (Phase | null)[] = [null, "fresh", "before", "copied", "unsaved", "back", "waiting", "starting", "keys-refused", "keys-refused-alone", "done"];
+  const actions = Object.keys(MESSAGES_TEXTS.takeover.actions) as TakeoverAction[];
+  for (const phase of phases) {
+    for (const action of actions) {
+      const dialog = takeoverConfirm(action, phase);
+      if (phase === "back" && action === "copy-again") {
+        assert.deepEqual(dialog, {
+          title: "Copy Switchboard's settings again?",
+          text: "Every setting here is replaced with Switchboard's, not only what changed since the copy, and its keys are taken over anew.",
+          confirm: "Copy Again",
+        });
+      } else assert.equal(dialog, null, `${phase} ${action}`);
+    }
+  }
+  // The phase the card shows is the one asked: Copy Again is offered in back, copied and unsaved, and asks only in back.
+  const card = (activeIn: Settings["activeIn"], patch: Partial<TakeoverStatus>) => takeoverView({ ...ON, activeIn }, read(statusOf(patch)), NOW.getTime());
+  const back = card("not-here", { state: "inactive", changedSinceImport: CHANGED });
+  const copied = card("not-here", { state: "inactive" });
+  const unsaved = card(null, { state: "inactive" });
+  assert.deepEqual([back.phase, copied.phase, unsaved.phase], ["back", "copied", "unsaved"]);
+  for (const view of [back, copied, unsaved]) assert.ok(view.actions.includes("copy-again"), String(view.phase));
+  assert.notEqual(takeoverConfirm("copy-again", back.phase), null);
+  assert.deepEqual([takeoverConfirm("copy-again", copied.phase), takeoverConfirm("copy-again", unsaved.phase)], [null, null]);
 });
 
 test("the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting and back point to Paseo's plugin list", () => {

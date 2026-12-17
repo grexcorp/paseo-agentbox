@@ -6,6 +6,7 @@ import { Icon, Loading, SettingsInput, SettingsRow, SettingsSection, SettingsSel
 import { setTokenRpc, takeoverImportRpc } from "../shared/switchboard/rpc";
 import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchBack, switchTo, type MessagesChange, type PushLanguage, type Settings } from "../shared/switchboard/settings";
 import { cardLineColor, strongerColors } from "./colors";
+import { ConfirmModal } from "./confirm-modal";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -33,6 +34,7 @@ import {
   checklist,
   MESSAGES_TEXTS,
   TAKEOVER_PILL_WORDS,
+  takeoverConfirm,
   takeoverView,
   tokenView,
   type CheckItem,
@@ -70,6 +72,8 @@ function Messages({ theme }: PluginSurfaceProps) {
   const toast = useToast();
   const nav = useNav();
   const [writing, setWriting] = useState(false);
+  /** The takeover button whose question is open, while it is. */
+  const [asking, setAsking] = useState<TakeoverAction | null>(null);
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
@@ -148,13 +152,20 @@ function Messages({ theme }: PluginSurfaceProps) {
 
   const phase = phaseView(values, reads.status);
   const takeover = takeoverView(values, reads.status, Date.now());
+  /** A takeover button runs at once, or first asks where the view model says it does. */
+  const press = (action: TakeoverAction) => (takeoverConfirm(action, takeover.phase) === null ? act(action) : setAsking(action));
+  // The question stands only while the card still offers the button and the phase still asks it; else it is dropped,
+  // so it never comes back by itself once the phase asks again.
+  const question = asking !== null && takeover.actions.includes(asking) ? takeoverConfirm(asking, takeover.phase) : null;
+  if (asking !== null && question === null) setAsking(null);
   const items = checklist(values, reads);
   const locked = writing || !phase.settingsWritable;
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       {header}
-      <TakeoverCard view={takeover} busy={writing} onAction={act} theme={theme} />
+      <TakeoverCard view={takeover} busy={writing} onAction={press} theme={theme} />
+      {asking !== null && question !== null ? <ConfirmModal words={question} theme={theme} close={() => setAsking(null)} onConfirm={() => act(asking)} /> : null}
       {takeover.note !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="warning">
           <Notice text={takeover.note} theme={theme} />

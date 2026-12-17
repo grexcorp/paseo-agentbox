@@ -4,6 +4,7 @@ import { PORT_RETRY_MS, type PairNotes, type ScheduleListRow, type TakeoverStatu
 import { agentScheduleRules, agentUrl, PairIndex, RATE_LIMIT_DEFAULT, type PairRule, type Settings } from "../shared/switchboard/settings";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
+import type { ConfirmWords } from "./confirm-modal";
 import { count } from "./count";
 import { originOf, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import { SETTINGS_TABS, type TabId } from "./nav";
@@ -51,6 +52,11 @@ export const MESSAGES_TEXTS = {
     back: { title: "Switchboard does this job again", hint: "Turn it on in Paseo's plugin list. Switch again whenever you like." },
     /** Added to the hint of `back` where Copy Again is offered there. */
     backCopy: "Copy Again takes its keys over anew and replaces every setting here with Switchboard's.",
+    /** The question before Copy Again in `back`; its verb is the button's own label. */
+    copyAgainAsk: {
+      title: "Copy Switchboard's settings again?",
+      text: "Every setting here is replaced with Switchboard's, not only what changed since the copy, and its keys are taken over anew.",
+    },
     waiting: {
       title: "Waiting for Switchboard to stop",
       hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after. Keep Switchboard installed: its settings are your way back.`,
@@ -285,6 +291,17 @@ function changesNote(changed: TakeoverStatus["changedSinceImport"]): string | nu
 
 /** How many projects have schedules set by agents switched on. */
 const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
+
+/**
+ * Whether a button of the takeover card asks first, in the phase the card shows: Copy Again where the job was switched
+ * back, as it replaces what was set here while the job was here; null where the button runs at once, Copy Again in
+ * `copied` and `unsaved` too.
+ */
+export function takeoverConfirm(action: TakeoverAction, phase: Phase | null): ConfirmWords | null {
+  if (action !== "copy-again" || phase !== "back") return null;
+  const T = MESSAGES_TEXTS.takeover;
+  return { ...T.copyAgainAsk, confirm: T.actions["copy-again"] };
+}
 
 /** The takeover card as the status RPC answers, under the document as saved now; `now` for the copy's clock time. */
 export function takeoverView(values: Settings, status: Known<TakeoverStatus>, now: number): TakeoverView {
