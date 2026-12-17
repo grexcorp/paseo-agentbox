@@ -8,6 +8,7 @@ import {
   applyImport,
   LISTEN_PORT_MAX,
   NOT_HERE,
+  PairIndex,
   RATE_LIMIT_DEFAULT,
   RATE_LIMIT_MAX,
   type Imported,
@@ -22,7 +23,7 @@ import { originOf, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, runsDoc, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
-import { listenerFit, notesOf, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
+import { listenerFit, notesIndex, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -428,7 +429,9 @@ export type CheckJump = (typeof CHECK_JUMPS)[number];
 /** The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its ID). */
 export function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
   const services: Known<RouteServices> = reads.vault.state === "read" ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } } : reads.vault;
-  return values.pairs.map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesOf(reads.notes, rule), services }));
+  const pairs = new PairIndex(values);
+  const notesFor = notesIndex(reads.notes);
+  return values.pairs.map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesFor(rule), services }, pairs));
 }
 
 /**

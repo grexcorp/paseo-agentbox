@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { isBundleEntry } from "../shared/assignment";
 import { assignedServices, type Settings as VaultSettings } from "../shared/settings";
 import { bindRetried, type listenerStatusRpc, type PairNotes } from "../shared/switchboard/rpc";
-import { pairRule, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
+import { PairIndex, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import { PHASE_TEXTS, type Known, type PhaseRoute } from "./sb-phase";
 
@@ -66,12 +66,26 @@ export const ROUTE_WORDS = ["Working", "Not working", "Off", PHASE_TEXTS.withSwi
 
 /** The notes the server found for `rule` (by its fields, as the server read the document). */
 export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {
-  if (notes.state !== "read") return notes;
-  const checked = notes.value.find(
-    ({ rule: r }) => r.fromProject === rule.fromProject && r.toProject === rule.toProject && r.provider === rule.provider && r.model === rule.model && r.mode === rule.mode,
-  );
-  return { state: "read", value: checked?.notes.map((note) => note.text) ?? [] };
+  return notesIndex(notes)(rule);
 }
+
+/**
+ * `notesOf` for every rule of a view, with the notes put in a map once (the first entry of a rule's fields counts, as
+ * a search from the start finds it), so a view of every route never walks the notes per route.
+ */
+export function notesIndex(notes: Known<PairNotes>): (rule: PairRule) => Known<readonly string[]> {
+  if (notes.state !== "read") return () => notes;
+  const byRule = new Map<string, readonly string[]>();
+  for (const checked of notes.value) {
+    const key = ruleKey(checked.rule);
+    if (!byRule.has(key)) byRule.set(key, checked.notes.map((note) => note.text));
+  }
+  return (rule) => ({ state: "read", value: byRule.get(ruleKey(rule)) ?? [] });
+}
+
+/** The fields a note is found by, as one key; a list, so no text in a field can make two rules one key. */
+const ruleKey = (rule: Pick<PairRule, "fromProject" | "toProject" | "provider" | "model" | "mode">): string =>
+  JSON.stringify([rule.fromProject, rule.toProject, rule.provider, rule.model, rule.mode]);
 
 /** What a route's state reads besides the document. */
 export interface RouteReads {
@@ -123,9 +137,10 @@ export function lacksService(vault: VaultSettings, projectId: string, service: s
  * comes first, messages on or off), messages on, the rule the one that allows its route (`pairRule`, the own-project
  * switch included), the listener listening on the saved address and port (`listenerFit`), no note on the rule (a
  * removed project is the server's note) and both its projects with the messages service. What is still read or can't
- * be read never counts as working.
+ * be read never counts as working. `pairs`: the rules of `values` per pair, made once per view by a caller that asks for
+ * every route.
  */
-export function routeState(values: Settings, rule: PairRule, reads: RouteReads): RouteState {
+export function routeState(values: Settings, rule: PairRule, reads: RouteReads, pairs: PairIndex = new PairIndex(values)): RouteState {
   const R = ROUTE_TEXTS;
   const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
   const { away } = reads;
@@ -133,9 +148,8 @@ export function routeState(values: Settings, rule: PairRule, reads: RouteReads):
   if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);
-  if (pairRule(values, fromProject, toProject) === null) {
-    const forRoute = values.pairs.filter((r) => r.fromProject === fromProject && r.toProject === toProject).length;
-    return notWorking(forRoute > 1 ? R.twoRules : R.incomplete);
+  if (pairs.pairRule(fromProject, toProject) === null) {
+    return notWorking(pairs.rulesOf(fromProject, toProject).length > 1 ? R.twoRules : R.incomplete);
   }
   const { listener, notes } = reads;
   // The Agent Vault document is needed only to check a chosen messages service.
