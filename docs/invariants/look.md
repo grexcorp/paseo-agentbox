@@ -270,8 +270,6 @@ closing ends without a jump and nothing above the part moves.
   and close as a SoftPart, not at once", "L11: an own group of the Boxes tab opens and closes softly, the folding
   sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
   close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
-  strength fade with the shared move", "L11: the move check finds a move however it is reached: destructured, by a quoted
-  key, under an import alias or a namespace, and LayoutAnimation", "L11: the gap check finds a SoftPart in a container
-  that spaces its children with a gap", "L11: the gap check finds a gap however the container's style is written: a
-  const, a spread, a StyleSheet entry, a list, a quoted key", "L11: no SoftPart stands in a container with a gap, so
-  closing ends without a jump: the spacing is inside the part"
+  strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
+  with a gap", "L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside
+  the part"
