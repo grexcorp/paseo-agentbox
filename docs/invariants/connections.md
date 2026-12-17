@@ -388,7 +388,7 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
   1000 projects with 50 services each"
 - "N11: a drawing again with the same data does not work the lines out again, though the screen makes the map anew on
   every drawing"
-- "N11: the lines are worked out once per change of what they read: MapLines keeps one routesOnce across drawings and
+- "N11: the lines are worked out once per change of what they read: MapLines keeps its routesOnce across drawings and
   the screen never calls routes itself"
 - "N11: the lines are worked out again exactly when anything they read changed: any field of a line or a node, a node or
   a line added, removed or moved, the density; unchanged, the very lines before"
