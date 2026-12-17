@@ -1,6 +1,6 @@
-// The copy `npm run build:check` compiles (scripts/package-copy.mjs): exactly the files npm publishes, in a fresh
-// folder with no node_modules in it or above it, so an import only a devDependency provides fails there as it does
-// on the host. Runs `npm pack --dry-run`, which needs no network.
+// Checks the package copy from scripts/package-copy.mjs (why `npm run build:check` compiles it: there): it holds
+// exactly the files npm publishes, no node_modules lies in it or above it, and it is removed afterwards. Runs
+// `npm pack --dry-run`, which needs no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

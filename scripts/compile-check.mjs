@@ -1,8 +1,7 @@
 // Builds the plugin with Paseo's own compiler, as the daemon does at install, and fails when a bundle is missing.
-// It compiles a copy of the package files (the `npm pack` list, scripts/package-copy.mjs) in a temp folder without
-// node_modules, so an import only a devDependency provides fails here as it does on the host. The compiler comes
-// from @getpaseo/server at the version of @getpaseo/plugin in package.json, installed once into its own folder
-// (PASEO_COMPILER_DIR, default ~/.cache/paseo-compiler/<version>) so it never enters this package's dependencies.
+// It compiles the package copy from scripts/package-copy.mjs (why: there). The compiler comes from @getpaseo/server
+// at the version of @getpaseo/plugin in package.json, installed once into its own folder (PASEO_COMPILER_DIR,
+// default ~/.cache/paseo-compiler/<version>) so it never enters this package's dependencies.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
