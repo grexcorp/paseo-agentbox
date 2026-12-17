@@ -1,7 +1,7 @@
 import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
-import { asWritten } from "./ui-texts";
+import { asWritten, CANCEL } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -137,7 +137,7 @@ export const BOX_TEXTS = {
   details: "Details",
   dismiss: "Dismiss",
 
-  cancel: "Cancel",
+  cancel: CANCEL,
   setUpTitle: (name: string) => `Set up ${quoted(name)} again?`,
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,

@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Modal } from "@getpaseo/plugin/client/ui";
 import { typeScale } from "./type-scale";
+import { CANCEL } from "./ui-texts";
 import { Button } from "./visuals";
 
 /*
@@ -17,9 +18,6 @@ export interface ConfirmWords {
   text: string;
   confirm: string;
 }
-
-/** The word that leaves a dialog without doing anything. */
-const CANCEL = "Cancel";
 
 /** Cancel first, then the verb. */
 export function Actions({ children }: { children: ReactNode }) {

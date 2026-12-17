@@ -47,3 +47,6 @@ export const SUMMARY_TEXTS = {
   refresh: "Refresh",
   refreshing: "Refreshing…",
 } as const;
+
+/** The word that leaves a dialog without doing anything, the same in every tab's dialogs (`client/confirm-modal.tsx`). */
+export const CANCEL = "Cancel";
