@@ -22,6 +22,7 @@ import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { ButtonKind } from "./colors";
+import type { ConfirmWords } from "./confirm-modal";
 import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
@@ -612,10 +613,7 @@ export function newBoxCheck(value: string, projects: readonly TabProject[], answ
 }
 
 /** A dialog that asks to confirm one request: Set Up Again, a profile or memory change. */
-export interface ConfirmDialog {
-  title: string;
-  text: string;
-  confirm: string;
+export interface ConfirmDialog extends ConfirmWords {
   request: TabRequest;
 }
 

@@ -44,6 +44,7 @@ import {
   type TabState,
 } from "./boxes-view";
 import { useClaudeStatus } from "./claude-screen";
+import { Actions, Body, ConfirmModal } from "./confirm-modal";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useDialogWrite } from "./dialog-write";
@@ -207,7 +208,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         </ListSection>
       ))}
       {dialog?.kind === "setUp" ? <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
-      {dialog?.kind === "change" ? <ConfirmModal dialog={dialog.dialog} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
+      {dialog?.kind === "change" ? <RequestModal dialog={dialog.dialog} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "delete" ? <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} /> : null}
       {dialog?.kind === "new" ? (
         <NewBoxModal projects={projects} answer={answer} tab={tab} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
@@ -526,48 +527,20 @@ function ProjectFacts({ projectId, facts, theme, settings, usage, now }: Shared 
   );
 }
 
-/** Cancel first, then the verb. */
-function Actions({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>{children}</View>;
-}
-
-function Body({ text, theme }: { text: string; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
-  return <Text style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}>{text}</Text>;
-}
-
 interface ModalProps {
   theme: PluginTheme;
   close(): void;
   send(request: TabRequest): void;
 }
 
-function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
-  const dialog = setUpDialog(name);
-  return dialog === null ? null : <ConfirmModal dialog={dialog} {...props} />;
+/** Set Up Again, or a profile or memory change: sends the request of the dialog shown once it is confirmed. */
+function RequestModal({ dialog, send, ...props }: ModalProps & { dialog: ConfirmDialog }) {
+  return <ConfirmModal words={dialog} onConfirm={() => send(dialog.request)} {...props} />;
 }
 
-/** Set Up Again, or a profile or memory change: what happens, then Cancel or the verb; sends the request of the dialog shown. */
-function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: ConfirmDialog }) {
-  return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={dialog.text} theme={theme} />
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="primary"
-            label={dialog.confirm}
-            onPress={() => {
-              close();
-              send(dialog.request);
-            }}
-            theme={theme}
-          />
-        </Actions>
-      </Modal.Content>
-    </Modal>
-  );
+function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
+  const dialog = setUpDialog(name);
+  return dialog === null ? null : <RequestModal dialog={dialog} {...props} />;
 }
 
 function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }) {
