@@ -15,8 +15,8 @@ A change to docs or texts only needs green CI.
 Every finding gets one of three weights, in this review and in the outside review:
 
 - blocker: a user could meet it, or data or secrets are at risk (the outside review's prompt below lists the
-  cases). It is fixed before the merge, and its class may get a check of its own
-  ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug"). Security and data-loss findings are always blockers.
+  cases). It is fixed before the merge, and its class may get a module that makes it
+  impossible or, failing that, a check of its own ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug"). Security and data-loss findings are always blockers.
 - fix: it can be shown (a test that fails on the current code, a line of the spec the change misses, or a rule it
   breaks) but no user could meet it. It is fixed as an instance; it brings no new check and no change of structure.
 - drop: everything else (smells, style, maybes). The reviewer names it once in the report. It is kept nowhere,

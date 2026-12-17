@@ -118,9 +118,21 @@ below that is fixed instance by instance and gets no section below, no test over
 The pull request that meets a class fixes its instance, says "one-off" or "class" and names the siblings it found.
 What solves the class is not built there: it is proposed as a backlog ticket
 ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) and becomes a pull request of its own once the
-maintainer agrees. A class that is solved gets a test over the class, not the instance (an invariant over many
-generated inputs or event sequences), listed in its area's file in [docs/invariants/](docs/invariants.md), and its
-section below.
+maintainer agrees.
+
+A class is solved by the first of these that can close it:
+
+1. Structure: one module alone does the thing the class gets wrong, so the wrong shape does not compile or cannot be
+   reached (a type only that module makes, a value only it hands out). No check is needed.
+2. A rule of a maintained linter, as the tool's authors keep it in step with the language.
+3. A source check of this repository that reads code by pattern, for a class neither can close; its section says
+   why.
+
+A class that is solved gets a test over the class, not the instance (an invariant over many generated inputs or
+event sequences), listed in its area's file in [docs/invariants/](docs/invariants.md), and its section below.
+The pull request that closes a class by structure or a linter rule also deletes what that makes redundant: the
+class's source checks, their own tests, the per-instance tests the class test covers, and the sentences in its
+section and in docs/invariants/ that describe them.
 
 A gap in a check (a shape a source check misses, a changed line a test lets through) is fixed in that check, and
 only when the code holds an instance the check misses or a blocker depends on the check. Otherwise it is no finding,
