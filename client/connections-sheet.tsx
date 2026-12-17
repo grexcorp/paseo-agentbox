@@ -6,7 +6,7 @@ import { Icon, Modal, SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch,
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
 import { modelRef } from "../shared/paseo-values";
-import type { Lists, TakeoverStatus } from "../shared/switchboard/rpc";
+import type { Lists, JobStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
   approvalKey,
@@ -35,7 +35,7 @@ import type { TabId } from "./nav";
 import { RoutePill } from "./route-pill";
 import { phaseWorded, writableDocument, type Known } from "./sb-phase";
 import { known } from "./sb-route-reads";
-import { useTakeoverStatus } from "./sb-takeover-reads";
+import { useJobStatus } from "./sb-job-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update";
 import { SMALL_RADIUS } from "./shapes";
@@ -70,7 +70,7 @@ interface SheetWrites {
 /** The one place the Connections tab writes: the sheet's two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
 function useSheetWrites(
   document: Updatable<MessagesSettings>,
-  takeover: Known<TakeoverStatus>,
+  jobStatus: Known<JobStatus>,
   close: () => void,
   deleteSchedule: (scheduleId: string) => Promise<string | null>,
 ): SheetWrites {
@@ -85,11 +85,11 @@ function useSheetWrites(
   };
   return {
     busy: dialog.busy,
-    messages: (change, then) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then }),
+    messages: (change, then) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then }),
     vault: (change) => dialog.send(async () => said(await updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)), { stay: true }),
     remove: (scheduleId, then) =>
       dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
-    forget: (change) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved))),
+    forget: (change) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved))),
   };
 }
 
@@ -112,10 +112,10 @@ export function ConnectionsSheet(props: SheetProps) {
   const revision = document.status === "ready" ? (document.revision ?? null) : null;
   const reads = useSheetReads(id, revision);
   // Where the job is, with the screen's key (MT6); the first change on a new host sets it here (`writableDocument`).
-  const takeover = known(useTakeoverStatus(document.status === "ready" ? (document.values ?? null) : null, revision));
+  const jobStatus = known(useJobStatus(document.status === "ready" ? (document.values ?? null) : null, revision));
   // Paseo's lists, read again each time the sheet opens: its choices, what is gone, and when Remove may go.
   const listsRead = useSbLists(true, true);
-  const writes = useSheetWrites(document, takeover, close, reads.remove);
+  const writes = useSheetWrites(document, jobStatus, close, reads.remove);
   const [details, setDetails] = useState(false);
   const services = reads.services.state === "read" ? reads.services.value : null;
   const view = sheetView({
@@ -124,7 +124,7 @@ export function ConnectionsSheet(props: SheetProps) {
     messages: props.messages,
     vault: props.vault,
     routes: props.routes,
-    takeover,
+    jobStatus,
     lists: listsRead.lists,
     listsLatest: listsRead.latest,
     schedules: reads.schedules,

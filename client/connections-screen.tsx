@@ -34,7 +34,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useGlide } from "./soft";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
-import { useTakeoverStatus } from "./sb-takeover-reads";
+import { useJobStatus } from "./sb-job-reads";
 import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
@@ -86,9 +86,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const messages = loaded(messagesDocument);
   const messagesValues = typeof messages === "string" ? null : messages;
   // Where the job is, with the other tabs' key and pace (MT6: where the document does not set it, the part says).
-  const takeover = known(useTakeoverStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null));
+  const jobStatus = known(useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null));
   const notes = usePairNotes(messagesValues, pace);
-  const listener = useListenerStatus(messagesValues, takeover, pace);
+  const listener = useListenerStatus(messagesValues, jobStatus, pace);
   const { projects, refs } = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -107,7 +107,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     messages,
     notes: notesRead(notes),
     listener: known(listener),
-    takeover,
+    jobStatus,
     now: Date.now(),
   });
   const view = connectionsView(model, state);

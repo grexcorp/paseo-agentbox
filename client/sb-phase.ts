@@ -1,5 +1,5 @@
 import type { Changed } from "../shared/settings";
-import type { TakeoverStatus } from "../shared/switchboard/rpc";
+import type { JobStatus } from "../shared/switchboard/rpc";
 import type { MessagesChange, Refusal, Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import type { Updatable } from "./settings-update";
@@ -63,14 +63,14 @@ export function writableDocument(state: Updatable<Settings>): PinnedDocument {
  * (starting, or the keys refused), since the part tries every 2 s, and while the part could not read the document
  * (`failed`); else not.
  */
-export function statusPollMs(values: Settings | null, status: TakeoverStatus | undefined, ms: number): number | false {
+export function statusPollMs(values: Settings | null, status: JobStatus | undefined, ms: number): number | false {
   if (values === null || status === undefined) return false;
   const key = phaseOf(values, status);
   return key !== "done" && (key === "failed" || jobHere(values)) ? ms : false;
 }
 
 /** The row of the table for a status read: `failed` where the part could not read the document, so nothing claims where the job is then. */
-function phaseOf(values: Pick<Settings, "activeIn">, status: TakeoverStatus): Exclude<PhaseKey, "reading"> {
+function phaseOf(values: Pick<Settings, "activeIn">, status: JobStatus): Exclude<PhaseKey, "reading"> {
   if (status.state === "unread") return "failed";
   if (!jobHere(values)) return "fresh";
   if (status.state === "active") return "done";
@@ -124,8 +124,8 @@ export interface PhaseRoute {
 /** What every surface shows and allows in one phase. */
 export interface PhaseView {
   key: PhaseKey;
-  /** Other tabs' one sentence, and whether it offers Open in Messages (where the Messages tab is the way on); null once done. */
-  note: { text: string; jump: boolean } | null;
+  /** Other tabs' one sentence, which offers Open in Messages (the Messages tab is the way on in every phase); null once done. */
+  note: string | null;
   /** The Overview's Scheduled runs and Messages tiles; null once done, when each says its own state. */
   tiles: { runs: PhaseTile; messages: PhaseTile } | null;
   /** The one sentence above the document's controls while they can't be used; null while they can. */
@@ -144,7 +144,6 @@ export interface PhaseView {
 
 interface Row {
   note: string;
-  jump: boolean;
   tile: { tone: Tone; pill: string; messages?: string };
   /** Shown while the document does not give the job here. */
   locked: string | null;
@@ -166,15 +165,15 @@ const T = PHASE_TEXTS;
  * says its own state.
  */
 const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
-  fresh: { note: T.fresh, jump: true, tile: { tone: "muted", pill: "Off", messages: T.optional }, locked: T.lockedOff, tokenLocked: null, away: { pill: "Off", text: T.jobOff, hint: T.turnOn } },
-  starting: { note: T.starting, jump: true, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater, away: null },
-  "keys-refused": { note: T.keysRefused, jump: true, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater, away: null },
-  reading: { note: T.reading, jump: true, tile: { tone: "muted", pill: "Checking" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Checking", text: T.reading, hint: T.routesLater } },
-  failed: { note: T.unread, jump: true, tile: { tone: "muted", pill: "Unknown" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Unknown", text: T.unreadShort, hint: T.logSaysWhy } },
+  fresh: { note: T.fresh, tile: { tone: "muted", pill: "Off", messages: T.optional }, locked: T.lockedOff, tokenLocked: null, away: { pill: "Off", text: T.jobOff, hint: T.turnOn } },
+  starting: { note: T.starting, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater, away: null },
+  "keys-refused": { note: T.keysRefused, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater, away: null },
+  reading: { note: T.reading, tile: { tone: "muted", pill: "Checking" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Checking", text: T.reading, hint: T.routesLater } },
+  failed: { note: T.unread, tile: { tone: "muted", pill: "Unknown" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Unknown", text: T.unreadShort, hint: T.logSaysWhy } },
 };
 
 /** What every surface shows and allows under the document as saved and the job's status. */
-export function phaseView(values: Pick<Settings, "activeIn">, status: Known<TakeoverStatus>): PhaseView {
+export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobStatus>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
   const settingsWritable = jobHere(values);
   const tokenWritable = key === "done";
@@ -184,7 +183,7 @@ export function phaseView(values: Pick<Settings, "activeIn">, status: Known<Take
   const away = settingsWritable ? null : row.away;
   return {
     key,
-    note: { text: row.note, jump: row.jump },
+    note: row.note,
     tiles: { runs: { tone, pill, line: row.note }, messages: { tone, pill, line: row.tile.messages ?? row.note } },
     locked: settingsWritable ? null : row.locked,
     tokenLocked: settingsWritable ? row.tokenLocked : null,
@@ -205,7 +204,7 @@ export function lockedText(view: PhaseView): string {
  * (`NOT_HERE`) is said in the phase's words under the document it was applied to (`lockedText`), so every surface
  * says it alike (MT1); every other refusal keeps its own sentence.
  */
-export function phaseWorded(change: (doc: Settings) => MessagesChange, status: Known<TakeoverStatus>): (doc: Settings) => Changed<Settings> {
+export function phaseWorded(change: (doc: Settings) => MessagesChange, status: Known<JobStatus>): (doc: Settings) => Changed<Settings> {
   return (doc) => {
     const changed = change(doc);
     return { values: changed.values, problem: wordedRefusal(changed.problem, doc, status) };
@@ -213,6 +212,6 @@ export function phaseWorded(change: (doc: Settings) => MessagesChange, status: K
 }
 
 /** A refusal of a write of `doc` in words: its own sentence, or for `NOT_HERE` the phase's (`phaseWorded`). */
-export function wordedRefusal(problem: Refusal | null, doc: Settings, status: Known<TakeoverStatus>): string | null {
+export function wordedRefusal(problem: Refusal | null, doc: Settings, status: Known<JobStatus>): string | null {
   return problem === null || typeof problem === "string" ? problem : lockedText(phaseView(doc, status));
 }

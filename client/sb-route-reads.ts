@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { listenerStatusRpc, pairNotesRpc, type PairNotes, type TakeoverStatus } from "../shared/switchboard/rpc";
+import { listenerStatusRpc, pairNotesRpc, type PairNotes, type JobStatus } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import { SB_LISTENER_KEY, SB_PAIR_NOTES_KEY } from "./keys";
 import { phaseView, type Known } from "./sb-phase";
@@ -67,9 +67,9 @@ export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNo
  * kept once nothing reads them (`gcTime` 0), so after a change back to settings read before the count starts again and
  * an answer from before the part applied it never counts as a second one (MT2).
  */
-export function useListenerStatus(values: Settings | null, takeover: Known<TakeoverStatus>, pace: Pace<ListenerStatus> = false): UseQueryResult<ListenerStatus> {
+export function useListenerStatus(values: Settings | null, jobStatus: Known<JobStatus>, pace: Pace<ListenerStatus> = false): UseQueryResult<ListenerStatus> {
   const getListener = useRpc(listenerStatusRpc);
-  const applied = values === null ? null : [phaseView(values, takeover).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
+  const applied = values === null ? null : [phaseView(values, jobStatus).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
   return useQuery({
     queryKey: [...SB_LISTENER_KEY, applied],
     queryFn: () => getListener({}),

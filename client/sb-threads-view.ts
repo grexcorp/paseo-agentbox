@@ -1,4 +1,4 @@
-import { REPLY_LIMIT, THREAD_DAYS, THREAD_STATES, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import { REPLY_LIMIT, THREAD_DAYS, THREAD_STATES, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
@@ -171,17 +171,17 @@ export interface ThreadsInput {
   /** Whether the document is still being loaded. */
   loading: boolean;
   /** Where the job is (the status RPC), for the phase's sentence. */
-  status: Known<TakeoverStatus>;
+  status: Known<JobStatus>;
   read: ThreadsRead;
   now: Date;
 }
 
 export interface ThreadsView {
   /**
-   * The screen's one sentence, and whether it offers Open in Messages: the job's phase's while this plugin does not
+   * The screen's one sentence, which offers Open in Messages: the job's phase's while this plugin does not
    * do the job (`phaseView`, as in every tab), that messages are off once it does; null while they are on.
    */
-  note: { text: string; jump: boolean } | null;
+  note: string | null;
   counts: string;
   updated: string | null;
   /** Why the threads can't be read; then no thread is shown. */
@@ -195,11 +195,11 @@ export interface ThreadsView {
 }
 
 /** The screen's one sentence: where the job is while it is not here, then whether messages are on. */
-function noteOf(values: Settings | null, loading: boolean, status: Known<TakeoverStatus>): ThreadsView["note"] {
-  if (values === null) return { text: loading ? PHASE_TEXTS.reading : PHASE_TEXTS.unread, jump: true };
+function noteOf(values: Settings | null, loading: boolean, status: Known<JobStatus>): ThreadsView["note"] {
+  if (values === null) return loading ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
   const note = phaseView(values, status).note;
   if (note !== null) return note;
-  return values.stage2Enabled ? null : { text: PHASE_TEXTS.messagesOff, jump: true };
+  return values.stage2Enabled ? null : PHASE_TEXTS.messagesOff;
 }
 
 /** The threads screen as `input` shows it. It only reads, so it shows the same whoever does the job. */

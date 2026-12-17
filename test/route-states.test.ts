@@ -12,7 +12,7 @@ import { settingsSchema as vaultSchema } from "../shared/settings";
 import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { fitsAsProvider } from "../shared/paseo-values";
 import { MAX_LIST, PairIndex, pairRule, sameProjectAllowed, settingsSchema as messagesSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
-import { inputs, LISTENING, read, TAKEOVER_ALONE } from "./connections.fixtures";
+import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
@@ -84,7 +84,7 @@ function messagesInputs(values: Settings, notes = 0): { values: Settings; reads:
   return {
     values,
     reads: {
-      status: TAKEOVER_ALONE,
+      status: JOB_ACTIVE,
       listener: read(LISTENING),
       token: read({ set: true, usable: true }),
       notes: read(notesFor(values, notes)),

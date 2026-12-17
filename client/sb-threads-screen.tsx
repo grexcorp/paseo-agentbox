@@ -10,7 +10,7 @@ import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_THREADS_KEY } from "./keys";
 import { useNav } from "./nav";
-import { useTakeoverStatus } from "./sb-takeover-reads";
+import { useJobStatus } from "./sb-job-reads";
 import { known } from "./sb-route-reads";
 import { THREAD_WORDS, threadLegend, THREADS_TEXTS, threadsRead, threadsView, type ThreadLine } from "./sb-threads-view";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
@@ -54,7 +54,7 @@ export function SbThreadsScreen(props: PluginScreenProps) {
 function Threads({ theme, host, navigation }: PluginScreenProps) {
   const settings = useSettings(settingsDefinition);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
-  const status = useTakeoverStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  const status = useJobStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
   const getThreads = useRpc(threadsRpc);
   // The key the Messages tab and the Overview read the threads under, so the three show one read.
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
@@ -77,11 +77,9 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
       </View>
       {view.note !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
-          <SettingsRow label={view.note.text}>
-            {/* Where the Messages tab is the way on (`phaseView`); while waiting Paseo's plugin list is. */}
-            {view.note.jump ? (
-              <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
-            ) : null}
+          <SettingsRow label={view.note}>
+            {/* The Messages tab is the way on in every phase (`phaseView`). */}
+            <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
           </SettingsRow>
         </AttentionCard>
       ) : null}

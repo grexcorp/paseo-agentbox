@@ -143,7 +143,7 @@ listening there and does not hold it back.
 
 ### TK5
 
-`takeover.status` says where the job is (`unread` while the part cannot read the document, `inactive` while the job is
+`job.status` says where the job is (`unread` while the part cannot read the document, `inactive` while the job is
 turned off, `starting` while the port is not bound yet or held by another program, `keys-refused` (TK4), `active`),
 once the settings applies under way have ended (within its time limit), so a bind still to come is not answered as
 another program holding the port.

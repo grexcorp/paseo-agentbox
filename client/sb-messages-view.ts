@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { Settings as VaultSettings } from "../shared/settings";
-import { PORT_RETRY_MS, type PairNotes, type ScheduleListRow, type TakeoverStatus, type ThreadRow, type tokenStatusRpc } from "../shared/switchboard/rpc";
+import { PORT_RETRY_MS, type PairNotes, type ScheduleListRow, type JobStatus, type ThreadRow, type tokenStatusRpc } from "../shared/switchboard/rpc";
 import { agentScheduleRules, agentUrl, PairIndex, RATE_LIMIT_DEFAULT, type PairRule, type Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import { count } from "./count";
@@ -31,7 +31,7 @@ export const MESSAGES_TEXTS = {
   intro: "Lets agents in projects that run apart message each other and set up their own schedules, through Agent Vault.",
   unreadSettings: "The messages settings can't be read right now. Read them again; if that does not help, the plugin log says why.",
   reload: "Reload",
-  takeover: {
+  job: {
     reading: PHASE_TEXTS.reading,
     unread: PHASE_TEXTS.unread,
     fresh: {
@@ -89,7 +89,7 @@ export const MESSAGES_TEXTS = {
       none: "Allow one project to message another in Connections.",
       /** Why the routes can't be checked, by the read that keeps them from it (`uncheckedBy`). */
       unread: {
-        takeover: PHASE_TEXTS.unread,
+        jobStatus: PHASE_TEXTS.unread,
         listener: "Whether messages are received can't be read right now, so the routes can't be checked.",
         notes: "Paseo's projects and providers can't be read right now, so the routes can't be checked.",
         /** That tab says what is wrong: the item leads there. */
@@ -198,9 +198,9 @@ export const MESSAGES_TEXTS = {
 // ---- where the job is ---------------------------------------------------------------------------------------------
 
 /** A button of the card of where the job is: each a write of the document (`switchTo`, `turnOff`). */
-export type TakeoverAction = keyof typeof MESSAGES_TEXTS.takeover.actions;
+export type JobAction = keyof typeof MESSAGES_TEXTS.job.actions;
 
-export interface TakeoverView {
+export interface JobCardView {
   /** Null while the status is read or can't be read: then no button. */
   phase: Phase | null;
   title: string;
@@ -208,19 +208,19 @@ export interface TakeoverView {
   /** A spinner before the title: the part waits for the listen port. */
   busy: boolean;
   /** The card's buttons, in their order; the last is the main one. */
-  actions: TakeoverAction[];
+  actions: JobAction[];
   /** Once the job is here: whether messages are on (the muted Off while they are off). */
   pill: { tone: Tone; word: string } | null;
   /** Behind More once the job is here: Turn Off. */
-  more: { action: { label: string; value: string; action: TakeoverAction } } | null;
+  more: { action: { label: string; value: string; action: JobAction } } | null;
 }
 
 /** How many projects have schedules set by agents switched on. */
 const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /** The card of where the job is, as the status RPC answers, under the document as saved now. */
-export function takeoverView(values: Settings, status: Known<TakeoverStatus>): TakeoverView {
-  const T = MESSAGES_TEXTS.takeover;
+export function jobCardView(values: Settings, status: Known<JobStatus>): JobCardView {
+  const T = MESSAGES_TEXTS.job;
   const empty = { busy: false, actions: [], pill: null, more: null };
   const { key: phase } = phaseView(values, status);
   if (phase === "reading" || phase === "failed") return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
@@ -240,7 +240,7 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>): T
 }
 
 /** The words of the job card's pill, so its slot is as wide as the widest. */
-export const TAKEOVER_PILL_WORDS: readonly string[] = ["Working", "Off"];
+export const JOB_PILL_WORDS: readonly string[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
 
@@ -250,7 +250,7 @@ export { notesOf, routeState, type RouteState } from "./sb-routes";
 
 /** What messages between projects read besides the document, each as the tab read it. */
 export interface MessagesReads {
-  status: Known<TakeoverStatus>;
+  status: Known<JobStatus>;
   listener: Known<ListenerStatus>;
   token: Known<TokenStatus>;
   notes: Known<PairNotes>;
@@ -300,7 +300,7 @@ export function routeStates(values: Settings, reads: MessagesReads): RouteState[
  * Where the job is, as the checklist needs it: from the status once read; while it is read or can't be, `done` where the
  * document gives the job here (the listener's own read then says what is received), else still read or not known.
  */
-function phaseFor(values: Settings, status: Known<TakeoverStatus>): PhaseKey {
+function phaseFor(values: Settings, status: Known<JobStatus>): PhaseKey {
   const { key } = phaseView(values, status);
   if (key !== "reading" && key !== "failed") return key;
   return values.activeIn !== "not-here" ? "done" : key;
@@ -413,7 +413,7 @@ export interface SbTile {
 }
 
 /** The tile while this plugin does not do the job, or while where the job is can't be told: the phase's (`phaseView`). */
-function phaseTile(id: SbTile["id"], values: Settings, status: Known<TakeoverStatus>): SbTile | null {
+function phaseTile(id: SbTile["id"], values: Settings, status: Known<JobStatus>): SbTile | null {
   const { tiles } = phaseView(values, status);
   return tiles === null ? null : { id, title: tabTitle(id), ...tiles[id] };
 }
@@ -423,7 +423,7 @@ function phaseTile(id: SbTile["id"], values: Settings, status: Known<TakeoverSta
  * a look (a question about a run, or set to tidy up and gone from Paseo) or wait for their first run; the phase's
  * sentence while this plugin does not do the job.
  */
-export function runsTile(values: Settings, list: Known<ScheduleList>, status: Known<TakeoverStatus>, now: Date): SbTile {
+export function runsTile(values: Settings, list: Known<ScheduleList>, status: Known<JobStatus>, now: Date): SbTile {
   const T = MESSAGES_TEXTS.tile;
   const phased = phaseTile("runs", values, status);
   if (phased !== null) return phased;
@@ -539,7 +539,7 @@ export const LISTENER_POLL_MS = 2000;
  * more (counted for the settings as now read, `listenerQuery`); never while listening as the document asks or before
  * a first read. It takes only the document's single fields it reads, no list, so it is no view over one (MT8).
  */
-export function listenerPollMs(values: Pick<Settings, "activeIn" | "stage2Enabled" | "listenAddress" | "listenPort">, status: Known<TakeoverStatus>, listener: ListenerStatus | undefined, answers: number): number | false {
+export function listenerPollMs(values: Pick<Settings, "activeIn" | "stage2Enabled" | "listenAddress" | "listenPort">, status: Known<JobStatus>, listener: ListenerStatus | undefined, answers: number): number | false {
   if (listener === undefined) return false;
   // Whether the job is here as the one table says it, which the listener's query key goes by too.
   const fit = listenerFit(values, listener, phaseView(values, status).settingsWritable);

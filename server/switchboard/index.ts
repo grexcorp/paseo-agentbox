@@ -18,10 +18,10 @@ import {
   pairNotesRpc,
   schedulesRpc,
   setTokenRpc,
-  takeoverStatusRpc,
+  jobStatusRpc,
   threadsRpc,
   tokenStatusRpc,
-  type TakeoverState,
+  type JobState,
 } from "../../shared/switchboard/rpc";
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
@@ -148,7 +148,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   const doesTheJob = (settings: Settings): boolean => assigned(settings) && stage2.portFor(settings) === "ours";
 
   /** Where the job is under `settings`, for the Messages tab; the status says `unread` where they could not be read. */
-  const stateOf = (settings: Settings): Exclude<TakeoverState, "unread"> => {
+  const stateOf = (settings: Settings): Exclude<JobState, "unread"> => {
     if (!assigned(settings)) return "inactive";
     const port = stage2.portFor(settings);
     return port === "ours" ? "active" : port === "refused" ? "keys-refused" : "starting";
@@ -422,13 +422,13 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // Like a change RPC it first waits for the applies under way, so a port still to be bound is not answered as held by
   // another program.
-  rpc(takeoverStatusRpc, "notAnswered", async (_input, { reads, applied }) => {
+  rpc(jobStatusRpc, "notAnswered", async (_input, { reads, applied }) => {
     await applied();
     const settings = await reads.settings();
-    unreadOnce("settings", settings.state === "unread", () => rpcText.failed(takeoverStatusRpc.name, settings.state === "unread" ? settings.error : null));
+    unreadOnce("settings", settings.state === "unread", () => rpcText.failed(jobStatusRpc.name, settings.state === "unread" ? settings.error : null));
     // An invalid document is the owner's to fix and is logged where stage 2 applies it; it gives the part no job.
     const values = settings.state === "ready" ? settings.values : null;
-    const state: TakeoverState = settings.state === "unread" ? "unread" : values === null ? "inactive" : stateOf(values);
+    const state: JobState = settings.state === "unread" ? "unread" : values === null ? "inactive" : stateOf(values);
     return { state };
   });
 

@@ -10,7 +10,7 @@ import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
 import { createHarness, openRequest, boundChecked } from "./harness";
 import { answer, createHost, openPart, prompt } from "./switchboard/harness";
-import { takeoverStatusRpc } from "../shared/switchboard/rpc";
+import { jobStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { propertyOptions } from "./property";
 import { addRun, archivedAgents, NOW, RUN_RECORD_KEY, runRecord, start, turnAfter } from "./switchboard/runs";
@@ -47,7 +47,7 @@ test("property: while the job is turned off, no run gets a run record, an archiv
       const { close } = await openPart({ host, settings, exec: fake.exec, deps: { now: () => new Date(NOW) } });
       try {
         // Once the settings are applied, so the case does not pass only by coming first.
-        assert.equal((await host.rpc(takeoverStatusRpc.name, {})).state, "inactive");
+        assert.equal((await host.rpc(jobStatusRpc.name, {})).state, "inactive");
         const run = addRun(host, {
           says: c.says,
           scheduleId: c.scheduleId,

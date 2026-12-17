@@ -27,7 +27,7 @@ import {
   pairNotesRpc,
   schedulesRpc,
   setTokenRpc,
-  takeoverStatusRpc,
+  jobStatusRpc,
   threadsRpc,
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
@@ -157,7 +157,7 @@ const RPC_INPUTS: Record<string, unknown> = {
   [listsRpc.name]: {},
   [pairNotesRpc.name]: {},
   [threadsRpc.name]: {},
-  [takeoverStatusRpc.name]: {},
+  [jobStatusRpc.name]: {},
 };
 
 /** The RPCs that would change something: while the job is turned off, they refuse with one sentence. */

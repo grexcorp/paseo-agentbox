@@ -42,7 +42,7 @@ import { typeScale } from "../client/type-scale";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
-import { anyHost, bigModel, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, withRoutes } from "./connections.fixtures";
+import { anyHost, bigModel, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, JOB_ACTIVE, withRoutes } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
@@ -109,7 +109,7 @@ function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<Shee
     messages: messagesOf(i),
     vault: typeof i.vault === "string" ? (i.vault === "loading" ? { state: "reading" } : { state: "failed" }) : read(i.vault),
     routes: model.routes ?? [],
-    takeover: i.takeover,
+    jobStatus: i.jobStatus,
     lists: read(LISTS),
     listsLatest: read(LISTS),
     schedules: read(SCHEDULES),
@@ -166,8 +166,8 @@ test("inactive-safe: while the job is not here, the sheet says so in its phase's
   // MT6: the document as Paseo creates it (where the job is not set): changes on a new host, also while the part has
   // not said what it does.
   const fresh = { ...messagesOf(given()), activeIn: null };
-  assert.equal(sheet("p-shop", { messages: fresh, takeover: TAKEOVER_ALONE }).editable, true);
-  assert.equal(sheet("p-shop", { messages: fresh, takeover: { state: "reading" } }).editable, true);
+  assert.equal(sheet("p-shop", { messages: fresh, jobStatus: JOB_ACTIVE }).editable, true);
+  assert.equal(sheet("p-shop", { messages: fresh, jobStatus: { state: "reading" } }).editable, true);
 });
 
 test("a project without the messages service: one sentence above Add the Service, and why it can't be added while the catalog is read, can't be read or does not list it; none with it, through a bundle, without a service chosen or while the Agent Vault settings are not known", () => {
@@ -493,7 +493,7 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
         messages: i.messages,
         vault: typeof i.vault === "string" ? { state: "failed" } : read(i.vault),
         routes: model.routes ?? [],
-        takeover: i.takeover,
+        jobStatus: i.jobStatus,
         lists: read(lists),
         listsLatest: read(lists),
         schedules: read({ schedules: [row("s1", projectId)], usable: true, listed: true }),
@@ -551,7 +551,7 @@ const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
  * a piece of the sheet is `id`), a function of those not imported from its module, the writes handed on under another
  * name or kept in a variable, the reads' delete used but as `useSheetWrites`' own, `useSheetWrites` exported or called
  * more than once, or an updater of `useSheetWrites` used but in its one `updateChanged` with the change it was given
- * (the messages document's with its refusal worded by the phase, `phaseWorded(change, takeover)`, MT1; the Agent Vault
+ * (the messages document's with its refusal worded by the phase, `phaseWorded(change, jobStatus)`, MT1; the Agent Vault
  * document's in the sheet's words, `addServiceWorded(change)`, as its preview says it).
  * Also the functions the sheet's writes call (`used`).
  */
@@ -630,7 +630,7 @@ function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
     const name = printed(updater.name);
     for (const use of nodesIn(source).filter((n): n is ts.Identifier => ts.isIdentifier(n) && n.text === name && n !== updater.name)) {
       const call = use.parent;
-      const given = name === "updateMessages" ? "phaseWorded(change, takeover)" : "addServiceWorded(change)";
+      const given = name === "updateMessages" ? "phaseWorded(change, jobStatus)" : "addServiceWorded(change)";
       const ok = ts.isCallExpression(call) && printed(call.expression) === "updateChanged" && call.arguments[0] === use && printed(call.arguments[1]!) === given;
       if (!ok) problems.push(`${name} used as ${printed(call)}`);
     }
@@ -673,9 +673,9 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     plant("updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, addServiceWorded((doc) => ({ values: doc, problem: null })), SETTINGS_TEXTS.notSaved)"),
     // Add the Service's refusal worded otherwise than its preview says it.
     plant("updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)", "updateChanged(updateVault, ownWords(change), SETTINGS_TEXTS.notSaved)"),
-    plant("updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
-    plant("updateChanged(updateMessages, phaseWorded(change, takeover), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
-    plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, takeover, close, reads.remove);"),
+    plant("updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
+    plant("updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then })", "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)), { stay: true, then })"),
+    plant("const [details, setDetails] = useState(false);", "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, jobStatus, close, reads.remove);"),
     // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
     plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),
     plant("writes.messages((doc) => setRouteDetails(doc, id, to, { model }))", "writes.messages((doc) => setRouteDetails(doc, to, id, { model }))"),
@@ -825,7 +825,7 @@ function manySheet(n: number, out: number, providers: number, models: number): S
     agentSchedules: { p0: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: range(MAX_APPROVED).map((i) => ({ provider: `${agent.provider}/${agent.model}-${i}`, mode: "plan" })) } },
   });
   const notes = read(messages.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({ rule: { fromProject, toProject, provider, model, mode }, notes: [] })));
-  const model = connectionsModel({ ...given(), projects, boxes: "failed", vault: "loading", claude: "loading", messages, notes, listener: read(LISTENING), takeover: TAKEOVER_ALONE });
+  const model = connectionsModel({ ...given(), projects, boxes: "failed", vault: "loading", claude: "loading", messages, notes, listener: read(LISTENING), jobStatus: JOB_ACTIVE });
   const lists = read(manyLists(projects, providers, models));
   const schedules = read({ schedules: [], usable: true, listed: true });
   return {
@@ -834,7 +834,7 @@ function manySheet(n: number, out: number, providers: number, models: number): S
     messages,
     vault: { state: "reading" },
     routes: model.routes ?? [],
-    takeover: TAKEOVER_ALONE,
+    jobStatus: JOB_ACTIVE,
     lists,
     listsLatest: lists,
     schedules,
@@ -1033,7 +1033,7 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
         messages,
         vault: { state: "reading" },
         routes,
-        takeover: i.takeover,
+        jobStatus: i.jobStatus,
         lists: read(lists),
         listsLatest: read(lists),
         schedules,

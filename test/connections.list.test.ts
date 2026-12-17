@@ -20,7 +20,7 @@ import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, bigModel, component, inputs, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, withRoutes } from "./connections.fixtures";
+import { answer, anyHost, bigModel, component, inputs, params, read, ROUTES, stringsIn, JOB_ACTIVE, withRoutes } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { sourcesIn } from "./sources";
 import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
@@ -514,8 +514,8 @@ const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "
 
 /** The one home of the two reads a route's state needs (`usePairNotes`, `useListenerStatus`), shared with the Messages tab. */
 const ROUTE_READS = "client/sb-route-reads.ts";
-/** The one read of where the job is (the takeover's status), shared with the other tabs (MT6). */
-const TAKEOVER_READS = "client/sb-takeover-reads.ts";
+/** The one read of where the job is (the job's status), shared with the other tabs (MT6). */
+const JOB_STATUS_READS = "client/sb-job-reads.ts";
 
 /**
  * The one home of the sheet's requests: Paseo's lists while the job is here, and while a sheet is open the agent
@@ -560,11 +560,11 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       const allowed =
         (file === "client/box-list.ts" && arg === "boxesRpc") ||
         (file === ROUTE_READS && (arg === "pairNotesRpc" || arg === "listenerStatusRpc")) ||
-        (file === TAKEOVER_READS && arg === "takeoverStatusRpc") ||
+        (file === JOB_STATUS_READS && arg === "jobStatusRpc") ||
         (file === SHEET_READS && SHEET_RPCS.includes(arg!));
       if (!allowed) problems.push(`${file}: ${call}`);
     }
-    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS && file !== TAKEOVER_READS && file !== SHEET_READS) {
+    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS && file !== JOB_STATUS_READS && file !== SHEET_READS) {
       problems.push(`${file} runs a query`);
     }
     for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
@@ -1300,11 +1300,11 @@ test("inactive-safe: while the job is not here, one sentence of its phase says s
   const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
   const jump = { label: "Open in Messages", tab: "messages" };
   // Turned off.
-  const phases = [{ takeover: TAKEOVER_ALONE, notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump }, pill: "Off" }];
-  for (const { takeover, notice, pill } of phases) {
+  const phases = [{ jobStatus: JOB_ACTIVE, notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump }, pill: "Off" }];
+  for (const { jobStatus, notice, pill } of phases) {
     for (const stage2Enabled of [true, false]) {
       for (const pairs of [values.pairs, []]) {
-        const given = { ...ROUTES, takeover, messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs } };
+        const given = { ...ROUTES, jobStatus, messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs } };
         const what = `${pill}: messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
         for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) assert.deepEqual(view(given, { pivot }).notices, [notice], `${what}, ${pivot}`);
         const model = connectionsModel(inputs(given));
@@ -1388,16 +1388,16 @@ function routeReadsCheck(screen: string): void {
   assert.deepEqual(declared.map((d) => printed(d.name)), ["{ answer, pace }"]);
   const calls = (name: string) => nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
   assert.deepEqual(calls("usePairNotes").map((c) => c.arguments.map(printed)), [["messagesValues", "pace"]], "usePairNotes");
-  assert.deepEqual(calls("useListenerStatus").map((c) => c.arguments.map(printed)), [["messagesValues", "takeover", "pace"]], "useListenerStatus");
+  assert.deepEqual(calls("useListenerStatus").map((c) => c.arguments.map(printed)), [["messagesValues", "jobStatus", "pace"]], "useListenerStatus");
   assert.deepEqual(initializers(tab, "messagesValues").map(printed), ['typeof messages === "string" ? null : messages']);
   assert.deepEqual(initializers(tab, "messages").map(printed), ["loaded(messagesDocument)"]);
   assert.deepEqual(initializers(tab, "messagesDocument").map(printed), ["useSettings(messagesDefinition)"]);
-  // Where the job is: the one read of the takeover's status, with the other tabs' key (the document's revision).
-  assert.deepEqual(initializers(tab, "takeover").map(printed), ['known(useTakeoverStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null))']);
+  // Where the job is: the one read of the job's status, with the other tabs' key (the document's revision).
+  assert.deepEqual(initializers(tab, "jobStatus").map(printed), ['known(useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null))']);
   const model = calls("connectionsModel");
   assert.equal(model.length, 1);
   const given = objectOf(model[0]!.arguments[0]);
-  assert.deepEqual(["messages", "notes", "listener", "takeover"].map((key) => given.get(key)), ["messages", "notesRead(notes)", "known(listener)", "takeover"]);
+  assert.deepEqual(["messages", "notes", "listener", "jobStatus"].map((key) => given.get(key)), ["messages", "notesRead(notes)", "known(listener)", "jobStatus"]);
   // The hooks come from their one home, the screen makes no query of its own.
   const source = parseSource(SCREEN_FILE, screen);
   const from = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-route-reads"');
@@ -1410,7 +1410,7 @@ test("the screen reads the messages document and a route's two reads with the Me
   routeReadsCheck(screen);
   for (const [line, instead] of [
     ["const notes = usePairNotes(messagesValues, pace);", "const notes = usePairNotes(messagesValues, 2000);"],
-    ["const listener = useListenerStatus(messagesValues, takeover, pace);", "const listener = useListenerStatus(messagesValues, takeover);"],
+    ["const listener = useListenerStatus(messagesValues, jobStatus, pace);", "const listener = useListenerStatus(messagesValues, jobStatus);"],
     ["const { answer, pace } = useBoxList();", "const { answer } = useBoxList();\n  const pace = 1000;"],
   ]) {
     assert.throws(() => routeReadsCheck(commentedOut(screen, line!, instead!)), assert.AssertionError, line);
