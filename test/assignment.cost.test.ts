@@ -108,13 +108,14 @@ const rows = ({ values, ids, catalog }: ReturnType<ReturnType<typeof vault>>) =>
 
 /**
  * Budgets in milliseconds for the rows, about midway (by ratio) between one index per list and a walk of the catalog
- * per row: on a quiet machine about 90, 260 and 800 ms against 1400, 4100 and 13800 ms (in 100 bundles; each service its
- * own bundle walked 11400 ms at 1000 projects).
+ * per row, so a CI machine under load (the stress job took 283 ms at 1000) holds them and the walk still fails them by
+ * about 3.5 times: with the index about 90 to 140, 330 and 1100 ms, the walk 1400, 4300 and 14200 ms (in 100 bundles;
+ * each service its own bundle walked 11500 ms at 1000 projects).
  */
 const ROWS: ReadonlyArray<[number, number]> = [
-  [1000, 250],
-  [3000, 700],
-  [10_000, 2200],
+  [1000, 400],
+  [3000, 1200],
+  [10_000, 4000],
 ];
 
 test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own bundle", () => {
@@ -122,20 +123,27 @@ test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are ma
   underOnLongList("the rows, each service its own bundle", "projects", ROWS, vault(EACH_ITS_OWN), rows);
 });
 
-/** The bundle count at the cap: about 0.5 ms against 13 ms with each service its own bundle. */
-const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
 /**
- * The picker per drawing at the cap: about 3 ms against 230 to 270 ms; on bundles that share hosts about 10 to 20 ms
- * against 65 to 600 ms; with one bundle or 49 that leave out nearly every service, about 12 ms (ten hints, one run of
- * the list each) against 270 to 310 ms. Their runs are short; where the members clash in a chain each hint and folded
- * preview is a whole run, timed against `CHAIN_AT_CAP` below.
+ * The bundle count at the cap takes well under a millisecond, too short to time against a fixed budget on a busy
+ * machine, so each timed call counts `COUNT_RUNS` times; for the ten runs, about 4 ms against 100 ms for the walk per
+ * bundle with each service its own bundle, the budget midway (by ratio).
  */
-const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 30]];
+const COUNT_RUNS = 10;
+const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 20]];
+/**
+ * The picker per drawing at the cap with nothing assigned and with a list of its own: with each service its own
+ * bundle about 6 to 11 ms against 210 to 260 ms for the walk per card, the budget midway (by ratio), four times the
+ * measured. In 100 bundles it takes about 3 to 5 ms, and the walk only 19 to 25 ms.
+ */
+const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 45]];
 
 test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own", () => {
   const count = (catalog: readonly CatalogService[]) => bundleGroups(catalog).filter((g) => g.bundle !== null).length;
-  underOnLongList("the bundle count, catalog in 100 bundles", "services", AT_CAP, () => IN_100_BUNDLES, count);
-  underOnLongList("the bundle count, each service its own bundle", "services", AT_CAP, () => EACH_ITS_OWN, count);
+  const counted = (catalog: readonly CatalogService[]) => {
+    for (let i = 0; i < COUNT_RUNS; i++) count(catalog);
+  };
+  underOnLongList(`the bundle count, catalog in 100 bundles, ${COUNT_RUNS} times`, "services", AT_CAP, () => IN_100_BUNDLES, counted);
+  underOnLongList(`the bundle count, each service its own bundle, ${COUNT_RUNS} times`, "services", AT_CAP, () => EACH_ITS_OWN, counted);
   for (const [shape, catalog] of [["in 100 bundles", IN_100_BUNDLES], ["each service its own bundle", EACH_ITS_OWN]] as const) {
     const { values } = vault(catalog)(1);
     underOnLongList(`the picker, nothing assigned, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, []));
@@ -156,13 +164,22 @@ const ownAndAll = () =>
   }));
 const ownInPairs = () => bundled(1).map((s, i) => ({ ...s, hostPattern: `h${Math.floor(i / 2)}.example` }));
 
+/**
+ * The picker per drawing at the cap on bundles that share hosts: each card's preview about 4 to 9 ms, the hints
+ * (at most ten, one short run of the list each) about 10 to 18 ms, against 280 to 890 ms for the walk per card and per
+ * service before (commit cae5359; 270 to 310 ms for the hints before their cap, commit c59363f). The budget holds four
+ * times the slowest measured (the CI stress job took 42 ms on the 49 bundles) and the walk fails it by 3.5 times or
+ * more. Where the members clash in a chain each hint and folded preview is a whole run, timed against `CHAIN_AT_CAP`.
+ */
+const SHARED_HOSTS_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 80]];
+
 test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host", () => {
-  underOnLongList("the picker, bundle all beside a bundle of its own per service", "services", PICKER_AT_CAP, ownAndAll, (c) => pickerView(c, [bundleEntry("all")]));
-  underOnLongList("the picker, 50 single services, each service its own bundle in pairs on one host", "services", PICKER_AT_CAP, ownInPairs, (c) =>
+  underOnLongList("the picker, bundle all beside a bundle of its own per service", "services", SHARED_HOSTS_AT_CAP, ownAndAll, (c) => pickerView(c, [bundleEntry("all")]));
+  underOnLongList("the picker, 50 single services, each service its own bundle in pairs on one host", "services", SHARED_HOSTS_AT_CAP, ownInPairs, (c) =>
     pickerView(c, range(MAX_ENTRIES).map((i) => name("s", 2 * i))),
   );
-  underOnLongList("the picker's hints, two whole bundles on the same hosts", "services", PICKER_AT_CAP, () => rivals(MAX_CATALOG), (c) => pickerView(c, both));
-  underOnLongList("the picker's hints, a whole bundle on one host", "services", PICKER_AT_CAP, () => services(MAX_CATALOG, "s", "all", () => "h.example"), (c) =>
+  underOnLongList("the picker's hints, two whole bundles on the same hosts", "services", SHARED_HOSTS_AT_CAP, () => rivals(MAX_CATALOG), (c) => pickerView(c, both));
+  underOnLongList("the picker's hints, a whole bundle on one host", "services", SHARED_HOSTS_AT_CAP, () => services(MAX_CATALOG, "s", "all", () => "h.example"), (c) =>
     pickerView(c, [bundleEntry("all")]),
   );
   // One single service and a whole bundle that leaves out every other service: one "Use … instead" row each.
@@ -173,14 +190,14 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundle
   underOnLongList(
     "the picker's hints, a single service on one host and a whole bundle on that host",
     "services",
-    PICKER_AT_CAP,
+    SHARED_HOSTS_AT_CAP,
     leftOutBy("h.example", (n) => services(n, "m", "all", () => "h.example")),
     (c) => pickerView(c, ["r-00000", bundleEntry("all")]),
   );
   underOnLongList(
     "the picker's hints, a single service on two hosts and a whole bundle half on each",
     "services",
-    PICKER_AT_CAP,
+    SHARED_HOSTS_AT_CAP,
     leftOutBy("h1.example, h2.example", (n) => [
       ...services(Math.ceil(n / 2), "p", "all", () => "h1.example"),
       ...services(Math.floor(n / 2), "q", "all", () => "h2.example"),
@@ -193,7 +210,7 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundle
   underOnLongList(
     `the picker's hints, a single service on one host and ${cards} whole bundles on that host`,
     "services",
-    PICKER_AT_CAP,
+    SHARED_HOSTS_AT_CAP,
     leftOutBy("h.example", (n) => services(n, "m", "", () => "h.example").map((s, i) => ({ ...s, bundles: [bundleNames[i % cards]!] }))),
     (c) => pickerView(c, ["r-00000", ...bundleNames.map(bundleEntry)]),
   );
@@ -204,11 +221,12 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundle
  * choice reaches every later member and each hint, and each folded card's preview, is a whole run of the list. The
  * bound per drawing is one run for the reach, one per folded card's preview (at most `MAX_ENTRIES` - 1) and one per
  * hint row (at most `MAX_PREFER_ROWS`), not one per member or bundle: about 40 to 50 ms with ten hints and 105 to 110 ms
- * with 49 folded cards, against 900 to 1140 ms for the walk per card and per service before (commits ecc5754 and
- * cae5359). Each budget is about three times the measured, so a busy CI machine holds it and that walk still fails it.
+ * with 49 folded cards, against 1050 to 1140 ms for the walk per card and per service before (commits ecc5754 and
+ * cae5359). Each budget is about midway (by ratio): three to four times the measured, so a busy CI machine holds it,
+ * and the walk fails it by about three times (49 folded cards) to six (ten hints).
  */
-const CHAIN_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 120]];
-const CHAIN_FOLDED_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 320]];
+const CHAIN_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 170]];
+const CHAIN_FOLDED_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 340]];
 
 /** `n` services of bundle `a` in a chain, `i-…` on `k{i}` and `k{i+1}`, from `first` on. */
 const chain = (n: number, first = 0) =>
