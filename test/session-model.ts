@@ -359,8 +359,8 @@ export class World {
   instance = 0;
   /** The connection in use when the plugin was last stopped. */
   private apiAtStop: number | null = null;
-  /** When the plugin was last stopped. */
-  private stopAt: number | null = null;
+  /** When the plugin was last started anew after a stop; null until then. */
+  private restartAt: number | null = null;
   private time = 0;
   /** The plugin's periodic upkeep, run by `time` events. */
   private upkeep: (() => void) | null = null;
@@ -473,6 +473,7 @@ export class World {
     if (!this.stopped) throw new Error("restart() needs a stop first");
     this.stopped = false;
     this.stopRead = false;
+    this.restartAt = this.tick();
     this.start();
   }
 
@@ -865,7 +866,7 @@ export class World {
         if (this.stopped || !this.stopPlugin) return;
         this.stopped = true;
         this.apiAtStop = this.apis.at(-1)?.k ?? null;
-        this.stopAt = this.tick();
+        this.restartAt = null;
         const op = this.op(tag, "stop", (x) => x.asked < (op.end ?? Infinity));
         op.short = e.short ?? false;
         this.stopRead = e.readShort ?? false;
@@ -1050,17 +1051,15 @@ export class World {
 
   /**
    * The connection was replaced (S1-lost): the plugin retired it, or it was in use at the stop and the
-   * settings saved before the stop make another connection (a change the stop overtook; the next
-   * start uses the new one). A stop that cannot read the settings in time retires no client, so its
-   * retirement alone does not tell.
+   * next start uses another one (a change the stop overtook). A stop that cannot read the settings in
+   * time retires no client, so its retirement alone does not tell. Before the next start, only a
+   * retired connection counts.
    */
   private replaced(api: ApiRec): boolean {
     if (api.retired !== null) return true;
-    if (api.k !== this.apiAtStop || this.stopAt === null) return false;
-    const saved = nth(this.history, this.historyAt(this.stopAt)).values;
-    return (["infisicalUrl", "projectId", "clientIdFile", "clientSecretFile"] as const).some(
-      (f) => saved[f] !== api.settings[f],
-    );
+    if (api.k !== this.apiAtStop || this.restartAt === null) return false;
+    const next = nth(this.history, this.historyAt(this.restartAt)).values;
+    return connectionKey(next) !== connectionKey(api.settings);
   }
 
   /**

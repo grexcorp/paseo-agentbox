@@ -651,3 +651,32 @@ test("example: a session request without an answer at a stop that overtakes a co
   assert.equal(line.length, 1, "the stop's log says the sessions of the connection in use may stay");
   assert.deepEqual(found, []);
 });
+
+test("example: a session request without an answer at a stop that overtakes a connection change is not excused when the connection changes back before the next start", async () => {
+  // As the example above, but after the stop the connection changes back to the one in use at the
+  // stop, so the next start uses it again: it was not replaced, and its lost session must not be
+  // excused as one of a replaced connection; the next start's check for leftovers revokes it. Before
+  // the fix, S1-lost judged by the settings saved at the stop and excused it, so a plugin whose next
+  // start left it active went unnoticed.
+  const found = await example(["S1-lost"], async (w, pacer) => {
+    pacer.hold(CREATE_REQUEST);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    w.run({ t: "connection", to: "A-other", pick: 0 }, 1);
+    await w.quiet();
+    pacer.hold(STOP_BUDGET);
+    pacer.hold(LIST_SESSIONS_ANSWER);
+    w.run({ t: "stop", short: true, readShort: true }, 2);
+    const op = lastOp(w);
+    w.run({ t: "glitch", mock: "A", n: 2, lost: true }, 3);
+    pacer.release(CREATE_REQUEST);
+    await waitUntil(w, () => pacer.waiting(LIST_SESSIONS_ANSWER) > 0 && pacer.waiting(STOP_BUDGET) > 0);
+    assert.equal(w.sessions.filter((s) => s.lost).length, 1, "Infisical created the session");
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(LIST_SESSIONS_ANSWER);
+    await settleManual(w);
+    w.run({ t: "connection", to: "A", pick: 0 }, 4);
+  });
+  assert.deepEqual(found, []);
+});
