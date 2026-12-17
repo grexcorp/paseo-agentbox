@@ -21,7 +21,11 @@ export default defineConfig(
       '@typescript-eslint': tseslint.plugin,
     },
     rules: {
-      '@typescript-eslint/no-floating-promises': 'error',
+      // node:test's test() resolves when the test ends, pass or fail, and never rejects (owner decision 2026-12-17).
+      '@typescript-eslint/no-floating-promises': [
+        'error',
+        { allowForKnownSafeCalls: [{ from: 'package', name: 'test', package: 'node:test' }] },
+      ],
     },
   },
 );
