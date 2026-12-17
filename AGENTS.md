@@ -19,8 +19,9 @@ Paseo plugin "Agent Vault for Infisical".
   owner's config folder. Run it only when the owner asks. `npm run smoke` is offline and part of `npm run check`.
 - Publishing runs only through the tag workflow (CONTRIBUTING.md, "Releasing"); `npm login` and `npm publish` are
   never run in the agent's box.
-- Run heavy local commands (a test file, the typecheck, `npm run setup`, the build check, `npm run check`) through
-  `scripts/locked.sh`: a lock shared by every session on this repository, so two test runs never share the machine.
+- Run heavy local commands (a test file, the typecheck, the lint (typed, it loads the whole program), `npm run setup`,
+  the build check, `npm run check`) through `scripts/locked.sh`: a lock shared by every session on this repository,
+  so two test runs never share the machine.
   What runs locally: CONTRIBUTING.md.
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
   there: Paseo's plugin format wants them there.

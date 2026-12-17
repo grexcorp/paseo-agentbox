@@ -882,7 +882,7 @@ export class World {
         () => this.note(`owner ${what}: failed`),
       ),
     );
-    this.track(done);
+    void this.track(done);
   }
 
   private rename(key: "beta" | "gamma"): void {

@@ -1808,6 +1808,34 @@ test("C12: the turn a moved agent's message to go on starts is its own, not some
   assert.ok(!logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${logs.join(" | ")}`);
 });
 
+test("a stop whose Claude accounts settings subscription ends with a rejection that is no error logs it and still ends", async () => {
+  const { stop, logs } = start(
+    {},
+    {
+      plugin: (server, deps) => {
+        const register = server.registerSettings.bind(server);
+        server.registerSettings = ((definition: { id: string }) => {
+          const handle = register(definition as Parameters<typeof register>[0]);
+          if (definition.id !== claudeSettingsDefinition.id) return handle;
+          return { ...handle, subscribe: () => () => Promise.reject(undefined) };
+        }) as typeof server.registerSettings;
+        return createPlugin(server, deps);
+      },
+    },
+  );
+  const unhandled: unknown[] = [];
+  const heard = (reason: unknown) => void unhandled.push(reason);
+  process.on("unhandledRejection", heard);
+  try {
+    await stop();
+    // The log line is written in the catch that would throw on a reason that is no error.
+    await until(() => logs.some((l) => l.includes("could not end the Claude accounts settings subscription: undefined")), "the unsubscribe's rejection is logged");
+  } finally {
+    process.off("unhandledRejection", heard);
+  }
+  assert.deepEqual(unhandled, []);
+});
+
 test("C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold", async () => {
   const first = start({ autoSwitch: true });
   await first.h.rpc("agent-vault.claude.check", {});

@@ -85,7 +85,6 @@ export default function contribute(client: PluginClientContext) {
       client.addWorkspaceRowBadgeItem({ id: "services", title: "Agent Vault services", icon: "KeyRound", Component: VaultBadge }),
     );
   }
-  return () => {
-    for (const remove of removers) remove();
-  };
+  // A remover may answer with a promise; Paseo gets them all, so a failed removal is not lost.
+  return () => Promise.all(removers.map((remove) => remove())).then(() => undefined);
 }
