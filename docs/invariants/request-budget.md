@@ -135,7 +135,7 @@ workspace's note, each answering at the timer of the bound it declares while its
 part's turn handler; RB3 for `answerWithin`), and measured in every test: `PluginStop.host` starts a deadline over the
 bound when it calls a handler (handed to the handler in its context) and logs one line naming the hook when the handler
 still runs `BOUND_SLACK_MS` (100 ms) after it, measured on the clock whose timers end the handler at its bound
-(`HookShare.clock`: `laterClock` for the handlers that end through `later`, so a test whose `later` never fires measures
+(`HookShare.clock`: `laterClock` for the handlers that end through `later` alone, so a test whose `later` never fires measures
 no bound nothing ends them at; the monotonic clock for the others), and the test harnesses fail any test whose plugin logs it ("RB2: a hook
 handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a
 handler that keeps it"). An await added to a handler without a time limit so fails a test that makes it wait past the

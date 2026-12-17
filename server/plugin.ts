@@ -597,7 +597,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!granted && !account) return undefined;
     const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
     return { ...request, env };
-  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), clock: onLater });
+  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) });
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
   host.addHook("terminal.create.before", async ({ request }, { paseo }) => {

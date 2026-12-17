@@ -175,8 +175,8 @@ export interface HookShare {
   boundMs: number;
   /**
    * The clock whose timers end the handler at its own bound, which the stop measures the bound on: `laterClock` of
-   * the `later` a handler hands to `answerWithin` or times a deadline with. The monotonic one when not named (a
-   * handler whose own time limits run on it). So a test whose `later` fires only when the test fires it measures no
+   * the `later` a handler hands to `answerWithin`, when that alone ends it. The monotonic one when not named (a
+   * handler whose own time limits run on it, also in part, as an open's launch time limit). So a test whose `later` fires only when the test fires it measures no
    * bound that nothing in the test ends the handler at, and a busy machine cannot make it pass one.
    */
   clock?: Clock;
