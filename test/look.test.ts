@@ -760,3 +760,115 @@ test("a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on And
   assert.equal(liveSizers("client/x.tsx", shape).length, 1);
   assert.deepEqual(liveSizers("client/x.tsx", shape.replace("<MoreToggle open={o}", "<MoreToggle disabled open={o}")), []);
 });
+
+// L11: the soft transitions. One home moves a value (client/soft.tsx, with client/motion.ts's length and curve);
+// the five places use it, and each part that opens keeps its spacing inside, so closing ends without a jump.
+
+const ANIMATED_MOVES = /^Animated\.(timing|spring|decay|parallel|sequence|stagger|loop|delay)$/;
+const readClient = (file: string) => readFileSync(join(ROOT, file), "utf8");
+
+/** Where `code` (the file `file`) starts an Animated move or names React Native's Easing, each as `file: code`. */
+function movesIn(file: string, code: string): string[] {
+  return nodesIn(parseSource(file, code)).flatMap((n) => {
+    if (ts.isPropertyAccessExpression(n) && ANIMATED_MOVES.test(printed(n))) return [`${file}: ${printed(n)}`];
+    if (ts.isIdentifier(n) && n.text === "Easing") return [`${file}: Easing`];
+    return [];
+  });
+}
+
+/** What opens each SoftPart under `node`, in source order. */
+const softParts = (node: ts.Node) => jsxIn(node, "SoftPart").map((p) => p.attributes.get("open"));
+
+/** Parts under `node` drawn only while `flag` holds or does not (`flag ? <…> : …`, `flag && <…>`): opened at once. */
+function shownOnlyWhen(node: ts.Node, flag: string): string[] {
+  const conditions = new Set([flag, `!${flag}`]);
+  const isJsx = (e: ts.Expression): boolean => {
+    while (ts.isParenthesizedExpression(e)) e = e.expression;
+    return ts.isJsxElement(e) || ts.isJsxSelfClosingElement(e) || ts.isJsxFragment(e);
+  };
+  return nodesIn(node).flatMap((n) => {
+    if (ts.isConditionalExpression(n) && conditions.has(printed(n.condition)) && (isJsx(n.whenTrue) || isJsx(n.whenFalse))) return [printed(n).slice(0, 80)];
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && conditions.has(printed(n.left)) && isJsx(n.right)) return [printed(n).slice(0, 80)];
+    return [];
+  });
+}
+
+/** Each element of `code` (the file `file`) that holds a SoftPart and spaces its children with a gap, as `file: <Tag style>`. */
+function softPartsInGaps(file: string, code: string): string[] {
+  return jsxIn(parseSource(file, code)).flatMap((element) =>
+    element.elements.some((child) => child.tag === "SoftPart") && /\b(gap|rowGap)\s*:/.test(element.attributes.get("style") ?? "")
+      ? [`${file}: <${element.tag} style={${element.attributes.get("style")}}>`]
+      : [],
+  );
+}
+
+test("L11: the soft transitions have one home: only client/soft.tsx moves a value, with client/motion.ts's length and curve, and Reduce Motion turns it off", () => {
+  assert.deepEqual(sourcesIn(["client"]).flatMap(([file, code]) => movesIn(file, code)), ["client/soft.tsx: Animated.timing"]);
+  const soft = parseSource("client/soft.tsx", readClient("client/soft.tsx"));
+  const timing = nodesIn(soft).find((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "Animated.timing");
+  assert.ok(timing, "client/soft.tsx: Animated.timing(value, config)");
+  const config = objectOf(timing.arguments[1]);
+  assert.deepEqual([...config.keys()].sort(), ["duration", "easing", "toValue", "useNativeDriver"]);
+  assert.equal(config.get("easing"), "motionEasing");
+  assert.equal(config.get("useNativeDriver"), "false");
+  assert.match(config.get("duration")!, /^moveMs\(/);
+  const calls = nodesIn(soft).filter(ts.isCallExpression).map(printed);
+  assert.ok(calls.some((c) => c.startsWith("AccessibilityInfo.isReduceMotionEnabled(")), "reads Reduce Motion");
+  assert.ok(calls.some((c) => c.startsWith('AccessibilityInfo.addEventListener("reduceMotionChanged"')), "follows a change of Reduce Motion");
+  // A part on its way closed is neither reached nor read: hidden on iOS, Android and the web.
+  const hidden = jsxIn(soft).filter((e) => e.attributes.has("accessibilityElementsHidden"));
+  assert.ok(hidden.length > 0 && hidden.every((e) => e.attributes.has("importantForAccessibility") && e.attributes.has("aria-hidden")), "a closing part is hidden from screen readers");
+});
+
+test("L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", () => {
+  const row = functionIn("client/boxes-screen.tsx", "Row");
+  assert.deepEqual(softParts(row), ["open", "advanced"]);
+  assert.deepEqual(shownOnlyWhen(row, "open"), []);
+  assert.deepEqual(shownOnlyWhen(row, "advanced"), []);
+});
+
+test("L11: an own group of the Boxes tab opens and closes softly, the folding sections of Scheduled runs and the threads screen at once", () => {
+  const folding = functionIn("client/visuals.tsx", "FoldingSection");
+  assert.deepEqual(
+    jsxIn(folding, "SoftPart").map((p) => [p.attributes.get("open"), p.attributes.get("still")]),
+    [["!collapsed", "!soft"]],
+  );
+  assert.deepEqual(shownOnlyWhen(folding, "collapsed"), []);
+  const softOf = (file: string) => jsxIn(parseSource(file, readClient(file)), "FoldingSection").map((s) => s.attributes.get("soft") ?? "none");
+  assert.deepEqual(softOf("client/boxes-screen.tsx"), ["true"]);
+  assert.deepEqual(softOf("client/sb-runs-screen.tsx"), ["none"]);
+  assert.deepEqual(softOf("client/sb-threads-screen.tsx"), ["none"]);
+});
+
+test("L11: the Agent Vault tab's Connection settings open and close as a SoftPart, not at once", () => {
+  const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
+  assert.deepEqual(softParts(source), ["setupOpen"]);
+  assert.deepEqual(shownOnlyWhen(source, "setupOpen"), []);
+});
+
+test("L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", () => {
+  const file = "client/connections-screen.tsx";
+  const glides = (fn: ts.Node) => nodesIn(fn).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useGlide").map(printed);
+  const node = functionIn(file, "MapNodeButton");
+  assert.equal(glides(node).length, 2, `the node's dimming and its highlight: ${glides(node).join(", ")}`);
+  // No longer set at once: a dimmed node's opacity and a selected node's edge colour.
+  const atOnce = nodesIn(node)
+    .filter((n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && /^(opacity|borderColor)$/.test(propertyName(n.name) ?? ""))
+    .map(printed)
+    .filter((p) => /node\.(dimmed|selected)/.test(p));
+  assert.deepEqual(atOnce, []);
+  assert.equal(jsxIn(functionIn(file, "MapLines"), "MapLine").length, 1, "MapLines draws each line as a MapLine");
+  assert.equal(glides(functionIn(file, "MapLine")).length, 1, "a line's strength fades");
+});
+
+test("L11: the gap check finds a SoftPart in a container that spaces its children with a gap", () => {
+  const code = 'const A = ({ a }: { a: boolean }) => (\n  <View style={{ padding: 4, gap: 8 }}>\n    <Text>x</Text>\n    <SoftPart open={a}>\n      <Text>y</Text>\n    </SoftPart>\n  </View>\n);\n';
+  assert.deepEqual(softPartsInGaps("client/a.tsx", code), ["client/a.tsx: <View style={{ padding: 4, gap: 8 }}>"]);
+  assert.deepEqual(softPartsInGaps("client/a.tsx", code.replace("gap: 8", "marginTop: 8")), []);
+});
+
+test("L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside the part", () => {
+  const files = sourcesIn(["client"]);
+  assert.ok(files.flatMap(([file, code]) => jsxIn(parseSource(file, code), "SoftPart")).length >= 4, "the four parts that open: More, Advanced, an own group, Connection settings");
+  assert.deepEqual(files.flatMap(([file, code]) => softPartsInGaps(file, code)), []);
+});
