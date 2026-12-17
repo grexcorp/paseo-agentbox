@@ -8,7 +8,7 @@ import { PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type Pha
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, runsDoc, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
-import { listenerFit, notesIndex, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
+import { listenerFit, notesIndex, ROUTE_TEXTS, routeRules, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -288,12 +288,15 @@ export interface CheckItem {
 export const CHECK_JUMPS = ["connections", "vault"] as const satisfies readonly TabId[];
 export type CheckJump = (typeof CHECK_JUMPS)[number];
 
-/** The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its ID). */
+/**
+ * The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its
+ * ID): one per route (`routeRules`), so both tabs count the same routes.
+ */
 export function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
   const services: Known<RouteServices> = reads.vault.state === "read" ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } } : reads.vault;
   const pairs = new PairIndex(values);
   const notesFor = notesIndex(reads.notes);
-  return values.pairs.map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesFor(rule), services }, pairs));
+  return [...routeRules(values).values()].map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesFor(rule), services }, pairs));
 }
 
 /**
@@ -363,7 +366,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   let routesJump: CheckJump | null = null;
   if (!on) routes = { state: "waiting", hint: C.startsOnceOn };
   else if (phase !== "done") routes = jobUnknown(phase) ?? { state: "waiting", hint: C.routes.notSwitched };
-  else if (values.pairs.length === 0) routes = { state: "todo", hint: C.routes.none };
+  else if (routeRules(values).size === 0) routes = { state: "todo", hint: C.routes.none };
   else {
     const states = routeStates(values, reads);
     const working = states.filter((s) => s.word === "Working").length;
@@ -480,7 +483,7 @@ export function messagesTile(values: Settings, reads: MessagesReads & { threads:
     reads.listener.value.reason !== "missing";
   if (stopped) return tile("danger", "Problem", T.notReceived);
   // Routes that exist and do not work are no step left: they need a look.
-  const todo = items.filter((item) => item.state === "todo" && !(item.step === "routes" && values.pairs.length > 0));
+  const todo = items.filter((item) => item.state === "todo" && !(item.step === "routes" && routeRules(values).size > 0));
   if (todo.length > 0) {
     const step = T.step[todo[0]!.step];
     const notDone = items.filter((item) => item.state !== "done").length;

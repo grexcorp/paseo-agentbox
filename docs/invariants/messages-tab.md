@@ -95,6 +95,8 @@ no note (the server's notes on pair rules: a sending or receiving project Paseo 
 message does not reach by the request path's own rule, `messageTargets` (SN1): its name listed for another project too,
 or no root path; a provider or model not offered) and, with a messages service chosen, both its projects having it by
 the Agent Vault document (still read or not readable: Checking or Unknown, in both tabs).
+Both tabs count the same routes (`routeRules` in `client/sb-routes.ts`): a route per pair of projects, by its first
+rule, so two rules for one pair are one route, and a rule without a project at one end is none.
 A route Checking or Unknown names the read it waits for or lacks (`unread`: the listener, the notes or the Agent Vault
 document, in that order), and both tabs go by one answer to which read keeps the routes from being checked
 (`uncheckedBy` in `client/sb-routes.ts`): the checklist's routes item names that read, and when it is the Agent Vault
@@ -145,6 +147,8 @@ and those of the read hooks it calls from their one home (`usePairNotes` and `us
   read, also those of the read hooks it calls in another file"
 - "one state per route in both tabs: the Messages checklist and tile count a route as working exactly when Connections
   shows it Working, a project without the messages service included"
+- "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
+  a rule without a project as none"
 - "MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and the
   jump's slot is as wide as the widest of CHECK_JUMPS"
 - "L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the

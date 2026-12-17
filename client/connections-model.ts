@@ -2,12 +2,12 @@ import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
-import { PairIndex, type PairRule, type Settings as MessagesSettings } from "../shared/switchboard/settings";
+import { PairIndex, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { phaseView, type Known as Read, type PhaseView } from "./sb-phase";
-import { notesIndex, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
+import { notesIndex, routeRules, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
 
 /*
  * What the Connections tab knows about the host, before any list or map is made of it: each
@@ -223,12 +223,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
  */
 function routesOf(list: readonly ModelProject[], messages: MessagesSettings, away: PhaseView["routes"], inputs: Inputs): ModelRoute[] {
   const byId = new Map(list.map((p) => [p.id, p]));
-  const first = new Map<string, PairRule>();
-  for (const rule of messages.pairs) {
-    if (rule.fromProject === "" || rule.toProject === "") continue;
-    const key = `${rule.fromProject}>${rule.toProject}`;
-    if (!first.has(key)) first.set(key, rule);
-  }
+  const first = routeRules(messages);
   const end = (id: string): RouteEnd => {
     const p = byId.get(id);
     return { id, title: p?.title ?? id, listed: p !== undefined };
