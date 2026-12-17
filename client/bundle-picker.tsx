@@ -21,7 +21,7 @@ import { assignmentEntrySchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
 import { CoverageBand } from "./visuals";
-import { names, pickerView, type PickerCard } from "./bundle-picker-view";
+import { MAX_PREFER_ROWS, names, pickerView, type PickerCard } from "./bundle-picker-view";
 
 function serviceHint(service: CatalogService): string {
   const parts = [service.type === "mcp" ? "MCP" : "HTTP"];
@@ -113,7 +113,7 @@ export function BundlePicker({
     );
   };
 
-  const card = ({ group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer }: PickerCard) => {
+  const card = ({ group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer, moreLeftOut }: PickerCard) => {
     const key = group.bundle ?? "";
 
     if (group.bundle === null) {
@@ -177,6 +177,16 @@ export function BundlePicker({
             }
           />
         ))}
+        {moreLeftOut > 0 ? (
+          prefer.length > 0 ? (
+            <SettingsRow label={`and ${moreLeftOut} more left out`} />
+          ) : (
+            <SettingsRow
+              label={`${count(moreLeftOut, "service")} left out`}
+              hint={`“Use … instead” is offered for the first ${MAX_PREFER_ROWS} left out, on the cards above`}
+            />
+          )
+        ) : null}
         <SettingsAction
           label="Single services"
           hint={isOpen ? undefined : whole ? "See what the bundle brings, or pick parts of it" : "Pick services one by one"}

@@ -124,7 +124,11 @@ test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are ma
 
 /** The bundle count at the cap: about 0.5 ms against 13 ms with each service its own bundle. */
 const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
-/** The picker per drawing at the cap: about 3 ms against 230 to 270 ms; on bundles that share hosts about 10 to 20 ms against 65 to 600 ms. */
+/**
+ * The picker per drawing at the cap: about 3 ms against 230 to 270 ms; on bundles that share hosts about 10 to 20 ms
+ * against 65 to 600 ms; with one bundle or 49 that leave out nearly every service, about 12 ms (ten hints, one run of
+ * the list each) against 270 to 310 ms.
+ */
 const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 30]];
 
 test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own", () => {
@@ -151,7 +155,7 @@ const ownAndAll = () =>
   }));
 const ownInPairs = () => bundled(1).map((s, i) => ({ ...s, hostPattern: `h${Math.floor(i / 2)}.example` }));
 
-test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts and a whole bundle on one host", () => {
+test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host", () => {
   underOnLongList("the picker, bundle all beside a bundle of its own per service", "services", PICKER_AT_CAP, ownAndAll, (c) => pickerView(c, [bundleEntry("all")]));
   underOnLongList("the picker, 50 single services, each service its own bundle in pairs on one host", "services", PICKER_AT_CAP, ownInPairs, (c) =>
     pickerView(c, range(MAX_ENTRIES).map((i) => name("s", 2 * i))),

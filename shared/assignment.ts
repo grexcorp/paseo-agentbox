@@ -189,15 +189,13 @@ interface Rerun {
   has(name: string, seq: number): boolean;
   /** The first service chosen before step `seq` on one of `keys` with another name than `name`. */
   firstClash(name: string, keys: readonly string[], seq: number): Holder | null;
-  /** The services it leaves out that the first run leaves out nowhere, in the order it meets them. */
-  newlyOut: string[];
 }
 
 /**
- * The run of `expandEntries` on one list, the one home of its rule. The picker asks it what another list with the same
- * whole bundles and other single entries changes: what a bundle switched whole would leave out (`wouldLeaveOut`) and
- * what the list leaves out that this one does not (`newlyLeftOut`), each at the cost of what changes, not of a new
- * run (CONTRIBUTING.md, "More than linear work on text or lists from outside"; invariant A11).
+ * The run of `expandEntries` on one list, the one home of its rule. The picker asks it, per card, what a bundle switched
+ * whole would leave out (`wouldLeaveOut`) for a list with the same whole bundles and other single entries: it runs again
+ * only the members a changed choice reaches, which a chain of clashes can make every member up to that bundle
+ * (CONTRIBUTING.md, "More than linear work on text or lists from outside"; invariant A11).
  */
 export class Expansion<T extends Listed = CatalogService> {
   private readonly chosen: string[] = [];
@@ -214,7 +212,6 @@ export class Expansion<T extends Listed = CatalogService> {
   private readonly singles: Map<string, T>;
   /** The list's whole bundles in the order the run takes them, each with its first step. */
   private readonly bundles: Array<{ bundle: string; start: number }> = [];
-  private leftOutNames: ReadonlySet<string> | null = null;
   private stepIndex: StepIndex | null = null;
 
   constructor(
@@ -272,11 +269,11 @@ export class Expansion<T extends Listed = CatalogService> {
     return { services: [...this.chosen].sort(), dropped: [...this.dropped], leftOut: [...this.leftOut] };
   }
 
-  /** Whether `other` names the same whole bundles as this list (`bundle` not among them). */
-  private sameBundles(other: readonly string[], bundle: string | null = null): boolean {
+  /** Whether `other` names the same whole bundles as this list and `bundle` is not among them. */
+  private sameBundles(other: readonly string[], bundle: string): boolean {
     const otherBundles = new Set(other.filter(isBundleEntry).map(bundleOf));
     const own = new Set(this.bundles.map((b) => b.bundle));
-    return (bundle === null || !own.has(bundle)) && otherBundles.size === own.size && [...own].every((b) => otherBundles.has(b));
+    return !own.has(bundle) && otherBundles.size === own.size && [...own].every((b) => otherBundles.has(b));
   }
 
   /**
@@ -310,18 +307,6 @@ export class Expansion<T extends Listed = CatalogService> {
   }
 
   /**
-   * The services the run of `other` leaves out and this run leaves out nowhere, in the order the run of `other` meets
-   * them, for a list `other` with this list's whole bundles and its own single entries.
-   */
-  newlyLeftOut(other: readonly string[]): string[] {
-    if (!this.sameBundles(other)) {
-      const before = (this.leftOutNames ??= new Set(this.leftOut.map((l) => l.service)));
-      return [...new Set(expandEntries(other, this.index).leftOut.map((l) => l.service))].filter((n) => !before.has(n));
-    }
-    return this.rerun(other, this.steps.length).newlyOut;
-  }
-
-  /**
    * The run of `other`'s single entries and this list's whole bundles up to step `until`, as far as it differs from
    * this run. Only the members whose fate a changed choice can change are run again, in their order: a chosen one
    * when a service of another name is chosen before it on one of its keys or one of its name is, a left-out one when
@@ -330,7 +315,6 @@ export class Expansion<T extends Listed = CatalogService> {
    * fares the same.
    */
   private rerun(other: readonly string[], until: number): Rerun {
-    const before = (this.leftOutNames ??= new Set(this.leftOut.map((l) => l.service)));
     const steps = (this.stepIndex ??= stepIndex(this.steps));
     const otherSingles = other === this.entries ? this.singles : this.singlesOf([...other].sort());
     // The other run's holders of each key and choices of each name where they differ from this run's, and the steps
@@ -402,22 +386,15 @@ export class Expansion<T extends Listed = CatalogService> {
       }
       return first;
     };
-    const newlyOut: string[] = [];
-    const reported = new Set<string>();
     for (let seq = queue.pop(); seq !== undefined; seq = queue.pop()) {
       const step = this.steps[seq]!;
       let chosen = false;
       if (!has(step.name, seq)) {
-        const clash = firstClash(step.name, step.keys, seq) !== null;
-        if (clash && !before.has(step.name) && !reported.has(step.name)) {
-          reported.add(step.name);
-          newlyOut.push(step.name);
-        }
-        chosen = !clash;
+        chosen = firstClash(step.name, step.keys, seq) === null;
       }
       if (chosen !== (step.fate === "chosen")) change(step.name, step.keys, seq, chosen);
     }
-    return { has, firstClash, newlyOut };
+    return { has, firstClash };
   }
 }
 
