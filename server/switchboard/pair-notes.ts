@@ -5,7 +5,7 @@
 // whose target a message reaches.
 import type { Lists, PairNoteKind, PairNotes } from "../../shared/switchboard/rpc";
 import type { PairRule } from "../../shared/switchboard/settings";
-import { firstBy } from "./first-by";
+import { firstBy } from "../../shared/first-by";
 import { messageTargets, type Targets, type Unreached } from "./targets";
 import { pairNoteText } from "./texts";
 

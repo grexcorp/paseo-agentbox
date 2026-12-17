@@ -25,6 +25,7 @@ import type { ModelRoute } from "./connections-model";
 import { CONNECTION_TEXTS, sentence } from "./connections-texts";
 import { lockedText, PHASE_TEXTS, phaseView, type Known } from "./sb-phase";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
+import { firstBy } from "../shared/first-by";
 import { lacksService } from "./sb-routes";
 import { modelRef, paseoTime, splitModelRef } from "../shared/paseo-values";
 import { dayClock } from "./clock";
@@ -169,13 +170,6 @@ interface ProviderEntry {
 interface ProviderIndex {
   options: Offered;
   get: (provider: string) => ProviderEntry | null;
-}
-
-/** A map of `items` by `key`, the first where a key comes twice, as `find` gives it. */
-function firstBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T> {
-  const by = new Map<string, T>();
-  for (const item of items) if (!by.has(key(item))) by.set(key(item), item);
-  return by;
 }
 
 /**

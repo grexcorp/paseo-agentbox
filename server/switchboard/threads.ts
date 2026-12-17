@@ -1,7 +1,7 @@
 // The threads screen's read (Switchboard's GLOSSARY "Threads screen"): the threads of the last 7 days as the screen
 // lists them. It only reads; a row carries no message or reply text, the plugin never reads one.
 import { REPLY_LIMIT, type ThreadRow } from "../../shared/switchboard/rpc";
-import { firstBy } from "./first-by";
+import { firstBy } from "../../shared/first-by";
 import { THREAD_KEY, THREAD_LIFETIME_MS, verifyThread } from "./keys";
 import type { Reads } from "./reads";
 import type { ThreadState } from "./thread-state";

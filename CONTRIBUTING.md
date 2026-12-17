@@ -805,7 +805,7 @@ Switchboard's files and the part's own by their size before they are read, and r
 byte, so a file that grows after the check is refused, not read whole (`readPrivateFile` in
 `server/switchboard/private-file.ts`).
 The part looks an item up in Paseo's lists, which have no cap, through a map made once by one helper (`firstBy` in
-`server/switchboard/first-by.ts`), never by a walk per item: the pair rule check (`pairNotes`), the threads screen
+`shared/first-by.ts`), never by a walk per item: the pair rule check (`pairNotes`), the threads screen
 (`readThreads`), the agent instructions (`instructionsFor`) and the schedule list (`readScheduleList`) (SN7, SN8).
 The Connections map counts its lines' crossings with its lanes sorted across once and found by binary search, so the
 work is about (lines + lanes) x log(lanes) (`crossings` in `client/connections-map.ts`), and works out where its lines

@@ -4,7 +4,7 @@
 // pair rules (`pairNotes`) all go by it, so a route the screens call working is one a message reaches, and the
 // instructions name only targets a message reaches (CONTRIBUTING.md, "Known classes": display against the code that
 // runs).
-import { firstBy } from "./first-by";
+import { firstBy } from "../../shared/first-by";
 import type { PaseoProject } from "./reads";
 
 /** The project a message's `to` names, or why it names none: no project by that name, or more than one. */
