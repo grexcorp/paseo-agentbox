@@ -301,3 +301,23 @@ The stop's begin does not undo a record already decided (P2).
   the one expected, and the accounts part hands it the wait its decision saw" (source check,
   `test/claude.model.test.ts`), with its own test "C12: the waiting record's source check finds a raw write, a write
   outside its functions, a compare with another record and a wait ended elsewhere"
+
+### C13
+
+The Claude accounts tab and its overview tiles are linear in the lists they read, of which only the accounts have a cap
+(`MAX_ACCOUNTS`): each account's checks, the models it was checked with and their checks, the agents, the switches
+and the waiting agents. An account's card works out its general state once and judges each model it was checked with
+from it (`modelState` in `shared/claude-model.ts`, which `stateFor` judges by too), never by working the general state
+out again per model; a line of the switch log or of the waiting agents is one lookup in the capped accounts; and a
+clock time is told through formats made once (`clock` and `dayClock` in `client/clock.ts`), as making one per call
+costs about a tenth of a millisecond per line.
+
+**Test:**
+
+- "C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in
+  a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts
+  and projects at their caps" and "C13: the switch log's and the waiting agents' lines at the schema's limits are made
+  in a fixed budget: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their
+  cap" (`underOnLongList` in `test/linear-cost.ts`)
+- "C13: clock and dayClock, from formats made once, say what the locale's own formatting of each time says"
+  (`test/claude.view.test.ts`)
