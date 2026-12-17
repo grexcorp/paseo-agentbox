@@ -25,6 +25,8 @@ with one sentence.
 While the card names changes made here since the copy (phase `back`) Copy Again asks first (`takeoverConfirm` in the
 view model says which button asks in which phase): what it replaces, then Cancel, which writes nothing, or Copy Again; in
 `copied` (a switch back with nothing changed here too) and `unsaved` it runs at once.
+Its test checks only `takeoverConfirm` against the phase the card shows, not that the card's button goes through the
+dialog or that Cancel writes nothing: screens have no render tests, and `client/sb-messages-screen.tsx` wires the dialog.
 The status's own `unread` values (the server's boundary, TK5) count as can't be read: `phaseOf` maps them to `failed`,
 by exhaustive switches the type checker keeps complete, wherever the phase depends on them (where the job is; whether it
 came from Switchboard while it is not done; the copy's record and whether Switchboard is on the host while it is not
