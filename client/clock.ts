@@ -1,10 +1,27 @@
 /**
- * The formats of the reader's zone, made once: `toLocaleTimeString` and the like make a new one on every call, which
- * costs about a tenth of a millisecond, so a list of a few thousand lines would take a second.
+ * Clock times in the reader's zone, without making a format per call: `toLocaleTimeString` and the like make one on
+ * every call, which costs about a tenth of a millisecond, so a list of a few thousand lines would take a second. The
+ * hour, minute, weekday and date come from the `Date`'s own getters, so they follow the reader's zone as it is now,
+ * also after it changed; only the names of the weekdays and months come from a format, made once in UTC, where they
+ * do not depend on the zone.
  */
-const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
-const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const WEEKDAYS = names({ weekday: "short" }, 7, (i) => Date.UTC(1970, 0, 4 + i)); // 4 January 1970 was a Sunday.
+const MONTHS = names({ month: "short" }, 12, (i) => Date.UTC(1970, i, 15));
+
+function names(options: Intl.DateTimeFormatOptions, count: number, at: (i: number) => number): string[] {
+  const format = new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
+  return Array.from({ length: count }, (_, i) => format.format(at(i)));
+}
+
+/** "17:40": en-GB's two-digit hour and minute. */
+function timeOf(date: Date): string {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/** Whether `date` holds a time; a `Date` past its range or of NaN holds none, and the locale calls it "Invalid Date". */
+function valid(date: Date): boolean {
+  return !Number.isNaN(date.getTime());
+}
 
 /**
  * A clock time in the reader's zone, such as "17:40", with the weekday when it is not today. Only
@@ -13,9 +30,11 @@ const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "sho
  */
 export function clock(at: number, now: number): string {
   const date = new Date(at);
-  const time = TIME.format(date);
-  const sameDay = new Date(now).toDateString() === date.toDateString();
-  return sameDay ? time : `${WEEKDAY.format(date)} ${time}`;
+  const today = new Date(now);
+  // What the locale's own formatting said: no day is the same as a valid one.
+  if (!valid(date)) return valid(today) ? "Invalid Date Invalid Date" : "Invalid Date";
+  const sameDay = today.getFullYear() === date.getFullYear() && today.getMonth() === date.getMonth() && today.getDate() === date.getDate();
+  return sameDay ? timeOf(date) : `${WEEKDAYS[date.getDay()]} ${timeOf(date)}`;
 }
 
 /**
@@ -24,5 +43,6 @@ export function clock(at: number, now: number): string {
  */
 export function dayClock(at: number): string {
   const date = new Date(at);
-  return `${DAY_MONTH.format(date)} ${TIME.format(date)}`;
+  if (!valid(date)) return "Invalid Date Invalid Date";
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${timeOf(date)}`;
 }

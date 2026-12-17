@@ -306,11 +306,12 @@ The stop's begin does not undo a record already decided (P2).
 
 The Claude accounts tab and its overview tiles are linear in the lists they read, of which only the accounts have a cap
 (`MAX_ACCOUNTS`): each account's checks, the models it was checked with and their checks, the agents, the switches
-and the waiting agents. An account's card works out its general state once and judges each model it was checked with
-from it (`modelState` in `shared/claude-model.ts`, which `stateFor` judges by too), never by working the general state
-out again per model; a line of the switch log or of the waiting agents is one lookup in the capped accounts; and a
-clock time is told through formats made once (`clock` and `dayClock` in `client/clock.ts`), as making one per call
-costs about a tenth of a millisecond per line.
+and the waiting agents.
+An account's card works out its general state once and judges each model it was checked with from it (`modelState`
+in `shared/claude-model.ts`, which `stateFor` judges by too), never by working the general state out again per model;
+a line of the switch log or of the waiting agents walks only the capped accounts.
+A clock time is told without making a format per call (`clock` and `dayClock` in `client/clock.ts`, which say why),
+in the reader's zone as it is now, and as the locale's own formatting tells it, also for a time no date holds.
 
 **Test:**
 
@@ -319,5 +320,5 @@ costs about a tenth of a millisecond per line.
   and projects at their caps" and "C13: the switch log's and the waiting agents' lines at the schema's limits are made
   in a fixed budget: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their
   cap" (`underOnLongList` in `test/linear-cost.ts`)
-- "C13: clock and dayClock, from formats made once, say what the locale's own formatting of each time says"
-  (`test/claude.view.test.ts`)
+- "C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says,
+  in the reader's zone as it is now, and for a time no date holds" (`test/claude.view.test.ts`)

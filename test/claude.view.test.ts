@@ -243,8 +243,8 @@ test("the tab says how often an agent is moved at most by the pause the move dec
 
 /**
  * The sizes of the tab's lists, each with its budget in milliseconds: n checks and n models checked per account, n
- * agents, switches and waiting agents. Linear work takes about a third of each budget; a walk over the general checks
- * per model checked took 5 seconds at the first.
+ * agents, switches and waiting agents. Linear work took 70, 260 and 700 ms; a walk over the general checks per model
+ * checked took 5 seconds at the first.
  */
 const TAB_SIZES: ReadonlyArray<[number, number]> = [
   [1_000, 200],
@@ -252,7 +252,7 @@ const TAB_SIZES: ReadonlyArray<[number, number]> = [
   [10_000, 1_800],
 ];
 
-/** The sizes of the switch log and the waiting agents, a line for each, with budgets as `TAB_SIZES`. */
+/** The sizes of the switch log and the waiting agents, a line for each, with budgets as `TAB_SIZES`: linear work took 7, 23 and 62 ms. */
 const LINE_SIZES: ReadonlyArray<[number, number]> = [
   [1_000, 30],
   [3_000, 80],
@@ -300,17 +300,27 @@ test("C13: the switch log's and the waiting agents' lines at the schema's limits
   });
 });
 
-test("C13: clock and dayClock, from formats made once, say what the locale's own formatting of each time says", () => {
-  const legacyTime = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const time = fc.integer({ min: Date.UTC(2000, 0, 1), max: Date.UTC(2100, 0, 1) });
-  fc.assert(
-    fc.property(time, fc.integer({ min: -8 * DAY, max: 8 * DAY }), (at, ahead) => {
-      const date = new Date(at);
-      const sameDay = new Date(at + ahead).toDateString() === date.toDateString();
-      const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
-      assert.equal(clock(at, at + ahead), sameDay ? legacyTime(date) : `${weekday} ${legacyTime(date)}`);
-      assert.equal(dayClock(at), `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${legacyTime(date)}`);
-    }),
-    propertyOptions({ seed: 32, numRuns: 500 }),
-  );
+test("C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's zone as it is now, and for a time no date holds", () => {
+  const localeTime = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const valid = fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2200, 0, 1) });
+  const time = fc.oneof(valid, valid, fc.constantFrom(NaN, Infinity, 1e18, -1e18));
+  const zone = fc.constantFrom("UTC", "Europe/Berlin", "America/New_York", "Asia/Tokyo", "Asia/Kathmandu", "Australia/Lord_Howe", "Pacific/Kiritimati");
+  const before = process.env.TZ;
+  try {
+    fc.assert(
+      fc.property(zone, time, fc.integer({ min: -8 * DAY, max: 8 * DAY }), (tz, at, ahead) => {
+        // Node takes a new zone from TZ at once, as the app does when the system's zone changes.
+        process.env.TZ = tz;
+        const date = new Date(at);
+        const sameDay = new Date(at + ahead).toDateString() === date.toDateString();
+        const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
+        assert.equal(clock(at, at + ahead), sameDay ? localeTime(date) : `${weekday} ${localeTime(date)}`);
+        assert.equal(dayClock(at), `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${localeTime(date)}`);
+      }),
+      propertyOptions({ seed: 32, numRuns: 1000 }),
+    );
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
