@@ -7,12 +7,14 @@ import { boxesView, NO_TAB_STATE, type TabProject } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsModel, loaded, type ConnectionsModel } from "../client/connections-model";
 import type { BoxJob } from "../shared/box-actions";
-import { claudeSettingsSchema } from "../shared/claude-settings";
+import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
+import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { notesOf, routeState } from "../client/sb-routes";
 import { PHASE_TEXTS } from "../client/sb-phase";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, BOXES, CHECKED, inputs, iso, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_BESIDE } from "./connections.fixtures";
+import { underOnLongList } from "./linear-cost";
+import { answer, anyHost, bigInputs, BOXES, CHECKED, inputs, iso, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_BESIDE } from "./connections.fixtures";
 
 const project = (m: ConnectionsModel, title: string) => {
   const found = m.projects.find((p) => p.title === title);
@@ -125,6 +127,22 @@ test("N1: the model has every project of the host once, sorted by title, and cou
     }),
     params,
   );
+});
+
+/**
+ * The budget in milliseconds of the model made at the schema's limits, at 100, 300 and `MAX_PROJECTS` projects.
+ * Measured on a quiet machine at the sizes: about 8, 9 and 30 ms, the cold first call at 100 about 35 ms; with every
+ * account's card made anew for each project, about 170 to 200 ms already at 100 and 1.8 s at 1000, so it fails at the
+ * first.
+ */
+const MODEL_BUDGETS: ReadonlyArray<[number, number]> = [
+  [100, 90],
+  [300, 100],
+  [MAX_PROJECTS, 300],
+];
+
+test("N1: the model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, and an account of their own out of 20, each with a token date", () => {
+  underOnLongList("connectionsModel", `projects with ${MAX_ENTRIES} services each and an account of their own out of ${MAX_ACCOUNTS}`, MODEL_BUDGETS, bigInputs, connectionsModel);
 });
 
 test("N2: names only: no string of the model holds an address, a token-like value or a path of the settings or the box list", () => {

@@ -820,7 +820,8 @@ service in `connectionsView` read; N10, N4).
 Every view over lists from outside stands in a cost test: one that makes it from lists at the schema's limits, a list
 without a cap far past any real host, within a fixed budget that a walk per item fails (`underOnLongList` in
 `test/linear-cost.ts`); a new view comes with its cost test.
-The Connections list and map stand in one (N4, N10, N11); the views that do not yet are open below.
+The Connections model, list and map stand in one (N1, N4, N10, N11); the model makes the accounts' cards once, not
+per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` in `client/boxes-view.ts`) and stands in one
 too (B10).
@@ -830,11 +831,8 @@ has no cap before that work (planned: a linear check, and a cap `MAX_CATALOG` th
 work; server side); the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
 `readPrivateFile`; server side); the views not in a cost test yet, each with a walk over one list per item of another
-(planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): the
-Connections model makes every account's card anew for each project to say how it gets its account (`howOf` in
-`connectionsModel` through `claudeProjectView`: about 1.7 s per drawing at 1000 projects with 20 accounts, each with a
-token date, and 1000 projects with an account of their own), a project's sheet and
-the lines of removed projects walk the projects and the rules per route (`sheetView` and `leftOf` in
+(planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): a
+project's sheet and the lines of removed projects walk the projects and the rules per route (`sheetView` and `leftOf` in
 `client/connections-sheet-view.ts`), Scheduled runs and its tile walk the document's schedules per schedule Paseo
 lists (`runsView`, `runsTile`), a route's state walks the rules and the notes per route (`pairRule` and `notesOf`,
 through `routeState`), and the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
@@ -870,6 +868,9 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`), which also needs 
   services each, none shared, in each of its four orders, with and without a search, and with every row opened" and
   "N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for
   it, in the list's order, for any host and search"
+- N1 in `test/connections.model.test.ts`: "N1: the model at the schema's limits is made in a fixed budget: 100, 300 and
+  1000 projects with 50 services each, none shared, and an account of their own out of 20, each with a token date"
+  (`underOnLongList` in `test/linear-cost.ts`)
 - `test/same-data.test.ts` (each kind of data, and "sameData: its work is linear in the size of the data: two equal
   lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `underOnLongList`)
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and

@@ -78,6 +78,9 @@
   are found through an index, as on the map, instead of a walk over all projects for each service (making the list
   took about 1.8 s per drawing at 300 projects with 50 services each and 22 s at 1000, now well under a tenth of a
   second at 1000). The list by Claude accounts is made the same way.
+- The Connections tab no longer slows down with many projects and Claude accounts: it words how each project gets its
+  account from the accounts' cards made once, not anew for each project (about 1.8 s per drawing at 1000 projects
+  with 20 accounts, each with a token date, now about 30 ms).
 - Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
   waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
   message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the

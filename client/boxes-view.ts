@@ -714,17 +714,32 @@ export function claudeProjectView(
   projectId: string,
   now: number,
 ): ClaudeProjectView | null {
-  if (!settings || settings.accounts.length === 0) return null;
-  const name = chosenAccount(settings, projectId);
-  const view = name === null ? undefined : accountViews(settings, status, now).find((v) => v.name === name);
-  if (!view) return { kind: "none", text: BOX_TEXTS.noAccount };
-  return {
-    kind: "account",
-    title: view.title,
-    mark: view.mark,
-    how: settings.projectAccounts[projectId] === name ? BOX_TEXTS.ownAccount : BOX_TEXTS.activeAccount,
-    pill: view.pill,
-    meters: view.meters,
-    notice: view.notice,
+  return claudeProjectViews(settings, status, now)(projectId);
+}
+
+/**
+ * `claudeProjectView` for many projects: the accounts' cards are made once, at the first project that needs them, and
+ * found by name, so a view of every project makes them once, not once per project.
+ */
+export function claudeProjectViews(settings: ClaudeSettings | null, status: ClaudeStatus | null, now: number): (projectId: string) => ClaudeProjectView | null {
+  let byName: Map<string, AccountView> | null = null;
+  return (projectId) => {
+    if (!settings || settings.accounts.length === 0) return null;
+    const name = chosenAccount(settings, projectId);
+    if (name !== null && byName === null) {
+      byName = new Map();
+      for (const v of accountViews(settings, status, now)) if (!byName.has(v.name)) byName.set(v.name, v);
+    }
+    const view = name === null ? undefined : byName!.get(name);
+    if (!view) return { kind: "none", text: BOX_TEXTS.noAccount };
+    return {
+      kind: "account",
+      title: view.title,
+      mark: view.mark,
+      how: settings.projectAccounts[projectId] === name ? BOX_TEXTS.ownAccount : BOX_TEXTS.activeAccount,
+      pill: view.pill,
+      meters: view.meters,
+      notice: view.notice,
+    };
   };
 }

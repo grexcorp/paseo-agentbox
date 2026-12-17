@@ -9,7 +9,7 @@ import type { BoxesAnswer, TabProject } from "../client/boxes-view";
 import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections-model";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
 import type { Box } from "../shared/boxes";
-import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
+import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
 import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, SWITCHBOARD_FOUND, TAKEOVER_STATES, type PairNotes, type TakeoverStatus } from "../shared/switchboard/rpc";
@@ -287,6 +287,23 @@ export function component(name: string, file = "connections-screen.tsx"): string
   assert.ok(start >= 0, name);
   const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
   return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);
+}
+
+/**
+ * The host the model is made from at the schema's limits: `projects` projects, each with `MAX_ENTRIES` services of its
+ * own, none shared, and an account of its own out of `MAX_ACCOUNTS`, each with a token date, the first one active.
+ */
+export function bigInputs(projects: number): Inputs {
+  const ids = Array.from({ length: projects }, (_, p) => `p${p}`);
+  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, a) => ({ name: `a${a}`, label: `A${a}`, tokenCreated: "2026-11-02" }));
+  return inputs({
+    projects: ids.map((id) => ({ id, rootPath: `/srv/projects/${id}`, title: id })),
+    vault: settingsSchema.parse({
+      defaultServices: Array.from({ length: MAX_ENTRIES }, (_, s) => `d${s}`),
+      assignments: Object.fromEntries(ids.map((id, p) => [id, Array.from({ length: MAX_ENTRIES }, (_, s) => `s${p * MAX_ENTRIES + s}`)])),
+    }),
+    claude: claudeSettingsSchema.parse({ accounts, activeAccount: "a0", projectAccounts: Object.fromEntries(ids.map((id, p) => [id, `a${p % MAX_ACCOUNTS}`])) }),
+  });
 }
 
 /**
