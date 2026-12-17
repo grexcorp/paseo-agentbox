@@ -24,10 +24,11 @@ import {
   type ThreadsInput,
   type ThreadsRead,
 } from "../client/sb-threads-view";
-import { THREAD_STATES, threadsRpc, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import { settingsSchema as vaultSchema } from "../shared/settings";
-import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
+import { MAX_LIST, settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
+import { underOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
 
 const ROW: ThreadRow = {
@@ -271,4 +272,42 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
   // The Messages tab's card opens the screen.
   const card = jsxIn(functionIn("client/sb-messages-screen.tsx", "Messages"), "Button").filter((b) => b.attributes.get("label") === "THREADS_TEXTS.card.open");
   assert.deepEqual(card.map((b) => b.attributes.get("onPress")), ["nav.openThreads"]);
+});
+
+/**
+ * The screen and the Messages tab's card on `n` threads Paseo lists (its list has no cap, so the sizes go far past any
+ * real host), in every state, created in no order, with the document's schedules and routes at their cap (`MAX_LIST`).
+ * The budget is in milliseconds for the screen's view and the card made once each. Measured on a quiet machine at the
+ * sizes: about 10, 35 and 145 ms (most of it the sort by time); with a walk over the threads per thread, about 21, 112
+ * and 615 ms, over the budget at 3000 and at 10000.
+ */
+const THREADS_BUDGETS: ReadonlyArray<[number, number]> = [
+  [1000, 40],
+  [3000, 90],
+  [10_000, 300],
+];
+
+test("TH4: the screen and the Messages tab's card at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 threads Paseo lists, in every state and no order, with the document's schedules and routes at their cap", () => {
+  const values: Settings = {
+    ...ON,
+    schedules: Array.from({ length: MAX_LIST }, (_, i) => ({ scheduleId: `own-${i}`, push: i % 2 === 0 })),
+    pairs: Array.from({ length: MAX_LIST }, (_, i) => ({ ...RULE, fromProject: `prj_from_${i}`, toProject: `prj_to_${i}` })),
+  };
+  const start = Date.parse(ROW.created);
+  const rows = (n: number): ThreadRow[] =>
+    Array.from({ length: n }, (_, i) => ({
+      ...ROW,
+      agentId: `agent-${i}`,
+      title: i % 7 === 0 ? null : `Thread ${i}`,
+      // Spread over the 7 days in no order, so the sort has work to do.
+      created: new Date(start - ((i * 7919) % n) * 60_000).toISOString(),
+      state: THREAD_STATES[i % THREAD_STATES.length]!,
+      done: i % 3 === 0,
+      origin: ORIGIN_STATES[i % ORIGIN_STATES.length]!,
+      repliesLeft: i % 5,
+    }));
+  underOnLongList("threadsView and threadsCard", `threads with ${MAX_LIST} schedules and routes in the document`, THREADS_BUDGETS, rows, (list) => {
+    threadsView(input({ values, read: listed(list) }));
+    threadsCard(read(list));
+  });
 });

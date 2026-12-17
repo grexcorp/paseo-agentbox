@@ -914,6 +914,9 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
   1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
   "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
   first of an ID, and no push entry for a blank one"
+- TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card at the schema's limits are made
+  in a fixed budget: 1000, 3000 and 10000 threads Paseo lists, in every state and no order, with the document's
+  schedules and routes at their cap" (`underOnLongList`)
 - MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in a fixed budget with the server's notes far past the
   rules, and with the rules at MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
   Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the

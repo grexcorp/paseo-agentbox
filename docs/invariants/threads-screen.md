@@ -47,3 +47,15 @@ where the app has none.
 
 Not covered by a test, seen only in a real Paseo: the sidebar row and the command center entry, the screen's
 scrolling, and a row opening its agent.
+
+### TH4
+
+The screen and the Messages tab's card are linear in the threads Paseo lists, but for their one sort by time
+(`threadGroups`), so `threadsView` and `threadsCard` stand in a cost test with the threads far past any real host
+(CONTRIBUTING.md, Known classes, "More than linear work on text or lists from outside").
+
+**Test:**
+
+- "TH4: the screen and the Messages tab's card at the schema's limits are made in a fixed budget: 1000, 3000 and 10000
+  threads Paseo lists, in every state and no order, with the document's schedules and routes at their cap"
+  (`underOnLongList` in `test/linear-cost.ts`)
