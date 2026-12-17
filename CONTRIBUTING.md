@@ -401,10 +401,10 @@ it, and on `Math.max(<number literal>, …)` of a difference with a clock readin
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
-(`boundChecked` in `test/harness.ts`), naming the lines. The bound is measured on `createPlugin`'s `boundClock` (the
-monotonic clock by default): a test whose `later` never fires hands in `NEVER_FIRING` (`test/harness.ts`), as nothing
-there ends a handler at its bound, so a busy machine cannot make it pass one; a test that fires `later` by hand keeps
-the monotonic clock.
+(`boundChecked` in `test/harness.ts`), naming the lines. It is measured on the clock whose timers end the handler at its
+bound: a registration whose handler ends through `later` (`answerWithin`, a deadline timed by `later`) names
+`laterClock(later)` as `HookShare.clock`, so a test whose `later` never fires does not measure the handler against real
+time; a handler on the monotonic clock's time limits names none.
 
 **Covered by:**
 

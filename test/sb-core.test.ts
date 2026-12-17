@@ -32,7 +32,7 @@ import {
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
-import { createHarness, until, boundChecked, NEVER_FIRING } from "./harness";
+import { createHarness, until, boundChecked } from "./harness";
 import { allowed, answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { freePort } from "./switchboard/stage2";
@@ -62,7 +62,6 @@ function plugin(replace?: (h: Harness) => NonNullable<PluginDeps["switchboard"]>
     dataDir,
     every: () => () => undefined,
     later: () => () => undefined,
-    boundClock: NEVER_FIRING,
     claudeProbe: async () => ({ status: 200, headers: {} }),
     ...(switchboard ? { switchboard } : {}),
   });

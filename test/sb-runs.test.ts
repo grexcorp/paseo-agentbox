@@ -8,7 +8,7 @@ import fc from "fast-check";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
-import { createHarness, openRequest, boundChecked, NEVER_FIRING } from "./harness";
+import { createHarness, openRequest, boundChecked } from "./harness";
 import { answer, createHost, openPart, prompt } from "./switchboard/harness";
 import { takeoverStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
@@ -180,7 +180,6 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
     later: () => () => undefined,
-    boundClock: NEVER_FIRING,
     claudeProbe: probe,
   });
   t.after(stop);

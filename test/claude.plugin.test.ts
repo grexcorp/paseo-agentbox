@@ -15,7 +15,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked, NEVER_FIRING } from "./harness";
+import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked } from "./harness";
 import { nodesIn, parseSource } from "./source-code";
 
 /*
@@ -188,8 +188,6 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
     },
     ...(options.now ? { now: options.now } : {}),
     ...(options.awaited ? { claudeAwaited: options.awaited } : {}),
-    // The test fires `later`'s timers by hand, if at all, and none of them is the bound's.
-    boundClock: NEVER_FIRING,
     later: (ms, run) => {
       const timer: { ms: number; run: () => void; cancelled?: true } = { ms, run };
       options.timers?.push(timer);

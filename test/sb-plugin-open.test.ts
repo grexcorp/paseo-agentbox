@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { createHarness, openRequest, until, boundChecked, NEVER_FIRING } from "./harness";
+import { createHarness, openRequest, until, boundChecked } from "./harness";
 import { MockInfisical } from "./mock-infisical";
 
 let mock: MockInfisical;
@@ -67,7 +67,6 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
     dataDir,
     every: () => () => undefined,
     later: () => () => undefined,
-    boundClock: NEVER_FIRING,
     claudeProbe: async () => ({ status: 200, headers: {} }),
   });
   t.after(stop);

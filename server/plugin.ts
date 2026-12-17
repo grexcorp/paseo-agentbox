@@ -48,8 +48,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import type { Clock } from "./deadline";
-import { answerWithin, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
+import { answerWithin, laterClock, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -108,11 +107,6 @@ export interface PluginDeps {
   switchboard?: typeof createSwitchboard;
   /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
   budgetTimer?: Timer;
-  /**
-   * The clock each hook handler's own bound (`HookShare.boundMs`) is measured on, as `PluginStop`'s `clock`; the
-   * monotonic one by default, replaceable for tests whose `later` never ends a handler at its bound.
-   */
-  boundClock?: Clock;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -240,13 +234,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   const timeLimit = deps.timeLimit ?? budget;
+  /** `later` as a clock: the hook handlers that end at their bound through it are measured on it (`HookShare.clock`). */
+  const onLater = laterClock(deps.later ?? later);
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
   /**
    * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new PluginStop({ timer: deps.budgetTimer, clock: deps.boundClock, log });
+  const stop = new PluginStop({ timer: deps.budgetTimer, log });
   const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
@@ -278,7 +274,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log,
     data,
     every: deps.every ?? every,
-    later: deps.later ?? later,
+    later: onLater.timer,
     probe: deps.claudeProbe,
     ...(deps.claudeAwaited ? { awaited: deps.claudeAwaited } : {}),
     // Answered the way launches answer it; a workspace that cannot be told gets no account.
@@ -601,7 +597,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!granted && !account) return undefined;
     const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
     return { ...request, env };
-  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) });
+  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), clock: onLater });
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
   host.addHook("terminal.create.before", async ({ request }, { paseo }) => {
@@ -620,7 +616,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
     claude.seen(paseo);
     if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-    await answerWithin(stop, deps.later ?? later, NOTE_BOUND_MS, async () => {
+    await answerWithin(stop, onLater.timer, NOTE_BOUND_MS, async () => {
       // Remember it across restarts in two places; Paseo tells plugins only at creation.
       const [file, metadata] = await Promise.allSettled([
         untrusted.add(workspace.id),
@@ -633,7 +629,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         );
       }
     });
-  }, { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS });
+  }, { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS, clock: onLater });
   host.addHook("agent.close.after", async ({ agent }, { paseo }) => {
     claude.seen(paseo);
     manager.untrackAgent(agent.id);
