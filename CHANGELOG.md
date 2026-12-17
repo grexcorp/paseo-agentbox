@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places
+- Some parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places
   move is invariant L11. With the system's Reduce Motion on, they change at once.
 - The *Agent Vault* tab's project rows, its headline and its bundle picker look the service list up once per drawing,
   so they stay quick with thousands of projects and a service list at its cap.

@@ -241,7 +241,7 @@ when the list was read, with *Refresh* (a quiet button) right after it; the grou
 The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
 buttons, marks, icons, the dialogs' text fields and the title's least width grow with it, its paddings and gaps stay.
 Paseo before 0.21 gives no size, and the plugin draws its text at Paseo's default (14 px).
-Parts that open and close, and the [Connections map](#the-map)'s highlight, move softly (a quarter of a second); which
+Some parts that open and close, and the [Connections map](#the-map)'s highlight, move softly (a quarter of a second); which
 places move is invariant L11 ([docs/invariants.md](invariants.md)). With the system's Reduce Motion on, they change at
 once.
 
