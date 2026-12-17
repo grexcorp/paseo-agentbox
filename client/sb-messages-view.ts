@@ -20,7 +20,7 @@ import type { Tone } from "./colors";
 import { count } from "./count";
 import { originOf, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import { SETTINGS_TABS, type TabId } from "./nav";
-import { doubtsFirst, RUNS_TEXTS, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
+import { doubtsFirst, RUNS_TEXTS, runsDoc, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
 import { listenerFit, notesOf, ROUTE_TEXTS, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
 
@@ -568,8 +568,10 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   if (list.state === "reading") return tile("muted", "Checking", T.checking);
   if (list.state === "failed" || !list.value.listed) return tile("danger", "Problem", T.listUnread);
   const rows: readonly ScheduleListRow[] = list.value.schedules;
-  const enabled = rows.filter((row) => scheduleEnabled(values, row)).length;
-  const doubted = doubtsFirst(values, rows, now).filter((row) => scheduleDoubt(row, values, now) !== null);
+  // The document's schedules looked up through one map for the whole tile, not walked per schedule Paseo lists.
+  const doc = runsDoc(values);
+  const enabled = rows.filter((row) => scheduleEnabled(doc, row)).length;
+  const doubted = doubtsFirst(doc, rows, now).filter((row) => scheduleDoubt(row, doc, now) !== null);
   const gone = unlistedIds(values.schedules.map((s) => s.scheduleId), rows).length;
   const tidied = T.tidied(enabled);
   const looks = doubted.length + gone;
@@ -578,7 +580,7 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
     return tile("warning", RUNS_TEXTS.look.pill, looks === 1 && only !== undefined ? T.oneLooks(tidied, only.name ?? only.id) : T.looks(tidied, looks));
   }
   if (enabled === 0) return tile("muted", "Off", T.noSchedule);
-  const waiting = rows.filter((row) => scheduleWaiting(row, values, list.value.runsRead));
+  const waiting = rows.filter((row) => scheduleWaiting(row, doc, list.value.runsRead));
   const [first] = waiting;
   if (first === undefined) return tile("success", "Working", tidied);
   return tile("muted", RUNS_TEXTS.waitsFirstRun, waiting.length === 1 ? T.oneWaits(tidied, first.name ?? first.id) : T.waits(tidied, waiting.length));
