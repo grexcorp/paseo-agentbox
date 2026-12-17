@@ -194,8 +194,10 @@ interface Rerun {
 /**
  * The run of `expandEntries` on one list, the one home of its rule. The picker asks it, per card, what a bundle switched
  * whole would leave out (`wouldLeaveOut`) for a list with the same whole bundles and other single entries: it runs again
- * only the members a changed choice reaches, which a chain of clashes can make every member up to that bundle
- * (CONTRIBUTING.md, "More than linear work on text or lists from outside"; invariant A11).
+ * only the members a changed choice reaches, which a chain of clashes can make every member up to that bundle, so one
+ * such question costs at worst one run of the list and the picker's work per drawing is linear in the catalog times a
+ * factor that `MAX_ENTRIES` and the picker's `MAX_PREFER_ROWS` bound (CONTRIBUTING.md, "More than linear work on text
+ * or lists from outside"; invariant A11).
  */
 export class Expansion<T extends Listed = CatalogService> {
   private readonly chosen: string[] = [];

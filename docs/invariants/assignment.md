@@ -169,17 +169,23 @@ is made in one pass (`bundleGroups`), and the picker works out per drawing from 
 The picker runs the list once (`Expansion` in `shared/assignment.ts`, which `expandEntries` runs too) and asks that run
 what each bundle's preview would leave out: the changed list runs again only for the members a changed choice reaches
 (through a chain of clashes, at worst every member up to that bundle).
-It offers "Use … instead" for at most `MAX_PREFER_ROWS` (10) left-out services per drawing, the first in the order of
-the cards and of each card's left-out services; each hint runs its changed list once, so the hints cost at most ten
-runs of the list, whatever the number of cards and left-out services. A card that leaves out more than it shows says
-how many more; its error line still names every service it leaves out.
+It offers at most `MAX_PREFER_ROWS` (10) "Use … instead" rows per drawing (a left-out service in two bundles has a row
+on each card), the first in the order of the cards and of each card's left-out services; each hint runs its changed
+list once. A card that leaves out more than it shows says how many more; its error line still names every service it
+leaves out.
+So the picker's work per drawing is linear in the catalog times a factor that `MAX_ENTRIES` and `MAX_PREFER_ROWS`
+bound, never one per member or per bundle of the catalog: one run of the list for what it reaches, one preview per
+card (at worst one run of the list, which only a card whose single entries fold into it can need, and a list has at
+most `MAX_ENTRIES` - 1 such cards beside its bundle), and at most `MAX_PREFER_ROWS` hint runs.
 What they show is that of the walk: the first service of a name where a name comes twice, a service in two bundles in
 both groups, the services without a bundle last, the bundles sorted by name; the previews and hints are what a run of
 each changed list finds.
 On a catalog at `MAX_CATALOG` (invariant A10) the rows of 1000, 3000 and 10000 projects, the bundle count and the
 picker stay within a fixed budget that the walk per entry, bundle or row fails at the first size, the picker also on
-bundles that share hosts, where a run of the list per card or per hint fails it, and with one bundle or 49 that leave
-out nearly every service, where a hint for each left-out service fails it.
+bundles that share hosts, where a run of the list per card or per hint fails it, with one bundle or 49 that leave out
+nearly every service, where a hint for each left-out service fails it, and on a whole bundle whose members clash in a
+chain, where the ten hint runs and 49 folded cards' previews each run the chain (the budgets there are larger, as the
+bound above allows, and the walk per card and per service still fails them).
 
 **Test:**
 
@@ -196,6 +202,9 @@ out nearly every service, where a hint for each left-out service fails it.
   and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one
   host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on
   its host" (`test/assignment.cost.test.ts`)
+- "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole bundle is a chain of clashes is made in a
+  fixed budget: ten hints each running the chain, and 49 single services each folding into a bundle of its own while
+  its head clashes with the start of the chain" (`test/assignment.cost.test.ts`)
 - "A11: the picker's previews, worked out from one run of the list, and its hints are exactly what a run of each
   changed list finds: for any catalog whose members clash in chains, and any list, entries twice included"
   (`test/assignment.properties.test.ts`)
