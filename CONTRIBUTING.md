@@ -925,6 +925,10 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
   (`underOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels, and the
   removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first where one
   comes twice, in their order"
+- N17 in `test/connections.sheet.test.ts`: "N17: the agent's options, a provider's default agent, the map's least width
+  and the tab's projects are made in a fixed budget: 100, 1000 and 10000 providers, models or modes, 100, 300 and
+  1000 projects with the cap of services and routes, and 1000, 10000 and 100000 of Paseo's projects"
+  (`underOnLongList` in `test/linear-cost.ts`)
 
 ### A port that refuses, or reads otherwise, what the original took, without saying so
 
