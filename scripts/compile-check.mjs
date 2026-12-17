@@ -1,12 +1,13 @@
-// Builds the plugin with Paseo's own compiler, as the daemon does at install, and fails when a
-// bundle is missing. The compiler comes from @getpaseo/server at the version of @getpaseo/plugin in
-// package.json, installed once into its own folder (PASEO_COMPILER_DIR, default
-// ~/.cache/paseo-compiler/<version>) so it never enters this package's dependencies.
+// Builds the plugin with Paseo's own compiler, as the daemon does at install, and fails when a bundle is missing.
+// It compiles the package copy from scripts/package-copy.mjs (why: there). The compiler comes from @getpaseo/server
+// at the version of @getpaseo/plugin in package.json, installed once into its own folder (PASEO_COMPILER_DIR,
+// default ~/.cache/paseo-compiler/<version>) so it never enters this package's dependencies.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { withPackageCopy } from "./package-copy.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -24,11 +25,11 @@ if (!existsSync(compiler)) {
 }
 
 const { compileDirectoryPlugin } = await import(pathToFileURL(compiler).href);
-const result = await compileDirectoryPlugin(root, version);
+const result = await withPackageCopy(root, (copy) => compileDirectoryPlugin(copy, version));
 const client = result.clientBundle?.length ?? 0;
 const server = result.serverBundle?.length ?? 0;
 console.log(`client bundle ${client} bytes, server bundle ${server} bytes`);
 if (client === 0 || server === 0) {
   console.error("a bundle is missing");
-  process.exit(1);
+  process.exitCode = 1;
 }

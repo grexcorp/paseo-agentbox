@@ -5,7 +5,7 @@ nvm use               # the Node version in .nvmrc, the one CI uses
 npm run setup         # installs the locked dependencies (npm ci)
 npm run typecheck
 npm test
-npm run build:check   # builds with Paseo's own compiler; installs it once into ~/.cache/paseo-compiler
+npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run check         # the three above, as CI's check job runs them
 ```
 
