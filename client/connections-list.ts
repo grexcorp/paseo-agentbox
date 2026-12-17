@@ -1,5 +1,6 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import { projectIndex, type BoxPart, type ConnectionsModel, type Known, type ModelAccount, type ModelProject, type ModelRoute, type RouteEnd } from "./connections-model";
+import type { Pivot, TabState } from "./connections-state";
 import type { Mark } from "./claude-view";
 import type { Tone } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -12,31 +13,6 @@ import { uncheckedBy } from "./sb-routes";
  * project title, and the rows, each project opened in place with More. View only: every line that
  * names something to change jumps to the tab where it is changed. Names only, as the model.
  */
-
-/** What the list is sorted by: the tile chosen. */
-export type Pivot = "projects" | "accounts" | "services" | "routes";
-
-/** What the screen keeps: the tile chosen, the search as typed, and the projects opened with More. */
-export interface TabState {
-  pivot: Pivot;
-  search: string;
-  opened: ReadonlySet<string>;
-}
-
-export const START: TabState = { pivot: "projects", search: "", opened: new Set() };
-
-/** More or Less on a project's row: opens or closes it in place. */
-export function toggleProject(state: TabState, id: string): TabState {
-  const opened = new Set(state.opened);
-  if (opened.has(id)) opened.delete(id);
-  else opened.add(id);
-  return { ...state, opened };
-}
-
-/** A row of another list pressed: the list by projects, the search cleared, that project opened. */
-export function showProject(state: TabState, id: string): TabState {
-  return { pivot: "projects", search: "", opened: new Set([...state.opened, id]) };
-}
 
 /** A tab the row can send the owner to, with the words on the button. */
 export interface Jump {

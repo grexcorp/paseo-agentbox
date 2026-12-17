@@ -1,9 +1,9 @@
-// The Messages tab's view model (client/sb-messages-view.ts) and its writes (shared/switchboard/settings.ts), with
-// Switchboard's tests `overview`, `draft` (the save and lock parts) and `visuals` (the pill colours) ported against it:
-// the takeover card follows the status RPC in every state; the checklist says what messages need, and waits while they
-// are off or Switchboard does the job; the Overview tiles of Scheduled runs and Messages; the service token shows only
-// whether one is stored; the listener's typed fields save only what changed and is valid, and nothing while
-// Switchboard does the job.
+// The Messages tab's view model (client/sb-messages-view.ts), its edits (client/sb-messages-edits.ts) and its writes
+// (shared/switchboard/settings.ts), with Switchboard's tests `overview`, `draft` (the save and lock parts) and `visuals`
+// (the pill colours) ported against it: the takeover card follows the status RPC in every state; the checklist says
+// what messages need, and waits while they are off or Switchboard does the job; the Overview tiles of Scheduled runs
+// and Messages; the service token shows only whether one is stored; the listener's typed fields save only what changed
+// and is valid, and nothing while Switchboard does the job.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -19,25 +19,27 @@ import {
   afterDiscard,
   afterSave,
   changedFields,
+  importedInto,
+  LISTENER_FIELDS,
+  problemOf,
+  saveDraft,
+  shownText,
+  withEdit,
+  type Draft,
+} from "../client/sb-messages-edits";
+import {
   CHECK_JUMPS,
   CHECK_PILLS,
-  importedInto,
   CHECK_WORDS,
   checklist,
-  LISTENER_FIELDS,
   listenerPollMs,
   MESSAGES_TEXTS,
   messagesTile,
-  problemOf,
   routeState,
   routeStates,
   runsTile,
-  saveDraft,
-  shownText,
   takeoverView,
   tokenView,
-  withEdit,
-  type Draft,
   type MessagesReads,
 } from "../client/sb-messages-view";
 import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known } from "../client/sb-phase";
@@ -1345,9 +1347,9 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
  * reads lose nothing by taking it as not here (MT6).
  */
 const JOB_READS_ALLOWED = [
-  "sb-messages-view.ts:importedInto: activeIn",
+  "sb-messages-edits.ts:importedInto: activeIn",
+  "sb-messages-edits.ts:saveDraft: activeIn",
   "sb-messages-view.ts:phaseFor: activeIn",
-  "sb-messages-view.ts:saveDraft: activeIn",
   "sb-messages-view.ts:takeoverView: imported",
   "sb-messages-view.ts:takeoverView: switchboardFound",
 ];

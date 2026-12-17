@@ -7,7 +7,8 @@ import { join } from "node:path";
 import ts from "typescript";
 import type { PluginFontSizes } from "@getpaseo/plugin";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { connectionsView, START } from "../client/connections-list";
+import { connectionsView } from "../client/connections-list";
+import { START } from "../client/connections-state";
 import {
   accountLeast,
   BOX_WORDS,

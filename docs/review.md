@@ -41,10 +41,10 @@ The box overview and actions (server/box-command.ts, server/box-source.ts, serve
 shared/boxes.ts, shared/box-profiles.ts, shared/box-actions.ts, client/boxes-view.ts) run a program
 named in the daemon's environment, show what it lists (boxes and profiles) and create, rebuild, stop,
 start and delete boxes and change their profile and memory with it. The Boxes
-tab's own groups (shared/box-groups.ts, client/box-groups-view.ts) only sort its rows into sections,
+tab's own groups (shared/box-groups.ts, client/box-groups-dialogs.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
 The Connections tab (client/connections-model.ts, client/connections-list.ts,
-client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
+client/connections-state.ts, client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
 client/connections-screen.tsx, client/sb-routes.ts, the one wording of a route's state, shared with
 the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
 Messages tab, client/sb-takeover-reads.ts, the one read of where the job is, shared with every tab of the
@@ -60,7 +60,7 @@ intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetti
 client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
 as stored and keeps the rest as it is.
 The screens of the messages job (client/sb-runs-view.ts and client/sb-runs-screen.tsx for the
-Scheduled runs tab, client/sb-messages-view.ts, client/sb-messages-reads.ts and
+Scheduled runs tab, client/sb-messages-view.ts, client/sb-messages-edits.ts, client/sb-messages-reads.ts and
 client/sb-messages-screen.tsx for the Messages tab, client/sb-threads-view.ts and
 client/sb-threads-screen.tsx for the threads screen, and their tiles in client/overview.tsx) read
 through the part's RPCs and say where the job is from one table (`phaseView` in client/sb-phase.ts,

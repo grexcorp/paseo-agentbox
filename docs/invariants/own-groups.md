@@ -1,6 +1,6 @@
 # Own groups
 
-Code: `shared/box-groups.ts`, `client/boxes-view.ts`, `client/box-groups-view.ts`, `client/collapsed.ts`
+Code: `shared/box-groups.ts`, `client/boxes-view.ts`, `client/box-groups-dialogs.ts`, `client/collapsed.ts`
 
 The owner's groups sort the *Boxes* tab's rows into sections, like folders. They are a host settings document of
 their own (`box-groups`); which sections are folded away is kept on the device (`client/collapsed.ts`, in the device settings of `client/nav.tsx`). Property tests

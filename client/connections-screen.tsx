@@ -10,9 +10,6 @@ import { useBoxList } from "./box-list";
 import { cardLineColor, mapLineColors, markColors, openCardEdge, pillColors, routeLineColor, strongerColors } from "./colors";
 import {
   connectionsView,
-  showProject,
-  START,
-  toggleProject,
   type AccountPart,
   type BoxPart,
   type Columns,
@@ -23,9 +20,9 @@ import {
   type RouteLine as MoreRoute,
   type RouteRow,
   type Section,
-  type TabState,
   type Tile,
 } from "./connections-list";
+import { showProject, START, toggleProject, type TabState } from "./connections-state";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
 import { columns, columnsShown, MAP, moreColumns, PROJECT_CARD, projectNodeHeight, ROUTE_MARK, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
 import { mapLeast, mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
