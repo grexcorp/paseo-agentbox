@@ -839,12 +839,14 @@ A route's state finds its rules and its notes through maps made once per view, t
 `pairRule` decides with too (`PairIndex` in `shared/switchboard/settings.ts`, `notesIndex` in `client/sb-routes.ts`),
 so `routeStates`, the checklist, the overview's tile and the Connections model's routes stand in a cost test at
 `MAX_LIST` rules and with the server's notes far past them (MT7).
+A project's sheet finds its routes, its rules and Paseo's providers, models and modes, and the lines of removed projects
+find their rules and titles, through maps made once per view (`sheetView`, `removedLines` and `providerIndex` in
+`client/connections-sheet-view.ts`), and both stand in a cost test (N14).
 Open, each planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
 `readPrivateFile`; server side); the views not in a cost test yet, each with a walk over one list per item of another
-(planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): a
-project's sheet and the lines of removed projects walk the projects and the rules per route (`sheetView` and `leftOf` in
-`client/connections-sheet-view.ts`), and the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
+(planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test):
+the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
 bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 
 **Covered by:**
@@ -893,6 +895,13 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
   rules, and with the rules at MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
   Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the
   walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
+- N14 in `test/connections.sheet.test.ts`: "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000
+  and 10000 projects, and 100, 1000 and 10000 models or providers, with the cap of routes out and of approvals" and
+  "N14: the lines of the removed projects at the schema's limits are made in a fixed budget: 1000, 3000 and 10000
+  projects, with the cap of rules each from a removed project and the records by project full of removed ones"
+  (`underOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels, and the
+  removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first where one
+  comes twice, in their order"
 
 ### A port that refuses, or reads otherwise, what the original took, without saying so
 

@@ -4,6 +4,8 @@
 
 - The *Scheduled runs* tab and its Overview tile find each schedule's settings once per drawing, so they stay quick
   with thousands of schedules.
+- A project's sheet in the *Connections* tab and the card of removed projects look up the routes, the rules and
+  Paseo's providers and models once per drawing, so they stay quick with thousands of projects, models or providers.
 - The *Boxes* tab finds each project's box, each row's group and each row's job once per drawing, so it stays quick
   with thousands of projects.
 - Messages and scheduled runs: once its time limit has passed, the handler of a finished turn starts no more reads

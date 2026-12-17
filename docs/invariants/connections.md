@@ -532,6 +532,11 @@ sheet opens (never an answer from before shown while they are read again, or kep
 project again, list its agent schedules or can't be read.
 What agents are told is shown with every address in fixed words (`withoutAddresses`); where they are told nothing, the
 sentence names the server's reason (C-3).
+The sheet finds its ticks' routes, its routes' rules and Paseo's providers, models and modes through maps made once per
+view (`providerIndex`), and the lines of the removed projects find their rules and titles through one index made for
+all of them (`removedLines`, which the screen calls once), never by a walk over the projects, the rules or Paseo's lists
+per item, so their work is linear in Paseo's lists, which have no cap; where an ID comes twice, the first counts, as a
+walk would find it.
 Names and fixed words only (N2).
 
 **Test:**
@@ -560,6 +565,12 @@ Names and fixed words only (N2).
 - "a limit typed into its field is kept only as a whole number within its range"
 - "N2 for the sheet: no address, port, token or folder path of any document or read reaches what the sheet shows, for
   any project of any host"
+- "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects, and 100, 1000 and
+  10000 models or providers, with the cap of routes out and of approvals" and "N14: the lines of the removed projects
+  at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 projects, with the cap of rules each from a
+  removed project and the records by project full of removed ones" (`underOnLongList` in `test/linear-cost.ts`)
+- "N14: the sheet's ticks, routes, agents and labels, and the removed projects' lines, are what a walk over the
+  projects, the rules and Paseo's lists finds, the first where one comes twice, in their order"
 
 ### N15
 
