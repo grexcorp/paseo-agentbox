@@ -827,10 +827,12 @@ per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do 
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` in `client/boxes-view.ts`) and stands in one
 too (B10).
-Open, each planned for a pull request of its own: the conflict check of a bundle (`conflictsWith` and `findConflicts`
-in `shared/hosts.ts`, as `shared/assignment.ts` calls them) is cubic in its members, and the catalog from Infisical
-has no cap before that work (planned: a linear check, and a cap `MAX_CATALOG` that `listServices` enforces before the
-work; server side); the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
+The catalog from Infisical holds at most `MAX_CATALOG` services (`shared/rpc.ts`): `listServices` fails a read past it
+before any work on its services, never cutting it (A10), and the conflict check of an assignment checks each service
+through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so
+`expandEntries`, the switches of `shared/assignment.ts` and `findConflicts` are linear in the members and the services
+chosen and stand in a cost test at `MAX_CATALOG` (A9).
+Open, each planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
 `readPrivateFile`; server side); the views not in a cost test yet, each with a walk over one list per item of another
 (planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): a
@@ -838,7 +840,7 @@ project's sheet and the lines of removed projects walk the projects and the rule
 `client/connections-sheet-view.ts`), Scheduled runs and its tile walk the document's schedules per schedule Paseo
 lists (`runsView`, `runsTile`), a route's state walks the rules and the notes per route (`pairRule` and `notesOf`,
 through `routeState`), and the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
-bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`), which also needs the catalog's cap.
+bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 
 **Covered by:**
 
@@ -877,6 +879,7 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`), which also needs 
   lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `underOnLongList`)
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
   one byte" in `test/sb-private-file.test.ts`
+- A9 (`test/assignment.cost.test.ts`, `underOnLongList`) and A10 (`test/infisical-client.test.ts`)
 
 ### A port that refuses, or reads otherwise, what the original took, without saying so
 

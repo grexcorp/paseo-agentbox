@@ -16,11 +16,19 @@ export const catalogServiceSchema = z.object({
 });
 export type CatalogService = z.output<typeof catalogServiceSchema>;
 
+/**
+ * The most services the plugin reads from Infisical's catalog: ten of its pages, a sixth of the reads a minute
+ * Infisical allows (docs/infisical-api.md, `429 RateLimitExceeded`), and far past a real catalog (tens of services).
+ * A catalog that lists more is not read: the read fails and says so, so no session is built from a part of the catalog
+ * (`listServices` in `server/infisical.ts`).
+ */
+export const MAX_CATALOG = 1000;
+
 export const catalogRpc = defineRpc({
   name: "agent-vault.catalog",
   input: z.object({ refresh: z.boolean().optional() }),
   output: z.object({
-    services: z.array(catalogServiceSchema),
+    services: z.array(catalogServiceSchema).max(MAX_CATALOG),
     fetchedAt: z.string().nullable(),
     error: z.string().nullable(),
     configProblems: z.array(z.string()),

@@ -19,7 +19,7 @@ import {
   type BundleGroup,
   type SwitchOnClash,
 } from "../shared/assignment";
-import { conflictsWith } from "../shared/hosts";
+import { HostIndex } from "../shared/hosts";
 import { assignmentEntrySchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
@@ -67,6 +67,8 @@ export function BundlePicker({
   );
   const reached = useMemo(() => new Set(reachedList), [reachedList]);
   const chosen = useMemo(() => services.filter((s) => reached.has(s.name)), [services, reached]);
+  // Made once per list, so each switch checks its service against the chosen ones by their hosts alone.
+  const chosenHosts = useMemo(() => new HostIndex(chosen), [chosen]);
 
   if (services.length === 0 && dropped.length === 0) {
     return (
@@ -89,7 +91,7 @@ export function BundlePicker({
 
   const serviceSwitch = (key: string, service: CatalogService) => {
     const isOn = reached.has(service.name);
-    const conflicts = isOn ? [] : conflictsWith(service, chosen);
+    const conflicts = isOn ? [] : chosenHosts.conflicts(service);
     const through = entries.filter((e) => isBundleEntry(e) && service.bundles.includes(bundleOf(e))).map(bundleOf);
     return (
       <SettingsSwitch
