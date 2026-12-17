@@ -8,8 +8,8 @@ import { Button } from "./visuals";
 
 /*
  * The dialog that asks before one step, shared by the tabs (Boxes' Set Up Again and its profile and memory changes,
- * Messages' Copy Again where the job was switched back), with the pieces its neighbours draw too: the text and the row
- * of Cancel and the verb. What it asks comes from a view model; the tab says what Confirm does.
+ * Messages' Copy Again while the card names changes made here since the copy), with the pieces its neighbours draw too:
+ * the text and the row of Cancel and the verb. What it asks comes from a view model; the tab says what Confirm does.
  */
 
 /** What a dialog asks: its question as the title, what happens, and the verb that confirms. */

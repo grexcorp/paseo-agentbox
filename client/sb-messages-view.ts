@@ -293,9 +293,9 @@ function changesNote(changed: TakeoverStatus["changedSinceImport"]): string | nu
 const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /**
- * Whether a button of the takeover card asks first, in the phase the card shows: Copy Again where the job was switched
- * back, as it replaces what was set here while the job was here; null where the button runs at once, Copy Again in
- * `copied` and `unsaved` too.
+ * Whether a button of the takeover card asks first, in the phase the card shows: Copy Again while the card names changes
+ * made here since the copy (`back`), as it replaces them too; null where the button runs at once, Copy Again in `copied`
+ * (a switch back with nothing changed here too) and `unsaved` too.
  */
 export function takeoverConfirm(action: TakeoverAction, phase: Phase | null): ConfirmWords | null {
   if (action !== "copy-again" || phase !== "back") return null;

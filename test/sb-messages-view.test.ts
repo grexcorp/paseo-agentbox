@@ -403,7 +403,7 @@ test("switched back: the hint says Copy Again replaces every setting here only w
   assert.doesNotMatch(back("no").hint, /Copy Again/);
 });
 
-test("Copy Again asks first only where the job was switched back: a dialog in back, none in copied or unsaved, and none for any other button", () => {
+test("Copy Again asks first only while the card names changes made here since the copy: a dialog in back, none in copied or unsaved, and none for any other button", () => {
   const phases: (Phase | null)[] = [null, "fresh", "before", "copied", "unsaved", "back", "waiting", "starting", "keys-refused", "keys-refused-alone", "done"];
   const actions = Object.keys(MESSAGES_TEXTS.takeover.actions) as TakeoverAction[];
   for (const phase of phases) {

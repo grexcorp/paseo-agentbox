@@ -22,8 +22,9 @@ set where the job is, since a saved copy always sets it; CONTRIBUTING.md, Known 
 Switch Back to Switchboard while waiting or with refused keys; once done the way back stands in More (Switch Back to
 Switchboard, or Turn Off where it was turned on without Switchboard); none while the status is read or can't be read,
 with one sentence.
-After a switch back Copy Again asks first (`takeoverConfirm` in the view model says which button asks in which phase):
-what it replaces, then Cancel, which writes nothing, or Copy Again; in `copied` and `unsaved` it runs at once.
+While the card names changes made here since the copy (phase `back`) Copy Again asks first (`takeoverConfirm` in the
+view model says which button asks in which phase): what it replaces, then Cancel, which writes nothing, or Copy Again; in
+`copied` (a switch back with nothing changed here too) and `unsaved` it runs at once.
 The status's own `unread` values (the server's boundary, TK5) count as can't be read: `phaseOf` maps them to `failed`,
 by exhaustive switches the type checker keeps complete, wherever the phase depends on them (where the job is; whether it
 came from Switchboard while it is not done; the copy's record and whether Switchboard is on the host while it is not
@@ -77,8 +78,8 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 - "the takeover card while the status is read or can't be read: no button, one sentence"
 - "the takeover card's words in each phase: Title Case buttons, the steps, the facts of the copy and the waiting
   spinner"
-- "Copy Again asks first only where the job was switched back: a dialog in back, none in copied or unsaved, and none for
-  any other button"
+- "Copy Again asks first only while the card names changes made here since the copy: a dialog in back, none in copied
+  or unsaved, and none for any other button"
 - "while messages are off, the takeover pill is the muted Off; while on, Working"
 - "switch back: a note names what changed here since the copy, which Switchboard does not have"
 - "the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting and back point to

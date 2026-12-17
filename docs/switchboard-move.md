@@ -52,7 +52,8 @@ again in Paseo's plugin list; it uses its own files, which nothing changed. What
 not in Switchboard: the tab names it (the schedules, routes and project rules, then and now), so you can make those
 changes there again. You can switch again later; *Switch to Agent Vault* stays offered, and so does *Copy Again*,
 which takes Switchboard's keys over anew and replaces every setting here with Switchboard's, not only the changes
-the tab names. Here *Copy Again* asks first and does that only once you confirm; *Cancel* changes nothing.
+the tab names. While the tab names such changes, *Copy Again* asks first and does that only once you confirm;
+*Cancel* changes nothing.
 
 When this plugin cannot use its keys (*Agent Vault can't use its keys*), it does none of the job; switch back, then
 take Switchboard's keys over again with *Copy Again* ([Reference](reference.md#files-the-plugin-keeps)).
