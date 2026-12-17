@@ -101,15 +101,23 @@ and `RowNotice`; a choice on another state than the toggle's is a label it canno
 ## Fixing a bug: one-off or a class?
 
 Signs of a class: it is the second fix of the same kind; the fix is a guard such as "did X change in the
-meantime?" or "check again after waiting"; the fix repeats a check that already exists elsewhere; a reviewer
-could find a sibling by looking for the same pattern; the same area brings new findings in two review rounds
+meantime?" or "check again after waiting"; the fix repeats a check that already exists elsewhere; looking for
+the same pattern finds a sibling in the code; the same area brings new findings in two review rounds
 ([docs/review.md](docs/review.md)).
+
+A class is handled as one only when an instance of it is a blocker ([docs/review.md](docs/review.md)): a user could
+meet it, or data or secrets are at risk. A class below that is fixed instance by instance and gets no section below,
+no test over the class and no source check.
 
 A class gets a test over the class, not the instance (an invariant over many generated inputs or event
 sequences), listed in its area's file in [docs/invariants/](docs/invariants.md). If its change of approach is
 too big for now, fix the instance and add the class below with the planned change; not so for a class that showed
 itself by new findings in the same area in two review rounds, which is solved at its root before the pull
 request is merged.
+
+A gap in a check (a shape a source check misses, a changed line a test lets through) is fixed in that check, and
+only when the code holds an instance the check misses or a blocker depends on the check. Otherwise it is no finding,
+and no check is built to check a check.
 
 ## Known classes
 
