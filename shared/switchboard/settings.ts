@@ -167,7 +167,7 @@ export const settingsSchema = z.object({
   silentConfirmed: cappedRecordOrEmpty(z.string().max(200), z.string().max(64), MAX_LIST).default({}),
   /**
    * Whether this plugin does the job of messages and schedules set by agents. Not set (null) on the document
-   * as Paseo creates it and `agent-vault` after Turn On or the first change made here: the job is here
+   * as Paseo creates it and `agent-vault` after Turn On: the job is here either way
    * (`jobAssigned`, MT6). `not-here` after Turn Off: nobody does it. While the job is turned off, the part
    * changes nothing in Paseo; it still answers the owner's reads and writes its keys on a start with none
    * (invariant SC2).
@@ -411,7 +411,7 @@ const changed = (values: Settings): MessagesChange => ({ values, problem: null }
  * question about silent dropped. The same document when it has neither.
  */
 export function removeSchedule(doc: Settings, scheduleId: string): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   const listed = doc.schedules.some((s) => s.scheduleId === scheduleId);
   const answered = Object.hasOwn(doc.silentConfirmed, scheduleId);
   if (!listed && !answered) return changed(doc);
@@ -427,7 +427,7 @@ export function removeSchedule(doc: Settings, scheduleId: string): MessagesChang
  */
 export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now: Date): MessagesChange {
   if (!on) return removeSchedule(doc, scheduleId);
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   const listed = doc.schedules.some((s) => s.scheduleId === scheduleId);
   if (!listed && doc.schedules.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
@@ -444,7 +444,7 @@ export function setSchedule(doc: Settings, scheduleId: string, on: boolean, now:
  * cannot keep is refused: a blank one enables nothing, so its push would not read back as written.
  */
 export function setPush(doc: Settings, schedule: { id: string; agent: boolean }, push: boolean): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptId(schedule.id)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   const listed = doc.schedules.some((s) => s.scheduleId === schedule.id);
   if (schedule.agent && push) return listed ? changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== schedule.id) }) : changed(doc);
@@ -464,7 +464,7 @@ export function setPush(doc: Settings, schedule: { id: string; agent: boolean },
  * it holds, are refused.
  */
 export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: string, listed: readonly string[]): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   if (lastRunAt.length > 64) return refused(doc, SCHEDULE_WRITE_TEXTS.badTime);
   const ids = new Set(listed);
@@ -487,19 +487,19 @@ export const MESSAGES_WRITE_TEXTS = {
 
 /** The document with messages between projects (stage 2) switched `on`. */
 export function setMessagesOn(doc: Settings, on: boolean): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   return changed(doc.stage2Enabled === on ? doc : { ...doc, stage2Enabled: on });
 }
 
 /** The document with the push texts in `language`. */
 export function setPushLanguage(doc: Settings, language: PushLanguage): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   return changed(doc.pushLanguage === language ? doc : { ...doc, pushLanguage: language });
 }
 
 /** The document with the messages service `name` (none for null); a name the document cannot keep is refused. */
 export function setMessagesService(doc: Settings, name: string | null): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (name !== null && !serviceNameSchema.safeParse(name).success) return refused(doc, MESSAGES_WRITE_TEXTS.badService);
   return changed(doc.messagesService === name ? doc : { ...doc, messagesService: name });
 }
@@ -550,7 +550,7 @@ export function canAddRoute(doc: Settings): boolean {
  * incomplete agent is refused.
  */
 export function setRoute(doc: Settings, fromProject: string, toProject: string, agent: RouteAgent): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptProject(fromProject) || !keptProject(toProject)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   if (rulesOf(doc, fromProject, toProject).length > 0) return changed(doc);
   if (!completeAgent(agent)) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
@@ -561,7 +561,7 @@ export function setRoute(doc: Settings, fromProject: string, toProject: string, 
 
 /** The document without the route `fromProject` → `toProject`: every rule of it removed, a doubled one too. */
 export function removeRoute(doc: Settings, fromProject: string, toProject: string): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (rulesOf(doc, fromProject, toProject).length === 0) return changed(doc);
   return changed({ ...doc, pairs: doc.pairs.filter((rule) => rule.fromProject !== fromProject || rule.toProject !== toProject) });
 }
@@ -576,7 +576,7 @@ export function setRouteDetails(
   toProject: string,
   details: Partial<RouteAgent & Pick<PairRule, "archiveWhenDone">>,
 ): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   const rules = rulesOf(doc, fromProject, toProject);
   if (rules.length === 0) return refused(doc, ROUTE_WRITE_TEXTS.noRoute);
   if (rules.length > 1) return refused(doc, ROUTE_WRITE_TEXTS.twoRules);
@@ -601,7 +601,7 @@ export function setRouteDetails(
  * is left that cannot work, and needs no agent.
  */
 export function setSameProject(doc: Settings, projectId: string, on: boolean, agent: RouteAgent | null): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   if (!on) {
     const switched = Object.hasOwn(doc.allowSameProject, projectId);
@@ -651,7 +651,7 @@ export function setAgentScheduleRules(
   projectId: string,
   change: (rules: AgentScheduleRules) => AgentScheduleRules,
 ): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   const own = Object.hasOwn(doc.agentSchedules, projectId);
   const before = own ? doc.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
@@ -670,7 +670,7 @@ export function setAgentScheduleRules(
  * rules for schedules set by agents, in one save (Switchboard's Remove of a removed project). Nothing else changes.
  */
 export function withoutProject(doc: Settings, projectId: string): MessagesChange {
-  if (doc.activeIn !== "agent-vault") return refused(doc, NOT_HERE);
+  if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   const pairs = doc.pairs.filter((rule) => rule.fromProject !== projectId && rule.toProject !== projectId);
   const switched = Object.hasOwn(doc.allowSameProject, projectId);
   const ruled = Object.hasOwn(doc.agentSchedules, projectId);

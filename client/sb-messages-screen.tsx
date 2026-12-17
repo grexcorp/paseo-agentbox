@@ -10,7 +10,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
-import { phaseView, phaseWorded, writableDocument, type Known, type PhaseView } from "./sb-phase";
+import { phaseView, phaseWorded, type Known, type PhaseView } from "./sb-phase";
 import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   advancedView,
@@ -71,8 +71,7 @@ function Messages({ theme }: PluginSurfaceProps) {
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
-  // Every write goes to the document with the job set here where it is not set yet (MT6).
-  const update = useSettingsUpdater<Settings>(writableDocument(settings));
+  const update = useSettingsUpdater<Settings>(settings);
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
 
