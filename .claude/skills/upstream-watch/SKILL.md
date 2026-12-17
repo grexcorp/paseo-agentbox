@@ -192,7 +192,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   run's agent (`paseo.schedule-id`, `paseo.schedule-run`) and a subagent (`paseo.parent-agent-id`), read from
   `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a whole-turn timeline page
   from the tail with its `assistant_message` items; the run record in the agent's metadata
-  (`switchboard/handled`, shared with Switchboard, so a run either marked is handled once); an agent and a
+  (`switchboard/handled`, the key of Switchboard's record, so a run it marked stays handled); an agent and a
   workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question

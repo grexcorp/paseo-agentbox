@@ -22,7 +22,7 @@ import { AttentionCard, Button, FoldingSection, LearnMore, Notice, Page, Project
  * folded away; a press on one opens its message agent. A screen of Paseo's main window, opened from a row in the
  * sidebar's footer and from the command center. What it shows comes from the view model (`client/sb-threads-view.ts`),
  * which the Messages tab's Threads card shares. It only reads, so it offers no change whoever does the job; while this
- * plugin does not do it, it says so in the takeover phase's one sentence.
+ * plugin does not do it, it says so in the phase's one sentence.
  */
 
 /** The screen's ID: the sidebar row, the command center entry and the Messages tab's card open it. */

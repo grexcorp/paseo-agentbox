@@ -40,7 +40,7 @@ import {
  * The Scheduled runs tab: Switchboard's Schedules tab in the plugin's look. What it shows comes from the view model
  * (`client/sb-runs-view.ts`); every change is a function applied to the messages document as saved by then
  * (`shared/switchboard/settings.ts`), one write at a time, and every control that writes is locked while one runs or
- * while Switchboard does the job. It acts only on a document that is ready; one that cannot be read is read again.
+ * while this plugin does not do the job. It acts only on a document that is ready; one that cannot be read is read again.
  */
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "runs")!.title;

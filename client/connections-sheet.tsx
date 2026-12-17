@@ -48,7 +48,7 @@ import { Button, fieldStyle, usePhone } from "./visuals";
  * through its named function (`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
  * `withoutProject` on the messages document; `addSingleService` on the Agent Vault settings), applied to the document
  * as saved by then; and it deletes one of the project's agent schedules through Paseo. One write at a time, and every
- * control is locked while one runs and while Switchboard does the job (`useSheetWrites`, D4); a refused or failed write
+ * control is locked while one runs and while this plugin does not do the job (`useSheetWrites`, D4); a refused or failed write
  * is said in one toast and changes nothing. What it shows comes from `sheetView`.
  */
 
@@ -132,7 +132,7 @@ export function ConnectionsSheet(props: SheetProps) {
     instructions: reads.instructions,
     catalog: reads.services,
   });
-  // Every control is locked while a write runs, and while Switchboard does the job.
+  // Every control is locked while a write runs, and while this plugin does not do the job.
   const locked = writes.busy || !view.editable;
   const lists = listsRead.lists.state === "read" ? listsRead.lists.value : null;
   const service = props.messages.messagesService;
