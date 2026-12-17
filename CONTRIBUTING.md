@@ -1103,7 +1103,8 @@ N12's check of the screen and its notice (`test/connections.choice.test.ts`); th
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
 the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the plain button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
-function that returns it (`test/look.test.ts`).
+function that returns it, and L11's checks of the one home that moves a value, of its five places and that no part
+that opens stands in a container with a gap (`test/look.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
 columns, N8's third line, the phone and the unreadable tile (`test/connections.list.test.ts`), N12's check
@@ -1163,7 +1164,8 @@ way.
   code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
   the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
-  focused" (`test/look.test.ts`)
+  focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
+  (`test/look.test.ts`)
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a

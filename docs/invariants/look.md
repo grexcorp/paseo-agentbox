@@ -1,6 +1,6 @@
 # Look
 
-Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/tab-projects.ts`, `client/type-scale.ts`
+Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/motion.ts`, `client/soft.tsx`
 
 One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` draw it, the numbers they share live
 in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
@@ -241,3 +241,35 @@ hairlines and card radii stay.
   holder's come from the type scale"
 - in `test/connections.choice.test.ts`: "N12: a map wider than the tab shows the list, and says so in one plain
   sentence" (the notice's column)
+
+### L11
+
+Five places move softly, nothing else: a Boxes row's More and the Advanced inside it, an own group of the Boxes tab,
+More at Connection settings in the Agent Vault tab, and on the Connections map a node's highlight, the dimming of the
+others and each line's strength. Dialogs, the sheet, the folding sections of Scheduled runs and the threads screen
+change at once.
+One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
+0 and 1) hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as
+`Easing.out(Easing.cubic)`, only height and opacity, never on the native driver. Under the system's
+Reduce Motion every move takes 0 ms (`AccessibilityInfo`, read once for every user and followed on a change).
+The open or closed state flips at once; only the drawing follows. A move ends exactly at its target, and at rest a part
+is drawn as without a move: open with no height or opacity set, closed not drawn at all. A second click during a move
+turns it back from where it stands, at the same speed. The opened height is the content's own, measured, so it follows
+the Interface size (L10). A part on its way closed is neither reached nor read (hidden on iOS, Android and the web).
+No `SoftPart` stands in a container that spaces its children with a gap: the spacing above a part is inside it, so
+closing ends without a jump and nothing above the part moves.
+
+**Test:**
+
+- In `test/motion.test.ts`: "L11: the move's length and curve come from one place: 250 ms, eased out as
+  Easing.out(Easing.cubic)", "L11: under Reduce Motion every move takes 0 ms and stands at its target at once", "L11: a
+  move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", "L11: a
+  second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
+- in `test/look.test.ts`: "L11: the soft transitions have one home: only client/soft.tsx moves a value, with
+  client/motion.ts's length and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open
+  and close as a SoftPart, not at once", "L11: an own group of the Boxes tab opens and closes softly, the folding
+  sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
+  close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
+  strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
+  with a gap", "L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside
+  the part"
