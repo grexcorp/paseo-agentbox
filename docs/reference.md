@@ -155,13 +155,13 @@ Paseo does not remove it when you uninstall the plugin.
 
 - `switchboard/takeover.json` (mode 600): written by the takeover from Switchboard: when, SHA-256 fingerprints of
   Switchboard's settings file and keys then, and a hash and count of the schedules, pairs and project rules taken
-  over, so the app can say what changed since. Never a key or a settings value.
+  over. Never a key or a settings value.
 
   Keys that do not belong together are refused at every start: the log says "the stored keys do not belong
   together", and messages and schedules set by agents stay off until the keys are stored again; while the job is
-  moved here and a listen address and port are set, scheduled runs are not tidied up either. The way back: take
-  the keys over from Switchboard again (the takeover, while Switchboard still does the job); they work at once.
-  Without Switchboard's keys at hand, delete the `switchboard/` folder; the next start makes a new secret. Badges,
+  moved here and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
+  `switchboard/` folder; the next start makes a new secret (before the switch, a takeover from Switchboard replaces
+  the keys too). Badges,
   thread records and the marks of schedules set by agents made with the old secret then no longer verify, and a
   service token set before has to be set again.
 

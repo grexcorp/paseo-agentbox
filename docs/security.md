@@ -161,8 +161,7 @@ anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.
 of the three files and hashes of the parts the owner may change afterwards, never a key or a value.
 
 The two plugins never do the job at once: the listen port is the lock. How the part waits for it, also with keys
-this start refused, is invariant TK4. The way back is the *Messages* tab's: on a host with
-Switchboard, switch the job back to it and take its keys over again; without it, new keys (see the reference,
+this start refused, is invariant TK4. With keys refused, new keys fix it (see the reference,
 `switchboard/fingerprint`).
 
 ## Connections tab

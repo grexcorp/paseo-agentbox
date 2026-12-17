@@ -42,7 +42,7 @@ import { readScheduleList } from "./schedule-list";
 import { createSerialQueue } from "./serial";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
-import { changesSince, countsOf, readRecord, readSwitchboard, recordOf, switchboardFound, writeRecord } from "./takeover";
+import { countsOf, readRecord, readSwitchboard, recordOf, switchboardFound, writeRecord } from "./takeover";
 import { ThreadState } from "./thread-state";
 import { readThreads } from "./threads";
 import type { TurnAfter } from "./run-decision";
@@ -464,7 +464,6 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
       switchboardFound: found,
       imported: !record.ok ? { state: "unread" as const } : saved === null ? { state: "never" as const } : { state: "at" as const, at: saved.at },
       state,
-      changedSinceImport: saved === null || values === null ? null : changesSince(saved, values),
     };
   });
 

@@ -217,8 +217,8 @@ export function switchTo(doc: Settings): Settings {
   return doc.activeIn === "agent-vault" ? doc : { ...doc, activeIn: "agent-vault" };
 }
 
-/** The document with the job given back to Switchboard; the same document when it is there already. */
-export function switchBack(doc: Settings): Settings {
+/** The document with the job given up here (*Turn Off*): this plugin does none of it; the same document when it is given up already. */
+export function turnOff(doc: Settings): Settings {
   return doc.activeIn === "not-here" ? doc : { ...doc, activeIn: "not-here" };
 }
 
@@ -501,7 +501,7 @@ export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: stri
  * The Messages tab's writes, each a change applied to the messages document as saved by then, as the Scheduled runs
  * tab's above: the same document (nothing written) when there is nothing to change or when it is refused, with why
  * (`Refusal`); refused (`NOT_HERE`) while the job is not this plugin's. The listener's typed fields are saved by `saveDraft` in
- * client/sb-messages-view.ts, and the takeover's writes are `applyImport`, `switchTo` and `switchBack`.
+ * client/sb-messages-view.ts, and the takeover's writes are `applyImport`, `switchTo` and `turnOff`.
  */
 
 /** Why a write of the Messages tab is refused, besides `NOT_HERE`. */

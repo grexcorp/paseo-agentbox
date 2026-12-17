@@ -24,12 +24,6 @@ export type TokenStatus = z.output<typeof tokenStatusRpc.output>;
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 
-/** "a", "a and b", "a, b and c". */
-function listOf(items: readonly string[]): string {
-  if (items.length < 2) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
-}
-
 /** How soon the part takes the job once the listen port is free: as often as it tries the port. */
 const WITHIN_RETRY = `within ${PORT_RETRY_MS / 1000} seconds`;
 
@@ -48,25 +42,25 @@ export const MESSAGES_TEXTS = {
     before: { title: "Switchboard does this job today", hint: "Copy its settings here first. Nothing in Switchboard changes, and you can copy again." },
     copied: { title: "Settings copied", hint: "Look them over in Scheduled runs and Connections, then switch. Switchboard keeps working until then." },
     unsaved: { title: "The copy was not saved", hint: "Copy Switchboard's settings again. Nothing in Switchboard changes, and it keeps working." },
-    back: { title: "Switchboard does this job again", hint: "Turn it on in Paseo's plugin list. Switch again whenever you like." },
-    /** Added to the hint of `back` where Copy Again is offered there. */
-    backCopy: "Copy Again takes its keys over anew and replaces every setting here with Switchboard's.",
     waiting: {
       title: "Waiting for Switchboard to stop",
-      hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after. Keep Switchboard installed: its settings are your way back.`,
+      hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after.`,
     },
     starting: {
       title: "Agent Vault is starting this job",
       hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
     },
-    keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job. Switch back to Switchboard, then take its keys over again." },
+    keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
     keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
     done: {
       title: "Agent Vault does this job",
-      hint: "Switchboard stays off in Paseo; its settings are your way back.",
+      /** From Switchboard, while it is still found on the host. */
+      hint: "Once the checklist is done, remove Switchboard in Paseo's plugin list.",
+      /** From Switchboard, once it is gone from the host. */
+      moved: "Moved here from Switchboard.",
       fresh: "Turned on on this host.",
-      /** While where the job came from can't be read, so the way back can't be told. */
-      unread: "The way back can't be told right now; the plugin log says why.",
+      /** While where the job came from can't be read, so whether Turn Off is offered can't be told. */
+      unread: "Where this job came from can't be read right now; the plugin log says why.",
     },
     steps: ["Copy the settings", "Switch to Agent Vault", "Turn off Switchboard"],
     /** A step's state in words, for a screen reader (the icon and the colour say it only to the eye). */
@@ -76,7 +70,6 @@ export const MESSAGES_TEXTS = {
       "copy-again": "Copy Again",
       switch: "Switch to Agent Vault",
       "turn-on": "Turn On",
-      "switch-back": "Switch Back to Switchboard",
       "turn-off": "Turn Off",
     },
     facts: {
@@ -88,17 +81,10 @@ export const MESSAGES_TEXTS = {
       none: "None",
     },
     more: {
-      wayBack: "Way back",
-      wayBackStop: "Agent Vault stops this job; then turn Switchboard on again.",
-      wayBackChanges: "Changes made here since the copy are not in Switchboard.",
       turnOff: "Turn off",
       turnOffText: "Agent Vault stops this job; your settings stay.",
       copiedAt: "Copied from Switchboard",
     },
-    changed: (parts: readonly string[]) =>
-      `Changed here since the copy, so not in Switchboard: ${listOf(parts)}. Make the changes there again if you need them.`,
-    part: (name: string, then: number, now: number) => `the ${name} (${then} at the copy, ${now} now)`,
-    partNames: { schedules: "schedules", pairs: "routes", projectRules: "project rules" },
     copiedToast: "Settings copied",
     switchedToast: "Switched",
   },
@@ -244,7 +230,7 @@ export const MESSAGES_TEXTS = {
 
 // ---- the takeover -------------------------------------------------------------------------------------------------
 
-/** A button of the takeover card: each a write of the document (`applyImport`, `switchTo`, `switchBack`). */
+/** A button of the takeover card: each a write of the document (`applyImport`, `switchTo`, `turnOff`). */
 export type TakeoverAction = keyof typeof MESSAGES_TEXTS.takeover.actions;
 
 export interface TakeoverView {
@@ -262,26 +248,11 @@ export interface TakeoverView {
   pill: { tone: Tone; word: string } | null;
   /** What was copied, while it is copied and not switched. */
   facts: { value: string; label: string }[] | null;
-  /**
-   * What changed here since the copy, which Switchboard does not have, on the first level while a switch back is
-   * offered there or done; once the job is here it stands with the way back, behind More.
-   */
-  note: string | null;
-  /** Behind More once the job is here: the way back, with its button; and when the copy was made. */
-  more: { label: string; value: string; action: TakeoverAction; copiedAt: string | null } | null;
+  /** Behind More once the job is here: when the copy was made, and Turn Off where the job was turned on here. */
+  more: { copiedAt: string | null; action: { label: string; value: string; action: TakeoverAction } | null } | null;
 }
 
 const STEP_AT: Partial<Record<Phase, number>> = { before: 0, unsaved: 0, copied: 1, waiting: 2 };
-
-/** The note on what changed since the copy, or null when nothing did. */
-function changesNote(changed: TakeoverStatus["changedSinceImport"]): string | null {
-  if (changed === null || !changed.changed) return null;
-  const names = MESSAGES_TEXTS.takeover.partNames;
-  const parts = (["schedules", "pairs", "projectRules"] as const)
-    .filter((part) => changed[part].changed)
-    .map((part) => MESSAGES_TEXTS.takeover.part(names[part], changed[part].atImport, changed[part].now));
-  return MESSAGES_TEXTS.takeover.changed(parts);
-}
 
 /** How many projects have schedules set by agents switched on. */
 const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
@@ -289,7 +260,7 @@ const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSche
 /** The takeover card as the status RPC answers, under the document as saved now; `now` for the copy's clock time. */
 export function takeoverView(values: Settings, status: Known<TakeoverStatus>, now: number): TakeoverView {
   const T = MESSAGES_TEXTS.takeover;
-  const empty = { busy: false, steps: null, actions: [], pill: null, facts: null, note: null, more: null };
+  const empty = { busy: false, steps: null, actions: [], pill: null, facts: null, more: null };
   const { key: phase } = phaseView(values, status);
   if (status.state !== "read" || phase === "reading" || phase === "failed") return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
   const at = STEP_AT[phase];
@@ -301,7 +272,6 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
           return { label, state, spoken: `${i + 1}. ${label}: ${T.stepStates[state]}` };
         });
   const view = { ...empty, phase, steps };
-  const note = changesNote(status.value.changedSinceImport);
   switch (phase) {
     case "fresh":
       return { ...view, ...T.fresh, actions: ["turn-on"] };
@@ -320,16 +290,12 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
     case "unsaved":
       // The copy's other half, the document, is missing: copy again; a switch would give the job an empty document.
       return { ...view, ...T.unsaved, actions: status.value.switchboardFound === "yes" ? ["copy-again"] : [] };
-    case "back":
-      // Copy Again also takes Switchboard's keys over again, the way back from refused keys (docs/switchboard-move.md).
-      if (status.value.switchboardFound !== "yes") return { ...view, ...T.back, actions: ["switch"], note };
-      return { ...view, ...T.back, hint: `${T.back.hint} ${T.backCopy}`, actions: ["copy-again", "switch"], note };
     case "waiting":
-      return { ...view, ...T.waiting, busy: true, actions: ["switch-back"], note };
+      return { ...view, ...T.waiting, busy: true };
     case "starting":
       return { ...view, ...T.starting, busy: true, actions: ["turn-off"] };
     case "keys-refused":
-      return { ...view, ...T.keysRefused, actions: ["switch-back"], note };
+      return { ...view, ...T.keysRefused };
     case "keys-refused-alone":
       return { ...view, ...T.keysRefusedAlone, actions: ["turn-off"] };
     case "done": {
@@ -337,18 +303,13 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
       const imported = status.value.imported;
       const copiedAt = imported.state !== "at" || Number.isNaN(Date.parse(imported.at)) ? null : clock(Date.parse(imported.at), now);
       const pill = values.stage2Enabled ? ({ tone: "success", word: "Working" } as const) : ({ tone: "muted", word: "Off" } as const);
-      // Where the job came from picks the way back; while it can't be read, no way back is offered.
+      // Where the job came from picks whether Turn Off is offered; while it can't be read, it is not.
       if (origin === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
-      const turnedOn = origin === "here";
-      return {
-        ...view,
-        title: T.done.title,
-        hint: turnedOn ? T.done.fresh : T.done.hint,
-        pill,
-        more: turnedOn
-          ? { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off", copiedAt: null }
-          : { label: T.more.wayBack, value: `${T.more.wayBackStop} ${note ?? T.more.wayBackChanges}`, action: "switch-back", copiedAt },
-      };
+      if (origin === "here") {
+        return { ...view, title: T.done.title, hint: T.done.fresh, pill, more: { copiedAt: null, action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } } };
+      }
+      const hint = status.value.switchboardFound === "yes" ? T.done.hint : T.done.moved;
+      return { ...view, title: T.done.title, hint, pill, more: copiedAt === null ? null : { copiedAt, action: null } };
     }
   }
 }
@@ -454,7 +415,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
     ? { state: "waiting" as const, hint: C.startsOnceOn }
     : (jobUnknown(phase) ?? (phase === "fresh"
       ? { state: "waiting" as const, hint: C.listener.fresh }
-      : phase === "before" || phase === "copied" || phase === "unsaved" || phase === "back"
+      : phase === "before" || phase === "copied" || phase === "unsaved"
         ? { state: "waiting" as const, hint: C.listener.notSwitched }
         : phase === "waiting" || phase === "starting"
           ? { state: "waiting" as const, hint: phase === "waiting" ? C.listener.waiting : C.listener.starting }

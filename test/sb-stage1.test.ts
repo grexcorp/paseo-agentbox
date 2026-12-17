@@ -444,7 +444,7 @@ for (const op of ["agent.refresh", "settings.read"]) {
   });
 }
 
-test("workspace protection: a switch back to Switchboard while the workspace's decision reads the run for the last time keeps the workspace (inactive)", async (t) => {
+test("workspace protection: a Turn Off while the workspace's decision reads the run for the last time keeps the workspace (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
   const each = await beforeLastRead("agent.refresh", () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));

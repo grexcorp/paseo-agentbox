@@ -53,7 +53,7 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   // Scheduled runs: a run's More and the More of a Needs a look row are the same panel, in the strong line.
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunLine"), [new Map([["facts", "facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "LookLine").map((a) => [a.get("lines"), a.get("theme")]), [['"strong"', "theme"]]);
-  // Messages: the takeover card's More (the way back) is the same panel, in the strong line.
+  // Messages: the takeover card's More is the same panel, in the strong line.
   assert.deepEqual(drawn("client/sb-messages-screen.tsx", "TakeoverCard"), [new Map([["facts", "facts"], ["lines", '"strong"'], ["theme", "theme"]])]);
   for (const [file, code] of sourcesIn(["client"])) {
     const named = nodesIn(parseSource(file, code)).filter((n) => (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name !== undefined && n.name.getText() === "MoreLine");

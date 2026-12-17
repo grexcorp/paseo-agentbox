@@ -2,7 +2,7 @@
 // order and the first match decides. It is the one decision of every stage-1 write: the run record, the
 // push, the archive of the run and the archive of its workspace each call it in full, immediately before
 // their Paseo call (`writes.ts`). While the part is inactive (Switchboard still does the job), it decides
-// nothing, so no write after a switch back is made.
+// nothing, so no write after Turn Off (a document that no longer gives the job here) is made.
 import type { PluginHookEvents } from "@getpaseo/plugin/server";
 import { enabledSchedule, type Settings } from "../../shared/switchboard/settings";
 import type { PaseoCalls } from "../stop";

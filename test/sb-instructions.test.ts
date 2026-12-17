@@ -141,7 +141,7 @@ test("reads that hang end at the instructions' time limit: the agent opens with 
   host.releaseSettingsReads();
 });
 
-test("switched back to Switchboard while the instructions are read: the agent's start is left as it is, without a badge", async (t) => {
+test("turned off while the instructions are read: the agent's start is left as it is, without a badge", async (t) => {
   const { host, open } = await ready(t, BASE, { instructionsMs: 1000 });
   host.hang.workspace = true;
   const reads = host.ops("workspace.refresh").length;

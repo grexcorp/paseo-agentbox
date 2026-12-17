@@ -4,7 +4,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, Loading, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, takeoverImportRpc } from "../shared/switchboard/rpc";
-import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchBack, switchTo, type MessagesChange, type PushLanguage, type Settings } from "../shared/switchboard/settings";
+import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchTo, turnOff, type MessagesChange, type PushLanguage, type Settings } from "../shared/switchboard/settings";
 import { cardLineColor, strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
@@ -137,7 +137,7 @@ function Messages({ theme }: PluginSurfaceProps) {
           const said = await updateChanged(update, (doc) => importedInto(doc, answer.values), SETTINGS_TEXTS.notSaved);
           if (said === null) toast.show(MESSAGES_TEXTS.takeover.copiedToast, { variant: "success" });
           else toast.error(said);
-        } else if (!(await update(action === "switch" || action === "turn-on" ? switchTo : switchBack))) toast.error(SETTINGS_TEXTS.notSaved);
+        } else if (!(await update(action === "switch" || action === "turn-on" ? switchTo : turnOff))) toast.error(SETTINGS_TEXTS.notSaved);
       } catch (error) {
         // The import's refusal is one sentence of the server's, never a value of Switchboard's files.
         toast.error(error instanceof Error ? error.message : SETTINGS_TEXTS.notSaved);
@@ -155,11 +155,6 @@ function Messages({ theme }: PluginSurfaceProps) {
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       {header}
       <TakeoverCard view={takeover} busy={writing} onAction={act} theme={theme} />
-      {takeover.note !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="warning">
-          <Notice text={takeover.note} theme={theme} />
-        </AttentionCard>
-      ) : null}
       <AttentionCard theme={theme} lines="strong" tone="neutral">
         <LineRow
           label={MESSAGES_TEXTS.switch.label}
@@ -306,7 +301,7 @@ function FactTiles({ facts, theme }: { facts: NonNullable<TakeoverView["facts"]>
 /**
  * The takeover card: the steps while the move is under way, the phase in one title and hint, its buttons (the last the
  * main one) as the status RPC answers; once the job is here the pill (Working, or the muted Off while messages are
- * off) and More with the way back.
+ * off) and More (when the copy was made; Turn Off where the job was turned on here).
  */
 function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; busy: boolean; onAction(action: TakeoverAction): void; theme: PluginTheme }) {
   const [open, setOpen] = useState(false);
@@ -332,16 +327,17 @@ function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; bus
         theme={theme}
       />
     );
+  const moreAction = ({ label, value, action }: { label: string; value: string; action: TakeoverAction }): Fact => ({
+    label,
+    value,
+    action: <Button label={MESSAGES_TEXTS.takeover.actions[action]} disabled={busy} onPress={() => onAction(action)} theme={theme} />,
+  });
   const facts: Fact[] =
     more === null
       ? []
       : [
           ...(more.copiedAt === null ? [] : [{ label: MESSAGES_TEXTS.takeover.more.copiedAt, value: more.copiedAt }]),
-          {
-            label: more.label,
-            value: more.value,
-            action: <Button label={MESSAGES_TEXTS.takeover.actions[more.action]} disabled={busy} onPress={() => onAction(more.action)} theme={theme} />,
-          },
+          ...(more.action === null ? [] : [moreAction(more.action)]),
         ];
   return (
     <AttentionCard theme={theme} lines="strong" tone="neutral">

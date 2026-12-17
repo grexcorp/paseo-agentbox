@@ -1,7 +1,7 @@
 // Stage 1's class rule (CONTRIBUTING.md, "Known classes", the section on state read at one point of an async flow and
 // used at a later one; invariant SR10): the last read before a write decides, and no fresh read is filtered
 // by an earlier decision. Each case lets the owner or Paseo change something right after the n-th call of the turn
-// handler answered, for every n: the run opened again, the job back with Switchboard, the schedule switched off, a
+// handler answered, for every n: the run opened again, the job turned off, the schedule switched off, a
 // second agent in the run's workspace; for a run of an agent schedule also its project's settings for agent schedules
 // removed and the schedule deleted in Paseo. A write that this change forbids may still happen only in the rest
 // window (`actedOnOld`): no read that sees the change and no write came after it, only the reads SR3's rest window
@@ -48,7 +48,7 @@ const CHANGES: Change[] = [
     rest: () => new Set(["settings.read"]),
   },
   {
-    what: "the job is back with Switchboard",
+    what: "the job is turned off",
     make: async (host) => (await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }), true),
     seenBy: new Set(["settings.read"]),
     forbids: WRITES,

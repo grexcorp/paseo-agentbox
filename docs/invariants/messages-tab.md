@@ -5,7 +5,7 @@ Code: `client/sb-messages-view.ts`, `client/sb-messages-edits.ts`, `client/sb-me
 Switchboard's messages checklist, its overview tiles and its typed listener fields (its `client/draft.ts`), ported
 with their tests in `test/sb-messages-view.test.ts`, with the takeover card, in the plugin's look (L1 to L10; the tab
 takes the strong card line, the Overview's tiles Paseo's border). Its writes are functions applied to the messages
-document as saved by then (`applyImport` through `importedInto`, `switchTo`, `switchBack`, `setMessagesOn`,
+document as saved by then (`applyImport` through `importedInto`, `switchTo`, `turnOff`, `setMessagesOn`,
 `setPushLanguage`, `setMessagesService`, `saveDraft`), written one at a time through `updateChanged` inside the tab's one
 runner (Advanced's Save too); the token goes only through `setTokenRpc` in `useDialogWrite`. What every surface shows
 and allows in each phase of the takeover is one table in `client/sb-phase.ts`, read through `phaseView`.
@@ -14,39 +14,36 @@ and allows in each phase of the takeover is one table in `client/sb-phase.ts`, r
 
 The takeover card's buttons follow the status RPC and the document alone: Turn On on a host without Switchboard where it
 was turned off, Take Over From Switchboard before a copy, Switch to Agent Vault once copied (with Copy Again while
-Switchboard is found) or switched back (with Copy Again too while Switchboard is found, which takes its keys over again,
-the way back from refused keys, and replaces every setting here with Switchboard's, as the card's hint says), only Copy
-Again (while Switchboard is found; `failed` while that can't be read) for a copy cut off between its two halves (the
-part took the keys over and wrote its record, the app never saved the document: a record beside a document that does not
-set where the job is, since a saved copy always sets it; CONTRIBUTING.md, Known classes, "Files that belong together"),
-Switch Back to Switchboard while waiting or with refused keys; once done the way back stands in More (Switch Back to
-Switchboard, or Turn Off where it was turned on without Switchboard); none while the status is read or can't be read,
-with one sentence.
+Switchboard is found), also where the document was switched back before the way back was removed (the view before the
+takeover), only Copy Again (while Switchboard is found; `failed` while that can't be read) for a copy cut off between
+its two halves (the part took the keys over and wrote its record, the app never saved the document: a record beside a
+document that does not set where the job is, since a saved copy always sets it; CONTRIBUTING.md, Known classes, "Files
+that belong together"),
+no button while waiting or with refused keys from Switchboard; once done More shows the copy's time, and Turn Off where
+it was turned on without Switchboard; none while the status is read or can't be read, with one sentence.
 The status's own `unread` values (the server's boundary, TK5) count as can't be read: `phaseOf` maps them to `failed`,
 by exhaustive switches the type checker keeps complete, wherever the phase depends on them (where the job is; whether it
 came from Switchboard while it is not done; the copy's record and whether Switchboard is on the host while it is not
 here), the status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and
 nothing pins the document to this plugin while the part could not read the document (where it did and put the job here,
-MT6 pins it as before); once done, the way back is left out while where the job came from can't be read.
+MT6 pins it as before); once done, Turn Off is left out while where the job came from can't be read.
 Where Switchboard is not on the host (turned on without it, or turned off there) nothing speaks of Switchboard: while
-the part starts (the port not free yet) or its keys are refused the way back is Turn Off (with refused keys the card
+the part starts (the port not free yet) or its keys are refused Turn Off is offered (with refused keys the card
 says that a restart does not help until the keys are made anew), and no sentence of the table, of Connections (its list,
 map, pills and sheet), of the takeover card or of a refused write names it; nor while the status is read or can't be
 read.
-The part's texts guess no cause either: the listener's line names no way back (the phase says it), and a refusal of
+The part's texts guess no cause either: the listener's line names no next step (the phase says it), and a refusal of
 `token.set` or of an agent schedule's delete says only that Agent Vault does not do the job now, whether Switchboard
 holds it, the port is not free yet or the keys are refused.
 A copy is written only while the document still gives the job to Switchboard; a switch saved since the import answered
 keeps the document as it is, and the toast, a text of the table (`PHASE_TEXTS.notCopied`), says that only Switchboard's
 keys were taken over, not its settings, never Settings copied.
-Switching back names what changed here since the copy: on the first level while a switch back is offered there or done,
-once the job is here with the way back in More.
 Each step of the move says its state in words for a screen reader.
 What every surface shows and allows comes from one table keyed by the phase plus `reading` and `failed` (`phaseView` in
 `client/sb-phase.ts`): other tabs' one sentence and its jump, the Overview tiles' line and pill, the sentence above
 locked controls, the token form's lock and whether the document's controls can be used.
 No client file but `client/sb-phase.ts` reads the takeover's `switchboardFound`, `imported` or `state` or the document's
-`activeIn`, but for listed reads, each with what it decides (the takeover card's Copy Again, its way back once done and
+`activeIn`, but for listed reads, each with what it decides (the takeover card's Copy Again, the done hint and
 the copy's time, how often a status is read again, the writes' own guards, the checklist's hints while the status is
 unread); in `client/sb-phase.ts` only `phaseOf`, `jobHere` and `writableDocument` read `activeIn` (`phaseView` goes by
 `jobHere`, which the module does not export), and the Connections tab, which reads no field of the takeover's status,
@@ -59,8 +56,8 @@ texts for agents and its log lines, and the takeover's own refusals), each with 
 `client/`, `shared/switchboard/` and `server/switchboard/texts.ts` fails on a literal, template or JSX text that names
 it anywhere else.
 Other tabs offer Open in Messages wherever the Messages tab is the way on (fresh, before, copied, a copy not saved,
-starting, refused keys of both kinds, and while the status is unread), not while waiting or switched back (Paseo's
-plugin list is the way on there), and none once done.
+starting, refused keys of both kinds, and while the status is unread), not while waiting (Paseo's plugin list is the
+way on there), and none once done.
 The token form can be used only once done, where the server takes a token (`doesTheJob`); elsewhere it is locked with
 the phase's one sentence.
 While the status is read or can't be read nothing claims where the job is: other tabs and the tiles say only that, and
@@ -69,16 +66,17 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 **Test:**
 
 - "the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not,
-  copied or not, changed or not, and each of them not read"
+  copied or not, and each of them not read"
 - "a copy is written only while the document still gives the job to Switchboard: a switch saved meanwhile keeps it as it
   is, and says only the keys were taken over"
 - "the takeover card while the status is read or can't be read: no button, one sentence"
 - "the takeover card's words in each phase: Title Case buttons, the steps, the facts of the copy and the waiting
   spinner"
 - "while messages are off, the takeover pill is the muted Off; while on, Working"
-- "switch back: a note names what changed here since the copy, which Switchboard does not have"
-- "the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting and back point to
-  Paseo's plugin list"
+- "an install switched back before the way back was removed sees the view before the takeover, whatever was changed
+  here since the copy"
+- "the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting points to Paseo's
+  plugin list"
 - "each step of the move says its state in words too, so a screen reader hears which is done, current or to do"
 - "on a host without Switchboard nothing speaks of it: the start while the port is not free, refused keys, the phase
   note, the checklist and the locked sentence"
@@ -107,8 +105,8 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   refusal names Switchboard"
 - "a copy whose document was never saved (the save failed or the app is gone) stays to be copied again in the tab, and
   the second copy lands"
-- "switched back after changes made here, the tab offers Copy Again, which takes Switchboard's keys over again (the way
-  back from refused keys) and says it replaces every setting here" (`test/sb-takeover.test.ts`)
+- "an install switched back after changes made here (a document from before the way back was removed) sees Settings
+  copied, with Copy Again and Switch, and no note of changes" (`test/sb-takeover.test.ts`)
 - "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 
@@ -247,8 +245,8 @@ part decides it at each start by the host (`jobAssigned` in `shared/switchboard/
 without Switchboard (neither its settings file nor its private folder), Switchboard's on a host with it, and
 Switchboard's until that is known (no settings are applied before) or where it cannot be told (a folder that cannot be
 looked at; the log says why).
-Once set, `activeIn` decides alone: `agent-vault` after a switch, Turn On or a first change, `not-here` after Turn Off,
-a switch back or a copy (`applyImport` sets one not set).
+Once set, `activeIn` decides alone: `agent-vault` after a switch, Turn On or a first change, `not-here` after Turn Off
+or a copy (and in documents switched back before; `applyImport` sets one not set).
 The client follows the part: `phaseView` (`client/sb-phase.ts`, through `jobHere` inside it) takes the document and the
 takeover's status, so every surface (the one table: the other tabs, Connections and its sheet) lets the job be changed
 on a new host without Switchboard, stays locked beside Switchboard, and changes nothing while the status is not read.
@@ -272,7 +270,7 @@ start; a change that changes nothing writes nothing.
 - "MT6: the type checker takes the messages document for writing only through writableDocument, however the writer is
   written"
 - "the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not,
-  copied or not, changed or not, and each of them not read" (`test/sb-messages-view.test.ts`)
+  copied or not, and each of them not read" (`test/sb-messages-view.test.ts`)
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible" (`test/connections.sheet.test.ts`)
 

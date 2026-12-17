@@ -105,12 +105,10 @@ const ON: Settings = {
   pairs: [RULE],
   messagesService: "messages",
 };
-const UNCHANGED = { changed: false, atImport: 1, now: 1 };
 const STATUS: TakeoverStatus = {
   switchboardFound: "yes",
   imported: { state: "at" as const, at: "2026-12-05T10:42:00.000Z" },
   state: "active",
-  changedSinceImport: { changed: false, schedules: UNCHANGED, pairs: UNCHANGED, projectRules: UNCHANGED },
 };
 const LISTENING = { state: "listening" as const, address: "127.0.0.1", port: 8787, text: "Listening on 127.0.0.1:8787" };
 const READS: MessagesReads = {
@@ -130,26 +128,24 @@ const items = (values: Settings, patch: Partial<MessagesReads> = {}) =>
 
 /** A status of every kind the RPC answers, and the document's `activeIn`. */
 const statusOf = (patch: Partial<TakeoverStatus>): TakeoverStatus => ({ ...STATUS, ...patch });
-const CHANGED = { changed: true, schedules: UNCHANGED, pairs: { changed: true, atImport: 1, now: 2 }, projectRules: UNCHANGED };
 
 /** Every way the status RPC answers whether Switchboard is on the host and when its values were taken over. */
 const FOUND = [["yes", "found"], ["no", "none"], ["unread", "unknown"]] as const;
-const COPIES = (): { imported: TakeoverStatus["imported"]; changed: TakeoverStatus["changedSinceImport"]; copy: string }[] => [
-  { imported: { state: "never" }, changed: null, copy: "new" },
-  { imported: { state: "at", at: "2026-12-05T10:42:00.000Z" }, changed: STATUS.changedSinceImport, copy: "copied" },
-  { imported: { state: "at", at: "2026-12-05T10:42:00.000Z" }, changed: CHANGED, copy: "changed" },
-  { imported: { state: "unread" }, changed: null, copy: "unread" },
+const COPIES = (): { imported: TakeoverStatus["imported"]; copy: string }[] => [
+  { imported: { state: "never" }, copy: "new" },
+  { imported: { state: "at", at: "2026-12-05T10:42:00.000Z" }, copy: "copied" },
+  { imported: { state: "unread" }, copy: "unread" },
 ];
 
-test("the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not, copied or not, changed or not, and each of them not read", () => {
+test("the takeover buttons follow the status RPC: a table over every state, where the job is set, Switchboard found or not, copied or not, and each of them not read", () => {
   const rows: string[] = [];
   for (const activeIn of ["not-here", "agent-vault", null] as const) {
     for (const state of TAKEOVER_STATES) {
       for (const [switchboardFound, found] of FOUND) {
-        for (const { imported, changed: changedSinceImport, copy } of COPIES()) {
-          const status = statusOf({ state, switchboardFound, imported, changedSinceImport });
+        for (const { imported, copy } of COPIES()) {
+          const status = statusOf({ state, switchboardFound, imported });
           const view = takeoverView({ ...ON, activeIn }, read(status), NOW.getTime());
-          const shown = [...view.actions, ...(view.more === null ? [] : [`more:${view.more.action}`])];
+          const shown = [...view.actions, ...(view.more === null || view.more.action === null ? [] : [`more:${view.more.action.action}`])];
           rows.push(`${activeIn} ${state} ${found} ${copy} => ${view.phase}: ${shown.join(",")}`);
         }
       }
@@ -162,25 +158,24 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     if (activeIn === "null") {
       // A copy whose document was never saved (a saved copy always sets where the job is): copied again, never
       // switched to an empty document. Copy Again rests on Switchboard being found: while that can't be read, failed.
-      if (state === "inactive" && (copy === "copied" || copy === "changed")) return found === "found" ? "unsaved: copy-again" : found === "unknown" ? "null: " : "unsaved: ";
+      if (state === "inactive" && copy === "copied") return found === "found" ? "unsaved: copy-again" : found === "unknown" ? "null: " : "unsaved: ";
       return expected(state === "inactive" ? "not-here" : "agent-vault", state, found, copy);
     }
     if (activeIn === "not-here") {
       if (copy === "unread" || (copy === "new" && found === "unknown")) return "null: ";
       if (copy === "new") return found === "found" ? "before: take-over" : "fresh: turn-on";
-      // Switched back after changes made here: Copy Again takes Switchboard's keys over again too (docs/switchboard-move.md).
-      if (copy === "changed") return found === "found" ? "back: copy-again,switch" : "back: switch";
+      // Copied, also where the job was switched back before the way back was removed: the view before the takeover.
       return found === "found" ? "copied: copy-again,switch" : "copied: switch";
     }
     // Where the job came from: from Switchboard, turned on without it, or not known while what tells it is unread.
-    const origin = found === "found" || copy === "copied" || copy === "changed" ? "switchboard" : found === "none" && copy === "new" ? "here" : "unknown";
-    // Once done, a way back only while where the job came from is known.
-    if (state === "active") return origin === "unknown" ? "done: " : origin === "here" ? "done: more:turn-off" : "done: more:switch-back";
+    const origin = found === "found" || copy === "copied" ? "switchboard" : found === "none" && copy === "new" ? "here" : "unknown";
+    // Once done, Turn Off only where the job was turned on here; from Switchboard, or while that is unknown, no button.
+    if (state === "active") return origin === "here" ? "done: more:turn-off" : "done: ";
     if (origin === "unknown") return "null: ";
-    // Turned on without Switchboard: the way back is Turn Off, also while the part starts or its keys are refused.
+    // Turned on without Switchboard: Turn Off gives the job up, also while the part starts or its keys are refused.
     if (origin === "here") return state === "keys-refused" ? "keys-refused-alone: turn-off" : "starting: turn-off";
-    if (state === "keys-refused") return "keys-refused: switch-back";
-    return "waiting: switch-back";
+    if (state === "keys-refused") return "keys-refused: ";
+    return "waiting: ";
   };
   for (const row of rows) {
     const [given, got] = row.split(" => ") as [string, string];
@@ -193,15 +188,15 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
 // MT6: a new host never had Switchboard. The document as Paseo creates it does not set where the job is; the part
 // decides at its start (here unless Switchboard is on the host) and every surface follows what it says.
 const FRESH: Settings = settingsSchema.parse({});
-const ALONE = read(statusOf({ switchboardFound: "no", imported: { state: "never" as const }, changedSinceImport: null, state: "active" }));
-const BESIDE = read(statusOf({ switchboardFound: "yes", imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" }));
+const ALONE = read(statusOf({ switchboardFound: "no", imported: { state: "never" as const }, state: "active" }));
+const BESIDE = read(statusOf({ switchboardFound: "yes", imported: { state: "never" as const }, state: "inactive" }));
 
 test("MT6: on a new host without Switchboard every surface lets the job be changed; on one with Switchboard it stays Switchboard's and locked", () => {
   assert.equal(FRESH.activeIn, null, "Paseo's document does not set where the job is");
   // Messages, Scheduled runs, Threads and the Overview's tiles: the one table.
   const here = phaseView(FRESH, ALONE);
   assert.deepEqual([here.key, here.settingsWritable, here.locked, here.note, here.tiles], ["done", true, null, null, null]);
-  assert.equal(takeoverView(FRESH, ALONE, NOW.getTime()).more?.action, "turn-off");
+  assert.equal(takeoverView(FRESH, ALONE, NOW.getTime()).more?.action?.action, "turn-off");
   const there = phaseView(FRESH, BESIDE);
   assert.deepEqual([there.key, there.settingsWritable, there.locked], ["before", false, PHASE_TEXTS.locked]);
   assert.deepEqual(takeoverView(FRESH, BESIDE, NOW.getTime()).actions, ["take-over"]);
@@ -215,7 +210,7 @@ test("MT6: on a new host without Switchboard every surface lets the job be chang
 
 test("C-4: a status that says the part could not read the document is failed, not off: nothing offered, nothing written, and it is read again", () => {
   // A new host without Switchboard where one settings read of the part failed.
-  const unread = statusOf({ switchboardFound: "no", imported: { state: "never" }, changedSinceImport: null, state: "unread" });
+  const unread = statusOf({ switchboardFound: "no", imported: { state: "never" }, state: "unread" });
   const view = phaseView(FRESH, read(unread));
   assert.deepEqual([view.key, view.note?.text, view.settingsWritable, view.tokenWritable], ["failed", PHASE_TEXTS.unread, false, false]);
   assert.deepEqual(takeoverView(FRESH, read(unread), NOW.getTime()).actions, []);
@@ -233,10 +228,10 @@ test("C-4: a status that says the part could not read the document is failed, no
 test("L1, L2: where the part could not read whether Switchboard is on the host or the copy's record, no phase that depends on it is claimed", () => {
   const off = { ...ON, activeIn: "not-here" as const };
   for (const patch of [{ switchboardFound: "unread" as const, imported: { state: "never" as const } }, { switchboardFound: "no" as const, imported: { state: "unread" as const } }]) {
-    const status = statusOf({ ...patch, changedSinceImport: null, state: "inactive" });
+    const status = statusOf({ ...patch, state: "inactive" });
     assert.equal(phaseView(off, read(status)).key, "failed", JSON.stringify(patch));
     assert.equal(phaseView(ON, read({ ...status, state: "keys-refused" })).key, "failed", JSON.stringify(patch));
-    // Once done the job is here: only the way back depends on where it came from, and none is offered while unknown.
+    // Once done the job is here: only Turn Off depends on where it came from, and it is not offered while unknown.
     const done = takeoverView(ON, read({ ...status, state: "active" }), NOW.getTime());
     assert.deepEqual([done.phase, done.more, done.hint], ["done", null, MESSAGES_TEXTS.takeover.done.unread]);
     assert.equal(phaseView(ON, read({ ...status, state: "active" })).tokenWritable, true);
@@ -328,12 +323,12 @@ test("the takeover card while the status is read or can't be read: no button, on
 });
 
 test("the takeover card's words in each phase: Title Case buttons, the steps, the facts of the copy and the waiting spinner", () => {
-  const before = takeoverView({ ...ON, activeIn: "not-here" }, read(statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" })), NOW.getTime());
+  const before = takeoverView({ ...ON, activeIn: "not-here" }, read(statusOf({ imported: { state: "never" as const }, state: "inactive" })), NOW.getTime());
   assert.deepEqual([before.title, before.hint], ["Switchboard does this job today", "Copy its settings here first. Nothing in Switchboard changes, and you can copy again."]);
   assert.deepEqual(before.steps?.map((s) => `${s.label}:${s.state}`), ["Copy the settings:now", "Switch to Agent Vault:todo", "Turn off Switchboard:todo"]);
   assert.deepEqual(
     Object.values(MESSAGES_TEXTS.takeover.actions),
-    ["Take Over From Switchboard", "Copy Again", "Switch to Agent Vault", "Turn On", "Switch Back to Switchboard", "Turn Off"],
+    ["Take Over From Switchboard", "Copy Again", "Switch to Agent Vault", "Turn On", "Turn Off"],
   );
   // The copied phase: what was copied, as facts; the settings for receiving say Copied (or None without a listener).
   const copied = takeoverView({ ...ON, activeIn: "not-here", schedules: [{ scheduleId: "a", push: true }] }, read(statusOf({ state: "inactive" })), NOW.getTime());
@@ -348,14 +343,23 @@ test("the takeover card's words in each phase: Title Case buttons, the steps, th
   const unset = takeoverView({ ...ON, activeIn: "not-here", listenAddress: null }, read(statusOf({ state: "inactive" })), NOW.getTime());
   assert.equal(unset.facts?.[3]?.value, "None");
   const waiting = takeoverView(ON, read(statusOf({ state: "waiting-for-switchboard" })), NOW.getTime());
-  assert.deepEqual([waiting.title, waiting.busy, waiting.steps?.map((s) => s.state)], ["Waiting for Switchboard to stop", true, ["done", "done", "now"]]);
+  assert.deepEqual([waiting.title, waiting.busy, waiting.steps?.map((s) => s.state), waiting.actions], ["Waiting for Switchboard to stop", true, ["done", "done", "now"], []]);
+  const refused = takeoverView(ON, read(statusOf({ state: "keys-refused" })), NOW.getTime());
+  assert.deepEqual([refused.phase, refused.hint, refused.actions], ["keys-refused", MESSAGES_TEXTS.takeover.keysRefusedAlone.hint, []]);
   const done = takeoverView(ON, read(STATUS), NOW.getTime());
   assert.deepEqual([done.steps, done.busy, done.title], [null, false, "Agent Vault does this job"]);
+  // Moved from Switchboard: remove it once the checklist is done; behind More only when the copy was made, no button.
+  assert.deepEqual([done.hint, done.more?.action], ["Once the checklist is done, remove Switchboard in Paseo's plugin list.", null]);
+  assert.ok(done.more?.copiedAt !== null && done.more?.copiedAt !== undefined);
+  const moved = takeoverView(ON, read(statusOf({ switchboardFound: "no" })), NOW.getTime());
+  assert.deepEqual([moved.hint, moved.more?.action], ["Moved here from Switchboard.", null]);
+  // No sentence offers a way back to Switchboard.
+  assert.doesNotMatch(JSON.stringify([MESSAGES_TEXTS.takeover, PHASE_TEXTS]), /switch back|way back|again\. Turn it on/i);
 });
 
 test("each step of the move says its state in words too, so a screen reader hears which is done, current or to do", () => {
   const spoken = (values: Settings, status: TakeoverStatus) => takeoverView(values, read(status), NOW.getTime()).steps?.map((s) => s.spoken);
-  assert.deepEqual(spoken({ ...ON, activeIn: "not-here" }, statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" })), [
+  assert.deepEqual(spoken({ ...ON, activeIn: "not-here" }, statusOf({ imported: { state: "never" as const }, state: "inactive" })), [
     "1. Copy the settings: current step",
     "2. Switch to Agent Vault: to do",
     "3. Turn off Switchboard: to do",
@@ -370,54 +374,35 @@ test("while messages are off, the takeover pill is the muted Off; while on, Work
   assert.equal(takeoverView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })), NOW.getTime()).pill, null);
 });
 
-test("switch back: a note names what changed here since the copy, which Switchboard does not have", () => {
-  const changed = statusOf({ changedSinceImport: CHANGED });
-  const named = "Changed here since the copy, so not in Switchboard: the routes (1 at the copy, 2 now). Make the changes there again if you need them.";
-  for (const state of ["waiting-for-switchboard", "keys-refused"] as const) assert.equal(takeoverView(ON, read({ ...changed, state }), NOW.getTime()).note, named, state);
-  const back = takeoverView({ ...ON, activeIn: "not-here" }, read({ ...changed, state: "inactive" }), NOW.getTime());
-  assert.equal(back.phase, "back");
-  assert.match(back.note ?? "", /^Changed here since the copy/);
-  // Once the job is here the first level stays calm, also after changes: they are named with the way back, behind More.
-  const done = takeoverView(ON, read(changed), NOW.getTime());
-  assert.deepEqual([done.phase, done.note], ["done", null]);
-  assert.equal(done.more?.value, `Agent Vault stops this job; then turn Switchboard on again. ${named}`);
-  assert.deepEqual(
-    [takeoverView(ON, read(STATUS), NOW.getTime()).note, takeoverView(ON, read(STATUS), NOW.getTime()).more?.value],
-    [null, "Agent Vault stops this job; then turn Switchboard on again. Changes made here since the copy are not in Switchboard."],
-  );
-  const all = { changed: true, schedules: { changed: true, atImport: 6, now: 5 }, pairs: { changed: true, atImport: 1, now: 2 }, projectRules: { changed: true, atImport: 2, now: 2 } };
-  assert.equal(
-    takeoverView(ON, read(statusOf({ changedSinceImport: all, state: "waiting-for-switchboard" })), NOW.getTime()).note,
-    "Changed here since the copy, so not in Switchboard: the schedules (6 at the copy, 5 now), the routes (1 at the copy, 2 now) and the project rules (2 at the copy, 2 now). Make the changes there again if you need them.",
-  );
+test("an install switched back before the way back was removed sees the view before the takeover, whatever was changed here since the copy", () => {
+  for (const switchboardFound of ["yes", "no"] as const) {
+    const status = read(statusOf({ state: "inactive", switchboardFound }));
+    // As copied, and with changes made here since (a route removed).
+    for (const values of [{ ...ON, activeIn: "not-here" as const }, { ...ON, activeIn: "not-here" as const, pairs: [] }]) {
+      const label = `${switchboardFound} ${values.pairs.length}`;
+      assert.equal(phaseView(values, status).key, "copied", label);
+      const view = takeoverView(values, status, NOW.getTime());
+      assert.deepEqual([view.phase, view.title, view.actions], ["copied", "Settings copied", switchboardFound === "yes" ? ["copy-again", "switch"] : ["switch"]], label);
+    }
+  }
 });
 
-test("switched back: the hint says Copy Again replaces every setting here only where Copy Again is offered", () => {
-  const back = (switchboardFound: TakeoverStatus["switchboardFound"]) =>
-    takeoverView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive", switchboardFound, changedSinceImport: CHANGED })), NOW.getTime());
-  assert.deepEqual(back("yes").actions, ["copy-again", "switch"]);
-  assert.match(back("yes").hint, /Copy Again takes its keys over anew and replaces every setting here with Switchboard's/);
-  assert.deepEqual(back("no").actions, ["switch"]);
-  assert.doesNotMatch(back("no").hint, /Copy Again/);
-});
-
-test("the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting and back point to Paseo's plugin list", () => {
+test("the phase note in other tabs: Open in Messages wherever the Messages tab is the way on; waiting points to Paseo's plugin list", () => {
   const note = (activeIn: Settings["activeIn"], patch: Partial<TakeoverStatus>) => phaseView({ ...ON, activeIn }, read(statusOf(patch))).note;
-  assert.deepEqual(note("not-here", { imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" }), {
+  assert.deepEqual(note("not-here", { imported: { state: "never" as const }, state: "inactive" }), {
     text: "Switchboard still does this job. Take over in the Messages tab.",
     jump: true,
   });
   assert.deepEqual(note("not-here", { state: "inactive" }), { text: "Switchboard still does this job. Take over in the Messages tab.", jump: true });
   assert.deepEqual(note("agent-vault", { state: "waiting-for-switchboard" }), { text: "Waiting for Switchboard to stop. Turn it off in Paseo's plugin list.", jump: false });
-  assert.deepEqual(note("not-here", { state: "inactive", changedSinceImport: CHANGED }), { text: "Switchboard does this job again. Turn it on in Paseo's plugin list.", jump: false });
-  assert.deepEqual(note("agent-vault", { state: "keys-refused" }), { text: "Agent Vault can't use its keys. Switch back in the Messages tab.", jump: true });
+  assert.deepEqual(note("agent-vault", { state: "keys-refused" }), { text: "Agent Vault can't use its keys. The Messages tab says more.", jump: true });
   assert.equal(note("agent-vault", { state: "active" }), null);
   // Before the status is read, or while it can't be, the note claims nothing of where the job is, and leads to the Messages tab.
   for (const activeIn of ["not-here", "agent-vault"] as const) {
     assert.deepEqual(phaseView({ ...ON, activeIn }, { state: "reading" }).note, { text: "Reading where this job is…", jump: true });
     assert.deepEqual(phaseView({ ...ON, activeIn }, { state: "failed" }).note, { text: "Where this job is can't be read right now; the plugin log says why.", jump: true });
   }
-  assert.equal(phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ switchboardFound: "no", imported: { state: "never" as const }, changedSinceImport: null }))).key, "fresh");
+  assert.equal(phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ switchboardFound: "no", imported: { state: "never" as const } }))).key, "fresh");
 });
 
 // ---- routes and the checklist ----------------------------------------------------------------------------
@@ -429,7 +414,7 @@ test("a route works only with messages on, the job here, its one rule, the liste
     routeState(values, RULE, { away: patch.away ?? null, listener: patch.listener ?? READS.listener, notes: patch.notes ?? read([]), services: patch.services ?? SERVICES });
   assert.deepEqual(state(ON), { tone: "success", word: "Working", reason: null });
   assert.deepEqual(state({ ...ON, stage2Enabled: false }), { tone: "muted", word: "Off", reason: "Messages are off. Turn them on in the Messages tab." });
-  const before = phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" })));
+  const before = phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ imported: { state: "never" as const }, state: "inactive" })));
   assert.deepEqual(state(ON, { away: before.routes }), { tone: "muted", word: "With Switchboard", reason: "Switchboard still sends these messages." });
   assert.equal(state({ ...ON, pairs: [RULE, RULE] }).word, "Not working");
   assert.equal(state({ ...ON, pairs: [{ ...RULE, provider: "" }] }).word, "Not working");
@@ -652,7 +637,7 @@ test("Scheduled runs tile: agent schedules count without being picked; a schedul
 });
 
 test("Scheduled runs tile: while Switchboard does the job, the phase's sentence and With Switchboard", () => {
-  const status = read(statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" }));
+  const status = read(statusOf({ imported: { state: "never" as const }, state: "inactive" }));
   assert.deepEqual(runs({ ...TIDIED, activeIn: "not-here" }, listOf([ROW]), status), {
     tone: "muted",
     pill: "With Switchboard",
@@ -686,12 +671,12 @@ test("Messages tile: off, a phase of the takeover, steps left, routes that do no
     line: "Switchboard still does this job. Take over in the Messages tab.",
   });
   // A host without Switchboard that never turned it on: off, as an optional part.
-  const fresh = read(statusOf({ switchboardFound: "no", imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" }));
+  const fresh = read(statusOf({ switchboardFound: "no", imported: { state: "never" as const }, state: "inactive" }));
   assert.deepEqual(message({ ...ON, activeIn: "not-here" }, { status: fresh }).pill, "Off");
   assert.deepEqual(message(ON, { status: read(statusOf({ state: "keys-refused" })) }), {
     tone: "danger",
     pill: "Problem",
-    line: "Agent Vault can't use its keys. Switch back in the Messages tab.",
+    line: "Agent Vault can't use its keys. The Messages tab says more.",
   });
   // An unfinished setup is not broken and may just be unused: the calm state, with the next step in everyday words.
   assert.deepEqual(message({ ...ON, agentAddress: null, listenAddress: null, listenPort: null }, { listener: read({ state: "not-listening", reason: "missing", code: null, text: "" }) }), {
@@ -811,7 +796,7 @@ test("lock: while Switchboard does the job a save writes nothing and says so in 
   const result = saveDraft(inactive, draft, LISTENER_FIELDS);
   assert.equal(result.next, inactive);
   assert.deepEqual([result.saved, result.problem], [[], NOT_HERE]);
-  assert.equal(wordedRefusal(result.problem, inactive, read(statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" }))), PHASE_TEXTS.locked);
+  assert.equal(wordedRefusal(result.problem, inactive, read(statusOf({ imported: { state: "never" as const }, state: "inactive" }))), PHASE_TEXTS.locked);
   // The setup folds only with nothing unsaved: neither a typed field nor a typed token.
   assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: false }), { open: true, canClose: true, hint: null });
   assert.deepEqual(advancedView({ open: true, changed: ["listenPort"], tokenTyped: false }), { open: true, canClose: false, hint: "Save or discard your changes before you hide them." });
@@ -859,10 +844,10 @@ test("the switch, the push language and the messages service: each a change of t
 // ---- a host without Switchboard ---------------------------------------------------------------------------------
 
 test("on a host without Switchboard nothing speaks of it: the start while the port is not free, refused keys, the phase note, the checklist and the locked sentence", () => {
-  const alone = statusOf({ switchboardFound: "no", imported: { state: "never" as const }, changedSinceImport: null });
+  const alone = statusOf({ switchboardFound: "no", imported: { state: "never" as const } });
   for (const state of ["waiting-for-switchboard", "inactive", "keys-refused"] as const) {
     const view = takeoverView(ON, read({ ...alone, state }), NOW.getTime());
-    const said = JSON.stringify([view.title, view.hint, view.steps, view.note, view.more, view.actions.map((action) => MESSAGES_TEXTS.takeover.actions[action])]);
+    const said = JSON.stringify([view.title, view.hint, view.steps, view.more, view.actions.map((action) => MESSAGES_TEXTS.takeover.actions[action])]);
     assert.ok(!said.includes("Switchboard"), `${state}: ${said}`);
     const note = phaseView(ON, read({ ...alone, state })).note;
     assert.ok(note !== null && !note.text.includes("Switchboard") && note.jump, `${state}: ${JSON.stringify(note)}`);
@@ -947,7 +932,7 @@ test("MT2: on a new host, where the document leaves where the job is to the part
   assert.equal(listenerPollMs(unset, ALONE, LISTENING, 1), false);
   assert.deepEqual(items(unset, { status: ALONE }).listener, ["done", null]);
   // Beside Switchboard the job is not here: a listener there differs from what the document asks.
-  const beside = read(statusOf({ state: "inactive", imported: { state: "never" as const }, changedSinceImport: null }));
+  const beside = read(statusOf({ state: "inactive", imported: { state: "never" as const } }));
   assert.equal(listenerPollMs(unset, beside, LISTENING, 2), 2000);
   assert.equal(listenerPollMs(unset, beside, { state: "not-here", text: "" }, 2), false);
 });
@@ -997,11 +982,11 @@ test("MT2: the listener's answers are counted for the settings as now read, so a
 });
 
 test("the token's state is read again after every copy from Switchboard, which may take its token over", () => {
-  const fresh = statusOf({ imported: { state: "never" as const }, changedSinceImport: null, state: "inactive" });
+  const fresh = statusOf({ imported: { state: "never" as const }, state: "inactive" });
   assert.notDeepEqual(tokenKey(fresh), tokenKey(STATUS));
   assert.notDeepEqual(tokenKey(STATUS), tokenKey(statusOf({ imported: { state: "at" as const, at: "2026-12-05T11:00:00.000Z" } })));
   // Nothing else of the status reads it again.
-  assert.deepEqual(tokenKey(STATUS), tokenKey(statusOf({ state: "waiting-for-switchboard", changedSinceImport: CHANGED })));
+  assert.deepEqual(tokenKey(STATUS), tokenKey(statusOf({ state: "waiting-for-switchboard" })));
   assert.deepEqual(tokenKey(undefined), tokenKey(fresh));
 });
 
@@ -1111,12 +1096,12 @@ function phaseCases(): { label: string; values: Settings; status: Known<Takeover
     for (const state of ["reading", "failed"] as const) cases.push({ label: `${activeIn} ${state}`, values, status: { state }, from: null, here: activeIn === "agent-vault" });
     for (const state of TAKEOVER_STATES) {
       for (const [switchboardFound, found] of FOUND) {
-        for (const { imported, changed: changedSinceImport, copy } of COPIES()) {
+        for (const { imported, copy } of COPIES()) {
           const label = `${activeIn} ${state} ${found} ${copy}`;
           const from = switchboardFound === "yes" || imported.state === "at" ? true : switchboardFound === "no" && imported.state === "never" ? false : null;
           // Where the document does not set it, where the part put the job at its start (MT6): here unless it says inactive or unread.
           const here = activeIn === null ? state !== "inactive" && state !== "unread" : activeIn === "agent-vault";
-          cases.push({ label, values, status: read(statusOf({ state, switchboardFound, imported, changedSinceImport })), from, here });
+          cases.push({ label, values, status: read(statusOf({ state, switchboardFound, imported })), from, here });
         }
       }
     }
@@ -1136,7 +1121,6 @@ const JUMPS: Record<string, boolean> = {
   reading: true,
   failed: true,
   waiting: false,
-  back: false,
 };
 
 test("MT1: one table says per phase what every surface shows and allows: no Switchboard where the job is not from it or the status is unread, Open in Messages where the Messages tab is the way on, the token writable only once done, no plugin's pill while unread", () => {
@@ -1187,9 +1171,8 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     assert.deepEqual([token.writable, token.note], [view.tokenWritable, view.tokenLocked], label);
   }
   // Every phase and the status unread, each the ways it can come about: from Switchboard, turned on without it, or
-  // where the part could not read which (done, with no way back offered; or failed).
+  // where the part could not read which (done, with no Turn Off offered; or failed).
   assert.deepEqual([...seen].sort(), [
-    "back:true",
     "before:true",
     "copied:true",
     "done:false",
@@ -1288,7 +1271,7 @@ test("refused keys without Switchboard: the card says a restart does not help an
 });
 
 test("the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked with the phase's one sentence", () => {
-  const alone = statusOf({ switchboardFound: "no", imported: { state: "never" as const }, changedSinceImport: null });
+  const alone = statusOf({ switchboardFound: "no", imported: { state: "never" as const } });
   const token = (status: Known<TakeoverStatus>) => tokenView(read({ set: true, usable: true }), phaseView(ON, status));
   assert.deepEqual([token(read(STATUS)).writable, token(read(STATUS)).note], [true, null]);
   for (const status of [read({ ...alone, state: "waiting-for-switchboard" as const }), read({ ...alone, state: "keys-refused" as const }), read(statusOf({ state: "keys-refused" })), { state: "reading" as const }]) {
@@ -1342,7 +1325,7 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase: the
- * takeover card's Copy Again (only while Switchboard is found) and the copy's time (how often the listener is read
+ * takeover card's Copy Again and its done hint (each by whether Switchboard is found) and the copy's time (how often the listener is read
  * again goes by `phaseView`, like its query key in client/sb-route-reads.ts; the status's pace is `statusPollMs` in
  * sb-phase.ts); the writes' own guards on the document as saved, and the copy's; and the checklist, which while the
  * status is unread says what the document alone says. A document that does not set where the job is was never
@@ -1448,7 +1431,6 @@ const SWITCHBOARD_TEXTS_ALLOWED = [
   "server/switchboard/texts.ts:rpcError.switchboardNotFound",
   "server/switchboard/texts.ts:rpcError.switchboardTooLarge",
   "server/switchboard/texts.ts:rpcError.switchboardUnsafe",
-  "server/switchboard/texts.ts:rpcError.takeoverWhileActive",
 ];
 
 test("MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a Connections file never does", () => {

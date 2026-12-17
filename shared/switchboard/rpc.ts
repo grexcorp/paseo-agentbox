@@ -274,8 +274,7 @@ export type Instructions = z.output<typeof instructionsRpc.output>;
  * document (`unread`); with Switchboard (`inactive`), moved here while
  * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every `PORT_RETRY_MS`), moved here
  * while keys (or a count of thread replies) this start refused leave the part doing nothing at all, since it cannot
- * bind the listen target set to learn whether Switchboard holds it (`keys-refused`; the way back for keys: switch back
- * to Switchboard and take its keys over again), or done here.
+ * bind the listen target set to learn whether Switchboard holds it (`keys-refused`), or done here.
  */
 export const TAKEOVER_STATES = ["unread", "inactive", "waiting-for-switchboard", "keys-refused", "active"] as const;
 export type TakeoverState = (typeof TAKEOVER_STATES)[number];
@@ -285,9 +284,6 @@ export type TakeoverState = (typeof TAKEOVER_STATES)[number];
  * often the Messages tab reads the takeover's state again meanwhile; the tab's waiting texts name it.
  */
 export const PORT_RETRY_MS = 2_000;
-
-/** One part of the document as taken over and as it is now: whether it changed, and how many entries each holds. */
-const changedPart = z.object({ changed: z.boolean(), atImport: z.number().int(), now: z.number().int() });
 
 /** Whether Switchboard's settings file or private folder exists on this host: yes, no, or a path could not be looked at. */
 export const SWITCHBOARD_FOUND = ["yes", "no", "unread"] as const;
@@ -302,10 +298,8 @@ const importedState = z.discriminatedUnion("state", [
 
 /**
  * The takeover's state: whether Switchboard's settings file or private folder exists on this host, when its
- * values were last taken over, where the job is, and what changed since the takeover in the
- * schedules, the pairs and the project rules (own-project switches and agent schedule rules, counted by
- * project); null when nothing was taken over or the record or the document cannot be read. What the part
- * could not read has its own value (`unread`), never one of a read.
+ * values were last taken over, and where the job is. What the part could not read has its own value (`unread`),
+ * never one of a read.
  */
 export const takeoverStatusRpc = defineRpc({
   name: "agent-vault.sb.takeover.status",
@@ -314,9 +308,6 @@ export const takeoverStatusRpc = defineRpc({
     switchboardFound: z.enum(SWITCHBOARD_FOUND),
     imported: importedState,
     state: z.enum(TAKEOVER_STATES),
-    changedSinceImport: z
-      .object({ changed: z.boolean(), schedules: changedPart, pairs: changedPart, projectRules: changedPart })
-      .nullable(),
   }),
 });
 export type TakeoverStatus = z.output<typeof takeoverStatusRpc.output>;

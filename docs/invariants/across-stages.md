@@ -41,7 +41,7 @@ request began.
 - "once the stop has begun, an agent create that completes after its time limit is not archived, and that is logged"
   (`test/sb-late-send.test.ts`)
 - "once the stop has begun, the owner's push about a new agent schedule is not sent" (`test/sb-schedules.test.ts`)
-- "switched back to Switchboard while paseo schedule create runs: the schedule stays, the owner's push is not sent"
+- "turned off while paseo schedule create runs: the schedule stays, the owner's push is not sent"
   (`test/sb-fresh-decision.test.ts`); the cases of every route in `test/sb-wait-interleave.test.ts` ("POST /message:
   every change after any call of the request, also while it waits in its project's queue: no write or answer acts on the
   state before it, but in the rest window" and the same for the other routes)

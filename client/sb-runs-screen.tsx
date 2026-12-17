@@ -151,7 +151,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       {view.phase !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
           <SettingsRow label={view.phase.text}>
-            {/* Where the Messages tab is the way on (`phaseView`); while waiting or switched back Paseo's plugin list is. */}
+            {/* Where the Messages tab is the way on (`phaseView`); while waiting Paseo's plugin list is. */}
             {view.phase.jump ? (
               <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
             ) : null}

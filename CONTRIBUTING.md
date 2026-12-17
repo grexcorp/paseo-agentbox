@@ -194,10 +194,9 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
 - D1-D3 (`test/draft.test.ts`)
 - "a login never sends a client ID and secret that were not stored together, wherever a save lands" in
   `test/credentials.test.ts`
-- SX1 (the request model, `test/sb-decided-before-write.test.ts`, "switched back to Switchboard while paseo schedule
-  create runs: the schedule stays, the owner's push is not sent" in `test/sb-fresh-decision.test.ts`), SL1 ("switched
-  back to Switchboard while the instructions are read: the agent's start is left as it is, without a badge" in
-  `test/sb-instructions.test.ts`)
+- SX1 (the request model, `test/sb-decided-before-write.test.ts`, "turned off while paseo schedule create runs: the
+  schedule stays, the owner's push is not sent" in `test/sb-fresh-decision.test.ts`), SL1 ("turned off while the
+  instructions are read: the agent's start is left as it is, without a badge" in `test/sb-instructions.test.ts`)
 - C12 (`test/claude.plugin.test.ts`; its two source checks and the store's compare in `test/claude.model.test.ts`),
   with C7 and C10 for automatic switching turned off during a resume's check and for the account a resumed agent opens
   on, C7 and P2 (`test/stop.test.ts`) for a wait written while the agent is told to go on and for a message that fails
@@ -482,8 +481,8 @@ with them and refuses a set that does not match: the credential pair against `cr
 `server/credential-store.ts`; when it is written and removed is in P4), the CA against the fingerprint in its record
 (`load` in `server/proxy-ca.ts`), the Switchboard part's secret and token hash against `switchboard/fingerprint`
 (`SwitchboardKeys.open` in `server/switchboard/keys.ts`).
-A refused set stays refused at every start, so what it says names the way back and promises no start: the credential
-pair "store them again" (P4), the Switchboard keys "until they are stored again", with the way back in
+A refused set stays refused at every start, so what it says names what to do and promises no start: the credential
+pair "store them again" (P4), the Switchboard keys "until they are stored again", with what to do in
 `docs/reference.md` (SC3).
 The takeover's copy is such a step: the part writes the keys and the record, then the app the document; a record
 beside a document that does not set where the job is reads as a copy not saved (`unsaved` in `client/sb-phase.ts`),
@@ -1348,7 +1347,7 @@ as one from before the apply, and a lasting failure ends the reading again only 
   stores it", "right after a restart, the settings screen's delete waits for the first bind and deletes"
 - the request model (`test/sb-request.model.test.ts`), which sets the token right at each start
 - TK4: "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held
-  by Switchboard); the way back works" in `test/sb-takeover.test.ts`
+  by Switchboard)" in `test/sb-takeover.test.ts`
 - SL6: "A-N5, A-N7: right after a start the status waits for the first apply: listening, never off or not known yet"
   (`test/sb-listener-status.test.ts`)
 - MT2: "MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved

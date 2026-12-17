@@ -33,7 +33,8 @@ the *Connections* tab show what they read, say in one sentence where the job is 
 tab is the way on) and change nothing. Once the job is here, the *Messages* tab's card says *Agent Vault does this
 job*; where it was turned on without Switchboard (none on the host and nothing copied from it), *More* there has
 *Turn Off*, which gives the job up and keeps your settings, and *Turn On* takes it again; where it came from
-Switchboard, *More* has the way back ([Moving from Switchboard](switchboard-move.md#the-way-back)).
+Switchboard, *More* shows when it was copied, and the card says to remove Switchboard after the check
+([Moving from Switchboard](switchboard-move.md#removing-switchboard)).
 
 ## Scheduled runs
 
