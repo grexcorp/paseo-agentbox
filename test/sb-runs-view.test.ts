@@ -669,7 +669,7 @@ test("RT7: the tab and its tile at the schema's limits are made in a fixed budge
   });
 });
 
-test("RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, none for a blank one", () => {
+test("RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no push entry for a blank one", () => {
   const ids = fc.constantFrom("a", "b", "", " ");
   const anyDoc = fc.array(fc.record({ scheduleId: ids, push: fc.boolean() }), { maxLength: 6 }).map((schedules): Settings => ({ ...VALUES, schedules }));
   fc.assert(

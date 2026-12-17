@@ -885,7 +885,7 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 - RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile at the schema's limits are made in a fixed budget:
   1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
   "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
-  first of an ID, none for a blank one"
+  first of an ID, and no push entry for a blank one"
 
 ### A port that refuses, or reads otherwise, what the original took, without saying so
 
