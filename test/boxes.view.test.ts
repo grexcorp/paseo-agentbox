@@ -1375,6 +1375,31 @@ test("B10: the view of the projects at the schema's limits is made in a fixed bu
   });
 });
 
+/**
+ * The profiles a change dialog's select offers come from the box list, which the server refuses past `MAX_PROFILES`;
+ * the sizes go far past that, so a walk per option in `changeDialog` fails the budget (at 10000 profiles, a walk per
+ * option is 100 million steps) while one pass stays at about a millisecond at the last size.
+ */
+const CHANGE_BUDGETS: ReadonlyArray<[number, number]> = [
+  [MAX_PROFILES, 5],
+  [10_000, 10],
+  [100_000, 20],
+];
+
+test("the change dialog finds the value chosen in its select's options in one pass, at the cap of profiles and far past it", () => {
+  const shop = (n: number) => {
+    const profiles = Array.from({ length: n }, (_, i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" }));
+    return row(boxesView(PROJECTS, answer([box("web-shop")], { profiles }), NOW), "Web shop");
+  };
+  assert.equal(shop(MAX_PROFILES).more.choices?.profile.options.length, MAX_PROFILES + 1);
+  underOnLongList("changeDialog", "profiles", CHANGE_BUDGETS, shop, (r) => {
+    const last = r.more.choices!.profile.options.at(-1)!.value;
+    assert.notEqual(changeDialog(r, "profile", last), null);
+    assert.equal(changeDialog(r, "profile", "not-offered"), null);
+    assert.notEqual(changeDialog(r, "memory", "8g"), null);
+  });
+});
+
 test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names its group", () => {
   fc.assert(
     fc.property(anyProjects, fc.array(anyBox, { maxLength: 8 }), fc.array(anyJob, { maxLength: 4 }), anyTab, anyGroups, (projects, boxes, jobs, state, g) => {
