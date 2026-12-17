@@ -18,14 +18,17 @@ import { propertyOptions } from "./property";
 
 /**
  * Rules at their cap, each incomplete, so each route's rule is looked for twice (whether it allows its route, and
- * whether it is one of two), with the budget in milliseconds about midway (by ratio) between the walk and the maps.
- * Measured on a quiet machine, after the runs on the notes below: `routeStates` and the checklist about 0.8 ms with
- * the maps against 8 to 10 with the walk, the overview's tile (which reads the routes twice) about 1.8 against 13 to
- * 18, the Connections model about 1.5 against 6 to 10.
+ * whether it is one of two). One call at the cap takes about a millisecond with the maps, too short to time against a
+ * fixed budget on a busy machine, so each timed call runs the work `RULE_RUNS` times. The budgets in milliseconds are
+ * about midway (by ratio) between the walk and the maps, measured on a quiet machine after the runs on the notes below,
+ * for the ten runs: `routeStates` and the checklist about 10 ms with the maps against 67 to 95 with the walk, the
+ * overview's tile (which reads the routes twice) about 15 to 18 against 93 to 118, the Connections model about 13 to
+ * 16 against 50 to 69.
  */
-const RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 2.5]];
-const TILE_RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 5]];
-const MODEL_RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 3]];
+const RULE_RUNS = 10;
+const RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 25]];
+const TILE_RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 40]];
+const MODEL_RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 28]];
 
 /**
  * The server's notes, a list the RPC's schema does not cap, grown far past the rules at their cap, with the budgets
@@ -101,11 +104,14 @@ function connectionsInputs(values: Settings, notes = 0) {
 
 /**
  * The two loads of each surface: the server's notes grown past the rules, then the rules at their cap, each
- * incomplete (timed second, so the work is no longer run for the first time there).
+ * incomplete, the work `RULE_RUNS` times per timed call (timed second, so the work is no longer run for the first
+ * time there).
  */
 function underBoth<T>(name: string, budgets: { notes: ReadonlyArray<[number, number]>; rules: ReadonlyArray<[number, number]> }, make: (values: Settings, notes: number) => T, work: (made: T) => unknown): void {
   underOnLongList(`${name}, every route working`, "notes from the server", budgets.notes, (n) => make(messages(false), n), work);
-  underOnLongList(`${name}, every rule incomplete`, "rules", budgets.rules, () => make(messages(true), 0), work);
+  underOnLongList(`${name}, every rule incomplete, ${RULE_RUNS} times`, "rules", budgets.rules, () => make(messages(true), 0), (made) => {
+    for (let i = 0; i < RULE_RUNS; i++) work(made);
+  });
 }
 
 test("MT7: routeStates is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
