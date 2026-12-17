@@ -415,6 +415,7 @@ export const stage2Text = {
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
   settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+  unsubscribeFailed: (error: unknown) => `${PREFIX} the settings subscription could not be ended: ${failureOf(error)}`,
   instructionsUnread: (agentId: string, error: unknown) =>
     `${PREFIX} agent ${agentId} opens without instructions, they could not be read: ${failureOf(error)}`,
 };
