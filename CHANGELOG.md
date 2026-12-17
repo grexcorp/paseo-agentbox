@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- Opening and closing move softly (a quarter of a second): a Boxes row's *More* and its *Advanced*, an own group, *More*
-  at *Connection settings* in the *Agent Vault* tab, and on the *Connections* map the highlight of what is selected,
-  the dimming of the rest and the lines' strength. With the system's Reduce Motion on, they change at once.
+- Parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places
+  move is invariant L11. With the system's Reduce Motion on, they change at once.
 - The *Agent Vault* tab's project rows, its headline and its bundle picker look the service list up once per drawing,
   so they stay quick with thousands of projects and a service list at its cap.
 - The *Agent Vault* tab's bundle picker shows at most 10 "Use … instead" rows at a time; a card that leaves out more

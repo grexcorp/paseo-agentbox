@@ -241,9 +241,9 @@ when the list was read, with *Refresh* (a quiet button) right after it; the grou
 The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
 buttons, marks, icons, the dialogs' text fields and the title's least width grow with it, its paddings and gaps stay.
 Paseo before 0.21 gives no size, and the plugin draws its text at Paseo's default (14 px).
-A row's *More* and its *Advanced*, an own group, *More* at *Connection settings* in the *Agent Vault* tab and the
-[Connections map](#the-map)'s highlight open, close and fade softly (a quarter of a second); with the system's Reduce
-Motion on, they change at once.
+Parts that open and close, and the [Connections map](#the-map)'s highlight, move softly (a quarter of a second); which
+places move is invariant L11 ([docs/invariants.md](invariants.md)). With the system's Reduce Motion on, they change at
+once.
 
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
 name, after an empty space of the icon's size, so the names line up), the box's state in a word (*Running*, *Stopped*, *Not
