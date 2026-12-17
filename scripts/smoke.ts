@@ -1,323 +1,374 @@
 /**
- * Live smoke test against a real Infisical and Agent Vault proxy: login, service list, a session
- * with one whole bundle, a request through the proxy, the host conflict check and revocation.
+ * Offline smoke test: compiles the package with Paseo's own compiler, loads the server bundle with Paseo's own
+ * loader (`evaluateBundle`, scripts/paseo-compiler.mjs), starts it with a stand-in for Paseo's host and runs it
+ * against the fake Infisical (test/mock-infisical.ts): a read, a write, an expected failure and a clean stop.
+ * Every line printed while the plugin runs and every RPC answer is checked for the fake's secrets (the client
+ * secret, every access and session token it handed out); a hit fails the step and the secret is never printed.
+ * No network beyond 127.0.0.1.
  *
- *   SMOKE_PROXY_URL=https://proxy.example.com:17324 npm run smoke
+ *   npm run smoke
  *
- * Settings, all optional except the proxy URL:
- *   SMOKE_INFISICAL_URL      default https://app.infisical.com
- *   SMOKE_CREDENTIALS_DIR    default ~/.config/paseo-agent-vault, holds client-id, client-secret
- *                            and project-id (one value per file)
- *   SMOKE_CLIENT_ID_FILE, SMOKE_CLIENT_SECRET_FILE, SMOKE_PROJECT_ID   override single values
- *   SMOKE_CA_FILE            the proxy's CA; fetched from the proxy when not set
- *   SMOKE_PROXY_CA_FILE      a CA for the TLS certificate of an https:// proxy itself, when the system
- *                            does not trust it. Fetching the proxy's CA then needs it too: set
- *                            SMOKE_CA_FILE, or run with NODE_EXTRA_CA_CERTS pointing at the same file
- *   SMOKE_BUNDLE             the bundle to open a session for; default the first one granted
- *   SMOKE_URL                the address to call through the proxy; default the first service's host
- *   SMOKE_DENIED_URL         an address no service covers; default https://example.com/
- *   SMOKE_SKIP_REVOKE_WAIT=1 skips waiting for the proxy to refuse the revoked session
- *
- * Use a test identity with test bundles. Tokens and secrets are never printed.
+ * The live test against a real Infisical: scripts/smoke-live.ts (`npm run smoke:live`).
  */
-import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { bundleEntry, bundleGroups, expandEntries } from "../shared/assignment";
-import { findConflicts, hostKeys } from "../shared/hosts";
-import { infisicalUrlProblem } from "../shared/settings";
-import type { CatalogService } from "../shared/rpc";
-import { expandPath, readCredentialFiles, readSecretFile } from "../server/credentials";
-import { proxyWithToken } from "../server/env";
-import { InfisicalClient, InfisicalError, type CreatedSession } from "../server/infisical";
-import { fetchProxyCa } from "../server/proxy-ca";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { bundleLoader, compilePackage } from "./paseo-compiler.mjs";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../test/mock-infisical";
 
-const env = process.env;
-const dir = env.SMOKE_CREDENTIALS_DIR || "~/.config/paseo-agent-vault";
-const infisicalUrl = env.SMOKE_INFISICAL_URL || "https://app.infisical.com";
-const proxyUrl = env.SMOKE_PROXY_URL || "";
-const deniedUrl = env.SMOKE_DENIED_URL || "https://example.com/";
-const proxyCaFile = env.SMOKE_PROXY_CA_FILE ? expandPath(env.SMOKE_PROXY_CA_FILE) : "";
-const runId = randomUUID();
-const metadata = { app: "paseo-smoke", "paseo-smoke-run": runId };
+type Handler = (payload: any, context: any) => Promise<any>;
 
-let failures = 0;
-const secrets: string[] = [];
-/** Holds a CA fetched from the proxy; removed at the end. */
-let tmp: string | null = null;
+const STEP_MS = 15_000;
+const out = process.stdout.write.bind(process.stdout);
+const say = (line: string) => void out(line + "\n");
 
-function scrub(text: string): string {
-  let out = text;
-  for (const s of secrets) if (s) out = out.split(s).join("***").split(encodeURIComponent(s)).join("***");
-  return out;
+/** The step running now, named in every failure. */
+let step = "compile";
+const failures: string[] = [];
+const fail = (what: string, during = step) => failures.push(`${during}: ${what}`);
+
+/** A failure that may come after the report: counted, shown at once and made the exit code. */
+function failLoose(what: string): void {
+  fail(what);
+  say(`FAIL ${step}: ${what}`);
+  process.exitCode = 1;
+}
+process.on("unhandledRejection", (reason) => failLoose(`unhandled rejection (${errorName(reason)})`));
+process.on("uncaughtException", (error) => failLoose(`uncaught exception (${errorName(error)})`));
+
+/** Only the error's kind is shown, never its message: a message could hold a secret. */
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
 }
 
-function pass(step: string, detail = ""): void {
-  console.log(`ok    ${step}${detail ? `: ${scrub(detail)}` : ""}`);
+// The plugin talks only to the fake Infisical on 127.0.0.1.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.hostname !== "127.0.0.1") {
+    fail(`a request left 127.0.0.1 (host ${url.hostname})`);
+    return Promise.reject(new Error("the smoke test allows no network beyond 127.0.0.1"));
+  }
+  return realFetch(input, init);
+};
+
+/** Everything printed while the plugin runs, by step, until it is checked for secrets. */
+const printed: Array<{ step: string; text: string }> = [];
+function capture(stream: NodeJS.WriteStream): void {
+  stream.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+    printed.push({ step, text: typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8") });
+    const done = rest.find((r) => typeof r === "function") as (() => void) | undefined;
+    done?.();
+    return true;
+  }) as typeof stream.write;
 }
 
-function fail(step: string, detail: string): void {
-  failures++;
-  console.log(`FAIL  ${step}: ${scrub(detail)}`);
+const mock = new MockInfisical();
+const wrongSecret = "wrong-client-secret-for-the-smoke-test-only-9876543210";
+
+/** Every access token the fake handed out, also those it has forgotten since. */
+const accessTokens = new Set<string>();
+
+/** The fake's secrets now known, by kind; never printed. */
+function secrets(): Array<[string, string]> {
+  for (const t of mock.accessTokens) accessTokens.add(t);
+  return [
+    ["the client secret", CLIENT_SECRET],
+    ["a wrong client secret", wrongSecret],
+    ...[...accessTokens].map((t): [string, string] => ["an access token", t]),
+    ...mock.sessions.map((s): [string, string] => ["a session token", s.token]),
+  ];
 }
 
-function skip(step: string, why: string): void {
-  console.log(`skip  ${step}: ${why}`);
+/** Fails the step for each kind of secret in `text`; returns whether there was one. */
+function scan(where: string, text: string, during = step): boolean {
+  const found = new Set(secrets().filter(([, value]) => text.includes(value)).map(([kind]) => kind));
+  for (const kind of found) fail(`${where} holds ${kind}`, during);
+  return found.size > 0;
 }
 
-interface ProxyAnswer {
-  /** The last HTTP status curl saw, from the proxy or the target. */
-  status: number | null;
-  decision: string | null;
-  error: string | null;
-  curlError: string | null;
-}
-
-/** One GET through the proxy with curl. The proxy URL goes in the child's environment, not its arguments. */
-function throughProxy(url: string, token: string, caFile: string): Promise<ProxyAnswer> {
-  const proxy = proxyWithToken(proxyUrl, token);
-  return new Promise((resolve) => {
-    execFile(
-      "curl",
-      [
-        "-sS", "-o", "/dev/null", "-D", "-", "--max-time", "20", "--cacert", caFile,
-        ...(proxyCaFile ? ["--proxy-cacert", proxyCaFile] : []),
-        url,
-      ],
-      { env: { PATH: env.PATH ?? "/usr/bin:/bin", https_proxy: proxy, http_proxy: proxy, no_proxy: "" } },
-      (error, stdout, stderr) => {
-        const statuses = [...stdout.matchAll(/^HTTP\/[\d.]+ (\d{3})/gm)].map((m) => Number(m[1]));
-        // The last value of header `name` (in any ASCII case), trimmed; a line ends at any line terminator, as `^` and
-        // `$` read it with the `m` flag. No regex: one with `.+?` before `\s*$` tries every split of a run of spaces.
-        const header = (name: string) => {
-          const prefix = `${name}:`;
-          const values = stdout
-            .split(/[\n\r\u2028\u2029]/)
-            .filter((line) => line.slice(0, prefix.length).replace(/[A-Z]/g, (c) => c.toLowerCase()) === prefix)
-            .map((line) => line.slice(prefix.length).trim())
-            .filter((value) => value !== "");
-          return values.pop() ?? null;
-        };
-        resolve({
-          status: statuses.pop() ?? null,
-          decision: header("x-agent-vault-decision"),
-          error: header("x-agent-vault-error"),
-          curlError: error ? stderr.trim().split("\n").pop() || error.message : null,
-        });
-      },
-    );
-  });
-}
-
-/** The host of an address, for the report; the address as given when it is not a URL. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
+/** Checks the printed lines of the steps so far and shows those without a secret. */
+function flushPrinted(): void {
+  for (const { step: from, text } of printed.splice(0)) {
+    const leak = scan("a printed line", text, from);
+    for (const line of text.split("\n").filter(Boolean)) say(leak ? "    | [line withheld: it holds a secret]" : `    | ${line}`);
   }
 }
 
-function targetUrl(services: readonly CatalogService[]): string | null {
-  if (env.SMOKE_URL) return env.SMOKE_URL;
-  for (const s of services) {
-    if (s.type !== "http") continue;
-    if (s.allowedMethods && !s.allowedMethods.map((m) => m.toUpperCase()).includes("GET")) continue;
-    const key = hostKeys(s.hostPattern).find((k) => !k.includes("*"));
-    if (!key) continue;
-    const host = key.endsWith(":443") ? key.slice(0, -4) : key;
-    const path = s.allowedPathPrefixes?.[0] ?? "/";
-    return `https://${host}${path.startsWith("/") ? path : `/${path}`}`;
-  }
-  return null;
-}
-
-async function main(): Promise<void> {
-  if (!proxyUrl) {
-    console.error("Set SMOKE_PROXY_URL to the Agent Vault proxy, such as https://proxy.example.com:17324");
-    process.exit(2);
-  }
-  for (const [name, value] of [["SMOKE_URL", env.SMOKE_URL], ["SMOKE_DENIED_URL", deniedUrl]] as const) {
-    if (value && !/^https?:\/\//.test(value)) {
-      console.error(`${name} must be a full address starting with https:// or http://`);
-      process.exit(2);
-    }
-  }
-  // The login sends the client secret: the same rule as in the plugin.
-  const urlProblem = infisicalUrlProblem(infisicalUrl);
-  if (urlProblem) {
-    console.error(`SMOKE_INFISICAL_URL: ${urlProblem}`);
-    process.exit(2);
-  }
-  const clientIdFile = env.SMOKE_CLIENT_ID_FILE || `${dir}/client-id`;
-  const clientSecretFile = env.SMOKE_CLIENT_SECRET_FILE || `${dir}/client-secret`;
-  const projectId = env.SMOKE_PROJECT_ID || (await readSecretFile("project ID", `${dir}/project-id`));
-  const client = new InfisicalClient({
-    baseUrl: infisicalUrl,
-    projectId,
-    readCredentials: async () => {
-      const pair = await readCredentialFiles({ clientIdFile, clientSecretFile });
-      secrets.push(pair.secret);
-      return pair;
+/** A stand-in for Paseo's host: settings documents parsed with the plugin's own schemas, hooks, RPCs. */
+function createHost(documents: Record<string, Record<string, unknown>>) {
+  const hooks = new Map<string, Handler[]>();
+  const rpcs = new Map<string, Handler>();
+  const settings = new Map<string, { schema: any; listeners: Set<(s: unknown) => void>; revision: number }>();
+  const state = (id: string) => {
+    const s = settings.get(id)!;
+    const parsed = s.schema.safeParse(documents[id] ?? {});
+    return parsed.success
+      ? { status: "ready", values: parsed.data, revision: String(s.revision) }
+      : { status: "invalid", error: "invalid settings", revision: String(s.revision) };
+  };
+  const workspaces: Record<string, { id: string; projectId: string; projectDisplayName: string; metadata: Record<string, unknown> }> = {
+    "ws-a": { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha", metadata: {} },
+  };
+  const missing = (call: string) => async () => {
+    throw new Error(`the smoke host has no ${call}`);
+  };
+  const paseo = {
+    workspaces: {
+      ref: (id: string) => ({
+        refresh: async () => workspaces[id] ?? null,
+        setMetadata: async (patch: Record<string, unknown>) => {
+          const ws = workspaces[id];
+          if (ws) ws.metadata = { ...ws.metadata, ...patch };
+        },
+        archive: missing("workspace archive"),
+      }),
     },
-  });
+    projects: { list: async () => ({ requestId: "r", projects: [] }) },
+    providers: { snapshot: async () => ({ requestId: "r", entries: [] }) },
+    agents: {
+      list: async () => ({ requestId: "r", entries: [], pageInfo: { nextCursor: null, prevCursor: null, hasMore: false } }),
+      create: missing("agent create"),
+      ref: (id: string) => ({
+        id,
+        timeline: { refetch: async () => ({ requestId: "r", agentId: id, entries: [], hasOlder: false, hasNewer: false, error: null }) },
+        refresh: async () => ({ agent: { id, model: null }, project: null }),
+        setMetadata: async () => undefined,
+        reload: missing("agent reload"),
+        send: missing("agent send"),
+        archive: missing("agent archive"),
+      }),
+    },
+  };
+  const server = {
+    registerSettings: (definition: { id: string; schema: unknown }) => {
+      settings.set(definition.id, { schema: definition.schema, listeners: new Set(), revision: 1 });
+      return {
+        read: async () => state(definition.id),
+        subscribe: (listener: (s: unknown) => void) => {
+          settings.get(definition.id)!.listeners.add(listener);
+          return () => settings.get(definition.id)!.listeners.delete(listener);
+        },
+      };
+    },
+    notifications: { send: async () => ({ status: "sent", notificationId: "1" }) },
+    registerUsageSource: () => undefined,
+    addHook: (name: string, handler: Handler) => {
+      const list = hooks.get(name) ?? [];
+      list.push(handler);
+      hooks.set(name, list);
+      return () => {
+        const i = list.indexOf(handler);
+        if (i >= 0) list.splice(i, 1);
+      };
+    },
+    handle: (contract: { name: string }, handler: Handler) => {
+      rpcs.set(contract.name, handler);
+    },
+  } as unknown as PluginServerContext;
 
-  // 1. Login
-  try {
-    await client.checkLogin();
-    pass("login", infisicalUrl);
-  } catch (error) {
-    fail("login", (error as Error).message);
-    return;
-  }
-
-  // 2. Service list
-  let catalog: CatalogService[];
-  try {
-    catalog = await client.listServices();
-    const bundles = bundleGroups(catalog).filter((g) => g.bundle !== null);
-    pass("service list", `${catalog.length} services in ${bundles.length} bundles`);
-  } catch (error) {
-    fail("service list", (error as Error).message);
-    return;
-  }
-
-  // 3. Proxy CA
-  let caFile = env.SMOKE_CA_FILE ? expandPath(env.SMOKE_CA_FILE) : "";
-  if (!caFile) {
-    try {
-      const ca = await fetchProxyCa(proxyUrl);
-      tmp ??= await mkdtemp(join(tmpdir(), "paseo-smoke-"));
-      caFile = join(tmp, "ca.pem");
-      await writeFile(caFile, ca.pem, { mode: 0o600 });
-      pass("proxy CA", `${ca.fingerprint.slice(0, 26)}..., valid until ${ca.validTo}`);
-    } catch (error) {
-      fail("proxy CA", (error as Error).message);
-      return;
-    }
-  }
-
-  const created: CreatedSession[] = [];
-  let brokeredUrl: string | null = null;
-  try {
-    // 4. Session with a whole bundle
-    const bundle = env.SMOKE_BUNDLE || bundleGroups(catalog).find((g) => g.bundle !== null)?.bundle;
-    if (!bundle) {
-      fail("session", "No bundle is granted to this identity");
-      return;
-    }
-    const { services, leftOut } = expandEntries([bundleEntry(bundle)], catalog);
-    if (services.length === 0) {
-      fail("session", `Bundle ${bundle} has no services this identity can see`);
-      return;
-    }
-    let session: CreatedSession;
-    try {
-      session = await client.createSession({ services, ttl: "10m", label: "paseo smoke test", metadata });
-      secrets.push(session.token);
-      created.push(session);
-      const missing = services.filter((s) => !session.services.includes(s));
-      const extra = session.services.filter((s) => !services.includes(s));
-      if (missing.length > 0) fail("session", `Infisical left out ${missing.join(", ")}`);
-      else if (extra.length > 0) fail("session", `Infisical added ${extra.join(", ")}`);
-      else pass("session", `bundle ${bundle}: ${services.join(", ")}${leftOut.length ? ` (${leftOut.length} left out)` : ""}`);
-    } catch (error) {
-      fail("session", (error as Error).message);
-      return;
-    }
-
-    // 5. A request through the proxy, and one it must refuse
-    const sessionServices = catalog.filter((s) => services.includes(s.name));
-    const url = targetUrl(sessionServices);
-    if (!url) {
-      skip("brokered request", "no service with a plain host and GET; set SMOKE_URL");
-    } else {
-      const answer = await throughProxy(url, session.token, caFile);
-      if (answer.decision === "brokered") {
-        brokeredUrl = url;
-        pass("brokered request", `${hostOf(url)} answered ${answer.status}`);
+  return {
+    server,
+    hookCount: () => [...hooks.values()].reduce((n, list) => n + list.length, 0),
+    /** Changes a settings document and tells its subscribers, as Paseo does on a save. */
+    save(id: string, patch: Record<string, unknown>) {
+      documents[id] = { ...documents[id], ...patch };
+      const s = settings.get(id)!;
+      s.revision++;
+      for (const listener of s.listeners) listener(state(id));
+    },
+    async runHook(name: string, payload: any): Promise<any> {
+      let result: any;
+      for (const handler of hooks.get(name) ?? []) {
+        const answer = await handler(payload, { paseo, signal: new AbortController().signal });
+        if (answer !== undefined) {
+          payload = { ...payload, request: answer };
+          result = answer;
+        }
       }
-      else fail("brokered request", `${url}: status ${answer.status}, ${answer.error ?? answer.curlError ?? "not brokered"}`);
-    }
-    const denied = await throughProxy(deniedUrl, session.token, caFile);
-    if (denied.error === "host_not_allowed") pass("refused request", `${hostOf(deniedUrl)}: host_not_allowed`);
-    else if (denied.decision === "brokered") fail("refused request", `${deniedUrl} went through`);
-    else fail("refused request", `${deniedUrl}: expected host_not_allowed, got ${denied.error ?? denied.curlError ?? `status ${denied.status}`}`);
+      return result;
+    },
+    /** Calls an RPC as Paseo does and checks its answer for secrets. */
+    async rpc(name: string, input: unknown): Promise<any> {
+      const handler = rpcs.get(name);
+      if (!handler) throw new Error(`the plugin has no RPC ${name}`);
+      const answer = await handler(input, { paseo });
+      scan(`the answer of ${name}`, JSON.stringify(answer) ?? "");
+      return answer;
+    },
+  };
+}
 
-    // 6. Two services on one host cannot share a session
-    const conflict = findConflicts(catalog)[0];
-    if (!conflict) {
-      skip("host conflict", "no two granted services share a host");
-    } else {
-      try {
-        const both = await client.createSession({
-          services: [conflict.a, conflict.b],
-          ttl: "10m",
-          label: "paseo smoke test",
-          metadata,
-        });
-        secrets.push(both.token);
-        created.push(both);
-        fail("host conflict", `Infisical accepted ${conflict.a} and ${conflict.b} in one session`);
-      } catch (error) {
-        const code = error instanceof InfisicalError ? error.code : null;
-        if (code === "ServiceHostConflict") pass("host conflict", `${conflict.a} + ${conflict.b} refused (${conflict.keys.join(", ")})`);
-        else fail("host conflict", `expected ServiceHostConflict, got ${(error as Error).message}`);
-      }
-      // The plugin's answer to that: next to a single service, a bundle leaves the clashing member out.
-      const bundle = catalog.find((s) => s.name === conflict.b)?.bundles[0];
-      if (bundle === undefined) {
-        skip("left out", `${conflict.b} is in no bundle`);
-      } else {
-        const result = expandEntries([conflict.a, bundleEntry(bundle)], catalog);
-        if (result.leftOut.some((l) => l.service === conflict.b)) {
-          pass("left out", `bundle ${bundle} next to ${conflict.a} leaves ${conflict.b} out`);
-        } else fail("left out", `bundle ${bundle} next to ${conflict.a} still brings ${conflict.b}`);
-      }
-    }
-  } finally {
-    // 7. Revoke everything this run opened
-    const results = await Promise.allSettled(created.map((s) => client.revokeSession(s.id)));
-    const failed = results.filter((r) => r.status === "rejected");
-    if (failed.length > 0) fail("revoke", (failed[0] as PromiseRejectedResult).reason?.message ?? "failed");
-    else if (created.length > 0) pass("revoke", `${created.length} session(s)`);
-    try {
-      const left = await client.listOwnActiveSessions(metadata);
-      if (left.length > 0) {
-        await Promise.allSettled(left.map((s) => client.revokeSession(s.id)));
-        fail("cleanup", `${left.length} session(s) were still active; revoked them again`);
-      } else pass("cleanup", "no active sessions left from this run");
-    } catch (error) {
-      fail("cleanup", (error as Error).message);
-    }
-    const first = created[0];
-    if (!first) {
-      // Nothing was opened, so there is nothing to check.
-    } else if (env.SMOKE_SKIP_REVOKE_WAIT === "1") {
-      skip("revoked token", "SMOKE_SKIP_REVOKE_WAIT is set");
-    } else if (!brokeredUrl) {
-      skip("revoked token", "no request was brokered before, so a refusal would prove nothing");
-    } else {
-      // Only the proxy's own refusal counts; a network error says nothing about the revocation.
-      const until = Date.now() + 120_000;
-      let answer = await throughProxy(brokeredUrl, first.token, caFile);
-      while (answer.error !== "session_invalid" && Date.now() < until) {
-        await new Promise((r) => setTimeout(r, 5000));
-        answer = await throughProxy(brokeredUrl, first.token, caFile);
-      }
-      if (answer.error === "session_invalid") pass("revoked token", "refused by the proxy (session_invalid)");
-      else if (answer.decision === "brokered") fail("revoked token", "the proxy still accepts it after 2 minutes");
-      else fail("revoked token", `no clear answer after 2 minutes: ${answer.error ?? answer.curlError ?? `status ${answer.status}`}`);
-    }
+/** How long a step waits for something to become true; below `STEP_MS`, so the wait names what it waited for. */
+const UNTIL_MS = 10_000;
+
+async function until(holds: () => Promise<boolean>, what: string): Promise<void> {
+  const started = Date.now();
+  while (!(await holds())) {
+    if (Date.now() - started > UNTIL_MS) throw new Error(`waited ${UNTIL_MS} ms, still not true: ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
   }
 }
 
-main()
-  .catch((error) => fail("smoke test", (error as Error).message))
-  .finally(async () => {
-    if (tmp) await rm(tmp, { recursive: true, force: true });
-    console.log(failures === 0 ? "\nAll checks passed" : `\n${failures} check(s) failed`);
-    process.exitCode = failures === 0 ? 0 : 1;
+/** `promise`, or a rejection naming `what` once `STEP_MS` has passed. */
+async function within<T>(promise: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not end within ${STEP_MS} ms`)), STEP_MS);
   });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The message of `error` as a failure, withheld when it holds a secret. */
+function failWith(error: unknown): void {
+  const message = error instanceof Error && error.message ? error.message : "failed";
+  if (!scan("an error the step threw", message)) fail(message);
+}
+
+function check(holds: boolean, what: string): void {
+  if (!holds) throw new Error(what);
+}
+
+/** Runs a named step; a throw fails it with its message, withheld when it holds a secret. */
+async function run(name: string, body: () => Promise<void>): Promise<void> {
+  step = name;
+  const before = failures.length;
+  try {
+    await within(body(), "the step");
+  } catch (error) {
+    failWith(error);
+  }
+  flushPrinted();
+  say(failures.length === before ? `ok   ${name}` : `FAIL ${name}`);
+}
+
+const started = Date.now();
+let dir: string | null = null;
+let cleanup: (() => unknown) | null = null;
+let host: ReturnType<typeof createHost> | null = null;
+try {
+  const compiled = await compilePackage();
+  if (compiled.problem) throw new Error(compiled.problem);
+  step = "load Paseo's loader";
+  const evaluateBundle = await bundleLoader();
+  step = "prepare the fake Infisical";
+  dir = await mkdtemp(join(tmpdir(), "av-smoke-"));
+  const folder = dir;
+  await writeFile(join(folder, "client-id"), CLIENT_ID + "\n", { mode: 0o600 });
+  await writeFile(join(folder, "client-secret"), CLIENT_SECRET + "\n", { mode: 0o600 });
+  await writeFile(join(folder, "wrong-secret"), wrongSecret + "\n", { mode: 0o600 });
+  await mock.start();
+  mock.services = [
+    { name: "smoke-a", hostPattern: "a.example.com", bundles: ["smoke"] },
+    { name: "smoke-b", hostPattern: "b.example.com", bundles: ["smoke"] },
+  ];
+  // The plugin's data folder and the daemon's environment it reads, kept away from this machine's Paseo.
+  process.env.PASEO_HOME = join(folder, "paseo-home");
+  delete process.env.AGENT_VAULT_BOX_COMMAND;
+  capture(process.stdout);
+  capture(process.stderr);
+
+  await run("load the bundle", async () => {
+    const setup = evaluateBundle(compiled.serverBundle);
+    check(typeof setup === "function", "the bundle's default export is not a function");
+    host = createHost({
+      "agent-vault": {
+        infisicalUrl: mock.url,
+        projectId: PROJECT_ID,
+        clientIdFile: join(folder, "client-id"),
+        clientSecretFile: join(folder, "client-secret"),
+        proxyUrl: "http://127.0.0.1:17323",
+        caFile: join(folder, "ca.pem"),
+        defaultServices: ["smoke-a", "smoke-b"],
+      },
+    });
+    const stop = (setup as (server: PluginServerContext) => unknown)(host.server);
+    check(typeof stop === "function", "the plugin gave Paseo no cleanup");
+    cleanup = stop as () => unknown;
+  });
+
+  await run("read: log in and list the services", async () => {
+    check(host !== null, "the plugin did not start");
+    await until(async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).services.length > 0, "the catalog lists services");
+    const answer = await host!.rpc("agent-vault.catalog", { refresh: false });
+    const names = answer.services.map((s: { name: string }) => s.name).sort().join(",");
+    check(names === "smoke-a,smoke-b", `the catalog lists ${names}, not smoke-a,smoke-b`);
+    check(answer.error === null, "the catalog carries an error");
+    check(mock.loginCount > 0, "the plugin never logged in");
+  });
+
+  await run("write: open a session for an agent", async () => {
+    check(host !== null, "the plugin did not start");
+    const request = {
+      agentId: "agent-1", workspaceId: "ws-a", provider: "codex", cwd: "/projects/a", reason: "create", purpose: "interactive",
+      title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {},
+    };
+    const answer = await host!.runHook("agent.open.before", { request });
+    const active = mock.activeSessions();
+    check(active.length === 1, `Infisical holds ${active.length} active sessions, not 1`);
+    const proxy = String(answer?.env?.AGENT_VAULT_PROXY ?? "");
+    check(proxy.includes(`x-agent-vault:${active[0]!.token}@127.0.0.1:17323`), "the agent's AGENT_VAULT_PROXY does not carry the session");
+    check([...active[0]!.services].sort().join(",") === "smoke-a,smoke-b", "the session does not hold both services");
+    const status = await host!.rpc("agent-vault.status", { projectId: "prj-a" });
+    check(status !== null && typeof status === "object", "the status RPC gave no answer");
+  });
+
+  await run("expected failure: Infisical answers an error", async () => {
+    check(host !== null, "the plugin did not start");
+    mock.failAll = 500;
+    try {
+      const answer = await host!.rpc("agent-vault.catalog", { refresh: true });
+      check(typeof answer.error === "string" && answer.error.length > 0, "the catalog answer carries no error");
+    } finally {
+      mock.failAll = null;
+    }
+  });
+
+  await run("expected failure: a wrong client secret", async () => {
+    check(host !== null, "the plugin did not start");
+    host!.save("agent-vault", { clientSecretFile: join(folder, "wrong-secret") });
+    await until(async () => mock.activeSessions().length === 0, "the plugin revoked the session of the old secret");
+    const answer = await host!.rpc("agent-vault.catalog", { refresh: true });
+    check(typeof answer.error === "string" && answer.error.length > 0, "the catalog answer carries no error");
+    check(mock.loginAttempts > mock.loginCount, "Infisical never saw the wrong secret");
+  });
+
+  await run("clean stop", async () => {
+    check(cleanup !== null && host !== null, "the plugin did not start");
+    host!.save("agent-vault", { clientSecretFile: join(folder, "client-secret") });
+    await until(async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).error === null, "the catalog reads again with the right secret");
+    const request = {
+      agentId: "agent-2", workspaceId: "ws-a", provider: "codex", cwd: "/projects/a", reason: "create", purpose: "interactive",
+      title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {},
+    };
+    await host!.runHook("agent.open.before", { request });
+    check(mock.activeSessions().length === 1, "no session open before the stop");
+    const stop = cleanup!;
+    cleanup = null;
+    await within(Promise.resolve(stop()), "the stop");
+    check(mock.activeSessions().length === 0, "a session is still active after the stop");
+    check(host!.hookCount() === 0, `${host!.hookCount()} hook handlers are still registered after the stop`);
+  });
+} catch (error) {
+  failWith(error);
+} finally {
+  step = "end";
+  try {
+    if (cleanup) await within(Promise.resolve((cleanup as () => unknown)()), "the stop after a failed step");
+    if (mock.url) await within(mock.stop(), "the fake Infisical's stop");
+  } catch (error) {
+    failWith(error);
+  }
+  // The last check of everything printed, with every token the fake handed out.
+  flushPrinted();
+  if (dir) await rm(dir, { recursive: true, force: true });
+}
+
+say(`${failures.length === 0 ? "passed" : "failed"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+for (const failure of failures) say(`  ${failure}`);
+process.exit(failures.length === 0 ? 0 : 1);
