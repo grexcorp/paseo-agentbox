@@ -6,7 +6,10 @@ import {
   addSingleService,
   switchServiceOn,
   bundleEntry,
+  bundleGroups,
   bundleOf,
+  bundleState,
+  CatalogIndex,
   describeAssignment,
   describeSwitchOnClash,
   expandEntries,
@@ -16,7 +19,8 @@ import {
   setWholeBundle,
   switchOnClash,
 } from "../shared/assignment";
-import { conflictsWith, findConflicts, hostKeys } from "../shared/hosts";
+import { conflictsWith, findConflicts, hostKeys, type HostConflict } from "../shared/hosts";
+import { MAX_PREFER_ROWS, names, pickerView } from "../client/bundle-picker-view";
 import { assignedServices, setAssignment, settingsSchema as vaultSettingsSchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { nth } from "./harness";
@@ -459,6 +463,220 @@ test("A7: the summary mentions left-out services exactly when there are some", (
     }),
     params,
   );
+});
+
+/*
+ * A11: the Agent Vault tab's views look the catalog up through one `CatalogIndex` per view. The walks they replace,
+ * kept here only as the reference: `find` and `filter` over the catalog per entry, bundle and row.
+ */
+type Leftover = { service: string; bundle: string; with: string; keys: string[] };
+function walkedExpand(entries: readonly string[], catalog: readonly CatalogService[]) {
+  const chosen: string[] = [];
+  const dropped: string[] = [];
+  const leftOut: Leftover[] = [];
+  const chosenServices: CatalogService[] = [];
+  const choose = (s: CatalogService) => {
+    chosen.push(s.name);
+    chosenServices.push(s);
+  };
+  for (const entry of [...entries].sort()) {
+    if (isBundleEntry(entry)) continue;
+    const service = catalog.find((s) => s.name === entry);
+    if (!service) dropped.push(entry);
+    else if (!chosen.includes(service.name)) choose(service);
+  }
+  for (const entry of [...entries].sort()) {
+    if (!isBundleEntry(entry)) continue;
+    const bundle = bundleOf(entry);
+    const members = catalog.filter((s) => s.bundles.includes(bundle)).sort((a, b) => a.name.localeCompare(b.name));
+    if (members.length === 0) dropped.push(entry);
+    for (const member of members) {
+      if (chosen.includes(member.name)) continue;
+      const clash = conflictsWith(member, chosenServices)[0];
+      if (clash) leftOut.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
+      else choose(member);
+    }
+  }
+  return { services: chosen.sort(), dropped, leftOut };
+}
+function walkedGroups(catalog: readonly CatalogService[]) {
+  const names = [...new Set(catalog.flatMap((s) => s.bundles))].sort();
+  const groups: Array<{ bundle: string | null; services: CatalogService[] }> = names.map((bundle) => ({
+    bundle,
+    services: catalog.filter((s) => s.bundles.includes(bundle)),
+  }));
+  const loose = catalog.filter((s) => s.bundles.length === 0);
+  if (loose.length > 0) groups.push({ bundle: null, services: loose });
+  return groups;
+}
+function walkedDescribe(entries: readonly string[], catalog: readonly CatalogService[]): string {
+  if (entries.length === 0) return "No services";
+  const { services, dropped, leftOut } = walkedExpand(entries, catalog);
+  const reached = new Set(services);
+  const parts: string[] = [];
+  for (const group of walkedGroups(catalog)) {
+    const { whole, on, total } = bundleState(group, entries, reached);
+    if (whole) parts.push(`${group.bundle} (whole bundle)`);
+    else if (on.length > 0) parts.push(`${group.bundle ?? "other"}: ${on.length} of ${total} (${on.join(", ")})`);
+  }
+  if (dropped.length > 0) parts.push(`not granted any more: ${dropped.map((e) => (isBundleEntry(e) ? `bundle ${bundleOf(e)}` : e)).join(", ")}`);
+  const out = new Set(leftOut.map((l) => l.service)).size;
+  if (out > 0) parts.push(`${out} ${out === 1 ? "service" : "services"} left out`);
+  return parts.length > 0 ? parts.join(" · ") : "No services";
+}
+function walkedWholeBundle(entries: readonly string[], bundle: string, on: boolean, catalog: readonly CatalogService[]): string[] {
+  const own = new Set(catalog.filter((s) => s.bundles.includes(bundle) && s.bundles.every((b) => b === bundle)).map((s) => s.name));
+  const rest = entries.filter((e) => e !== bundleEntry(bundle) && !own.has(e));
+  return [...new Set(on ? [...rest, bundleEntry(bundle)] : rest)].sort();
+}
+function walkedPrefer(entries: readonly string[], name: string, catalog: readonly CatalogService[]): string[] {
+  const service = catalog.find((s) => s.name === name);
+  if (!service) return [...new Set(entries)].sort();
+  const listed = new Set(entries);
+  const rivals = new Set(conflictsWith(service, catalog.filter((s) => listed.has(s.name))).map((c) => c.b));
+  return [...new Set([...entries.filter((e) => !rivals.has(e)), name])].sort();
+}
+function walkedHint(entries: readonly string[], name: string, catalog: readonly CatalogService[], before: ReadonlySet<string>): string {
+  const after = walkedPrefer(entries, name, catalog);
+  const removed = entries.filter((e) => !isBundleEntry(e) && !after.includes(e));
+  const nowOut = [...new Set(walkedExpand(after, catalog).leftOut.map((x) => x.service))].filter((n) => !before.has(n));
+  return [
+    `Takes ${name} as a single service`,
+    removed.length > 0 ? `removes ${names(removed)} from this list` : "",
+    nowOut.length > 0 ? `${names(nowOut)} ${nowOut.length === 1 ? "is" : "are"} then left out` : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+/**
+ * The picker's cards as it worked them out per drawing before the index, its "Use … instead" rows cut to the first
+ * `MAX_PREFER_ROWS` of the drawing.
+ */
+function walkedPicker(catalog: readonly CatalogService[], entries: readonly string[]) {
+  const { services: reachedList, dropped, leftOut } = walkedExpand(entries, catalog);
+  const reached = new Set(reachedList);
+  const before = new Set(leftOut.map((x) => x.service));
+  let rows = 0;
+  const cards = walkedGroups(catalog).map((group) => {
+    const { whole, on, total } = bundleState(group, entries, reached);
+    const groupLeftOut = leftOut.filter((l) => l.bundle === group.bundle);
+    const segments = group.services.map((s) => (reached.has(s.name) ? "on" : groupLeftOut.some((l) => l.service === s.name) ? "left-out" : "off"));
+    const bundle = group.bundle;
+    const preview = bundle === null || whole ? [] : walkedExpand(walkedWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter((l) => l.bundle === bundle);
+    const all = bundle === null ? [] : groupLeftOut.map((l) => ({ leftOut: l, hint: walkedHint(entries, l.service, catalog, before) }));
+    const prefer = all.filter(() => rows++ < MAX_PREFER_ROWS);
+    return { group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer, moreLeftOut: all.length - prefer.length };
+  });
+  const chosen = catalog.filter((s) => reached.has(s.name));
+  return { cards, reached, dropped, conflicts: catalog.map((s) => conflictsWith(s, chosen)) };
+}
+
+/** A catalog whose names and bundles come twice (a name in two services, a bundle twice in one service), some services without a bundle. */
+const twiceCatalogArb: fc.Arbitrary<CatalogService[]> = fc.array(
+  fc.record({
+    name: fc.constantFrom(...SERVICE_POOL),
+    type: fc.constant("http" as const),
+    description: fc.constant(null),
+    hostPattern: fc.uniqueArray(fc.constantFrom(...HOST_POOL), { minLength: 1, maxLength: 2 }).map((h) => h.join(", ")),
+    allowedMethods: fc.constant(null),
+    allowedPathPrefixes: fc.constant(null),
+    bundles: fc.array(fc.constantFrom(...BUNDLE_POOL), { maxLength: 3 }),
+  }),
+  { maxLength: 8 },
+);
+const someEntriesArb = fc.uniqueArray(fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "gone"].map(bundleEntry)), { maxLength: 7 });
+
+test("A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for any catalog, with names and bundles twice and services without a bundle, and any lists of entries", () => {
+  fc.assert(
+    fc.property(twiceCatalogArb, fc.array(someEntriesArb, { minLength: 1, maxLength: 4 }), (catalog, lists) => {
+      const index = new CatalogIndex(catalog);
+      const at = label(lists[0]!, catalog);
+      assert.deepEqual(bundleGroups(index), walkedGroups(catalog), at);
+      assert.deepEqual(bundleGroups(catalog), walkedGroups(catalog), at);
+      // One index for every list, as the project rows share it.
+      for (const entries of lists) {
+        const at = label(entries, catalog);
+        assert.deepEqual(expandEntries(entries, index), walkedExpand(entries, catalog), at);
+        assert.equal(describeAssignment(entries, index), walkedDescribe(entries, catalog), at);
+        assert.equal(describeAssignment(entries, catalog), walkedDescribe(entries, catalog), at);
+        for (const bundle of [...BUNDLE_POOL, "gone"]) {
+          for (const on of [true, false]) assert.deepEqual(setWholeBundle(entries, bundle, on, index), walkedWholeBundle(entries, bundle, on, catalog), `${bundle} ${on} ${at}`);
+        }
+        for (const name of [...SERVICE_POOL, "gone"]) assert.deepEqual(preferService(entries, name, index), walkedPrefer(entries, name, catalog), `${name} ${at}`);
+        const view = pickerView(index, entries);
+        const walked = walkedPicker(catalog, entries);
+        assert.deepEqual(view.cards, walked.cards, at);
+        assert.deepEqual(view.reached, walked.reached, at);
+        assert.deepEqual(view.dropped, walked.dropped, at);
+        assert.deepEqual(catalog.map((s): HostConflict[] => view.chosenHosts.conflicts(s)), walked.conflicts, at);
+      }
+    }),
+    params,
+  );
+});
+
+/**
+ * A catalog of up to 14 services of six names on a few hosts, each with up to three, in up to three of four bundles,
+ * so names come twice often: members that clash in chains, so taking one service or switching one bundle whole changes what others meet.
+ */
+const chainCatalogArb: fc.Arbitrary<CatalogService[]> = fc.array(
+  fc.record({
+    name: fc.constantFrom(...SERVICE_POOL.slice(0, 6)),
+    type: fc.constant("http" as const),
+    description: fc.constant(null),
+    hostPattern: fc.uniqueArray(fc.constantFrom("a.example", "b.example", "c.example", "d.example", "e.example"), { minLength: 1, maxLength: 3 }).map((h) => h.join(", ")),
+    allowedMethods: fc.constant(null),
+    allowedPathPrefixes: fc.constant(null),
+    bundles: fc.uniqueArray(fc.constantFrom(...BUNDLE_POOL, "b3"), { maxLength: 3 }),
+  }),
+  { maxLength: 14 },
+);
+const chainEntriesArb = fc.array(fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "b3", "gone"].map(bundleEntry)), { maxLength: 8 });
+
+test("A11: the picker's previews, worked out from one run of the list, and its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any list, entries twice included", () => {
+  fc.assert(
+    fc.property(chainCatalogArb, chainEntriesArb, (catalog, entries) => {
+      const at = label(entries, catalog);
+      const before = new Set(walkedExpand(entries, catalog).leftOut.map((l) => l.service));
+      for (const card of pickerView(catalog, entries).cards) {
+        const bundle = card.group.bundle;
+        const preview = bundle === null || card.whole ? [] : expandEntries(setWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter((l) => l.bundle === bundle);
+        assert.deepEqual(card.preview, preview, `${bundle} ${at}`);
+        for (const p of card.prefer) assert.equal(p.hint, walkedHint(entries, p.leftOut.service, catalog, before), `${p.leftOut.service} ${at}`);
+        assert.deepEqual(card.prefer.map((p) => p.leftOut), card.leftOut.slice(0, card.prefer.length), `${bundle} ${at}`);
+        assert.equal(card.moreLeftOut, card.leftOut.length - card.prefer.length, `${bundle} ${at}`);
+      }
+    }),
+    propertyOptions({ seed: 20261217, numRuns: 2000 }),
+  );
+});
+
+test("A11: the hint to take a service whose name a bundle also uses on another host says what that frees and then leaves out", () => {
+  // b0 takes s0 on a.example after leaving out s0 on d.example for s6; taking s0 singly (on d.example) removes s6, so
+  // b0 meets s0 chosen already, s2 gets a.example and s4 is left out on c.example. Taking s2 singly leaves both s0
+  // and s4 out, s0 as before.
+  const catalog = [svc("s0", ["b0"], "d.example"), svc("s0", ["b0"], "a.example"), svc("s2", ["b0"], "a.example, c.example"), svc("s4", ["b0"], "c.example"), svc("s6", [], "d.example")];
+  const card = pickerView(catalog, [bundleEntry("b0"), "s6"]).cards.find((c) => c.group.bundle === "b0")!;
+  assert.deepEqual(
+    card.prefer.map((p) => p.hint),
+    ["Takes s0 as a single service; removes s6 from this list; s4 is then left out", "Takes s2 as a single service; s4 is then left out"],
+  );
+});
+
+test("A11: the picker offers to take a left-out service instead for the first 10 of a drawing, in the order of the cards, and counts the rest per card", () => {
+  const catalog = [
+    svc("r", [], "h.example"),
+    ...Array.from({ length: 12 }, (_, i) => svc(`a${String(i).padStart(2, "0")}`, ["first"], "h.example")),
+    ...Array.from({ length: 3 }, (_, i) => svc(`b${i}`, ["second"], "h.example")),
+  ];
+  const cards = pickerView(catalog, ["r", bundleEntry("first"), bundleEntry("second")]).cards;
+  const first = cards.find((c) => c.group.bundle === "first")!;
+  const second = cards.find((c) => c.group.bundle === "second")!;
+  assert.deepEqual(first.prefer.map((p) => p.leftOut.service), ["a00", "a01", "a02", "a03", "a04", "a05", "a06", "a07", "a08", "a09"]);
+  assert.equal(first.moreLeftOut, 2);
+  assert.deepEqual(second.prefer, []);
+  assert.equal(second.moreLeftOut, 3);
+  assert.equal(first.prefer[0]!.hint, "Takes a00 as a single service; removes r from this list");
 });
 
 test("final review: switching on a service that clashes with one saved meanwhile leaves the list as it is", () => {

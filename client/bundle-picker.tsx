@@ -3,10 +3,9 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import {
-  bundleGroups,
+  CatalogIndex,
   describeLeftOut,
   bundleOf,
-  bundleState,
   describeSwitchOnClash,
   entryLabel,
   expandEntries,
@@ -16,24 +15,19 @@ import {
   setSingleService,
   setWholeBundle,
   switchServiceOn,
-  type BundleGroup,
   type SwitchOnClash,
 } from "../shared/assignment";
-import { HostIndex } from "../shared/hosts";
 import { assignmentEntrySchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
-import { CoverageBand, type Segment } from "./visuals";
+import { CoverageBand } from "./visuals";
+import { MAX_PREFER_ROWS, names, pickerView, type PickerCard } from "./bundle-picker-view";
 
 function serviceHint(service: CatalogService): string {
   const parts = [service.type === "mcp" ? "MCP" : "HTTP"];
   if (service.hostPattern) parts.push(service.hostPattern);
   if (service.description) parts.push(service.description);
   return parts.join(" · ");
-}
-
-function names(list: readonly string[], max = 4): string {
-  return list.length > max ? `${list.slice(0, max).join(", ")} and ${list.length - max} more` : list.join(", ");
 }
 
 /**
@@ -60,15 +54,9 @@ export function BundlePicker({
 }) {
   const toast = useToast();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const groups = useMemo(() => bundleGroups(services), [services]);
-  const { services: reachedList, dropped, leftOut } = useMemo(
-    () => expandEntries(entries, services),
-    [entries, services],
-  );
-  const reached = useMemo(() => new Set(reachedList), [reachedList]);
-  const chosen = useMemo(() => services.filter((s) => reached.has(s.name)), [services, reached]);
-  // Made once per list, so each switch checks its service against the chosen ones by their hosts alone.
-  const chosenHosts = useMemo(() => new HostIndex(chosen), [chosen]);
+  // One index per catalog, shared by every drawing and every switch of this list.
+  const index = useMemo(() => new CatalogIndex(services), [services]);
+  const { cards, reached, dropped, chosenHosts } = useMemo(() => pickerView(index, entries), [index, entries]);
 
   if (services.length === 0 && dropped.length === 0) {
     return (
@@ -112,8 +100,8 @@ export function BundlePicker({
           let clash: SwitchOnClash | null = null;
           void Promise.resolve(
             onChange((latest) => {
-              if (!value) return setSingleService(latest, service.name, false, services);
-              const on = switchServiceOn(latest, service.name, services);
+              if (!value) return setSingleService(latest, service.name, false, index);
+              const on = switchServiceOn(latest, service.name, index);
               clash = on.clash;
               return on.entries;
             }),
@@ -125,30 +113,8 @@ export function BundlePicker({
     );
   };
 
-  /** What "Use … instead" changes: single entries it removes and services then left out. */
-  const preferHint = (name: string) => {
-    const after = preferService(entries, name, services);
-    const removed = entries.filter((e) => !isBundleEntry(e) && !after.includes(e));
-    const before = new Set(leftOut.map((x) => x.service));
-    const nowOut = [...new Set(expandEntries(after, services).leftOut.map((x) => x.service))].filter(
-      (n) => !before.has(n),
-    );
-    return [
-      `Takes ${name} as a single service`,
-      removed.length > 0 ? `removes ${names(removed)} from this list` : "",
-      nowOut.length > 0 ? `${names(nowOut)} ${nowOut.length === 1 ? "is" : "are"} then left out` : "",
-    ]
-      .filter(Boolean)
-      .join("; ");
-  };
-
-  const card = (group: BundleGroup) => {
+  const card = ({ group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer, moreLeftOut }: PickerCard) => {
     const key = group.bundle ?? "";
-    const { whole, on, total } = bundleState(group, entries, reached);
-    const groupLeftOut = leftOut.filter((l) => l.bundle === group.bundle);
-    const segments: Segment[] = group.services.map((s) =>
-      reached.has(s.name) ? "on" : groupLeftOut.some((l) => l.service === s.name) ? "left-out" : "off",
-    );
 
     if (group.bundle === null) {
       return (
@@ -167,12 +133,6 @@ export function BundlePicker({
 
     const bundle = group.bundle;
     const isOpen = open.has(key);
-    // What the whole bundle would leave out if it were switched on now.
-    const preview = whole
-      ? []
-      : expandEntries(setWholeBundle(entries, bundle, true, services), services).leftOut.filter(
-          (l) => l.bundle === bundle,
-        );
     const storable = assignmentEntrySchema.safeParse(`bundle:${bundle}`).success;
     const state = whole
       ? on.length < total
@@ -197,26 +157,36 @@ export function BundlePicker({
             error={groupLeftOut.length > 0 ? groupLeftOut.map(describeLeftOut).join(" ") : null}
             value={whole}
             disabled={disabled || (!whole && !storable)}
-            onValueChange={(value) => onChange((latest) => setWholeBundle(latest, bundle, value, services))}
+            onValueChange={(value) => onChange((latest) => setWholeBundle(latest, bundle, value, index))}
           />
         </View>
-        {groupLeftOut.map((l) => (
+        {prefer.map(({ leftOut: l, hint }) => (
           <SettingsAction
             key={`use-${l.service}`}
             label={`Use ${l.service} instead`}
-            hint={preferHint(l.service)}
+            hint={hint}
             actionLabel="Use"
             disabled={disabled}
             onPress={() =>
               onChange((latest) =>
                 // Only while it is still left out in the saved list; another change may have solved it.
-                expandEntries(latest, services).leftOut.some((x) => x.service === l.service)
-                  ? preferService(latest, l.service, services)
+                expandEntries(latest, index).leftOut.some((x) => x.service === l.service)
+                  ? preferService(latest, l.service, index)
                   : [...latest],
               )
             }
           />
         ))}
+        {moreLeftOut > 0 ? (
+          prefer.length > 0 ? (
+            <SettingsRow label={`and ${moreLeftOut} more left out`} />
+          ) : (
+            <SettingsRow
+              label={`${count(moreLeftOut, "service")} left out`}
+              hint={`“Use … instead” is offered for the first ${MAX_PREFER_ROWS} left out, on the cards above`}
+            />
+          )
+        ) : null}
         <SettingsAction
           label="Single services"
           hint={isOpen ? undefined : whole ? "See what the bundle brings, or pick parts of it" : "Pick services one by one"}
@@ -230,7 +200,7 @@ export function BundlePicker({
 
   return (
     <>
-      {groups.map(card)}
+      {cards.map(card)}
       {dropped.length > 0 ? (
         <SettingsCard>
           {dropped.map((entry) => (
