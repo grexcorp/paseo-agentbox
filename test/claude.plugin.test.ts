@@ -1827,14 +1827,13 @@ test("a stop whose Claude accounts settings subscription ends with a rejection t
   const heard = (reason: unknown) => void unhandled.push(reason);
   process.on("unhandledRejection", heard);
   try {
-    await settle();
     await stop();
-    await settle();
+    // The log line is written in the catch that would throw on a reason that is no error.
+    await until(() => logs.some((l) => l.includes("could not end the Claude accounts settings subscription: undefined")), "the unsubscribe's rejection is logged");
   } finally {
     process.off("unhandledRejection", heard);
   }
   assert.deepEqual(unhandled, []);
-  assert.ok(logs.some((l) => l.includes("could not end the Claude accounts settings subscription: undefined")), JSON.stringify(logs));
 });
 
 test("C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold", async () => {

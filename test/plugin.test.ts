@@ -1643,14 +1643,13 @@ test("a stop whose settings subscription ends with a rejection that is no error 
   const heard = (reason: unknown) => void unhandled.push(reason);
   process.on("unhandledRejection", heard);
   try {
-    await settle();
     await stop();
-    await settle();
+    // The log line is written in the catch that would throw on a reason that is no error.
+    await until(() => logs.some((l) => l.includes("could not end the settings subscription: undefined")), "the unsubscribe's rejection is logged");
   } finally {
     process.off("unhandledRejection", heard);
   }
   assert.deepEqual(unhandled, []);
-  assert.ok(logs.some((l) => l.includes("could not end the settings subscription: undefined")), JSON.stringify(logs));
 });
 
 test("review 3: a stop that runs out of time says so", async () => {
