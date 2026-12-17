@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { builtinModules, isBuiltin } from "node:module";
 import { createPlugin, logSink } from "../server/plugin";
 import { LOG_LINE_MAX, LOG_PART_MAX } from "../shared/one-line";
-import type { Settings } from "../shared/settings";
+import { settingsDefinition, type Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
@@ -1621,6 +1621,36 @@ test("review 3: a connection change does not log in at the old Infisical with th
   } finally {
     await other.stop();
   }
+});
+
+test("a stop whose settings subscription ends with a rejection that is no error logs it and still ends", async () => {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+  const register = h.server.registerSettings.bind(h.server);
+  h.server.registerSettings = (definition) => {
+    const handle = register(definition);
+    if (definition.id !== settingsDefinition.id) return handle;
+    return { ...handle, subscribe: () => () => Promise.reject(undefined) };
+  };
+  const logs: string[] = [];
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: boundChecked((m) => logs.push(m)),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+  });
+  const unhandled: unknown[] = [];
+  const heard = (reason: unknown) => void unhandled.push(reason);
+  process.on("unhandledRejection", heard);
+  try {
+    await settle();
+    await stop();
+    await settle();
+  } finally {
+    process.off("unhandledRejection", heard);
+  }
+  assert.deepEqual(unhandled, []);
+  assert.ok(logs.some((l) => l.includes("could not end the settings subscription: undefined")), JSON.stringify(logs));
 });
 
 test("review 3: a stop that runs out of time says so", async () => {

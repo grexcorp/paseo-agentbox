@@ -912,7 +912,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stop.begin();
     stopUpkeep();
     // Not awaited: the stop's revocations do not wait for it.
-    Promise.resolve(unsubscribe()).catch((error: Error) => log(`could not end the settings subscription: ${logPart(error.message)}`));
+    Promise.resolve(unsubscribe()).catch((error: unknown) =>
+      log(`could not end the settings subscription: ${logPart(error instanceof Error ? error.message : String(error))}`),
+    );
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
