@@ -25,7 +25,7 @@ export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
  */
 export type ListenerFit = "matches" | "moving" | "retrying" | "settled";
 
-export function listenerFit(values: Settings, listener: ListenerStatus, jobHere: boolean): ListenerFit {
+export function listenerFit(values: Pick<Settings, "stage2Enabled" | "listenAddress" | "listenPort">, listener: ListenerStatus, jobHere: boolean): ListenerFit {
   if (listener.state === "pending") return "moving";
   const { listenAddress, listenPort } = values;
   const asked = jobHere && values.stage2Enabled && listenAddress !== null && listenAddress !== "" && listenPort !== null;

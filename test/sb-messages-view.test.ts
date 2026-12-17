@@ -51,7 +51,9 @@ import { runsView } from "../client/sb-runs-view";
 import { NOT_LISTENING_REASONS, PORT_RETRY_MS, TAKEOVER_STATES, type ScheduleListRow, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
+  AGENT_SCHEDULE_DEFAULTS,
   LISTEN_PORT_MAX,
+  MAX_LIST,
   NOT_HERE,
   RATE_LIMIT_DEFAULT,
   RATE_LIMIT_MAX,
@@ -76,7 +78,8 @@ import { CLIENT, clientProgram, declaredAt, resolved } from "./client-program";
 import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 import { connectionsModel } from "../client/connections-model";
-import { settingsSchema as vaultSchema } from "../shared/settings";
+import { MAX_PROJECTS, settingsSchema as vaultSchema } from "../shared/settings";
+import { underOnLongList } from "./linear-cost";
 import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn } from "./connections.fixtures";
 import { connectionsView } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
@@ -1736,4 +1739,52 @@ test("the numbers in the tab's and the listener's texts come from their constant
     `Not listening: the listen port is not accepted; it must be a whole number from 1 to ${LISTEN_PORT_MAX}`,
   );
   assert.ok(listenerText.invalidTarget("port").includes(`the listen port is not a number from 1 to ${LISTEN_PORT_MAX},`));
+});
+
+// ---- the takeover card and the reading again at the schema's limits (MT8) --------------------------------------
+
+/**
+ * One takeover card at the document's limits takes well under a millisecond, too short to time against a fixed budget
+ * on a busy machine, so each timed call makes it `TAKEOVER_RUNS` times. The budget in milliseconds is about midway (by
+ * ratio) between the count over the projects once and the cheapest walk over them per project (a look for each in
+ * the list of their IDs), measured on a quiet machine for the fifty runs: about 14 ms against 105 to 110.
+ */
+const TAKEOVER_RUNS = 50;
+const TAKEOVER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_PROJECTS, 40]];
+
+test("MT8: the takeover card with the document's lists at the schema's limits is made in a fixed budget: MAX_LIST schedules and routes, and MAX_PROJECTS projects with schedules set by agents on", () => {
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const atCap = (projects: number): Settings => ({
+    ...ON,
+    activeIn: "not-here",
+    schedules: range(MAX_LIST).map((i) => ({ scheduleId: `s${i}`, push: true })),
+    pairs: range(MAX_LIST).map((i) => ({ ...RULE, fromProject: `p${i}`, toProject: `p${i + 1}` })),
+    agentSchedules: Object.fromEntries(range(projects).map((i) => [`p${i}`, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true }])),
+  });
+  // The copied card counts the projects with schedules set by agents on, the only list it walks.
+  const status = read(statusOf({ state: "inactive" }));
+  const card = takeoverView(atCap(MAX_PROJECTS), status, NOW.getTime());
+  assert.equal(card.phase, "copied");
+  assert.equal(card.facts?.find((fact) => fact.label === MESSAGES_TEXTS.takeover.facts.agentProjects)?.value, String(MAX_PROJECTS));
+  underOnLongList(`takeoverView, ${TAKEOVER_RUNS} times`, "projects with schedules set by agents", TAKEOVER_AT_CAP, atCap, (values) => {
+    for (let i = 0; i < TAKEOVER_RUNS; i++) takeoverView(values, status, NOW.getTime());
+  });
+});
+
+test("MT8: the reading again of the listener takes only the document's single fields it reads, no list, and answers as for the whole document", () => {
+  const listeners: Array<ListenerStatus | undefined> = [
+    LISTENING,
+    { state: "off", text: "Off" },
+    { state: "pending", text: "Not known yet" },
+    { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" },
+    undefined,
+  ];
+  const docs: Settings[] = [ON, { ...ON, activeIn: "not-here" }, { ...ON, activeIn: null }, { ...ON, stage2Enabled: false }, { ...ON, listenAddress: null }, { ...ON, listenPort: 9999 }];
+  for (const doc of docs) {
+    const { activeIn, stage2Enabled, listenAddress, listenPort } = doc;
+    for (const status of [read(STATUS), read(statusOf({ state: "inactive" })), { state: "reading" as const }])
+      for (const listener of listeners)
+        for (const answers of [0, 1, 2])
+          assert.equal(listenerPollMs({ activeIn, stage2Enabled, listenAddress, listenPort }, status, listener, answers), listenerPollMs(doc, status, listener, answers));
+  }
 });

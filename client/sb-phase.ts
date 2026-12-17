@@ -57,7 +57,7 @@ export function copiedAt(status: Pick<TakeoverStatus, "imported">): string | nul
  * `activeIn` on the client but for the listed reads (test/sb-messages-view.test.ts). While Switchboard still holds the
  * listen port the job is not done here yet; the listener's state says so then.
  */
-function jobHere(values: Settings, status: Known<TakeoverStatus>): boolean {
+function jobHere(values: Pick<Settings, "activeIn">, status: Known<TakeoverStatus>): boolean {
   if (values.activeIn !== null) return values.activeIn === "agent-vault";
   if (status.state !== "read") return false;
   const { state } = status.value;
@@ -109,7 +109,7 @@ export function statusPollMs(values: Settings | null, status: TakeoverStatus | u
  * The row of the table for a status read: `failed` wherever the part could not read what decides it (the document,
  * whether Switchboard is on the host, the copy's record), so nothing claims where the job is then.
  */
-function phaseOf(values: Settings, status: TakeoverStatus): Exclude<PhaseKey, "reading"> {
+function phaseOf(values: Pick<Settings, "activeIn">, status: TakeoverStatus): Exclude<PhaseKey, "reading"> {
   if (status.state === "unread") return "failed";
   if (jobHere(values, { state: "read", value: status })) {
     const origin = originOf(status);
@@ -263,7 +263,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
 };
 
 /** What every surface shows and allows under the document as saved and the takeover's status. */
-export function phaseView(values: Settings, status: Known<TakeoverStatus>): PhaseView {
+export function phaseView(values: Pick<Settings, "activeIn">, status: Known<TakeoverStatus>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
   const settingsWritable = jobHere(values, status);
   const tokenWritable = key === "done";
