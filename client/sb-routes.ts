@@ -87,6 +87,21 @@ export function notesIndex(notes: Known<PairNotes>): (rule: PairRule) => Known<r
 const ruleKey = (rule: Pick<PairRule, "fromProject" | "toProject" | "provider" | "model" | "mode">): string =>
   JSON.stringify([rule.fromProject, rule.toProject, rule.provider, rule.model, rule.mode]);
 
+/**
+ * The routes of the messages document, each by its first rule, keyed `from>to`: two rules for one pair are one route
+ * (which `routeState` says does not work), and a rule without a project at one end is no route. What both tabs count
+ * and show routes by.
+ */
+export function routeRules(values: Pick<Settings, "pairs">): Map<string, PairRule> {
+  const first = new Map<string, PairRule>();
+  for (const rule of values.pairs) {
+    if (rule.fromProject === "" || rule.toProject === "") continue;
+    const key = `${rule.fromProject}>${rule.toProject}`;
+    if (!first.has(key)) first.set(key, rule);
+  }
+  return first;
+}
+
 /** What a route's state reads besides the document. */
 export interface RouteReads {
   /**

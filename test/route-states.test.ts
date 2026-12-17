@@ -221,9 +221,13 @@ test("MT7: a rule's notes from one map are exactly those the walk over the serve
       }
       const reads = { ...messagesInputs(settings).reads, notes };
       const services: Known<RouteServices> = read({ vault: VAULT, nameOf: (id: string) => id });
+      // One state per route, as Connections shows them: the first rule of each pair, a rule without a project none.
+      const routes = settings.pairs.filter(
+        (rule, i) => rule.fromProject !== "" && rule.toProject !== "" && settings.pairs.findIndex((r) => r.fromProject === rule.fromProject && r.toProject === rule.toProject) === i,
+      );
       assert.deepEqual(
         routeStates(settings, reads),
-        settings.pairs.map((rule) => routeState(settings, rule, { away: null, listener: reads.listener, notes: walkedNotesOf(notes, rule), services })),
+        routes.map((rule) => routeState(settings, rule, { away: null, listener: reads.listener, notes: walkedNotesOf(notes, rule), services })),
       );
     }),
     params,

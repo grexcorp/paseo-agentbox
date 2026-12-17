@@ -1427,6 +1427,8 @@ name it; another where the write refuses but the button says nothing.
   sheet), the job card, the listener's line and every refused write, in every phase", "MT1: a text names
   Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
   Connections file never does" (`test/sb-messages-view.test.ts`)
+- "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
+  a rule without a project as none" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
   (`test/sb-job.test.ts`)
 - "MT1, A-N1: a delete refused while another program holds the listen port names no

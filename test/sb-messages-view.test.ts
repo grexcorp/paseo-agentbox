@@ -420,6 +420,28 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   );
 });
 
+test("one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and a rule without a project as none", () => {
+  const PROJECTS = [
+    { id: "prj_web", rootPath: "/srv/web", title: "web" },
+    { id: "prj_docs", rootPath: "/srv/docs", title: "docs" },
+    { id: "prj_mail", rootPath: "/srv/mail", title: "mail" },
+  ];
+  const vault = vaultSchema.parse({ defaultServices: ["messages"] });
+  const MAIL: PairRule = { ...RULE, toProject: "prj_mail" };
+  const BLANK: PairRule = { ...RULE, fromProject: "" };
+  // A working route, a doubled one (two rules, one route that does not work) and a rule without a project (no route).
+  for (const pairs of [[RULE, MAIL, MAIL], [RULE, BLANK], [RULE, MAIL, MAIL, BLANK]]) {
+    const values: Settings = { ...ON, pairs };
+    const notes = read(pairs.map((rule) => ({ rule, notes: [] })));
+    const shown = connectionsModel(connectionInputs({ projects: PROJECTS, vault, messages: values, listener: READS.listener, notes })).routes!;
+    const working = shown.filter((route) => route.state.word === "Working").length;
+    const hint = working === shown.length ? (working === 1 ? "1 route works." : `${working} routes work.`) : `${working} of ${shown.length} routes work.`;
+    assert.deepEqual(items(values, { notes }).routes, [working === shown.length ? "done" : "todo", hint], JSON.stringify(pairs));
+    const line = message(values, { notes }).line;
+    assert.ok(line.startsWith(working === shown.length ? hint.slice(0, -1) : `${working} of ${shown.length} routes work`), line);
+  }
+});
+
 test("the checklist names what to do, never an address or the token, and says what it could not read", () => {
   const missing = items({ ...ON, listenAddress: null, listenPort: null, agentAddress: null }, { listener: read({ state: "not-listening", reason: "missing", code: null, text: "Not listening" }) });
   assert.deepEqual(missing.listener, ["todo", "Set the listen address and port under Advanced."]);
