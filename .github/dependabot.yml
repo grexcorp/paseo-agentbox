@@ -1,6 +1,5 @@
 version: 2
 updates:
-  # The actions in .github/workflows stay pinned by commit hash; Dependabot moves the hash and its version comment.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
