@@ -25,6 +25,10 @@ Paseo plugin "Agent Vault for Infisical".
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
   there: Paseo's plugin format wants them there.
 - Tests live in `test/`, the folder Node's test runner looks in by default, not `tests/`.
+- Review leftovers are not parked: what a review does not fix (smells, style, maybes) is named once in the final
+  message and written nowhere, an exception to the global rule that sends it to `.scratch/parked.md`. An open point
+  that needs a decision becomes a backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)).
+  `.scratch/parked.md` takes only what the owner asks to park. Weights of findings: [docs/review.md](docs/review.md).
 
 ## Agent skills
 

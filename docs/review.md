@@ -12,14 +12,25 @@ the diff against the rules in this repository (CONTRIBUTING.md, docs/invariants/
 set out to do.
 A change to docs or texts only needs green CI.
 
-- A finding is fixed when it can be shown: a test that fails on the current code, a line of the spec the change
-  misses, or a rule it breaks. Security and data-loss findings are always fixed.
+Every finding gets one of three weights, in this review and in the outside review:
+
+- blocker: a user could meet it, or data or secrets are at risk (the outside review's prompt below lists the
+  cases). It is fixed before the merge, and its class may get a check of its own
+  ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug"). Security and data-loss findings are always blockers.
+- fix: it can be shown (a test that fails on the current code, a line of the spec the change misses, or a rule it
+  breaks) but no user could meet it. It is fixed as an instance; it brings no new check and no change of structure.
+- drop: everything else (smells, style, maybes). The reviewer names it once in the report. It is kept nowhere,
+  not in the pull request and not in a notes file, and starts no further round.
+
+What follows from the weights:
+
 - Each fix starts with a test that fails.
-- Everything else (smells, style, maybes) starts no further round. It is not listed in the pull request; the
-  maintainer keeps it in a notes file outside the repository.
-- A later round checks only the fixes and what they touch, not the whole change again.
-- When the same area brings new findings in two rounds, stop the rounds and handle it as a class
-  ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- A blocker or a fix that is not fixed in its pull request becomes a ticket for the maintainer to decide on.
+  Nothing else is written down: a point without a ticket is not open.
+- The review of a change is one review. The counter-check belongs to the outside review before a release.
+- After the review comes one check of the fixes and what they touch, not of the whole change again. Then the
+  review is over: a blocker still open goes to the maintainer before any further fix, a fix still open becomes a
+  ticket, and the final message names both.
 - A fix that brings a new failure is reverted, not patched on top; then start that fix again.
 
 ## Outside review before a release
@@ -186,14 +197,14 @@ existing structure did not prevent it. Order by severity. Keep it short.
 
 ### What happens with the findings
 
-- Run every reproduction before acting on it. A finding without one is not fixed; at most it goes into the
-  maintainer's notes file.
+- The prompt's minor findings are weighed as above: fix with a reproduction, drop without one.
+- Run every reproduction before acting on it. A finding without one is not fixed and not kept.
 - Blockers are fixed before the release, each with its reproduction as a regression test.
-- Minor findings go into the maintainer's notes file for the next patch release and do not hold up the current
-  one. Fix them right away only when the fix is small and nothing is released yet; no further review round follows
-  such fixes.
-- Classify every fix as described in [CONTRIBUTING.md](../CONTRIBUTING.md). A finding in a known class means
-  the structure has a gap: find the gap, not only the instance.
+- Fixes that are not blockers become tickets for the next patch release and do not hold up the current one. Fix
+  them right away only when the fix is small and nothing is released yet; no further review round follows such
+  fixes.
+- Classify every blocker as described in [CONTRIBUTING.md](../CONTRIBUTING.md). A blocker in a known class means
+  the structure has a gap: find the gap, not only the instance. A fix in a known class stays a fix of the instance.
 - A round with no blockers ends the review.
 - The root fix of a bug class is a pull request of its own, reviewed as every change is (above); it does not
   count as a round of the pull request in which the class showed up.
