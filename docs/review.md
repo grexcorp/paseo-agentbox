@@ -28,9 +28,9 @@ What follows from the weights:
 - A blocker or a fix that is not fixed in its pull request becomes a ticket for the maintainer to decide on.
   Nothing else is written down: a point without a ticket is not open.
 - The review of a change is one review. The counter-check belongs to the outside review before a release.
-- A later round checks only the fixes and what they touch, not the whole change again.
-- When the same area brings new findings in two rounds, stop the rounds and handle it as a class
-  ([CONTRIBUTING.md](../CONTRIBUTING.md), "Fixing a bug").
+- After the review comes one check of the fixes and what they touch, not of the whole change again. Then the
+  review is over: a blocker still open goes to the maintainer before any further fix, a fix still open becomes a
+  ticket, and the final message names both.
 - A fix that brings a new failure is reverted, not patched on top; then start that fix again.
 
 ## Outside review before a release

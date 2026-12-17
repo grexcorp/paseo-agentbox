@@ -15,7 +15,8 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 An open point that belongs to no feature (a review finding left unfixed that is a blocker or a fix by
 [docs/review.md](../review.md), a decision the owner still has to take) is one ticket file in
 `.scratch/backlog/issues/`, with `Status: needs-triage` until the owner decides. `wontfix` closes a point that
-will not be done. There is no other list of open points.
+will not be done. A ticket still `needs-triage` after 60 days is closed as `wontfix` by whoever opens the backlog
+next. There is no other list of open points.
 
 ## When a skill says "publish to the issue tracker"
 

@@ -102,18 +102,18 @@ and `RowNotice`; a choice on another state than the toggle's is a label it canno
 
 Signs of a class: it is the second fix of the same kind; the fix is a guard such as "did X change in the
 meantime?" or "check again after waiting"; the fix repeats a check that already exists elsewhere; looking for
-the same pattern finds a sibling in the code; the same area brings new findings in two review rounds
-([docs/review.md](docs/review.md)).
+the same pattern finds a sibling in the code.
 
-A class is handled as one only when an instance of it is a blocker ([docs/review.md](docs/review.md)): a user could
-meet it, or data or secrets are at risk. A class below that is fixed instance by instance and gets no section below,
-no test over the class and no source check.
+A class is handled as one only when an instance of it is a blocker ([docs/review.md](docs/review.md): a user could
+meet it, or data or secrets are at risk), or when the same bug shows up in the shipped code a second time. A class
+below that is fixed instance by instance and gets no section below, no test over the class and no source check.
 
-A class gets a test over the class, not the instance (an invariant over many generated inputs or event
-sequences), listed in its area's file in [docs/invariants/](docs/invariants.md). If its change of approach is
-too big for now, fix the instance and add the class below with the planned change; not so for a class that showed
-itself by new findings in the same area in two review rounds, which is solved at its root before the pull
-request is merged.
+The pull request that meets a class fixes its instance, says "one-off" or "class" and names the siblings it found.
+What solves the class is not built there: it is proposed as a backlog ticket
+([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) and becomes a pull request of its own once the
+maintainer agrees. A class that is solved gets a test over the class, not the instance (an invariant over many
+generated inputs or event sequences), listed in its area's file in [docs/invariants/](docs/invariants.md), and its
+section below.
 
 A gap in a check (a shape a source check misses, a changed line a test lets through) is fixed in that check, and
 only when the code holds an instance the check misses or a blocker depends on the check. Otherwise it is no finding,
