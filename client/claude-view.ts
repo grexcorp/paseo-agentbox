@@ -1,8 +1,8 @@
 import {
   accountState,
   failedCheck,
+  modelState,
   recommend,
-  stateWithModel,
   tokenExpiry,
   usedTone,
   type AccountState,
@@ -135,9 +135,10 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
       meter("Weekly limit", numbers?.week ?? null, ok?.weekRunsOut ?? null, now),
       ...(numbers?.others ?? []).map((w) => meter(windowLabel(w.key).label, w, null, now)),
     ].filter((m): m is MeterView => m !== null);
-    const checks = status?.models ?? {};
-    const models = state.kind === "limited" ? [] : Object.keys(checks[account.name] ?? {}).sort().flatMap((model) => {
-      const own = stateWithModel(state, checks[account.name]?.[model] ?? [], now);
+    const checks = status?.models[account.name] ?? {};
+    // The general state once per account, not once per model: the models and the checks have no cap.
+    const models = state.kind === "limited" ? [] : Object.keys(checks).sort().flatMap((model) => {
+      const own = modelState(state, checks[model] ?? [], now);
       if (own.kind !== "limited") return [];
       // Only a general check with room says other models have room.
       const others = state.kind === "ok" ? " Agents with other models still have room." : "";

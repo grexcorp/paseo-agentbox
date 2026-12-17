@@ -375,7 +375,7 @@ check of a name (`newBoxCheck`, at each keystroke) cost work linear in the lists
 models and agents, the project's assigned, usable and dropped entries, and the projects, boxes, jobs and names sent,
 none of which the app's schema caps.
 An account's card reads its general checks once (`accountState`) and per model only that model's checks
-(`stateWithModel` in `shared/claude-model.ts`), never the general checks again per model.
+(`modelState` in `shared/claude-model.ts`), never the general checks again per model.
 
 **Test:**
 

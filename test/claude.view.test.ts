@@ -1,11 +1,16 @@
 // What the Claude accounts tab and the overview show (client/claude-view.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountViews, claudeTiles, recommendationView, switchLine, waitingLine } from "../client/claude-view";
+import fc from "fast-check";
+import { clock, dayClock } from "../client/clock";
+import { accountOptions, accountViews, claudeTiles, recommendationView, switchLine, waitingLine } from "../client/claude-view";
 import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
-import type { ClaudeStatus } from "../shared/claude-rpc";
-import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
+import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
+import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
+import { MAX_PROJECTS } from "../shared/settings";
 import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
+import { underOnLongList } from "./linear-cost";
+import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
 const GATEWAY = "http://gateway.example.com/account/{account}";
@@ -234,4 +239,88 @@ test("C10: a model at its own limit says other models have room only while the g
 
 test("the tab says how often an agent is moved at most by the pause the move decision keeps", () => {
   assert.equal(MOVED_AT_MOST, `Each agent is moved at most once in ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`);
+});
+
+/**
+ * The sizes of the tab's lists, each with its budget in milliseconds: n checks and n models checked per account, n
+ * agents, switches and waiting agents. Linear work took 70, 260 and 700 ms; a walk over the general checks per model
+ * checked took 5 seconds at the first.
+ */
+const TAB_SIZES: ReadonlyArray<[number, number]> = [
+  [1_000, 200],
+  [3_000, 600],
+  [10_000, 1_800],
+];
+
+/** The sizes of the switch log and the waiting agents, a line for each, with budgets as `TAB_SIZES`: linear work took 7, 23 and 62 ms. */
+const LINE_SIZES: ReadonlyArray<[number, number]> = [
+  [1_000, 30],
+  [3_000, 80],
+  [10_000, 250],
+];
+
+/** The accounts at their cap, each its own project's account up to the cap of projects, the gateway set. */
+function fullSettings(): ClaudeSettings {
+  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, i) => ({ name: `account${i}`, label: i % 2 === 0 ? `Account ${i}` : "", tokenCreated: "", autoSelect: true }));
+  const projectAccounts = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, i) => [`project-${i}`, `account${i % MAX_ACCOUNTS}`]));
+  return settings({ accounts, activeAccount: "account0", projectAccounts, autoSwitch: true });
+}
+
+/** A status with each list the RPC does not cap at `n`: per account n checks over the last hour and n models, one at its own limit. */
+function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
+  const history = Array.from({ length: n }, (_, i) => ok(0.2 + (0.5 * i) / n, 0.3, NOW - HOUR + Math.floor((HOUR * i) / n)));
+  const atLimit: Reading = { at: NOW - MINUTE, kind: "ok", fiveHour: { used: 1, resetsAt: NOW + HOUR }, week: null, rejected: true };
+  const models = Object.fromEntries(Array.from({ length: n }, (_, i) => [`claude-model-${i}`, [i % 2 === 0 ? atLimit : ok(0.1, 0.1)]]));
+  const name = (i: number) => accounts[i % accounts.length]!;
+  return status(Object.fromEntries(accounts.map((a) => [a, history])), {
+    models: Object.fromEntries(accounts.map((a) => [a, models])),
+    agents: Array.from({ length: n }, (_, i) => ({ id: `agent-${i}`, account: name(i), expected: name(i + 1), projectName: `Project ${i}` })),
+    switches: Array.from({ length: n }, (_, i): SwitchEvent => ({ at: NOW - i, agentId: `agent-${i}`, projectName: i % 2 === 0 ? `Project ${i}` : null, from: name(i), to: name(i + 1), reason: i % 3 === 0 ? "open" : "limit", continued: i % 3 === 1 })),
+    waiting: Array.from({ length: n }, (_, i) => ({ agentId: `agent-${i}`, projectName: i % 2 === 0 ? `Project ${i}` : null, from: name(i), since: NOW - i })),
+  });
+}
+
+test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
+  const values = fullSettings();
+  const names = values.accounts.map((a) => a.name);
+  underOnLongList("the Claude tab", `each of checks, models, agents, switches and waiting agents, with ${MAX_ACCOUNTS} accounts`, TAB_SIZES, (n) => longStatus(names, n), (s) => {
+    // claudeTiles makes the tab's cards (accountViews) too.
+    recommendationView(values, s, NOW);
+    accountOptions(values.accounts);
+    claudeTiles(values, s, NOW);
+  });
+});
+
+test("C13: the switch log's and the waiting agents' lines at the schema's limits are made in a fixed budget: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their cap", () => {
+  const values = fullSettings();
+  const names = values.accounts.map((a) => a.name);
+  underOnLongList("the Claude tab's lines", `switches and waiting agents, with ${MAX_ACCOUNTS} accounts`, LINE_SIZES, (n) => longStatus(names, n), (s) => {
+    s.switches.map((event) => switchLine(values, event, NOW));
+    s.waiting.map((w) => waitingLine(values, w, NOW));
+  });
+});
+
+test("C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's zone as it is now, and for a time no date holds", () => {
+  const localeTime = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const valid = fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2200, 0, 1) });
+  const time = fc.oneof(valid, valid, fc.constantFrom(NaN, Infinity, 1e18, -1e18));
+  const zone = fc.constantFrom("UTC", "Europe/Berlin", "America/New_York", "Asia/Tokyo", "Asia/Kathmandu", "Australia/Lord_Howe", "Pacific/Kiritimati");
+  const before = process.env.TZ;
+  try {
+    fc.assert(
+      fc.property(zone, time, fc.integer({ min: -8 * DAY, max: 8 * DAY }), (tz, at, ahead) => {
+        // Node takes a new zone from TZ at once, as the app does when the system's zone changes.
+        process.env.TZ = tz;
+        const date = new Date(at);
+        const sameDay = new Date(at + ahead).toDateString() === date.toDateString();
+        const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
+        assert.equal(clock(at, at + ahead), sameDay ? localeTime(date) : `${weekday} ${localeTime(date)}`);
+        assert.equal(dayClock(at), `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${localeTime(date)}`);
+      }),
+      propertyOptions({ seed: 32, numRuns: 1000 }),
+    );
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
