@@ -892,8 +892,9 @@ test("N14: the lines of the removed projects at the schema's limits are made in 
  * Budgets in milliseconds for the agent's options and a provider's default agent, by Paseo's providers (one model
  * each) and by the models of one provider, and for the tab's projects by Paseo's projects: none of these lists has a
  * cap, so the sizes go far past any real host. Measured on a quiet machine: the options about 0.1, 0.2 and 4 ms by
- * providers and 0.1, 0.3 and 3 ms by models, the default agent under 0.2 ms at each; the tab's projects about 1, 8
- * and 73 ms, and with a walk over the groups per project about 14 ms at 1000 and 920 ms at 10000.
+ * providers, 0.1, 0.3 and 3 ms by models and 0.1, 0.4 and 4 ms by modes, the default agent under 0.2 ms at each, and
+ * a walk over the providers per provider about 0.1, 7 and 290 ms; the tab's projects about 1, 8 and 73 ms, and with a
+ * walk over the groups per project about 14 ms at 1000 and 920 ms at 10000.
  */
 const PICK_BUDGETS: Array<[number, number]> = [
   [100, 15],
@@ -915,11 +916,17 @@ const MAP_LEAST_BUDGETS: Array<[number, number]> = [
   [MAX_PROJECTS, 30],
 ];
 
-test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a fixed budget: 100, 1000 and 10000 providers or models, 100, 300 and 1000 projects with the cap of services and routes, and 1000, 10000 and 100000 of Paseo's projects", () => {
+test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a fixed budget: 100, 1000 and 10000 providers, models or modes, 100, 300 and 1000 projects with the cap of services and routes, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
   const byProviders = (p: number) => ({ lists: manyLists([], p, 1), agent: { provider: `prov${p - 1}`, model: "model-0", mode: "plan" } });
   const byModels = (m: number) => ({ lists: manyLists([], 1, m), agent: { provider: "prov0", model: `model-${m - 1}`, mode: "plan" } });
-  for (const [unit, make] of [["providers of one model", byProviders], ["models of one provider", byModels]] as const) {
+  // Modes none of which is plan, so the default agent looks at each.
+  const byModes = (m: number) => {
+    const lists = manyLists([], 1, 1);
+    lists.providers[0]!.modes = range(m).map((i) => ({ id: `mode-${i}`, label: `Mode ${i}` }));
+    return { lists, agent: { provider: "prov0", model: "model-0", mode: `mode-${m - 1}` } };
+  };
+  for (const [unit, make] of [["providers of one model", byProviders], ["models of one provider", byModels], ["modes of one provider", byModes]] as const) {
     underOnLongList("agentOptions", unit, PICK_BUDGETS, make, ({ lists, agent }) => agentOptions(lists, agent));
     underOnLongList("defaultAgent", unit, PICK_BUDGETS, make, ({ lists, agent }) => defaultAgent(lists, agent.provider));
   }

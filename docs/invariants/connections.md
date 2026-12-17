@@ -640,8 +640,8 @@ once, never a walk per item.
 **Test:**
 
 - "N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a
-  fixed budget: 100, 1000 and 10000 providers or models, 100, 300 and 1000 projects with the cap of services and
-  routes, and 1000, 10000 and 100000 of Paseo's projects" (`test/connections.sheet.test.ts`, `underOnLongList` in
+  fixed budget: 100, 1000 and 10000 providers, models or modes, 100, 300 and 1000 projects with the cap of services
+  and routes, and 1000, 10000 and 100000 of Paseo's projects" (`test/connections.sheet.test.ts`, `underOnLongList` in
   `test/linear-cost.ts`)
 
 The screen (`client/connections-screen.tsx`) has no automated test beyond source checks: N7, N8, N13 (the route reads
