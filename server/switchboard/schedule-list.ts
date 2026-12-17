@@ -5,7 +5,7 @@ import { paseoTime } from "../../shared/paseo-values";
 import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type ScheduleRun } from "../../shared/switchboard/rpc";
 import type { CliFailure } from "../paseo-cli";
 import { withoutMark } from "./agent-schedules";
-import { firstBy } from "./first-by";
+import { firstBy } from "../../shared/first-by";
 import { MARK_IN_NAME, agentScheduleOf } from "./keys";
 import type { Reads } from "./reads";
 import { RUN_RECORD_KEY, runScheduleOf } from "./run-decision";

@@ -124,7 +124,7 @@ number of rules: each list is looked up by ID through a map made once (`pairNote
 
 The threads screen (`readThreads`, two projects per thread), the agent instructions (`instructionsFor`, one target per
 rule) and the schedule list (`readScheduleList`, one project per row) look a project up in Paseo's project list, which
-has no cap, through a map made once (`firstBy` in `server/switchboard/first-by.ts`, the first entry per ID as `find` met
+has no cap, through a map made once (`firstBy` in `shared/first-by.ts`, the first entry per ID as `find` met
 it), never by a walk per item: with a long list each costs about one pass over it more than with a list of one project.
 
 **Test:**

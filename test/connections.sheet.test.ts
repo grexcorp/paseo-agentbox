@@ -11,6 +11,7 @@ import {
   defaultAgent,
   leftOf,
   limitValue,
+  removedLines,
   removedProjects,
   withoutAddresses,
   removeWaits,
@@ -24,6 +25,7 @@ import { PHASE_TEXTS, type Known } from "../client/sb-phase";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_DEFAULTS,
+  agentScheduleRules,
   MAX_APPROVED,
   MAX_LIST,
   ROUTE_WRITE_TEXTS,
@@ -34,8 +36,10 @@ import {
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import { MAX_PROJECTS } from "../shared/settings";
+import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
-import { anyHost, inputs, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
+import { anyHost, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
+import { underOnLongList } from "./linear-cost";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
 import type { PaseoProject } from "../server/switchboard/reads";
@@ -767,4 +771,248 @@ test("D4: while a write of the sheet runs, and while Switchboard does the job, e
   const weakField = code.replace("editable={!locked && view.rulesProblem === null}", "editable={!locked || view.rulesProblem === null}");
   assert.notEqual(weakField, code);
   assert.deepEqual(unlockedWrites(weakField).length, 2);
+});
+
+// ---- Cost at the schema's limits ---------------------------------------------------------------
+
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+const pad = (i: number) => String(i).padStart(5, "0");
+const manyProjects = (n: number) => range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/box-${pad(i)}`, title: `Project ${pad(i)}` }));
+/** Paseo's lists of `projects`, with `providers` providers of `models` models each. */
+const manyLists = (projects: readonly { id: string; title: string; rootPath: string }[], providers: number, models: number): Lists => ({
+  projects: projects.map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })),
+  providers: range(providers).map((i) => ({
+    provider: `prov${i}`,
+    label: `Provider ${i}`,
+    models: range(models).map((m) => ({ id: `model-${m}`, label: `Model ${m}`, isDefault: m === 0 })),
+    modes: [
+      { id: "plan", label: "Plan" },
+      { id: "default", label: "Default" },
+    ],
+  })),
+});
+
+/**
+ * The sheet of p0 of `n` projects with `out` routes from it to the last `out` projects, their states from the tab's
+ * model, `providers` providers of `models` models each in Paseo's lists, the routes' agent the last provider's last
+ * model, and the cap of approvals of it.
+ */
+function manySheet(n: number, out: number, providers: number, models: number): SheetInputs {
+  const projects = manyProjects(n);
+  const agent = { provider: `prov${providers - 1}`, model: `model-${models - 1}`, mode: "plan" };
+  const messages = messagesSchema.parse({
+    activeIn: "agent-vault",
+    stage2Enabled: true,
+    pairs: range(out).map((i) => pair("p0", `p${n - 1 - i}`, agent)),
+    agentSchedules: { p0: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: range(MAX_APPROVED).map((i) => ({ provider: `${agent.provider}/${agent.model}-${i}`, mode: "plan" })) } },
+  });
+  const notes = read(messages.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({ rule: { fromProject, toProject, provider, model, mode }, notes: [] })));
+  const model = connectionsModel({ ...given(), projects, boxes: "failed", vault: "loading", claude: "loading", messages, notes, listener: read(LISTENING), takeover: TAKEOVER_ALONE });
+  const lists = read(manyLists(projects, providers, models));
+  const schedules = read({ schedules: [], usable: true, listed: true });
+  return {
+    projectId: "p0",
+    projects,
+    messages,
+    vault: { state: "reading" },
+    routes: model.routes ?? [],
+    takeover: TAKEOVER_ALONE,
+    lists,
+    listsLatest: lists,
+    schedules,
+    settled: { lists, schedules },
+    instructions: read({ told: "none" as const, why: "nothing" as const }),
+    catalog: read([]),
+  };
+}
+
+/**
+ * Budgets in milliseconds for the sheet. Paseo's project list and its lists of providers and models have no cap, so
+ * the sizes go far past any real host; the routes out are at the cap of rules, the approvals at theirs. Measured on a
+ * quiet machine: about 4, 2 and 10 ms by projects, 3, 2 and 5 ms by models, 1, 1 and 5 ms by providers; with a walk
+ * over the projects, the routes and the rules per tick and route and over Paseo's lists per route and per provider,
+ * about 28, 65 and 151 ms, 19, 44 and 420 ms, and 18, 39 and 898 ms, over the budget at each size.
+ */
+const SHEET_BUDGETS = {
+  projects: [
+    [1000, 15],
+    [3000, 25],
+    [10_000, 60],
+  ],
+  models: [
+    [100, 15],
+    [1000, 25],
+    [10_000, 60],
+  ],
+  providers: [
+    [100, 15],
+    [1000, 25],
+    [10_000, 60],
+  ],
+} satisfies Record<string, Array<[number, number]>>;
+
+test("N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects, and 100, 1000 and 10000 models or providers, with the cap of routes out and of approvals", () => {
+  underOnLongList("sheetView", `projects with ${MAX_LIST} routes out`, SHEET_BUDGETS.projects, (n) => manySheet(n, MAX_LIST, 5, 20), sheetView);
+  underOnLongList("sheetView", `models of one provider, 1000 projects and ${MAX_LIST} routes out`, SHEET_BUDGETS.models, (m) => manySheet(1000, MAX_LIST, 1, m), sheetView);
+  underOnLongList("sheetView", `providers of one model, 1000 projects and ${MAX_LIST} routes out`, SHEET_BUDGETS.providers, (p) => manySheet(1000, MAX_LIST, p, 1), sheetView);
+});
+
+/**
+ * Budgets in milliseconds for the removed projects' lines, at the caps of rules and of the records by project (2500
+ * removed projects). Measured on a quiet machine: about 10, 10 and 13 ms; with a walk over the rules and the projects
+ * per removed project, about 43, 56 and 107 ms.
+ */
+const REMOVED_BUDGETS: Array<[number, number]> = [
+  [1000, 25],
+  [3000, 35],
+  [10_000, 60],
+];
+
+test("N14: the lines of the removed projects at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 projects, with the cap of rules each from a removed project and the records by project full of removed ones", () => {
+  const removed = (n: number) => {
+    const projects = manyProjects(n);
+    const messages = messagesSchema.parse({
+      activeIn: "agent-vault",
+      stage2Enabled: true,
+      pairs: range(MAX_LIST).map((i) => pair(`gone-a-${i}`, `p${n - 1 - i}`)),
+      allowSameProject: Object.fromEntries(range(MAX_PROJECTS).map((i) => [`gone-b-${i}`, true])),
+      agentSchedules: Object.fromEntries(range(MAX_PROJECTS).map((i) => [`gone-c-${i}`, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true }])),
+    });
+    return { projects, messages, lists: read(manyLists(projects, 1, 1)) };
+  };
+  assert.equal(removedLines(removed(1000).messages, removed(1000).lists, removed(1000).projects).length, MAX_LIST + 2 * MAX_PROJECTS);
+  underOnLongList("removedLines", "projects", REMOVED_BUDGETS, removed, ({ projects, messages, lists }) => removedLines(messages, lists, projects));
+});
+
+// ---- The maps give what the walks gave ---------------------------------------------------------
+
+/** Paseo's lists of providers for the random tests: providers, models and modes each may come twice, or not at all. */
+const anyProviders: fc.Arbitrary<Lists["providers"]> = fc.array(
+  fc.record({
+    provider: fc.constantFrom("claude", "codex", "a", ""),
+    label: fc.constantFrom("Claude", "Codex", "A"),
+    models: fc.array(fc.record({ id: fc.constantFrom("sonnet", "opus", "b", ""), label: fc.constantFrom("Sonnet", "Opus", "B"), isDefault: fc.boolean() }), { maxLength: 4 }),
+    modes: fc.array(fc.record({ id: fc.constantFrom("plan", "auto", ""), label: fc.constantFrom("Plan", "Auto") }), { maxLength: 3 }),
+  }),
+  { maxLength: 4 },
+);
+const anyApprovals = fc.array(fc.record({ provider: fc.constantFrom("claude/sonnet", "claude/opus", "codex/b", "a/b/c", "claude", "x/sonnet"), mode: fc.constantFrom("plan", "auto", "x") }), {
+  maxLength: 5,
+});
+
+/** The sheet's walks before its maps: each lookup a walk over the list it looks in, as `find`, `filter` and `some` did. */
+const walked = {
+  options(lists: Lists | null, agent: { provider: string; model: string; mode: string }) {
+    const provider = lists?.providers.find((p) => p.provider === agent.provider) ?? null;
+    const keep = (options: Array<{ value: string; label: string }>, value: string) => (value === "" || options.some((o) => o.value === value) ? options : [...options, { value, label: value }]);
+    return {
+      providers: keep(lists?.providers.map((p) => ({ value: p.provider, label: p.label })) ?? [], agent.provider),
+      models: keep(provider?.models.map((m) => ({ value: m.id, label: m.isDefault ? `${m.label} (default)` : m.label })) ?? [], agent.model),
+      modes: keep(provider?.modes.map((m) => ({ value: m.id, label: m.label })) ?? [], agent.mode),
+    };
+  },
+  agent(lists: Lists, provider: string) {
+    const p = lists.providers.find((x) => x.provider === provider);
+    if (!p) return null;
+    const model = p.models.find((m) => m.isDefault) ?? p.models[0];
+    const mode = p.modes.find((m) => m.id === "plan") ?? p.modes[0];
+    return model && mode ? { provider: p.provider, model: model.id, mode: mode.id } : null;
+  },
+  label(entry: { provider: string; mode: string }, lists: Lists | null) {
+    const { provider, model } = splitModelRef(entry.provider) ?? { provider: entry.provider, model: "" };
+    const p = lists?.providers.find((x) => x.provider === provider);
+    const modelLabel = p?.models.find((m) => m.id === model)?.label ?? model;
+    const modeLabel = p?.modes.find((m) => m.id === entry.mode)?.label ?? entry.mode;
+    return `${p?.label ?? provider} · ${modelLabel} · ${modeLabel}`;
+  },
+  left(messages: MessagesSettings, projectId: string, projects: readonly { id: string; title: string }[], recorded: number | null) {
+    const name = (id: string) => projects.find((p) => p.id === id)?.title ?? (id === "" ? T.emptyId : id);
+    const names = (ids: readonly string[]) => {
+      const shown = [...new Set(ids.filter((id) => id !== projectId).map(name))].sort((a, b) => a.localeCompare(b));
+      return shown.length === 0 ? T.left.none : shown.join(", ");
+    };
+    const own = Object.hasOwn(messages.agentSchedules, projectId) ? messages.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
+    return [
+      T.left.to(names(messages.pairs.filter((r) => r.fromProject === projectId).map((r) => r.toProject))),
+      T.left.from(names(messages.pairs.filter((r) => r.toProject === projectId).map((r) => r.fromProject))),
+      T.left.within(Object.hasOwn(messages.allowSameProject, projectId) && messages.allowSameProject[projectId] === true),
+      T.left.schedules(agentScheduleRules(messages, projectId) !== null, recorded, own.cap),
+    ].join(" · ");
+  },
+};
+
+test("N14: the sheet's ticks, routes, agents and labels, and the removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first where one comes twice, in their order", () => {
+  fc.assert(
+    fc.property(anyHost, fc.nat(), anyProviders, anyApprovals, fc.nat(), fc.nat(), ({ inputs: i }, pick, providers, allowed, listedMask, twiceMask) => {
+      if (typeof i.messages === "string") return;
+      // Projects that come twice, the second with another title, and Paseo's lists holding only some of them.
+      const projects = [...i.projects, ...i.projects.filter((_, k) => (twiceMask >> k) & 1).map((p) => ({ ...p, title: `${p.title} again` }))];
+      const ids = [...projects.map((p) => p.id), ...i.messages.pairs.map((r) => r.fromProject)];
+      const projectId = ids.length === 0 ? "p" : ids[pick % ids.length]!;
+      // Its approvals, where the document can hold them (not for the empty ID).
+      const own = projectId === "" ? {} : { [projectId]: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed } };
+      const messages = messagesSchema.parse({ ...i.messages, agentSchedules: { ...i.messages.agentSchedules, ...own } });
+      const lists: Lists = { projects: i.projects.filter((_, k) => (listedMask >> k) & 1).map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })), providers };
+      const model = connectionsModel({ ...i, projects, messages });
+      const routes = model.routes ?? [];
+      const schedules = read({ schedules: [row("s1", projectId), row("s2", "other")], usable: true, listed: true });
+      const view = sheetView({
+        projectId,
+        projects,
+        messages,
+        vault: { state: "reading" },
+        routes,
+        takeover: i.takeover,
+        lists: read(lists),
+        listsLatest: read(lists),
+        schedules,
+        settled: { lists: read(lists), schedules },
+        instructions: read({ told: "none" as const, why: "nothing" as const }),
+        catalog: read([]),
+      });
+
+      const out = routes.filter((r) => r.from.id === projectId && !r.within);
+      const targets = projects.filter((p) => p.id !== projectId && p.rootPath !== "");
+      const stale = out.filter((r) => !targets.some((p) => p.id === r.to.id));
+      const tick = (to: string, title: string, gone: string | null) => {
+        const route = out.find((r) => r.to.id === to);
+        return {
+          id: to,
+          title,
+          on: route !== undefined,
+          pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
+          hint: gone ?? (route !== undefined && route.state.tone === "warning" ? route.state.reason : null),
+          disabled: !view.editable || (route === undefined && view.addProblem !== null),
+        };
+      };
+      const ticks = [...targets.map((p) => tick(p.id, p.title, null)), ...stale.map((r) => tick(r.to.id, r.to.title, r.to.listed ? T.noRootPath : T.notListed))];
+      assert.deepEqual(view.ticks, ticks);
+      const details = ticks
+        .flatMap((t) => out.filter((r) => r.to.id === t.id))
+        .map((r) => {
+          const rules = messages.pairs.filter((x) => x.fromProject === projectId && x.toProject === r.to.id);
+          const rule = rules[0]!;
+          const agent = { provider: rule.provider, model: rule.model, mode: rule.mode };
+          return { to: r.to.id, title: r.to.title, agent, archive: rule.archiveWhenDone, ...walked.options(lists, agent), locked: rules.length > 1 ? T.twoRules : null };
+        });
+      assert.deepEqual(view.routes, details);
+      assert.deepEqual(view.newAgent, lists.providers.map((p) => walked.agent(lists, p.provider)).find((a) => a !== null) ?? null);
+      assert.deepEqual(
+        view.approved.map((a) => a.label),
+        (messages.agentSchedules[projectId] ?? AGENT_SCHEDULE_DEFAULTS).allowed.map((entry) => walked.label(entry, lists)),
+      );
+      const self = messages.pairs.find((r) => r.fromProject === projectId && r.toProject === projectId);
+      assert.equal(view.within.hint, self === undefined ? T.withinHint : `${T.withinHint} ${T.agent}: ${walked.label({ provider: modelRef(self.provider, self.model), mode: self.mode }, lists)}.`);
+      for (const agent of [view.newAgent, ...details.map((d) => d.agent), { provider: "x", model: "y", mode: "z" }]) {
+        if (agent !== null) assert.deepEqual(agentOptions(lists, agent), walked.options(lists, agent));
+      }
+      for (const p of [...providers.map((x) => x.provider), "x"]) assert.deepEqual(defaultAgent(lists, p), walked.agent(lists, p));
+      assert.equal(view.removed?.summary ?? null, view.removed === null ? null : walked.left(messages, projectId, projects, 1));
+      assert.deepEqual(
+        removedLines(messages, read(lists), projects),
+        removedProjects(messages, read(lists), projects).map((id) => ({ id, left: walked.left(messages, id, projects, null) })),
+      );
+    }),
+    params,
+  );
 });

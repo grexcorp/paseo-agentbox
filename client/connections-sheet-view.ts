@@ -25,6 +25,7 @@ import type { ModelRoute } from "./connections-model";
 import { CONNECTION_TEXTS, sentence } from "./connections-texts";
 import { lockedText, PHASE_TEXTS, phaseView, type Known } from "./sb-phase";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
+import { firstBy } from "../shared/first-by";
 import { lacksService } from "./sb-routes";
 import { modelRef, paseoTime, splitModelRef } from "../shared/paseo-values";
 import { dayClock } from "./clock";
@@ -143,24 +144,102 @@ export interface SheetView {
   told: { hint: string; text: string | null };
 }
 
+type Provider = Lists["providers"][number];
+
+/** Options with the set of their values, so whether a value is offered is one lookup. */
+interface Offered {
+  options: Option[];
+  values: ReadonlySet<string>;
+}
+
+const offered = (options: Option[]): Offered => ({ options, values: new Set(options.map((o) => o.value)) });
+
+/** The options, with `value` as its own option when they do not offer it (and it is not empty). */
+const keep = (from: Offered, value: string): Option[] => (value === "" || from.values.has(value) ? from.options : [...from.options, { value, label: value }]);
+
+/** A provider of Paseo's lists with its models and modes by ID and its options, the first where an ID comes twice, as `find` gives it. */
+interface ProviderEntry {
+  provider: Provider;
+  models: ReadonlyMap<string, Provider["models"][number]>;
+  modes: ReadonlyMap<string, Provider["modes"][number]>;
+  modelOptions: Offered;
+  modeOptions: Offered;
+}
+
+/** Paseo's providers as the sheet looks them up: their options, and each provider by its ID (null when not offered). */
+interface ProviderIndex {
+  options: Offered;
+  get: (provider: string) => ProviderEntry | null;
+}
+
+/**
+ * Paseo's providers indexed once per view: each looked up by its ID, with its models and modes by ID and its options
+ * made once when first asked for, so the routes and the approvals look up, never walk, Paseo's lists, which have no cap.
+ */
+function providerIndex(lists: Lists | null): ProviderIndex {
+  const providers = lists?.providers ?? [];
+  const byId = firstBy(providers, (p) => p.provider);
+  const entries = new Map<string, ProviderEntry>();
+  return {
+    options: offered(providers.map((p) => ({ value: p.provider, label: p.label }))),
+    get: (id) => {
+      const done = entries.get(id);
+      if (done !== undefined) return done;
+      const provider = byId.get(id);
+      if (provider === undefined) return null;
+      const entry: ProviderEntry = {
+        provider,
+        models: firstBy(provider.models, (m) => m.id),
+        modes: firstBy(provider.modes, (m) => m.id),
+        modelOptions: offered(provider.models.map((m) => ({ value: m.id, label: m.isDefault ? `${m.label} (default)` : m.label }))),
+        modeOptions: offered(provider.modes.map((m) => ({ value: m.id, label: m.label }))),
+      };
+      entries.set(id, entry);
+      return entry;
+    },
+  };
+}
+
+function optionsOf(index: ProviderIndex, agent: RouteAgent): { providers: Option[]; models: Option[]; modes: Option[] } {
+  const provider = index.get(agent.provider);
+  const none = offered([]);
+  return {
+    providers: keep(index.options, agent.provider),
+    models: keep(provider?.modelOptions ?? none, agent.model),
+    modes: keep(provider?.modeOptions ?? none, agent.mode),
+  };
+}
+
 /** The provider's options, its models' and its modes', from Paseo's lists; a value not offered stays as its own option. */
 export function agentOptions(lists: Lists | null, agent: RouteAgent): { providers: Option[]; models: Option[]; modes: Option[] } {
-  const provider = lists?.providers.find((p) => p.provider === agent.provider) ?? null;
-  const keep = (options: Option[], value: string) => (value === "" || options.some((o) => o.value === value) ? options : [...options, { value, label: value }]);
-  return {
-    providers: keep(lists?.providers.map((p) => ({ value: p.provider, label: p.label })) ?? [], agent.provider),
-    models: keep(provider?.models.map((m) => ({ value: m.id, label: m.isDefault ? `${m.label} (default)` : m.label })) ?? [], agent.model),
-    modes: keep(provider?.modes.map((m) => ({ value: m.id, label: m.label })) ?? [], agent.mode),
-  };
+  return optionsOf(providerIndex(lists), agent);
 }
 
 /** The agent a provider starts by default: its default model (else its first), plan mode where it has it (else its first). */
 export function defaultAgent(lists: Lists, provider: string): RouteAgent | null {
   const p = lists.providers.find((x) => x.provider === provider);
-  if (!p) return null;
+  return p ? agentOf(p) : null;
+}
+
+function agentOf(p: Provider): RouteAgent | null {
   const model = p.models.find((m) => m.isDefault) ?? p.models[0];
   const mode = p.modes.find((m) => m.id === "plan") ?? p.modes[0];
   return model && mode ? { provider: p.provider, model: model.id, mode: mode.id } : null;
+}
+
+/**
+ * The agent a new route starts: `defaultAgent` of the first provider Paseo offers with one. Each ID is tried once, at
+ * its first provider, the one `defaultAgent` finds for it.
+ */
+function firstAgent(lists: Lists): RouteAgent | null {
+  const tried = new Set<string>();
+  for (const p of lists.providers) {
+    if (tried.has(p.provider)) continue;
+    tried.add(p.provider);
+    const agent = agentOf(p);
+    if (agent !== null) return agent;
+  }
+  return null;
 }
 
 /**
@@ -200,12 +279,12 @@ export function limitValue(field: keyof typeof AGENT_SCHEDULE_BOUNDS, text: stri
  * them. The model is the whole rest after the provider (`splitModelRef`), so two approvals of models with slashes in
  * their IDs read apart; a model the lists do not hold shows its full ID.
  */
-function approvedLabel(entry: ApprovedProviderMode, lists: Lists | null): string {
+function approvedLabel(entry: ApprovedProviderMode, index: ProviderIndex): string {
   const { provider, model } = splitModelRef(entry.provider) ?? { provider: entry.provider, model: "" };
-  const p = lists?.providers.find((x) => x.provider === provider);
-  const modelLabel = p?.models.find((m) => m.id === model)?.label ?? model;
-  const modeLabel = p?.modes.find((m) => m.id === entry.mode)?.label ?? entry.mode;
-  return `${p?.label ?? provider} · ${modelLabel} · ${modeLabel}`;
+  const p = index.get(provider);
+  const modelLabel = p?.models.get(model)?.label ?? model;
+  const modeLabel = p?.modes.get(entry.mode)?.label ?? entry.mode;
+  return `${p?.provider.label ?? provider} · ${modelLabel} · ${modeLabel}`;
 }
 
 /** A schedule's next run in the reader's zone, or none when Paseo gives none or one that cannot be read (`paseoTime`). */
@@ -249,6 +328,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const project = projects.find((p) => p.id === id);
   const title = project?.title ?? idLabel(id);
   const lists = inputs.lists.state === "read" ? inputs.lists.value : null;
+  const index = providerIndex(lists);
   const notice = !editable ? { text: lockedText(phase), jump: "messages" as const } : !messages.stage2Enabled ? { text: PHASE_TEXTS.messagesOff, jump: "messages" as const } : null;
 
   const own = Object.hasOwn(messages.agentSchedules, id) ? messages.agentSchedules[id]! : AGENT_SCHEDULE_DEFAULTS;
@@ -283,8 +363,14 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const rulesProblem = !canAddProject(messages.agentSchedules, id) ? sentence(ROUTE_WRITE_TEXTS.projectsFull) : null;
 
   const out = inputs.routes.filter((r) => r.from.id === id && !r.within);
-  const rulesOf = (to: string) => messages.pairs.filter((r) => r.fromProject === id && r.toProject === to);
-  const newAgent = lists === null ? null : (lists.providers.map((p) => defaultAgent(lists, p.provider)).find((a) => a !== null) ?? null);
+  // The routes out and the project's rules by the project they go to, each in its list's order: made once per view, so
+  // a tick or a route looks them up, never walks them per project.
+  const outTo = groupBy(out, (r) => r.to.id);
+  const rulesTo = groupBy(
+    messages.pairs.filter((r) => r.fromProject === id),
+    (r) => r.toProject,
+  );
+  const newAgent = lists === null ? null : firstAgent(lists);
   /** Why Paseo's providers offer no agent to start now; null while they offer one. */
   const providersProblem =
     inputs.lists.state === "reading" ? T.listsReading : inputs.lists.state === "failed" ? T.listsUnread : newAgent === null ? T.noProvider : null;
@@ -293,9 +379,10 @@ export function sheetView(inputs: SheetInputs): SheetView {
   // The projects it may message: every other listed project with a root path, then those it has a route to that have
   // none or that Paseo no longer lists, only to untick.
   const targets = projects.filter((p) => p.id !== id && p.rootPath !== "");
-  const stale = out.filter((r) => !targets.some((p) => p.id === r.to.id));
+  const targetIds = new Set(targets.map((p) => p.id));
+  const stale = out.filter((r) => !targetIds.has(r.to.id));
   const tick = (to: string, title: string, gone: string | null): Tick => {
-    const route = out.find((r) => r.to.id === to);
+    const route = outTo.get(to)?.[0];
     const on = route !== undefined;
     const reason = route !== undefined && route.state.tone === "warning" ? route.state.reason : null;
     return {
@@ -316,7 +403,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const withinOn = self !== undefined && sameProjectAllowed(messages, id);
   const within = {
     on: withinOn,
-    hint: self === undefined ? T.withinHint : `${T.withinHint} ${T.agent}: ${agentWords(self, lists)}.`,
+    hint: self === undefined ? T.withinHint : `${T.withinHint} ${T.agent}: ${agentWords(self, index)}.`,
     // Switching on adds the rule within it (unless it has one) and its switch to a record by project; off always works.
     problem: withinOn
       ? null
@@ -330,8 +417,8 @@ export function sheetView(inputs: SheetInputs): SheetView {
     own.allowed.length >= MAX_APPROVED ? sentence(ROUTE_WRITE_TEXTS.approvedFull) : (rulesProblem ?? (lists === null ? providersProblem : null));
 
   // In the ticks' order, so Details names the routes as the list above does.
-  const routes: RouteDetail[] = ticks.flatMap((t) => out.filter((r) => r.to.id === t.id)).map((r) => {
-    const rules = rulesOf(r.to.id);
+  const routes: RouteDetail[] = ticks.flatMap((t) => outTo.get(t.id) ?? []).map((r) => {
+    const rules = rulesTo.get(r.to.id)!;
     const rule = rules[0]!;
     const agent = { provider: rule.provider, model: rule.model, mode: rule.mode };
     return {
@@ -339,7 +426,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
       title: r.to.title,
       agent,
       archive: rule.archiveWhenDone,
-      ...agentOptions(lists, agent),
+      ...optionsOf(index, agent),
       locked: rules.length > 1 ? T.twoRules : null,
     };
   });
@@ -362,7 +449,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
     within,
     rules: own,
     // The schema reads each approval once, so its key is its own.
-    approved: own.allowed.map((entry) => ({ key: approvalKey(entry), label: approvedLabel(entry, lists), entry })),
+    approved: own.allowed.map((entry) => ({ key: approvalKey(entry), label: approvedLabel(entry, index), entry })),
     approveProblem,
     agentSchedules,
     told,
@@ -393,21 +480,63 @@ function recorded(projectId: string, schedules: Known<AgentSchedulesAnswer>): nu
  * set by agents with how many Paseo lists of its cap (`recorded`, null while that list is not read).
  */
 export function leftOf(messages: MessagesSettings, projectId: string, projects: readonly TabProject[], recorded: number | null): string {
-  const name = (id: string) => projects.find((p) => p.id === id)?.title ?? idLabel(id);
+  return leftLine(messages, leftIndex(messages, projects), projectId, recorded);
+}
+
+/** What `leftOf` looks up: the projects each project's rules go to and come from, in the rules' order, and the projects' titles by ID. */
+interface LeftIndex {
+  to: ReadonlyMap<string, readonly string[]>;
+  from: ReadonlyMap<string, readonly string[]>;
+  titles: ReadonlyMap<string, string>;
+}
+
+/** The rules by project and the titles by ID, made once for the lines of all removed projects, not walked per project. */
+function leftIndex(messages: MessagesSettings, projects: readonly TabProject[]): LeftIndex {
+  const to = groupBy(messages.pairs, (r) => r.fromProject);
+  const from = groupBy(messages.pairs, (r) => r.toProject);
+  return {
+    to: new Map([...to].map(([id, rules]) => [id, rules.map((r) => r.toProject)])),
+    from: new Map([...from].map(([id, rules]) => [id, rules.map((r) => r.fromProject)])),
+    titles: new Map([...firstBy(projects, (p) => p.id)].map(([id, p]) => [id, p.title])),
+  };
+}
+
+function leftLine(messages: MessagesSettings, index: LeftIndex, projectId: string, recorded: number | null): string {
+  const name = (id: string) => index.titles.get(id) ?? idLabel(id);
   const names = (ids: readonly string[]) => {
     const shown = [...new Set(ids.filter((id) => id !== projectId).map(name))].sort((a, b) => a.localeCompare(b));
     return shown.length === 0 ? T.left.none : shown.join(", ");
   };
   const own = Object.hasOwn(messages.agentSchedules, projectId) ? messages.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
   return [
-    T.left.to(names(messages.pairs.filter((r) => r.fromProject === projectId).map((r) => r.toProject))),
-    T.left.from(names(messages.pairs.filter((r) => r.toProject === projectId).map((r) => r.fromProject))),
+    T.left.to(names(index.to.get(projectId) ?? [])),
+    T.left.from(names(index.from.get(projectId) ?? [])),
     T.left.within(sameProjectAllowed(messages, projectId)),
     T.left.schedules(agentScheduleRules(messages, projectId) !== null, recorded, own.cap),
   ].join(" · ");
 }
 
+/** Each removed project (`removedProjects`) with what is left of it (`leftOf`, its schedules not counted), for the screen's card. */
+export function removedLines(messages: MessagesSettings, lists: Known<Lists>, projects: readonly TabProject[]): Array<{ id: string; left: string }> {
+  const removed = removedProjects(messages, lists, projects);
+  if (removed.length === 0) return [];
+  // One index of the rules and the titles for all of them: not a walk over the rules and the projects per removed project.
+  const index = leftIndex(messages, projects);
+  return removed.map((id) => ({ id, left: leftLine(messages, index, id, null) }));
+}
+
 /** A rule's agent in words: provider, model and mode by their labels where Paseo offers them. */
-function agentWords(rule: PairRule, lists: Lists | null): string {
-  return approvedLabel({ provider: modelRef(rule.provider, rule.model), mode: rule.mode }, lists);
+function agentWords(rule: PairRule, index: ProviderIndex): string {
+  return approvedLabel({ provider: modelRef(rule.provider, rule.model), mode: rule.mode }, index);
+}
+
+/** `items` grouped by `key`, each group in the items' order. */
+function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group === undefined) groups.set(key(item), [item]);
+    else group.push(item);
+  }
+  return groups;
 }
