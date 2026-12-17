@@ -124,7 +124,7 @@ test("A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are ma
 
 /** The bundle count at the cap: about 0.5 ms against 13 ms with each service its own bundle. */
 const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
-/** The picker per drawing at the cap: about 3 ms against 230 to 270 ms. */
+/** The picker per drawing at the cap: about 3 ms against 230 to 270 ms; on bundles that share hosts about 10 to 20 ms against 65 to 600 ms. */
 const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 30]];
 
 test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own", () => {

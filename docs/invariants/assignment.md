@@ -165,12 +165,16 @@ The Agent Vault tab's views look the catalog up through one index made once per 
 `shared/assignment.ts`), never by a walk over the catalog per entry, bundle or row: the project rows share one index
 for the list (`ProjectsSection` in `client/project-services.tsx`), the bundle count of the headline and the overview
 is made in one pass (`bundleGroups`), and the picker works out per drawing from one index per catalog what it shows
-(`pickerView` in `client/bundle-picker-view.ts`), expanding the list again for a bundle's preview only when one of its
-members shares a host with another service of the catalog.
+(`pickerView` in `client/bundle-picker-view.ts`).
+The picker runs the list once (`Expansion` in `shared/assignment.ts`, which `expandEntries` runs too) and asks that run
+what each bundle's preview would leave out and what each "Use … instead" hint would then leave out: the changed list
+runs again only for the members whose fate the change can change, never the whole list again per card or per hint.
 What they show is that of the walk: the first service of a name where a name comes twice, a service in two bundles in
-both groups, the services without a bundle last, the bundles sorted by name.
+both groups, the services without a bundle last, the bundles sorted by name; the previews and hints are what a run of
+each changed list finds.
 On a catalog at `MAX_CATALOG` (invariant A10) the rows of 1000, 3000 and 10000 projects, the bundle count and the
-picker stay within a fixed budget that the walk per entry, bundle or row fails at the first size.
+picker stay within a fixed budget that the walk per entry, bundle or row fails at the first size, the picker also on
+bundles that share hosts, where a run of the list per card or per hint fails it.
 
 **Test:**
 
@@ -182,3 +186,12 @@ picker stay within a fixed budget that the walk per entry, bundle or row fails a
 - "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for
   any catalog, with names and bundles twice and services without a bundle, and any lists of entries"
   (`test/assignment.properties.test.ts`)
+- "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget:
+  each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services,
+  and the hints to take a left-out service instead, for two whole bundles on the same hosts and a whole bundle on one
+  host" (`test/assignment.cost.test.ts`)
+- "A11: the picker's previews and hints, worked out from one run of the list, are exactly what a run of each changed
+  list finds: for any catalog whose members clash in chains, and any list, entries twice included"
+  (`test/assignment.properties.test.ts`)
+- "A11: the hint to take a service whose name a bundle also uses on another host says what that frees and then leaves
+  out" (`test/assignment.properties.test.ts`)

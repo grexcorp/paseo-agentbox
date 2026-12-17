@@ -835,8 +835,9 @@ chosen and stand in a cost test at `MAX_CATALOG` (A9).
 The Agent Vault tab looks the catalog up through one index made once per view (`CatalogIndex` in
 `shared/assignment.ts`, which `expandEntries`, `bundleGroups`, `describeAssignment` and the switches take in place of
 the list): the project rows share one for the list, the headline's bundle count is one pass, and the picker works out
-what it shows per drawing from one per catalog (`pickerView` in `client/bundle-picker-view.ts`); the rows, the count
-and the picker stand in a cost test at `MAX_CATALOG` (A11).
+what it shows per drawing from one per catalog (`pickerView` in `client/bundle-picker-view.ts`), its previews and
+"Use … instead" hints from one run of the list (`Expansion` in `shared/assignment.ts`) that runs again only what a
+change can change; the rows, the count and the picker stand in a cost test at `MAX_CATALOG` (A11).
 Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view
 (`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), never by a walk over
 them per schedule, and stand in a cost test (RT7).
@@ -847,12 +848,9 @@ so `routeStates`, the checklist, the overview's tile and the Connections model's
 A project's sheet finds its routes, its rules and Paseo's providers, models and modes, and the lines of removed projects
 find their rules and titles, through maps made once per view (`sheetView`, `removedLines` and `providerIndex` in
 `client/connections-sheet-view.ts`), and both stand in a cost test (N14).
-Open, each planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
+Open, planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
-`readPrivateFile`; server side); the picker's "Use … instead" hints, which expand the list again per service a
-whole bundle leaves out, so two whole bundles on the same hosts at `MAX_CATALOG` cost a walk over their members per
-left-out member, about half a second per drawing (`preferHint` in `client/bundle-picker-view.ts`; planned: the hint
-worked out when its card is opened, or from one expansion, and its cost test).
+`readPrivateFile`; server side).
 
 **Covered by:**
 
@@ -896,9 +894,14 @@ worked out when its card is opened, or from one expansion, and its cost test).
   in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own
   bundle" and "A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed
   budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own"
-  (`underOnLongList`), with "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk
-  over the catalog finds: for any catalog, with names and bundles twice and services without a bundle, and any lists
-  of entries" (`test/assignment.properties.test.ts`)
+  and "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed
+  budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single
+  services, and the hints to take a left-out service instead, for two whole bundles on the same hosts and a whole
+  bundle on one host" (`underOnLongList`), with "A11: the Agent Vault tab's views from one index of the catalog are
+  exactly what a walk over the catalog finds: for any catalog, with names and bundles twice and services without a
+  bundle, and any lists of entries" (`test/assignment.properties.test.ts`) and "A11: the picker's previews and hints,
+  worked out from one run of the list, are exactly what a run of each changed list finds: for any catalog whose
+  members clash in chains, and any list, entries twice included" (`test/assignment.properties.test.ts`)
 - RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile at the schema's limits are made in a fixed budget:
   1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
   "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
