@@ -617,3 +617,66 @@ test("example: a session request without an answer before a stop that cannot rea
   assert.equal(line.length, 1, "the stop's log says the sessions of the connection in use may stay");
   assert.deepEqual(found, []);
 });
+
+test("example: a session request without an answer at a stop that overtakes a connection change and cannot read the settings in its share may stay, and the log says so", async () => {
+  // As the two examples above together: a launch's session request waits, the connection changes to
+  // another identity (the change waits for the launch), and the plugin stops with too little time;
+  // its read of the settings runs out of its share. The session request goes through, its answer is
+  // lost, and so is the answer to the stop's check for leftovers. The stop cannot tell that the
+  // change was saved, so it retires no client and the log says the sessions of the connection in use
+  // at the stop may stay active until they expire; the next start uses the new connection, which
+  // cannot see the session. Before the model knew this case, S1-lost took only a retired client as
+  // replaced and failed here after the restart (seed -1157612752).
+  let line: string[] = [];
+  const found = await example(["S1-lost", "S1-stop", "S1"], async (w, pacer) => {
+    pacer.hold(CREATE_REQUEST);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    w.run({ t: "connection", to: "A-other", pick: 0 }, 1);
+    await w.quiet();
+    pacer.hold(STOP_BUDGET);
+    pacer.hold(LIST_SESSIONS_ANSWER);
+    w.run({ t: "stop", short: true, readShort: true }, 2);
+    const op = lastOp(w);
+    w.run({ t: "glitch", mock: "A", n: 2, lost: true }, 3);
+    pacer.release(CREATE_REQUEST);
+    await waitUntil(w, () => pacer.waiting(LIST_SESSIONS_ANSWER) > 0 && pacer.waiting(STOP_BUDGET) > 0);
+    assert.equal(w.sessions.filter((s) => s.lost).length, 1, "Infisical created the session");
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(LIST_SESSIONS_ANSWER);
+    await settleManual(w);
+    line = w.logs.filter((l) => /connection in use at the stop .*may stay active until they expire/.test(l));
+  });
+  assert.equal(line.length, 1, "the stop's log says the sessions of the connection in use may stay");
+  assert.deepEqual(found, []);
+});
+
+test("example: a session request without an answer at a stop that overtakes a connection change is not excused when the connection changes back before the next start", async () => {
+  // As the example above, but after the stop the connection changes back to the one in use at the
+  // stop, so the next start uses it again: it was not replaced, and its lost session must not be
+  // excused as one of a replaced connection; the next start's check for leftovers revokes it. Before
+  // the fix, S1-lost judged by the settings saved at the stop and excused it, so a plugin whose next
+  // start left it active went unnoticed.
+  const found = await example(["S1-lost"], async (w, pacer) => {
+    pacer.hold(CREATE_REQUEST);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    w.run({ t: "connection", to: "A-other", pick: 0 }, 1);
+    await w.quiet();
+    pacer.hold(STOP_BUDGET);
+    pacer.hold(LIST_SESSIONS_ANSWER);
+    w.run({ t: "stop", short: true, readShort: true }, 2);
+    const op = lastOp(w);
+    w.run({ t: "glitch", mock: "A", n: 2, lost: true }, 3);
+    pacer.release(CREATE_REQUEST);
+    await waitUntil(w, () => pacer.waiting(LIST_SESSIONS_ANSWER) > 0 && pacer.waiting(STOP_BUDGET) > 0);
+    assert.equal(w.sessions.filter((s) => s.lost).length, 1, "Infisical created the session");
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(LIST_SESSIONS_ANSWER);
+    await settleManual(w);
+    w.run({ t: "connection", to: "A", pick: 0 }, 4);
+  });
+  assert.deepEqual(found, []);
+});
