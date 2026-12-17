@@ -1,4 +1,4 @@
-import { agentOrigin, LISTEN_PORT_MAX, NOT_HERE, RATE_LIMIT_MAX, type Refusal, type Settings } from "../shared/switchboard/settings";
+import { agentOrigin, jobAssigned, LISTEN_PORT_MAX, NOT_HERE, RATE_LIMIT_MAX, type Refusal, type Settings } from "../shared/switchboard/settings";
 import { MESSAGES_TEXTS } from "./sb-messages-view";
 
 /*
@@ -80,7 +80,7 @@ export function changedFields(draft: Draft, values: Settings): ListenerField[] {
  * the tab words by its phase, `phaseWorded`).
  */
 export function saveDraft(values: Settings, draft: Draft, fields: readonly ListenerField[]): { next: Settings; saved: ListenerField[]; refused: ListenerField[]; problem: Refusal | null } {
-  if (values.activeIn !== "agent-vault") return { next: values, saved: [], refused: [], problem: NOT_HERE };
+  if (!jobAssigned(values.activeIn)) return { next: values, saved: [], refused: [], problem: NOT_HERE };
   const changed = changedFields(draft, values).filter((field) => fields.includes(field));
   const refused = changed.filter((field) => problemOf(field, draft[field]!) !== null);
   const saved = changed.filter((field) => !refused.includes(field));

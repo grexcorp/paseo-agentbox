@@ -76,8 +76,8 @@ client/sb-messages-screen.tsx for the Messages tab, client/sb-threads-view.ts an
 client/sb-threads-screen.tsx for the threads screen, and their tiles in client/overview.tsx) read
 through the part's RPCs and say where the job is from one table (`phaseView` in client/sb-phase.ts,
 which alone words a phase of the job); while the job is here, they change the messages document only through the
-named functions in shared/switchboard/settings.ts, on the document as saved by then and in the form
-`writableDocument` gives (`PinnedDocument`), and store the service token through its RPC.
+named functions in shared/switchboard/settings.ts, on the document as saved by then, and store the service token
+through its RPC.
 The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `paseo`, for the
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
@@ -131,7 +131,7 @@ Severity:
   tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also
   behind More), offers or makes a change while the job is not this plugin's (MT6), decides where the
   job is other than through client/sb-phase.ts, writes the messages document other than through the
-  functions of shared/switchboard/settings.ts on a `PinnedDocument`, or shows a thread list read only
+  functions of shared/switchboard/settings.ts on the document as saved, or shows a thread list read only
   in part.
   For the Paseo CLI (server/paseo-cli.ts): the daemon starts a program other than `paseo` from its
   PATH, or through a shell, or with arguments other than `schedule ls --json`, `schedule delete ID

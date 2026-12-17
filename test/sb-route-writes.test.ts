@@ -71,9 +71,9 @@ const rulesArb = fc.record({
   ),
 });
 
-/** Messages documents as written, some at their caps, some with Switchboard doing the job. */
+/** Messages documents as written, some at their caps, some turned off, some not setting where the job is (MT6). */
 const rawDocArb = fc.record({
-    activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault", "agent-vault"),
+    activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault", null),
     pairs: fc.oneof(
       fc.array(ruleArb, { maxLength: 6 }),
       fc.array(ruleArb, { maxLength: 2 }).map((rules) => [...rules, ...fullPairs(MAX_LIST - rules.length)]),
@@ -145,11 +145,13 @@ test("RW1: every write of the Connections tab is safe on any document: refused, 
       if (changed.problem !== null) {
         assert.equal(changed.values, doc, write.name);
         // While the job is not here a code the app words by its phase (MT1); else one sentence.
-        if (doc.activeIn !== "agent-vault") assert.equal(changed.problem, NOT_HERE, write.name);
+        if (doc.activeIn === "not-here") assert.equal(changed.problem, NOT_HERE, write.name);
         else assert.match(typeof changed.problem === "string" ? changed.problem : "", /^[A-Z][^\n]*[^.]$/, write.name);
         return;
       }
-      assert.equal(doc.activeIn, "agent-vault", write.name);
+      assert.notEqual(doc.activeIn, "not-here", write.name);
+      // Where the job is stays as it was: a write never sets it (MT6).
+      assert.equal(changed.values.activeIn, doc.activeIn, write.name);
       const out = changed.values;
       assert.deepEqual(json(settingsSchema.parse(json(out))), json(out), write.name);
       assert.ok(out.pairs.length <= MAX_LIST, write.name);

@@ -40,7 +40,7 @@ import {
   tokenView,
   type MessagesReads,
 } from "../client/sb-messages-view";
-import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, writableDocument, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, type Known } from "../client/sb-phase";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -178,8 +178,8 @@ test("the buttons of the card of where the job is follow the status RPC: a table
   assert.equal(rows.length, 3 * TAKEOVER_STATES.length);
 });
 
-// MT6: the document as Paseo creates it does not set where the job is; the job is this plugin's then, and the first
-// write sets it here in the document.
+// MT6: the document as Paseo creates it does not set where the job is; the job is this plugin's then, and writes leave
+// it unset.
 const FRESH: Settings = settingsSchema.parse({});
 const ALONE = read(statusOf({ state: "active" }));
 
@@ -231,51 +231,21 @@ test("L5: while where the job is can't be read or is still read, the checklist c
   assert.deepEqual(items({ ...ON, activeIn: null }, { status: { state: "failed" } }).listener, ["done", null]);
 });
 
-test("MT6: the type checker takes the messages document for writing only through writableDocument, however the writer is written", () => {
-  const head = [
-    'import { useSettings } from "@getpaseo/plugin/client";',
-    'import { settingsDefinition, type Settings } from "../shared/switchboard/settings";',
-    'import { useSettingsUpdater } from "./settings-store";',
-    'import { updateDocument, type Updatable } from "./settings-update";',
-    'import { writableDocument } from "./sb-phase";',
-    "",
-  ].join("\n");
-  const errors = (body: string) => {
-    const file = join(CLIENT, "writer-case.tsx");
-    const program = clientProgram(new Map([[file, head + body]]));
-    return program.getSemanticDiagnostics(program.getSourceFile(file)).length;
-  };
-  const wrong = [
-    "export function useW() { const settings = useSettings(settingsDefinition); return useSettingsUpdater<Settings>(settings); }",
-    "export function useW() { const settings = useSettings(settingsDefinition); return useSettingsUpdater(settings); }",
-    "const useU = useSettingsUpdater;\nexport function useW() { const settings = useSettings(settingsDefinition); return useU<Settings>(settings); }",
-    "function useHelper<V>(d: Updatable<V>) { return useSettingsUpdater<V>(d); }\nexport function useW() { return useHelper<Settings>(useSettings(settingsDefinition)); }",
-    "export const write = (d: Updatable<Settings>, change: (v: Settings) => Settings) => updateDocument(() => d, change);",
-  ];
-  for (const body of wrong) assert.ok(errors(body) > 0, body);
-  const right = [
-    "export function useW() { const settings = useSettings(settingsDefinition); return useSettingsUpdater<Settings>(writableDocument(settings)); }",
-    "export const write = (d: Updatable<Settings>, change: (v: Settings) => Settings) => updateDocument(() => writableDocument(d), change);",
-  ];
-  for (const body of right) assert.equal(errors(body), 0, body);
-});
-
-test("MT6: the first change on a new host sets where the job is to this plugin, so it stays here; turned off it is refused and nothing is written", async () => {
+test("MT6: on a new host a change is written as asked and where the job is stays unset, so the job stays here; turned off it is refused and nothing is written", async () => {
   const saves: Settings[] = [];
   const handle: Updatable<Settings> = { status: "ready", values: FRESH, revision: "r1", save: async (values) => (saves.push(values), true), reload: async () => undefined };
   const write = (from: Updatable<Settings>, status: Known<TakeoverStatus>) =>
-    updateChanged<Settings>((change) => updateDocument(() => writableDocument(from), change), phaseWorded((doc) => setMessagesOn(doc, true), status), "not saved");
+    updateChanged<Settings>((change) => updateDocument(() => from, change), phaseWorded((doc) => setMessagesOn(doc, true), status), "not saved");
   const off = { ...handle, values: { ...FRESH, activeIn: "not-here" as const } };
   assert.equal(await write(off, read(statusOf({ state: "inactive" }))), PHASE_TEXTS.lockedOff);
   assert.deepEqual(saves, []);
   assert.equal(await write(handle, { state: "reading" }), null);
-  assert.deepEqual(saves, [{ ...FRESH, activeIn: "agent-vault", stage2Enabled: true }]);
-  // A change that changes nothing writes nothing, not even where the job is.
-  saves.length = 0;
-  assert.equal(await updateChanged<Settings>((change) => updateDocument(() => writableDocument(handle), change), phaseWorded((doc) => setMessagesOn(doc, false), ALONE), "not saved"), null);
-  assert.deepEqual(saves, []);
-  // A document that sets it is handed on as it is.
-  assert.equal(writableDocument(off), off);
+  assert.deepEqual(saves, [{ ...FRESH, stage2Enabled: true }]);
+  // The listener's typed fields too: saved over the document as it is, where the job is left unset.
+  const draft = withEdit(NONE, FRESH, "rateLimitPerHour", "12");
+  const saved = saveDraft(FRESH, draft, LISTENER_FIELDS);
+  assert.deepEqual([saved.saved, saved.problem, saved.next], [["rateLimitPerHour"], null, { ...FRESH, rateLimitPerHour: 12 }]);
+  assert.equal(saveDraft(off.values, draft, LISTENER_FIELDS).problem, NOT_HERE);
 });
 
 test("the takeover card while the status is read or can't be read: no button, one sentence", () => {
@@ -1195,8 +1165,8 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase (how
  * often the listener is read again goes by `phaseView`, like its query key in client/sb-route-reads.ts; the status's
- * pace is `statusPollMs` in sb-phase.ts): the writes' own guards on the document as saved, which get it pinned
- * (`writableDocument`, MT6); and the checklist, which while the status is unread says what the document alone says.
+ * pace is `statusPollMs` in sb-phase.ts): the writes' own guards on the document as saved (`jobAssigned`, MT6); and
+ * the checklist, which while the status is unread says what the document alone says.
  */
 const JOB_READS_ALLOWED = [
   "sb-messages-edits.ts:saveDraft: activeIn",
@@ -1362,12 +1332,12 @@ function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed
   const module = checker.getSymbolAtLocation(phase);
   if (module !== undefined && checker.getExportsOfModule(module).some((e) => e.name === "jobHere")) problems.push("exported: jobHere");
   for (const file of client.filter((f) => name(f) !== "sb-phase.ts")) problems.push(...phaseUses(program, file, "sb-phase.ts:jobHere").map((c) => `uses jobHere: ${c}`));
-  // In its home nothing but phaseOf, jobHere and writableDocument (the first write's pin, MT6) reads the document's activeIn.
-  problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn", "sb-phase.ts:writableDocument: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
+  // In its home nothing but phaseOf and jobHere reads the document's activeIn.
+  problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
   return problems;
 }
 
-test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", () => {
+test("where the job is on the Connections tab: no Connections file reads activeIn or the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and in sb-phase.ts only phaseOf and jobHere read activeIn", () => {
   assert.deepEqual(jobHomeProblems(), []);
   const program = clientProgram();
   const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));

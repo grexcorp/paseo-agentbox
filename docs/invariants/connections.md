@@ -453,8 +453,8 @@ read nothing says there is no route.
 Where the job is comes from `phaseView` alone: no Connections file (`connections-*`, `sb-routes.ts`,
 `sb-route-reads.ts`) reads `activeIn` or the part's status (its `state`); `jobHere` is not
 exported and used only in its home, however it would be used (called, handed on as a callback, kept in a variable,
-through the module's namespace, indexed or destructured), and in `client/sb-phase.ts` only `phaseOf`, `jobHere` and
-`writableDocument` (the first write's pin, MT6) read `activeIn`; the check fails on each planted violation, an export of
+through the module's namespace, indexed or destructured), and in `client/sb-phase.ts` only `phaseOf` and `jobHere`
+read `activeIn`; the check fails on each planted violation, an export of
 `jobHere` and an allowed read for a Connections file included.
 A route's pill stands in a slot as wide as the widest of `ROUTE_WORDS`, the one pill piece of the screen; in More it is
 the line's pill (at the left of its own line where the lines stack, L5), in the list by routes at the left of its own
@@ -487,7 +487,7 @@ A project with 40 routes out is laid out in the budget of one with 4.
   tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two"
 - in `test/sb-messages-view.test.ts`: "where the job is on the Connections tab: no Connections file reads activeIn or
   the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
-  in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", "one state per route in both tabs: the
+  in sb-phase.ts only phaseOf and jobHere read activeIn", "one state per route in both tabs: the
   Messages checklist and tile count a route as working exactly when Connections shows it Working, a project without the
   messages service included", "the check of where the job is on the Connections tab fails on each planted violation,
   however it is written"
