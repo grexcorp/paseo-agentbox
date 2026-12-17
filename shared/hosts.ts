@@ -70,7 +70,7 @@ export class HostIndex {
     }
   }
 
-  /** `conflictsWith(candidate, the services added, in the order added)`. */
+  /** The services added that conflict with `candidate`, in the order added (what `conflictsWith` answers). */
   conflicts(candidate: Hosted): HostConflict[] {
     const keys = hostKeys(candidate.hostPattern);
     const partners = new Map<number, Held>();
@@ -119,17 +119,9 @@ export function findConflicts(services: ReadonlyArray<Hosted>): HostConflict[] {
   return conflicts;
 }
 
-/** Services that conflict with `candidate` when added to `chosen`; one pass over `chosen`. */
+/** Services that conflict with `candidate` when added to `chosen`, in their order there; one pass over `chosen`. */
 export function conflictsWith(candidate: Hosted, chosen: ReadonlyArray<Hosted>): HostConflict[] {
-  const keys = hostKeys(candidate.hostPattern);
-  const conflicts: HostConflict[] = [];
-  for (const b of chosen) {
-    if (b.name === candidate.name) continue;
-    const held = new Set(hostKeys(b.hostPattern));
-    const shared = keys.filter((k) => held.has(k));
-    if (shared.length > 0) conflicts.push({ a: candidate.name, b: b.name, keys: shared });
-  }
-  return conflicts;
+  return new HostIndex(chosen).conflicts(candidate);
 }
 
 export function describeConflict(conflict: HostConflict): string {
