@@ -90,6 +90,8 @@ function Messages({ theme }: PluginSurfaceProps) {
       <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{MESSAGES_TEXTS.intro}</Text>
     </View>
   );
+  // While the document is loading or can't be read the tab draws no card, so an open question is dropped here too (as below).
+  if (values === null && asking !== null) setAsking(null);
   if (settings.status === "loading") return <Loading />;
   if (values === null) {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
