@@ -30,9 +30,10 @@
   ],
   "scripts": {
     "setup": "npm ci",
-    "check": "npm run typecheck && npm test && npm run build:check",
+    "check": "npm run typecheck && npm test && npm run smoke",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout test/*.test.ts",
+    "smoke": "node --import tsx scripts/smoke.ts",
     "smoke:live": "node --import tsx scripts/smoke-live.ts",
     "build:check": "node scripts/compile-check.mjs"
   },
