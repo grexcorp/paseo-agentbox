@@ -6,6 +6,7 @@ import type { TestContext } from "node:test";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
 import { inProcessPaseo, installFakePaseo, type CliCall, type FakePaseo, type InProcessAnswer } from "./fake-paseo";
 import { createHost, type FakeProject, type Host, type PartOptions } from "./harness";
+import { MONOTONIC } from "../../server/deadline";
 import { addRun } from "./runs";
 import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start } from "./stage2";
 
@@ -97,8 +98,8 @@ export async function ready(t: TestContext, over: Record<string, unknown> = {}, 
 }
 
 /**
- * How the in-process fake answers: `ls` after `lsMs`; "hang" never; for `create`, "made-then-hang" makes the
- * schedule, then never answers, like `created-then` "hang".
+ * How the in-process fake answers: `ls` after `lsMs` by the clock of the RPC's `Deadline` (`MONOTONIC`); "hang"
+ * never; for `create`, "made-then-hang" makes the schedule, then never answers, like `created-then` "hang".
  */
 export interface InProcessPlan {
   lsMs: number;
@@ -110,8 +111,9 @@ export interface InProcessPlan {
 /**
  * The fake `paseo` inside the test process for one test, answering as Paseo at once until the test
  * changes `plan`; its `exec` goes to `ready`. No call starts a process, so no call's duration grows with
- * the machine's load: an `ls` takes `plan.lsMs` by `Date.now()`, and only a call that hangs meets its time
- * limit. A test with a short CLI time limit uses it, so that only the call meant to meet the limit does.
+ * the machine's load: an `ls` takes `plan.lsMs` by the clock of the RPC's `Deadline` (`MONOTONIC`), and only a
+ * call that hangs meets its time limit. A test with a short CLI time limit uses it, so that only the call meant to
+ * meet the limit does.
  */
 export function inProcess() {
   const plan: InProcessPlan = { lsMs: 0, ls: "paseo", create: "paseo", delete: "paseo" };
@@ -123,21 +125,21 @@ export function inProcess() {
       if (answer === "made-then-hang") paseo.carryOut(call);
       if (answer === "hang" || answer === "made-then-hang") return new Promise(() => undefined);
       call.answer = answer;
-      return wallClockDelay(sub === "ls" ? plan.lsMs : 0);
+      return monotonicDelay(sub === "ls" ? plan.lsMs : 0);
     },
   });
   return { paseo, plan, exec: paseo.exec };
 }
 
 /**
- * Resolves once `Date.now()`, the clock the RPC's one time limit is kept on, has moved `ms` on. A
- * plain `setTimeout(ms)` can fire when `Date.now()` has moved only `ms - 1`, which leaves the next
- * call 1 ms more of the RPC's limit than the test allows for.
+ * Resolves once `MONOTONIC.now()`, the clock the RPC's one time limit (its `Deadline`) is kept on, has moved `ms` on.
+ * A plain `setTimeout(ms)`, or a wait on `Date.now()`, which counts whole ms, can end before `ms` have passed by that
+ * clock, which leaves the next call up to 1 ms more of the RPC's limit than the test allows for.
  */
-function wallClockDelay(ms: number): Promise<void> {
-  const until = Date.now() + ms;
+export function monotonicDelay(ms: number): Promise<void> {
+  const until = MONOTONIC.now() + ms;
   return new Promise((resolve) => {
-    const step = () => (Date.now() >= until ? resolve() : setTimeout(step, until - Date.now()));
+    const step = () => (MONOTONIC.now() >= until ? resolve() : setTimeout(step, until - MONOTONIC.now()));
     step();
   });
 }
