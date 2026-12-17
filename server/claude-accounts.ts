@@ -1044,7 +1044,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     stopTimer();
     for (const planned of resetChecks.values()) planned.cancel();
     resetChecks.clear();
-    unsubscribe();
+    Promise.resolve(unsubscribe()).catch((error: unknown) =>
+      log(`could not end the Claude accounts settings subscription: ${logPart(error instanceof Error ? error.message : String(error))}`),
+    );
     await resuming;
     await store.idle();
   }

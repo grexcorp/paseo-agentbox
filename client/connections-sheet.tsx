@@ -33,7 +33,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import type { TabId } from "./nav";
 import { RoutePill } from "./route-pill";
-import { phaseWorded, writableDocument, type Known } from "./sb-phase";
+import { phaseWorded, type Known } from "./sb-phase";
 import { known } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
@@ -74,8 +74,7 @@ function useSheetWrites(
   close: () => void,
   deleteSchedule: (scheduleId: string) => Promise<string | null>,
 ): SheetWrites {
-  // The first change sets the job here where the document does not set it yet (`writableDocument`, MT6).
-  const updateMessages = useSettingsUpdater<MessagesSettings>(writableDocument(document));
+  const updateMessages = useSettingsUpdater<MessagesSettings>(document);
   const updateVault = useSettingsUpdater<VaultSettings>(useVaultSettings());
   const dialog = useDialogWrite(close);
   const toast = useToast();
@@ -111,7 +110,7 @@ export function ConnectionsSheet(props: SheetProps) {
   const document = useSettings(messagesDefinition);
   const revision = document.status === "ready" ? (document.revision ?? null) : null;
   const reads = useSheetReads(id, revision);
-  // Where the job is, with the screen's key (MT6); the first change on a new host sets it here (`writableDocument`).
+  // Where the job is, with the screen's key (MT6).
   const jobStatus = known(useJobStatus(document.status === "ready" ? (document.values ?? null) : null, revision));
   // Paseo's lists, read again each time the sheet opens: its choices, what is gone, and when Remove may go.
   const listsRead = useSbLists(true, true);

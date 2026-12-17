@@ -301,7 +301,7 @@ export function createStage2(deps: Stage2Deps) {
   const shutdown = (): Promise<void> => {
     enabled = false;
     cancelRetry();
-    unsubscribe();
+    Promise.resolve(unsubscribe()).catch((error: unknown) => log(stage2Text.unsubscribeFailed(error)));
     return (closing ??= listener.shutdown());
   };
 

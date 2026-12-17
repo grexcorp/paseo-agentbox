@@ -18,8 +18,7 @@ refused (the card says that a restart does not help until the keys are made anew
 messages are on and Turn Off stands under More; no button while the status is read or can't be read, with one sentence.
 The status's own `unread` (the server's boundary, TK5) counts as can't be read: `phaseOf` maps it to `failed`, the
 status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and nothing
-claims where the job is; a document that does not turn the job off still takes its writes then, and the first one pins
-it (MT6).
+claims where the job is; a document that does not turn the job off still takes its writes then (MT6).
 Nothing speaks of Switchboard: no sentence of the table, of Connections (its list, map, pills and sheet), of the card
 or of a refused write names it, in any phase, nor while the status is read or can't be read.
 The part's texts guess no cause either: the listener's line names no next step (the phase says it), and a refusal of
@@ -31,7 +30,7 @@ Overview tiles' line and pill, the sentence above locked controls, the token for
 controls can be used.
 No client file but `client/sb-phase.ts` reads the status's `state` or the document's `activeIn`, but for listed reads,
 each with what it decides (the writes' own guards, the checklist's hints while the status is unread); in
-`client/sb-phase.ts` only `phaseOf`, `jobHere` and `writableDocument` read `activeIn` (`phaseView` goes by `jobHere`,
+`client/sb-phase.ts` only `phaseOf` and `jobHere` read `activeIn` (`phaseView` goes by `jobHere`,
 which the module does not export), and the Connections tab, which reads no field of the status, goes by `phaseView`
 alone, as does the listener's query key (N13).
 The table also holds Connections' pieces (`routes`: every route's pill; `connections`: the one sentence above its list
@@ -219,10 +218,8 @@ Off (`not-here`) gives it up, and nothing else on the host, another program's fi
 The client follows the document the same way: `phaseView` (`client/sb-phase.ts`, through `jobHere` inside it) lets
 every surface (the one table: the other tabs, Connections and its sheet) change the job on a new host, also while the
 part's status is read or can't be read, and offers nothing but Turn On where it was turned off.
-The first change written sets the job here (`writableDocument`: the only form of the messages document
-`useSettingsUpdater` and `updateDocument` take, `PinnedDocument`, so the type checker refuses a writer that skips it):
-the document then says where the job is itself, and no later build that reads a document not set otherwise can move
-it; a change that changes nothing writes nothing.
+The writes guard by the same rule (`jobAssigned`: only `not-here` refuses), so a change on a new host is written as
+asked and leaves where the job is unset: the job stays here, and only Turn On or Turn Off set it.
 
 **Test:**
 
@@ -232,10 +229,8 @@ it; a change that changes nothing writes nothing.
 - "MT6: turned off, the part stays off and leaves the listen target alone" (`test/sb-job.test.ts`)
 - "MT6: on a new host every surface lets the job be changed, also while the part's status is read or can't be read;
   turned off, nothing but Turn On"
-- "MT6: the first change on a new host sets where the job is to this plugin, so it stays here; turned off it is refused
-  and nothing is written"
-- "MT6: the type checker takes the messages document for writing only through writableDocument, however the writer is
-  written"
+- "MT6: on a new host a change is written as asked and where the job is stays unset, so the job stays here; turned off
+  it is refused and nothing is written"
 - "the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set,
   each of them not read" (`test/sb-messages-view.test.ts`)
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while

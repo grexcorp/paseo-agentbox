@@ -2,7 +2,6 @@ import type { Changed } from "../shared/settings";
 import type { JobStatus } from "../shared/switchboard/rpc";
 import type { MessagesChange, Refusal, Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
-import type { Updatable } from "./settings-update";
 
 /*
  * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
@@ -30,32 +29,12 @@ export type PhaseKey = Phase | "reading" | "failed";
  * Whether the job is this plugin's: unless the document gives it up (*Turn Off*), also where it does not set it yet
  * (the document as Paseo creates it, MT6). What `phaseView` says whether the document's writes are taken by
  * (`settingsWritable`, which Connections goes by). Not exported, so no surface hangs a sentence of its own on its
- * `false` (MT1). With `phaseOf` and `writableDocument` the only reader of `activeIn` on the client but for the listed
+ * `false` (MT1). With `phaseOf` the only reader of `activeIn` on the client but for the listed
  * reads (test/sb-messages-view.test.ts). While another program holds the listen port the job is not done here yet;
  * the listener's state says so then.
  */
 function jobHere(values: Pick<Settings, "activeIn">): boolean {
   return values.activeIn !== "not-here";
-}
-
-/** The key of `PinnedDocument`'s mark; not exported, so only `writableDocument` makes one. */
-declare const pinned: unique symbol;
-
-/**
- * The messages document as `writableDocument` gives it: the one form of it that `useSettingsUpdater` and
- * `updateDocument` take (`Writable`), so the type checker refuses every writer of it that skips the pin (MT6).
- */
-export type PinnedDocument = Updatable<Settings> & { readonly [pinned]: true };
-
-/**
- * The messages document as its writers get it: where it does not set where the job is, with the job set to this
- * plugin, so the first change written says so in the document itself (MT6); else as it is. A change that changes
- * nothing writes nothing, so this alone writes nothing.
- */
-export function writableDocument(state: Updatable<Settings>): PinnedDocument {
-  const values = state.values;
-  if (values === undefined || values.activeIn !== null) return state as PinnedDocument;
-  return { ...state, values: { ...values, activeIn: "agent-vault" } } as PinnedDocument;
 }
 
 /**

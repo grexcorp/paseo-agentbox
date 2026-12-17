@@ -4,13 +4,14 @@
 nvm use               # the Node version in .nvmrc, the one CI uses
 npm run setup         # installs the locked dependencies (npm ci)
 npm run typecheck
+npm run lint          # ESLint with no-floating-promises over every file the typecheck sees (eslint.config.mjs)
 npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
-npm run check         # typecheck, test and smoke (smoke holds the build check), as CI's check job runs them
+npm run check         # typecheck, lint, test and smoke (smoke holds the build check), as CI's check job runs them
 ```
 
-Locally, run `npm run typecheck` after each change and the test files the change touches, each once
+Locally, run `npm run typecheck` and `npm run lint` after each change and the test files the change touches, each once
 (`node --import tsx --test test/<file>.test.ts`). The full suite, the build check and the stress run are left to
 CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a new
 seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
@@ -1197,6 +1198,28 @@ way.
 - "a fixed sleep is counted whatever the timer runs, one whose time is named or measured is not, and code in a string
   or a comment is no sleep", "a polling loop is counted like a fixed sleep: any for, while or do with a call of
   setTimeout or a sleep helper inside, however it ends; until's own is not" (`test/harness.test.ts`)
+
+### A promise nobody awaits
+
+So its rejection is lost or ends the process as unhandled, and work the caller thinks done still runs
+
+**How it is handled:**
+
+The lint rule `@typescript-eslint/no-floating-promises` stands on error in `eslint.config.mjs` and `npm run lint`
+runs it as part of `npm run check`, so CI fails on a promise nobody awaits, handles or marks with `void`.
+A promise is awaited where the caller needs its result or its error; otherwise its rejection is handled as the place
+already does (a log line, a toast, false).
+`void` only marks a promise that cannot reject or handles its rejection inside: the request model's `track` and a
+settings write through `updateChanged`.
+The rule's one option, `allowForKnownSafeCalls`, names `test` of `node:test` (it fulfills once the test ends, pass or
+fail, and never rejects); no other option and no comment that turns the rule off takes a finding out.
+The instances fixed when the rule came: a settings unsubscribe left unhandled in the stop of `server/plugin.ts`, of
+`server/claude-accounts.ts` and of `server/switchboard/stage2.ts` (now logged), the client's removals in
+`index.client.tsx` (now handed to Paseo), and a bundle switch's write in `client/bundle-picker.tsx`.
+
+**Covered by:**
+
+- the lint rule in `eslint.config.mjs`, run by `npm run check`
 
 ### A settings write whose failure nobody sees
 
