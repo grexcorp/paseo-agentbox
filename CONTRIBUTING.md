@@ -817,7 +817,7 @@ The part looks an item up in Paseo's lists, which have no cap, through a map mad
 The Connections map counts its lines' crossings with its lanes sorted across once and found by binary search, so the
 work is about (lines + lanes) x log(lanes) (`crossings` in `client/connections-map.ts`), and works out where its lines
 run again only when what that reads changed, not on every drawing, as the screen makes the map anew on each
-(`routesOnce` in `client/connections-map.ts`, one kept across drawings in `MapLines`,
+(`routesOnce` in `client/connections-map.ts`, each kept across drawings in `MapLines`,
 `client/connections-screen.tsx`): its cache compares the whole input, every field of every line and node, by one
 structural compare of plain data, linear in its size (`sameData` in `shared/same-data.ts`, which the Switchboard part
 compares its rules and thread records with too), never by a list of fields written next to the work, which drifts from
@@ -893,7 +893,7 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
   `test/linear-cost.ts`), "N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any
   lines, rows and lanes, ties too", "N11: a drawing again with the same data does not work the lines out again, though
   the screen makes the map anew on every drawing" and "N11: the lines are worked out once per change of what they
-  read: MapLines keeps one routesOnce across drawings and the screen never calls routes itself" and "N11: the lines
+  read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and "N11: the lines
   are worked out again exactly when anything they read changed: any field of a line or a node, a node or a line added,
   removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a model at the
   schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, with and
@@ -1100,10 +1100,11 @@ as the view model's spoken value, worked out once by `spokenLine` for the wide a
 checks of the header line and the columns (worked out once at the scale, the tab's width and the columns shown), N8's
 third line, the phone's tile labels, search and title, and the unreadable tile (`test/connections.list.test.ts`);
 N12's check of the screen and its notice (`test/connections.choice.test.ts`); the map node's check, the lines' check
-(but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps one `routesOnce` and
+(but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
 the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the plain button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
-function that returns it (`test/look.test.ts`).
+function that returns it, and L11's checks of the one home that moves a value, of its five places and that no part
+that opens stands in a container with a gap (`test/look.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
 columns, N8's third line, the phone and the unreadable tile (`test/connections.list.test.ts`), N12's check
@@ -1146,7 +1147,7 @@ way.
   (`test/connections.choice.test.ts`)
 - "the map node's check reads code, not text: a rule kept only in a comment and replaced fails it", "the lines' check
   reads code, not text: a rule kept only in a comment and replaced fails it" and "N11: the lines are worked out once
-  per change of what they read: MapLines keeps one routesOnce across drawings and the screen never calls routes
+  per change of what they read: MapLines keeps its routesOnce across drawings and the screen never calls routes
   itself" (`test/connections.map.test.ts`)
 - "D4: the save and reset check finds a save or reset however it is reached", "D4: the write and act check finds a
   function that writes and then closes or empties a field itself: origin/main's Add, Done, Move and Clear, the shapes
@@ -1163,7 +1164,8 @@ way.
   code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
   the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
-  focused" (`test/look.test.ts`)
+  focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
+  (`test/look.test.ts`)
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a

@@ -8,6 +8,7 @@ import { buttonColors, cardLineColor, dotColor, markColors, meterColor, pillColo
 import { ACCOUNT_MARK, BUTTON, CARD_RADIUS, MORE_BLEED, MORE_CHEVRON, MORE_GAP, MORE_LINE, moreLabel, PHONE_MAX, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
 import { typeScale, type TypeScale } from "./type-scale";
 import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
+import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
 
@@ -625,7 +626,7 @@ export function CoverageBand({
 /**
  * A section of a settings page whose rows can be folded away, like a folder: a chevron, the title
  * and a count, drawn like Paseo's section headings (muted, small, the same margins). Pressing the
- * heading folds or opens it; the count shows either way.
+ * heading folds or opens it; the count shows either way. With `soft`, the rows open and close softly.
  */
 export function FoldingSection({
   title,
@@ -633,6 +634,7 @@ export function FoldingSection({
   collapsed,
   label,
   onToggle,
+  soft = false,
   theme,
   children,
 }: {
@@ -642,6 +644,8 @@ export function FoldingSection({
   /** Read out for the heading, such as the title with the count. */
   label: string;
   onToggle(): void;
+  /** Opens and closes softly (the Boxes tab's own groups); else at once. */
+  soft?: boolean;
   theme: PluginTheme;
   children: ReactNode;
 }) {
@@ -661,7 +665,9 @@ export function FoldingSection({
         <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{title}</Text>
         <CountPill count={count} theme={theme} />
       </Pressable>
-      {collapsed ? null : <View style={{ gap: 12 }}>{children}</View>}
+      <SoftPart open={!collapsed} still={!soft}>
+        <View style={{ gap: 12 }}>{children}</View>
+      </SoftPart>
     </View>
   );
 }

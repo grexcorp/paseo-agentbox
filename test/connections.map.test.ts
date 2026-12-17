@@ -17,7 +17,7 @@ import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import { answer, anyHost, bigModel, component, inputs, NOW, pair, params, read, ROUTES, stringsIn, withRoutes } from "./connections.fixtures";
-import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import { commentedOut, functionIn, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { underOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
 
@@ -1110,11 +1110,24 @@ function linesCheck(screen: string): void {
     [layer.attributes.get("accessibilityElementsHidden"), layer.attributes.get("importantForAccessibility"), objectOf(layer.values.get("style")).get("pointerEvents")],
     ["true", '"no-hide-descendants"', '"none"'],
   );
-  // On whole device pixels of this screen.
+  // On whole device pixels of this screen; each line also at the other strength, which it fades from or to.
   assert.equal(only("routed"), "routesOf(edges, nodes, PixelRatio.get())");
+  assert.equal(only("flipped"), "flippedOf(edges.map((e) => ({ ...e, strong: !e.strong })), nodes, PixelRatio.get())");
+  assert.equal(only("others"), "useMemo(() => new Map(flipped.map((line) => [`${line.from} ${line.to}`, line])), [flipped])");
+  // Each line a MapLine in its colour, its other strength in that one's colour; at rest it draws its own pieces.
+  assert.deepEqual(
+    jsxIn(fn, "MapLine").map((l) => ["key", "line", "color", "other"].map((name) => l.attributes.get(name))),
+    [["`${line.from} ${line.to}`", "line", "colorOf(line)", "other === undefined ? null : { line: other, color: colorOf(other) }"]],
+  );
+  const line = functionIn(file, "MapLine", screen);
+  assert.deepEqual(
+    jsxIn(line, "LinePieces").map((l) => [l.attributes.get("line"), l.attributes.get("color")]),
+    [["line", "color"], ["faint.line", "faint.color"], ["strong.line", "strong.color"]],
+  );
+  const drawn = functionIn(file, "LinePieces", screen);
   // Nothing is turned: every bar lies across or down, and a corner is two borders with one round end.
-  assert.doesNotMatch(printed(fn), /rotate/);
-  const pieces = jsxIn(fn, "View").filter((v) => v.attributes.has("key")).map((v) => objectOf(v.values.get("style")));
+  for (const f of [fn, line, drawn]) assert.doesNotMatch(printed(f), /rotate/);
+  const pieces = jsxIn(drawn, "View").filter((v) => v.attributes.has("key")).map((v) => objectOf(v.values.get("style")));
   assert.deepEqual(
     pieces.map((p) => ["left", "top", "width", "height", "backgroundColor", "borderColor"].map((key) => p.get(key))),
     [
@@ -1167,7 +1180,8 @@ test("the lines' check reads code, not text: a rule kept only in a comment and r
 
 /**
  * Where the lines run, on the screen's code or other code (the mutations), read as the compiler parses it: the screen
- * never calls `routes` itself; `MapLines` keeps one `routesOnce` across drawings (made in a `useState`), so the lines
+ * never calls `routes` itself; `MapLines` keeps each of its two `routesOnce` (the lines, and the lines at the other
+ * strength they fade from or to) across drawings (made in a `useState`), so the lines
  * are worked out again only when what they read changed, not on every drawing (CONTRIBUTING.md, "Known classes").
  */
 function routesCheck(screen: string): void {
@@ -1177,20 +1191,22 @@ function routesCheck(screen: string): void {
   assert.deepEqual(calls(parseSource(file, screen), "routes").map(printed), [], "the screen calls routes itself");
   const fn = functionIn(file, "MapLines", screen);
   const made = calls(fn, "routesOnce");
-  assert.equal(made.length, 1, "MapLines: one routesOnce");
-  const init = made[0]!.parent;
-  const state = init.parent;
-  assert.ok(
-    ts.isArrowFunction(init) && init.body === made[0] && ts.isCallExpression(state) && printed(state.expression) === "useState" && state.arguments[0] === init,
-    "MapLines: its routesOnce is made anew on every drawing, not once in a useState",
-  );
-  const kept = state.parent;
-  assert.ok(ts.isVariableDeclaration(kept) && ts.isArrayBindingPattern(kept.name) && kept.name.elements.length === 1, "MapLines: the useState of routesOnce is not kept by name");
-  const name = printed(kept.name.elements[0]!);
-  assert.equal(calls(fn, name).length, 1, `MapLines: ${name} is called once`);
+  assert.equal(made.length, 2, "MapLines: two routesOnce, the lines and the lines at the other strength");
+  for (const each of made) {
+    const init = each.parent;
+    const state = init.parent;
+    assert.ok(
+      ts.isArrowFunction(init) && init.body === each && ts.isCallExpression(state) && printed(state.expression) === "useState" && state.arguments[0] === init,
+      "MapLines: a routesOnce is made anew on every drawing, not once in a useState",
+    );
+    const kept = state.parent;
+    assert.ok(ts.isVariableDeclaration(kept) && ts.isArrayBindingPattern(kept.name) && kept.name.elements.length === 1, "MapLines: the useState of a routesOnce is not kept by name");
+    const name = printed(kept.name.elements[0]!);
+    assert.equal(calls(fn, name).length, 1, `MapLines: ${name} is called once`);
+  }
 }
 
-test("N11: the lines are worked out once per change of what they read: MapLines keeps one routesOnce across drawings and the screen never calls routes itself", () => {
+test("N11: the lines are worked out once per change of what they read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself", () => {
   const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
   routesCheck(screen);
   const keep = "const [routesOf] = useState(() => routesOnce());";
@@ -1207,8 +1223,13 @@ test("N11: the lines are worked out once per change of what they read: MapLines 
 function nodeCheck(screen: string): void {
   const file = "client/connections-screen.tsx";
   const node = functionIn(file, "MapNodeButton", screen);
-  const [button, ...others] = returnedJsx(node);
-  assert.ok(button !== undefined && others.length === 0);
+  const [root, ...others] = returnedJsx(node);
+  assert.ok(root !== undefined && others.length === 0);
+  // The radio in an outer view that is placed (measured where the column puts it) and fades the dimming.
+  assert.equal(root.tag, "Animated.View");
+  assert.equal(root.attributes.get("onLayout"), "(event) => onPlaced(event.nativeEvent.layout)");
+  assert.deepEqual(root.elements.map((e) => e.tag), ["Pressable"]);
+  const button = root.elements[0]!;
   // A radio can be checked or not, on the web (aria-checked) and natively (accessibilityState), without any cast.
   assert.deepEqual(
     ["role", "aria-checked", "accessibilityState", "accessibilityLabel"].map((name) => button.attributes.get(name)),
@@ -1225,7 +1246,35 @@ function nodeCheck(screen: string): void {
   const pill = objectOf(style.body);
   assert.deepEqual(
     ["minHeight", "borderRadius", "opacity", "borderColor"].map((key) => pill.get(key)),
-    ["scale.px(MAP.node.minHeight)", "scale.px(MAP.node.radius)", "node.dimmed ? MAP.dimmed : 1", 'node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong")'],
+    ["scale.px(MAP.node.minHeight)", "scale.px(MAP.node.radius)", undefined, 'cardLineColor(theme.colors, "strong")'],
+  );
+  // A dimmed node at MAP.dimmed, the others whole, faded by the outer view.
+  assert.deepEqual(initializers(node, "dim").map(printed), ["useGlide(node.dimmed ? 1 : 0)"]);
+  assert.equal(objectOf(root.values.get("style")).get("opacity"), "dim.value.interpolate({ inputRange: [0, 1], outputRange: [1, MAP.dimmed] })");
+  // A selected node's edge in the opened card's colour: a ring over the pill's own edge, the same radius, while it is
+  // selected or fading out; never pressed and not read.
+  assert.deepEqual(initializers(node, "ring").map(printed), ["useGlide(node.selected ? 1 : 0)"]);
+  const rings = nodesIn(button.node).filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.condition) === "node.selected || ring.moving");
+  assert.equal(rings.length, 1);
+  const ring = jsx(rings[0]!.whenTrue);
+  assert.deepEqual(
+    [ring.tag, ...["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((name) => ring.attributes.get(name))],
+    ["Animated.View", "true", '"no-hide-descendants"', "true"],
+  );
+  assert.deepEqual(
+    [...objectOf(ring.values.get("style"))],
+    [
+      ["position", '"absolute"'],
+      ["left", "-1"],
+      ["top", "-1"],
+      ["right", "-1"],
+      ["bottom", "-1"],
+      ["borderWidth", "1"],
+      ["borderColor", "openCardEdge(theme.colors)"],
+      ["borderRadius", "scale.px(MAP.node.radius)"],
+      ["opacity", "ring.value"],
+      ["pointerEvents", '"none"'],
+    ],
   );
   // A project's name is the base size (14 at Paseo's default)/600 here as in the rows; a service's stays regular. The
   // title on one line, cut with an ellipsis.
@@ -1240,7 +1289,7 @@ test("a project's node is as tall as its ports need (projectNodeHeight of the ma
   const panel = functionIn("client/connections-screen.tsx", "MapPanel");
   assert.deepEqual(jsxIn(panel, "MapNodeButton").map((e) => e.attributes.get("height")), ['column.key === "projects" ? projectNodeHeight(map.ports, scale) : null']);
   const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
-  const style = returnedJsx(node)[0]!.values.get("style") as ts.ArrowFunction;
+  const style = returnedJsx(node)[0]!.elements[0]!.values.get("style") as ts.ArrowFunction;
   assert.equal(objectOf(style.body).get("height"), "height ?? undefined");
   const within = jsxIn(node, "Icon").filter((i) => i.attributes.get("name") === '"Repeat"');
   assert.deepEqual(within.map((i) => i.attributes.get("color")), ["pillColors(node.within.tone, theme.colors).text"]);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { PixelRatio, Pressable, Text, View } from "react-native";
+import { Animated, PixelRatio, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
@@ -25,13 +25,14 @@ import {
 import { showProject, START, toggleProject, type TabState } from "./connections-state";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
 import { columns, columnsShown, MAP, moreColumns, PROJECT_CARD, projectNodeHeight, ROUTE_MARK, ROW_PADDING, wideMin, type CardShape, type ColumnSets } from "./connections-layout";
-import { mapLeast, mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Selection, type ColumnKey } from "./connections-map";
+import { mapLeast, mapView, placed, routesOnce, select, type MapCard, type MapColumn, type MapEdge, type MapNode, type MapView, type Placed, type Point, type Rect, type Route, type Selection, type ColumnKey } from "./connections-map";
 import { connectionsModel, loaded, readOf, type RouteEnd as End } from "./connections-model";
 import { ConnectionsSheet } from "./connections-sheet";
 import { useSbLists } from "./connections-sheet-reads";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
+import { useGlide } from "./soft";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useTakeoverStatus } from "./sb-takeover-reads";
 import { RoutePill } from "./route-pill";
@@ -917,7 +918,8 @@ function LegendLine({ color, label, look }: { color: string; label: string | nul
  * The lines of the map, as plain views (plugins get no SVG): bars across and down along each
  * owner's lane, with a rounded corner where a line turns (two borders of a square, one end round),
  * the strong ones drawn last; a route in its state's colour. Behind the nodes, never pressed, and
- * hidden from screen readers: every node says what it relates to.
+ * hidden from screen readers: every node says what it relates to. A line whose strength changes fades
+ * from the one to the other (MapLine).
  */
 function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap<string, Placed>; look: Look }) {
   const { theme } = look;
@@ -927,6 +929,11 @@ function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap
   const [routesOf] = useState(() => routesOnce());
   const routed = routesOf(edges, nodes, PixelRatio.get());
   const lines = useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed]);
+  // Each line at the other strength, which a line fades from or to: the same lanes and points, since where one line
+  // runs depends on no line's strength; only its thickness does.
+  const [flippedOf] = useState(() => routesOnce());
+  const flipped = flippedOf(edges.map((e) => ({ ...e, strong: !e.strong })), nodes, PixelRatio.get());
+  const others = useMemo(() => new Map(flipped.map((line) => [`${line.from} ${line.to}`, line])), [flipped]);
   const colors = mapLineColors(theme.colors);
   const colorOf = (line: MapEdge) =>
     (line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong);
@@ -936,29 +943,59 @@ function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap
       importantForAccessibility="no-hide-descendants"
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" }}
     >
-      {lines.flatMap((line) => {
-        const color = colorOf(line);
-        return line.pieces.map((piece, i) =>
-          piece.kind === "bar" ? (
-            <View
-              key={`${line.from} ${line.to} ${i}`}
-              style={{ position: "absolute", left: piece.left, top: piece.top, width: piece.width, height: piece.height, backgroundColor: color }}
-            />
-          ) : (
-            <View
-              key={`${line.from} ${line.to} ${i}`}
-              style={{
-                position: "absolute",
-                left: piece.left, top: piece.top, width: piece.size, height: piece.size,
-                borderColor: color,
-                ...Object.fromEntries(CORNER_SIDES[piece.corner].map((side) => [`border${side}Width`, line.stroke])),
-                [`border${piece.corner}Radius`]: piece.size,
-              }}
-            />
-          ),
-        );
+      {lines.map((line) => {
+        const other = others.get(`${line.from} ${line.to}`);
+        return <MapLine key={`${line.from} ${line.to}`} line={line} color={colorOf(line)} other={other === undefined ? null : { line: other, color: colorOf(other) }} />;
       })}
     </View>
+  );
+}
+
+/**
+ * One line of the map. At rest it is drawn as it is; when its strength changed, its faint and its strong drawing
+ * cross-fade with the shared move (client/soft.tsx), and once the move ends only its own drawing is left.
+ */
+function MapLine({ line, color, other }: { line: Route; color: string; other: { line: Route; color: string } | null }) {
+  const strength = useGlide(line.strong ? 1 : 0);
+  if (!strength.moving || other === null) return <LinePieces line={line} color={color} />;
+  const [faint, strong] = line.strong ? [other, { line, color }] : [{ line, color }, other];
+  const layer = { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" } as const;
+  return (
+    <>
+      <Animated.View style={{ ...layer, opacity: strength.value.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }}>
+        <LinePieces line={faint.line} color={faint.color} />
+      </Animated.View>
+      <Animated.View style={{ ...layer, opacity: strength.value }}>
+        <LinePieces line={strong.line} color={strong.color} />
+      </Animated.View>
+    </>
+  );
+}
+
+/** A line's pieces: bars, and corners of two borders with one round end, on whole device pixels, nothing turned. */
+function LinePieces({ line, color }: { line: Route; color: string }) {
+  return (
+    <>
+      {line.pieces.map((piece, i) =>
+        piece.kind === "bar" ? (
+          <View
+            key={i}
+            style={{ position: "absolute", left: piece.left, top: piece.top, width: piece.width, height: piece.height, backgroundColor: color }}
+          />
+        ) : (
+          <View
+            key={i}
+            style={{
+              position: "absolute",
+              left: piece.left, top: piece.top, width: piece.size, height: piece.size,
+              borderColor: color,
+              ...Object.fromEntries(CORNER_SIDES[piece.corner].map((side) => [`border${side}Width`, line.stroke])),
+              [`border${piece.corner}Radius`]: piece.size,
+            }}
+          />
+        ),
+      )}
+    </>
   );
 }
 
@@ -995,46 +1032,69 @@ function MapNodeButton({
   onPlaced(rect: Rect): void;
 }) {
   const { theme, quiet, scale } = look;
+  // Dimming and the highlight fade with the shared move; at rest the node looks as without it.
+  const dim = useGlide(node.dimmed ? 1 : 0);
+  const ring = useGlide(node.selected ? 1 : 0);
   return (
-    <Pressable
-      role="radio"
-      accessibilityLabel={node.accessibilityLabel}
-      accessibilityState={{ checked: node.selected }}
-      aria-checked={node.selected}
-      onPress={onPress}
+    <Animated.View
       onLayout={(event) => onPlaced(event.nativeEvent.layout)}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: MAP.node.gap,
-        minHeight: scale.px(MAP.node.minHeight),
-        height: height ?? undefined,
-        paddingHorizontal: MAP.node.paddingX,
-        borderRadius: scale.px(MAP.node.radius),
-        borderWidth: 1,
-        borderColor: node.selected ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong"),
-        backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
-        opacity: node.dimmed ? MAP.dimmed : 1,
-      })}
+      style={{ opacity: dim.value.interpolate({ inputRange: [0, 1], outputRange: [1, MAP.dimmed] }) }}
     >
-      {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
-      {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
-      {node.kind === "project" ? <ProjectMark id={node.key} refs={refs} theme={theme} /> : null}
-      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: scale.base, fontWeight: node.kind === "service" ? "400" : "600" }}>
-        {node.label}
-      </Text>
-      {node.count !== null ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{node.count}</Text> : null}
-      {node.within !== null ? (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Icon name="Repeat" size={scale.px(14)} color={pillColors(node.within.tone, theme.colors).text} />
-        </View>
-      ) : null}
-      {node.look ? (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <LookMark size={scale.px(14)} theme={theme} />
-        </View>
-      ) : null}
-    </Pressable>
+      <Pressable
+        role="radio"
+        accessibilityLabel={node.accessibilityLabel}
+        accessibilityState={{ checked: node.selected }}
+        aria-checked={node.selected}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          gap: MAP.node.gap,
+          minHeight: scale.px(MAP.node.minHeight),
+          height: height ?? undefined,
+          paddingHorizontal: MAP.node.paddingX,
+          borderRadius: scale.px(MAP.node.radius),
+          borderWidth: 1,
+          borderColor: cardLineColor(theme.colors, "strong"),
+          backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
+        })}
+      >
+        {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
+        {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
+        {node.kind === "project" ? <ProjectMark id={node.key} refs={refs} theme={theme} /> : null}
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: scale.base, fontWeight: node.kind === "service" ? "400" : "600" }}>
+          {node.label}
+        </Text>
+        {node.count !== null ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{node.count}</Text> : null}
+        {node.within !== null ? (
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Icon name="Repeat" size={scale.px(14)} color={pillColors(node.within.tone, theme.colors).text} />
+          </View>
+        ) : null}
+        {node.look ? (
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <LookMark size={scale.px(14)} theme={theme} />
+          </View>
+        ) : null}
+        {/* The selected node's edge, over its own: an opaque colour, so at rest it is the edge alone. */}
+        {node.selected || ring.moving ? (
+          <Animated.View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: -1, top: -1, right: -1, bottom: -1,
+              borderWidth: 1,
+              borderColor: openCardEdge(theme.colors),
+              borderRadius: scale.px(MAP.node.radius),
+              opacity: ring.value,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </Pressable>
+    </Animated.View>
   );
 }
 
