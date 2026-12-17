@@ -96,7 +96,7 @@ and logs nothing, whatever the run; it takes runs once the job is this plugin's.
 
 **Test:**
 
-- "property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is
+- "property: while the job is turned off, no run gets a run record, an archive or a push, and nothing is
   logged"
 - "a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again"
 

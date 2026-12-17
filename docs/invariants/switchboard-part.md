@@ -38,13 +38,13 @@ Nothing else in the data folder is written, removed or changed in mode.
 
 **Test:**
 
-- "SC2: while Switchboard does the job, the part's RPCs, hooks and an agent's start run only the CLI's schedule list,
+- "SC2: while the job is turned off, the part's RPCs, hooks and an agent's start run only the CLI's schedule list,
   only read Paseo, start no listener and write only a first start's keys"
-- "SC2: while Switchboard does the job, a start with only a token hash stored removes it and writes a new secret and
+- "SC2: while the job is turned off, a start with only a token hash stored removes it and writes a new secret and
   fingerprint, and the part then acts as on a first start"
-- "SC2: while Switchboard does the job, a start with only a fingerprint stored replaces it with one that belongs to a
+- "SC2: while the job is turned off, a start with only a fingerprint stored replaces it with one that belongs to a
   new secret"
-- "SC2: while Switchboard does the job, a first start in a data folder others can open makes it private and leaves the
+- "SC2: while the job is turned off, a first start in a data folder others can open makes it private and leaves the
   vault's files there as they are"
 
 ### SC3

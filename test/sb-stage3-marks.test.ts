@@ -391,9 +391,9 @@ test("a name or prompt sent with an unpaired surrogate reaches the CLI with U+FF
   );
 });
 
-// ---- Schedules Switchboard created ----------------------------------------------------------------------------------
-// The move keeps the mark: a schedule Switchboard made before the switch carries a mark signed with the secret the part
-// takes over. The fixture is a mark computed once with Switchboard's code (`test/sb-keys.test.ts`, `MARKS`), on a part
+// ---- Schedules made with a stored secret ----------------------------------------------------------------------------
+// The mark format is the product's: a schedule made earlier carries a mark signed with the secret stored in the part's
+// data folder. The fixture is a mark computed once with Switchboard's code (`test/sb-keys.test.ts`, `MARKS`), on a part
 // whose data folder holds that secret.
 
 /** The secret Switchboard signed the fixture's mark with (`SECRET_A` in `test/sb-keys.test.ts`). */
@@ -403,7 +403,7 @@ const WEB_SHOP = { projectId: "prj_0123456789abcdef", name: "web-shop", rootPath
 const SWITCHBOARD_NAME = "Switchboard: daily #prj_0123456789abcdef.d89cb0c55847f8f9.1797757200000.795e15ffdf8c7929";
 const SWITCHBOARD_ID = "0d000001";
 
-/** The part's data folder holding Switchboard's secret, as after the takeover of its keys. */
+/** The part's data folder holding the fixture's secret. */
 function switchboardSecret(data: string): void {
   const dir = join(data, "switchboard");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -412,7 +412,7 @@ function switchboardSecret(data: string): void {
   writeFileSync(join(dir, "fingerprint"), fingerprint, { mode: 0o600 });
 }
 
-/** Stage 3 on for Alpha and for web-shop with `cap`, web-shop's agent-3, and Switchboard's schedule in Paseo's list. */
+/** Stage 3 on for Alpha and for web-shop with `cap`, web-shop's agent-3, and the fixture's schedule in Paseo's list. */
 async function withSwitchboardSchedule(t: TestContext, cap: number) {
   const rules = { ...ALPHA_ON, [WEB_SHOP.projectId]: { enabled: true, cap, allowed: [{ provider: VALID.provider, mode: VALID.mode }] } };
   const started = await ready(t, { agentSchedules: rules }, {}, { seed: switchboardSecret });
@@ -422,7 +422,7 @@ async function withSwitchboardSchedule(t: TestContext, cap: number) {
   return started;
 }
 
-test("a schedule Switchboard created is listed, counted and deletable here: its mark verifies with the secret taken over", async (t) => {
+test("a schedule made with the stored secret is listed, counted and deletable here: its mark verifies", async (t) => {
   const { host, create, list, remove, cli } = await withSwitchboardSchedule(t, 1);
   assert.deepEqual(JSON.parse((await list("agent-3")).body), {
     schedules: [
@@ -444,7 +444,7 @@ test("a schedule Switchboard created is listed, counted and deletable here: its 
   assert.equal((await create(VALID, "agent-3")).status, 202, "its place is free again");
 });
 
-test("a schedule Switchboard created can be deleted on the settings screen", async (t) => {
+test("a schedule made with the stored secret can be deleted on the settings screen", async (t) => {
   const { host, cli } = await withSwitchboardSchedule(t, 1);
   assert.deepEqual(await host.rpc(DELETE_RPC, { id: SWITCHBOARD_ID }), { deleted: true });
   assert.deepEqual(cli.schedules(), []);

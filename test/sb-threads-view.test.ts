@@ -48,10 +48,7 @@ const NOW = new Date("2026-12-05T13:30:00.000Z");
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The messages document with the job here and messages on. */
 const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", stage2Enabled: true };
-const DONE: TakeoverStatus = {
-  switchboardFound: "yes",
-  state: "active",
-};
+const DONE: TakeoverStatus = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): ThreadsRead => ({ state: "read", value: rows, at: READ_AT });
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({ values: ON, loading: false, status: read(DONE), read: listed([ROW]), now: NOW, ...patch });
@@ -167,7 +164,7 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
   const statuses: Known<TakeoverStatus>[] = [
     { state: "reading" },
     { state: "failed" },
-    read({ ...DONE, state: "waiting-for-switchboard" }),
+    read({ ...DONE, state: "starting" }),
     read({ ...DONE, state: "keys-refused" }),
     read({ ...DONE, state: "inactive" }),
   ];

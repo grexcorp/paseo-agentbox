@@ -9,7 +9,7 @@
 // status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
 // `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -183,22 +183,6 @@ function checkOpenResult(previous: Record<string, any>, result: Record<string, a
       ? { appendSystemPrompt: previous.appendSystemPrompt }
       : {}),
   };
-}
-
-/** Where a host keeps Switchboard's settings document and its private folder, under the host's folder (`createHost`). */
-export const SWITCHBOARD_DIRS = [join("plugin-settings", "switchboard"), join("plugin-data", "switchboard")] as const;
-
-/** Switchboard's files as the tests' fixtures hold them, by fixture. */
-export const SWITCHBOARD_FIXTURES = join(import.meta.dirname, "..", "fixtures", "switchboard");
-
-/**
- * Copies a fixture of Switchboard's files into the host's Paseo home as Paseo and Switchboard leave it: the folders
- * 0700, the files 0600 (git keeps no modes).
- */
-export function withSwitchboard(host: { dir: string }, fixture: "valid" | "invalid-document" = "valid"): void {
-  cpSync(join(SWITCHBOARD_FIXTURES, fixture), host.dir, { recursive: true });
-  for (const dir of ["plugin-settings", "plugin-data", ...SWITCHBOARD_DIRS]) chmodSync(join(host.dir, dir), 0o700);
-  for (const dir of SWITCHBOARD_DIRS) for (const name of readdirSync(join(host.dir, dir))) chmodSync(join(host.dir, dir, name), 0o600);
 }
 
 /** A change's check that allows it: for tests about the keys' files, not about the decision a change rests on. */
@@ -961,7 +945,6 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
     data,
     stop,
     cli,
-    env,
     now: () => new Date(),
     log: (line) => host.logs.push(line),
     ...options.deps,

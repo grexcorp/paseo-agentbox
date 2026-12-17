@@ -73,17 +73,17 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 - "the phase note in other tabs: Open in Messages wherever the job is not done"
 - "nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and
   the locked sentence"
-- "whatever the status says of Switchboard, the phases are those of a plugin on its own: the document as Paseo creates
-  it with status active is done with Turn Off under More, `not-here` is fresh with Turn On, a port not ours is starting,
-  and no phase, card, tile, route pill or note names Switchboard"
+- "the phases are those of a plugin on its own: the document as Paseo creates it with status active is done with Turn
+  Off under More, `not-here` is fresh with Turn On, a port not ours is starting, and no phase, card, tile, route pill or
+  note names Switchboard"
 - "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread"
 - "the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked
   with the phase's one sentence"
 - "MT1: the check of where the job is read finds a read of the takeover's status or the document's activeIn, however it
   is written, and nothing else"
-- "MT1: no client file but sb-phase.ts reads where the job is (the takeover's switchboardFound or state, the document's
-  activeIn) to decide a text or a lock; the listed reads remain"
+- "MT1: no client file but sb-phase.ts reads where the job is (the takeover's state, the document's activeIn) to
+  decide a text or a lock; the listed reads remain"
 - "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it
   is read again"
 - "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the takeover card, the listener's line
@@ -94,8 +94,8 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   server refusal or a Connections file never does"
 - "the check of texts that name Switchboard finds one planted anywhere else, in a literal, a template or JSX text, and
   no comment" (`test/sb-messages-view.test.ts`)
-- "MT1, A-N4: with keys this start refused on a host without Switchboard, neither the listener's line nor the token's
-  refusal names Switchboard" (`test/sb-takeover.test.ts`)
+- "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
+  (`test/sb-job.test.ts`)
 - "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 
@@ -244,12 +244,10 @@ start; a change that changes nothing writes nothing.
 
 **Test:**
 
-- "MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the job and
-  binds the listen target"
-- "MT6: on a host with Switchboard the document as Paseo creates it leaves the job with Switchboard: nothing is bound"
-- "MT6: turned off on a host without Switchboard (where the job is set to Switchboard's), the part stays off"
-- "MT6: where the host can't be looked at (Paseo's plugin-data folder not readable), the job counts as Switchboard's for
-  the start, and the log says why" (`test/sb-takeover.test.ts`)
+- "MT6: the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen target"
+- "MT6: with Switchboard's folders on the host, the document as Paseo creates it gives the job to this plugin: it binds
+  the listen target and the status is active"
+- "MT6: turned off, the part stays off and leaves the listen target alone" (`test/sb-job.test.ts`)
 - "MT6: on a new host every surface lets the job be changed, also while the part's status is read or can't be read;
   turned off, nothing but Turn On"
 - "MT6: the first change on a new host sets where the job is to this plugin, so it stays here; turned off it is refused

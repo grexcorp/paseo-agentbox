@@ -209,7 +209,7 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   open only in `request-decision.ts`, the keys written in `keys.ts` only through `KeyFolder.write` (SK7);
   the settings read in `test/sb-fresh-decision.test.ts`; the waits in a queue in
   `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
-  `test/sb-takeover.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
+  `test/sb-job.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
 - The field lock and the latest-refresh rule on the settings screen have no automated test
 - The decision time: "the thread record's created is the decision time of the record write: the clock moved on during
   the agent create counts" (`test/sb-message.test.ts`), "the first run and the mark's expiry are decided on the same
@@ -1317,7 +1317,7 @@ line (SM4).
   (`test/sb-identity.test.ts`), "an identified sender's request whose settings cannot be read is a refusal by rule:
   its one log line names the sender and the reason" (`test/sb-message.test.ts`)
 - TK5: "TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the
-  job" (`test/sb-takeover.test.ts`)
+  job" (`test/sb-job.test.ts`)
 - MT1: "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card,
   and it is read again" (`test/sb-messages-view.test.ts`)
 
@@ -1343,7 +1343,7 @@ as one from before the apply, and a lasting failure ends the reading again only 
   stores it", "right after a restart, the settings screen's delete waits for the first bind and deletes"
 - the request model (`test/sb-request.model.test.ts`), which sets the token right at each start
 - TK4: "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held
-  by Switchboard)" in `test/sb-takeover.test.ts`
+  by another program)" in `test/sb-job.test.ts`
 - SL6: "A-N5, A-N7: right after a start the status waits for the first apply: listening, never off or not known yet"
   (`test/sb-listener-status.test.ts`)
 - MT2: "MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved
@@ -1387,13 +1387,13 @@ name it; another where the write refuses but the button says nothing.
 
 - MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no client file
-  but sb-phase.ts reads where the job is (the takeover's switchboardFound or state, the document's activeIn) to decide a
-  text or a lock; the listed reads remain", "MT1: no surface speaks of Switchboard: Connections (list, map, pills,
+  but sb-phase.ts reads where the job is (the takeover's state, the document's activeIn) to decide a text or a lock;
+  the listed reads remain", "MT1: no surface speaks of Switchboard: Connections (list, map, pills,
   sheet), the takeover card, the listener's line and every refused write, in every phase", "MT1: a text names
   Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
   Connections file never does" (`test/sb-messages-view.test.ts`)
-- "MT1, A-N4: with keys this start refused on a host without Switchboard, neither the listener's line nor the token's
-  refusal names Switchboard" (`test/sb-takeover.test.ts`)
+- "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
+  (`test/sb-job.test.ts`)
 - "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 - "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches
@@ -1416,11 +1416,11 @@ Its writers take the messages document only as `writableDocument` gives it (`Pin
 
 **Covered by:**
 
-- MT6: "MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the
-  job and binds the listen target", "MT6: on a new host every surface lets the job be changed, also while the part's
+- MT6: "MT6: the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen
+  target", "MT6: on a new host every surface lets the job be changed, also while the part's
   status is read or can't be read; turned off, nothing but Turn On" "MT6: the type checker takes the messages document
   for writing only through writableDocument, however the writer is written" and the other MT6 tests
-  (`test/sb-takeover.test.ts`, `test/sb-messages-view.test.ts`)
+  (`test/sb-job.test.ts`, `test/sb-messages-view.test.ts`)
 
 ### *Recognised by resemblance* (Switchboard's name)
 

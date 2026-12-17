@@ -1,8 +1,8 @@
-// Task 10: where the job is, switching and turning off. The port is the lock between the two plugins; the client's
-// writes (`switchTo`, `turnOff`) are safe on any document.
+// Where the job is, turning on and off. The listen port is the lock against any other program; the client's writes
+// (`switchTo`, `turnOff`) are safe on any document.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -17,7 +17,7 @@ import {
 import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { createHost, openPart, spyKeys, startPart, withSwitchboard, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
+import { createHost, openPart, spyKeys, startPart, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
 import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
 import { freePort, openRequest, sha256 } from "./switchboard/stage2";
@@ -60,7 +60,7 @@ const status = (host: Host) => host.rpc(takeoverStatusRpc.name, {});
 /** The messages document as the host holds it now, parsed. */
 const savedDocument = (host: Host, raw: unknown): Settings => settingsSchema.parse(raw);
 
-/** A port another server holds, as Switchboard's listener does. */
+/** A port another server holds. */
 async function holdPort(): Promise<{ port: number; server: Server; close(): Promise<void> }> {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -81,14 +81,14 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
   const EVENTS = ["silent-run", "report-run", "open", "token", "delete", "resave", "retry"] as const;
   await fc.assert(
     fc.asyncProperty(fc.array(fc.constantFrom(...EVENTS), { maxLength: 8 }), async (events) => {
-      const switchboard = await holdPort();
+      const other = await holdPort();
       const timer = manualLater();
       const fake = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
       const settings = {
         activeIn: "agent-vault",
         stage2Enabled: true,
         listenAddress: "127.0.0.1",
-        listenPort: switchboard.port,
+        listenPort: other.port,
         schedules: [{ scheduleId: "sched-1", push: true }],
         pairs: [{ fromProject: "prj-a", toProject: "prj-b", provider: "claude", model: "sonnet", mode: "plan" }],
         agentSchedules: { "prj-a": { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "plan" }] } },
@@ -130,19 +130,19 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
         assert.deepEqual(changes, [], "no Paseo call but reads");
         assert.deepEqual(host.notifications, [], "no notification");
         assert.ok(fake.calls.every((call) => call.argv[1] === "ls"), "the CLI ran only the schedule list");
-        assert.equal((await status(host)).state, "waiting-for-switchboard");
+        assert.equal((await status(host)).state, "starting");
         const listener = await host.rpc(listenerStatusRpc.name, {});
         assert.equal(listener.code, "EADDRINUSE");
 
-        // Switchboard stops: one retry later the part does the job.
-        await switchboard.close();
+        // The other server stops: one retry later the part does the job.
+        await other.close();
         assert.equal(timer.runDue(), 1, "one retry was due");
         await until(async () => (await status(host)).state === "active", "the part does the job after one retry");
         assert.ok((await host.open(openRequest("agent-2"))).env.SWITCHBOARD_BADGE, "a badge once it does the job");
         assert.equal(timer.due, 0, "no further retry once the port is the part's");
       } finally {
         await close();
-        await switchboard.close().catch(() => undefined);
+        await other.close().catch(() => undefined);
       }
     }),
     propertyOptions({ seed: 45, numRuns: 100 }),
@@ -150,11 +150,11 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
 });
 
 test("TK4: the waiting part logs the taken port once, not at every retry", async (t) => {
-  const switchboard = await holdPort();
-  t.after(() => switchboard.close().catch(() => undefined));
+  const other = await holdPort();
+  t.after(() => other.close().catch(() => undefined));
   const timer = manualLater();
   const host = createHost();
-  await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: switchboard.port }, { later: timer.later });
+  await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port }, { later: timer.later });
   await until(() => timer.due > 0, "a retry is due");
   for (let i = 0; i < 3; i++) {
     timer.runDue();
@@ -163,17 +163,16 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
   assert.equal(host.logs.filter((line) => line.includes("EADDRINUSE")).length, 1, host.logs.join("\n"));
 });
 
-// Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether Switchboard
+// Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether another program
 // holds it. With a listen target set it does no job at all (fail closed) and opens no port, whoever holds it, and
 // the Messages tab's phase says what to do (MT1).
 for (const held of [true, false]) {
-  test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by Switchboard" : "free"})`, async (t) => {
-    const switchboard = held ? await holdPort() : null;
-    t.after(() => switchboard?.close().catch(() => undefined));
-    const port = switchboard?.port ?? (await freePort());
+  test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by another program" : "free"})`, async (t) => {
+    const other = held ? await holdPort() : null;
+    t.after(() => other?.close().catch(() => undefined));
+    const port = other?.port ?? (await freePort());
     const timer = manualLater();
     const host = createHost();
-    withSwitchboard(host);
     const settings = {
       activeIn: "agent-vault",
       stage2Enabled: true,
@@ -196,7 +195,7 @@ for (const held of [true, false]) {
     assert.equal(taken.state, "keys-refused");
     const listener = await host.rpc(listenerStatusRpc.name, {});
     assert.equal(listener.reason, "keys-refused");
-    // What to do is the Messages tab's phase, which knows whether Switchboard is on the host (MT1); the line guesses none.
+    // What to do is the Messages tab's phase (MT1); the line names no other plugin.
     assert.equal(listener.text, "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set");
     assert.doesNotMatch(listener.text, /Switchboard/);
     const silent = addRun(host, { id: "run-1", says: "silent" });
@@ -212,7 +211,7 @@ for (const held of [true, false]) {
   });
 }
 
-test("MT1, A-N4: with keys this start refused on a host without Switchboard, neither the listener's line nor the token's refusal names Switchboard", async (t) => {
+test("MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard", async (t) => {
   const port = await freePort();
   const host = createHost();
   await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port }, {}, {
@@ -223,7 +222,7 @@ test("MT1, A-N4: with keys this start refused on a host without Switchboard, nei
     },
   });
   await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
-  assert.deepEqual([(await status(host)).state, (await status(host)).switchboardFound], ["keys-refused", "no"]);
+  assert.equal((await status(host)).state, "keys-refused");
   const listener = await host.rpc(listenerStatusRpc.name, {});
   assert.equal(listener.reason, "keys-refused");
   assert.doesNotMatch(listener.text, /Switchboard/);
@@ -264,47 +263,34 @@ test("TK5: without a listen target the part does the job at once after the switc
   // Turned off on this host (`activeIn` set to not here), so the switch is what moves the job here.
   await started(t, host, { activeIn: "not-here" });
   const before = await status(host);
-  assert.deepEqual(before, { switchboardFound: "no", state: "inactive" });
+  assert.deepEqual(before, { state: "inactive" });
   await host.setSettings(switchTo(savedDocument(host, { activeIn: "not-here" })));
   assert.equal((await status(host)).state, "active");
 });
 
-// MT6: a new host never had Switchboard, so the document as Paseo creates it (where the job is, not set) gives the job
-// to this plugin; with Switchboard on the host it stays Switchboard's until the owner switches.
-test("MT6: on a host without Switchboard the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen target", async (t) => {
+// MT6: the document as Paseo creates it (where the job is, not set) gives the job to this plugin, on any host.
+test("MT6: the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen target", async (t) => {
   const host = createHost();
   await started(t, host);
-  assert.deepEqual(await status(host), { switchboardFound: "no", state: "active" });
+  assert.deepEqual(await status(host), { state: "active" });
   const port = await freePort();
   await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
   await until(async () => !(await bindable(port)), "the part holds the port");
   assert.equal((await status(host)).state, "active");
 });
 
-test("MT6: on a host with Switchboard the document as Paseo creates it leaves the job with Switchboard: nothing is bound", async (t) => {
+test("MT6: with Switchboard's folders on the host, the document as Paseo creates it gives the job to this plugin: it binds the listen target and the status is active", async (t) => {
   const host = createHost();
-  withSwitchboard(host);
+  mkdirSync(join(host.dir, "plugin-settings", "switchboard"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(host.dir, "plugin-data", "switchboard"), { recursive: true, mode: 0o700 });
   const port = await freePort();
   await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
-  assert.deepEqual(await status(host), { switchboardFound: "yes", state: "inactive" });
-  assert.equal(await bindable(port), true, "the part leaves the port alone");
-  const opened = await host.open(openRequest("agent-1"));
-  assert.equal(opened.env.SWITCHBOARD_BADGE, undefined);
+  await until(async () => !(await bindable(port)), "the part holds the port");
+  assert.deepEqual(await status(host), { state: "active" });
+  assert.ok((await host.open(openRequest("agent-1"))).env.SWITCHBOARD_BADGE, "a badge: the part does the job");
 });
 
-test("MT6: where the host can't be looked at (Paseo's plugin-data folder not readable), the job counts as Switchboard's for the start, and the log says why", async (t) => {
-  const host = createHost();
-  const folder = join(host.dir, "plugin-data");
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  chmodSync(folder, 0o000);
-  t.after(() => chmodSync(folder, 0o700));
-  await started(t, host);
-  assert.equal((await status(host)).state, "inactive");
-  // The start's line once; the status RPC's own line (L2) is another.
-  assert.equal(host.logs.filter((line) => line.includes("the job stays Switchboard's until the next start")).length, 1, host.logs.join("\n"));
-});
-
-test("MT6: turned off on a host without Switchboard (where the job is set to Switchboard's), the part stays off", async (t) => {
+test("MT6: turned off, the part stays off and leaves the listen target alone", async (t) => {
   const host = createHost();
   const port = await freePort();
   await started(t, host, { activeIn: "not-here", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
@@ -315,7 +301,7 @@ test("MT6: turned off on a host without Switchboard (where the job is set to Swi
 test("TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the job", async (t) => {
   const host = createHost();
   const port = await freePort();
-  // A new host without Switchboard: the document as Paseo creates it gives the job here (MT6).
+  // The document as Paseo creates it gives the job here (MT6).
   await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
   await until(async () => (await status(host)).state === "active", "the part does the job");
   host.fail.settingsRead = true;
@@ -326,19 +312,6 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
   assert.equal(await bindable(port), false, "the part still holds the port");
   host.fail.settingsRead = false;
   assert.equal((await status(host)).state, "active");
-});
-
-test("L2: whether Switchboard is on the host, where a path can't be looked at, is answered unread, not found, with a log line", async (t) => {
-  const host = createHost();
-  const settingsDir = join(host.dir, "plugin-settings");
-  mkdirSync(settingsDir, { mode: 0o700 });
-  // A folder no one may look into: its entries can't be looked at (EACCES).
-  chmodSync(settingsDir, 0o000);
-  t.after(() => chmodSync(settingsDir, 0o700));
-  await started(t, host);
-  assert.equal((await status(host)).switchboardFound, "unread");
-  assert.equal((await status(host)).switchboardFound, "unread");
-  assert.equal(host.logs.filter((line) => line.includes("takeover's status") && line.includes("EACCES")).length, 1, host.logs.join("\n"));
 });
 
 test("TK5: turning off closes the listener and frees the port; the part does nothing then", async (t) => {

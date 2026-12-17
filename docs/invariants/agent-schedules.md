@@ -50,8 +50,8 @@ surrogate turned into U+FFFD.
   enabled for stage 1"
 - "blocker: a mark that names Beta but is signed for Alpha verifies for nobody: not for Alpha's agents, not for Beta's,
   not on the settings page"
-- "a schedule Switchboard created is listed, counted and deletable here: its mark verifies with the secret taken over"
-- "a schedule Switchboard created can be deleted on the settings screen"
+- "a schedule made with the stored secret is listed, counted and deletable here: its mark verifies"
+- "a schedule made with the stored secret can be deleted on the settings screen"
 - "blocker: a schedule with Switchboard's name but no valid mark is never deleted, by an agent or on the settings
   screen"
 - "blocker: the delete RPC refuses any ID that is not an agent schedule with a valid mark, without a CLI delete"

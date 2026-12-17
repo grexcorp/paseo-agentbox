@@ -1,7 +1,7 @@
 // The seam of the Switchboard part (`server/switchboard/index.ts`) and its read layer
 // (`server/switchboard/reads.ts`): `createPlugin` starts the part once, after the vault's hooks, and its stop
-// waits for the part's `close()`; the part registers the messages document and opens its keys; while
-// Switchboard still does the job, the part runs only the CLI's schedule list, only reads Paseo, starts no
+// waits for the part's `close()`; the part registers the messages document and opens its keys; while the
+// job is turned off, the part runs only the CLI's schedule list, only reads Paseo, starts no
 // listener and writes only the keys of a start with no stored secret (SC2); a key folder it cannot use is
 // logged once and keeps it off; a read over its time limit fails closed.
 import { test, type TestContext } from "node:test";
@@ -115,7 +115,7 @@ test("the plugin's part registers the messages document and opens its keys in th
 });
 
 /**
- * The part's settings while Switchboard still does the job, with every stage switched on there: stage 2 on a port
+ * The part's settings while the job is turned off, with every stage switched on: stage 2 on a port
  * that was free a moment before, so a part that ignored where the job is would open a listener on it.
  */
 const switchboardDoesTheJob = (listenPort: number) => ({
@@ -160,7 +160,7 @@ const RPC_INPUTS: Record<string, unknown> = {
   [takeoverStatusRpc.name]: {},
 };
 
-/** The RPCs that would change something: while Switchboard does the job, they refuse with one sentence. */
+/** The RPCs that would change something: while the job is turned off, they refuse with one sentence. */
 const CHANGING_RPCS = new Set([setTokenRpc.name, deleteAgentScheduleRpc.name]);
 
 /**
@@ -187,7 +187,7 @@ const HOOK_PAYLOADS: Record<string, unknown> = {
 };
 
 /**
- * The only Paseo calls the part may make here while Switchboard does the job: the agent and project list (the schedules
+ * The only Paseo calls the part may make here while the job is turned off: the agent and project list (the schedules
  * and threads RPCs) and the provider list (the lists and pair-notes RPCs). No thread is open, so the threads RPC reads
  * no origin agent.
  */
@@ -222,7 +222,7 @@ const FIRST_START = [".", "switchboard", join("switchboard", "fingerprint"), joi
 const TOKEN_HASH = join("switchboard", "token-sha256");
 
 /**
- * Starts the part while Switchboard does the job, on a data folder `seed` fills first, and waits until the
+ * Starts the part while the job is turned off, on a data folder `seed` fills first, and waits until the
  * keys landed and the settings applied: the start may only make the data folder private, write the secret and
  * fingerprint and remove a token hash; every other entry `seed` left stays as it was. Then calls every RPC the part
  * registers, fires every hook it registers and an agent's start, checks that no listener is open while the part
@@ -309,11 +309,11 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   return { dir, seeded };
 }
 
-test("SC2: while Switchboard does the job, the part's RPCs, hooks and an agent's start run only the CLI's schedule list, only read Paseo, start no listener and write only a first start's keys", async (t: TestContext) => {
+test("SC2: while the job is turned off, the part's RPCs, hooks and an agent's start run only the CLI's schedule list, only read Paseo, start no listener and write only a first start's keys", async (t: TestContext) => {
   await inactiveStart(t, (dataDir) => assert.ok(!existsSync(dataDir), "a first start: no data folder yet"));
 });
 
-test("SC2: while Switchboard does the job, a start with only a token hash stored removes it and writes a new secret and fingerprint, and the part then acts as on a first start", async (t: TestContext) => {
+test("SC2: while the job is turned off, a start with only a token hash stored removes it and writes a new secret and fingerprint, and the part then acts as on a first start", async (t: TestContext) => {
   const { dir } = await inactiveStart(t, (dataDir) => {
     mkdirSync(join(dataDir, "switchboard"), { recursive: true, mode: 0o700 });
     writeFileSync(join(dataDir, TOKEN_HASH), sha256("service-token-1").toString("hex"), { mode: 0o600 });
@@ -323,7 +323,7 @@ test("SC2: while Switchboard does the job, a start with only a token hash stored
   assert.match(readFileSync(join(dir, "switchboard", "secret"), "utf8"), /^[0-9a-f]{64}$/, "a new secret");
 });
 
-test("SC2: while Switchboard does the job, a start with only a fingerprint stored replaces it with one that belongs to a new secret", async (t: TestContext) => {
+test("SC2: while the job is turned off, a start with only a fingerprint stored replaces it with one that belongs to a new secret", async (t: TestContext) => {
   const fingerprint = join("switchboard", "fingerprint");
   const { dir, seeded } = await inactiveStart(t, (dataDir) => {
     mkdirSync(join(dataDir, "switchboard"), { recursive: true, mode: 0o700 });
@@ -333,7 +333,7 @@ test("SC2: while Switchboard does the job, a start with only a fingerprint store
   assert.notEqual(readFileSync(join(dir, fingerprint), "utf8"), seeded[fingerprint]?.content, "the fingerprint left without its secret is replaced");
 });
 
-test("SC2: while Switchboard does the job, a first start in a data folder others can open makes it private and leaves the vault's files there as they are", async (t: TestContext) => {
+test("SC2: while the job is turned off, a first start in a data folder others can open makes it private and leaves the vault's files there as they are", async (t: TestContext) => {
   await inactiveStart(t, (dataDir) => {
     mkdirSync(dataDir, { recursive: true });
     chmodSync(dataDir, 0o755);
@@ -364,7 +364,6 @@ test("a key folder the part cannot use is logged once, without a path, and chang
     data: new DataFolder(dir, stop),
     stop,
     cli: new PaseoCli({ stop, env: {} }),
-    env: {},
     now: () => new Date(NOW),
     log: (line) => host.logs.push(line),
   });
@@ -401,7 +400,6 @@ test("keys that do not belong together are logged as such, holding neither value
       data: new DataFolder(dir, stop),
       stop,
       cli: new PaseoCli({ stop, env: {} }),
-      env: {},
       now: () => new Date(NOW),
       log: (line) => logs.push(line),
     });

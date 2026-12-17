@@ -63,7 +63,7 @@ const NOW = new Date("2026-12-05T13:00:00.000Z");
 const VALUES: Settings = { ...settingsSchema.parse({}), schedules: [{ scheduleId: ROW.id, push: true }], activeIn: "agent-vault" };
 const OFF: Settings = { ...VALUES, schedules: [] };
 /** The takeover's status with the job here, Switchboard found and copied from. */
-const ACTIVE: TakeoverStatus = { switchboardFound: "yes", state: "active" };
+const ACTIVE: TakeoverStatus = { state: "active" };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
@@ -459,7 +459,7 @@ test("RT2: the tab's one sentence is the phase's, as in every tab: off where it 
   const phase = (values: Settings, value: TakeoverStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
   assert.deepEqual(phase(off, { ...ACTIVE, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
   // Turned on, while another program still holds the port: the tab can be used, and says what it waits for.
-  const starting = runsView(input({ status: { state: "read", value: { ...ACTIVE, state: "waiting-for-switchboard" } } }));
+  const starting = runsView(input({ status: { state: "read", value: { ...ACTIVE, state: "starting" } } }));
   assert.deepEqual([starting.active, starting.phase], [true, { text: "Agent Vault is starting this job. The Messages tab says what it waits for.", jump: true }]);
 });
 

@@ -611,7 +611,7 @@ test("MT1, A-N1: on a host without Switchboard a delete refused while another pr
   await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => other.close(() => resolve())));
   await settle({ listenPort: (other.address() as AddressInfo).port });
-  await until(async () => (await host.rpc(takeoverStatusRpc.name, {})).state === "waiting-for-switchboard", "the part waits for the port");
+  await until(async () => (await host.rpc(takeoverStatusRpc.name, {})).state === "starting", "the part waits for the port");
   await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => {
     assert.doesNotMatch(error.message, /Switchboard/);
     return true;

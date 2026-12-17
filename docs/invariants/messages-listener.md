@@ -131,7 +131,7 @@ saved meanwhile, which the part is still to bind, refuses nothing.
 - "with the settings unread, the token is not set"
 - "with the private folder refused, the token cannot be set and the screen is told so"
 - "SL5: a Turn Off saved while token.set waits in the keys' queue behind another token write refuses the token, and it
-  stores nothing" in `test/sb-takeover.test.ts`
+  stores nothing" in `test/sb-job.test.ts`
 - "SL5: a listen port saved right before the token's write has its turn in the keys' queue still lets the token be
   stored" in `test/sb-token.test.ts`
 - "token.set: the job is turned off after any call, also while the change waits in the keys' queue behind
