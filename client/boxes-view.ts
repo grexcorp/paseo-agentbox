@@ -1,6 +1,6 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import { boxActionArgv, NO_BOX, STANDARD_ARG, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
-import { boxKey, groupOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
+import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import type { BoxProfile } from "../shared/box-profiles";
 import {
   BOX_NAME_PATTERN,
@@ -257,7 +257,14 @@ interface Activity {
   notices: RowNotice[];
 }
 
-function activityOf(name: string, answer: BoxesResult, tab: TabState, atProject: boolean): Activity {
+/** The first job of each name in the answer, as a walk with `find` would meet it: one map per view, not a walk per row. */
+function jobsByName(jobs: readonly BoxJob[]): Map<string, BoxJob> {
+  const byName = new Map<string, BoxJob>();
+  for (const job of jobs) if (!byName.has(job.name)) byName.set(job.name, job);
+  return byName;
+}
+
+function activityOf(name: string, answer: BoxesResult, jobs: ReadonlyMap<string, BoxJob>, tab: TabState, atProject: boolean): Activity {
   const notices: RowNotice[] = [];
   const refusal = tab.refusals.get(name);
   if (refusal) {
@@ -268,7 +275,7 @@ function activityOf(name: string, answer: BoxesResult, tab: TabState, atProject:
       details: refusal.details,
     });
   }
-  const job = answer.jobs.find((j) => j.name === name);
+  const job = jobs.get(name);
   const pending = tab.pending.get(name) ?? null;
   if (job && underWay(job, answer.checkedAt)) return { busy: job.action, notices: [] };
   if (pending !== null) return { busy: pending, notices: [] };
@@ -440,8 +447,16 @@ function sectionsOf(rows: readonly BoxRow[], others: readonly BoxRow[], saved: B
     rows: members,
     empty: { label: BOX_TEXTS.groupEmpty, hint: null },
   });
-  const sections = saved.groups.map((g) => section(g.id, g.name, all.filter((r) => groupOf(saved, r.group)?.id === g.id)));
-  const rest = all.filter((r) => groupOf(saved, r.group) === null);
+  // Each row into its group's list in one pass, in the rows' order: not a walk over all rows per group.
+  const groupOf = groupsOf(saved);
+  const members = new Map<string, BoxRow[]>(saved.groups.map((g) => [g.id, []]));
+  const rest: BoxRow[] = [];
+  for (const r of all) {
+    const group = groupOf(r.group);
+    if (group === null) rest.push(r);
+    else members.get(group.id)!.push(r);
+  }
+  const sections = saved.groups.map((g) => section(g.id, g.name, members.get(g.id)!));
   if (rest.length > 0) sections.push(section(OTHER_SECTION, BOX_TEXTS.other, rest));
   return sections;
 }
@@ -457,9 +472,10 @@ export function boxesView(
   const twice = typeof answer === "string" || !answer.available ? new Set<string>() : namesTwice(answer.boxes);
   const keys = projectKeys(projects, twice);
   const saved = groups.saved === "unread" ? null : groups.saved;
+  const groupOf = saved === null ? null : groupsOf(saved);
   const place = (group: string | null): Place => ({
     group,
-    move: saved === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(saved, group)?.name ?? null),
+    move: groupOf === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(group)?.name ?? null),
   });
   const projectPlace = (id: string) => place(keys.get(id) ?? null);
   const boxPlace = (name: string) => place(twice.has(name) ? null : boxKey(name));
@@ -511,12 +527,13 @@ export function boxesView(
     });
   }
   const overview = boxesForProjects(projects, answer.boxes);
+  const jobs = jobsByName(answer.jobs);
   const rows = overview.projects.map(({ id, match }, index): BoxRow => {
     const { title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
-    if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, tab, true), answer.profiles);
+    if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, jobs, tab, true), answer.profiles);
     const name = boxNameOf(rootPath);
-    if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, tab, true), null);
+    if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, jobs, tab, true), null);
     return {
       ...base,
       name: null,
@@ -540,7 +557,7 @@ export function boxesView(
       },
       box.name,
       box,
-      activityOf(box.name, answer, tab, false),
+      activityOf(box.name, answer, jobs, tab, false),
       answer.profiles,
     ),
   );
@@ -549,7 +566,7 @@ export function boxesView(
   const known = [...answer.jobs.map((j) => j.name), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, answer, tab, false);
+    const activity = activityOf(name, answer, jobs, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(boxRow({ key: boxRowKey(name), ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity, null));
   }

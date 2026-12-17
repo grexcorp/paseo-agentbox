@@ -100,6 +100,8 @@ without groups the sections are "Projects" and "Other boxes" as before.
 - "G5: no two rows share a group key, for any box list, jobs, projects and groups"
 - "no two rows share a row key, also when the box list names a box twice"
 - "G5: with or without groups, every row the tab has is shown in exactly one section"
+- "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's
+  Move names its group"
 - plus the examples "without groups the tab has its two sections as before, and offers New Group and Move to Group" and
   "with groups: a section per group in the order made, with its count, then Other; an empty group says how to fill it"
 
