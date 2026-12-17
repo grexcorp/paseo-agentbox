@@ -398,7 +398,7 @@ function stringArrayOrNull(value: unknown): string[] | null {
 /** The read of a catalog past `MAX_CATALOG`, which fails rather than leave services out. */
 function tooManyServices(count: number): InfisicalError {
   return new InfisicalError(
-    `Infisical lists ${count} services for this host's identity, more than the ${MAX_CATALOG} the plugin reads; grant it fewer for sessions to start again.`,
+    `Infisical lists ${count} services for this host's identity, more than the ${MAX_CATALOG} the plugin reads; grant it fewer for the plugin to read its services again.`,
     200,
     null,
   );

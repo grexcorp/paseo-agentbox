@@ -85,7 +85,7 @@ test("the catalog is read whole up to MAX_CATALOG services, and a longer one fai
     const message = await refusal(over.client.listServices());
     assert.equal(
       message,
-      `Infisical lists ${total} services for this host's identity, more than the ${MAX_CATALOG} the plugin reads; grant it fewer for sessions to start again.`,
+      `Infisical lists ${total} services for this host's identity, more than the ${MAX_CATALOG} the plugin reads; grant it fewer for the plugin to read its services again.`,
     );
     assert.deepEqual(over.asked, [0], "no page is read after the one that says the size");
   }
