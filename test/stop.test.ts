@@ -28,6 +28,7 @@ import {
   until,
   waitAsLongAgain,
   boundChecked,
+  NEVER_FIRING,
   type PluginApi,
   type SettingsState,
 } from "./harness";
@@ -116,6 +117,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
     later: () => () => undefined,
+    boundClock: NEVER_FIRING,
     claudeProbe: async (url) => {
       probes.push(url);
       return { status: 200, headers: {} };

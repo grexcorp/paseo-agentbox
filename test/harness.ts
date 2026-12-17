@@ -10,6 +10,7 @@ import { settingsDefinition as messagesDefinition, settingsSchema as messagesSch
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { BOUND_PASSED } from "../server/stop";
+import { MONOTONIC, type Clock } from "../server/deadline";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 
 type Handler = (payload: any, context: any) => Promise<any>;
@@ -30,12 +31,22 @@ export function boundChecked(write: (line: string) => void): (line: string) => v
   };
 }
 
-const checkPastBound = () => {
+/** Fails with every line `boundChecked` caught since it last looked, each naming the hook and its bound; empties the list. */
+export const checkPastBound = () => {
   const lines = pastBound.splice(0);
-  assert.deepEqual(lines, [], "a hook handler ran past its own bound (HookShare.boundMs)");
+  assert.deepEqual(lines, [], `a hook handler ran past its own bound (HookShare.boundMs): ${lines.join(" | ")}`);
 };
 afterEach(checkPastBound);
 after(checkPastBound);
+
+/**
+ * The clock for `createPlugin`'s `boundClock` in a test whose `later` never fires by itself: real time, with timers
+ * that never fire either. There `later` never ends a hook handler at its own bound (`answerWithin`), so the handler
+ * runs as long as its work does; measured on real time, a busy machine would make it pass a bound that nothing in the
+ * test ends it at. A test that fires `later`'s timers by hand keeps the monotonic clock, so a handler that does not
+ * answer at its bound when `later` fires it still fails.
+ */
+export const NEVER_FIRING: Clock = { now: MONOTONIC.now, timer: () => () => undefined };
 
 /** `items[i]` (counted from the end when negative); fails the test when there is no such item. */
 export function nth<T>(items: readonly T[], i: number): T {

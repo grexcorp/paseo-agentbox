@@ -48,6 +48,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
+import type { Clock } from "./deadline";
 import { answerWithin, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
@@ -107,6 +108,11 @@ export interface PluginDeps {
   switchboard?: typeof createSwitchboard;
   /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
   budgetTimer?: Timer;
+  /**
+   * The clock each hook handler's own bound (`HookShare.boundMs`) is measured on, as `PluginStop`'s `clock`; the
+   * monotonic one by default, replaceable for tests whose `later` never ends a handler at its bound.
+   */
+  boundClock?: Clock;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -240,7 +246,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new PluginStop({ timer: deps.budgetTimer, log });
+  const stop = new PluginStop({ timer: deps.budgetTimer, clock: deps.boundClock, log });
   const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);

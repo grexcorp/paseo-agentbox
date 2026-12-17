@@ -87,7 +87,9 @@ never keeps Paseo from calling the next (the Switchboard part's stage 1, with it
 - "RB2: an open whose account decision has passed its bound starts no lookup of the agent's model and no check after it"
   (`test/claude.plugin.test.ts`)
 - "RB2: a hook handler still running past its own bound is measured: the stop logs one line that names the hook, and
-  none for a handler that keeps it" (`test/call-budget.test.ts`)
+  none for a handler that keeps it", "RB2: a hook handler's own bound is measured on the clock the plugin is handed
+  (boundClock), not on real time", "RB2: a hook handler past its own bound fails the test with the line that names the
+  hook and the bound" (`test/call-budget.test.ts`)
 
 ### RB3
 

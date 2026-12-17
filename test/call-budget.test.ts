@@ -17,7 +17,8 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { createHarness, openRequest, until, boundChecked } from "./harness";
+import { createHarness, openRequest, until, boundChecked, checkPastBound, NEVER_FIRING } from "./harness";
+import type { Clock } from "../server/deadline";
 import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
@@ -131,6 +132,8 @@ interface Options {
   /** The answer of a Claude account check, by account and model (null for the general check); undefined hangs. */
   answer?: (account: string, model: string | null) => CheckAnswer | undefined;
   now?: () => number;
+  /** The clock each hook handler's own bound is measured on (`boundClock`); the monotonic one when not given. */
+  boundClock?: Clock;
 }
 
 /**
@@ -220,6 +223,7 @@ function start(t: TestContext, options: Options = {}) {
     hookBudgetMs: 100,
     dataDir: join(h.dir, "data"),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.boundClock ? { boundClock: options.boundClock } : {}),
     createApi: nothingAnswers,
     fetchCa: () => never(),
     connectionTest: { createApi: nothingAnswers, fetchCa: () => never() },
@@ -508,6 +512,29 @@ test("RB2: a hook handler still running past its own bound is measured: the stop
   assert.equal(lines.length, 1, "logged once");
 });
 
+test("RB2: a hook handler's own bound is measured on the clock the plugin is handed (boundClock), not on real time", async (t) => {
+  // A clock whose timers the test sees and never fires, as a test whose `later` never fires needs it.
+  const set: number[] = [];
+  const boundClock: Clock = { now: NEVER_FIRING.now, timer: (ms) => (set.push(ms), () => undefined) };
+  const seen = registered(t);
+  const run = start(t, { vault: false, boundClock });
+  // Paseo's metadata write hangs, and `later` never ends the handler at its bound: its work outlasts the bound.
+  run.state.hang = true;
+  const { share } = seen.find((r) => r.name === "workspace.create.after")!;
+  const handler = run.h.hookHandlers().find(([hook]) => hook === "workspace.create.after")![1];
+  const answer = watched(handler(ANY_HOOK));
+  await until(() => set.includes(share.boundMs + BOUND_SLACK_MS), "the bound is measured on the clock handed in");
+  assert.equal(answer.done, false, "the handler still runs");
+  run.timers.filter((x) => x.ms === share.boundMs && !x.cancelled).forEach((x) => x.run());
+  await until(() => answer.done, "the handler answers once `later` ends it at its bound");
+});
+
+test("RB2: a hook handler past its own bound fails the test with the line that names the hook and the bound", () => {
+  const line = boundPassedText("agent.turn.after", 1_000);
+  boundChecked(() => undefined)(line);
+  assert.throws(checkPastBound, (error: Error) => error.message.includes(line));
+});
+
 test("RB2: a hook handler whose own bound and the margin would pass its share cannot be registered", () => {
   const host = new PluginStop().host(createHarness({}).server);
   const handler = async () => undefined;
@@ -564,6 +591,7 @@ function registrations(t: TestContext) {
     dataDir: join(h.dir, "data"),
     every: () => () => undefined,
     later: () => () => undefined,
+    boundClock: NEVER_FIRING,
   });
   t.after(stop);
   return { h, seen };
