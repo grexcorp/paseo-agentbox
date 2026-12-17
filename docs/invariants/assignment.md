@@ -142,7 +142,9 @@ a quarter of it.
   and taking a left-out one" (`test/assignment.cost.test.ts`)
 - "A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget when there are none, and when each two share
   a host" (`test/assignment.cost.test.ts`)
-- the behaviour of each is A1 to A8's, unchanged
+- the behavior of each is that of A1 to A8, unchanged: their tests in `test/assignment.properties.test.ts`, and in
+  `test/units.test.ts`: "conflicts only on identical host:port keys" and "bundles: expand, describe, whole and single
+  switches"
 
 ### A10
 
@@ -154,5 +156,5 @@ catalog.
 
 **Test:**
 
-- "the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page, naming
-  its size" (`test/infisical-client.test.ts`)
+- "A10: the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page,
+  naming its size" (`test/infisical-client.test.ts`)

@@ -74,7 +74,7 @@ const listed = (i: number) => ({ name: `svc-${String(i).padStart(5, "0")}`, type
 const pages = (total: number) => (offset: number, limit: number) =>
   Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, k) => listed(offset + k));
 
-test("the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page, naming its size", async () => {
+test("A10: the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page, naming its size", async () => {
   const whole = catalogOf(MAX_CATALOG, pages(MAX_CATALOG));
   const services = await whole.client.listServices();
   assert.equal(services.length, MAX_CATALOG);
