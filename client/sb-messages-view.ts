@@ -58,7 +58,6 @@ export const MESSAGES_TEXTS = {
       hint: "Once the checklist is done, Switchboard can go: remove it in Paseo's plugin list if it is still there.",
       /** From Switchboard, once it is gone from the host. */
       moved: "Moved here from Switchboard.",
-      /** Nothing copied: turned on here, also where a Switchboard folder is found since. */
       fresh: "Turned on on this host.",
       /** While where the job came from can't be read, so whether Turn Off is offered can't be told. */
       unread: "Where this job came from can't be read right now; the plugin log says why.",
@@ -300,15 +299,15 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
     case "keys-refused-alone":
       return { ...view, ...T.keysRefusedAlone, actions: ["turn-off"] };
     case "done": {
+      const origin = originOf(status.value);
       const imported = status.value.imported;
       const copiedAt = imported.state !== "at" || Number.isNaN(Date.parse(imported.at)) ? null : clock(Date.parse(imported.at), now);
       const pill = values.stage2Enabled ? ({ tone: "success", word: "Working" } as const) : ({ tone: "muted", word: "Off" } as const);
-      // Where the job came from picks whether Turn Off is offered: wherever nothing was copied, whatever a Switchboard
-      // folder found since says; while that can't be read, it is not.
-      if (imported.state === "never") {
+      // Where the job came from picks whether Turn Off is offered; while it can't be read, it is not.
+      if (origin === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
+      if (origin === "here") {
         return { ...view, title: T.done.title, hint: T.done.fresh, pill, more: { copiedAt: null, action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } } };
       }
-      if (originOf(status.value) === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
       const hint = status.value.switchboardFound === "yes" ? T.done.hint : T.done.moved;
       return { ...view, title: T.done.title, hint, pill, more: copiedAt === null ? null : { copiedAt, action: null } };
     }
