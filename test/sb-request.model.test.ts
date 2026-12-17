@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
+import { requestText } from "../server/switchboard/texts";
 import { propertyOptions } from "./property";
 import { OWNER_AGENTS, TARGET_NAMES, World, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
 
@@ -202,4 +203,46 @@ test("request model: a 429 rests on the count when the request read it, not when
   const world = await runModel(replay(order), events, { paseo: [], cli: [] });
   assert.ok(world.story.includes('answer #4: 429 {"error":"too many requests"}'), world.story.join("\n"));
   assert.deepEqual(world.violations, []);
+});
+
+// Seeds -849049631 and -1949723660: a message's agent create ran over its time limit, the request was answered 404,
+// the plugin's stop began, and only then did the create complete. The late clean-up then leaves the agent open, as the
+// stop has begun, and logs so; I7 excuses that agent only by that line, for that agent, written after the stop began.
+test("request model: a message agent created only after the stop began is excused from I7 by its log line alone", async () => {
+  const events: ModelEvent[] = [
+    { t: "message", from: 0, to: "Beta", body: "ok" },
+    { t: "time", ms: 30_000 },
+    { t: "restart" },
+  ];
+  // The message's calls up to its create, then the time limit, the restart, and only then the create's answer.
+  const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 15, 22, 21];
+  const left = requestText.lateAgent("created-1", { kind: "stopped" });
+  const run = (edit: (logs: string[], at: number) => void) =>
+    runModel(replay(order), events, { paseo: [], cli: [] }, (world) => {
+      const at = world.host.logs.indexOf(left);
+      assert.ok(at >= 0, world.host.logs.join("\n"));
+      edit(world.host.logs, at);
+    });
+
+  const world = await run(() => undefined);
+  const story = world.story.join("\n");
+  assert.ok(story.indexOf("plugin stop #1") < story.indexOf("agent.create for request #3: answers"), story);
+  assert.deepEqual(world.violations, []);
+  assert.equal(world.outcomes.get("I7 excused: late create after the stop began"), 1);
+
+  const edits: Array<[string, (logs: string[], at: number) => void]> = [
+    ["without the line", (logs, at) => void logs.splice(at, 1)],
+    ["with the line of another agent", (logs, at) => void (logs[at] = requestText.lateAgent("created-2", { kind: "stopped" }))],
+    ["with a line that says it was archived", (logs, at) => void (logs[at] = requestText.lateAgent("created-1", { kind: "archived" }))],
+    ["with the line written before the stop began", (logs, at) => void logs.unshift(...logs.splice(at, 1))],
+  ];
+  for (const [what, edit] of edits) {
+    const other = await run(edit);
+    assert.deepEqual(
+      other.violations.map((v) => v.inv),
+      ["I7"],
+      `${what}:\n${other.story.join("\n")}`,
+    );
+    assert.match(other.violations[0]!.message, /^message agent created-1 is open/, what);
+  }
 });

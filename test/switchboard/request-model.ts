@@ -46,10 +46,12 @@
 // Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
 //
-// Two narrowings of I7, for agents the plugin cannot archive: an agent of a message the plugin was
+// Three narrowings of I7, for agents the plugin cannot archive: an agent of a message the plugin was
 // handling when it stopped (with the Paseo API disposed, it can be left open with or without a
-// record, or appear later), and an agent whose archive Paseo refused, when the log says so. One left
-// with a record that verifies can still reply under its thread's rules (invariant SX7).
+// record, or appear later); an agent whose create completed after its message was refused and after
+// the stop began, when the log says the late clean-up left it, in a line written after that stop
+// began; and an agent whose archive Paseo refused, when the log says so. One left with a record that
+// verifies can still reply under its thread's rules (invariant SX7).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
@@ -59,6 +61,7 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type fc from "fast-check";
+import { requestText } from "../../server/switchboard/texts";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
 import { createHost, openPart, type FakeAgent, type Host, type PacedCall } from "./harness";
@@ -398,6 +401,8 @@ export class World {
   private stopPlugin: (() => Promise<void>) | null = null;
   /** The stops under way. */
   private readonly stops = new Set<Promise<void>>();
+  /** How many lines the log held when each plugin instance's stop began, by instance. */
+  private readonly stopBegan = new Map<number, number>();
   /** The run's events, for the report when a stop does not end (`runModel` sets them). */
   events: readonly ModelEvent[] = [];
   private clock = Date.parse(NOW);
@@ -679,6 +684,7 @@ export class World {
     this.live = 0;
     this.stopPlugin = null;
     for (const ex of this.exchanges) if (ex.instance === instance && !ex.ended) ex.cut = true;
+    this.stopBegan.set(instance, this.host.logs.length);
     this.note(`plugin stop #${instance}`);
     await als.run({ instance, what: "stop" }, () => stop?.());
     this.note(`plugin stopped #${instance}`);
@@ -1331,6 +1337,13 @@ export class World {
         this.note(`(message agent ${id} is open: Paseo refused its archive)`);
         continue;
       }
+      // Narrowed: its create completed after the time limit, its message already refused, and after the stop of the
+      // plugin that made it began, so the late clean-up left it; the log says so, in a line written after that stop began.
+      if (this.leftAtStop(id, thread.creator)) {
+        this.count("I7 excused: late create after the stop began");
+        this.note(`(message agent ${id} is open: its create completed after the stop began)`);
+        continue;
+      }
       const ws = agent.workspaceId ? this.host.workspaces.get(agent.workspaceId) : undefined;
       const record = agent.metadata["switchboard/thread"] as Record<string, unknown> | undefined;
       const placed = ws?.projectId === thread.toProject;
@@ -1347,6 +1360,16 @@ export class World {
         this.violate("I7", `message agent ${id} is open, ${placed ? "placed in its target project" : "not placed in its target project"}, ${record === undefined ? "without a thread record" : valid ? "with a valid record" : "with a record that does not verify"}`);
       }
     }
+  }
+
+  /**
+   * Whether the log says that agent `id`, created late for request `n`, was left as the stop had begun, in a line
+   * written after the stop of the plugin instance that handled `n` began.
+   */
+  private leftAtStop(id: string, n: number): boolean {
+    const instance = this.exchanges.find((e) => e.n === n)?.instance;
+    const began = instance == null ? undefined : this.stopBegan.get(instance);
+    return began !== undefined && this.host.logs.indexOf(requestText.lateAgent(id, { kind: "stopped" }), began) >= 0;
   }
 
   // ---- helpers ----
@@ -1388,9 +1411,10 @@ export class World {
 
 /**
  * Runs `events` against a fresh plugin, with every event start and every answer decided by the
- * scheduler, until everything has settled; then I7 and a stop.
+ * scheduler, until everything has settled; then I7 and a stop. `atEnd`, for a fixed test, changes the
+ * settled world right before I7.
  */
-export async function runModel(s: fc.Scheduler, events: ModelEvent[], faults: Faults): Promise<World> {
+export async function runModel(s: fc.Scheduler, events: ModelEvent[], faults: Faults, atEnd?: (world: World) => void): Promise<World> {
   const world = new World(s, faults);
   world.events = events;
   try {
@@ -1400,6 +1424,7 @@ export async function runModel(s: fc.Scheduler, events: ModelEvent[], faults: Fa
         events.map((e, i) => ({ label: `event ${i + 1}: ${describeEvent(e)}`, builder: async () => world.run(e, i) })),
       );
       await world.drive(() => sequence.done || sequence.faulty);
+      atEnd?.(world);
       await world.finish();
     }
   } finally {

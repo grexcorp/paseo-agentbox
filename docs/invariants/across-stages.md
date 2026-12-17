@@ -94,8 +94,9 @@ No secret (the service token, the secret, a badge, a message text or schedule pr
 
 At the end of a run, every message agent the part created is archived, or placed in its target project with a thread
 record that verifies for it.
-*Narrowed:* an agent of a message under way when the part stopped, and one whose archive Paseo refused when the log says
-so.
+*Narrowed:* an agent of a message under way when the part stopped; one whose create completed after its message was
+refused and after the stop began, when the log says the late clean-up left it (SX1); and one whose archive Paseo refused
+when the log says so.
 An agent left so keeps what its thread record gives: with a record that verifies for it, it can reply under its thread's
 rules (also after a restart with the same keys, and also when the message never reached it); without one, its reply is
 refused (`no-thread`).
