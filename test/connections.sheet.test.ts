@@ -35,10 +35,14 @@ import {
   unapproving,
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
-import { MAX_PROJECTS } from "../shared/settings";
+import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
+import { mapLeast } from "../client/connections-map";
+import { tabProjectsOf } from "../client/tab-projects";
+import { typeScale } from "../client/type-scale";
+import type { ProjectRef } from "@getpaseo/plugin/client";
 import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
-import { anyHost, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE } from "./connections.fixtures";
+import { anyHost, bigModel, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE, withRoutes } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
@@ -882,6 +886,52 @@ test("N14: the lines of the removed projects at the schema's limits are made in 
   };
   assert.equal(removedLines(removed(1000).messages, removed(1000).lists, removed(1000).projects).length, MAX_LIST + 2 * MAX_PROJECTS);
   underOnLongList("removedLines", "projects", REMOVED_BUDGETS, removed, ({ projects, messages, lists }) => removedLines(messages, lists, projects));
+});
+
+/**
+ * Budgets in milliseconds for the agent's options and a provider's default agent, by Paseo's providers (one model
+ * each) and by the models of one provider, and for the tab's projects by Paseo's projects: none of these lists has a
+ * cap, so the sizes go far past any real host. Measured on a quiet machine: the options about 0.1, 0.2 and 4 ms by
+ * providers and 0.1, 0.3 and 3 ms by models, the default agent under 0.2 ms at each; the tab's projects about 1, 8
+ * and 73 ms, and with a walk over the groups per project about 14 ms at 1000 and 920 ms at 10000.
+ */
+const PICK_BUDGETS: Array<[number, number]> = [
+  [100, 15],
+  [1000, 25],
+  [10_000, 60],
+];
+const TAB_PROJECTS_BUDGETS: Array<[number, number]> = [
+  [1000, 15],
+  [10_000, 40],
+  [100_000, 250],
+];
+/**
+ * Budgets in milliseconds for the map's least width, by projects with the cap of services each and of routes: it
+ * counts, so it stays under 0.1 ms at each size, measured on a quiet machine.
+ */
+const MAP_LEAST_BUDGETS: Array<[number, number]> = [
+  [100, 15],
+  [300, 20],
+  [MAX_PROJECTS, 30],
+];
+
+test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a fixed budget: 100, 1000 and 10000 providers or models, 100, 300 and 1000 projects with the cap of services and routes, and 1000, 10000 and 100000 of Paseo's projects", () => {
+  // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
+  const byProviders = (p: number) => ({ lists: manyLists([], p, 1), agent: { provider: `prov${p - 1}`, model: "model-0", mode: "plan" } });
+  const byModels = (m: number) => ({ lists: manyLists([], 1, m), agent: { provider: "prov0", model: `model-${m - 1}`, mode: "plan" } });
+  for (const [unit, make] of [["providers of one model", byProviders], ["models of one provider", byModels]] as const) {
+    underOnLongList("agentOptions", unit, PICK_BUDGETS, make, ({ lists, agent }) => agentOptions(lists, agent));
+    underOnLongList("defaultAgent", unit, PICK_BUDGETS, make, ({ lists, agent }) => defaultAgent(lists, agent.provider));
+  }
+  const scale = typeScale(undefined);
+  underOnLongList("mapLeast", `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`, MAP_LEAST_BUDGETS, (n) => withRoutes(bigModel(n), MAX_LIST, 40), (m) => mapLeast(m, scale));
+  // Paseo's projects, each in a group of its own folder and of its own name, as useTabProjects reads them.
+  const tab = (n: number) => {
+    const refs = range(n).map((i): ProjectRef => ({ kind: "project", key: `host-1:p${i}`, hostId: "host-1", id: `p${i}` }));
+    const groups = (key: (i: number) => string) => refs.map((ref, i) => ({ key: key(i), title: null, color: null, items: [ref] }));
+    return { refs, folders: groups((i) => `/srv/projects/box-${pad(i)}`), names: groups((i) => `Project ${pad(i)}`) };
+  };
+  underOnLongList("tabProjectsOf", "of Paseo's projects", TAB_PROJECTS_BUDGETS, tab, ({ refs, folders, names }) => tabProjectsOf(refs, folders, names));
 });
 
 // ---- The maps give what the walks gave ---------------------------------------------------------

@@ -628,6 +628,22 @@ never its text or a number made of it.
   Date, directly or through a function's parameter, and leaves the plugin's own times and the module"
   (`test/paseo-values.test.ts`)
 
+### N17
+
+The pieces of the tab beside its views that read lists from outside are linear in them too: the agent's options
+(`agentOptions`) and a provider's default agent (`defaultAgent`, `client/connections-sheet-view.ts`) in Paseo's
+providers, models and modes, which have no cap; the map's least width (`mapLeast`, `client/connections-map.ts`) in the
+model's projects, services and routes; and the tab's projects (`tabProjectsOf`, `client/tab-projects.ts`) in Paseo's
+projects and its two groupings of them, which have no cap: each is one pass over its lists or a lookup in a map made
+once, never a walk per item.
+
+**Test:**
+
+- "N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a
+  fixed budget: 100, 1000 and 10000 providers or models, 100, 300 and 1000 projects with the cap of services and
+  routes, and 1000, 10000 and 100000 of Paseo's projects" (`test/connections.sheet.test.ts`, `underOnLongList` in
+  `test/linear-cost.ts`)
+
 The screen (`client/connections-screen.tsx`) has no automated test beyond source checks: N7, N8, N13 (the route reads
 and their pace, one line per kind of row, the route pill's slot and its place on a phone, the tiles two by two on a
 phone, the project nodes' height), and that tile labels are never cut, the search spans the width on a phone, a title takes up to two lines there, every jump, under More and
