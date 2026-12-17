@@ -48,7 +48,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import { answerWithin, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
+import { answerWithin, laterClock, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -234,6 +234,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   const timeLimit = deps.timeLimit ?? budget;
+  /** `later` as a clock: the hook handlers that end at their bound through it are measured on it (`HookShare.clock`). */
+  const onLater = laterClock(deps.later ?? later);
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
   /**
@@ -272,7 +274,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log,
     data,
     every: deps.every ?? every,
-    later: deps.later ?? later,
+    later: onLater.timer,
     probe: deps.claudeProbe,
     ...(deps.claudeAwaited ? { awaited: deps.claudeAwaited } : {}),
     // Answered the way launches answer it; a workspace that cannot be told gets no account.
@@ -614,7 +616,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
     claude.seen(paseo);
     if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-    await answerWithin(stop, deps.later ?? later, NOTE_BOUND_MS, async () => {
+    await answerWithin(stop, onLater.timer, NOTE_BOUND_MS, async () => {
       // Remember it across restarts in two places; Paseo tells plugins only at creation.
       const [file, metadata] = await Promise.allSettled([
         untrusted.add(workspace.id),
@@ -627,7 +629,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         );
       }
     });
-  }, { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS });
+  }, { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS, clock: onLater });
   host.addHook("agent.close.after", async ({ agent }, { paseo }) => {
     claude.seen(paseo);
     manager.untrackAgent(agent.id);

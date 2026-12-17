@@ -39,8 +39,8 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import { Deadline, DeadlineError, MONOTONIC } from "./deadline";
-import { answerWithin, type PaseoCalls, type PluginHost, type StopState } from "./stop";
+import { Deadline, DeadlineError } from "./deadline";
+import { answerWithin, laterClock, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -191,6 +191,8 @@ const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict(
  */
 export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const { now, log } = deps;
+  /** `deps.later` as a clock: an open's account decision is timed on it, and the turn handlers' bounds measured on it. */
+  const onLater = laterClock(deps.later);
   const probe = deps.probe ?? ((url: string, signal?: AbortSignal, model?: string) => realProbe(url, signal, fetch, model));
   const store = new ClaudeStore(deps.data, log);
   const handle = host.registerSettings(claudeSettingsDefinition);
@@ -685,7 +687,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline timed by `later`), and the account
     // is decided with what is known then; a lookup or a check not begun by then is not begun at all, so nothing of
     // this open is left to run later.
-    const bound = Deadline.start(OPEN_ACCOUNT_MS, { now: MONOTONIC.now, timer: deps.later });
+    const bound = Deadline.start(OPEN_ACCOUNT_MS, onLater);
     const within = <T>(work: () => Promise<T>): Promise<T | typeof TIME_UP> =>
       bound.run(Infinity, work).catch((error: unknown) => {
         if (error instanceof DeadlineError) return TIME_UP;
@@ -960,7 +962,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       if (!(await endWait(agent.id)) || own) return;
       log(`agent ${logPart(agent.id)} got a message; it no longer waits for a Claude account`);
     });
-  }, { budgetMs: TURN_BEFORE_SHARE_MS, boundMs: TURN_BEFORE_BOUND_MS });
+  }, { budgetMs: TURN_BEFORE_SHARE_MS, boundMs: TURN_BEFORE_BOUND_MS, clock: onLater });
 
   host.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     seen(paseo);
@@ -970,7 +972,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         log(`could not handle the failed turn of agent ${logPart(agent.id)}: ${logPart(error.message)}`),
       ),
     );
-  }, { budgetMs: TURN_AFTER_SHARE_MS, boundMs: TURN_AFTER_BOUND_MS });
+  }, { budgetMs: TURN_AFTER_SHARE_MS, boundMs: TURN_AFTER_BOUND_MS, clock: onLater });
 
   host.handle(claudeStatusRpc, async (_input, { paseo }) => {
     seen(paseo);

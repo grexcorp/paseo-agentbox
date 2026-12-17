@@ -173,7 +173,17 @@ export interface HookShare {
    * path, a decision with what is known, work handed on) decides before the share runs out.
    */
   boundMs: number;
+  /**
+   * The clock whose timers end the handler at its own bound, which the stop measures the bound on: `laterClock` of
+   * the `later` a handler hands to `answerWithin`, when that alone ends it. The monotonic one when not named (a
+   * handler whose own time limits run on it, also in part, as an open's launch time limit). So a test whose `later` fires only when the test fires it measures no
+   * bound that nothing in the test ends the handler at, and a busy machine cannot make it pass one.
+   */
+  clock?: Clock;
 }
+
+/** A clock on the monotonic clock's time whose timers are `later`'s: what a handler that ends through `later` keeps its bound on. */
+export const laterClock = (later: Timer): Clock => ({ now: MONOTONIC.now, timer: later });
 
 /**
  * Registers a hook handler, as `PluginServerContext.addHook` does, with its share of the request
@@ -286,7 +296,7 @@ export class PluginStop implements Landing, StopState {
 
   /**
    * `options.timer` times the request budget; a timer by default, replaceable for tests. `options.clock` times each
-   * hook handler's own bound, the monotonic clock by default. `options.log` gets the line of a handler still running
+   * hook handler's own bound where its registration names no clock (`HookShare.clock`), the monotonic clock by default. `options.log` gets the line of a handler still running
    * past its bound (`boundPassedText`); without one, nothing is logged (the plugin hands in its log sink).
    */
   constructor(options: { timer?: Timer; clock?: Clock; log?: (line: string) => void } = {}) {
@@ -334,11 +344,12 @@ export class PluginStop implements Landing, StopState {
         this.hookShares.set(name, given + budgetMs);
         const ranOut = Object.hasOwn(LAUNCH_HOOKS, name) ? lateLaunch : nothing;
         const { boundMs } = share;
+        const measuredOn = share.clock ?? this.clock;
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => {
               const deadline = Deadline.start(boundMs, this.clock);
-              return this.measured(name, boundMs, deadline, handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }));
+              return this.measured(name, boundMs, measuredOn, deadline, handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }));
             },
             nothing,
             budgetMs,
@@ -422,14 +433,14 @@ export class PluginStop implements Landing, StopState {
   }
 
   /**
-   * `running`, a handler of `hook` with its own bound of `boundMs`, measured: once it still runs `BOUND_SLACK_MS` after
+   * `running`, a handler of `hook` with its own bound of `boundMs`, measured on `clock`: once it still runs `BOUND_SLACK_MS` after
    * its bound, the stop logs `boundPassedText` once, so a bound only stated, never kept, shows (the test harnesses fail a
    * test that logs it). The handler's `deadline` is let go once it has ended, or once the stop is over.
    */
-  private measured<T>(hook: string, boundMs: number, deadline: Deadline, running: Promise<T>): Promise<T> {
+  private measured<T>(hook: string, boundMs: number, clock: Clock, deadline: Deadline, running: Promise<T>): Promise<T> {
     // Looked at once what was due by then has run (`setImmediate`): a timer that ends the handler at its bound and the
     // measuring one may fire in one turn of the loop (a clock moved on by a test), and the handler then ends just after.
-    const cancel = this.clock.timer(boundMs + BOUND_SLACK_MS, () =>
+    const cancel = clock.timer(boundMs + BOUND_SLACK_MS, () =>
       setImmediate(() => {
         if (!this.measuring.delete(ended)) return;
         const line = boundPassedText(hook, boundMs);

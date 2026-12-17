@@ -30,9 +30,10 @@ export function boundChecked(write: (line: string) => void): (line: string) => v
   };
 }
 
-const checkPastBound = () => {
+/** Fails with every line `boundChecked` caught since it last looked, each naming the hook and its bound; empties the list. */
+export const checkPastBound = () => {
   const lines = pastBound.splice(0);
-  assert.deepEqual(lines, [], "a hook handler ran past its own bound (HookShare.boundMs)");
+  assert.deepEqual(lines, [], `a hook handler ran past its own bound (HookShare.boundMs): ${lines.join(" | ")}`);
 };
 afterEach(checkPastBound);
 after(checkPastBound);

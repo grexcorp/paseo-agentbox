@@ -17,7 +17,7 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { createHarness, openRequest, until, boundChecked } from "./harness";
+import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
 import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
@@ -506,6 +506,72 @@ test("RB2: a hook handler still running past its own bound is measured: the stop
   release();
   await late;
   assert.equal(lines.length, 1, "logged once");
+});
+
+test("RB2: a hook handler is measured on the clock its registration names (HookShare.clock), and on the stop's clock otherwise", async () => {
+  // Two clocks the test moves by hand: the stop's and the one a registration names.
+  const moved = () => {
+    let at = 0;
+    let timers: Array<{ due: number; fire: () => void }> = [];
+    return {
+      now: () => at,
+      timer: (ms: number, fire: () => void) => {
+        const entry = { due: at + ms, fire };
+        timers.push(entry);
+        return () => void (timers = timers.filter((x) => x !== entry));
+      },
+      advance(ms: number) {
+        at += ms;
+        for (const entry of timers.filter((x) => x.due <= at)) {
+          timers = timers.filter((x) => x !== entry);
+          entry.fire();
+        }
+      },
+    };
+  };
+  const stopClock = moved();
+  const named = moved();
+  const lines: string[] = [];
+  const h = createHarness({});
+  const host = new PluginStop({ clock: stopClock, log: (line) => lines.push(line), timer: () => () => undefined }).host(h.server);
+  host.addHook("agent.turn.after", () => never(), { budgetMs: 5_000, boundMs: 1_000, clock: named });
+  host.addHook("agent.turn.before", () => never(), { budgetMs: 5_000, boundMs: 1_000 });
+  const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
+  // Both handlers run on and never answer; their requests' budgets never run out.
+  void h.runHook("agent.turn.after", {});
+  void h.runHook("agent.turn.before", {});
+  stopClock.advance(10_000);
+  await looked();
+  assert.deepEqual(lines, [boundPassedText("agent.turn.before", 1_000)], "only the handler without a clock of its own, on the stop's");
+  named.advance(10_000);
+  await looked();
+  assert.deepEqual(lines.slice(1), [boundPassedText("agent.turn.after", 1_000)], "the other on the clock its registration names");
+});
+
+for (const [name, options] of [
+  ["workspace.create.after", { vault: false }],
+  ["agent.turn.before", { vault: false, claudeReadHangs: true }],
+] as const) {
+  test(`RB2: the handler of ${name}, which ends at its bound through \`later\`, is measured on \`later\`'s timers, not on real time`, async (t) => {
+    const seen = registered(t);
+    const run = start(t, options);
+    // Paseo's calls hang, and \`later\` fires only when the test fires it: the handler's work outlasts its bound.
+    run.state.hang = name === "workspace.create.after";
+    const { share } = seen.find((r) => r.name === name)!;
+    const handler = run.h.hookHandlers().find(([hook]) => hook === name)![1];
+    const answer = watched(handler(ANY_HOOK));
+    const measuring = () => run.timers.filter((x) => x.ms === share.boundMs + BOUND_SLACK_MS && !x.cancelled);
+    await until(() => measuring().length > 0, `the bound of ${name} is measured on \`later\``);
+    assert.equal(answer.done, false, "the handler still runs");
+    for (const timer of run.timers.filter((x) => x.ms === share.boundMs && !x.cancelled)) timer.run();
+    await until(() => answer.done, `the handler of ${name} answers once \`later\` ends it at its bound`);
+  });
+}
+
+test("RB2: a hook handler past its own bound fails the test with the line that names the hook and the bound", () => {
+  const line = boundPassedText("agent.turn.after", 1_000);
+  boundChecked(() => undefined)(line);
+  assert.throws(checkPastBound, (error: Error) => error.message.includes(line));
 });
 
 test("RB2: a hook handler whose own bound and the margin would pass its share cannot be registered", () => {
