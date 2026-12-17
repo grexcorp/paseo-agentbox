@@ -1,10 +1,11 @@
 # Limits
 
 - Only `http` and `mcp` services are listed.
-- The plugin reads at most 1000 services of the catalog (`MAX_CATALOG`; real catalogs hold tens, and 1000 take ten of
-  the 60 reads a minute Infisical allows). The count is Infisical's, other kinds of services included. A catalog that
-  lists more is not read at all: the panel shows the read's error with the count, and once the last list read is a
-  minute old, new sessions fail until the host's identity is granted fewer services.
+- The plugin reads at most `MAX_CATALOG` services of the catalog (`shared/rpc.ts`, which says what reading that many
+  takes of Infisical's [read limit](infisical-api.md); real catalogs hold tens). The count is Infisical's, other kinds
+  of services included. A catalog that lists more is not read at all: the panel shows the read's error with the
+  count, and once the last list read is a minute old, new sessions fail until the host's identity is granted fewer
+  services.
 - Two services with an identical host pattern entry (`host:port`, port 443 when omitted) cannot share a
   session. The settings and the panel do not let you switch on the second single service and say why, also when
   another window assigned the first one meanwhile. A service that a whole bundle brings in is left out when it
