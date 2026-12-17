@@ -24,7 +24,7 @@ import {
   type ThreadsInput,
   type ThreadsRead,
 } from "../client/sb-threads-view";
-import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type TakeoverStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { MAX_LIST, settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
@@ -48,7 +48,7 @@ const NOW = new Date("2026-12-05T13:30:00.000Z");
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The messages document with the job here and messages on. */
 const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", stage2Enabled: true };
-const DONE: TakeoverStatus = { state: "active" };
+const DONE: JobStatus = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): ThreadsRead => ({ state: "read", value: rows, at: READ_AT });
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({ values: ON, loading: false, status: read(DONE), read: listed([ROW]), now: NOW, ...patch });
@@ -160,8 +160,8 @@ test("the summary line: the open and finished threads, then when they were read;
   assert.deepEqual([finishedOnly.empty, finishedOnly.noneOpen, finishedOnly.open.length], [null, "No open threads in the last 7 days.", 0]);
 });
 
-test("the screen's one sentence: the takeover phase's while this plugin does not do the job, messages off once it does, none while on", () => {
-  const statuses: Known<TakeoverStatus>[] = [
+test("the screen's one sentence: the job phase's while this plugin does not do the job, messages off once it does, none while on", () => {
+  const statuses: Known<JobStatus>[] = [
     { state: "reading" },
     { state: "failed" },
     read({ ...DONE, state: "starting" }),
@@ -171,18 +171,18 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
   for (const values of [ON, { ...ON, activeIn: "not-here" as const }, { ...ON, stage2Enabled: false }]) {
     for (const status of statuses) {
       const note = threadsView(input({ values, status })).note;
-      assert.deepEqual(note, phaseView(values, status).note ?? (values.stage2Enabled ? null : { text: PHASE_TEXTS.messagesOff, jump: true }));
+      assert.deepEqual(note, phaseView(values, status).note ?? (values.stage2Enabled ? null : PHASE_TEXTS.messagesOff));
     }
   }
   assert.equal(threadsView(input()).note, null);
-  assert.deepEqual(threadsView(input({ values: { ...ON, stage2Enabled: false } })).note, { text: "Messages are off. Turn them on in the Messages tab.", jump: true });
+  assert.deepEqual(threadsView(input({ values: { ...ON, stage2Enabled: false } })).note, "Messages are off. Turn them on in the Messages tab.");
   // Turned off, the phase's sentence, as in every tab; the list still shows what was read.
   const turnedOff = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }));
-  assert.deepEqual(turnedOff.note, { text: PHASE_TEXTS.fresh, jump: true });
+  assert.deepEqual(turnedOff.note, PHASE_TEXTS.fresh);
   assert.equal(turnedOff.open.length, 1);
   // The document not read (yet): no claim where the job is.
-  assert.deepEqual(threadsView(input({ values: null, loading: true })).note, { text: PHASE_TEXTS.reading, jump: true });
-  assert.deepEqual(threadsView(input({ values: null, loading: false })).note, { text: PHASE_TEXTS.unread, jump: true });
+  assert.deepEqual(threadsView(input({ values: null, loading: true })).note, PHASE_TEXTS.reading);
+  assert.deepEqual(threadsView(input({ values: null, loading: false })).note, PHASE_TEXTS.unread);
 });
 
 test("the Messages tab's Threads card counts as the screen does, from the same view model, and the Overview's tile counts the same open threads", () => {

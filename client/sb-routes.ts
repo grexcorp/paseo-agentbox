@@ -48,9 +48,9 @@ export const ROUTE_TEXTS = {
 
 /**
  * A read a route's state needs besides the messages document, in the order `routeState` checks them; first of all
- * where the job is (`takeover`), which the one table words (`phaseView`).
+ * where the job is (`jobStatus`), which the one table words (`phaseView`).
  */
-export type RouteRead = "takeover" | "listener" | "notes" | "services";
+export type RouteRead = "jobStatus" | "listener" | "notes" | "services";
 
 /**
  * A route's state: its pill and why, when it does not work. One set of words plugin wide. A route not checked yet
@@ -144,7 +144,7 @@ export function routeState(values: Settings, rule: PairRule, reads: RouteReads, 
   const R = ROUTE_TEXTS;
   const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
   const { away } = reads;
-  if (away !== null) return away.word === "Checking" || away.word === "Unknown" ? { tone: "muted", word: away.word, reason: null, unread: "takeover" } : { tone: "muted", word: away.word, reason: away.reason };
+  if (away !== null) return away.word === "Checking" || away.word === "Unknown" ? { tone: "muted", word: away.word, reason: null, unread: "jobStatus" } : { tone: "muted", word: away.word, reason: away.reason };
   if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);

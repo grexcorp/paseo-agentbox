@@ -18,7 +18,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { THREAD_KEY } from "../server/switchboard/keys";
 import type { RequestSubject } from "../server/switchboard/texts";
-import { setTokenRpc, takeoverStatusRpc } from "../shared/switchboard/rpc";
+import { setTokenRpc, jobStatusRpc } from "../shared/switchboard/rpc";
 import { settingsSchema, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
@@ -79,7 +79,7 @@ function actedOnOld(calls: readonly PacedCall[], at: number, acted: number, chan
   return between.some(outsideRest) ? `after ${between.join(", ")}` : null;
 }
 
-const status = async (host: Host): Promise<string> => ((await host.rpc(takeoverStatusRpc.name, {})) as { state: string }).state;
+const status = async (host: Host): Promise<string> => ((await host.rpc(jobStatusRpc.name, {})) as { state: string }).state;
 
 // ---- The listener's routes ----
 

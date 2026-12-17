@@ -275,8 +275,8 @@ export type Instructions = z.output<typeof instructionsRpc.output>;
  * thread replies) this start refused leave the part doing nothing at all, since it cannot bind the listen target set
  * to learn whether another program holds it (`keys-refused`); or done here (`active`).
  */
-export const TAKEOVER_STATES = ["unread", "inactive", "starting", "keys-refused", "active"] as const;
-export type TakeoverState = (typeof TAKEOVER_STATES)[number];
+export const JOB_STATES = ["unread", "inactive", "starting", "keys-refused", "active"] as const;
+export type JobState = (typeof JOB_STATES)[number];
 
 /**
  * How often the part tries the listen port again while another server holds it (`starting`), and how often
@@ -285,11 +285,11 @@ export type TakeoverState = (typeof TAKEOVER_STATES)[number];
 export const PORT_RETRY_MS = 2_000;
 
 /** Where the job is. What the part could not read has its own value (`unread`), never one of a read. */
-export const takeoverStatusRpc = defineRpc({
-  name: "agent-vault.sb.takeover.status",
+export const jobStatusRpc = defineRpc({
+  name: "agent-vault.sb.job.status",
   input: z.object({}),
   output: z.object({
-    state: z.enum(TAKEOVER_STATES),
+    state: z.enum(JOB_STATES),
   }),
 });
-export type TakeoverStatus = z.output<typeof takeoverStatusRpc.output>;
+export type JobStatus = z.output<typeof jobStatusRpc.output>;

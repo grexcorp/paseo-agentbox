@@ -15,7 +15,7 @@ import { pairNoteText } from "../server/switchboard/texts";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import type { Lists } from "../shared/switchboard/rpc";
 import { settingsSchema, type Settings } from "../shared/switchboard/settings";
-import { inputs, LISTENING, read, TAKEOVER_ALONE } from "./connections.fixtures";
+import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
 import { fakeRequestReads } from "./switchboard/fake-reads";
 import { propertyOptions } from "./property";
 
@@ -110,7 +110,7 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
         messages: values,
         notes: read(notes),
         listener: read(LISTENING),
-        takeover: TAKEOVER_ALONE,
+        jobStatus: JOB_ACTIVE,
       }),
     );
     const route = model.routes!.find((r) => r.from.id === A.id && r.to.id === B.id)!;

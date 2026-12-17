@@ -12,7 +12,7 @@ import type { Box } from "../shared/boxes";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
-import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, TAKEOVER_STATES, type PairNotes, type TakeoverStatus } from "../shared/switchboard/rpc";
+import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, JOB_STATES, type PairNotes, type JobStatus } from "../shared/switchboard/rpc";
 import { settingsSchema as messagesSchema, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
 import type { Known } from "../client/sb-phase";
@@ -60,10 +60,10 @@ const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault
 export const read = <T>(value: T): Known<T> => ({ state: "read", value });
 export const LISTENING: ListenerStatus = { state: "listening", address: "192.0.2.10", port: 8787, text: "Listening on 192.0.2.10:8787." };
 /** Where the job is, as the part answers where it does the job. */
-export const TAKEOVER_ALONE: Known<TakeoverStatus> = read({ state: "active" });
+export const JOB_ACTIVE: Known<JobStatus> = read({ state: "active" });
 
 /** The example host. */
-export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), takeover: TAKEOVER_ALONE, now: NOW };
+export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), jobStatus: JOB_ACTIVE, now: NOW };
 
 /** A pair rule from one project to another, by their IDs, with an agent the form offers. */
 export const pair = (fromProject: string, toProject: string, patch: Partial<MessagesSettings["pairs"][number]> = {}) => ({
@@ -251,13 +251,13 @@ const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
     ),
   );
 /** Where the job is, as the part answers it (MT6): any state. */
-const anyTakeover: fc.Arbitrary<Known<TakeoverStatus>> = anyRead(fc.record({ state: fc.constantFrom(...TAKEOVER_STATES) }));
+const anyJobStatus: fc.Arbitrary<Known<JobStatus>> = anyRead(fc.record({ state: fc.constantFrom(...JOB_STATES) }));
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
   fc
-    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyTakeover)
-    .chain(([projects, boxes, vault, claude, messages, listener, takeover]) =>
-      anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, takeover, now: NOW } as Inputs })),
+    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyJobStatus)
+    .chain(([projects, boxes, vault, claude, messages, listener, jobStatus]) =>
+      anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, jobStatus, now: NOW } as Inputs })),
     ),
 );
 export const params = propertyOptions({ seed: 20261215, numRuns: 400 });

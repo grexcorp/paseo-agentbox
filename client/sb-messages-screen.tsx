@@ -31,14 +31,14 @@ import {
   CHECK_WORDS,
   checklist,
   MESSAGES_TEXTS,
-  TAKEOVER_PILL_WORDS,
-  takeoverView,
+  JOB_PILL_WORDS,
+  jobCardView,
   tokenView,
   type CheckItem,
   type CheckJump,
   type ListenerStatus,
-  type TakeoverAction,
-  type TakeoverView,
+  type JobAction,
+  type JobCardView,
   type TokenStatus,
 } from "./sb-messages-view";
 import { useSettingsUpdater } from "./settings-store";
@@ -125,7 +125,7 @@ function Messages({ theme }: PluginSurfaceProps) {
       if (said !== undefined && said !== null) toast.error(said);
     });
   /** A switch: Turn On or Turn Off. The status is read again after it. */
-  const act = (action: TakeoverAction) =>
+  const act = (action: JobAction) =>
     void one(async () => {
       try {
         if (!(await update(action === "turn-on" ? switchTo : turnOff))) toast.error(SETTINGS_TEXTS.notSaved);
@@ -137,14 +137,14 @@ function Messages({ theme }: PluginSurfaceProps) {
     });
 
   const phase = phaseView(values, reads.status);
-  const takeover = takeoverView(values, reads.status);
+  const card = jobCardView(values, reads.status);
   const items = checklist(values, reads);
   const locked = writing || !phase.settingsWritable;
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       {header}
-      <TakeoverCard view={takeover} busy={writing} onAction={act} theme={theme} />
+      <JobCard view={card} busy={writing} onAction={act} theme={theme} />
       <AttentionCard theme={theme} lines="strong" tone="neutral">
         <LineRow
           label={MESSAGES_TEXTS.switch.label}
@@ -249,13 +249,13 @@ function LineRow({
  * The card of where the job is: the phase in one title and hint, its buttons (the last the main one) as the status RPC
  * answers; once the job is here the pill (Working, or the muted Off while messages are off) and More (Turn Off).
  */
-function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; busy: boolean; onAction(action: TakeoverAction): void; theme: PluginTheme }) {
+function JobCard({ view, busy, onAction, theme }: { view: JobCardView; busy: boolean; onAction(action: JobAction): void; theme: PluginTheme }) {
   const [open, setOpen] = useState(false);
   const actions = view.actions.map((action, index) => (
     <Button
       key={action}
       kind={index === view.actions.length - 1 ? "primary" : "default"}
-      label={MESSAGES_TEXTS.takeover.actions[action]}
+      label={MESSAGES_TEXTS.job.actions[action]}
       disabled={busy}
       onPress={() => onAction(action)}
       theme={theme}
@@ -273,10 +273,10 @@ function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; bus
         theme={theme}
       />
     );
-  const moreAction = ({ label, value, action }: { label: string; value: string; action: TakeoverAction }): Fact => ({
+  const moreAction = ({ label, value, action }: { label: string; value: string; action: JobAction }): Fact => ({
     label,
     value,
-    action: <Button label={MESSAGES_TEXTS.takeover.actions[action]} disabled={busy} onPress={() => onAction(action)} theme={theme} />,
+    action: <Button label={MESSAGES_TEXTS.job.actions[action]} disabled={busy} onPress={() => onAction(action)} theme={theme} />,
   });
   const facts: Fact[] = more === null ? [] : [moreAction(more.action)];
   return (
@@ -286,7 +286,7 @@ function TakeoverCard({ view, busy, onAction, theme }: { view: TakeoverView; bus
           label={view.title}
           hint={view.hint}
           pill={view.pill}
-          words={view.pill === null ? [] : TAKEOVER_PILL_WORDS}
+          words={view.pill === null ? [] : JOB_PILL_WORDS}
           leading={view.busy ? <StateDot dot="busy" theme={theme} /> : null}
           end={
             <>

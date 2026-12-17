@@ -1332,7 +1332,7 @@ handling it; and Paseo's agent list counts as not read when its pages do not end
 (`agentListError.incomplete`).
 The page limit has no test of its own yet.
 At the server's boundary (an RPC's answer) what the part could not read keeps a value of its own in the contract in
-`shared/switchboard/rpc.ts`, never one of a read: the job status's (`takeover.status`) `unread` state (TK5), the listener's `pending` and `not-here` beside `off` (SL6), a schedule's `unchecked` mark (RT6) and
+`shared/switchboard/rpc.ts`, never one of a read: the job status's (`job.status`) `unread` state (TK5), the listener's `pending` and `not-here` beside `off` (SL6), a schedule's `unchecked` mark (RT6) and
 the reason the instructions give none (SM3); the client maps them by exhaustive switches (`satisfies never` in
 `phaseOf`, `client/sb-phase.ts`) to its own `failed` (MT1), and a skip for settings that can't be read writes a log
 line (SM4).
@@ -1367,7 +1367,7 @@ so while a listen target is set the port stays unknown (`refused`) and the part 
 A change RPC that can answer with that refusal first waits, within its time limit, for the settings applies under way
 (`applied` of the RPC's time in `server/switchboard/index.ts`, `settled` in `stage2.ts`), then decides; a new change
 RPC that asks `doesTheJob` takes `applied` from the same place.
-The job status (`takeover.status`) and the listener status, which answer from the same state, wait for it too, so right
+The job status (`job.status`) and the listener status, which answer from the same state, wait for it too, so right
 after a start neither answers the port held by another program or off for a bind still to come.
 The client takes a listener answer as settled only by one comparison with the saved document (`listenerFit` in
 `client/sb-routes.ts`, MT2): listening counts only on the saved address and port, an answer that differs is read again
@@ -1422,9 +1422,9 @@ name it; another where the write refuses but the button says nothing.
 
 - MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no client file
-  but sb-phase.ts reads where the job is (the takeover's state, the document's activeIn) to decide a text or a lock;
+  but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to decide a text or a lock;
   the listed reads remain", "MT1: no surface speaks of Switchboard: Connections (list, map, pills,
-  sheet), the takeover card, the listener's line and every refused write, in every phase", "MT1: a text names
+  sheet), the job card, the listener's line and every refused write, in every phase", "MT1: a text names
   Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
   Connections file never does" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"

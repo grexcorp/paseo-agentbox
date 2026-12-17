@@ -151,7 +151,7 @@ The *Connections* tab adds no daemon code and no request of its own: it reads th
 *Boxes* tab reads, the plugin's own settings documents (the Agent Vault, Claude account and messages documents), which
 every connected app gets anyway, and, for the state of the routes between projects, the two reads the *Messages* tab
 makes, with the same query keys: `agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, as often as the
-box list, and where the job is (`agent-vault.sb.takeover.status`, the key every tab reads it with), which it uses only
+box list, and where the job is (`agent-vault.sb.job.status`, the key every tab reads it with), which it uses only
 to decide whether the job is here. Outside a project's sheet (below) it changes only whether this device shows the
 list or the map, kept in the plugin's device settings, never on the host. It shows names and fixed words only: no
 address (Infisical, proxy, gateway, Git, preview, the listener's address or port, the address for agents), token,

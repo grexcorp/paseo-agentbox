@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow, type TakeoverStatus } from "../shared/switchboard/rpc";
+import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow, type JobStatus } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
   enabledSchedule,
@@ -62,8 +62,8 @@ const NOW = new Date("2026-12-05T13:00:00.000Z");
 /** The messages document with `ROW` enabled, nothing confirmed, and the job moved here. */
 const VALUES: Settings = { ...settingsSchema.parse({}), schedules: [{ scheduleId: ROW.id, push: true }], activeIn: "agent-vault" };
 const OFF: Settings = { ...VALUES, schedules: [] };
-/** The takeover's status with the job here, Switchboard found and copied from. */
-const ACTIVE: TakeoverStatus = { state: "active" };
+/** The job's status with the job here, Switchboard found and copied from. */
+const ACTIVE: JobStatus = { state: "active" };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
@@ -447,7 +447,7 @@ test("RT2: while the job is turned off the tab shows what it reads, says so in o
   const status = { state: "read" as const, value: { ...ACTIVE, state: "inactive" as const } };
   const view = runsView(input({ values, status, list: { listed: true, runsRead: true, schedules: [FIVE_REPORTS, { ...ROW, id: "own2" }] } }));
   assert.equal(view.active, false);
-  assert.deepEqual(view.phase, { text: "This job is off. Turn it on in the Messages tab.", jump: true });
+  assert.deepEqual(view.phase, "This job is off. Turn it on in the Messages tab.");
   assert.ok(view.runs.every((r) => r.tidy.locked));
   // What it reads still shows: the rows, the question and the schedule that is gone.
   assert.deepEqual(view.looks.map((l) => l.kind), ["silent", "gone"]);
@@ -456,11 +456,11 @@ test("RT2: while the job is turned off the tab shows what it reads, says so in o
 
 test("RT2: the tab's one sentence is the phase's, as in every tab: off where it was turned off, and starting says the Messages tab tells what it waits for", () => {
   const off: Settings = { ...VALUES, activeIn: "not-here" };
-  const phase = (values: Settings, value: TakeoverStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
-  assert.deepEqual(phase(off, { ...ACTIVE, state: "inactive" }), { text: "This job is off. Turn it on in the Messages tab.", jump: true });
+  const phase = (values: Settings, value: JobStatus) => runsView(input({ values, status: { state: "read", value } })).phase;
+  assert.deepEqual(phase(off, { ...ACTIVE, state: "inactive" }), "This job is off. Turn it on in the Messages tab.");
   // Turned on, while another program still holds the port: the tab can be used, and says what it waits for.
   const starting = runsView(input({ status: { state: "read", value: { ...ACTIVE, state: "starting" } } }));
-  assert.deepEqual([starting.active, starting.phase], [true, { text: "Agent Vault is starting this job. The Messages tab says what it waits for.", jump: true }]);
+  assert.deepEqual([starting.active, starting.phase], [true, "Agent Vault is starting this job. The Messages tab says what it waits for."]);
 });
 
 test("the list: still reading, unread, Paseo's list unread, runs unread, empty; a failed read again keeps the rows read before", () => {

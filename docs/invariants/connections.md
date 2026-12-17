@@ -16,8 +16,8 @@ with the Messages tab's keys (`usePairNotes`, `useListenerStatus` in `client/sb-
 as often as the box list. A route's state is worded in one place for both tabs (`routeState`, `ROUTE_TEXTS`,
 `ROUTE_WORDS` in `client/sb-routes.ts`); where the job is, and every sentence and pill about it, comes from the one
 table (`phaseView` in `client/sb-phase.ts`) alone, given
-the part's status (`takeover.status`), which the tab reads with the other tabs' key (`useTakeoverStatus` in
-`client/sb-takeover-reads.ts`) and never reads a field of (MT6). The model
+the part's status (`job.status`), which the tab reads with the other tabs' key (`useJobStatus` in
+`client/sb-job-reads.ts`) and never reads a field of (MT6). The model
 (`client/connections-model.ts`) holds the projects sorted by title, the accounts in the settings' order and the
 entries in use, with no tiles, search or opened rows of its own, so another view can be made of the same data; its
 module also has the one function that indexes projects by account and by service (`projectIndex`), which each view
@@ -133,8 +133,8 @@ Across the whole local import graph of its screen, however deep: no daemon code;
 (`useRpc(boxesRpc)` and its query, only in `client/box-list.ts`; Paseo's `ProjectIcon` loads a project's icon through
 Paseo's own cache, which is Paseo's read, not a plugin request), the two reads of a route's state
 (`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called by
-the screen once each with the box list's pace), the part's status (`useRpc(takeoverStatusRpc)` and its query, only
-in `client/sb-takeover-reads.ts`, with the other tabs' key, read by the screen and the sheet only through `phaseView`,
+the screen once each with the box list's pace), the part's status (`useRpc(jobStatusRpc)` and its query, only
+in `client/sb-job-reads.ts`, with the other tabs' key, read by the screen and the sheet only through `phaseView`,
 MT6) and the sheet's (`listsRpc`, read only while the job is here, and while a sheet is open `agentSchedulesRpc`,
 `instructionsRpc`, `catalogRpc` and `deleteAgentScheduleRpc`, with their queries, only in
 `client/connections-sheet-reads.ts`, which alone reloads, once and only the agent schedules' key, after a delete, read
@@ -486,7 +486,7 @@ A project with 40 routes out is laid out in the budget of one with 4.
   the widest of the route words, wherever a route stands: More's lines, the list by routes and the sheet's ticks", "the
   tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two"
 - in `test/sb-messages-view.test.ts`: "where the job is on the Connections tab: no Connections file reads activeIn or
-  the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
+  the job's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
   in sb-phase.ts only phaseOf and jobHere read activeIn", "one state per route in both tabs: the
   Messages checklist and tile count a route as working exactly when Connections shows it Working, a project without the
   messages service included", "the check of where the job is on the Connections tab fails on each planted violation,

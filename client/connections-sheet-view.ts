@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { canAddProject, type Changed } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
-import type { agentSchedulesRpc, Instructions, Lists, TakeoverStatus } from "../shared/switchboard/rpc";
+import type { agentSchedulesRpc, Instructions, Lists, JobStatus } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
@@ -56,7 +56,7 @@ export interface SheetInputs {
   /** Every route with its state, as the tab's model has them. */
   routes: readonly ModelRoute[];
   /** Where the job is, as the part says it (MT6); read only through `phaseView`. */
-  takeover: Known<TakeoverStatus>;
+  jobStatus: Known<JobStatus>;
   lists: Known<Lists>;
   /** Paseo's lists as what is gone needs them (`latest`): none after a read that failed. */
   listsLatest: Known<Lists>;
@@ -332,7 +332,7 @@ export function addServiceWorded(change: (doc: VaultSettings) => Changed<VaultSe
 
 export function sheetView(inputs: SheetInputs): SheetView {
   const { projectId: id, messages, projects } = inputs;
-  const phase = phaseView(messages, inputs.takeover);
+  const phase = phaseView(messages, inputs.jobStatus);
   const editable = phase.settingsWritable;
   const project = projects.find((p) => p.id === id);
   const title = project?.title ?? idLabel(id);

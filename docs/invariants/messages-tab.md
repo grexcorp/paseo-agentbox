@@ -12,7 +12,7 @@ table in `client/sb-phase.ts`, read through `phaseView`.
 
 ### MT1
 
-The card of where the job is (`takeoverView`) follows the status RPC and the document alone: Turn On where the job is
+The card of where the job is (`jobCardView`) follows the status RPC and the document alone: Turn On where the job is
 turned off (`fresh`); Turn Off while the part starts (the listen port not free yet, with a spinner) or its keys are
 refused (the card says that a restart does not help until the keys are made anew); once done its pill says whether
 messages are on and Turn Off stands under More; no button while the status is read or can't be read, with one sentence.
@@ -51,9 +51,9 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 
 - "the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set,
   each of them not read"
-- "the takeover card while the status is read or can't be read: no button, one sentence"
+- "the job card while the status is read or can't be read: no button, one sentence"
 - "the card's words in each phase: Title Case buttons and the starting spinner"
-- "while messages are off, the takeover pill is the muted Off; while on, Working"
+- "while messages are off, the job pill is the muted Off; while on, Working"
 - "the phase note in other tabs: Open in Messages wherever the job is not done"
 - "nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and
   the locked sentence"
@@ -64,13 +64,13 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread"
 - "the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked
   with the phase's one sentence"
-- "MT1: the check of where the job is read finds a read of the takeover's status or the document's activeIn, however it
+- "MT1: the check of where the job is read finds a read of the job's status or the document's activeIn, however it
   is written, and nothing else"
-- "MT1: no client file but sb-phase.ts reads where the job is (the takeover's state, the document's activeIn) to
+- "MT1: no client file but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to
   decide a text or a lock; the listed reads remain"
 - "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it
   is read again"
-- "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the takeover card, the listener's line
+- "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line
   and every refused write, in every phase"
 - "refused keys: the card says a restart does not help and the keys must be made anew, naming no Switchboard
   (docs/reference.md)"
@@ -168,7 +168,7 @@ Messages tile).
 - "Scheduled runs tile: the schedules tidied up and those that need a look or wait for their first run"
 - "Scheduled runs tile: agent schedules count without being picked; a schedule that never ran waits for its first run"
 - "Scheduled runs tile: while this plugin does not do the job, the phase's sentence and its pill"
-- "Messages tile: off, a phase of the takeover, steps left, routes that do not work, or working with the open threads"
+- "Messages tile: off, a phase of the job, steps left, routes that do not work, or working with the open threads"
 
 ### MT4
 
@@ -237,7 +237,7 @@ asked and leaves where the job is unset: the job stays here, and only Turn On or
   messages are off it says that, and changes stay possible" (`test/connections.sheet.test.ts`)
 
 Not covered by a test, seen only in a real Paseo: the part's status is read again every 2 s while the part starts, its
-keys are refused or the status can't be read (`useTakeoverStatus`), and the screen draws the view models as described.
+keys are refused or the status can't be read (`useJobStatus`), and the screen draws the view models as described.
 
 ### MT7
 
@@ -267,7 +267,7 @@ server's notes, a list the RPC does not cap, far past them.
 
 ### MT8
 
-The card of where the job is (`takeoverView` in `client/sb-messages-view.ts`) reads none of the document's lists. The
+The card of where the job is (`jobCardView` in `client/sb-messages-view.ts`) reads none of the document's lists. The
 reading again of the listener (`listenerPollMs`) takes only the document's single fields it reads (`activeIn`,
 `stage2Enabled`, `listenAddress`, `listenPort`), no list, and so is no view over one; `listenerFit` and `phaseView`,
 which it calls, take only theirs too.

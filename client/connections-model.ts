@@ -1,7 +1,7 @@
 import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
-import type { PairNotes, TakeoverStatus } from "../shared/switchboard/rpc";
+import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
 import { PairIndex, type PairRule, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
@@ -39,8 +39,8 @@ export interface Inputs {
   notes: Read<PairNotes>;
   /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
   listener: Read<ListenerStatus>;
-  /** Where the job is (`agent-vault.sb.takeover.status`), as the part says it; read only through `phaseView`. */
-  takeover: Read<TakeoverStatus>;
+  /** Where the job is (`agent-vault.sb.job.status`), as the part says it; read only through `phaseView`. */
+  jobStatus: Read<JobStatus>;
   now: number;
 }
 
@@ -199,7 +199,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     })
     .sort(byTitle);
   const entries = vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
-  const phase = messages === null ? null : phaseView(messages, inputs.takeover);
+  const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);
   const routes = messages === null || phase === null ? null : routesOf(list, messages, phase.routes, inputs);
   return {
     projects: list,

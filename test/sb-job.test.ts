@@ -11,7 +11,7 @@ import {
   deleteAgentScheduleRpc,
   listenerStatusRpc,
   setTokenRpc,
-  takeoverStatusRpc,
+  jobStatusRpc,
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
 import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
@@ -55,7 +55,7 @@ async function started(t: TestContext, host: Host, settings: unknown = {}, deps:
   return part;
 }
 
-const status = (host: Host) => host.rpc(takeoverStatusRpc.name, {});
+const status = (host: Host) => host.rpc(jobStatusRpc.name, {});
 
 /** The messages document as the host holds it now, parsed. */
 const savedDocument = (host: Host, raw: unknown): Settings => settingsSchema.parse(raw);
@@ -308,7 +308,7 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
   const unread = await status(host);
   assert.equal(unread.state, "unread");
   await status(host);
-  assert.equal(host.logs.filter((line) => line.includes(`${takeoverStatusRpc.name} failed`)).length, 1, host.logs.join("\n"));
+  assert.equal(host.logs.filter((line) => line.includes(`${jobStatusRpc.name} failed`)).length, 1, host.logs.join("\n"));
   assert.equal(await bindable(port), false, "the part still holds the port");
   host.fail.settingsRead = false;
   assert.equal((await status(host)).state, "active");

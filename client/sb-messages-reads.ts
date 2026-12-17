@@ -3,12 +3,12 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc } from "../shared/rpc";
 import { threadsRpc, tokenStatusRpc, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
-import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_TAKEOVER_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
+import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_JOB_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
 import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
 import type { Known } from "./sb-phase";
 import { threadsRead } from "./sb-threads-view";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
-import { useTakeoverStatus } from "./sb-takeover-reads";
+import { useJobStatus } from "./sb-job-reads";
 import { useVaultSettings } from "./settings-store";
 
 /*
@@ -24,7 +24,7 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
   const getToken = useRpc(tokenStatusRpc);
   const getThreads = useRpc(threadsRpc);
   const getCatalog = useRpc(catalogRpc);
-  const status = useTakeoverStatus(values, revision);
+  const status = useJobStatus(values, revision);
   // The listener follows what the part last applied: read again while what was read differs from what the document
   // asks for (`listenerFit`), since the part applies a change a moment after it is saved.
   const listener = useListenerStatus(values, known(status), (data, answers) => (values === null ? false : listenerPollMs(values, known(status), data, answers)));
@@ -48,12 +48,12 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
   return {
     reads,
     /** The status alone, after a write that moves the job. */
-    refreshStatus: () => void queryClient.invalidateQueries({ queryKey: SB_TAKEOVER_KEY }),
+    refreshStatus: () => void queryClient.invalidateQueries({ queryKey: SB_JOB_KEY }),
     /** The token's status alone, after a token was stored (every key of it). */
     refreshToken: () => void queryClient.invalidateQueries({ queryKey: SB_TOKEN_KEY }),
     /** Every read above again (Check Again), the catalog of the messages service included. */
     refresh: () => {
-      for (const key of [SB_TAKEOVER_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY]) void queryClient.invalidateQueries({ queryKey: key });
+      for (const key of [SB_JOB_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY]) void queryClient.invalidateQueries({ queryKey: key });
     },
   };
 }

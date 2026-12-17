@@ -58,7 +58,7 @@ The Connections tab (client/connections-model.ts, client/connections-list.ts,
 client/connections-state.ts, client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
 client/connections-screen.tsx, client/sb-routes.ts, the one wording of a route's state, shared with
 the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
-Messages tab, client/sb-takeover-reads.ts, the one read of where the job is, shared with every tab of the
+Messages tab, client/sb-job-reads.ts, the one read of where the job is, shared with every tab of the
 messages job, and client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab) reads what the client already has and shows names, as a list or a map, and changes which of the
 two this device shows (useViewChoice in client/settings-store.ts, device settings only). While the job
@@ -118,8 +118,8 @@ Severity:
   For the Connections tab: it shows an address, a port, a token, a folder path or a credential file
   (also behind More or in the map's card), makes a request other than the box list and the two reads
   of a route's state (`agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, through
-  client/sb-route-reads.ts), where the job is (`agent-vault.sb.takeover.status`, through
-  client/sb-takeover-reads.ts) and the sheet's (`agent-vault.sb.lists`, `agent-vault.sb.agent-schedules`,
+  client/sb-route-reads.ts), where the job is (`agent-vault.sb.job.status`, through
+  client/sb-job-reads.ts) and the sheet's (`agent-vault.sb.lists`, `agent-vault.sb.agent-schedules`,
   `agent-vault.sb.instructions`, `agent-vault.catalog` and `agent-vault.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts), decides where the job of messages is other than by
   `phaseView` (client/sb-phase.ts), changes anything but which view this device shows, a project's

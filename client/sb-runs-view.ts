@@ -1,4 +1,4 @@
-import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type schedulesRpc, type TakeoverStatus } from "../shared/switchboard/rpc";
+import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type schedulesRpc, type JobStatus } from "../shared/switchboard/rpc";
 import { enabledEntry, scheduleEntries, type ScheduleEntry, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
@@ -424,10 +424,10 @@ export interface RunsView {
   /** Whether the phase lets the tab change the document (`phaseView`); else it shows what it reads and offers no change. */
   active: boolean;
   /**
-   * The job's phase's one sentence, the same as in every tab (`phaseView`), and whether it offers Open in Messages:
-   * while this plugin does not do the job, or while the job's status is read or can't be read; null once done.
+   * The job's phase's one sentence, the same as in every tab (`phaseView`), which offers Open in Messages: while this
+   * plugin does not do the job, or while the job's status is read or can't be read; null once done.
    */
-  phase: { text: string; jump: boolean } | null;
+  phase: string | null;
   counts: string;
   updated: string | null;
   notices: { key: string; text: string }[];
@@ -452,7 +452,7 @@ export interface RunsInput {
   /** The device's time zone. */
   zone: string;
   /** Where the job is (the status RPC), for the phase's sentence. */
-  status: Known<TakeoverStatus>;
+  status: Known<JobStatus>;
 }
 
 const projectOf = (row: ScheduleListRow): RunProject | null => (row.project === null ? null : { id: row.project.id, name: row.project.name ?? row.project.id });

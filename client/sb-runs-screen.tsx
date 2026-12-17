@@ -10,7 +10,7 @@ import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
-import { useTakeoverStatus } from "./sb-takeover-reads";
+import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";
 import { known } from "./sb-route-reads";
 import { LOOK_WORDS, RUNS_TEXTS, runsView, TIDY_WORDS, type LookRow, type RunProject, type RunRow } from "./sb-runs-view";
@@ -72,7 +72,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
-  const takeover = useTakeoverStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  const jobStatus = useJobStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
   const update = useSettingsUpdater<Settings>(settings);
   // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
@@ -115,7 +115,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     running.current = true;
     setWriting(true);
     // A refusal because the job is not here is said in the phase's words (MT1).
-    const said = await updateChanged(update, phaseWorded(change, known(takeover)), SETTINGS_TEXTS.notSaved);
+    const said = await updateChanged(update, phaseWorded(change, known(jobStatus)), SETTINGS_TEXTS.notSaved);
     running.current = false;
     setWriting(false);
     if (said !== null) toast.error(said);
@@ -133,7 +133,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     updatedAt: list.dataUpdatedAt > 0 ? list.dataUpdatedAt : null,
     now: new Date(),
     zone: deviceZone(),
-    status: known(takeover),
+    status: known(jobStatus),
   });
   const shared: Shared = {
     theme,
@@ -149,11 +149,9 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       {header}
       {view.phase !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
-          <SettingsRow label={view.phase.text}>
-            {/* Where the Messages tab is the way on (`phaseView`); while waiting Paseo's plugin list is. */}
-            {view.phase.jump ? (
-              <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
-            ) : null}
+          <SettingsRow label={view.phase}>
+            {/* The Messages tab is the way on in every phase (`phaseView`). */}
+            <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
           </SettingsRow>
         </AttentionCard>
       ) : null}
