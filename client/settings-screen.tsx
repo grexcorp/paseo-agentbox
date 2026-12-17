@@ -40,6 +40,7 @@ import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
+import { SoftPart } from "./soft";
 
 const GUIDE = "https://github.com/mygrexit/paseo-infisical-agent-vault#set-up";
 
@@ -466,8 +467,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
         </SettingsSection>
       ) : null}
 
-      {setupOpen ? (
-        <>
+      <SoftPart open={setupOpen}>
           <SettingsSection title="Infisical" info="Where the Agent Vault project lives">
             <SettingsCard key={`infisical-${formKey}`}>
               <SettingsInput
@@ -621,8 +621,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             </SettingsCard>
             {sectionSave("advanced")}
           </SettingsSection>
-        </>
-      ) : null}
+      </SoftPart>
     </>
   );
 }
