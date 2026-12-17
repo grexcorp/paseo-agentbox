@@ -1164,8 +1164,10 @@ way.
   code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
   the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
-  focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
-  (`test/look.test.ts`)
+  focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap", "L11: the move
+  check finds a move however it is reached: destructured, by a quoted key, under an import alias or a namespace, and
+  LayoutAnimation", "L11: the gap check finds a gap however the container's style is written: a const, a spread, a
+  StyleSheet entry, a list, a quoted key" (`test/look.test.ts`)
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a

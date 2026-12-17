@@ -764,14 +764,42 @@ test("a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on And
 // L11: the soft transitions. One home moves a value (client/soft.tsx, with client/motion.ts's length and curve);
 // the five places use it, and each part that opens keeps its spacing inside, so closing ends without a jump.
 
-const ANIMATED_MOVES = /^Animated\.(timing|spring|decay|parallel|sequence|stagger|loop|delay)$/;
+const ANIMATED_MOVES = /^(timing|spring|decay|parallel|sequence|stagger|loop|delay)$/;
 const readClient = (file: string) => readFileSync(join(ROOT, file), "utf8");
 
-/** Where `code` (the file `file`) starts an Animated move or names React Native's Easing, each as `file: code`. */
+/**
+ * Where `code` (the file `file`) starts an Animated move or names React Native's Easing or LayoutAnimation, each as
+ * `file: code`. Animated counts under its own name, an import under another, a namespace import's `.Animated` and a
+ * const that holds one of these; a move counts as a property, by a quoted key, or destructured from it.
+ */
 function movesIn(file: string, code: string): string[] {
-  return nodesIn(parseSource(file, code)).flatMap((n) => {
-    if (ts.isPropertyAccessExpression(n) && ANIMATED_MOVES.test(printed(n))) return [`${file}: ${printed(n)}`];
-    if (ts.isIdentifier(n) && n.text === "Easing") return [`${file}: Easing`];
+  const source = parseSource(file, code);
+  const animated = new Set(["Animated"]);
+  for (const n of nodesIn(source)) {
+    if (ts.isImportSpecifier(n) && (n.propertyName ?? n.name).text === "Animated") animated.add(n.name.text);
+    if (ts.isNamespaceImport(n)) animated.add(`${n.name.text}.Animated`);
+  }
+  const consts = nodesIn(source).filter((n): n is ts.VariableDeclaration & { name: ts.Identifier; initializer: ts.Expression } => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined);
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const c of consts) {
+      if (!animated.has(printed(c.initializer)) || animated.has(c.name.text)) continue;
+      animated.add(c.name.text);
+      grown = true;
+    }
+  }
+  const isAnimated = (e: ts.Expression) => animated.has(printed(e));
+  return nodesIn(source).flatMap((n) => {
+    if (ts.isPropertyAccessExpression(n) && ANIMATED_MOVES.test(n.name.text) && isAnimated(n.expression)) return [`${file}: ${printed(n)}`];
+    if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && ANIMATED_MOVES.test(n.argumentExpression.text) && isAnimated(n.expression)) return [`${file}: ${printed(n)}`];
+    if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer !== undefined && isAnimated(n.initializer)) {
+      const moves = n.name.elements.some((e) => {
+        const key = e.propertyName ?? e.name;
+        return !ts.isObjectBindingPattern(key) && !ts.isArrayBindingPattern(key) && ANIMATED_MOVES.test(propertyName(key) ?? "");
+      });
+      return moves ? [`${file}: ${printed(n)}`] : [];
+    }
+    if (ts.isIdentifier(n) && (n.text === "Easing" || n.text === "LayoutAnimation")) return [`${file}: ${n.text}`];
     return [];
   });
 }
@@ -793,12 +821,38 @@ function shownOnlyWhen(node: ts.Node, flag: string): string[] {
   });
 }
 
-/** Each element of `code` (the file `file`) that holds a SoftPart and spaces its children with a gap, as `file: <Tag style>`. */
+/**
+ * Each element of `code` (the file `file`) that holds a SoftPart and spaces its children with a gap, as `file: <Tag
+ * style>`. The style is followed through a const of the file, a spread, a key of an object (`StyleSheet.create`'s
+ * too), a list, both sides of a choice and the right of `&&`; a key counts however it is quoted.
+ */
 function softPartsInGaps(file: string, code: string): string[] {
-  return jsxIn(parseSource(file, code)).flatMap((element) =>
-    element.elements.some((child) => child.tag === "SoftPart") && /\b(gap|rowGap)\s*:/.test(element.attributes.get("style") ?? "")
-      ? [`${file}: <${element.tag} style={${element.attributes.get("style")}}>`]
-      : [],
+  const source = parseSource(file, code);
+  const consts = new Map<string, ts.Expression[]>();
+  for (const n of nodesIn(source)) {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined) consts.set(n.name.text, [...(consts.get(n.name.text) ?? []), n.initializer]);
+  }
+  const objects = (value: ts.Expression | undefined, depth: number): ts.ObjectLiteralExpression[] => {
+    if (value === undefined || depth > 12) return [];
+    if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isSatisfiesExpression(value)) return objects(value.expression, depth);
+    if (ts.isObjectLiteralExpression(value)) return [value, ...value.properties.flatMap((p) => (ts.isSpreadAssignment(p) ? objects(p.expression, depth + 1) : []))];
+    if (ts.isArrayLiteralExpression(value)) return value.elements.flatMap((e) => objects(e, depth + 1));
+    if (ts.isConditionalExpression(value)) return [...objects(value.whenTrue, depth + 1), ...objects(value.whenFalse, depth + 1)];
+    if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return objects(value.right, depth + 1);
+    if (ts.isIdentifier(value)) return (consts.get(value.text) ?? []).flatMap((v) => objects(v, depth + 1));
+    if (ts.isCallExpression(value) && printed(value.expression) === "StyleSheet.create") return objects(value.arguments[0], depth + 1);
+    if (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) {
+      const key = ts.isPropertyAccessExpression(value) ? value.name.text : ts.isStringLiteralLike(value.argumentExpression) ? value.argumentExpression.text : null;
+      return objects(value.expression, depth + 1).flatMap((o) =>
+        o.properties.flatMap((p) => (ts.isPropertyAssignment(p) && propertyName(p.name) === key ? objects(p.initializer, depth + 1) : [])),
+      );
+    }
+    return [];
+  };
+  const gapped = (style: ts.Expression | undefined) =>
+    objects(style, 0).some((o) => o.properties.some((p) => p.name !== undefined && /^(gap|rowGap)$/.test(propertyName(p.name) ?? "")));
+  return jsxIn(source).flatMap((element) =>
+    element.elements.some((child) => child.tag === "SoftPart") && gapped(element.values.get("style")) ? [`${file}: <${element.tag} style={${element.attributes.get("style")}}>`] : [],
   );
 }
 
@@ -818,6 +872,26 @@ test("L11: the soft transitions have one home: only client/soft.tsx moves a valu
   // A part on its way closed is neither reached nor read: hidden on iOS, Android and the web.
   const hidden = jsxIn(soft).filter((e) => e.attributes.has("accessibilityElementsHidden"));
   assert.ok(hidden.length > 0 && hidden.every((e) => e.attributes.has("importantForAccessibility") && e.attributes.has("aria-hidden")), "a closing part is hidden from screen readers");
+});
+
+test("L11: the move check finds a move however it is reached: destructured, by a quoted key, under an import alias or a namespace, and LayoutAnimation", () => {
+  const cases: [string, string[]][] = [
+    ['import { Animated } from "react-native";\nconst { timing } = Animated;\n', ["client/a.tsx: { timing } = Animated"]],
+    ['import { Animated } from "react-native";\nconst { spring: glide } = Animated;\n', ["client/a.tsx: { spring: glide } = Animated"]],
+    ['import { Animated } from "react-native";\nAnimated["timing"](v, c).start();\n', ['client/a.tsx: Animated["timing"]']],
+    ['import { Animated as A } from "react-native";\nA.timing(v, c).start();\n', ["client/a.tsx: A.timing"]],
+    ['import * as RN from "react-native";\nRN.Animated.decay(v, c).start();\n', ["client/a.tsx: RN.Animated.decay"]],
+    ['import { Animated } from "react-native";\nconst Moves = Animated;\nMoves.sequence([]).start();\n', ["client/a.tsx: Moves.sequence"]],
+    ['import { LayoutAnimation as L } from "react-native";\nL.easeInEaseOut();\n', ["client/a.tsx: LayoutAnimation"]],
+    // A value and a view that moves are no move of their own; a comment or a string is no code.
+    ['import { Animated as A } from "react-native";\nconst v = new A.Value(0);\nconst w = <A.View style={{ opacity: v }} />;\n// A.timing\nconst s = "LayoutAnimation";\n', []],
+  ];
+  for (const [code, found] of cases) {
+    assert.deepEqual(movesIn("client/a.tsx", code), found, code);
+    // The same file reaching Animated.event or Keyboard instead, neither of which moves: nothing found.
+    const still = code.replace(/\b(timing|spring|decay|sequence)\b/g, "event").replaceAll("LayoutAnimation", "Keyboard");
+    assert.deepEqual(movesIn("client/a.tsx", still), [], still);
+  }
 });
 
 test("L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", () => {
@@ -865,6 +939,25 @@ test("L11: the gap check finds a SoftPart in a container that spaces its childre
   const code = 'const A = ({ a }: { a: boolean }) => (\n  <View style={{ padding: 4, gap: 8 }}>\n    <Text>x</Text>\n    <SoftPart open={a}>\n      <Text>y</Text>\n    </SoftPart>\n  </View>\n);\n';
   assert.deepEqual(softPartsInGaps("client/a.tsx", code), ["client/a.tsx: <View style={{ padding: 4, gap: 8 }}>"]);
   assert.deepEqual(softPartsInGaps("client/a.tsx", code.replace("gap: 8", "marginTop: 8")), []);
+});
+
+test("L11: the gap check finds a gap however the container's style is written: a const, a spread, a StyleSheet entry, a list, a quoted key", () => {
+  const part = '    <SoftPart open={a}>\n      <Text>y</Text>\n    </SoftPart>\n';
+  const at = (style: string) => `const A = ({ a }: { a: boolean }) => (\n  <View style={${style}}>\n${part}  </View>\n);\n`;
+  const cases: [string, string, string][] = [
+    // [the styles the file declares, the container's style, the finding]
+    ["const box = { padding: 4, gap: 8 };\n", "box", "client/a.tsx: <View style={box}>"],
+    ["const box = { padding: 4, rowGap: 8 };\n", "{ ...box, margin: 0 }", "client/a.tsx: <View style={{ ...box, margin: 0 }}>"],
+    ['const styles = StyleSheet.create({ row: { padding: 4, gap: 8 } });\n', "styles.row", "client/a.tsx: <View style={styles.row}>"],
+    ["const box = { padding: 4 };\nconst spaced = { ...box, gap: 8 };\n", "[box, a ? spaced : null]", "client/a.tsx: <View style={[box, a ? spaced : null]}>"],
+    ['const box = { padding: 4, "gap": 8 };\n', "box", "client/a.tsx: <View style={box}>"],
+  ];
+  for (const [styles, style, finding] of cases) {
+    const code = styles + at(style);
+    assert.deepEqual(softPartsInGaps("client/a.tsx", code), [finding], code);
+    // The same file with the gap turned into a margin: nothing found.
+    assert.deepEqual(softPartsInGaps("client/a.tsx", code.replace(/(["']?)(gap|rowGap)\1:/, "marginTop:")), [], code);
+  }
 });
 
 test("L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside the part", () => {
