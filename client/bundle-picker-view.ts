@@ -1,7 +1,7 @@
 import {
   bundleState,
   catalogIndex,
-  expandEntries,
+  Expansion,
   isBundleEntry,
   preferService,
   setWholeBundle,
@@ -51,11 +51,14 @@ export interface PickerView {
   chosenHosts: HostIndex;
 }
 
-/** What "Use … instead" changes: single entries it removes and services then left out. */
-function preferHint(entries: readonly string[], name: string, index: CatalogIndex, before: ReadonlySet<string>): string {
+/**
+ * What "Use … instead" changes: single entries it removes and services then left out, the latter asked of the run of
+ * the list as it is (`run`), which runs again only what taking the service changes.
+ */
+function preferHint(entries: readonly string[], name: string, index: CatalogIndex, run: Expansion): string {
   const after = new Set(preferService(entries, name, index));
   const removed = entries.filter((e) => !isBundleEntry(e) && !after.has(e));
-  const nowOut = [...new Set(expandEntries([...after], index).leftOut.map((x) => x.service))].filter((n) => !before.has(n));
+  const nowOut = run.newlyLeftOut([...after]);
   return [
     `Takes ${name} as a single service`,
     removed.length > 0 ? `removes ${names(removed)} from this list` : "",
@@ -71,32 +74,43 @@ function preferHint(entries: readonly string[], name: string, index: CatalogInde
  */
 export function pickerView(catalog: Catalog, entries: readonly string[]): PickerView {
   const index = catalogIndex(catalog);
-  const { services: reachedList, dropped, leftOut } = expandEntries(entries, index);
+  const run = new Expansion(entries, index);
+  const { services: reachedList, dropped, leftOut } = run.result();
   const reached = new Set(reachedList);
   const chosenHosts = new HostIndex(index.catalog.filter((s) => reached.has(s.name)));
-  const before = new Set(leftOut.map((x) => x.service));
-  let allHosts: HostIndex | null = null;
-  const catalogHosts = () => (allHosts ??= new HostIndex(index.catalog));
   const leftOutOf = new Map<string, LeftOut[]>();
   for (const l of leftOut) {
     const list = leftOutOf.get(l.bundle);
     if (list) list.push(l);
     else leftOutOf.set(l.bundle, [l]);
   }
+  // Switching a bundle whole folds the single entries of the services only it holds into it (`setWholeBundle`), so for
+  // those bundles the preview asks the run of the list without them; for every other one, of the list as it is.
+  const folding = new Set<string>();
+  for (const entry of entries) {
+    if (isBundleEntry(entry)) continue;
+    for (const s of index.all(entry)) if (s.bundles.length > 0 && s.bundles.every((b) => b === s.bundles[0])) folding.add(s.bundles[0]!);
+  }
+  const hints = new Map<string, string>();
+  const hint = (name: string) => {
+    let text = hints.get(name);
+    if (text === undefined) {
+      text = preferHint(entries, name, index, run);
+      hints.set(name, text);
+    }
+    return text;
+  };
   const cards = index.groups().map((group): PickerCard => {
     const { whole, on, total } = bundleState(group, entries, reached);
     const groupLeftOut = group.bundle === null ? [] : (leftOutOf.get(group.bundle) ?? []);
     const outNames = new Set(groupLeftOut.map((l) => l.service));
     const segments: Segment[] = group.services.map((s) => (reached.has(s.name) ? "on" : outNames.has(s.name) ? "left-out" : "off"));
     const bundle = group.bundle;
-    // A member is left out only for a service of another name on one of its hosts, so a bundle none of whose members
-    // shares a host with any service of the catalog leaves nothing out, and the list is not expanded again for it.
     const preview =
-      bundle === null || whole || !group.services.some((s) => catalogHosts().firstConflict(s) !== null)
+      bundle === null || whole
         ? []
-        : expandEntries(setWholeBundle(entries, bundle, true, index), index).leftOut.filter((l) => l.bundle === bundle);
-    const prefer =
-      bundle === null ? [] : groupLeftOut.map((l) => ({ leftOut: l, hint: preferHint(entries, l.service, index, before) }));
+        : run.wouldLeaveOut(folding.has(bundle) ? setWholeBundle(entries, bundle, false, index) : entries, bundle);
+    const prefer = bundle === null ? [] : groupLeftOut.map((l) => ({ leftOut: l, hint: hint(l.service) }));
     return { group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer };
   });
   return { cards, reached, dropped, chosenHosts };

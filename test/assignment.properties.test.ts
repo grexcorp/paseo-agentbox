@@ -610,6 +610,52 @@ test("A11: the Agent Vault tab's views from one index of the catalog are exactly
   );
 });
 
+/**
+ * A catalog of up to 14 services of six names on a few hosts, each with up to three, in up to three of four bundles,
+ * so names come twice often: members that clash in chains, so taking one service or switching one bundle whole changes what others meet.
+ */
+const chainCatalogArb: fc.Arbitrary<CatalogService[]> = fc.array(
+  fc.record({
+    name: fc.constantFrom(...SERVICE_POOL.slice(0, 6)),
+    type: fc.constant("http" as const),
+    description: fc.constant(null),
+    hostPattern: fc.uniqueArray(fc.constantFrom("a.example", "b.example", "c.example", "d.example", "e.example"), { minLength: 1, maxLength: 3 }).map((h) => h.join(", ")),
+    allowedMethods: fc.constant(null),
+    allowedPathPrefixes: fc.constant(null),
+    bundles: fc.uniqueArray(fc.constantFrom(...BUNDLE_POOL, "b3"), { maxLength: 3 }),
+  }),
+  { maxLength: 14 },
+);
+const chainEntriesArb = fc.array(fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "b3", "gone"].map(bundleEntry)), { maxLength: 8 });
+
+test("A11: the picker's previews and hints, worked out from one run of the list, are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any list, entries twice included", () => {
+  fc.assert(
+    fc.property(chainCatalogArb, chainEntriesArb, (catalog, entries) => {
+      const at = label(entries, catalog);
+      const before = new Set(walkedExpand(entries, catalog).leftOut.map((l) => l.service));
+      for (const card of pickerView(catalog, entries).cards) {
+        const bundle = card.group.bundle;
+        const preview = bundle === null || card.whole ? [] : expandEntries(setWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter((l) => l.bundle === bundle);
+        assert.deepEqual(card.preview, preview, `${bundle} ${at}`);
+        for (const p of card.prefer) assert.equal(p.hint, walkedHint(entries, p.leftOut.service, catalog, before), `${p.leftOut.service} ${at}`);
+      }
+    }),
+    propertyOptions({ seed: 20261217, numRuns: 2000 }),
+  );
+});
+
+test("A11: the hint to take a service whose name a bundle also uses on another host says what that frees and then leaves out", () => {
+  // b0 takes s0 on a.example after leaving out s0 on d.example for s6; taking s0 singly (on d.example) removes s6, so
+  // b0 meets s0 chosen already, s2 gets a.example and s4 is left out on c.example. Taking s2 singly leaves both s0
+  // and s4 out, s0 as before.
+  const catalog = [svc("s0", ["b0"], "d.example"), svc("s0", ["b0"], "a.example"), svc("s2", ["b0"], "a.example, c.example"), svc("s4", ["b0"], "c.example"), svc("s6", [], "d.example")];
+  const card = pickerView(catalog, [bundleEntry("b0"), "s6"]).cards.find((c) => c.group.bundle === "b0")!;
+  assert.deepEqual(
+    card.prefer.map((p) => p.hint),
+    ["Takes s0 as a single service; removes s6 from this list; s4 is then left out", "Takes s2 as a single service; s4 is then left out"],
+  );
+});
+
 test("final review: switching on a service that clashes with one saved meanwhile leaves the list as it is", () => {
   // The picker showed an empty list, so svc-api2's switch was on offer; meanwhile another window
   // saved svc-api, on the same host. Before the fix both ended up as single entries, and every

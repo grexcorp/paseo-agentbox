@@ -151,10 +151,13 @@ const ownAndAll = () =>
   }));
 const ownInPairs = () => bundled(1).map((s, i) => ({ ...s, hostPattern: `h${Math.floor(i / 2)}.example` }));
 
-test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts", () => {
+test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts and a whole bundle on one host", () => {
   underOnLongList("the picker, bundle all beside a bundle of its own per service", "services", PICKER_AT_CAP, ownAndAll, (c) => pickerView(c, [bundleEntry("all")]));
   underOnLongList("the picker, 50 single services, each service its own bundle in pairs on one host", "services", PICKER_AT_CAP, ownInPairs, (c) =>
     pickerView(c, range(MAX_ENTRIES).map((i) => name("s", 2 * i))),
   );
   underOnLongList("the picker's hints, two whole bundles on the same hosts", "services", PICKER_AT_CAP, () => rivals(MAX_CATALOG), (c) => pickerView(c, both));
+  underOnLongList("the picker's hints, a whole bundle on one host", "services", PICKER_AT_CAP, () => services(MAX_CATALOG, "s", "all", () => "h.example"), (c) =>
+    pickerView(c, [bundleEntry("all")]),
+  );
 });

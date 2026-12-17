@@ -1,4 +1,4 @@
-import { conflictsWith, HostIndex } from "./hosts";
+import { conflictsWith, HostIndex, hostKeys } from "./hosts";
 import type { CatalogService } from "./rpc";
 import { assignedServices, setAssignment, type Changed, type OwnListProblem, type Settings } from "./settings";
 
@@ -160,37 +160,340 @@ export function expandEntries<T extends Listed>(entries: readonly string[], cata
   dropped: string[];
   leftOut: LeftOut[];
 } {
-  // The catalog's index and one of the chosen services' hosts, so each entry and member costs its own lookups.
-  const index = catalogIndex(catalog);
-  const chosen: string[] = [];
-  const has = new Set<string>();
-  const hosts = new HostIndex();
-  const choose = (service: Listed) => {
-    chosen.push(service.name);
-    has.add(service.name);
-    hosts.add(service);
-  };
-  const dropped: string[] = [];
-  const leftOut: LeftOut[] = [];
-  for (const entry of [...entries].sort()) {
-    if (isBundleEntry(entry)) continue;
-    const service = index.first(entry);
-    if (!service) dropped.push(entry);
-    else if (!has.has(service.name)) choose(service);
-  }
-  for (const entry of [...entries].sort()) {
-    if (!isBundleEntry(entry)) continue;
-    const bundle = bundleOf(entry);
-    const bundleMembers = index.members(bundle);
-    if (bundleMembers.length === 0) dropped.push(entry);
-    for (const member of bundleMembers) {
-      if (has.has(member.name)) continue;
-      const clash = hosts.firstConflict(member);
-      if (clash) leftOut.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
-      else choose(member);
+  return new Expansion(entries, catalogIndex(catalog)).result();
+}
+
+/**
+ * A chosen service on a host key in a run of `Expansion`: when it was chosen (its step, -1 for a single entry, those
+ * chosen in the order of their names), its name and its keys.
+ */
+interface Holder {
+  seq: number;
+  name: string;
+  keys: readonly string[];
+}
+
+/** Whether `a` was chosen before `b`. */
+const holdsBefore = (a: Holder, b: Holder) => a.seq < b.seq || (a.seq === b.seq && a.name < b.name);
+
+/** A member of a whole bundle as the run met it, in order: its host keys and its fate (met chosen already: skipped). */
+interface Step {
+  name: string;
+  keys: string[];
+  fate: "chosen" | "skipped" | "out";
+}
+
+/** Another run of a list's whole bundles, from other single entries, as far as it differs from the first run. */
+interface Rerun {
+  /** Whether a service of `name` is chosen before step `seq`. */
+  has(name: string, seq: number): boolean;
+  /** The first service chosen before step `seq` on one of `keys` with another name than `name`. */
+  firstClash(name: string, keys: readonly string[], seq: number): Holder | null;
+  /** The services it leaves out that the first run leaves out nowhere, in the order it meets them. */
+  newlyOut: string[];
+}
+
+/**
+ * The run of `expandEntries` on one list, the one home of its rule. The picker asks it what another list with the same
+ * whole bundles and other single entries changes: what a bundle switched whole would leave out (`wouldLeaveOut`) and
+ * what the list leaves out that this one does not (`newlyLeftOut`), each at the cost of what changes, not of a new
+ * run (CONTRIBUTING.md, "More than linear work on text or lists from outside"; invariant A11).
+ */
+export class Expansion<T extends Listed = CatalogService> {
+  private readonly chosen: string[] = [];
+  /** The steps (-1 for a single entry) at which each name was chosen, ascending. */
+  private readonly chosenAt = new Map<string, number[]>();
+  private readonly hosts = new HostIndex();
+  /** The chosen services on each host key, in the order chosen. */
+  private readonly holders = new Map<string, Holder[]>();
+  private readonly dropped: string[] = [];
+  private readonly leftOut: LeftOut[] = [];
+  /** Each member of the list's whole bundles in the order the run meets it. */
+  private readonly steps: Step[] = [];
+  /** The services chosen as single entries, by name. */
+  private readonly singles: Map<string, T>;
+  /** The list's whole bundles in the order the run takes them, each with its first step. */
+  private readonly bundles: Array<{ bundle: string; start: number }> = [];
+  private leftOutNames: ReadonlySet<string> | null = null;
+  private stepIndex: StepIndex | null = null;
+
+  constructor(
+    private readonly entries: readonly string[],
+    readonly index: CatalogIndex<T>,
+  ) {
+    const sorted = [...entries].sort();
+    this.singles = this.singlesOf(sorted);
+    for (const entry of sorted) if (!isBundleEntry(entry) && !index.first(entry)) this.dropped.push(entry);
+    for (const service of this.singles.values()) this.choose(service, -1);
+    for (const entry of sorted) {
+      if (!isBundleEntry(entry)) continue;
+      const bundle = bundleOf(entry);
+      this.bundles.push({ bundle, start: this.steps.length });
+      const bundleMembers = index.members(bundle);
+      if (bundleMembers.length === 0) this.dropped.push(entry);
+      for (const member of bundleMembers) {
+        const seq = this.steps.length;
+        const step: Step = { name: member.name, keys: hostKeys(member.hostPattern), fate: "skipped" };
+        this.steps.push(step);
+        if (this.chosenAt.has(member.name)) continue;
+        const clash = this.hosts.firstConflict(member);
+        if (clash) {
+          step.fate = "out";
+          this.leftOut.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
+        } else {
+          step.fate = "chosen";
+          this.choose(member, seq);
+        }
+      }
     }
   }
-  return { services: chosen.sort(), dropped, leftOut };
+
+  /** The services a list's single entries choose, by name in the order chosen: the first of each name. */
+  private singlesOf(sorted: readonly string[]): Map<string, T> {
+    const singles = new Map<string, T>();
+    for (const entry of sorted) {
+      if (isBundleEntry(entry)) continue;
+      const service = this.index.first(entry);
+      if (service && !singles.has(service.name)) singles.set(service.name, service);
+    }
+    return singles;
+  }
+
+  private choose(service: T, seq: number): void {
+    this.chosen.push(service.name);
+    push(this.chosenAt, service.name, seq);
+    this.hosts.add(service);
+    const keys = hostKeys(service.hostPattern);
+    for (const key of keys) push(this.holders, key, { seq, name: service.name, keys });
+  }
+
+  /** What `expandEntries` answers for the list. */
+  result(): { services: string[]; dropped: string[]; leftOut: LeftOut[] } {
+    return { services: [...this.chosen].sort(), dropped: [...this.dropped], leftOut: [...this.leftOut] };
+  }
+
+  /** Whether `other` names the same whole bundles as this list (`bundle` not among them). */
+  private sameBundles(other: readonly string[], bundle: string | null = null): boolean {
+    const otherBundles = new Set(other.filter(isBundleEntry).map(bundleOf));
+    const own = new Set(this.bundles.map((b) => b.bundle));
+    return (bundle === null || !own.has(bundle)) && otherBundles.size === own.size && [...own].every((b) => otherBundles.has(b));
+  }
+
+  /**
+   * What the run of `other` with `bundle` added whole leaves out of `bundle`, for a list `other` with this list's whole
+   * bundles (`bundle` not among them) and its own single entries: `other` runs only as far as it differs from this
+   * list, up to where `bundle` sorts among the whole bundles.
+   */
+  wouldLeaveOut(other: readonly string[], bundle: string): LeftOut[] {
+    if (!this.sameBundles(other, bundle)) {
+      return expandEntries([...other, bundleEntry(bundle)], this.index).leftOut.filter((l) => l.bundle === bundle);
+    }
+    const after = this.bundles.find((b) => bundleEntry(b.bundle) > bundleEntry(bundle));
+    const at = after?.start ?? this.steps.length;
+    const rerun = this.rerun(other, at);
+    const has = new Set<string>();
+    const hosts = new HostIndex();
+    const out: LeftOut[] = [];
+    for (const member of this.index.members(bundle)) {
+      if (rerun.has(member.name, at) || has.has(member.name)) continue;
+      const keys = hostKeys(member.hostPattern);
+      // Every service the run chose before comes before those of this bundle, so its first clash is the run's, if any.
+      const first = rerun.firstClash(member.name, keys, at);
+      const clash = first ? { b: first.name, keys: keys.filter((k) => first.keys.includes(k)) } : hosts.firstConflict(member);
+      if (clash) out.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
+      else {
+        has.add(member.name);
+        hosts.add(member);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The services the run of `other` leaves out and this run leaves out nowhere, in the order the run of `other` meets
+   * them, for a list `other` with this list's whole bundles and its own single entries.
+   */
+  newlyLeftOut(other: readonly string[]): string[] {
+    if (!this.sameBundles(other)) {
+      const before = (this.leftOutNames ??= new Set(this.leftOut.map((l) => l.service)));
+      return [...new Set(expandEntries(other, this.index).leftOut.map((l) => l.service))].filter((n) => !before.has(n));
+    }
+    return this.rerun(other, this.steps.length).newlyOut;
+  }
+
+  /**
+   * The run of `other`'s single entries and this list's whole bundles up to step `until`, as far as it differs from
+   * this run. Only the members whose fate a changed choice can change are run again, in their order: a chosen one
+   * when a service of another name is chosen before it on one of its keys or one of its name is, a left-out one when
+   * a service holding one of its keys before it is no longer chosen and no other holds that key before it, one met
+   * chosen already when its name is no longer chosen before it. Any other member meets what it met in this run, so it
+   * fares the same.
+   */
+  private rerun(other: readonly string[], until: number): Rerun {
+    const before = (this.leftOutNames ??= new Set(this.leftOut.map((l) => l.service)));
+    const steps = (this.stepIndex ??= stepIndex(this.steps));
+    const otherSingles = other === this.entries ? this.singles : this.singlesOf([...other].sort());
+    // The other run's holders of each key and choices of each name where they differ from this run's, and the steps
+    // still to run again, in order.
+    const keyHolders = new Map<string, Holder[]>();
+    const nameChosen = new Map<string, number[]>();
+    const holdersOf = (key: string) => keyHolders.get(key) ?? this.holders.get(key) ?? [];
+    const queue = new MinHeap();
+    const queued = new Set<number>();
+    /** Queues the steps of `list` (ascending) after `from` and before `to` and `until`. */
+    const enqueue = (list: readonly number[] | undefined, from: number, to = Infinity) => {
+      if (!list) return;
+      for (let i = sortedIndex(list, from + 1); i < list.length && list[i]! < Math.min(to, until); i++) {
+        const seq = list[i]!;
+        if (!queued.has(seq)) {
+          queued.add(seq);
+          queue.push(seq);
+        }
+      }
+    };
+    const firstEvent = new Set<string>();
+    const once = (event: string) => {
+      if (firstEvent.has(event)) return false;
+      firstEvent.add(event);
+      return true;
+    };
+    const change = (name: string, keys: readonly string[], seq: number, chosen: boolean) => {
+      let at = nameChosen.get(name);
+      if (!at) nameChosen.set(name, (at = [...(this.chosenAt.get(name) ?? [])]));
+      if (chosen) {
+        at.splice(sortedIndex(at, seq), 0, seq);
+        // Steps are queued from the first change of a kind on; a later one of that kind comes after it.
+        if (once(`+name ${name}`)) enqueue(steps.chosenOfName.get(name), seq);
+      } else {
+        at.splice(at.indexOf(seq), 1);
+        if (once(`-name ${name}`)) enqueue(steps.skippedOfName.get(name), seq);
+      }
+      const holder: Holder = { seq, name, keys };
+      for (const key of keys) {
+        let list = keyHolders.get(key);
+        if (!list) keyHolders.set(key, (list = [...(this.holders.get(key) ?? [])]));
+        if (chosen) {
+          let i = list.length;
+          while (i > 0 && holdsBefore(holder, list[i - 1]!)) i--;
+          list.splice(i, 0, holder);
+          if (once(`+key ${key}`)) enqueue(steps.chosenOnKey.get(key), seq);
+        } else {
+          list.splice(list.findIndex((h) => h.seq === seq && h.name === name), 1);
+          // The left-out steps on the key before its first holder left: no holder there blocks them, and one after
+          // it is blocked there or of its name, which is then chosen before it.
+          enqueue(steps.outOnKey.get(key), seq, list[0]?.seq ?? Infinity);
+        }
+      }
+    };
+    if (otherSingles !== this.singles) {
+      for (const [name, service] of this.singles) if (!otherSingles.has(name)) change(name, hostKeys(service.hostPattern), -1, false);
+      for (const [name, service] of otherSingles) if (!this.singles.has(name)) change(name, hostKeys(service.hostPattern), -1, true);
+    }
+    const has = (name: string, seq: number) => (nameChosen.get(name) ?? this.chosenAt.get(name) ?? []).some((q) => q < seq);
+    const firstClash = (name: string, keys: readonly string[], seq: number): Holder | null => {
+      let first: Holder | null = null;
+      for (const key of keys) {
+        for (const h of holdersOf(key)) {
+          if (h.seq >= seq) break;
+          if (h.name === name) continue;
+          if (first === null || holdsBefore(h, first)) first = h;
+          if (h.seq >= 0) break;
+        }
+      }
+      return first;
+    };
+    const newlyOut: string[] = [];
+    const reported = new Set<string>();
+    for (let seq = queue.pop(); seq !== undefined; seq = queue.pop()) {
+      const step = this.steps[seq]!;
+      let chosen = false;
+      if (!has(step.name, seq)) {
+        const clash = firstClash(step.name, step.keys, seq) !== null;
+        if (clash && !before.has(step.name) && !reported.has(step.name)) {
+          reported.add(step.name);
+          newlyOut.push(step.name);
+        }
+        chosen = !clash;
+      }
+      if (chosen !== (step.fate === "chosen")) change(step.name, step.keys, seq, chosen);
+    }
+    return { has, firstClash, newlyOut };
+  }
+}
+
+/** The steps of a run by fate, each list ascending: on each host key, and of each name. */
+interface StepIndex {
+  chosenOnKey: Map<string, number[]>;
+  outOnKey: Map<string, number[]>;
+  chosenOfName: Map<string, number[]>;
+  skippedOfName: Map<string, number[]>;
+}
+
+function stepIndex(steps: readonly Step[]): StepIndex {
+  const index: StepIndex = { chosenOnKey: new Map(), outOnKey: new Map(), chosenOfName: new Map(), skippedOfName: new Map() };
+  for (const [seq, step] of steps.entries()) {
+    if (step.fate === "chosen") push(index.chosenOfName, step.name, seq);
+    if (step.fate === "skipped") push(index.skippedOfName, step.name, seq);
+    for (const key of step.keys) {
+      if (step.fate === "chosen") push(index.chosenOnKey, key, seq);
+      if (step.fate === "out") push(index.outOnKey, key, seq);
+    }
+  }
+  return index;
+}
+
+function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/** Where `value` goes in the ascending `list` to keep it ascending. */
+function sortedIndex(list: readonly number[], value: number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid]! < value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The smallest number first. */
+class MinHeap {
+  private readonly items: number[] = [];
+  push(value: number): void {
+    const items = this.items;
+    items.push(value);
+    let i = items.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (items[parent]! <= value) break;
+      items[i] = items[parent]!;
+      i = parent;
+    }
+    items[i] = value;
+  }
+  pop(): number | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (items.length > 0 && last !== undefined) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        if (l >= items.length) break;
+        const r = l + 1;
+        const c = r < items.length && items[r]! < items[l]! ? r : l;
+        if (items[c]! >= last) break;
+        items[i] = items[c]!;
+        i = c;
+      }
+      items[i] = last;
+    }
+    return top;
+  }
 }
 
 export function describeLeftOut(l: LeftOut): string {
