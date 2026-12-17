@@ -653,9 +653,9 @@ export const LISTENER_POLL_MS = 2000;
  * not listening, as the document asks or for a lasting reason, once more, so that an answer from before the change
  * does not end it, and no longer once `answers` (the answers read for the document's listener settings) are two or
  * more (counted for the settings as now read, `listenerQuery`); never while listening as the document asks or before
- * a first read.
+ * a first read. It takes only the document's single fields it reads, no list, so it is no view over one (MT8).
  */
-export function listenerPollMs(values: Settings, status: Known<TakeoverStatus>, listener: ListenerStatus | undefined, answers: number): number | false {
+export function listenerPollMs(values: Pick<Settings, "activeIn" | "stage2Enabled" | "listenAddress" | "listenPort">, status: Known<TakeoverStatus>, listener: ListenerStatus | undefined, answers: number): number | false {
   if (listener === undefined) return false;
   // Whether the job is here as the one table says it, which the listener's query key goes by too.
   const fit = listenerFit(values, listener, phaseView(values, status).settingsWritable);

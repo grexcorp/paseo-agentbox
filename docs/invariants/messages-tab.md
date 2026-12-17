@@ -304,3 +304,18 @@ server's notes, a list the RPC does not cap, far past them.
   or within one project, and every pair"
 - "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds, and every route's state
   is the one routeState gives it alone" (`test/route-states.test.ts`)
+
+### MT8
+
+The takeover card (`takeoverView` in `client/sb-messages-view.ts`) reads the document's lists only for their length
+and counts the projects with schedules set by agents on in one pass over them, so it stays within a fixed budget with
+`MAX_LIST` schedules and routes and `MAX_PROJECTS` such projects. The reading again of the listener (`listenerPollMs`)
+takes only the document's single fields it reads (`activeIn`, `stage2Enabled`, `listenAddress`, `listenPort`), no
+list, and so is no view over one; `listenerFit` and `phaseView`, which it calls, take only theirs too.
+
+**Test:**
+
+- "MT8: the takeover card with the document's lists at the schema's limits is made in a fixed budget: MAX_LIST
+  schedules and routes, and MAX_PROJECTS projects with schedules set by agents on" (`test/sb-messages-view.test.ts`)
+- "MT8: the reading again of the listener takes only the document's single fields it reads, no list, and answers as
+  for the whole document" (`test/sb-messages-view.test.ts`)

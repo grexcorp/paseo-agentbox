@@ -932,6 +932,10 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
   rules, and with the rules at MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
   Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the
   walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
+- MT8 in `test/sb-messages-view.test.ts`: "MT8: the takeover card with the document's lists at the schema's limits is
+  made in a fixed budget: MAX_LIST schedules and routes, and MAX_PROJECTS projects with schedules set by agents on"
+  (`underOnLongList`), with "MT8: the reading again of the listener takes only the document's single fields it reads,
+  no list, and answers as for the whole document"
 - N14 in `test/connections.sheet.test.ts`: "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000
   and 10000 projects, and 100, 1000 and 10000 models or providers, with the cap of routes out and of approvals" and
   "N14: the lines of the removed projects at the schema's limits are made in a fixed budget: 1000, 3000 and 10000
