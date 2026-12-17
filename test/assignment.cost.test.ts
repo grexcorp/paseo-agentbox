@@ -127,7 +127,8 @@ const AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 5]];
 /**
  * The picker per drawing at the cap: about 3 ms against 230 to 270 ms; on bundles that share hosts about 10 to 20 ms
  * against 65 to 600 ms; with one bundle or 49 that leave out nearly every service, about 12 ms (ten hints, one run of
- * the list each) against 270 to 310 ms.
+ * the list each) against 270 to 310 ms. Their runs are short; where the members clash in a chain each hint and folded
+ * preview is a whole run, timed against `CHAIN_AT_CAP` below.
  */
 const PICKER_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 30]];
 
@@ -195,5 +196,38 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundle
     PICKER_AT_CAP,
     leftOutBy("h.example", (n) => services(n, "m", "", () => "h.example").map((s, i) => ({ ...s, bundles: [bundleNames[i % cards]!] }))),
     (c) => pickerView(c, ["r-00000", ...bundleNames.map(bundleEntry)]),
+  );
+});
+
+/**
+ * A whole bundle at the cap whose members clash in a chain (member `i` on hosts `k{i}` and `k{i+1}`), so a changed
+ * choice reaches every later member and each hint, and each folded card's preview, is a whole run of the list. The
+ * bound per drawing is one run for the reach, one per folded card's preview (at most `MAX_ENTRIES` - 1) and one per
+ * hint row (at most `MAX_PREFER_ROWS`), not one per member or bundle: about 40 to 50 ms with ten hints and 105 to 110 ms
+ * with 49 folded cards, against 900 to 1140 ms for the walk per card and per service before (commits ecc5754 and
+ * cae5359). Each budget is about three times the measured, so a busy CI machine holds it and that walk still fails it.
+ */
+const CHAIN_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 120]];
+const CHAIN_FOLDED_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 320]];
+
+/** `n` services of bundle `a` in a chain, `i-…` on `k{i}` and `k{i+1}`, from `first` on. */
+const chain = (n: number, first = 0) =>
+  range(n).map((i) => ({ ...services(1, "i", "a", () => "")[0]!, name: name("i", first + i), hostPattern: `k${first + i}.example, k${first + i + 1}.example` }));
+
+test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole bundle is a chain of clashes is made in a fixed budget: ten hints each running the chain, and 49 single services each folding into a bundle of its own while its head clashes with the start of the chain", () => {
+  underOnLongList("the picker's hints, a whole bundle in a chain of clashes", "services", CHAIN_AT_CAP, chain, (c) => pickerView(c, [bundleEntry("a")]));
+  // Single service `r-j` alone in bundle `f-j` on `x{j}`; bundle `a` first has a head `h-j` on `x{j}` and `y{j}`, then
+  // the chain whose first member is on every `y{j}`, so each folded card's preview runs the chain again.
+  const heads = MAX_ENTRIES - 1;
+  const folded = (n: number): CatalogService[] => {
+    return [
+      ...range(heads).map((j) => ({ ...services(1, "r", name("f", j), () => `x${j}.example`)[0]!, name: name("r", j) })),
+      ...range(heads).map((j) => ({ ...services(1, "h", "a", () => `x${j}.example, y${j}.example`)[0]!, name: name("h", j) })),
+      { ...chain(1)[0]!, hostPattern: [...range(heads).map((j) => `y${j}.example`), "k1.example"].join(", ") },
+      ...chain(n - 2 * heads - 1, 1),
+    ];
+  };
+  underOnLongList(`the picker, ${heads} single services each folding into a bundle of its own, a whole bundle in a chain of clashes`, "services", CHAIN_FOLDED_AT_CAP, folded, (c) =>
+    pickerView(c, [bundleEntry("a"), ...range(heads).map((j) => name("r", j))]),
   );
 });
