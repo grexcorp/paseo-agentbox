@@ -167,14 +167,19 @@ for the list (`ProjectsSection` in `client/project-services.tsx`), the bundle co
 is made in one pass (`bundleGroups`), and the picker works out per drawing from one index per catalog what it shows
 (`pickerView` in `client/bundle-picker-view.ts`).
 The picker runs the list once (`Expansion` in `shared/assignment.ts`, which `expandEntries` runs too) and asks that run
-what each bundle's preview would leave out and what each "Use … instead" hint would then leave out: the changed list
-runs again only for the members whose fate the change can change, never the whole list again per card or per hint.
+what each bundle's preview would leave out: the changed list runs again only for the members a changed choice reaches
+(through a chain of clashes, at worst every member up to that bundle).
+It offers "Use … instead" for at most `MAX_PREFER_ROWS` (10) left-out services per drawing, the first in the order of
+the cards and of each card's left-out services; each hint runs its changed list once, so the hints cost at most ten
+runs of the list, whatever the number of cards and left-out services. A card that leaves out more than it shows says
+how many more; its error line still names every service it leaves out.
 What they show is that of the walk: the first service of a name where a name comes twice, a service in two bundles in
 both groups, the services without a bundle last, the bundles sorted by name; the previews and hints are what a run of
 each changed list finds.
 On a catalog at `MAX_CATALOG` (invariant A10) the rows of 1000, 3000 and 10000 projects, the bundle count and the
 picker stay within a fixed budget that the walk per entry, bundle or row fails at the first size, the picker also on
-bundles that share hosts, where a run of the list per card or per hint fails it.
+bundles that share hosts, where a run of the list per card or per hint fails it, and with one bundle or 49 that leave
+out nearly every service, where a hint for each left-out service fails it.
 
 **Test:**
 
@@ -188,10 +193,13 @@ bundles that share hosts, where a run of the list per card or per hint fails it.
   (`test/assignment.properties.test.ts`)
 - "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget:
   each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services,
-  and the hints to take a left-out service instead, for two whole bundles on the same hosts and a whole bundle on one
-  host" (`test/assignment.cost.test.ts`)
-- "A11: the picker's previews and hints, worked out from one run of the list, are exactly what a run of each changed
-  list finds: for any catalog whose members clash in chains, and any list, entries twice included"
+  and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one
+  host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on
+  its host" (`test/assignment.cost.test.ts`)
+- "A11: the picker's previews, worked out from one run of the list, and its hints are exactly what a run of each
+  changed list finds: for any catalog whose members clash in chains, and any list, entries twice included"
   (`test/assignment.properties.test.ts`)
+- "A11: the picker offers to take a left-out service instead for the first 10 of a drawing, in the order of the
+  cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
 - "A11: the hint to take a service whose name a bundle also uses on another host says what that frees and then leaves
   out" (`test/assignment.properties.test.ts`)
