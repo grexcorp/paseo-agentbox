@@ -58,6 +58,10 @@ What the monthly upstream watch checks, how it runs, and what a pull request tha
 Paseo or Infisical updates with it: [.claude/skills/upstream-watch/SKILL.md](.claude/skills/upstream-watch/SKILL.md)
 ("Keeping it current"). Such a change also counts when it is only a fact in `docs/` about Paseo or Infisical.
 
+The actions in `.github/workflows/` stay pinned by commit hash with their version as a comment; Dependabot
+(`.github/dependabot.yml`) opens a pull request each month that moves both. The Node version in `.nvmrc` is raised
+by hand to the newest release of its major version (Dependabot only reads that file).
+
 ## Never a required plugin
 
 Paseo lets a plugin be marked `required`. This plugin never is: no code, setup step or default sets it,
