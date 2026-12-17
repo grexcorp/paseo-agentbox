@@ -32,7 +32,7 @@ import { mapLeast, mapView, placed, routesOnce, select, type MapCard, type MapCo
 import { connectionsModel, loaded, readOf, type RouteEnd as End } from "./connections-model";
 import { ConnectionsSheet } from "./connections-sheet";
 import { useSbLists } from "./connections-sheet-reads";
-import { idLabel, leftOf, removedProjects } from "./connections-sheet-view";
+import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
@@ -118,7 +118,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const editable = messagesValues !== null && model.job?.settingsWritable === true;
   const { latest } = useSbLists(editable);
   // What is left of each project Paseo no longer lists, as Switchboard's list of removed projects said it.
-  const removed = editable ? removedProjects(messagesValues, latest, projects).map((id) => ({ id, label: idLabel(id), left: leftOf(messagesValues, id, projects, null) })) : [];
+  const removed = editable ? removedLines(messagesValues, latest, projects).map(({ id, left }) => ({ id, label: idLabel(id), left })) : [];
   const change = editable ? (id: string) => setSheet(id) : undefined;
   // Paseo's Interface size, worked out once per drawing: the text and every width that holds text follow it.
   const scale = typeScale(theme.fontSize);

@@ -407,6 +407,11 @@ export function leftOf(messages: MessagesSettings, projectId: string, projects: 
   ].join(" · ");
 }
 
+/** Each removed project (`removedProjects`) with what is left of it (`leftOf`, its schedules not counted), for the screen's card. */
+export function removedLines(messages: MessagesSettings, lists: Known<Lists>, projects: readonly TabProject[]): Array<{ id: string; left: string }> {
+  return removedProjects(messages, lists, projects).map((id) => ({ id, left: leftOf(messages, id, projects, null) }));
+}
+
 /** A rule's agent in words: provider, model and mode by their labels where Paseo offers them. */
 function agentWords(rule: PairRule, lists: Lists | null): string {
   return approvedLabel({ provider: modelRef(rule.provider, rule.model), mode: rule.mode }, lists);
