@@ -15,7 +15,7 @@ import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, statusRpc } from "../shared/rpc";
 import { useBoxList } from "./box-list";
-import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type MoveChoice } from "./box-groups-view";
+import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type MoveChoice } from "./box-groups-dialogs";
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { cardLineColor, strongerColors } from "./colors";

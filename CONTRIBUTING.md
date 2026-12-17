@@ -431,7 +431,7 @@ on projects against the document saved by then (`setAssignment` in `shared/setti
 (`addAccount` in `shared/claude-settings.ts`); so are changes to the Boxes tab's own groups (`addGroup`,
 `renameGroups`, `deleteGroup` and `moveKey` in `shared/box-groups.ts`), which the dialogs check against the groups
 shown and write to the groups saved by then; a change the groups saved by then leave nothing to do says so in one
-sentence (`writeGroups` in `client/box-groups-view.ts`), never silently; a change of several steps is built with
+sentence (`writeGroups` in `client/box-groups-dialogs.ts`), never silently; a change of several steps is built with
 `allOrNone` (`shared/box-groups.ts`), so a step refused there leaves the groups as they are and is said too, never
 made in part.
 The CA store checks the proxy in use when the write runs.

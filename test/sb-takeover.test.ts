@@ -23,7 +23,8 @@ import {
   takeoverStatusRpc,
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
-import { importedInto, takeoverView } from "../client/sb-messages-view";
+import { importedInto } from "../client/sb-messages-edits";
+import { takeoverView } from "../client/sb-messages-view";
 import { phaseView } from "../client/sb-phase";
 import { applyImport, importedSchema, settingsSchema, switchBack, switchTo, type Imported, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";

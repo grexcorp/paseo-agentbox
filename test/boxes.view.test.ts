@@ -1,4 +1,4 @@
-// What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-view.ts): invariants B9,
+// What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
 // B10, B17-B19, G5-G7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,7 @@ import {
   type GroupsState,
   type TabState,
 } from "../client/boxes-view";
-import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups } from "../client/box-groups-view";
+import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups } from "../client/box-groups-dialogs";
 import { boxGroupsSchema, EMPTY_GROUPS, MAX_GROUPS, MAX_MEMBERSHIPS, type BoxGroups, type GroupsChange } from "../shared/box-groups";
 import { resetOffered, updateDocument, type ResetOffer, type Updatable } from "../client/settings-update";
 import { BOX_TEXTS } from "../client/boxes-texts";
@@ -602,7 +602,7 @@ test("New Box: the name is checked while typing with the daemon's rule; not none
 
 test("the Boxes tab's texts write an ellipsis as one character, never three dots", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["boxes-texts.ts", "boxes-view.ts", "box-groups-view.ts", "boxes-screen.tsx"]) {
+  for (const file of ["boxes-texts.ts", "boxes-view.ts", "box-groups-dialogs.ts", "boxes-screen.tsx"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
@@ -1089,7 +1089,7 @@ test("G7: nothing on the box action path reads the groups; the daemon only regis
   const root = join(import.meta.dirname, "..");
   const read = (file: string) => readFileSync(join(root, file), "utf8");
   // The groups' modules make no request and know no action.
-  for (const file of ["shared/box-groups.ts", "client/box-groups-view.ts"]) {
+  for (const file of ["shared/box-groups.ts", "client/box-groups-dialogs.ts"]) {
     assert.doesNotMatch(read(file), /box-actions|TabRequest|boxActionArgv|boxActionRpc/, file);
   }
   // The action path imports nothing of the groups.

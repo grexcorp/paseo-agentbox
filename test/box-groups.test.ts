@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { doneCheck, moveCheck } from "../client/box-groups-view";
+import { doneCheck, moveCheck } from "../client/box-groups-dialogs";
 import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
 import {
   addGroup,
@@ -436,7 +436,7 @@ test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which
   assert.deepEqual([canAddGroup(full), canMoveKey(full, "box:b1"), canMoveKey(full, "box:new-one")], [false, true, false]);
   // An inherited name is no membership.
   assert.equal(canMoveKey(doc([["g1", "Clients"]]), "box:constructor"), true);
-  const view = readFileSync(join(import.meta.dirname, "..", "client", "box-groups-view.ts"), "utf8");
+  const view = readFileSync(join(import.meta.dirname, "..", "client", "box-groups-dialogs.ts"), "utf8");
   assert.doesNotMatch(view, /MAX_GROUPS|MAX_MEMBERSHIPS|hasOwnProperty|\.length >=/);
 });
 
@@ -505,7 +505,7 @@ test("a change of several steps is built with allOrNone: outside shared/box-grou
   assert.equal(found("return allOrNone((d) => moveKey(addGroup(d, name, id), key, id))(latest);").length, 1);
   assert.deepEqual(found("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);"), []);
   const files = sourcesIn(["client", "shared"]);
-  assert.ok(files.some(([f]) => f === "client/box-groups-view.ts") && files.some(([f]) => f === "client/boxes-screen.tsx"));
+  assert.ok(files.some(([f]) => f === "client/box-groups-dialogs.ts") && files.some(([f]) => f === "client/boxes-screen.tsx"));
   for (const [file, source] of files.filter(([f]) => f !== "shared/box-groups.ts")) {
     assert.deepEqual(severalChanges(file, source, changes), [], file);
   }

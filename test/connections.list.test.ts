@@ -9,19 +9,10 @@ import type { ReactElement } from "react";
 import ts from "typescript";
 import type { BoxesAnswer } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import {
-  connectionsView,
-  showProject,
-  START,
-  toggleProject,
-  type Jump,
-  type ListView,
-  type Pivot,
-  type ProjectRow,
-  type TabState,
-} from "../client/connections-list";
+import { connectionsView, type Jump, type ListView, type ProjectRow } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs, type ModelProject } from "../client/connections-model";
+import { showProject, START, toggleProject, type Pivot, type TabState } from "../client/connections-state";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { spokenLine } from "../client/ui-texts";
 import type { Fact } from "../client/visuals";
@@ -796,7 +787,7 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 
 test("the Connections tab's texts write an ellipsis as one character", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx", "connections-sheet.tsx", "connections-sheet-view.ts", "connections-sheet-reads.ts"]) {
+  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-state.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx", "connections-sheet.tsx", "connections-sheet-view.ts", "connections-sheet-reads.ts"]) {
     const source = readFileSync(join(dir, file), "utf8");
     const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);

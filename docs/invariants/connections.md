@@ -1,6 +1,6 @@
 # Connections
 
-Code: `client/connections-model.ts`, `client/connections-list.ts`, `client/connections-map.ts`, `client/connections-layout.ts`, `client/connections-choice.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet.tsx`, `client/connections-sheet-reads.ts`, `client/sb-routes.ts`, `client/sb-route-reads.ts`, `shared/switchboard/settings.ts`, `shared/paseo-values.ts`
+Code: `client/connections-model.ts`, `client/connections-list.ts`, `client/connections-state.ts`, `client/connections-map.ts`, `client/connections-layout.ts`, `client/connections-choice.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet.tsx`, `client/connections-sheet-reads.ts`, `client/sb-routes.ts`, `client/sb-route-reads.ts`, `shared/switchboard/settings.ts`, `shared/paseo-values.ts`
 
 The *Connections* tab shows what each project of the host uses: its box, its Claude account and its Agent Vault
 services, and its routes (which projects its agents may message, and which may message it). While the job of messages
