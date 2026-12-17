@@ -18,6 +18,7 @@ import { useBoxList } from "./box-list";
 import { addCheck, clearGroupsDialog, doneCheck, editGroupsDialog, moveCheck, moveDialog, writeGroups, type MoveChoice } from "./box-groups-dialogs";
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
+import { SoftPart } from "./soft";
 import { cardLineColor, strongerColors } from "./colors";
 import {
   boxesView,
@@ -326,6 +327,7 @@ function ListSection({ section, theme, onToggle, children }: { section: Section;
       collapsed={section.collapsed}
       label={BOX_TEXTS.showGroup(section.title, section.count)}
       onToggle={onToggle}
+      soft
       theme={theme}
     >
       {body}
@@ -421,7 +423,7 @@ function Row({
           />
         </View>
       ))}
-      {open ? (
+      <SoftPart open={open}>
         <View style={{ paddingBottom: 2 }}>
           {row.projectId !== null ? (
             <ProjectFacts projectId={row.projectId} facts={row.more.facts} {...shared} />
@@ -429,23 +431,28 @@ function Row({
             <Facts facts={row.more.facts} lines="strong" theme={theme} />
           )}
           {choices !== null ? (
-            <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}>
-              <ChoiceCard choice={choices.profile} onChoose={(value) => choose(changeDialog(row, "profile", value))} theme={theme} />
-              {choices.note !== null ? <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{choices.note}</Text> : null}
-              {/* Pulled in so the toggle's text starts at the cards' edge. */}
-              <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
-                <Button
-                  kind="plain"
-                  label={advanced ? BOX_TEXTS.less : BOX_TEXTS.advanced}
-                  icon={advanced ? "ChevronUp" : "ChevronDown"}
-                  expanded={advanced}
-                  onPress={() => setAdvanced(!advanced)}
-                  theme={theme}
-                />
+            <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+              <View style={{ gap: 8 }}>
+                <ChoiceCard choice={choices.profile} onChoose={(value) => choose(changeDialog(row, "profile", value))} theme={theme} />
+                {choices.note !== null ? <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{choices.note}</Text> : null}
+                {/* Pulled in so the toggle's text starts at the cards' edge. */}
+                <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
+                  <Button
+                    kind="plain"
+                    label={advanced ? BOX_TEXTS.less : BOX_TEXTS.advanced}
+                    icon={advanced ? "ChevronUp" : "ChevronDown"}
+                    expanded={advanced}
+                    onPress={() => setAdvanced(!advanced)}
+                    theme={theme}
+                  />
+                </View>
               </View>
-              {advanced ? (
-                <ChoiceCard choice={choices.memory} onChoose={(value) => choose(changeDialog(row, "memory", value))} theme={theme} />
-              ) : null}
+              {/* The space above sits inside the part, so closing ends without a jump. */}
+              <SoftPart open={advanced}>
+                <View style={{ paddingTop: 8 }}>
+                  <ChoiceCard choice={choices.memory} onChoose={(value) => choose(changeDialog(row, "memory", value))} theme={theme} />
+                </View>
+              </SoftPart>
             </View>
           ) : null}
           {row.move !== null || row.more.setUp !== null || row.more.remove !== null || row.more.sharedNote !== null ? (
@@ -474,7 +481,7 @@ function Row({
             </View>
           ) : null}
         </View>
-      ) : null}
+      </SoftPart>
     </View>
   );
 }
