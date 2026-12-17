@@ -160,4 +160,36 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundle
   underOnLongList("the picker's hints, a whole bundle on one host", "services", PICKER_AT_CAP, () => services(MAX_CATALOG, "s", "all", () => "h.example"), (c) =>
     pickerView(c, [bundleEntry("all")]),
   );
+  // One single service and a whole bundle that leaves out every other service: one "Use … instead" row each.
+  const leftOutBy = (hosts: string, members: (n: number) => CatalogService[]) => (n: number) => [
+    ...services(1, "r", "", () => hosts).map((s) => ({ ...s, bundles: [] })),
+    ...members(n - 1),
+  ];
+  underOnLongList(
+    "the picker's hints, a single service on one host and a whole bundle on that host",
+    "services",
+    PICKER_AT_CAP,
+    leftOutBy("h.example", (n) => services(n, "m", "all", () => "h.example")),
+    (c) => pickerView(c, ["r-00000", bundleEntry("all")]),
+  );
+  underOnLongList(
+    "the picker's hints, a single service on two hosts and a whole bundle half on each",
+    "services",
+    PICKER_AT_CAP,
+    leftOutBy("h1.example, h2.example", (n) => [
+      ...services(Math.ceil(n / 2), "p", "all", () => "h1.example"),
+      ...services(Math.floor(n / 2), "q", "all", () => "h2.example"),
+    ]),
+    (c) => pickerView(c, ["r-00000", bundleEntry("all")]),
+  );
+  // As many whole bundles as a list holds beside the single service, each leaving out every one of its services.
+  const cards = MAX_ENTRIES - 1;
+  const bundleNames = range(cards).map((b) => name("b", b));
+  underOnLongList(
+    `the picker's hints, a single service on one host and ${cards} whole bundles on that host`,
+    "services",
+    PICKER_AT_CAP,
+    leftOutBy("h.example", (n) => services(n, "m", "", () => "h.example").map((s, i) => ({ ...s, bundles: [bundleNames[i % cards]!] }))),
+    (c) => pickerView(c, ["r-00000", ...bundleNames.map(bundleEntry)]),
+  );
 });
