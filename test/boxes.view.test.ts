@@ -1419,14 +1419,14 @@ const SERVICES_BUDGETS: ReadonlyArray<[number, number]> = [
   [100_000, 300],
 ];
 
-/** Five New Box checks (one per keystroke) with the box list and the jobs at their caps: under 10 ms at 10,000. */
+/** Five New Box checks (one per keystroke): about 4, 7 and 30 ms. */
 const NEW_BOX_BUDGETS: ReadonlyArray<[number, number]> = [
   [1000, 30],
-  [3000, 40],
-  [10_000, 80],
+  [3000, 50],
+  [10_000, 120],
 ];
 
-test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models, agents, switches and waiting agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects with 1000 boxes, 1000 jobs and 1000 names sent", () => {
+test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent", () => {
   const pad = (i: number) => String(i).padStart(6, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   const accounts = range(MAX_ACCOUNTS).map((i) => ({ name: `acct${i}`, label: `Account ${i}`, tokenCreated: "2026-11-01" }));
@@ -1447,11 +1447,12 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
       ...usage(Object.fromEntries(accounts.map((a) => [a.name, checks]))),
       models: Object.fromEntries(accounts.map((a) => [a.name, models])),
       agents: range(n).map((i) => ({ id: `agent-${i}`, account: `acct${i % MAX_ACCOUNTS}`, expected: "acct0", projectName: `Project ${i}` })),
+      // Lists the card does not read, as long, so a card that came to read them stays in the budget.
       switches: range(n).map((i) => ({ at: NOW - i, agentId: `agent-${i}`, projectName: null, from: "acct1", to: "acct0", reason: "limit" as const, continued: true })),
       waiting: range(n).map((i) => ({ agentId: `agent-${i}`, projectName: null, from: "acct1", since: NOW - i })),
     };
   };
-  underOnLongList("claudeProjectView", "checks, models, agents, switches and waiting agents", CLAUDE_BUDGETS, status, (s) => {
+  underOnLongList("claudeProjectView", "checks, models and agents", CLAUDE_BUDGETS, status, (s) => {
     claudeProjectView(settings, s, "p1", NOW);
     claudeProjectView(settings, s, "p-without-own", NOW);
   });
@@ -1461,14 +1462,16 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
     vaultView(s, null),
   );
 
-  const full = answer(range(MAX_BOXES).map((i) => box(`box-${pad(i)}`)), {
-    jobs: range(1000).map((i) => job(`job-${pad(i)}`, { state: "running", endedAt: null })),
+  // The client's schema caps neither the boxes nor the jobs (the server keeps the first 1000 boxes), nor the names sent.
+  const lists = (n: number) => ({
+    projects: range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/new-${pad(i % 2 === 0 ? i : 0)}`, title: `Project ${i}` })),
+    answer: answer(range(n).map((i) => box(`box-${pad(i)}`)), { jobs: range(n).map((i) => job(`job-${pad(i)}`, { state: "running", endedAt: null })) }),
+    tab: tab({ pending: new Map(range(n).map((i) => [`sent-${pad(i)}`, "new" as const])) }),
   });
-  const sent = tab({ pending: new Map(range(1000).map((i) => [`sent-${pad(i)}`, "new" as const])) });
-  const projects = (n: number) => range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/new-${pad(i % 2 === 0 ? i : 0)}`, title: `Project ${i}` }));
-  underOnLongList("newBoxCheck", `projects with ${MAX_BOXES} boxes, 1000 jobs and 1000 names sent`, NEW_BOX_BUDGETS, projects, (list) => {
+  underOnLongList("newBoxCheck", "projects, boxes, jobs and names sent", NEW_BOX_BUDGETS, lists, (l) => {
     // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
-    for (const value of ["new-000002", "new-000000", `box-${pad(MAX_BOXES - 1)}`, "job-000999", "sent-000999"]) newBoxCheck(value, list, full, sent);
+    const last = pad(l.projects.length - 1);
+    for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`]) newBoxCheck(value, l.projects, l.answer, l.tab);
   });
 });
 
