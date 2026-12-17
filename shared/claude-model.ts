@@ -393,8 +393,15 @@ export function keepLimitChecks(history: readonly Reading[], length: number): Re
  */
 export function stateFor(histories: Histories, name: string, now: number, view?: ModelView | null): AccountState {
   const general = accountState(histories[name] ?? [], now);
-  if (!view) return general;
-  const checks = limitChecks(view.checks[name]?.[view.model] ?? []);
+  return view ? stateWithModel(general, view.checks[name]?.[view.model] ?? [], now) : general;
+}
+
+/**
+ * `stateFor` with a model, from the account's general state (`accountState` of its history) and its checks with that
+ * model, so a view of many models reads the general history once, not once per model.
+ */
+export function stateWithModel(general: AccountState, modelChecks: readonly Reading[], now: number): AccountState {
+  const checks = limitChecks(modelChecks);
   const own = accountState(checks, now);
   if (general.kind === "limited") return own.kind === "limited" && own.until > general.until ? own : general;
   if (own.kind === "limited") return own;

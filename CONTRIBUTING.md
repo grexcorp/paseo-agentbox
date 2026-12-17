@@ -867,6 +867,10 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
   section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names
   its group" and "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only
   job of that name"
+- B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card, services line and New Box check at the schema's
+  limits are made in a fixed budget: 1000, 3000 and 10000 checks, models, agents, switches and waiting agents with 20
+  accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects with 1000
+  boxes, 1000 jobs and 1000 names sent" (`underOnLongList` in `test/linear-cost.ts`)
 - SN7: "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
   projects and 20,000 models" in `test/sb-pair-notes.test.ts`
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` in `test/linear-cost.ts`)

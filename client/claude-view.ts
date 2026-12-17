@@ -2,7 +2,7 @@ import {
   accountState,
   failedCheck,
   recommend,
-  stateFor,
+  stateWithModel,
   tokenExpiry,
   usedTone,
   type AccountState,
@@ -137,7 +137,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
     ].filter((m): m is MeterView => m !== null);
     const checks = status?.models ?? {};
     const models = state.kind === "limited" ? [] : Object.keys(checks[account.name] ?? {}).sort().flatMap((model) => {
-      const own = stateFor(status?.histories ?? {}, account.name, now, { model, checks });
+      const own = stateWithModel(state, checks[account.name]?.[model] ?? [], now);
       if (own.kind !== "limited") return [];
       // Only a general check with room says other models have room.
       const others = state.kind === "ok" ? " Agents with other models still have room." : "";

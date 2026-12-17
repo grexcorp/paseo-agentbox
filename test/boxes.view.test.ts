@@ -1,5 +1,5 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
-// B10, B17-B19, G5-G7 and examples.
+// B10, B17-B19, B24, G5-G7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -30,7 +30,8 @@ import { resetOffered, updateDocument, type ResetOffer, type Updatable } from ".
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
-import { claudeSettingsSchema } from "../shared/claude-settings";
+import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
+import { MAX_PROJECTS } from "../shared/settings";
 import { NOT_CHECKED } from "../shared/claude-texts";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, boxActionArgv, NO_BOX, type BoxJob } from "../shared/box-actions";
 import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, type Box } from "../shared/boxes";
@@ -1397,6 +1398,77 @@ test("the change dialog finds the value chosen in its select's options in one pa
     assert.notEqual(changeDialog(r, "profile", last), null);
     assert.equal(changeDialog(r, "profile", "not-offered"), null);
     assert.notEqual(changeDialog(r, "memory", "8g"), null);
+  });
+});
+
+/**
+ * The lists of the Claude status, which no schema caps: grown far past what the server keeps (48 checks per account, 12
+ * per model, models agents used in the last week). The card is made from every account's, about 80 ms at 1000 and 800
+ * ms at 10,000; a walk of the checks per model took 2.7 s at 1000.
+ */
+const CLAUDE_BUDGETS: ReadonlyArray<[number, number]> = [
+  [1000, 300],
+  [3000, 800],
+  [10_000, 2500],
+];
+
+/** A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms. */
+const SERVICES_BUDGETS: ReadonlyArray<[number, number]> = [
+  [1000, 10],
+  [10_000, 40],
+  [100_000, 300],
+];
+
+/** Five New Box checks (one per keystroke) with the box list and the jobs at their caps: under 10 ms at 10,000. */
+const NEW_BOX_BUDGETS: ReadonlyArray<[number, number]> = [
+  [1000, 30],
+  [3000, 40],
+  [10_000, 80],
+];
+
+test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models, agents, switches and waiting agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects with 1000 boxes, 1000 jobs and 1000 names sent", () => {
+  const pad = (i: number) => String(i).padStart(6, "0");
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const accounts = range(MAX_ACCOUNTS).map((i) => ({ name: `acct${i}`, label: `Account ${i}`, tokenCreated: "2026-11-01" }));
+  const settings = claude({
+    accounts,
+    activeAccount: "acct0",
+    projectAccounts: Object.fromEntries(range(MAX_PROJECTS).map((i) => [`p${i}`, `acct${i % MAX_ACCOUNTS}`])),
+  });
+  const others = range(8).map((i) => ({ key: `${i + 1}d`, used: 0.3, resetsAt: NOW + HOUR }));
+  // Checks a minute apart up to now, the newest with every further window; a limit with a model on one model in 100.
+  const history = (n: number): Reading[] =>
+    range(n).map((i) => ({ ...reading(0.3 + (0.3 * i) / n, 0.5), at: NOW - (n - i) * MINUTE, ...(i === n - 1 ? { others } : {}) }));
+  const limited: Reading = { at: NOW - MINUTE, kind: "ok", fiveHour: { used: 1, resetsAt: NOW + 2 * HOUR }, week: { used: 0.5, resetsAt: NOW + 3 * 24 * HOUR }, rejected: true };
+  const status = (n: number): ClaudeStatus => {
+    const checks = history(n);
+    const models = Object.fromEntries(range(n).map((i) => [`claude-model-${pad(i)}`, i % 100 === 0 ? [limited] : checks.slice(-1)]));
+    return {
+      ...usage(Object.fromEntries(accounts.map((a) => [a.name, checks]))),
+      models: Object.fromEntries(accounts.map((a) => [a.name, models])),
+      agents: range(n).map((i) => ({ id: `agent-${i}`, account: `acct${i % MAX_ACCOUNTS}`, expected: "acct0", projectName: `Project ${i}` })),
+      switches: range(n).map((i) => ({ at: NOW - i, agentId: `agent-${i}`, projectName: null, from: "acct1", to: "acct0", reason: "limit" as const, continued: true })),
+      waiting: range(n).map((i) => ({ agentId: `agent-${i}`, projectName: null, from: "acct1", since: NOW - i })),
+    };
+  };
+  underOnLongList("claudeProjectView", "checks, models, agents, switches and waiting agents", CLAUDE_BUDGETS, status, (s) => {
+    claudeProjectView(settings, s, "p1", NOW);
+    claudeProjectView(settings, s, "p-without-own", NOW);
+  });
+
+  const entries = (n: number) => range(n).map((i) => (i % 2 === 0 ? `bundle:group-${pad(i)}` : `service-${pad(i)}`));
+  underOnLongList("vaultView", "services", SERVICES_BUDGETS, (n) => projectStatus({ assigned: entries(n), usable: entries(n), dropped: entries(n) }), (s) =>
+    vaultView(s, null),
+  );
+
+  const full = answer(range(MAX_BOXES).map((i) => box(`box-${pad(i)}`)), {
+    jobs: range(1000).map((i) => job(`job-${pad(i)}`, { state: "running", endedAt: null })),
+  });
+  const sent = tab({ pending: new Map(range(1000).map((i) => [`sent-${pad(i)}`, "new" as const])) });
+  const projects = (n: number) => range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/new-${pad(i % 2 === 0 ? i : 0)}`, title: `Project ${i}` }));
+  underOnLongList("newBoxCheck", `projects with ${MAX_BOXES} boxes, 1000 jobs and 1000 names sent`, NEW_BOX_BUDGETS, projects, (list) => {
+    // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
+    for (const value of ["new-000002", "new-000000", `box-${pad(MAX_BOXES - 1)}`, "job-000999", "sent-000999"]) newBoxCheck(value, list, full, sent);
   });
 });
 
