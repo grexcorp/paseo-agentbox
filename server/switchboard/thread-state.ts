@@ -3,13 +3,9 @@
 // agent can write itself: it cannot forge a record, but it could put back an older one the part sealed for it, with
 // fewer replies or without `done`. Every reply's count is therefore also kept here, in
 // `<data dir>/switchboard/threads.json`, and every decision takes the record as fresh as the part knows it: the higher
-// count of the two, and done once either says so (`fresh`). The record in the metadata keeps Switchboard's format, so
-// Switchboard reads it as before. What holds without exception: the part itself sends at most `REPLY_LIMIT` replies
-// per thread, over all switches, since its count only grows; replies Switchboard sent do not count against it.
-// Neither plugin knows the other's count, so while the job moves between the two within a thread's lifetime, its
-// agent can put back an older record (one Switchboard sealed, or one the part sealed before Switchboard counted on),
-// and the thread can get at most `REPLY_LIMIT` replies beyond its limit from this plugin, plus whatever Switchboard
-// allowed (the rest window, invariant SN4).
+// count of the two, and done once either says so (`fresh`). The record in the metadata keeps Switchboard's format.
+// What holds without exception: the part itself sends at most `REPLY_LIMIT` replies per thread, also when the job is
+// turned off and on again, since its count only grows (invariant SN4).
 //
 // The file is written only through `DataFolder` and read once, when the part starts, as the keys are. A thread past
 // its lifetime takes no replies, so its count is dropped with the next write.

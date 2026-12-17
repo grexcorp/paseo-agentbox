@@ -4,7 +4,7 @@ Code (stage 3): `server/switchboard/requests.ts`, `request-decision.ts`, `schedu
 
 Switchboard's `POST /schedules`, `GET /schedules` and `DELETE /schedules/<id>`, the mark, the cap, the owner's push
 and the RPCs `agent-schedules` and `agent-schedules.delete` (its `docs/stage-3.md`), moved into the part. Two
-changes: the owner's delete reads the settings last and refuses while Switchboard does the job (fail closed when they
+changes: the owner's delete reads the settings last and refuses while the job is turned off (fail closed when they
 cannot be read), and the minimum interval's wall clock is read from the zone's offset from UTC, as Paseo reads it,
 instead of a formatted clock time (C9). Tests in `test/sb-schedules.test.ts`, `test/sb-list-delete.test.ts`,
 `test/sb-stage3-marks.test.ts`, `test/sb-bounds.test.ts`, `test/sb-cron-property.test.ts` and
@@ -39,8 +39,7 @@ directory come from the sender's placement and Paseo's root path of that project
 An agent schedule of a project is a schedule Paseo lists whose name ends in a mark signed with the part's secret for
 that project (SK1); only such a schedule is counted, listed, deleted (by an agent or on the settings screen) or tidied
 up as one.
-A schedule Switchboard made before the move counts the same, its mark signed with the secret taken over; one without a
-valid mark is never deleted.
+A schedule without a valid mark is never deleted, whoever made it.
 A value the plugin sends is compared in the form Paseo stores it: a schedule's name trimmed at both ends, an unpaired
 surrogate turned into U+FFFD.
 
@@ -107,7 +106,7 @@ line carries IDs, the prompt's length, codes and fixed words, one per request.
 ### SS6
 
 Fail closed: without Paseo's list no create, list or delete; without the settings no delete on the settings screen;
-while Switchboard does the job the settings screen still lists agent schedules, and its delete refuses with one sentence
+while the job is turned off the settings screen still lists agent schedules, and its delete refuses with one sentence
 and no CLI delete.
 
 **Test:**
@@ -117,14 +116,14 @@ and no CLI delete.
 - "fail closed: when Paseo's list cannot be read, a create and a delete are refused and stage 1 leaves an agent
   schedule's run alone"
 - "when the settings cannot be read, the settings screen's list and delete both fail, without a CLI delete"
-- "while Switchboard does the job, the settings screen lists agent schedules but its delete refuses, without a CLI
+- "while the job is turned off, the settings screen lists agent schedules but its delete refuses, without a CLI
   delete"
 
 ### SS7
 
 Each new agent schedule sends the owner at most one push, the project name as title and a fixed body, decided again on
 the settings read right after the create (`decidePush`, SX1): none when they cannot be read or are invalid, when
-Switchboard does the job again, or once the plugin's stop has begun; a push that fails or is rate limited leaves the
+the job is turned off again, or once the plugin's stop has begun; a push that fails or is rate limited leaves the
 schedule as created, and so does a push not sent.
 The settings screen's two RPCs keep within their one time limit, the list and the delete together.
 

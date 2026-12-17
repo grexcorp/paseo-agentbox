@@ -23,7 +23,7 @@ The part registers the `messages` document and opens its keys, so a first start'
 
 ### SC2
 
-While Switchboard does the job (the job is not this plugin's, `jobAssigned`, MT6), whatever the document switches on:
+While the job is turned off (`activeIn: "not-here"`, `jobAssigned`, MT6), whatever the document switches on:
 the part runs no CLI call but the schedule list (`schedule ls --json`), which the schedules and agent schedules RPCs
 read for the owner's screens and the agent schedules' delete reads before it refuses; besides the messages document, it
 reads of Paseo only the agent and project list (for that RPC and the threads RPC), the provider list (for the lists and
@@ -53,8 +53,8 @@ Keys the part cannot open (see SK4) are logged once, with the error's code and n
 folder is changed.
 As Switchboard without its store, messages and schedules set by agents stay off as long as the start runs (stage 1
 enables no agent schedule without the secret), while stage 1 still tidies up the runs of the schedules the owner
-enabled, unless the document says `agent-vault` and names a listen target: then the part does none of the job, stage 1
-included (TK4).
+enabled, unless the job is this plugin's (MT6) and the document names a listen target: then the part does none of the
+job, stage 1 included (TK4).
 Keys that do not belong together (SK3) are refused again at every start, so their line says so and promises no start:
 they stay off until the keys are made anew (SK3), holding neither value.
 
@@ -107,3 +107,61 @@ so it never refuses as a job not here only because that bind has not come yet.
   retry after that server closes"
 - "right after a start with the job here and a listen target, setting the token waits for the first bind and stores it"
 - "right after a restart, the settings screen's delete waits for the first bind and deletes"
+
+## The job and the listen port
+
+Code: `server/switchboard/index.ts`, `server/switchboard/stage2.ts`, `shared/switchboard/settings.ts`
+
+The job is this plugin's unless the document turns it off (`jobAssigned`: `activeIn` is not `not-here`); *Turn On* and
+*Turn Off* are client writes of `activeIn`, and the listen port is the lock against any other program that may hold it.
+Tests in `test/sb-job.test.ts`.
+
+### TK4
+
+The port is the lock: while the job is this plugin's (MT6) and the document names a listen target (stage 2 on, a valid
+address and port) and another program holds that port (EADDRINUSE), or the part has not bound it yet, the part does
+nothing that SC2 forbids, whatever happens (runs ending, opens, RPCs, settings saved again, retries), and tries the port
+again every `portRetryMs` (2 s), logging the taken port once.
+It does the job within one retry after that program closes it.
+With keys (or a count of thread replies) this start refused (SC3) the part never binds the listen target, so it cannot
+learn whether another program holds it: it then does none of the job at all, stage 1 included, opens no port and tries
+no probe bind (which could take the port from that program for a moment); the status says `keys-refused`, and the
+listener status says only that the part does none of the job; what to do is the Messages tab's phase (MT1): new keys
+(docs/reference.md).
+Without a listen target it does the job at once; a bind that fails for another reason than EADDRINUSE leaves no one
+listening there and does not hold it back.
+
+**Test:**
+
+- "TK4: while another server holds the port, nothing of the part acts, whatever happens; it does the job within one
+  retry after that server closes" (property over random event sequences)
+- "TK4: the waiting part logs the taken port once, not at every retry"
+- "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held by
+  another program)" and the same with the port free, "TK4: with the count of thread replies refused and
+  a listen target set, the part does no job and opens no port; without one stage 1 runs"
+- "a refused private folder with stage 2 on: not listening, the private folder cannot be used"
+
+### TK5
+
+`takeover.status` says where the job is (`unread` while the part cannot read the document, `inactive` while the job is
+turned off, `starting` while the port is not bound yet or held by another program, `keys-refused` (TK4), `active`),
+once the settings applies under way have ended (within its time limit), so a bind still to come is not answered as
+another program holding the port.
+What the part could not read has its own value, never one of a read, with a log line.
+Turning off closes the listener and frees the port, and the part does nothing from then on.
+
+**Test:**
+
+- "TK5: without a listen target the part does the job at once after the switch"
+- "TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the job"
+- "TK5: turning off closes the listener and frees the port; the part does nothing then"
+
+### TK7
+
+`switchTo` and `turnOff` are safe on any document: the result is a valid document, they change only what they name,
+and they are repeatable; `switchTo` and `turnOff` give back the same document when there is nothing to change, so
+nothing is written.
+
+**Test:**
+
+- "TK7: switchTo and turnOff are safe on any document: valid, idempotent, and they change only what they name"

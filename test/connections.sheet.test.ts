@@ -759,7 +759,7 @@ function unlockedWrites(code: string): string[] {
   return out;
 }
 
-test("D4: while a write of the sheet runs, and while Switchboard does the job, every control of the sheet that writes is locked", () => {
+test("D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is locked", () => {
   const code = readFileSync(join(ROOT, SHEET), "utf8");
   assert.deepEqual(unlockedWrites(code), []);
   // The lock is the write's busy flag or the job not here, and the tick's row and every field take it.

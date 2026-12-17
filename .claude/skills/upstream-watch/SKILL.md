@@ -211,8 +211,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   the saved value again) and report it by `onChangeText`; the service token's field is a `SettingsInput` with
   `secureTextEntry`, which must keep the typed text hidden, and whose text the tab keeps only in the form; the
   messages service and the push language are `SettingsSelect`s, and Messages on or off is React Native's `Switch`.
-  The takeover's status is read again every 2 s through TanStack Query's `refetchInterval` while the part waits for
-  Switchboard. A `SettingsInput` that shows `secureTextEntry` text, or reads `initialValue` on every render, is a
+  The job's status is read again every 2 s through TanStack Query's `refetchInterval` while the part waits for the
+  port. A `SettingsInput` that shows `secureTextEntry` text, or reads `initialValue` on every render, is a
   question for the token form and the listener's draft.
 - **Paseo, the threads screen** (`client/sb-threads-screen.tsx`, `index.client.tsx`): `addScreen` with a component
   that gets `PluginScreenProps` and draws its page in a `ScrollView` of its own, as Switchboard's did;
@@ -283,15 +283,6 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`) (premise `last-run-at-run-end`: `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
   and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
   question for the list's last run and that limit.
-- **Paseo, the takeover from Switchboard** (`server/switchboard/takeover.ts`): Paseo keeps a plugin's settings
-  document as a file, `$PASEO_HOME/plugin-settings/<plugin id>/<settings id>.json` in the form
-  `{"version":1,"values":{…}}`, mode 600, and resolves `PASEO_HOME` (unset or empty: `~/.paseo`) as the part's
-  `paseoHome` does; disabling a plugin stops it (its listener closes) and keeps that folder, removing it deletes
-  the folder. Does Paseo still store plugin settings at this path and in this shape? A change is a question for the
-  takeover, which then refuses with one sentence and changes nothing. The same folders decide where the messages job
-  is while the messages document does not set it (`switchboardFound`, `jobAssigned`, invariant MT6): if
-  Paseo starts deleting a disabled plugin's folders, or keeps them after a removal, the job moves at the next start;
-  a change is a question for MT6 too.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

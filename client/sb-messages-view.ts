@@ -239,7 +239,7 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>): T
   }
 }
 
-/** The words of the takeover pill, so its slot is as wide as the widest. */
+/** The words of the job card's pill, so its slot is as wide as the widest. */
 export const TAKEOVER_PILL_WORDS: readonly string[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
@@ -403,7 +403,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
 
 // ---- the Overview tiles -----------------------------------------------------------------------------------------
 
-/** One tile of the Overview for a part of the move: its tab, title, one short line and a pill. */
+/** One tile of the Overview for a part of the job: its tab, title, one short line and a pill. */
 export interface SbTile {
   id: "runs" | "messages";
   title: string;

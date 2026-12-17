@@ -170,7 +170,7 @@ export interface ThreadsInput {
   values: Settings | null;
   /** Whether the document is still being loaded. */
   loading: boolean;
-  /** The takeover's status, for the phase's sentence. */
+  /** Where the job is (the status RPC), for the phase's sentence. */
   status: Known<TakeoverStatus>;
   read: ThreadsRead;
   now: Date;
@@ -178,7 +178,7 @@ export interface ThreadsInput {
 
 export interface ThreadsView {
   /**
-   * The screen's one sentence, and whether it offers Open in Messages: the takeover phase's while this plugin does not
+   * The screen's one sentence, and whether it offers Open in Messages: the job's phase's while this plugin does not
    * do the job (`phaseView`, as in every tab), that messages are off once it does; null while they are on.
    */
   note: { text: string; jump: boolean } | null;

@@ -588,7 +588,7 @@ test("when the settings cannot be read, the settings screen's list and delete bo
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
-test("while Switchboard does the job, the settings screen lists agent schedules but its delete refuses, without a CLI delete", async (t) => {
+test("while the job is turned off, the settings screen lists agent schedules but its delete refuses, without a CLI delete", async (t) => {
   const { host, create, settle, cli } = await ready(t);
   assert.equal((await create()).status, 202);
   await settle({ activeIn: "not-here" });

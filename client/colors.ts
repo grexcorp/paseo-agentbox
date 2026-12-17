@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 
 /**
  * The colours of status pills and meters, from Paseo's theme only, as Paseo's own status badges
- * are drawn; the same as the Switchboard plugin's, so the two read alike. Pure, for the tests.
+ * are drawn; ported from Switchboard's. Pure, for the tests.
  */
 
 /**
@@ -314,8 +314,8 @@ export function mapLineColors(colors: Colors): LineColors {
 
 /**
  * A route's line on the map, by its state's tone (`routeState`): one that does not work in the warning colour, also
- * faint, so it shows without a selection; a working one in the muted text colour, and one that waits (off, with
- * Switchboard) as faint as a line of use; strong (the selection's), each but the warning one in the text colour.
+ * faint, so it shows without a selection; a working one in the muted text colour, and one that waits (off, or the job
+ * turned off) as faint as a line of use; strong (the selection's), each but the warning one in the text colour.
  */
 export function routeLineColor(tone: Tone, strong: boolean, colors: Colors): string {
   if (tone === "warning") return colors.statusWarning;

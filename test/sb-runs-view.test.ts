@@ -3,7 +3,7 @@
 // words (times in the schedule's time zone, named unless it is the device's), its last run with its result, its next
 // run or paused or finished; the questions about silent, about Archive on finish and about a failed run; waiting for a
 // first run; the enabled IDs Paseo's list does not show; the summary line and the setup guide. And the writes, applied
-// to the messages document as saved by then: safe on any document, and refused while Switchboard does the job.
+// to the messages document as saved by then: safe on any document, and refused while the job is turned off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
@@ -395,7 +395,7 @@ test("RT5: a run row's wait slot neither comes nor goes when Tidy up is switched
   );
 });
 
-test("RT5: while Switchboard does the job a schedule that is not tidied up keeps no wait slot: no switch can fill it", () => {
+test("RT5: while the job is turned off a schedule that is not tidied up keeps no wait slot: no switch can fill it", () => {
   const values: Settings = { ...VALUES, activeIn: "not-here", schedules: [{ scheduleId: "w", push: true }] };
   const rows: ScheduleListRow[] = [
     { ...ROW, id: "w", lastRun: null, recent: [] },

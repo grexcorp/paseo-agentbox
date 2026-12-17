@@ -103,7 +103,7 @@ error. A `KeyCheck` is a plain function, so the type does not hold that the chec
 and asked at its turn rather than when the change is queued; the tests below hold that: the SK7 test in
 `test/sb-keys.test.ts` the order of the check, and the interleave tests that a switch saved while the change waits
 refuses it.
-The gap left: a module that holds the plugin's `DataFolder` (`index.ts`, `takeover.ts`) could write into
+The gap left: a module that holds the plugin's `DataFolder` (`index.ts`) could write into
 `switchboard/` by path or build its own `KeyFolder` (`KeyFolder.in`) and write with any check, and no check sees it.
 
 **Test:**

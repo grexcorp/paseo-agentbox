@@ -1,9 +1,9 @@
 // The Messages tab's view model (client/sb-messages-view.ts), its edits (client/sb-messages-edits.ts) and its writes
 // (shared/switchboard/settings.ts), with Switchboard's tests `overview`, `draft` (the save and lock parts) and `visuals`
 // (the pill colours) ported against it: the takeover card follows the status RPC in every state; the checklist says
-// what messages need, and waits while they are off or Switchboard does the job; the Overview tiles of Scheduled runs
+// what messages need, and waits while they are off or the job is turned off; the Overview tiles of Scheduled runs
 // and Messages; the service token shows only whether one is stored; the listener's typed fields save only what changed
-// and is valid, and nothing while Switchboard does the job.
+// and is valid, and nothing while the job is turned off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";

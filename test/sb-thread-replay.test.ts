@@ -143,17 +143,16 @@ test("an open thread Switchboard started replies here, up to the limit its recor
   assert.equal(last.mac, switchboardMac(secret, "sb-thread-1", last), "Switchboard verifies the record as this part leaves it");
 });
 
-// SN4's rest window: what holds without exception is the part's own count. Replies Switchboard sent do not count
-// against it, so a thread the part counted can take more after the job went to Switchboard and back, but the part
-// itself never sends a sixth.
-test("the part itself sends at most 5 replies per thread, also after the job went to Switchboard and back and its agent put back the part's own record", async (t) => {
+// SN4: what holds without exception is the part's own count, which only grows: a record put back with fewer replies,
+// after the job was turned off and on again, never lets the part send a sixth.
+test("the part itself sends at most 5 replies per thread, also after the job was turned off and on again and its agent put back the part's own record", async (t) => {
   const { host, port, thread, reply } = await ready(t);
   const holder = await thread();
   assert.equal((await reply(holder)).status, 202);
   const partSealed = recordOf(host, holder);
   assert.equal(partSealed.replies, 1);
   const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, pairs: [A_TO_B], rateLimitPerHour: 100 };
-  // Switchboard does the job and counts on from the record until the thread is used up.
+  // The job is turned off, and the record in the metadata says the thread is used up.
   await host.setSettings({ ...settings, activeIn: "not-here" });
   await waitFor(async () => (await host.rpc(listenerStatusRpc.name, {})).state !== "listening", "the part stopped listening");
   const { secret } = stored(host);
@@ -163,7 +162,7 @@ test("the part itself sends at most 5 replies per thread, also after the job wen
   // Back here within the thread's days; its agent puts back the record the part sealed after its own reply.
   await host.setSettings({ ...settings, activeIn: "agent-vault" });
   await waitFor(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "listening", "the part listens again");
-  assert.equal((await reply(holder)).status, 404, "used up as Switchboard left it");
+  assert.equal((await reply(holder)).status, 404, "used up as the record says");
   putBack(host, holder, partSealed);
   for (let n = 0; n < 2 * 5; n++) await reply(holder);
   assert.equal(repliesSent(host), 5, "the part sent its limit and no more");

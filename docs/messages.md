@@ -23,18 +23,13 @@ their answers, the labels and the marks of agent schedules. Agents that worked w
 
 ## Where the job is
 
-On a host without Switchboard the plugin does these jobs from the start. On a host with Switchboard, Switchboard
-keeps them until you move them here on the *Messages* tab ([Moving from Switchboard](switchboard-move.md)). The
-plugin checks at each start whether Switchboard is on the host; its limits are in
-[Limits](limits.md#messages-and-scheduled-runs). The same page says when the job waits for the listen port.
+The plugin does these jobs from the start. The *Messages* tab's card says *Agent Vault does this job*; *Turn Off*
+under *More* there gives the job up and keeps your settings, and *Turn On* takes it again.
+[Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
-While Switchboard does the job, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's tiles and
-the *Connections* tab show what they read, say in one sentence where the job is (with *Open in Messages* where that
-tab is the way on) and change nothing. Once the job is here, the *Messages* tab's card says *Agent Vault does this
-job*; where it was turned on without Switchboard (none on the host and nothing copied from it), *More* there has
-*Turn Off*, which gives the job up and keeps your settings, and *Turn On* takes it again; where it came from
-Switchboard, *More* shows when it was copied, and the card says that Switchboard can go after the check
-([Moving from Switchboard](switchboard-move.md#removing-switchboard)).
+While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's tiles and
+the *Connections* tab show what they read, say in one sentence that the job is off (with *Open in Messages* where
+that tab is the way on) and change nothing.
 
 ## Scheduled runs
 
@@ -156,7 +151,7 @@ says *Checking* until the plugin has applied it, and when the address or port ca
 A route lets agents of one project message another project. Its pill, the same in *Connections* and on the
 *Messages* tab: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages within
 a project turned off, a project without the messages service, messages not received now, or a note on the rule),
-*Off* (messages are off, or the job is), *With Switchboard* (only on a host with Switchboard), *Checking* or *Unknown*.
+*Off* (messages are off, or the job is), *Checking* or *Unknown*.
 
 A new route starts the agent of the first provider Paseo offers with a model and a mode, with its default model (or
 its first) in plan mode (or its first mode). Under *Details* in the sheet, each route out of the project sets the
@@ -273,9 +268,8 @@ an ID that is not one of its project's agent schedules and any other method or p
 ### The mark
 
 Paseo's schedule list is the only truth: an agent schedule of a project is one whose name ends in a mark that names
-the project and that the plugin signed for it (on a host with Switchboard, with the secret taken over from it, so
-Switchboard's marks count too). A schedule without that signed mark, such as one you set up by hand, is never
-counted, listed, deleted or tidied up as an agent schedule, even with the same name, prompt and rhythm.
+the project and that the plugin signed for it. A schedule without that signed mark, such as one you set up by hand, is
+never counted, listed, deleted or tidied up as an agent schedule, even with the same name, prompt and rhythm.
 
 ## Words
 

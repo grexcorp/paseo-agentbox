@@ -31,7 +31,7 @@ leaves the start as it is.
 - "the badge is added to env; the rest of the request, other plugins' variables and texts included, stays as it was"
 - "SL1: a SWITCHBOARD_BADGE already in the request is replaced by the agent's own; every other variable stays"
 - "a history open gets no badge"
-- "while Switchboard does the job, no agent gets a badge, also with stage 2 on"
+- "while the job is turned off, no agent gets a badge, also with stage 2 on"
 - "an invalid settings document counts as stage 2 off"
 - "the hook answers without waiting, even while settings reads and Paseo calls never settle"
 - "with the private folder refused, no agent gets a badge even with stage 2 on"
@@ -65,8 +65,8 @@ Headers and bodies that never finish are cut off.
 **Test:**
 
 - "no port is open while stage 2 is off, even with address and port set"
-- "nothing listens while Switchboard does the job, also with stage 2 on; taking the job over starts the listener, giving
-  it back closes it"
+- "nothing listens while the job is turned off, also with stage 2 on; turning it on starts the listener, turning it off
+  again closes it"
 - "an invalid settings document closes the listener"
 - "the listener closes when the plugin's stop begins, before the part's close() is called"
 - "a stop while the listener is opening resolves only once the port is free: a new bind succeeds and no connection is
@@ -88,7 +88,7 @@ The token is compared to its stored SHA-256 (SK2), a wrong token or badge is ref
 failed check, an identified request's too, gets the same 404 body; which refusals are told apart, and by which status,
 is SL8's table, and every identified request counts toward the rate limit.
 The token and the badge are decided again, from memory with nothing awaited, right after every decision's last settings
-read (`settingsRead`, `RequestContext.credentials`): a new token set, or keys taken over, while a request waited in its
+read (`settingsRead`, `RequestContext.credentials`): a new token set while a request waited in its
 project's queue or on a call of its own refuses it as a wrong token or badge would, before any write or answer with
 Paseo's data.
 Only the owner's push about a schedule the request created is sent without (SX1).
@@ -114,7 +114,7 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 ### SL5
 
 The service token is stored only as its SHA-256 hash (SK3), never returned or logged; `token.set` refuses while
-Switchboard does the job, with the settings unread or the keys refused, each with one sentence for the screen, and
+the job is turned off, with the settings unread or the keys refused, each with one sentence for the screen, and
 stores nothing.
 It reads the settings again when its write has its turn in the keys' queue, right before it (SK7), and that last read
 decides: a Turn Off saved while the write waits there, behind another token write, refuses it.
@@ -127,7 +127,7 @@ saved meanwhile, which the part is still to bind, refuses nothing.
 - "setting the token stores only its SHA-256 hash in the private folder, 0600"
 - "the token is never returned or logged"
 - "an empty or blank token is refused and nothing is stored"
-- "while Switchboard does the job, the token is not set here, and the screen is told so in one sentence"
+- "while the job is turned off, the token is not set here, and the screen is told so in one sentence"
 - "with the settings unread, the token is not set"
 - "with the private folder refused, the token cannot be set and the screen is told so"
 - "SL5: a Turn Off saved while token.set waits in the keys' queue behind another token write refuses the token, and it

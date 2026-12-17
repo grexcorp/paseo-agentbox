@@ -88,13 +88,11 @@ workspace, when no other agent works there), and a run with news stays open and 
 replies, only between projects you allow; agents reach the plugin's listener through Agent Vault, set up on the
 *Messages* tab, and a threads screen shows what runs. **Schedules set by agents**: an agent sets up a schedule for
 its own project when you ask, within limits you set per project in the *Connections* tab. Messages and schedules set
-by agents are off until you set them up. On a host without Switchboard the plugin does these jobs from the start; on
-a host with Switchboard, the *Messages* tab takes its settings over and switches the job here.
+by agents are off until you set them up. The plugin does these jobs from the start; *Turn Off* on the *Messages* tab
+gives them up.
 
 [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md) has
-each step and what agents can send;
-[Moving from Switchboard](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/switchboard-move.md)
-the switch without a gap.
+each step and what agents can send.
 
 ## Documentation
 
@@ -105,9 +103,7 @@ the switch without a gap.
 - [Claude accounts](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/claude-accounts.md): the
   gateway it needs, the usage checks, automatic switching and their limits
 - [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md):
-  the three jobs moved in from Switchboard, their tabs, what agents can send
-- [Moving from Switchboard](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/switchboard-move.md):
-  taking over Switchboard's settings and keys, switching the job here and back
+  the three jobs of Switchboard, their tabs, what agents can send
 - [Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md): among them, this plugin
   replaces Switchboard, so Switchboard is not installed beside it
 - [CHANGELOG](CHANGELOG.md) and [CONTRIBUTING](CONTRIBUTING.md)

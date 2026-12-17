@@ -472,8 +472,6 @@ A move to another Claude account holds only while the newest check finds the acc
 
 ### Files that belong together, moved into place one after another, so an end of the process between them leaves a mixed set
 
-Also a step whose halves the server and the app write one after the other
-
 **How it is handled:**
 
 `DataFolder.writeTogether` cannot make files land at once, so whoever reads such files checks a fingerprint written
@@ -484,9 +482,6 @@ with them and refuses a set that does not match: the credential pair against `cr
 A refused set stays refused at every start, so what it says names what to do and promises no start: the credential
 pair "store them again" (P4), the Switchboard keys "until they are stored again", with what to do in
 `docs/reference.md` (SC3).
-The takeover's copy is such a step: the part writes the keys and the record, then the app the document; a record
-beside a document that does not set where the job is reads as a copy not saved (`unsaved` in `client/sb-phase.ts`),
-which offers Copy Again and no switch (MT1).
 
 **Covered by:**
 
@@ -806,7 +801,7 @@ A scheduled run's answer is read no further than `ANSWER_MAX` (`Reads.firstTurn`
 longer than `MODEL_TEXT_MAX` is no model before anything reads it (`modelOfAgent`, C10).
 In the Switchboard part, the texts from outside are bounded before any work: a request body by `BODY_CAP` before it is
 parsed, a text and a prompt by `TEXT_CAP`, a cron expression and an expiry by their limits before a regex reads them,
-Switchboard's files and the part's own by their size before they are read, and read no further than that bound and one
+the part's own files by their size before they are read, and read no further than that bound and one
 byte, so a file that grows after the check is refused, not read whole (`readPrivateFile` in
 `server/switchboard/private-file.ts`).
 The part looks an item up in Paseo's lists, which have no cap, through a map made once by one helper (`firstBy` in
@@ -958,10 +953,6 @@ state instead of what a change adds, so a state the original could leave cannot 
 
 **How it is handled:**
 
-As long as the port reads documents the original saved, the original's schema is copied once into the tests as the
-compatibility contract (never changed to match), and a property test compares the moved schema with it on documents the
-original takes: each is read the same way, and only the deviations the invariant lists refuse it
-(caps, project keys) or read it otherwise (each approval once).
 A deviation is decided and written into the invariant, never left to a test name.
 A check of a written value works on the form the schema reads (for approvals `approvalKey`, tied to the schema by a
 property test), and a write checks only what its change adds (before against after), so every change can leave any
@@ -1295,8 +1286,7 @@ handling it; and Paseo's agent list counts as not read when its pages do not end
 (`agentListError.incomplete`).
 The page limit has no test of its own yet.
 At the server's boundary (an RPC's answer) what the part could not read keeps a value of its own in the contract in
-`shared/switchboard/rpc.ts`, never one of a read: the takeover status's `unread` state, `switchboardFound` and
-`imported` (TK5), the listener's `pending` and `not-here` beside `off` (SL6), a schedule's `unchecked` mark (RT6) and
+`shared/switchboard/rpc.ts`, never one of a read: the job status's (`takeover.status`) `unread` state (TK5), the listener's `pending` and `not-here` beside `off` (SL6), a schedule's `unchecked` mark (RT6) and
 the reason the instructions give none (SM3); the client maps them by exhaustive switches (`satisfies never` in
 `phaseOf`, `client/sb-phase.ts`) to its own `failed` (MT1), and a skip for settings that can't be read writes a log
 line (SM4).
@@ -1331,8 +1321,8 @@ so while a listen target is set the port stays unknown (`refused`) and the part 
 A change RPC that can answer with that refusal first waits, within its time limit, for the settings applies under way
 (`applied` of the RPC's time in `server/switchboard/index.ts`, `settled` in `stage2.ts`), then decides; a new change
 RPC that asks `doesTheJob` takes `applied` from the same place.
-The takeover status and the listener status, which answer from the same state, wait for it too, so right after a start
-neither answers waiting for Switchboard or off for a bind still to come.
+The job status (`takeover.status`) and the listener status, which answer from the same state, wait for it too, so right
+after a start neither answers the port held by another program or off for a bind still to come.
 The client takes a listener answer as settled only by one comparison with the saved document (`listenerFit` in
 `client/sb-routes.ts`, MT2): listening counts only on the saved address and port, an answer that differs is read again
 as one from before the apply, and a lasting failure ends the reading again only once a second answer says the same.
@@ -1351,29 +1341,28 @@ as one from before the apply, and a lasting failure ends the reading again only 
 
 ### One state shown by several surfaces, each deciding from the raw status on its own, so they disagree
 
-And a surface that hangs its own sentence about Switchboard on a `false` of where the job is, so it names Switchboard
-on a host without it or while the status is unread; and a surface that decides by its own copy of a rule the code that
+And a surface that decides by its own copy of a rule the code that
 runs decides as well, so the screen and what runs disagree (display against the code that runs: a route shown working
 that no message reaches, a button offered that its write refuses)
 
 **How it is handled:**
 
-One table keyed by the phase of the takeover plus `reading` and `failed`, read through `phaseView` in
+One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`) plus `reading` and `failed`, read through `phaseView` in
 `client/sb-phase.ts`: other tabs' sentence and jump, the Overview's tiles, the Messages tab's switch hint, Advanced's
 notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
 its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
 caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
-listener's line say only that Agent Vault does not do the job now, since the part cannot tell Switchboard holding it
-from a port not free yet or refused keys.
-A test over every phase collects every string of Connections, the takeover card, the listener's line and the refused
-writes and fails on Switchboard where it is not on the host or the status is unread; a parsed source check fails on a
-literal naming Switchboard outside a short list of tables.
-A parsed source check fails when a client file but `client/sb-phase.ts` reads the takeover's `switchboardFound`,
-`imported` or `state` or the document's `activeIn`, beyond a listed set of reads, each with what it decides.
+listener's line say only that Agent Vault does not do the job now, since the part cannot tell another program holding
+the port from a port not bound yet or refused keys.
+A test over every phase collects every string of Connections, the job's card, the listener's line and the refused
+writes and fails on one naming Switchboard; a parsed source check fails on a literal naming Switchboard outside a short
+list of tables.
+A parsed source check fails when a client file but `client/sb-phase.ts` reads the job status's
+`state` or the document's `activeIn`, beyond a listed set of reads, each with what it decides.
 The document itself names no plugin for a job that is not here: `activeIn` is `agent-vault`, `not-here` or not set
-(SB1); whether Switchboard is on the host is the takeover status's to say.
+(SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
 `messageTargets` in `server/switchboard/targets.ts` (the name Paseo lists for that project alone, and a root path),
 which the request path, the agent instructions and the notes on pair rules take, so every surface that says Working
@@ -1401,26 +1390,6 @@ name it; another where the write refuses but the button says nothing.
 - "N14: Add the Service before it is pressed says what its write does on the document as read: why it can't wherever
   the write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the
   service" (`test/connections.sheet.test.ts`)
-
-### A settings default that stands for a fact of the host the document cannot know
-
-**How it is handled:**
-
-The document leaves it unset (`activeIn: null`) and the one that can see the host decides: the part, at each start, by
-whether Switchboard is on the host (`jobAssigned` in `shared/switchboard/settings.ts`), failing closed until it knows.
-The client follows the part's answer: `phaseView` (`client/sb-phase.ts`, with `jobHere` inside it) takes the
-takeover's status beside the document, so no surface can decide from the document alone (the type), and the first
-change written sets the value (`writableDocument`), so a later start does not move the job.
-Its writers take the messages document only as `writableDocument` gives it (`PinnedDocument`, which
-`useSettingsUpdater` and `updateDocument` require for it: the type), so no writer can skip the pin.
-
-**Covered by:**
-
-- MT6: "MT6: the document as Paseo creates it gives the job to this plugin: it does the job and binds the listen
-  target", "MT6: on a new host every surface lets the job be changed, also while the part's
-  status is read or can't be read; turned off, nothing but Turn On" "MT6: the type checker takes the messages document
-  for writing only through writableDocument, however the writer is written" and the other MT6 tests
-  (`test/sb-job.test.ts`, `test/sb-messages-view.test.ts`)
 
 ### *Recognised by resemblance* (Switchboard's name)
 

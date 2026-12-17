@@ -44,7 +44,7 @@ review by a reviewer who has not seen the first review's findings.
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
 to agents). Do not change any file; report only.
 
-Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages, switchboard-move), CONTRIBUTING.md (its "Known classes"), docs/invariants/ (one file per area, listed in docs/invariants.md).
+Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages), CONTRIBUTING.md (its "Known classes"), docs/invariants/ (one file per area, listed in docs/invariants.md).
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
@@ -75,15 +75,15 @@ Scheduled runs tab, client/sb-messages-view.ts, client/sb-messages-edits.ts, cli
 client/sb-messages-screen.tsx for the Messages tab, client/sb-threads-view.ts and
 client/sb-threads-screen.tsx for the threads screen, and their tiles in client/overview.tsx) read
 through the part's RPCs and say where the job is from one table (`phaseView` in client/sb-phase.ts,
-which alone names Switchboard for a phase); while the job is here, they change the messages document only through the
+which alone words a phase of the job); while the job is here, they change the messages document only through the
 named functions in shared/switchboard/settings.ts, on the document as saved by then and in the form
 `writableDocument` gives (`PinnedDocument`), and store the service token through its RPC.
 The runner of Paseo's CLI (server/paseo-cli.ts) is the one place that starts `paseo`, for the
 schedules: it builds the three argument lists itself and hands the CLI's parsed JSON to its caller.
 The Switchboard part (server/switchboard/, shared/switchboard/) is Switchboard's code moved into
-this plugin; it changes something in Paseo only while the job is this plugin's (`activeIn:
-"agent-vault"`, or not set on a host without Switchboard: `jobAssigned`, invariant MT6); what it
-does before that is listed in invariant SC2. Its stage 1
+this plugin; it changes something in Paseo only while the job is this plugin's (`activeIn`
+not `"not-here"`: `jobAssigned`, invariant MT6); what it does while the job is turned off is listed in invariant
+SC2. Its stage 1
 (server/switchboard/run-decision.ts, stage1.ts, writes.ts) archives silent runs of enabled schedules
 and sends one push for a report. Its stage 2 (server/switchboard/stage2.ts, listener.ts, requests.ts,
 request-decision.ts, writes.ts, thread-state.ts) gives agents a badge at their open and runs an HTTP
@@ -91,9 +91,8 @@ listener whose requests are identified by the service token and the badge; it st
 between projects, sends its replies back and archives it when done. Its stage 3 (server/switchboard/cron.ts,
 schedule-request.ts, request-decision.ts, agent-schedules.ts, writes.ts) creates, lists and deletes the schedules
 an agent asks for through that listener, each in the agent's own project and named with a mark signed for it; the
-settings screen lists them and deletes one. Its takeover (server/switchboard/takeover.ts and the takeover RPCs in
-index.ts) reads Switchboard's settings file and keys when the owner asks and takes them over; the listen port is
-the lock between the two plugins.
+settings screen lists them and deletes one. The listen port is the lock against any other program that holds it
+(invariant TK4).
 The Claude accounts part (server/claude-accounts.ts, server/claude-probe.ts, server/claude-store.ts,
 server/claude-usage.ts, shared/claude-model.ts, shared/claude-settings.ts) checks each account's usage
 through a gateway and chooses the account each agent gets; it holds no token.
@@ -126,7 +125,7 @@ Severity:
   `phaseView` (client/sb-phase.ts), changes anything but which view this device shows, a project's
   routes, messages within it, its rules for schedules set by agents and its service list through
   `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
-  `withoutProject` and `addSingleService`, offers a change while Switchboard does the job, deletes
+  `withoutProject` and `addSingleService`, offers a change while the job is turned off, deletes
   anything but one agent schedule through `agent-vault.sb.agent-schedules.delete`, or changes a box.
   For the screens of the messages job (Scheduled runs, Messages, the threads screen and their
   tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also
@@ -164,11 +163,10 @@ Severity:
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or
   while its pair is not allowed, also with an older record put back into the agent's metadata
-  (except the rest window invariant SN4 names: while the job moves between the two
-  plugins within a thread's 7 days, an older record put back gets the thread at most 5 replies
-  beyond its limit from this plugin, plus whatever Switchboard allowed; the part itself sending a
-  sixth reply on one thread is a blocker without exception); or the turn handler's
-  reads together run past `turnAfterMs`.
+  (the part itself sending a sixth reply on one thread is a blocker without exception, invariant
+  SN4); the turn handler's reads together run past `turnAfterMs`; or the part acts while another
+  program holds the listen port, or while keys this start refused leave the listen port unknown, as
+  invariant TK4 states it.
   For the Switchboard part's stage 3: a schedule is created, listed or deleted in another project
   than the requesting agent's own; a schedule without a mark that verifies for its project is counted,
   listed or deleted (also from the settings screen); a create gets past the project's switch, the
@@ -176,12 +174,6 @@ Severity:
   providers and modes; a prompt reaches the CLI other than as its last argument after `--`, or
   reaches a list, a log line, an error, an answer or a push; or a schedule is created or deleted
   while the job is not this plugin's (MT6).
-  For the takeover from Switchboard: a file of Switchboard's is written, renamed or deleted; a file
-  is read through a symlink, owned by another user, open to others or past its size limit; the
-  secret or the token hash leaves the process (logs, errors, RPC answers, the takeover record, the
-  settings); the import replaces the keys while the document says `agent-vault`; or the part acts
-  while another server holds the listen port, or while keys this start refused leave the listen port
-  unknown, as invariant TK4 states it.
   For the Claude accounts: a check goes anywhere but the gateway address in the settings, follows a
   redirect or carries anything but the placeholder token; anything of a Claude answer other than its
   status and the headers docs/claude-accounts.md lists, or any text of an agent, is kept or shown; a

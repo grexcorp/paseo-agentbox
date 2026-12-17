@@ -91,14 +91,15 @@ and never retried, and `suppressed` is never logged as a failure.
 
 ### SR5
 
-While Switchboard does the job (the job is not this plugin's, MT6), stage 1 makes no Paseo call, no CLI call, no push
+While the job is turned off (the job is not this plugin's, MT6), stage 1 makes no Paseo call, no CLI call, no push
 and logs nothing, whatever the run; it takes runs once the job is this plugin's.
 
 **Test:**
 
 - "property: while the job is turned off, no run gets a run record, an archive or a push, and nothing is
   logged"
-- "a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again"
+- "a run moves to this plugin's stage 1 once the document turns the job on, and is left alone once it turns the job off
+  again"
 
 ### SR6
 
@@ -137,7 +138,7 @@ The wait for the part's keys is within that limit too.
 The two together are the handler's own bound at its registration, and with `HOOK_MARGIN_MS` (2 s) its share of the hook,
 both from `hookShares` (RB2), so the part ends before its share runs out.
 The part's RPCs keep to `rpcMs` the same way: after it, no read, write or CLI call begins, also after a wait in the
-takeover queue or for the settings applies.
+keys' queue or for the settings applies.
 
 **Test:**
 

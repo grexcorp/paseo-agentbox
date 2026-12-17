@@ -3,7 +3,7 @@
 Code: `shared/switchboard/settings.ts`, `server/switchboard/texts.ts`
 
 The settings document `messages` is Switchboard's settings document, moved into this plugin with its values,
-defaults and helpers unchanged, plus `activeIn` (which plugin does the job; not set by default, MT6) and
+defaults and helpers unchanged, plus `activeIn` (whether this plugin does the job; not set by default, MT6) and
 `messagesService`. The Switchboard part registers it (`createSwitchboard`, see "Switchboard part" below). In
 `test/sb-settings.test.ts`, `test/sb-texts.test.ts` and `test/sb-words.test.ts`; the property tests run with their own
 seed (see below).
@@ -11,18 +11,18 @@ seed (see below).
 ### SB1
 
 An empty document parses to Switchboard's defaults with `activeIn: null` (where the job is not set, MT6) and no messages
-service, and a document Switchboard saved parses unchanged, but for an approval it holds twice (the third exception
+service, and a document with every setting parses unchanged, but for an approval it holds twice (the third exception
 below).
 Single values stay lenient as in Switchboard (a value that does not parse counts as off or nothing; in
 `silentConfirmed`, any value or key that does not parse, or a value that is not a record, also an array of any length,
-makes it empty), and every document Switchboard's schema takes is read the same way, with three exceptions: the caps of
+makes it empty); the schema is Switchboard's with three exceptions: the caps of
 SB2; project keys, which are 1 to 128 characters (`projectRecord`, as Paseo's project IDs; Switchboard took 0 to 200),
 so another key refuses the document; and a project's approvals for schedules set by agents, each read once where it is
 first given (a later copy, also one that differs only by whitespace, is left out; the cap counts them as written), so no
 document holds one twice.
 Two entries are one approval exactly when the schema reads them the same (`approvalKey`).
 `activeIn` and `messagesService` are strict, so a bad value refuses the document; `activeIn` is `agent-vault` (the job
-is here), `not-here` (it is not: Switchboard's where it is on the host, else nobody's) or not set, and the value earlier
+is here), `not-here` (turned off: nobody does it) or not set (here too, MT6), and the value earlier
 builds wrote for a job not here is refused.
 The document holds no token, secret, hash or badge.
 
@@ -98,8 +98,8 @@ Building it never throws, also when reading the code or the name throws.
 
 ### SB6
 
-The part's shipped code (`server/switchboard/`, `shared/switchboard/`, `client/sb-*`) and its pages (docs/messages.md,
-docs/switchboard-move.md) keep Switchboard's words where they still hold: no project key, workspace for a project,
+The part's shipped code (`server/switchboard/`, `shared/switchboard/`, `client/sb-*`) and its page (docs/messages.md)
+keep Switchboard's words where they still hold: no project key, workspace for a project,
 effect or gate for a write, badge secret or installation ID for the secret, marker (but in the framing sentence agents
 already receive), reply framing, approved pair, deleted or recorded schedule, or tag for a mark.
 Each rule also finds its own example and leaves a fitting phrase alone.

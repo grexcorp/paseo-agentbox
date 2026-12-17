@@ -26,7 +26,7 @@ A value drawn as a piece carries its words (`spoken`), which the type `Fact` nee
 no line is read as the tab alone; Connections' view model gives them: an account's name, then how it is used (its first
 letter in lower case), or without an account how it gets none; the services' chips, or what it says without them.
 Boxes' More, Connections' More, Scheduled runs' More (a run's, and a Needs a look row's) and Messages' More (the
-takeover's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` sizes a view by
+job card's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` sizes a view by
 `MORE_LINE`, `MORE_LABEL` or `moreLabel` (under any import name), and in the Boxes, Connections, Scheduled runs,
 Messages and threads screens a More's lines, found by type, go only to `Facts`, `ProjectFacts` or `MoreDetails`, each of
 which draws one `Facts`.

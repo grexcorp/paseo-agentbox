@@ -1,4 +1,4 @@
-// Stage 1 in this plugin, beyond Switchboard's own tests: nothing happens while Switchboard still does the job;
+// Stage 1 in this plugin, beyond Switchboard's own tests: nothing happens while the job is turned off;
 // a run Switchboard already marked is never handled again; a push Paseo does not show is logged with fixed
 // words and never retried; and stage 1's `agent.turn.after` handler and the Claude accounts' one each run
 // whatever the other one's work does.
@@ -70,11 +70,11 @@ test("property: while the job is turned off, no run gets a run record, an archiv
   t.diagnostic(`seed ${options.seed}, ${cases} cases`);
 });
 
-test("a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again", async (t) => {
+test("a run moves to this plugin's stage 1 once the document turns the job on, and is left alone once it turns the job off again", async (t) => {
   const host = await start(t, { activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
   const first = addRun(host, { id: "run-1" });
   await host.fire("agent.turn.after", turnAfter(first));
-  assert.deepEqual(archivedAgents(host), [], "Switchboard does the job");
+  assert.deepEqual(archivedAgents(host), [], "the job is turned off");
   await host.setSettings({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
   await host.fire("agent.turn.after", turnAfter(first));
   assert.deepEqual(archivedAgents(host), ["run-1"], "this plugin does the job");

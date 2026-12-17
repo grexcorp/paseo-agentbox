@@ -34,7 +34,6 @@ file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.tes
 - [Paseo CLI](invariants/paseo-cli.md)
 - [Switchboard keys](invariants/switchboard-keys.md)
 - [Switchboard part](invariants/switchboard-part.md)
-- [Taking over from Switchboard](invariants/takeover.md)
 - [Scheduled runs, stage 1](invariants/scheduled-runs.md)
 - [The Scheduled runs tab](invariants/scheduled-runs-tab.md)
 - [The Messages tab](invariants/messages-tab.md)

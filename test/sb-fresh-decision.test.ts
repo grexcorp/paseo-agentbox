@@ -229,7 +229,7 @@ test("turned off while paseo schedule create runs: the schedule stays, the owner
   await waitFor(() => host.logs.some((line) => line.includes("request from agent agent-1")), "the request ended");
   await answered;
   assert.equal(paseo.calls.filter((call) => call.argv[1] === "create").length, 1, "the create ran");
-  assert.deepEqual(host.notifications, [], "a push while Switchboard does the job");
+  assert.deepEqual(host.notifications, [], "a push while the job is turned off");
 });
 
 // ---- the token and the badge, asked right after each decision's settings read ----

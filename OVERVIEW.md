@@ -30,8 +30,7 @@ room again. It holds no token.
 
 It also does the jobs of the Switchboard plugin, which it replaces: a scheduled run with nothing to say is archived
 with its workspace and one with news sends a push; agents in projects you allow message each other through a
-listener they reach through Agent Vault; and agents set schedules for their own project within your limits. On a
-host with Switchboard, the Messages tab takes its settings and keys over and switches the job here. Do not install
-Switchboard beside it.
+listener they reach through Agent Vault; and agents set schedules for their own project within your limits. Do not
+install Switchboard beside it.
 
 Community plugin, not affiliated with or endorsed by Infisical.

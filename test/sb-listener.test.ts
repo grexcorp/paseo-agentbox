@@ -20,7 +20,7 @@ test("no port is open while stage 2 is off, even with address and port set", asy
   assert.equal(await listening(port), false);
 });
 
-test("nothing listens while Switchboard does the job, also with stage 2 on; taking the job over starts the listener, giving it back closes it", async (t) => {
+test("nothing listens while the job is turned off, also with stage 2 on; turning it on starts the listener, turning it off again closes it", async (t) => {
   const port = await freePort();
   const { host } = await start(t, { ...on(port), activeIn: "not-here" });
   await host.setSettings({ ...on(port), activeIn: "not-here" });

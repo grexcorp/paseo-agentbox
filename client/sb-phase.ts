@@ -59,7 +59,7 @@ export function writableDocument(state: Updatable<Settings>): PinnedDocument {
 }
 
 /**
- * How often the takeover's status is read again: every `ms` while the job is here and the part does not do it yet
+ * How often the job's status is read again: every `ms` while the job is here and the part does not do it yet
  * (starting, or the keys refused), since the part tries every 2 s, and while the part could not read the document
  * (`failed`); else not.
  */
@@ -88,7 +88,7 @@ export const PHASE_TEXTS = {
   fresh: `${JOB_OFF} ${TURN_ON}`,
   starting: "Agent Vault is starting this job. The Messages tab says what it waits for.",
   keysRefused: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
-  /** While the takeover's status is read, or can't be read: no more than that. */
+  /** While the job's status is read, or can't be read: no more than that. */
   reading: "Reading where this job is…",
   unread: `${UNREAD}; the ${LOG_SAYS_WHY}.`,
   /** Once the job is here and Messages between projects is off: said where what it holds up is shown. */
@@ -173,7 +173,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   failed: { note: T.unread, jump: true, tile: { tone: "muted", pill: "Unknown" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Unknown", text: T.unreadShort, hint: T.logSaysWhy } },
 };
 
-/** What every surface shows and allows under the document as saved and the takeover's status. */
+/** What every surface shows and allows under the document as saved and the job's status. */
 export function phaseView(values: Pick<Settings, "activeIn">, status: Known<TakeoverStatus>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
   const settingsWritable = jobHere(values);
