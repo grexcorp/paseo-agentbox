@@ -605,6 +605,8 @@ the shared code or the Switchboard part reads one with `Date.parse` or `new Date
 It is shown only through the client's clock in the reader's zone (`dayClock`, `client/clock.ts`) or as a span ("3 h
 ago"); one that cannot be read shows no time (the sheet) or "not known" (Scheduled runs, the next and the last run),
 never its text or a number made of it.
+An agent schedule's end in the sheet, the plugin's own instant from the schedule's mark, is shown the same way, beside
+its next run: through `dayClock` in the reader's zone, never cut from its text; one that cannot be read shows no end.
 
 **Test:**
 
@@ -612,6 +614,8 @@ never its text or a number made of it.
   own model, by Paseo's label where it lists one"
 - "an agent schedule's next run is read as an instant: written with Z or with an offset, the same instant shows the same
   time; one that cannot be read shows none" (`test/connections.sheet.test.ts`)
+- "an agent schedule's end shows in the reader's zone, like its next run beside it: the day after in a zone east of UTC,
+  the day before in one west of it; an end that cannot be read shows none" (`test/connections.sheet.test.ts`)
 - "a model reference is split at its first slash: the provider, then the whole rest as the model ID, with one or two
   slashes in it"
 - "a point in time Paseo gives is read as an instant, with Z or with an offset; one that cannot be read is null, never

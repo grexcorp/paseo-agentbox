@@ -293,6 +293,15 @@ function nextRunWords(nextRunAt: string | null): string | null {
   return at === null ? null : T.nextRun(dayClock(at));
 }
 
+/**
+ * A schedule's end in the reader's zone, like its next run beside it, or none when it cannot be read. `expiresAt` is
+ * an instant in UTC from the schedule's signed mark, so its first ten characters are the day in UTC, not the reader's.
+ */
+function endsWords(expiresAt: string): string | null {
+  const at = Date.parse(expiresAt);
+  return Number.isNaN(at) ? null : T.ends(dayClock(at));
+}
+
 function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>): { lines: ScheduleLine[]; note: string | null } {
   if (schedules.state === "reading") return { lines: [], note: T.schedulesReading };
   if (schedules.state === "failed") return { lines: [], note: T.schedulesUnread };
@@ -303,7 +312,7 @@ function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>
     .map((row) => ({
       id: row.id,
       name: row.name ?? row.id,
-      hint: [row.status === "paused" ? T.paused : nextRunWords(row.nextRunAt), T.ends(row.expiresAt.slice(0, 10))]
+      hint: [row.status === "paused" ? T.paused : nextRunWords(row.nextRunAt), endsWords(row.expiresAt)]
         .filter((part) => part !== null)
         .join(" · "),
     }));
