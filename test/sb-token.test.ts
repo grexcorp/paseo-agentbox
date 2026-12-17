@@ -1,6 +1,6 @@
 // The service token, ported from Switchboard's `test/token.test.ts`: the messages screen sets and replaces it through
 // the RPC `agent-vault.sb.token.set`; only its SHA-256 hash is stored, in the part's private folder (`keys.ts`); the
-// screen learns only "set / not set". While Switchboard does the job, the token is not changed here.
+// screen learns only "set / not set". While the job is turned off, the token is not changed here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
@@ -59,7 +59,7 @@ test("a restart keeps the token set", async (t) => {
   assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: true, usable: true });
 });
 
-test("while Switchboard does the job, the token is not set here, and the screen is told so in one sentence", async (t) => {
+test("while the job is turned off, the token is not set here, and the screen is told so in one sentence", async (t) => {
   const { host } = await start(t, { activeIn: "not-here" });
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), (error: Error) => {
     assert.equal(error.message, "Agent Vault doesn't do this job now, so the service token can't be stored");

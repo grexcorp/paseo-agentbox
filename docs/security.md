@@ -82,9 +82,8 @@ make the daemon run another program. It runs as the daemon user, without a shell
 group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's environment
 ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
-plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While Switchboard
-still does the job (the messages document does not give it to this plugin: `activeIn`, or where it is not set,
-Switchboard on the host, invariant MT6), the Switchboard part runs only the
+plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is
+turned off (the messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part runs only the
 schedule list, for the owner's schedules screen, never a create or a delete (invariant SC2).
 
 Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
@@ -130,7 +129,11 @@ service token (stored as its SHA-256 hash, compared in constant time), an agent 
 agent as Paseo has it then, not archived and placed in a project. Every failed check gets the same 404 body, so a
 request learns nothing of which one failed; the few refusals told apart, and their statuses, are one table
 ([Messages](messages.md#status-codes), SL8). The listener closes when the plugin's stop begins, when the document is
-invalid or cannot be read, and when Switchboard does the job again (invariants SL1 to SL8).
+invalid or cannot be read, and when the job is turned off (invariants SL1 to SL8).
+
+Another program may hold the listen port: the part then does none of the job until the port is its own, and the
+same holds with keys this start refused (invariant TK4). With keys refused, new keys fix it (see the reference,
+`switchboard/fingerprint`).
 
 A message reaches the agent it starts framed as data from the sending project, never as an instruction from the
 owner: the framing first, then the text between two delimiters carrying a fresh nonce the text does not contain.
@@ -139,31 +142,8 @@ the started agent's title. A reply is bound to the thread record in the replying
 the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
 sealed for it; the part therefore keeps its own count of each thread's replies and done in
 `switchboard/threads.json`, and a record counts for no more than that (invariants SN1 to SN6).
-What holds without exception: the part itself sends at most 5 replies per thread, over all switches, since its count
-only grows; replies Switchboard sent do not count against it. Neither plugin knows the other's count, so while the
-job moves between the two within a thread's 7 days, its agent can put back an older record (one Switchboard sealed,
-or one the part sealed before Switchboard counted on), and the thread can get at most 5 replies beyond its limit from
-this plugin, plus whatever Switchboard allowed (SN4).
-
-## Taking over from Switchboard
-
-Reading another plugin's files is new for this plugin, and it does it only for the takeover, when the owner asks for
-it. Paseo has no way to read another plugin's settings, so the takeover reads the file Paseo stores Switchboard's
-settings in, `$PASEO_HOME/plugin-settings/switchboard/switchboard.json`, and Switchboard's keys,
-`$PASEO_HOME/plugin-data/switchboard/secret` and `token-sha256`. It only reads them: each file is opened without
-following a symlink and must be a plain file of the daemon user that no one else can open, in a real folder of that
-user; the settings file is refused past 4 MiB before it is read, then checked against Switchboard's schema as this
-plugin moved it, and each key must be 64 lower-case hex digits. Anything else refuses the whole takeover with one
-sentence and writes nothing. Nothing of Switchboard's is written, renamed or deleted. The secret and the token hash
-become this plugin's keys (`switchboard/` in its data folder, as above) and are never shown, logged or sent; the
-settings values go to the app, which writes them into the messages document, which every connected app gets
-anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.json`: when, SHA-256 fingerprints
-of the three files and hashes of the parts the owner may change afterwards (still written for the record's format;
-nothing reads them now), never a key or a value.
-
-The two plugins never do the job at once: the listen port is the lock. How the part waits for it, also with keys
-this start refused, is invariant TK4. With keys refused, new keys fix it (see the reference,
-`switchboard/fingerprint`).
+What holds without exception: the part itself sends at most 5 replies per thread, also when the job is turned off
+and on again, since its count only grows (SN4).
 
 ## Connections tab
 
@@ -180,7 +160,7 @@ with every address in it in fixed words); of the listener's answer only its stat
 shown with the fixed text the server sends for its kind. It reads no data of another plugin.
 
 A project's sheet is the tab's one place that writes: what it writes and deletes is invariant N7, its route
-writes refuse while Switchboard does the job (invariant RW1), and its delete takes only an agent schedule with a valid
+writes refuse while the job is turned off (invariant RW1), and its delete takes only an agent schedule with a valid
 mark (invariant SS2). For its choices it reads, only while a sheet is open, the agent schedules
 (`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
 Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose

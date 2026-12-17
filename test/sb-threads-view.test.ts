@@ -48,11 +48,7 @@ const NOW = new Date("2026-12-05T13:30:00.000Z");
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The messages document with the job here and messages on. */
 const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", stage2Enabled: true };
-const DONE: TakeoverStatus = {
-  switchboardFound: "yes",
-  imported: { state: "at" as const, at: "2026-12-05T10:42:00.000Z" },
-  state: "active",
-};
+const DONE: TakeoverStatus = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): ThreadsRead => ({ state: "read", value: rows, at: READ_AT });
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({ values: ON, loading: false, status: read(DONE), read: listed([ROW]), now: NOW, ...patch });
@@ -168,9 +164,9 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
   const statuses: Known<TakeoverStatus>[] = [
     { state: "reading" },
     { state: "failed" },
-    read({ ...DONE, state: "waiting-for-switchboard" }),
+    read({ ...DONE, state: "starting" }),
     read({ ...DONE, state: "keys-refused" }),
-    read({ ...DONE, imported: { state: "never" as const }, state: "inactive" }),
+    read({ ...DONE, state: "inactive" }),
   ];
   for (const values of [ON, { ...ON, activeIn: "not-here" as const }, { ...ON, stage2Enabled: false }]) {
     for (const status of statuses) {
@@ -180,10 +176,10 @@ test("the screen's one sentence: the takeover phase's while this plugin does not
   }
   assert.equal(threadsView(input()).note, null);
   assert.deepEqual(threadsView(input({ values: { ...ON, stage2Enabled: false } })).note, { text: "Messages are off. Turn them on in the Messages tab.", jump: true });
-  // Before switching, the phase's sentence, as in every tab; the list still shows what was read.
-  const before = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, imported: { state: "never" as const }, state: "inactive" }) }));
-  assert.deepEqual(before.note, { text: PHASE_TEXTS.before, jump: true });
-  assert.equal(before.open.length, 1);
+  // Turned off, the phase's sentence, as in every tab; the list still shows what was read.
+  const turnedOff = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }));
+  assert.deepEqual(turnedOff.note, { text: PHASE_TEXTS.fresh, jump: true });
+  assert.equal(turnedOff.open.length, 1);
   // The document not read (yet): no claim where the job is.
   assert.deepEqual(threadsView(input({ values: null, loading: true })).note, { text: PHASE_TEXTS.reading, jump: true });
   assert.deepEqual(threadsView(input({ values: null, loading: false })).note, { text: PHASE_TEXTS.unread, jump: true });

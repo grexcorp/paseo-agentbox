@@ -24,24 +24,24 @@ changed only in `schedules` and `silentConfirmed`, and doing what it says.
 
 ### RT2
 
-While Switchboard does the job (the job is not this plugin's, MT6) the tab shows what it reads and says so in one
-sentence, the takeover phase's as in every tab (`phaseView` in `client/sb-phase.ts`; also while Agent Vault waits for
-the port); it offers no change: every switch and button that writes is locked (the record's `settingsWritable`), and
+While the job is turned off (the job is not this plugin's, MT6) the tab shows what it reads and says so in one
+sentence, the phase's as in every tab (`phaseView` in `client/sb-phase.ts`; also while Agent Vault is starting the
+job); it offers no change: every switch and button that writes is locked (the record's `settingsWritable`), and
 every write is refused on the document as saved, so a change of where the job is between showing and writing changes nothing.
 A messages document that is not ready is only read again here, never reset.
 The tests check the view and the writes: while the job is away the view still holds the rows and questions, says it is
-not `active` (`phaseView`'s `settingsWritable`) and locks every row's Tidy up; its sentence in each phase (still with
-Switchboard, off, back, waiting) is the one given; and each write refuses a document saved with the job away
-(`NOT_HERE`, the same document back).
+not `active` (`phaseView`'s `settingsWritable`) and locks every row's Tidy up; its sentence in each phase (off,
+starting) is the one given; and each write refuses a document saved with the job away (`NOT_HERE`, the same document
+back).
 That the screen locks every other switch and button by `active`, hands each write the document as saved
 (`updateChanged`, D4) and only reads a document that is not ready again is read, not tested: the screens have no
 automated test.
 
 **Test:**
 
-- "RT2: while Switchboard does the job the tab shows what it reads, says so in one sentence and offers no change"
-- "RT2: the tab's one sentence is the takeover phase's, as in every tab: off on a host without Switchboard, and waiting
-  points to Paseo's plugin list"
+- "RT2: while the job is turned off the tab shows what it reads, says so in one sentence and offers no change"
+- "RT2: the tab's one sentence is the phase's, as in every tab: off where it was turned off, and starting says the
+  Messages tab tells what it waits for"
 - "RT2: every write is refused while the job is not here, with the code NOT_HERE, and writes nothing"
 
 ### RT3
@@ -73,7 +73,7 @@ has none, Paseo neither paused nor finished it); nothing Tidy up changes counts,
 again.
 Here the tab deviates from Switchboard, which waited for a run after Tidy up was switched on (the entry's `since`).
 One function decides a row's wait slot (`waitSlot`): the pill while it waits, kept empty while it never ran, else none,
-and none while Switchboard does the job for one that is not tidied up (no switch can fill it); so switching Tidy up on
+and none while the job is turned off for one that is not tidied up (no switch can fill it); so switching Tidy up on
 or off never adds or removes a row's wait line, and a schedule that has run has none.
 The summary line claims only what was read (`summaryClaim`): with only the runs unread it says so and gives no count
 that needs them.
@@ -85,7 +85,7 @@ that needs them.
   once it ran"
 - "RT5: a run row's wait slot neither comes nor goes when Tidy up is switched on or off; a schedule that has run never
   waits and has no slot"
-- "RT5: while Switchboard does the job a schedule that is not tidied up keeps no wait slot: no switch can fill it"
+- "RT5: while the job is turned off a schedule that is not tidied up keeps no wait slot: no switch can fill it"
 - "with only the runs unread, the summary line says so and claims no count that needs them"
 
 ### RT6

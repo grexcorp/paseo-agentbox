@@ -3,7 +3,7 @@
 Code (stage 2): `server/switchboard/body.ts`, `rate.ts`, `instructions.ts`, `done-decision.ts`
 
 Switchboard's body caps, rate window, agent instructions and decision of archive when done (its `docs/stage-2.md`),
-moved into the part unchanged but for one more reason to keep an agent (`inactive`, while Switchboard does the job).
+moved into the part unchanged but for one more reason to keep an agent (`inactive`, while the job is turned off).
 They do no I/O of their own; the listener and the hooks that use them come later. Tests in
 `test/sb-message-parts.test.ts`.
 

@@ -34,25 +34,15 @@
 
 ## Messages and scheduled runs
 
-- This plugin replaces Switchboard: do not install Switchboard on a host where this plugin runs, and where Switchboard
-  was there first, move its job here and remove it after the check ([Moving from Switchboard](switchboard-move.md)).
-- Whether Switchboard is on the host is checked once at each start: its settings file
-  (`$PASEO_HOME/plugin-settings/switchboard/switchboard.json`) or its own folder (`$PASEO_HOME/plugin-data/switchboard`).
-  On a new host without either, the job of messages and scheduled runs is this plugin's from the start. A Switchboard
-  installed later is not seen before the next start, and not at all once a change was saved here, since that keeps
-  the job here: both plugins would then do it.
+- This plugin replaces Switchboard: do not install Switchboard on a host where this plugin runs. The job of messages
+  and scheduled runs is this plugin's from the start (until *Turn Off* on the *Messages* tab); the plugin does not
+  look for Switchboard, so both would then do it.
 - While messages are on with a listen address and port set, the plugin does the job only once that port is its own:
   while another program holds it, none of the job is done, tidying up scheduled runs included, and the *Messages* tab
   says so.
-- Right after a start, until that check is done, the job counts as Switchboard's: for that moment no run is tidied up,
-  no agent gets a badge and the listener waits.
-- A folder the daemon cannot look at (for example below a folder the daemon's user may not enter) counts as
-  Switchboard on the host: until the next start, the job stays Switchboard's wherever the messages settings do not
-  say where it is, and the log says why.
-- A leftover `plugin-data/switchboard` folder, also an empty one, counts as Switchboard: the *Messages* tab then
-  offers only *Take Over From Switchboard*, which says that nothing was found to take over, and no *Turn On*. Once
-  Switchboard is removed and its keys are no longer needed (they are this plugin's after the takeover), delete the
-  folder and restart the daemon.
+- Right after a start with a listen address and port set, the port counts as not the plugin's until it has tried to
+  bind it: for that moment no run is tidied up and no agent gets a badge, and a change (the service token, a delete on
+  the settings screen) waits for that bind.
 - Each scheduled run is handled at most once, also across restarts; right before each step (the push, the archive
   of the run, the archive of its workspace) the run is read again, and when anything changed or Paseo does not answer
   in time the step is not taken and the log says why. Paseo has no lock, so two short windows remain: a change made

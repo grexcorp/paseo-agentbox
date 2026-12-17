@@ -2,7 +2,7 @@
 // hook: the one decision of the archive of a message agent whose turn completed. The write calls it in
 // full, immediately before its Paseo call. It reads the agent again and the settings last, and verifies the
 // agent's record again with the secret held after that last read; the event's snapshot only keeps agents
-// without a thread record from being read at all. While the part is inactive (Switchboard still does the job),
+// without a thread record from being read at all. While the part is inactive (the job is turned off),
 // it archives nothing.
 import { pairRule, type Settings } from "../../shared/switchboard/settings";
 import type { PaseoCalls } from "../stop";
@@ -13,7 +13,7 @@ import type { TurnAfter } from "./run-decision";
 
 /**
  * Why an agent is not archived when done; fixed words for the log. `quiet` reasons are every agent's
- * normal case (no message agent, the switch off, the job still Switchboard's) and get no log line.
+ * normal case (no message agent, the switch off, the job turned off) and get no log line.
  */
 export type DoneReason =
   | "outcome-not-completed"
@@ -59,7 +59,7 @@ export interface DoneDecisionDeps {
   threads(): ThreadState | null;
   /** Whether the plugin has begun to stop. */
   stopped(): boolean;
-  /** Whether the part does the job under `settings` (Switchboard does it while not). */
+  /** Whether the part does the job under `settings` (not while the job is turned off). */
   active(settings: Settings): boolean;
 }
 
@@ -120,7 +120,7 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   if (deps.stopped()) return keep("plugin-stopped");
   if (settings.state === "unread") return { archive: false, reason: "settings-unreadable", quiet: false, error: settings.error };
   if (settings.state === "invalid") return keep("settings-unknown");
-  // What decides is the record verified with the keys held after the last read: keys taken over while the reads ran
+  // What decides is the record verified with the keys held after the last read: keys changed while the reads ran
   // count, as in every other decision.
   const record = doneRecord(deps.secret(), deps.threads(), agentId, now);
   if (typeof record === "string") return keep(record);

@@ -50,9 +50,8 @@ The subject reaches only the agent's title, one line, cut to 60 characters.
 ### SN3
 
 Only the agent that holds a thread record sealed for it, placed in the record's target project, replies, at most 5 times
-within 7 days (while the job moves between the two plugins within those days: SN4's rest window; the part itself never
-sends a sixth) and only while the pair is allowed; the count is written before anything is sent, so a failure after it
-costs a reply and never lets a sixth through.
+within 7 days (SN4) and only while the pair is allowed; the count is written before anything is sent, so a failure
+after it costs a reply and never lets a sixth through.
 A reply goes into the origin agent through Paseo's queue, only while it sits in the sending project; one to an archived
 or gone origin agent is counted and dropped.
 
@@ -65,26 +64,23 @@ or gone origin agent is counted and dropped.
 A thread record counts for no more than the part last counted: the part keeps each thread's replies and done in
 `switchboard/threads.json` (through `DataFolder`, read once at the start), and every decision, archive when done and the
 threads screen take the higher count and done once either says so.
-The record in the metadata keeps Switchboard's format and MAC.
-A thread Switchboard started replies here from its record as it stands.
+The record in the metadata keeps Switchboard's format and MAC, so a record sealed with the part's secret replies here
+from its record as it stands, whoever sealed it.
 A count file the part cannot read keeps messages off.
-What holds without exception: the part itself sends at most 5 (`REPLY_LIMIT`) replies per thread, over all switches,
-since its count in `threads.json` only grows; replies Switchboard sent do not count against it.
-*Rest window:* the part has no count of the replies Switchboard sent, and Switchboard none of the part's, so while the
-job moves between the two plugins within a thread's 7 days (`THREAD_DAYS`), its agent can put back an older record (one
-Switchboard sealed, or one the part sealed before Switchboard counted on) and the thread can get at most 5 replies
-beyond its limit from this plugin, plus whatever Switchboard allowed; never later than 7 days after it started.
+What holds without exception: the part itself sends at most 5 (`REPLY_LIMIT`) replies per thread, also when the job is
+turned off and on again within a thread's 7 days (`THREAD_DAYS`) and its agent puts back an older record, since its
+count in `threads.json` only grows.
 
 **Test:**
 
-- "the part itself sends at most 5 replies per thread, also after the job went to Switchboard and back and its agent put
+- "the part itself sends at most 5 replies per thread, also after the job was turned off and on again and its agent put
   back the part's own record"
 - "a used-up thread's first record, put back by its agent, takes no sixth reply"
 - "an older record put back counts on from the part's count, and its next reply is sealed with that count"
 - "a record put back without done still archives its agent when its turn completes"
 - "the threads screen shows the replies left and done as the part counted them"
 - "the count outlives a restart: a record put back after it still takes no sixth reply"
-- "an open thread Switchboard started replies here, up to the limit its record and this part's count allow"
+- "an open thread whose sealed record already counts 3 replies the part never sent replies here, up to the limit its record and this part's count allow"
 - "a count file that is not the part's keeps messages off, says so in the log, and changes nothing"
 
 ### SN5
@@ -101,7 +97,7 @@ codes and fixed words only, one per request.
 
 ### SN6
 
-`lists`, `pair-notes` and `threads` only read, also while Switchboard does the job; the threads screen never carries a
+`lists`, `pair-notes` and `threads` only read, also while the job is turned off; the threads screen never carries a
 text.
 
 **Test:**

@@ -147,10 +147,10 @@ test("turned off while the instructions are read: the agent's start is left as i
   const reads = host.ops("workspace.refresh").length;
   const opening = open("agent-1", ALPHA);
   await waitFor(() => host.ops("workspace.refresh").length > reads, "the instructions are read");
-  // The owner moves the job back while the open waits for its reads; the badge is decided after them.
+  // The owner turns the job off while the open waits for its reads; the badge is decided after them.
   await host.setSettings({ ...BASE, activeIn: "not-here" });
   const opened = await opening;
-  assert.equal(opened.env[BADGE_VARIABLE], undefined, "a badge while Switchboard does the job");
+  assert.equal(opened.env[BADGE_VARIABLE], undefined, "a badge while the job is turned off");
   assert.equal(textOf(opened), null);
   assert.deepEqual(opened.env, openRequest("agent-1").env);
 });

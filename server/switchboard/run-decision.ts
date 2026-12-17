@@ -1,7 +1,7 @@
 // Stage 1's decision: Switchboard's decision table for the `agent.turn.after` hook. The rows are checked in
 // order and the first match decides. It is the one decision of every stage-1 write: the run record, the
 // push, the archive of the run and the archive of its workspace each call it in full, immediately before
-// their Paseo call (`writes.ts`). While the part is inactive (Switchboard still does the job), it decides
+// their Paseo call (`writes.ts`). While the part is inactive (the job is turned off), it decides
 // nothing, so no write after Turn Off (a document that no longer gives the job here) is made.
 import type { PluginHookEvents } from "@getpaseo/plugin/server";
 import { enabledSchedule, type Settings } from "../../shared/switchboard/settings";
@@ -95,7 +95,7 @@ export interface RunDecisionDeps {
   reads(paseo: PaseoCalls): Reads;
   /** The secret schedule marks are signed with, as the keys hold it now; null without them (no agent schedule then). */
   secret(): Buffer | null;
-  /** Whether the part does the job under `settings` (Switchboard does it while not). */
+  /** Whether the part does the job under `settings` (not while the job is turned off). */
   active(settings: Settings): boolean;
 }
 
@@ -184,7 +184,7 @@ function decideOn(
   // settings are removed only once Paseo lists none still running), so no other run costs a list read.
   const projectId = now.project?.id;
   // Asked anew at every call: this makes no read, and every read is followed by another call, so the decision verifies
-  // the mark with the secret held after its last read (keys taken over meanwhile count).
+  // the mark with the secret held after its last read (keys changed meanwhile count).
   const secret = deps.secret();
   let agentSchedule = false;
   if (

@@ -43,8 +43,8 @@ export interface Limits {
    */
   instructionsMs: number;
   /**
-   * How often the part tries the listen port again while another server holds it (Switchboard, until the owner
-   * turns it off): the port is the lock between the two plugins, so the part does nothing until it has it.
+   * How often the part tries the listen port again while another program holds it: the port is the lock against any
+   * other program, so the part does nothing until it has it.
    */
   portRetryMs: number;
 }

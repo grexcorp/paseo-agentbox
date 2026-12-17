@@ -6,8 +6,7 @@ import { canAddProject, MAX_PROJECTS, projectRecord, serviceNameSchema, type Cha
 import { fitsAsProvider, writtenModelRef } from "../paseo-values";
 
 /*
- * The messages settings document: Switchboard's settings document, moved into this plugin with every
- * value unchanged, and two settings of the move (`activeIn`, `messagesService`). Past a cap, a list or
+ * The messages settings document, with the settings `activeIn` and `messagesService` among them. Past a cap, a list or
  * record is refused as a whole before any of its items is read (`shared/capped.ts`); leniency
  * (`.catch`) stays where Switchboard has it and is never around a cap.
  */
@@ -167,13 +166,11 @@ export const settingsSchema = z.object({
    */
   silentConfirmed: cappedRecordOrEmpty(z.string().max(200), z.string().max(64), MAX_LIST).default({}),
   /**
-   * Which plugin does the job of messages and schedules set by agents. Not set (null) on the document as
-   * Paseo creates it: then the job is this plugin's on a host without Switchboard and Switchboard's on a host
-   * with it, as the part found the host at its start (`jobAssigned`, MT6). Once set it decides alone:
-   * `agent-vault` after a switch, Turn On or the first change made here, `not-here` after a copy, a switch
-   * back or Turn Off (Switchboard's then if it is on the host, else nobody's). While the job is not this
-   * plugin's, the part changes nothing in Paseo; it still answers the owner's reads and writes its keys on a
-   * start with none (invariant SC2).
+   * Whether this plugin does the job of messages and schedules set by agents. Not set (null) on the document
+   * as Paseo creates it and `agent-vault` after Turn On or the first change made here: the job is here
+   * (`jobAssigned`, MT6). `not-here` after Turn Off: nobody does it. While the job is turned off, the part
+   * changes nothing in Paseo; it still answers the owner's reads and writes its keys on a start with none
+   * (invariant SC2).
    */
   activeIn: z.enum(["not-here", "agent-vault"]).nullable().default(null),
   /**
@@ -186,30 +183,11 @@ export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
 
 /**
- * Switchboard's own values: the messages document without the two settings of the move. The takeover
- * reads Switchboard's document with `settingsSchema` and answers these; the client writes them with
- * `applyImport`.
+ * Whether the job is this plugin's under where the document puts it: unless it is turned off. The part's one rule
+ * (MT6); the client's `jobHere` (client/sb-phase.ts) is the same.
  */
-export const importedSchema = settingsSchema.omit({ activeIn: true, messagesService: true });
-export type Imported = z.output<typeof importedSchema>;
-
-/**
- * The document with Switchboard's values taken over: everything but `activeIn` and `messagesService`,
- * which stay as they are, but that a job not set yet becomes Switchboard's: the copy is a step on a host with
- * Switchboard, and the job stays there until the switch, whatever the host is like at a later start (MT6).
- * Applied to the document as saved by then, so it is safe on any of them, and repeatable.
- */
-export function applyImport(doc: Settings, imported: Imported): Settings {
-  return { ...doc, ...importedSchema.parse(imported), activeIn: doc.activeIn ?? "not-here", messagesService: doc.messagesService };
-}
-
-/**
- * Whether the job is this plugin's under where the document puts it and whether Switchboard is on the host: as
- * set, else (not set yet) here unless Switchboard is on the host. The part's one rule (MT6); the client follows the
- * part's answer (`jobHere` in client/sb-phase.ts).
- */
-export function jobAssigned(activeIn: Settings["activeIn"], switchboardOnHost: boolean): boolean {
-  return activeIn === null ? !switchboardOnHost : activeIn === "agent-vault";
+export function jobAssigned(activeIn: Settings["activeIn"]): boolean {
+  return activeIn !== "not-here";
 }
 
 /** The document with the job moved to this plugin; the same document when it is there already, so nothing is written. */
@@ -394,8 +372,7 @@ export function agentUrl(values: Settings): string | null {
 
 /**
  * Why a write of the messages document is refused while the document does not give the job to this plugin: a code,
- * not a sentence, since the document alone cannot tell why (Switchboard does the job, or it was turned off on a host
- * without Switchboard). A value no string is, so the type checker makes every caller word it: the app says the
+ * not a sentence, since the app words it from where the job is. A value no string is, so the type checker makes every caller word it: the app says the
  * phase's sentence (`phaseWorded` in client/sb-phase.ts, MT1).
  */
 export const NOT_HERE: { readonly refused: "not-here" } = Object.freeze({ refused: "not-here" });
@@ -412,8 +389,7 @@ export type MessagesChange = Changed<Settings, Refusal>;
  * (`updateChanged` in client/settings-update.ts), so each is safe on any document: it gives back the same
  * document (nothing written) when there is nothing to change, or when it is refused, with why (`Refusal`);
  * otherwise a document that reads back as written, changed only in `schedules` and `silentConfirmed`. Every
- * one is refused (`NOT_HERE`) while the job is not this plugin's, so the tab never changes what Switchboard will
- * import.
+ * one is refused (`NOT_HERE`) while the job is not this plugin's.
  */
 
 /** Why a write of the Scheduled runs tab is refused, besides `NOT_HERE`. */
@@ -501,7 +477,7 @@ export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: stri
  * The Messages tab's writes, each a change applied to the messages document as saved by then, as the Scheduled runs
  * tab's above: the same document (nothing written) when there is nothing to change or when it is refused, with why
  * (`Refusal`); refused (`NOT_HERE`) while the job is not this plugin's. The listener's typed fields are saved by `saveDraft` in
- * client/sb-messages-view.ts, and the takeover's writes are `applyImport`, `switchTo` and `turnOff`.
+ * client/sb-messages-view.ts, and the switch's writes are `switchTo` and `turnOff`.
  */
 
 /** Why a write of the Messages tab is refused, besides `NOT_HERE`. */

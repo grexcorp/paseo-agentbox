@@ -84,7 +84,7 @@ test("switching stage 2 on and off changes whether agents get a badge, without a
   assert.equal((await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE], undefined);
 });
 
-test("while Switchboard does the job, no agent gets a badge, also with stage 2 on", async (t) => {
+test("while the job is turned off, no agent gets a badge, also with stage 2 on", async (t) => {
   const { host } = await start(t, ON);
   await badgeAppears(host);
   await host.setSettings({ ...ON, activeIn: "not-here" });

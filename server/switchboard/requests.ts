@@ -266,7 +266,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   /**
    * The service token and the badge `presented`, against the part's keys as held now: the keys and the agent ID while
    * both match. From memory, nothing awaited: asked before Paseo is, and again by every decision after its last read
-   * (`RequestContext.credentials`), so a token set or keys taken over while the request waited count.
+   * (`RequestContext.credentials`), so a token set or keys changed while the request waited count.
    */
   function credentialsOf({ token, agentId, badge }: Presented): { keys: SwitchboardKeys; agentId: string } | { refused: "service-token" | "badge" } {
     const keys = deps.threads() === null ? null : deps.keys();

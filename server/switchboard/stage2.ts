@@ -1,8 +1,8 @@
 // Stage 2, ported from Switchboard's `server/stage2.ts`: badges for agents, the listener, and archive when done on a
 // message agent's turn end, switched by the messages document. The state kept is what the last applied settings say, the listener status they left, the Paseo API a hook
-// or RPC of the part handed over (always the plugin's `PaseoCalls`), and the listener. While the job is not moved here
-// (Switchboard still does it), stage 2 counts as off: no badge, no instructions, nothing listens. Once it is, the listen
-// port is the lock between the two plugins (task 10): while another server holds it, the part tries again every
+// or RPC of the part handed over (always the plugin's `PaseoCalls`), and the listener. While the job is turned off here,
+// stage 2 counts as off: no badge, no instructions, nothing listens. Otherwise the listen port is the lock against any
+// other program: while another server holds it, the part tries again every
 // `portRetryMs` and does nothing meanwhile (`portFor`); with keys this start refused it never binds a listen target
 // set, so it does nothing then either. Once the plugin's stop has begun, the listener closes and
 // nothing opens it again.
@@ -52,8 +52,7 @@ export type PortState = "ours" | "waiting" | "refused";
 
 export interface Stage2Deps {
   /**
-   * The part's keys once opened, or null when they cannot be used (stage 2 then stays off). Read at every apply: a
-   * takeover can store keys this start refused.
+   * The part's keys once opened, or null when they cannot be used (stage 2 then stays off). Read at every apply.
    */
   keys(): Promise<SwitchboardKeys | null>;
   /** The part's count of thread replies once opened, or null when it cannot be used (stage 2 then stays off). */
@@ -67,12 +66,7 @@ export interface Stage2Deps {
   host: Pick<PluginHost, "notify">;
   /** Whether the job is this plugin's under `settings` (`jobAssigned`); the listener opens only then. */
   assigned(settings: Settings): boolean;
-  /**
-   * Resolves, never rejects, once `assigned` can decide (the part knows whether Switchboard is on the host); the
-   * settings are first applied after it, and `settled` waits for it.
-   */
-  ready: Promise<void>;
-  /** Whether the part does the job under `settings`: moved here, and the port is the part's (`portFor`). */
+  /** Whether the part does the job under `settings`: not turned off, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
   /** Runs `run` once after `ms` and returns what cancels it: the next try of a taken port. */
   later(ms: number, run: () => void): () => void;
@@ -105,7 +99,7 @@ export function createStage2(deps: Stage2Deps) {
   /** The count of thread replies once opened; null before and when it cannot be used. */
   let threads: ThreadState | null = null;
   let paseo: PaseoCalls | null = null;
-  let chain: Promise<void> = deps.ready;
+  let chain: Promise<void> = Promise.resolve();
   /** The listener as last applied; replaced on every apply, and `pending` until the first. */
   let status: ListenerStatus = { state: "pending" };
   /** The settings last applied, null before the first apply and while they cannot be read. */
@@ -155,9 +149,8 @@ export function createStage2(deps: Stage2Deps) {
     if (!values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
     const target = listenTarget(values.listenAddress, values.listenPort);
     if (storeRefused) {
-      // With a listen target the part does no job at all then (`portFor`); for refused keys the status names the way
-      // back (the takeover stores Switchboard's in their place). A count of thread replies that cannot be read is
-      // named in the log.
+      // With a listen target the part does no job at all then (`portFor`); refused keys are named in the status as
+      // such. A count of thread replies that cannot be read is named in the log.
       const reason = typeof target !== "string" && keys === null ? "keys-refused" : "store-refused";
       return { enabled: false, target: null, status: notListening(reason), anyInstructions: false, values };
     }
@@ -170,14 +163,14 @@ export function createStage2(deps: Stage2Deps) {
   }
 
   /**
-   * Whether the listen port lets the part do the job under `settings`: the port is the lock between Switchboard and the
-   * part, so the two never act at once. `ours` when the settings name no listen target (stage 2 off, or no valid
+   * Whether the listen port lets the part do the job under `settings`: the port is the lock against any other program
+   * that serves it, so the two never act at once. `ours` when the settings name no listen target (stage 2 off, or no valid
    * address and port), when the part listens on the one they name, or when its bind there failed for another reason
    * than the port being in use (no one listens there then). `waiting` while the bind on it is still to come, or found
-   * the port in use (EADDRINUSE): Switchboard still listens there. `refused` when they name one but the last apply
+   * the port in use (EADDRINUSE): another server still listens there. `refused` when they name one but the last apply
    * found the keys or the count of thread replies unusable: the part never binds then, so it cannot learn whether
-   * Switchboard holds the port, and does no job at all (fail closed; no probe bind, which could take the port from
-   * Switchboard for a moment). Decided on the settings the caller read, against what the last apply found, so a
+   * another server holds the port, and does no job at all (fail closed; no probe bind, which could take the port from
+   * that server for a moment). Decided on the settings the caller read, against what the last apply found, so a
    * change of target counts as waiting until the part has bound the new one.
    */
   function portFor(settings: Settings): PortState {
@@ -210,7 +203,7 @@ export function createStage2(deps: Stage2Deps) {
         const moved = await listener.moveTo(next.target);
         status = next.target === null ? next.status : moved;
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
-        // The port is in use: try again, until the server holding it (Switchboard) has stopped.
+        // The port is in use: try again, until the server holding it has stopped.
         if (port?.taken === true && !stopped() && closing === null) cancelRetry = deps.later(deps.limits.portRetryMs, () => void applySaved());
       })
       .catch(async (error: unknown) => {

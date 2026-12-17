@@ -48,8 +48,7 @@ request began.
 
 ### SX2
 
-A thread takes at most 5 replies (while the job moves between the two plugins within its 7 days: SN4's rest window; the
-part itself never sends a sixth), only from its holder, into its origin agent.
+A thread takes at most 5 replies from the part (SN4), only from its holder, into its origin agent.
 
 **Test:**
 

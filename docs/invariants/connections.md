@@ -16,7 +16,7 @@ with the Messages tab's keys (`usePairNotes`, `useListenerStatus` in `client/sb-
 as often as the box list. A route's state is worded in one place for both tabs (`routeState`, `ROUTE_TEXTS`,
 `ROUTE_WORDS` in `client/sb-routes.ts`); where the job is, and every sentence and pill about it, comes from the one
 table (`phaseView` in `client/sb-phase.ts`) alone, given
-the takeover's status, which the tab reads with the other tabs' key (`useTakeoverStatus` in
+the part's status (`takeover.status`), which the tab reads with the other tabs' key (`useTakeoverStatus` in
 `client/sb-takeover-reads.ts`) and never reads a field of (MT6). The model
 (`client/connections-model.ts`) holds the projects sorted by title, the accounts in the settings' order and the
 entries in use, with no tiles, search or opened rows of its own, so another view can be made of the same data; its
@@ -133,7 +133,7 @@ Across the whole local import graph of its screen, however deep: no daemon code;
 (`useRpc(boxesRpc)` and its query, only in `client/box-list.ts`; Paseo's `ProjectIcon` loads a project's icon through
 Paseo's own cache, which is Paseo's read, not a plugin request), the two reads of a route's state
 (`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called by
-the screen once each with the box list's pace), the takeover's status (`useRpc(takeoverStatusRpc)` and its query, only
+the screen once each with the box list's pace), the part's status (`useRpc(takeoverStatusRpc)` and its query, only
 in `client/sb-takeover-reads.ts`, with the other tabs' key, read by the screen and the sheet only through `phaseView`,
 MT6) and the sheet's (`listsRpc`, read only while the job is here, and while a sheet is open `agentSchedulesRpc`,
 `instructionsRpc`, `catalogRpc` and `deleteAgentScheduleRpc`, with their queries, only in
@@ -445,13 +445,13 @@ The fourth tile counts them and carries a warning mark when one does not work; e
 (with the mark's slot, empty without one); More lists them out, in and within, each with the other project, its pill and
 why it does not work; the list by routes shows each once, those that do not work first; while the job is not here
 (inactive-safe: with routes or none, messages on or off, the one table's sentence and every route's pill its phase's,
-`phaseView`: With Switchboard and Switchboard's sentence only beside Switchboard, Off and This job is off where it was
-turned off on a host without it, Checking or Unknown while where the job is is read or can't be read), messages are off
+`phaseView`: Off and This job is off where it was turned off, Checking or Unknown while where the job is is read or
+can't be read), messages are off
 or a read of the Messages tab keeps the routes from being checked (the Agent Vault settings say it by their own notice,
 MT2), one sentence says so once above them, the list's and the map's; while the messages document loads or cannot be
 read nothing says there is no route.
 Where the job is comes from `phaseView` alone: no Connections file (`connections-*`, `sb-routes.ts`,
-`sb-route-reads.ts`) reads `activeIn` or the takeover's `switchboardFound`, `imported` or `state`; `jobHere` is not
+`sb-route-reads.ts`) reads `activeIn` or the part's status (its `state`); `jobHere` is not
 exported and used only in its home, however it would be used (called, handed on as a callback, kept in a variable,
 through the module's namespace, indexed or destructured), and in `client/sb-phase.ts` only `phaseOf`, `jobHere` and
 `writableDocument` (the first write's pin, MT6) read `activeIn`; the check fails on each planted violation, an export of
@@ -475,17 +475,16 @@ A project with 40 routes out is laid out in the budget of one with 4.
   name, each in its projects' lists"
 - in `test/connections.list.test.ts`: "routes: a fourth tile counts them and marks that one needs a look; each row says
   how many routes it has", "More shows a project's routes: out and in, each with the other project and its pill, why one
-  does not work, and the one within it", "while messages are off or Switchboard still sends them: every route's pill
-  says so, and one sentence above says it once, with the jump to the Messages tab", "inactive-safe: while the job is not
-  here, one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every
-  route's pill is the phase's, With Switchboard only beside Switchboard", "the messages document still loading or not
-  readable: its tile, its column and More say so, never that there is no route", "by routes: every route once, those
-  that need a look first, each with its two projects, why it does not work or what it allows, and its pill", "N2 for
-  routes: no address, port or token of the messages document or the listener reaches the list, in any order with every
-  row opened", "each kind of row is drawn by its own line, which takes that kind alone: a project's, a pick's and a
-  route's", "a route's pill stands in a slot as wide as the widest of the route words, wherever a route stands: More's
-  lines, the list by routes and the sheet's ticks", "the tiles: the fourth counts the routes and marks in the warning
-  colour that one needs a look; on a phone two by two"
+  does not work, and the one within it", "while messages are off or the job is turned off: every route's pill says so,
+  and one sentence above says it once, with the jump to the Messages tab", "inactive-safe: while the job is not here,
+  one sentence of its phase says so above every list and the map, with routes or none, messages on or off; every route's
+  pill is the phase's", "the messages document still loading or not readable: its tile, its column and More say so,
+  never that there is no route", "by routes: every route once, those that need a look first, each with its two projects,
+  why it does not work or what it allows, and its pill", "N2 for routes: no address, port or token of the messages
+  document or the listener reaches the list, in any order with every row opened", "each kind of row is drawn by its own
+  line, which takes that kind alone: a project's, a pick's and a route's", "a route's pill stands in a slot as wide as
+  the widest of the route words, wherever a route stands: More's lines, the list by routes and the sheet's ticks", "the
+  tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two"
 - in `test/sb-messages-view.test.ts`: "where the job is on the Connections tab: no Connections file reads activeIn or
   the takeover's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
   in sb-phase.ts only phaseOf, jobHere and writableDocument read activeIn", "one state per route in both tabs: the
@@ -576,9 +575,8 @@ Names and fixed words only (N2).
 ### N15
 
 Inactive-safe: while the job is not here (`phaseView`'s `settingsWritable`, N13), the tab offers no *Change…* and the
-sheet offers no change, saying so in the phase's one sentence above locked controls (`lockedText`: Switchboard's only
-beside Switchboard) with a jump to the Messages tab; every write refuses then too (RW1), and the refusal is said in the
-same words (`phaseWorded`).
+sheet offers no change, saying so in the phase's one sentence above locked controls (`lockedText`) with a jump to the
+Messages tab; every write refuses then too (RW1), and the refusal is said in the same words (`phaseWorded`).
 While messages are off, the sheet says that and changes stay possible.
 While a write of the sheet runs, every control of the sheet that writes is locked (`useDialogWrite`, D4); a refused or
 failed write is said in one toast and changes nothing.
@@ -587,7 +585,7 @@ failed write is said in one toast and changes nothing.
 
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible"
-- "D4: while a write of the sheet runs, and while Switchboard does the job, every control of the sheet that writes is
+- "D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is
   locked" (`test/connections.sheet.test.ts`)
 
 ### N16

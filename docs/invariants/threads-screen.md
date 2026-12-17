@@ -8,7 +8,7 @@ first, then newest first), finished ones (archived, or at rest and done) folded 
 projects, its message agent's state in one pill and a hint (age, replies left, done when the pill does not say it,
 the sender unless it is open). The Messages tab's Threads card and the Overview's Messages tile count the threads
 with the same view model. The screen only reads, so it shows the same whoever does the job; while this plugin does
-not do it, it says so in the takeover phase's one sentence (`phaseView`, as RT2), and once it does, that messages are
+not do it, it says so in the phase's one sentence (`phaseView`, as RT2), and once it does, that messages are
 off while they are.
 
 ### TH1

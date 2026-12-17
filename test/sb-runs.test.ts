@@ -1,16 +1,15 @@
-// Stage 1 in this plugin, beyond Switchboard's own tests: nothing happens while Switchboard still does the job;
+// Stage 1 in this plugin, beyond Switchboard's own tests: nothing happens while the job is turned off;
 // a run Switchboard already marked is never handled again; a push Paseo does not show is logged with fixed
 // words and never retried; and stage 1's `agent.turn.after` handler and the Claude accounts' one each run
 // whatever the other one's work does.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
 import { createHarness, openRequest, boundChecked } from "./harness";
-import { answer, createHost, openPart, prompt, SWITCHBOARD_DIRS } from "./switchboard/harness";
+import { answer, createHost, openPart, prompt } from "./switchboard/harness";
 import { takeoverStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { propertyOptions } from "./property";
@@ -19,11 +18,9 @@ import { addRun, archivedAgents, NOW, RUN_RECORD_KEY, runRecord, start, turnAfte
 /** The Paseo calls of the fake host that change something, and a notification. */
 const CHANGES = new Set(["agent.setMetadata", "agent.archive", "agent.send", "agent.create", "workspace.archive", "notifications.send"]);
 
-test("property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is logged", async (t) => {
+test("property: while the job is turned off, no run gets a run record, an archive or a push, and nothing is logged", async (t) => {
   const options = propertyOptions({ seed: 45, numRuns: 100 });
   const runCase = fc.record({
-    // Set to Switchboard's, or not set on a host with Switchboard (not set on a host without it gives the job here, MT6).
-    activeIn: fc.constantFrom<"not-here" | undefined>("not-here", undefined),
     says: fc.constantFrom("silent", "Silent.", "2 reply", "Found two new items.", "", "silently"),
     outcome: fc.constantFrom("completed", "failed", "canceled"),
     scheduleId: fc.constantFrom<string | null>("sched-1", "sched-2", "sched-agent", null),
@@ -41,17 +38,15 @@ test("property: while Switchboard still does the job, no run gets a run record, 
       cases++;
       const fake = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
       const settings = {
-        ...(c.activeIn === undefined ? {} : { activeIn: c.activeIn }),
+        activeIn: "not-here",
         schedules: [{ scheduleId: "sched-1", push: c.push }],
         pushLanguage: c.pushLanguage,
         ...(c.agentSchedules ? { agentSchedules: { "prj-a": { enabled: true } } } : {}),
       };
       const host = createHost();
-      // Not set means Switchboard's only on a host with Switchboard: its private folder, as it leaves it (MT6).
-      if (c.activeIn === undefined) mkdirSync(join(host.dir, SWITCHBOARD_DIRS[1]), { recursive: true, mode: 0o700 });
       const { close } = await openPart({ host, settings, exec: fake.exec, deps: { now: () => new Date(NOW) } });
       try {
-        // Once the part knows whether Switchboard is on the host, so the case does not pass only by coming first.
+        // Once the settings are applied, so the case does not pass only by coming first.
         assert.equal((await host.rpc(takeoverStatusRpc.name, {})).state, "inactive");
         const run = addRun(host, {
           says: c.says,
@@ -75,11 +70,11 @@ test("property: while Switchboard still does the job, no run gets a run record, 
   t.diagnostic(`seed ${options.seed}, ${cases} cases`);
 });
 
-test("a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again", async (t) => {
+test("a run moves to this plugin's stage 1 once the document turns the job on, and is left alone once it turns the job off again", async (t) => {
   const host = await start(t, { activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
   const first = addRun(host, { id: "run-1" });
   await host.fire("agent.turn.after", turnAfter(first));
-  assert.deepEqual(archivedAgents(host), [], "Switchboard does the job");
+  assert.deepEqual(archivedAgents(host), [], "the job is turned off");
   await host.setSettings({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
   await host.fire("agent.turn.after", turnAfter(first));
   assert.deepEqual(archivedAgents(host), ["run-1"], "this plugin does the job");

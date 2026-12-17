@@ -424,8 +424,8 @@ export interface RunsView {
   /** Whether the phase lets the tab change the document (`phaseView`); else it shows what it reads and offers no change. */
   active: boolean;
   /**
-   * The takeover phase's one sentence, the same as in every tab (`phaseView`), and whether it offers Open in Messages:
-   * while this plugin does not do the job, or while the takeover's status is read or can't be read; null once done.
+   * The job's phase's one sentence, the same as in every tab (`phaseView`), and whether it offers Open in Messages:
+   * while this plugin does not do the job, or while the job's status is read or can't be read; null once done.
    */
   phase: { text: string; jump: boolean } | null;
   counts: string;
@@ -451,7 +451,7 @@ export interface RunsInput {
   now: Date;
   /** The device's time zone. */
   zone: string;
-  /** The takeover's status, for the phase's sentence. */
+  /** Where the job is (the status RPC), for the phase's sentence. */
   status: Known<TakeoverStatus>;
 }
 

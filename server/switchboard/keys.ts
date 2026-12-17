@@ -235,33 +235,6 @@ export class SwitchboardKeys implements BadgeKey {
     });
   }
 
-  /**
-   * Replaces both values with Switchboard's (task 10's takeover): the secret and the token hash (null: none)
-   * as 64 lower-case hex digits each, once `check` allows it when its turn comes. Allowed only while the part is
-   * inactive; `check` asks.
-   */
-  importFrom(secretHex: string, tokenHashHex: string | null, check: KeyCheck): Promise<void> {
-    const refused = notImportable(secretHex, tokenHashHex);
-    if (refused !== null) return Promise.reject(refused);
-    return this.#change(async () => {
-      await this.#folder.write(check, { secretHex, tokenHashHex });
-      this.#secretHex = secretHex;
-      this.#tokenHashHex = tokenHashHex;
-    });
-  }
-
-  /**
-   * Writes Switchboard's values over keys `open` refused (a takeover that meets keys that do not belong
-   * together), once `check` allows it, and returns them, held: the same files and checks as `importFrom`, without
-   * opening what is there. Allowed only while the part is inactive and holds no keys; `check` asks.
-   */
-  static async replace(folder: KeyFolder, secretHex: string, tokenHashHex: string | null, check: KeyCheck): Promise<SwitchboardKeys> {
-    const refused = notImportable(secretHex, tokenHashHex);
-    if (refused !== null) throw refused;
-    await folder.write(check, { secretHex, tokenHashHex });
-    return new SwitchboardKeys(folder, secretHex, tokenHashHex);
-  }
-
   /** Nothing of the values, whatever turns the keys into text. */
   toJSON(): Record<string, never> {
     return {};
@@ -276,11 +249,4 @@ export class SwitchboardKeys implements BadgeKey {
     this.#queue = done.catch(() => undefined);
     return done;
   }
-}
-
-/** Why the values cannot be taken over (each 64 lower-case hex digits, the token hash or null), or null. */
-function notImportable(secretHex: string, tokenHashHex: string | null): Error | null {
-  if (!HEX_32.test(secretHex)) return storeError.notStorable("secret");
-  if (tokenHashHex !== null && !HEX_32.test(tokenHashHex)) return storeError.notStorable("token hash");
-  return null;
 }

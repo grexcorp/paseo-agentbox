@@ -1,6 +1,6 @@
 // The words of the Switchboard part (Switchboard's `test/avoid-terms.test.ts`, its GLOSSARY "Avoid" lists), over the
-// part's shipped code (`server/switchboard/`, `shared/switchboard/`, `client/sb-*`) and its two pages
-// (docs/messages.md, docs/switchboard-move.md). Ported are the rules that still hold here. Left out: "chat" and
+// part's shipped code (`server/switchboard/`, `shared/switchboard/`, `client/sb-*`) and its page
+// (docs/messages.md). Ported are the rules that still hold here. Left out: "chat" and
 // "project folder", which this plugin uses on purpose (a box keeps a project's files and chats, and is named like the
 // project's folder). Terms that are ordinary words elsewhere (workspace, tag, effect, gate, pair) are matched only in
 // the phrases that misuse them, and identifiers are not words. This file names the terms on purpose and is not read.
@@ -11,9 +11,9 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 
-/** The part's shipped files and its two pages, relative to the repository. */
+/** The part's shipped files and its page, relative to the repository. */
 function files(): string[] {
-  const found = ["docs/messages.md", "docs/switchboard-move.md"];
+  const found = ["docs/messages.md"];
   for (const folder of ["server/switchboard", "shared/switchboard"]) {
     for (const entry of readdirSync(join(ROOT, folder), { withFileTypes: true })) {
       if (entry.isFile()) found.push(join(folder, entry.name));
@@ -95,7 +95,7 @@ const RULES: Rule[] = [
 const ALL = files();
 
 test("the part's files and pages are there to be read", () => {
-  for (const file of ["docs/messages.md", "docs/switchboard-move.md", "server/switchboard/texts.ts", "client/sb-messages-view.ts"]) {
+  for (const file of ["docs/messages.md", "server/switchboard/texts.ts", "client/sb-messages-view.ts"]) {
     assert.ok(ALL.includes(file), file);
   }
 });

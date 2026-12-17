@@ -646,7 +646,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     cli: new PaseoCli({ stop, env: daemonEnv }),
     now: () => new Date(now()),
     log,
-    env: daemonEnv,
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {

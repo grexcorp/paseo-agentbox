@@ -1,7 +1,7 @@
 // The part's private folder at a start, ported from Switchboard's `test/store.test.ts` and adapted to `keys.ts`: the
 // keys live in `<data dir>/switchboard/` with a fingerprint, written through the plugin's `DataFolder`. What the keys
 // check file by file (modes, symlinks, owners, malformed files, the fingerprint) is in `test/sb-keys.test.ts`; what a
-// start writes while Switchboard does the job, and that a refused folder leaves stage 1 running, in
+// start writes while the job is turned off, and that a refused folder leaves stage 1 running, in
 // `test/sb-core.test.ts`. Here: what a start does with the folder, and what stage 2 makes of a refused one.
 import { test } from "node:test";
 import assert from "node:assert/strict";

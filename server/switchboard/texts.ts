@@ -78,7 +78,6 @@ export const storeError = {
   notAFile: (path: string) => new PluginError("STORE_NOT_A_FILE", `${path} is not a file`),
   otherUser: (path: string, uid: number) => new PluginError("STORE_OTHER_USER", `${path} belongs to another user (uid ${uid})`),
   malformed: (path: string) => new PluginError("STORE_MALFORMED", `${path} is malformed`),
-  tooLarge: (path: string) => new PluginError("STORE_TOO_LARGE", `${path} is larger than this plugin reads`),
   openToOthers: (path: string) => new PluginError("STORE_OPEN_TO_OTHERS", `${path} can be opened by other users than its owner`),
   mismatch: (dir: string) => new PluginError(STORE_MISMATCH, `the secret and the token hash in ${dir} were not stored together`),
   notStorable: (what: string) => new PluginError("STORE_NOT_STORABLE", `the ${what} to store is malformed`),
@@ -100,9 +99,6 @@ export const partText = {
     codeOf(error) === STORE_MISMATCH
       ? `${PREFIX} the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: ${failureOf(error)}`
       : `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
-  /** Whether Switchboard is on the host could not be looked at, at the start: the job counts as Switchboard's (MT6). */
-  hostUnread: (error: unknown) =>
-    `${PREFIX} whether Switchboard is on this host cannot be told, so where the messages settings do not set it the job stays Switchboard's until the next start: ${failureOf(error)}`,
   /** The count of thread replies (`threads.json`) could not be opened: messages stay off. */
   threadsUnusable: (error: unknown) =>
     `${PREFIX} the count of thread replies cannot be read, so messages stay off until it can: ${failureOf(error)}`,
@@ -317,21 +313,14 @@ export const rpcError = {
   rulesUnchecked: screen("The pair rules could not be checked: the settings or Paseo's projects and providers could not be read"),
   storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
   tokenNotStored: screen("The service token could not be stored; see the plugin log"),
-  // The part refuses while it does not do the job, whatever the cause (Switchboard does it, the port is not free yet,
-  // or the keys are refused): only the client knows which, so these say no cause and the app shows its phase (MT1).
+  // The part refuses while it does not do the job, whatever the cause (turned off, the port is not free yet, or the
+  // keys are refused): these say no cause and the app shows its phase (MT1).
   tokenWithoutJob: screen("Agent Vault doesn't do this job now, so the service token can't be stored"),
   deleteWithoutJob: screen("Agent Vault doesn't do this job now, so agent schedules can't be deleted here"),
   // A schedule gone, completed or without a mark that verifies: one answer for all (L4).
   notAnAgentSchedule: screen("This is not an agent schedule that Paseo lists now"),
   scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
   notAnswered: screen("The plugin could not answer; see the plugin log"),
-  takeoverWhileActive: screen("This plugin does the job now, so there is nothing to take over"),
-  switchboardNotFound: screen("Switchboard's settings and keys were not found on this host, so there is nothing to take over"),
-  switchboardUnsafe: screen("Switchboard's files are not plain files of this plugin's user that only it can read, so nothing was taken over"),
-  switchboardTooLarge: screen("Switchboard's settings file is too large to read, so nothing was taken over"),
-  switchboardInvalid: screen("Switchboard's settings are not valid, so nothing was taken over; fix them in Switchboard first"),
-  switchboardKeysMalformed: screen("Switchboard's keys are malformed, so nothing was taken over"),
-  takeoverFailed: screen("The takeover could not be finished; see the plugin log"),
 };
 
 /** One of the fixed texts the settings screen gets from a failed RPC. */
@@ -349,35 +338,6 @@ export const rpcText = {
   runsUnread: (name: string, error: unknown) => `${PREFIX} ${name}: the runs could not be read: ${failureOf(error)}`,
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
-};
-
-// ---- the takeover ----
-
-/** Why the takeover took nothing over; the reasons of `readSwitchboard` (`takeover.ts`) and the part's own. */
-export type TakeoverRefusal = "active" | "not-found" | "unsafe" | "too-large" | "invalid" | "keys-malformed" | "unreadable";
-
-/** The screen's sentence for each refusal. */
-export const takeoverRefusalError: Record<TakeoverRefusal, () => Error> = {
-  active: rpcError.takeoverWhileActive,
-  "not-found": rpcError.switchboardNotFound,
-  unsafe: rpcError.switchboardUnsafe,
-  "too-large": rpcError.switchboardTooLarge,
-  invalid: rpcError.switchboardInvalid,
-  "keys-malformed": rpcError.switchboardKeysMalformed,
-  unreadable: rpcError.takeoverFailed,
-};
-
-/** Takeover log lines: counts and fixed words, never a value of Switchboard's files. */
-export const takeoverText = {
-  imported: (counts: { schedules: number; pairs: number; agentScheduleProjects: number }) =>
-    `${PREFIX} took over Switchboard's settings and keys: ${counts.schedules} schedules, ${counts.pairs} pairs, ${counts.agentScheduleProjects} projects with agent schedules`,
-  refused: (why: TakeoverRefusal, error?: unknown) =>
-    `${PREFIX} took nothing over from Switchboard (${why})${error === undefined ? "" : `: ${failureOf(error)}`}`,
-  recordUnread: (error: unknown) =>
-    `${PREFIX} the takeover record cannot be read, so the takeover's status says it is not known whether Switchboard's settings were taken over: ${failureOf(error)}`,
-  /** Whether Switchboard is on the host could not be looked at for the takeover's status, which then says so. */
-  hostUnread: (error: unknown) =>
-    `${PREFIX} whether Switchboard is on this host cannot be told for the takeover's status, which says so: ${failureOf(error)}`,
 };
 
 /** The settings screen's note on a pair rule that cannot work, one per reason. */
@@ -479,7 +439,7 @@ export const listenerText = {
 
 const NOT_LISTENING: Record<NotListeningReason, string> = {
   "store-refused": "the plugin's private folder cannot be used",
-  // No next step here: it depends on whether Switchboard is on the host, which the Messages tab's phase says (MT1).
+  // No next step here: the Messages tab's phase says it (MT1).
   "keys-refused": "the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set",
   "settings-unread": "the settings could not be read",
   "settings-invalid": "the settings document is invalid",
@@ -519,8 +479,7 @@ export type RefusalReason =
   | "lookup-failed";
 
 /**
- * Why a request of an identified sender was refused; fixed words for the log. `inactive`: Switchboard does the job
- * again; `thread-unrecorded`: the part's own record of a thread's replies could not be written; `service-token` and
+ * Why a request of an identified sender was refused; fixed words for the log. `inactive`: the job was turned off; `thread-unrecorded`: the part's own record of a thread's replies could not be written; `service-token` and
  * `badge`: what the request was identified with no longer matches the part's keys (a token set while it waited).
  */
 export type DecisionReason =

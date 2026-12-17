@@ -19,40 +19,25 @@
   for the settings screen's calls of the *Messages* and *Scheduled runs* tabs.
 - The connection test starts no step once its total time has passed; only the revoke of a test session it fetched
   in time still runs.
-- The plugin now does the jobs of the Switchboard plugin, which it replaces (do not install both; docs/limits.md,
-  "Messages and scheduled runs"): it tidies up scheduled runs (a run that answers `silent` is archived, with its
-  workspace when no other agent works there, a report stays open and sends one push), carries messages between
+- Messages and scheduled runs: the plugin tidies up scheduled runs (a run that answers `silent` is archived, with
+  its workspace when no other agent works there, a report stays open and sends one push), carries messages between
   projects through a listener that agents reach through Agent Vault, and lets agents set schedules for their own
-  project within the limits you set. Everything an agent already uses stays as Switchboard had it (the variable
-  `SWITCHBOARD_BADGE`, the headers, the requests and their answers, the marks of agent schedules), so agents keep
-  working across the move. On a host with Switchboard, the *Messages* tab takes its settings and keys over and
-  switches the job here ([Moving from Switchboard](docs/switchboard-move.md)); see [Messages and scheduled
-  runs](docs/messages.md). There is no way back: Switchboard is removed after the check, and a host switched back with
-  an earlier build shows *Settings copied* with *Switch to Agent Vault*.
-- On a new host without Switchboard, the job of messages and scheduled runs is this plugin's from the start: the
-  *Scheduled runs*, *Messages* and *Connections* tabs, the threads screen and the Overview's tiles allow changes
-  right away, instead of asking to turn the job on first. The plugin checks at each start whether Switchboard is on
-  the host (its settings file or its own folder); until it knows, and where it cannot tell (a folder it cannot look
-  at, the log says why), the job stays Switchboard's. The first change saved on such a host keeps the job here for
-  later starts; *Turn Off* gives it back.
+  project within the limits you set; see [Messages and scheduled runs](docs/messages.md).
+- The job of messages and scheduled runs is this plugin's from the start: the *Scheduled runs*, *Messages* and
+  *Connections* tabs, the threads screen and the Overview's tiles allow changes right away, instead of asking to turn
+  the job on first. *Turn Off* gives the job up and *Turn On* takes it again.
 - A new *Scheduled runs* tab lists every schedule Paseo has, those that need a look first, each with its rhythm in
   words, its last run and a *Tidy up* switch, and under *More* its next run and its push; *Learn More* has the setup
   steps, with the sentence for silent runs to copy. A schedule waits for its first run only while it has never run.
   A run's push opens the run in Paseo. The tab never shows a prompt or a run's answer.
-- A new *Messages* tab: a card that takes the job over from Switchboard (*Take Over From Switchboard*, then *Switch
-  to Agent Vault*), or turns it on and off on a host without
-  Switchboard; a checklist of what messages still need, with *Check Again*; a *Threads* card; and under *Advanced*
-  the listen address and port, the address for agents, the service token (only *Stored* or *Not stored* is ever
-  shown), requests per hour, the push language and the messages service. The Overview gets a *Scheduled runs* and a
-  *Messages* tile. Every tab says the same about where the job is, from one table; while Switchboard does the job
-  they show what they read and offer no change.
-- A copy from Switchboard that could not be saved (the app was closed, or saving failed) can be made again: the
-  *Messages* tab says *The copy was not saved* and offers *Copy Again*.
-- Where Switchboard never was on the host (the job turned on without it, or turned off there), and while it is not
-  known where the job is, no tab, sheet or message names Switchboard: *Connections* says the job is off (or that it
-  is being read) instead of *Switchboard still sends these messages*, a refused change says the phase's sentence, and
-  the listener's state and a refused service token or delete no longer point to Switchboard. With refused keys and no Switchboard, the *Messages* tab says the keys must be
-  made anew instead of *Turn it off, then on again*.
+- A new *Messages* tab: a card that turns the job on and off; a checklist of what messages still need, with *Check
+  Again*; a *Threads* card; and under *Advanced* the listen address and port, the address for agents, the service
+  token (only *Stored* or *Not stored* is ever shown), requests per hour, the push language and the messages service.
+  The Overview gets a *Scheduled runs* and a *Messages* tile. Every tab says the same about where the job is, from one
+  table; while the job is turned off they show what they read and offer no change.
+- Every tab, sheet and message says where the job is in this plugin's own words: *Connections* says the job is off
+  (or that it is being read), a refused change says the phase's sentence, and with refused keys the *Messages* tab
+  says the keys must be made anew.
 - A route to a project whose name Paseo lists for another project too is *Not working*, with why, in every tab,
   instead of *Working*: no message can name such a project. Agents are no longer told a target no message reaches
   (such a name, or a project without a root path), nor how to reply in a project no message reaches. In a project's

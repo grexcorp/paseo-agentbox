@@ -1,6 +1,5 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { importedSchema } from "./settings";
 
 /** Whether a service token is set, and whether the private folder can hold one. Never the token. */
 export const tokenStatusRpc = defineRpc({
@@ -38,8 +37,8 @@ export const NOT_LISTENING_REASONS = [
 export type NotListeningReason = (typeof NOT_LISTENING_REASONS)[number];
 
 /**
- * Whether the part tries a failed bind again by itself (the port in use, `EADDRINUSE`, which Switchboard may still
- * hold, or a failure without a code): until the bind works, without a change of the settings. The one rule the part's
+ * Whether the part tries a failed bind again by itself (the port in use, `EADDRINUSE`, which another program may
+ * still hold, or a failure without a code): until the bind works, without a change of the settings. The one rule the part's
  * retry (`leftTaken` in `server/switchboard/stage2.ts`) and the client's comparison (`listenerFit`) go by.
  */
 export const bindRetried = (code: string | null): boolean => code === null || code === "EADDRINUSE";
@@ -271,63 +270,26 @@ export type Instructions = z.output<typeof instructionsRpc.output>;
 
 /**
  * Where the job of messages and schedules set by agents is: not known, since the part could not read the messages
- * document (`unread`); with Switchboard (`inactive`), moved here while
- * Switchboard still holds the listen port (`waiting-for-switchboard`; the part tries again every `PORT_RETRY_MS`), moved here
- * while keys (or a count of thread replies) this start refused leave the part doing nothing at all, since it cannot
- * bind the listen target set to learn whether Switchboard holds it (`keys-refused`), or done here.
+ * document (`unread`); turned off here (`inactive`); here while another program still holds the listen port or the
+ * part has not bound it yet (`starting`; the part tries again every `PORT_RETRY_MS`); here while keys (or a count of
+ * thread replies) this start refused leave the part doing nothing at all, since it cannot bind the listen target set
+ * to learn whether another program holds it (`keys-refused`); or done here (`active`).
  */
-export const TAKEOVER_STATES = ["unread", "inactive", "waiting-for-switchboard", "keys-refused", "active"] as const;
+export const TAKEOVER_STATES = ["unread", "inactive", "starting", "keys-refused", "active"] as const;
 export type TakeoverState = (typeof TAKEOVER_STATES)[number];
 
 /**
- * How often the part tries the listen port again while another server holds it (`waiting-for-switchboard`), and how
- * often the Messages tab reads the takeover's state again meanwhile; the tab's waiting texts name it.
+ * How often the part tries the listen port again while another server holds it (`starting`), and how often
+ * the Messages tab reads the job's state again meanwhile; the tab's waiting texts name it.
  */
 export const PORT_RETRY_MS = 2_000;
 
-/** Whether Switchboard's settings file or private folder exists on this host: yes, no, or a path could not be looked at. */
-export const SWITCHBOARD_FOUND = ["yes", "no", "unread"] as const;
-export type SwitchboardFound = (typeof SWITCHBOARD_FOUND)[number];
-
-/** When Switchboard's values were last taken over: never, at a time, or the takeover record could not be read. */
-const importedState = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("never") }),
-  z.object({ state: z.literal("at"), at: z.string() }),
-  z.object({ state: z.literal("unread") }),
-]);
-
-/**
- * The takeover's state: whether Switchboard's settings file or private folder exists on this host, when its
- * values were last taken over, and where the job is. What the part could not read has its own value (`unread`),
- * never one of a read.
- */
+/** Where the job is. What the part could not read has its own value (`unread`), never one of a read. */
 export const takeoverStatusRpc = defineRpc({
   name: "agent-vault.sb.takeover.status",
   input: z.object({}),
   output: z.object({
-    switchboardFound: z.enum(SWITCHBOARD_FOUND),
-    imported: importedState,
     state: z.enum(TAKEOVER_STATES),
   }),
 });
 export type TakeoverStatus = z.output<typeof takeoverStatusRpc.output>;
-
-/**
- * Takes Switchboard's keys over and answers its settings values, which the client writes with
- * `applyImport`, and what they hold: schedules, pairs, projects with agent schedules on, and whether a listen
- * address is set. Refused while the job is moved here; reads Switchboard's files and changes none of them.
- */
-export const takeoverImportRpc = defineRpc({
-  name: "agent-vault.sb.takeover.import",
-  input: z.object({}),
-  output: z.object({
-    values: importedSchema,
-    counts: z.object({
-      schedules: z.number().int(),
-      pairs: z.number().int(),
-      agentScheduleProjects: z.number().int(),
-      listenAddressSet: z.boolean(),
-    }),
-  }),
-});
-export type TakeoverImport = z.output<typeof takeoverImportRpc.output>;

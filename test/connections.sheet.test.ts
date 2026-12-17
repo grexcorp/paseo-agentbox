@@ -42,7 +42,7 @@ import { typeScale } from "../client/type-scale";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
-import { anyHost, bigModel, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, TAKEOVER_BESIDE, withRoutes } from "./connections.fixtures";
+import { anyHost, bigModel, inputs, LISTENING, pair, params, read, ROUTES, stringsIn, TAKEOVER_ALONE, withRoutes } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
@@ -156,23 +156,18 @@ test("no route can be added while the list of rules is full, Paseo's providers a
 });
 
 test("inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while messages are off it says that, and changes stay possible", () => {
-  // Turned off on this host without Switchboard (phase fresh): the phase's sentence, which names no Switchboard (MT1).
+  // Turned off (phase fresh): the phase's sentence, which names no Switchboard (MT1).
   const away = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "not-here" } });
   assert.deepEqual([away.editable, away.notice], [false, { text: PHASE_TEXTS.lockedOff, jump: "messages" }]);
   assert.ok(away.ticks.every((t) => t.disabled));
-  // Beside Switchboard (phase before): its sentence says Switchboard does the job.
-  const beside = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "not-here" }, takeover: TAKEOVER_BESIDE });
-  assert.deepEqual([beside.editable, beside.notice], [false, { text: PHASE_TEXTS.locked, jump: "messages" }]);
-  assert.ok(beside.ticks.every((t) => t.disabled));
   const off = sheet("p-shop", { messages: { ...messagesOf(given()), stage2Enabled: false } });
   assert.deepEqual([off.editable, off.notice], [true, { text: "Messages are off. Turn them on in the Messages tab.", jump: "messages" }]);
   assert.equal(sheet("p-shop").notice, null);
-  // MT6: the document as Paseo creates it (where the job is not set): changes on a new host without Switchboard, none
-  // beside Switchboard or while the part has not said where the job is.
+  // MT6: the document as Paseo creates it (where the job is not set): changes on a new host, also while the part has
+  // not said what it does.
   const fresh = { ...messagesOf(given()), activeIn: null };
   assert.equal(sheet("p-shop", { messages: fresh, takeover: TAKEOVER_ALONE }).editable, true);
-  assert.equal(sheet("p-shop", { messages: fresh, takeover: TAKEOVER_BESIDE }).editable, false);
-  assert.equal(sheet("p-shop", { messages: fresh, takeover: { state: "reading" } }).editable, false);
+  assert.equal(sheet("p-shop", { messages: fresh, takeover: { state: "reading" } }).editable, true);
 });
 
 test("a project without the messages service: one sentence above Add the Service, and why it can't be added while the catalog is read, can't be read or does not list it; none with it, through a bundle, without a service chosen or while the Agent Vault settings are not known", () => {
@@ -764,7 +759,7 @@ function unlockedWrites(code: string): string[] {
   return out;
 }
 
-test("D4: while a write of the sheet runs, and while Switchboard does the job, every control of the sheet that writes is locked", () => {
+test("D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is locked", () => {
   const code = readFileSync(join(ROOT, SHEET), "utf8");
   assert.deepEqual(unlockedWrites(code), []);
   // The lock is the write's busy flag or the job not here, and the tick's row and every field take it.

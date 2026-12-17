@@ -91,14 +91,15 @@ and never retried, and `suppressed` is never logged as a failure.
 
 ### SR5
 
-While Switchboard does the job (the job is not this plugin's, MT6), stage 1 makes no Paseo call, no CLI call, no push
+While the job is turned off (the job is not this plugin's, MT6), stage 1 makes no Paseo call, no CLI call, no push
 and logs nothing, whatever the run; it takes runs once the job is this plugin's.
 
 **Test:**
 
-- "property: while Switchboard still does the job, no run gets a run record, an archive or a push, and nothing is
+- "property: while the job is turned off, no run gets a run record, an archive or a push, and nothing is
   logged"
-- "a run moves to this plugin's stage 1 once the document says so, and back to Switchboard's when it says so again"
+- "a run moves to this plugin's stage 1 once the document turns the job on, and is left alone once it turns the job off
+  again"
 
 ### SR6
 
@@ -137,7 +138,7 @@ The wait for the part's keys is within that limit too.
 The two together are the handler's own bound at its registration, and with `HOOK_MARGIN_MS` (2 s) its share of the hook,
 both from `hookShares` (RB2), so the part ends before its share runs out.
 The part's RPCs keep to `rpcMs` the same way: after it, no read, write or CLI call begins, also after a wait in the
-takeover queue or for the settings applies.
+keys' queue or for the settings applies.
 
 **Test:**
 
@@ -148,7 +149,6 @@ takeover queue or for the settings applies.
   and one write"
 - "SR8 (random durations of each read and write): no call begins after turnAfterMs and the turn handler ends within
   turnAfterMs and one write"
-- "an RPC that waits past its limit in the takeover queue reads nothing after it and writes nothing"
 - "an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token" in
   `test/sb-time-limits.test.ts`
 - "RB2: each hook handler of the Switchboard part has its own time limit (the turn handler's with one write under way)
@@ -203,11 +203,6 @@ write of a change of the keys, held ahead of it is a call of the flow (`test/sb-
   module rules. The settings are kept apart from the other reads, so a decision reads them only through `jobSettings`:
   "every decision of a request refuses a service token replaced while any of its settings reads ran", and "the list of
   a request's decisions names every decision request-decision.ts exports", so a new one is not left out, in
-  `test/sb-fresh-decision.test.ts`
-- What decides uses the secret held after the last read, keys taken over meanwhile included: "the owner's delete
-  verifies the mark with the secret held after its last read: keys taken over meanwhile count", "a run's decision
-  verifies its schedule's mark with the secret held after the schedule list was read" and "archive when done verifies
-  the agent's record with the secret held after its settings read: keys taken over meanwhile keep it" in
   `test/sb-fresh-decision.test.ts`
 
 ### SR11

@@ -588,7 +588,7 @@ test("when the settings cannot be read, the settings screen's list and delete bo
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
-test("while Switchboard does the job, the settings screen lists agent schedules but its delete refuses, without a CLI delete", async (t) => {
+test("while the job is turned off, the settings screen lists agent schedules but its delete refuses, without a CLI delete", async (t) => {
   const { host, create, settle, cli } = await ready(t);
   assert.equal((await create()).status, 202);
   await settle({ activeIn: "not-here" });
@@ -604,14 +604,14 @@ test("while Switchboard does the job, the settings screen lists agent schedules 
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
-test("MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no Switchboard, and deletes nothing", async (t) => {
+test("MT1, A-N1: a delete refused while another program holds the listen port names no Switchboard, and deletes nothing", async (t) => {
   const { host, create, settle, cli } = await ready(t);
   assert.equal((await create()).status, 202);
   const other = createServer();
   await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => other.close(() => resolve())));
   await settle({ listenPort: (other.address() as AddressInfo).port });
-  await until(async () => (await host.rpc(takeoverStatusRpc.name, {})).state === "waiting-for-switchboard", "the part waits for the port");
+  await until(async () => (await host.rpc(takeoverStatusRpc.name, {})).state === "starting", "the part waits for the port");
   await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => {
     assert.doesNotMatch(error.message, /Switchboard/);
     return true;
@@ -620,7 +620,7 @@ test("MT1, A-N1: on a host without Switchboard a delete refused while another pr
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
-// Right after a start the part has not tried its listen port yet: that is no sign that Switchboard holds it. The
+// Right after a start the part has not tried its listen port yet: that is no sign that another program holds it. The
 // delete waits for the first bind instead of refusing.
 // The in-process fake answers the delete's list at once, so the delete reaches its decision before that bind.
 test("right after a restart, the settings screen's delete waits for the first bind and deletes", async (t) => {

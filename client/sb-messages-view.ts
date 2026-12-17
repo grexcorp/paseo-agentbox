@@ -2,10 +2,9 @@ import type { z } from "zod";
 import type { Settings as VaultSettings } from "../shared/settings";
 import { PORT_RETRY_MS, type PairNotes, type ScheduleListRow, type TakeoverStatus, type ThreadRow, type tokenStatusRpc } from "../shared/switchboard/rpc";
 import { agentScheduleRules, agentUrl, PairIndex, RATE_LIMIT_DEFAULT, type PairRule, type Settings } from "../shared/switchboard/settings";
-import { clock } from "./clock";
 import type { Tone } from "./colors";
 import { count } from "./count";
-import { originOf, PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
+import { PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import { doubtsFirst, RUNS_TEXTS, runsDoc, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
@@ -13,8 +12,8 @@ import { listenerFit, notesIndex, ROUTE_TEXTS, routeState, uncheckedBy, type Lis
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
- * without React: Switchboard's messages checklist and its overview tiles, with the takeover, in the plugin's look (what
- * the tab writes, the copy and the typed listener fields: client/sb-messages-edits.ts). The first level says what
+ * without React: Switchboard's messages checklist and its overview tiles, with where the job is, in the plugin's look
+ * (what the tab writes, the typed listener fields: client/sb-messages-edits.ts). The first level says what
  * messages need in plain words; the listen address, the port and the token's form stand only behind Advanced, and the
  * token is never shown or sent back, only whether one is stored.
  */
@@ -39,53 +38,23 @@ export const MESSAGES_TEXTS = {
       title: "Agent Vault can do this job",
       hint: "Turn it on to receive messages and schedules set by agents here.",
     },
-    before: { title: "Switchboard does this job today", hint: "Copy its settings here first. Nothing in Switchboard changes, and you can copy again." },
-    copied: { title: "Settings copied", hint: "Look them over in Scheduled runs and Connections, then switch. Switchboard keeps working until then." },
-    unsaved: { title: "The copy was not saved", hint: "Copy Switchboard's settings again. Nothing in Switchboard changes, and it keeps working." },
-    waiting: {
-      title: "Waiting for Switchboard to stop",
-      hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after. If this stays once it is off, another program uses the port: choose another under Advanced.`,
-    },
     starting: {
       title: "Agent Vault is starting this job",
       hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
     },
-    /** With refused keys, from Switchboard or not: the same words, and no button either way. */
-    keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
+    keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
     done: {
       title: "Agent Vault does this job",
-      /** From Switchboard, while it (or its leftover folder) is still found on the host. */
-      hint: "Once the checklist is done, Switchboard can go: remove it in Paseo's plugin list if it is still there.",
-      /** From Switchboard, once it is gone from the host. */
-      moved: "Moved here from Switchboard.",
-      fresh: "Turned on on this host.",
-      /** While where the job came from can't be read, so whether Turn Off is offered can't be told. */
-      unread: "Where this job came from can't be read right now; the plugin log says why.",
+      hint: "Turned on on this host.",
     },
-    steps: ["Copy the settings", "Switch to Agent Vault", "Turn off Switchboard"],
-    /** A step's state in words, for a screen reader (the icon and the colour say it only to the eye). */
-    stepStates: { done: "done", now: "current step", todo: "to do" },
     actions: {
-      "take-over": "Take Over From Switchboard",
-      "copy-again": "Copy Again",
-      switch: "Switch to Agent Vault",
       "turn-on": "Turn On",
       "turn-off": "Turn Off",
-    },
-    facts: {
-      schedules: (n: number) => (n === 1 ? "schedule" : "schedules"),
-      routes: (n: number) => (n === 1 ? "route" : "routes"),
-      agentProjects: "projects with schedules set by agents",
-      receiving: "settings for receiving",
-      copied: "Copied",
-      none: "None",
     },
     more: {
       turnOff: "Turn off",
       turnOffText: "Agent Vault stops this job; your settings stay.",
-      copiedAt: "Copied from Switchboard",
     },
-    copiedToast: "Settings copied",
     switchedToast: "Switched",
   },
   switch: {
@@ -98,9 +67,7 @@ export const MESSAGES_TEXTS = {
     on: { label: "Switched on", todo: "Turn on Messages between projects above." },
     listener: {
       label: "Receives messages",
-      notSwitched: "Starts once you switch to Agent Vault.",
       fresh: "Starts once this job is turned on above.",
-      waiting: "Switchboard still receives them. This starts by itself once it stops.",
       starting: "Starts once the listen port is free; see Advanced.",
       keysRefused: "Agent Vault can't use its keys; see above.",
       unread: "Whether messages are received can't be read right now.",
@@ -228,9 +195,9 @@ export const MESSAGES_TEXTS = {
   },
 } as const;
 
-// ---- the takeover -------------------------------------------------------------------------------------------------
+// ---- where the job is ---------------------------------------------------------------------------------------------
 
-/** A button of the takeover card: each a write of the document (`applyImport`, `switchTo`, `turnOff`). */
+/** A button of the card of where the job is: each a write of the document (`switchTo`, `turnOff`). */
 export type TakeoverAction = keyof typeof MESSAGES_TEXTS.takeover.actions;
 
 export interface TakeoverView {
@@ -238,83 +205,41 @@ export interface TakeoverView {
   phase: Phase | null;
   title: string;
   hint: string;
-  /** A spinner before the title: the part waits for Switchboard. */
+  /** A spinner before the title: the part waits for the listen port. */
   busy: boolean;
-  /** The three steps of the move while it is under way; `spoken`, the step with its state in words. */
-  steps: { label: string; state: "done" | "now" | "todo"; spoken: string }[] | null;
   /** The card's buttons, in their order; the last is the main one. */
   actions: TakeoverAction[];
   /** Once the job is here: whether messages are on (the muted Off while they are off). */
   pill: { tone: Tone; word: string } | null;
-  /** What was copied, while it is copied and not switched. */
-  facts: { value: string; label: string }[] | null;
-  /** Behind More once the job is here: when the copy was made, and Turn Off where the job was turned on here. */
-  more: { copiedAt: string | null; action: { label: string; value: string; action: TakeoverAction } | null } | null;
+  /** Behind More once the job is here: Turn Off. */
+  more: { action: { label: string; value: string; action: TakeoverAction } } | null;
 }
-
-const STEP_AT: Partial<Record<Phase, number>> = { before: 0, unsaved: 0, copied: 1, waiting: 2 };
 
 /** How many projects have schedules set by agents switched on. */
 const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
-/** The takeover card as the status RPC answers, under the document as saved now; `now` for the copy's clock time. */
-export function takeoverView(values: Settings, status: Known<TakeoverStatus>, now: number): TakeoverView {
+/** The card of where the job is, as the status RPC answers, under the document as saved now. */
+export function takeoverView(values: Settings, status: Known<TakeoverStatus>): TakeoverView {
   const T = MESSAGES_TEXTS.takeover;
-  const empty = { busy: false, steps: null, actions: [], pill: null, facts: null, more: null };
+  const empty = { busy: false, actions: [], pill: null, more: null };
   const { key: phase } = phaseView(values, status);
-  if (status.state !== "read" || phase === "reading" || phase === "failed") return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
-  const at = STEP_AT[phase];
-  const steps =
-    at === undefined
-      ? null
-      : T.steps.map((label, i) => {
-          const state = i < at ? ("done" as const) : i === at ? ("now" as const) : ("todo" as const);
-          return { label, state, spoken: `${i + 1}. ${label}: ${T.stepStates[state]}` };
-        });
-  const view = { ...empty, phase, steps };
+  if (phase === "reading" || phase === "failed") return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
+  const view = { ...empty, phase };
   switch (phase) {
     case "fresh":
       return { ...view, ...T.fresh, actions: ["turn-on"] };
-    case "before":
-      return { ...view, ...T.before, actions: ["take-over"] };
-    case "copied": {
-      const receiving = values.listenAddress !== null && values.listenAddress !== "" && values.listenPort !== null;
-      const facts = [
-        { value: String(values.schedules.length), label: T.facts.schedules(values.schedules.length) },
-        { value: String(values.pairs.length), label: T.facts.routes(values.pairs.length) },
-        { value: String(agentScheduleProjects(values)), label: T.facts.agentProjects },
-        { value: receiving ? T.facts.copied : T.facts.none, label: T.facts.receiving },
-      ];
-      return { ...view, ...T.copied, actions: status.value.switchboardFound === "yes" ? ["copy-again", "switch"] : ["switch"], facts };
-    }
-    case "unsaved":
-      // The copy's other half, the document, is missing: copy again; a switch would give the job an empty document.
-      return { ...view, ...T.unsaved, actions: status.value.switchboardFound === "yes" ? ["copy-again"] : [] };
-    case "waiting":
-      return { ...view, ...T.waiting, busy: true };
     case "starting":
       return { ...view, ...T.starting, busy: true, actions: ["turn-off"] };
     case "keys-refused":
-      return { ...view, ...T.keysRefusedAlone };
-    case "keys-refused-alone":
-      return { ...view, ...T.keysRefusedAlone, actions: ["turn-off"] };
+      return { ...view, ...T.keysRefused, actions: ["turn-off"] };
     case "done": {
-      const origin = originOf(status.value);
-      const imported = status.value.imported;
-      const copiedAt = imported.state !== "at" || Number.isNaN(Date.parse(imported.at)) ? null : clock(Date.parse(imported.at), now);
       const pill = values.stage2Enabled ? ({ tone: "success", word: "Working" } as const) : ({ tone: "muted", word: "Off" } as const);
-      // Where the job came from picks whether Turn Off is offered; while it can't be read, it is not.
-      if (origin === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
-      if (origin === "here") {
-        return { ...view, title: T.done.title, hint: T.done.fresh, pill, more: { copiedAt: null, action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } } };
-      }
-      const hint = status.value.switchboardFound === "yes" ? T.done.hint : T.done.moved;
-      return { ...view, title: T.done.title, hint, pill, more: copiedAt === null ? null : { copiedAt, action: null } };
+      return { ...view, ...T.done, pill, more: { action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } } };
     }
   }
 }
 
-/** The words of the takeover pill, so its slot is as wide as the widest. */
+/** The words of the job card's pill, so its slot is as wide as the widest. */
 export const TAKEOVER_PILL_WORDS: readonly string[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
@@ -378,7 +303,7 @@ export function routeStates(values: Settings, reads: MessagesReads): RouteState[
 function phaseFor(values: Settings, status: Known<TakeoverStatus>): PhaseKey {
   const { key } = phaseView(values, status);
   if (key !== "reading" && key !== "failed") return key;
-  return values.activeIn === "agent-vault" ? "done" : key;
+  return values.activeIn !== "not-here" ? "done" : key;
 }
 
 /** A checklist item that waits for where the job is, while that is still read or can't be read. */
@@ -403,7 +328,7 @@ function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<C
  * What messages between projects need, as a checklist: switched on, receiving messages, an address for agents, the
  * service token stored, every route working and the messages service chosen. Each item not done says what to do in
  * plain words, never an address or the token; what needs messages on waits while they are off, and what needs
- * the job here waits while Switchboard does it; one still read or unknown never counts as done.
+ * the job here waits while the job is off or not done yet; one still read or unknown never counts as done.
  */
 export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   const C = MESSAGES_TEXTS.check;
@@ -415,13 +340,11 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
     ? { state: "waiting" as const, hint: C.startsOnceOn }
     : (jobUnknown(phase) ?? (phase === "fresh"
       ? { state: "waiting" as const, hint: C.listener.fresh }
-      : phase === "before" || phase === "copied" || phase === "unsaved"
-        ? { state: "waiting" as const, hint: C.listener.notSwitched }
-        : phase === "waiting" || phase === "starting"
-          ? { state: "waiting" as const, hint: phase === "waiting" ? C.listener.waiting : C.listener.starting }
-          : phase === "keys-refused" || phase === "keys-refused-alone"
-            ? { state: "todo" as const, hint: C.listener.keysRefused }
-            : listenerItem(values, reads.listener)));
+      : phase === "starting"
+        ? { state: "waiting" as const, hint: C.listener.starting }
+        : phase === "keys-refused"
+          ? { state: "todo" as const, hint: C.listener.keysRefused }
+          : listenerItem(values, reads.listener)));
 
   const token =
     reads.token.state === "reading"
@@ -480,7 +403,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
 
 // ---- the Overview tiles -----------------------------------------------------------------------------------------
 
-/** One tile of the Overview for a part of the move: its tab, title, one short line and a pill. */
+/** One tile of the Overview for a part of the job: its tab, title, one short line and a pill. */
 export interface SbTile {
   id: "runs" | "messages";
   title: string;

@@ -40,7 +40,7 @@ import {
  * The Scheduled runs tab: Switchboard's Schedules tab in the plugin's look. What it shows comes from the view model
  * (`client/sb-runs-view.ts`); every change is a function applied to the messages document as saved by then
  * (`shared/switchboard/settings.ts`), one write at a time, and every control that writes is locked while one runs or
- * while Switchboard does the job. It acts only on a document that is ready; one that cannot be read is read again.
+ * while this plugin does not do the job. It acts only on a document that is ready; one that cannot be read is read again.
  */
 
 const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "runs")!.title;
@@ -73,8 +73,8 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const takeover = useTakeoverStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
-  // Every write goes to the document with the job set here where it is not set yet and the job is here (MT6).
-  const update = useSettingsUpdater<Settings>(writableDocument(settings, known(takeover)));
+  // Every write goes to the document with the job set here where it is not set yet (MT6).
+  const update = useSettingsUpdater<Settings>(writableDocument(settings));
   // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
   const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");

@@ -153,15 +153,10 @@ Paseo does not remove it when you uninstall the plugin.
   done, so a thread record an agent puts back counts for no more than the part last counted; no text. While it
   cannot be read, messages stay off (invariant SN4).
 
-- `switchboard/takeover.json` (mode 600): written by the takeover from Switchboard: when, SHA-256 fingerprints of
-  Switchboard's settings file and keys then, and a hash and count of the schedules, pairs and project rules taken
-  over. Never a key or a settings value.
-
   Keys that do not belong together are refused at every start: the log says "the stored keys do not belong
-  together", and messages and schedules set by agents stay off until the keys are stored again; while the job is
-  moved here and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
-  `switchboard/` folder; the next start makes a new secret (before the switch, a takeover from Switchboard replaces
-  the keys too). Badges,
+  together", and messages and schedules set by agents stay off until the keys are made anew; while the job is
+  this plugin's and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
+  `switchboard/` folder; the next start makes a new secret. Badges,
   thread records and the marks of schedules set by agents made with the old secret then no longer verify, and a
   service token set before has to be set again.
 
@@ -356,18 +351,17 @@ pair of projects the messages settings name, however many rules name it. Its sta
 of words for its pill: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages
 within a project turned off, a project without the messages service, messages not received now, or the note the
 server found on its rule, such as a receiving project whose name Paseo lists for another project too, which no
-message can name: the server decides a message's target by the same rule), *Off* (messages between projects are off, or the job is off on a host without
-Switchboard), *With Switchboard* (Switchboard still does this job, messages on or off), *Checking* and *Unknown*
+message can name: the server decides a message's target by the same rule), *Off* (messages between projects are off, or the job is turned off), *Checking* and *Unknown*
 (also while where the job is, or the Agent Vault settings, which say whether its projects have the messages service,
 are read or can't be read, the latter when a messages service is chosen). The Messages tab's
 checklist and tile count a route as working exactly when it is *Working* here: both check its projects' messages
 service in the Agent Vault settings. While the job is not here (with routes or none, messages on or off), while
 messages are off or while a read of the Messages tab keeps the routes from being checked, one sentence says so once
-above the routes (for the job, the takeover phase's: off on a host without Switchboard, where it is being read or
-can't be read, or that Switchboard still sends the messages where it does the job), with *Open in Messages ›*, and
+above the routes (for the job, the phase's: off, or where it is being read or can't be read), with
+*Open in Messages ›*, and
 the pills say it without repeating why. When only the Agent Vault settings can't be read, their own sentence with *Open in Agent Vault ›* says it, and the Messages tab's checklist
 says that the routes can't be checked while those settings can't be read, with the same jump; for a read of the Messages tab
-its routes item names that read. Where the job is comes from the messages document and, where it does not set it, from the takeover's status, as on every tab: on a new host without Switchboard the job is here from the start, beside Switchboard it stays there until the takeover.
+its routes item names that read. Where the job is comes from the messages document, as on every tab: the job is here from the start and until *Turn Off*.
 
 At the top, four big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings),
 *Services* (the services and bundles assigned to any project of this host, a bundle counting once) and *Routes* (the
@@ -416,7 +410,7 @@ Pressing a project in the lists by account or by service shows it opened in the 
 
 ### Changing a project's routes
 
-While the job of messages is here (not with Switchboard), *Change…* stands at the right end below a project's *More*
+While the job of messages is here (not turned off), *Change…* stands at the right end below a project's *More*
 lines, in its card in the list and in its card below the map, and at the right of each line in the list by routes,
 where it opens the sheet of the route's sending project. The sheet changes only what is the project's own in the
 messages settings, and saves each change right away; a change that can't be made says why in one line and changes
@@ -445,8 +439,8 @@ nothing. While a change is saved, every control of the sheet waits.
 Where something would pass a limit (the most routes, the most approvals, the most projects with settings for
 messages), the control is off and says why before it is pressed.
 
-While the job is not here, the sheet says so in the takeover phase's sentence (off on a host without Switchboard,
-being read or can't be read, or Switchboard where it does the job) with *Open in Messages ›* and changes nothing;
+While the job is not here, the sheet says so in the phase's sentence (off, being read or can't be read) with
+*Open in Messages ›* and changes nothing;
 while messages are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
 neither the tab's project list nor a fresh read of Paseo's lists has, stand in a card *Removed projects* below the
 list by projects and below the map, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May
@@ -491,7 +485,7 @@ from the sending project's left edge to the receiving one's, on a lane of its ow
 nearest them): routes out leave above where the account's line arrives, routes in arrive below it, each project's in
 the order of the other project's row, so a project's routes nest instead of crossing, and a project is as tall as its
 routes need. A route's line is quiet while it works, in the warning colour where it does not, and faint while it
-waits (off, with Switchboard); the legend says *Route* and *Not working*. A route within a project shows as a mark on
+waits (off); the legend says *Route* and *Not working*. A route within a project shows as a mark on
 its node, in its state's colour, and a project with a route that does not work carries the warning mark on its node,
 which a screen reader hears as *needs a look* after what the project uses. The map widens by a lane for each route, from the counts alone: a long name is cut,
 never makes the map too wide. Lines are faint until something is picked. A screen reader

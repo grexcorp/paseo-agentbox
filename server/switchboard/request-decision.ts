@@ -7,7 +7,7 @@
 // right after that read asks again, from memory, whether the request's token and badge match the keys held now
 // (`settingsRead`): a token set while the request waited refuses it. A refusal here is a refusal by rule. Paseo offers
 // no compare-and-set, so a change made between a decision's reads and the write itself still slips through. Once the
-// plugin's stop has begun, or once Switchboard does the job again, every decision refuses. Every rule about time is
+// plugin's stop has begun, or once the job is turned off, every decision refuses. Every rule about time is
 // decided on the decision's own decision time: one read of the clock right after its last read, before anything else is
 // awaited. Only the rate limit keeps the time the request was counted, when its turn in its project's queue came
 // (`counted`). A decision's refusal names in its detail the write it did not reach, except for the request's own body,
@@ -102,7 +102,7 @@ export interface RequestContext extends CliDeps {
   /**
    * The request's service token and badge against the part's keys as held now: null while both still match, else the
    * identity refusal's reason. From memory, nothing awaited: every decision asks it right after its last read
-   * (`settingsRead`), so a token set or keys taken over while the request waited refuse it as a wrong token would.
+   * (`settingsRead`), so a token set or keys changed while the request waited refuse it as a wrong token would.
    */
   credentials(): "service-token" | "badge" | null;
   /** The Paseo API the request's writes use: the one a hook or RPC of the part handed over. */
@@ -419,8 +419,8 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
 
 /**
  * The owner's push about a schedule this request created, decided after the create: the settings as saved then,
- * while the part does the job (Switchboard sends none of its own for a schedule it did not create), and the push
- * language they name. Nothing else: the schedule exists whatever its project's rules say now.
+ * while the part does the job, and the push language they name. Nothing else: the schedule exists whatever its
+ * project's rules say now.
  */
 export async function decidePush(ctx: RequestContext): Promise<{ ok: true; language: PushLanguage } | Refusal> {
   if (ctx.stopped()) return refuse("plugin-stopped");
@@ -501,7 +501,7 @@ export async function decideOwnerDelete(
   if (settings.state === "unread") return { ok: false, why: "settings-unread", error: settings.error };
   if (settings.state === "invalid") return { ok: false, why: "settings-invalid" };
   if (!active(settings.values)) return { ok: false, why: "inactive" };
-  // The secret as held now, after the last read: keys taken over while the reads ran sign the marks that count.
+  // The secret as held now, after the last read: keys changed while the reads ran sign the marks that count.
   const schedule = everyAgentSchedule(keys.secret, listed.rows).find((s) => s.listed.id === id);
   return schedule === undefined ? { ok: false, why: "unknown" } : { ok: true, schedule };
 }
