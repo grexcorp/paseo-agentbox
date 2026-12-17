@@ -1,6 +1,6 @@
 # Assignment
 
-Code: `shared/assignment.ts`, `shared/hosts.ts`
+Code: `shared/assignment.ts`, `shared/hosts.ts`, `client/bundle-picker-view.ts`
 
 Property tests over generated catalogs and entry lists, all in `test/assignment.properties.test.ts`.
 Single entries are never left out, so two single entries on one host would clash in the session. No change
@@ -158,3 +158,27 @@ catalog.
 
 - "A10: the catalog is read whole up to MAX_CATALOG services, and a longer one fails the read after its first page,
   naming its size" (`test/infisical-client.test.ts`)
+
+### A11
+
+The Agent Vault tab's views look the catalog up through one index made once per view (`CatalogIndex` in
+`shared/assignment.ts`), never by a walk over the catalog per entry, bundle or row: the project rows share one index
+for the list (`ProjectsSection` in `client/project-services.tsx`), the bundle count of the headline and the overview
+is made in one pass (`bundleGroups`), and the picker works out per drawing from one index per catalog what it shows
+(`pickerView` in `client/bundle-picker-view.ts`), expanding the list again for a bundle's preview only when one of its
+members shares a host with another service of the catalog.
+What they show is that of the walk: the first service of a name where a name comes twice, a service in two bundles in
+both groups, the services without a bundle last, the bundles sorted by name.
+On a catalog at `MAX_CATALOG` (invariant A10) the rows of 1000, 3000 and 10000 projects, the bundle count and the
+picker stay within a fixed budget that the walk per entry, bundle or row fails at the first size.
+
+**Test:**
+
+- "A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made in a fixed budget: 1000, 3000 and
+  10000 projects, with the catalog in 100 bundles and with each service its own bundle" (`test/assignment.cost.test.ts`)
+- "A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed budget: in 100
+  bundles and each service its own bundle, the picker with nothing assigned and with a list of its own"
+  (`test/assignment.cost.test.ts`)
+- "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for
+  any catalog, with names and bundles twice and services without a bundle, and any lists of entries"
+  (`test/assignment.properties.test.ts`)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The *Agent Vault* tab's project rows, its headline and its bundle picker look the service list up once per drawing,
+  so they stay quick with thousands of projects and a service list at its cap.
 - The *Scheduled runs* tab and its Overview tile find each schedule's settings once per drawing, so they stay quick
   with thousands of schedules.
 - A project's sheet in the *Connections* tab and the card of removed projects look up the routes, the rules and

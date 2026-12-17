@@ -832,6 +832,11 @@ before any work on its services, never cutting it (A10), and the conflict check 
 through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so
 `expandEntries`, the switches of `shared/assignment.ts` and `findConflicts` are linear in the members and the services
 chosen and stand in a cost test at `MAX_CATALOG` (A9).
+The Agent Vault tab looks the catalog up through one index made once per view (`CatalogIndex` in
+`shared/assignment.ts`, which `expandEntries`, `bundleGroups`, `describeAssignment` and the switches take in place of
+the list): the project rows share one for the list, the headline's bundle count is one pass, and the picker works out
+what it shows per drawing from one per catalog (`pickerView` in `client/bundle-picker-view.ts`); the rows, the count
+and the picker stand in a cost test at `MAX_CATALOG` (A11).
 Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view
 (`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), never by a walk over
 them per schedule, and stand in a cost test (RT7).
@@ -844,10 +849,10 @@ find their rules and titles, through maps made once per view (`sheetView`, `remo
 `client/connections-sheet-view.ts`), and both stand in a cost test (N14).
 Open, each planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
-`readPrivateFile`; server side); the views not in a cost test yet, each with a walk over one list per item of another
-(planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test):
-the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
-bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
+`readPrivateFile`; server side); the picker's "Use … instead" hints, which expand the list again per service a
+whole bundle leaves out, so two whole bundles on the same hosts at `MAX_CATALOG` cost a walk over their members per
+left-out member, about half a second per drawing (`preferHint` in `client/bundle-picker-view.ts`; planned: the hint
+worked out when its card is opened, or from one expansion, and its cost test).
 
 **Covered by:**
 
@@ -887,6 +892,13 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
   one byte" in `test/sb-private-file.test.ts`
 - A9 (`test/assignment.cost.test.ts`, `underOnLongList`) and A10 (`test/infisical-client.test.ts`)
+- A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made
+  in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own
+  bundle" and "A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed
+  budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own"
+  (`underOnLongList`), with "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk
+  over the catalog finds: for any catalog, with names and bundles twice and services without a bundle, and any lists
+  of entries" (`test/assignment.properties.test.ts`)
 - RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile at the schema's limits are made in a fixed budget:
   1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
   "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
