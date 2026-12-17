@@ -28,8 +28,14 @@ let step = "compile";
 const failures: string[] = [];
 const fail = (what: string, during = step) => failures.push(`${during}: ${what}`);
 
-process.on("unhandledRejection", (reason) => fail(`unhandled rejection (${errorName(reason)})`));
-process.on("uncaughtException", (error) => fail(`uncaught exception (${errorName(error)})`));
+/** A failure that may come after the report: counted, shown at once and made the exit code. */
+function failLoose(what: string): void {
+  fail(what);
+  say(`FAIL ${step}: ${what}`);
+  process.exitCode = 1;
+}
+process.on("unhandledRejection", (reason) => failLoose(`unhandled rejection (${errorName(reason)})`));
+process.on("uncaughtException", (error) => failLoose(`uncaught exception (${errorName(error)})`));
 
 /** Only the error's kind is shown, never its message: a message could hold a secret. */
 function errorName(error: unknown): string {
@@ -194,12 +200,34 @@ function createHost(documents: Record<string, Record<string, unknown>>) {
   };
 }
 
+/** How long a step waits for something to become true; below `STEP_MS`, so the wait names what it waited for. */
+const UNTIL_MS = 10_000;
+
 async function until(holds: () => Promise<boolean>, what: string): Promise<void> {
   const started = Date.now();
   while (!(await holds())) {
-    if (Date.now() - started > STEP_MS) throw new Error(`waited ${STEP_MS} ms, still not true: ${what}`);
+    if (Date.now() - started > UNTIL_MS) throw new Error(`waited ${UNTIL_MS} ms, still not true: ${what}`);
     await new Promise((r) => setTimeout(r, 50));
   }
+}
+
+/** `promise`, or a rejection naming `what` once `STEP_MS` has passed. */
+async function within<T>(promise: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not end within ${STEP_MS} ms`)), STEP_MS);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The message of `error` as a failure, withheld when it holds a secret. */
+function failWith(error: unknown): void {
+  const message = error instanceof Error && error.message ? error.message : "failed";
+  if (!scan("an error the step threw", message)) fail(message);
 }
 
 function check(holds: boolean, what: string): void {
@@ -211,37 +239,36 @@ async function run(name: string, body: () => Promise<void>): Promise<void> {
   step = name;
   const before = failures.length;
   try {
-    await body();
+    await within(body(), "the step");
   } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : "failed";
-    if (!scan("an error the step threw", message)) fail(message);
+    failWith(error);
   }
   flushPrinted();
   say(failures.length === before ? `ok   ${name}` : `FAIL ${name}`);
 }
 
-const compiled = await compilePackage();
-if (compiled.problem) {
-  say(`FAIL compile: ${compiled.problem}`);
-  process.exit(1);
-}
-const evaluateBundle = await bundleLoader();
-
-const dir = await mkdtemp(join(tmpdir(), "av-smoke-"));
 const started = Date.now();
+let dir: string | null = null;
 let cleanup: (() => unknown) | null = null;
 let host: ReturnType<typeof createHost> | null = null;
 try {
-  await writeFile(join(dir, "client-id"), CLIENT_ID + "\n", { mode: 0o600 });
-  await writeFile(join(dir, "client-secret"), CLIENT_SECRET + "\n", { mode: 0o600 });
-  await writeFile(join(dir, "wrong-secret"), wrongSecret + "\n", { mode: 0o600 });
+  const compiled = await compilePackage();
+  if (compiled.problem) throw new Error(compiled.problem);
+  step = "load Paseo's loader";
+  const evaluateBundle = await bundleLoader();
+  step = "prepare the fake Infisical";
+  dir = await mkdtemp(join(tmpdir(), "av-smoke-"));
+  const folder = dir;
+  await writeFile(join(folder, "client-id"), CLIENT_ID + "\n", { mode: 0o600 });
+  await writeFile(join(folder, "client-secret"), CLIENT_SECRET + "\n", { mode: 0o600 });
+  await writeFile(join(folder, "wrong-secret"), wrongSecret + "\n", { mode: 0o600 });
   await mock.start();
   mock.services = [
     { name: "smoke-a", hostPattern: "a.example.com", bundles: ["smoke"] },
     { name: "smoke-b", hostPattern: "b.example.com", bundles: ["smoke"] },
   ];
   // The plugin's data folder and the daemon's environment it reads, kept away from this machine's Paseo.
-  process.env.PASEO_HOME = join(dir, "paseo-home");
+  process.env.PASEO_HOME = join(folder, "paseo-home");
   delete process.env.AGENT_VAULT_BOX_COMMAND;
   capture(process.stdout);
   capture(process.stderr);
@@ -253,10 +280,10 @@ try {
       "agent-vault": {
         infisicalUrl: mock.url,
         projectId: PROJECT_ID,
-        clientIdFile: join(dir, "client-id"),
-        clientSecretFile: join(dir, "client-secret"),
+        clientIdFile: join(folder, "client-id"),
+        clientSecretFile: join(folder, "client-secret"),
         proxyUrl: "http://127.0.0.1:17323",
-        caFile: join(dir, "ca.pem"),
+        caFile: join(folder, "ca.pem"),
         defaultServices: ["smoke-a", "smoke-b"],
       },
     });
@@ -304,7 +331,7 @@ try {
 
   await run("expected failure: a wrong client secret", async () => {
     check(host !== null, "the plugin did not start");
-    host!.save("agent-vault", { clientSecretFile: join(dir, "wrong-secret") });
+    host!.save("agent-vault", { clientSecretFile: join(folder, "wrong-secret") });
     await until(async () => mock.activeSessions().length === 0, "the plugin revoked the session of the old secret");
     const answer = await host!.rpc("agent-vault.catalog", { refresh: true });
     check(typeof answer.error === "string" && answer.error.length > 0, "the catalog answer carries no error");
@@ -313,7 +340,7 @@ try {
 
   await run("clean stop", async () => {
     check(cleanup !== null && host !== null, "the plugin did not start");
-    host!.save("agent-vault", { clientSecretFile: join(dir, "client-secret") });
+    host!.save("agent-vault", { clientSecretFile: join(folder, "client-secret") });
     await until(async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).error === null, "the catalog reads again with the right secret");
     const request = {
       agentId: "agent-2", workspaceId: "ws-a", provider: "codex", cwd: "/projects/a", reason: "create", purpose: "interactive",
@@ -323,20 +350,23 @@ try {
     check(mock.activeSessions().length === 1, "no session open before the stop");
     const stop = cleanup!;
     cleanup = null;
-    await Promise.race([
-      Promise.resolve(stop()),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`the stop did not end within ${STEP_MS} ms`)), STEP_MS).unref()),
-    ]);
+    await within(Promise.resolve(stop()), "the stop");
     check(mock.activeSessions().length === 0, "a session is still active after the stop");
     check(host!.hookCount() === 0, `${host!.hookCount()} hook handlers are still registered after the stop`);
   });
+} catch (error) {
+  failWith(error);
 } finally {
-  if (cleanup) await Promise.resolve((cleanup as () => unknown)()).catch(() => undefined);
-  await mock.stop();
-  // The last check of everything printed, with every token the fake handed out.
   step = "end";
+  try {
+    if (cleanup) await within(Promise.resolve((cleanup as () => unknown)()), "the stop after a failed step");
+    if (mock.url) await within(mock.stop(), "the fake Infisical's stop");
+  } catch (error) {
+    failWith(error);
+  }
+  // The last check of everything printed, with every token the fake handed out.
   flushPrinted();
-  await rm(dir, { recursive: true, force: true });
+  if (dir) await rm(dir, { recursive: true, force: true });
 }
 
 say(`${failures.length === 0 ? "passed" : "failed"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
