@@ -1,9 +1,9 @@
 // A thread record is only as fresh as the part's own count of its replies (`server/switchboard/thread-state.ts`). The
 // record sits in the message agent's metadata, which that agent can write itself: it cannot forge one, but it can put
 // back an older record the part sealed for it. Such a record counts for no more than the part last counted, also after
-// a restart, for the reply limit, for archive when done and on the threads screen. A thread Switchboard started (its
-// record sealed with the same secret, its labels as Switchboard sets them) replies here as before. Real HTTP requests
-// to 127.0.0.1 on a fake host.
+// a restart, for the reply limit, for archive when done and on the threads screen. A thread whose record, sealed with
+// the part's secret, counts replies the part never sent replies here up to the limit. Real HTTP requests to 127.0.0.1
+// on a fake host.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
@@ -122,10 +122,10 @@ test("the count outlives a restart: a record put back after it still takes no si
   assert.equal(repliesSent(again.host), 5);
 });
 
-test("an open thread Switchboard started replies here, up to the limit its record and this part's count allow", async (t) => {
+test("an open thread whose sealed record already counts 3 replies the part never sent replies here, up to the limit its record and this part's count allow", async (t) => {
   const { host, reply } = await ready(t);
   const { secret } = stored(host);
-  // As Switchboard leaves it: the message agent in Beta with its labels, title and a record that counted 3 replies.
+  // The message agent in Beta with its labels, title and a sealed record that counts 3 replies the part never sent.
   const fields = { v: 1, fromAgent: "agent-1", fromProject: ALPHA.projectId, toProject: BETA.projectId, created: NOW, replies: 3 };
   const record = { ...fields, mac: switchboardMac(secret, "sb-thread-1", fields) };
   addAgent(host, "sb-thread-1", { id: BETA.projectId, name: BETA.name }, {
@@ -140,7 +140,7 @@ test("an open thread Switchboard started replies here, up to the limit its recor
   assert.equal(repliesSent(host), 2);
   const last = recordOf(host, "sb-thread-1");
   assert.deepEqual({ replies: last.replies, done: last.done }, { replies: 5, done: true });
-  assert.equal(last.mac, switchboardMac(secret, "sb-thread-1", last), "Switchboard verifies the record as this part leaves it");
+  assert.equal(last.mac, switchboardMac(secret, "sb-thread-1", last), "the record the part leaves verifies with the same MAC");
 });
 
 // SN4: what holds without exception is the part's own count, which only grows: a record put back with fewer replies,

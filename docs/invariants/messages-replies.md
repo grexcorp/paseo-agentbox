@@ -80,7 +80,7 @@ count in `threads.json` only grows.
 - "a record put back without done still archives its agent when its turn completes"
 - "the threads screen shows the replies left and done as the part counted them"
 - "the count outlives a restart: a record put back after it still takes no sixth reply"
-- "an open thread Switchboard started replies here, up to the limit its record and this part's count allow"
+- "an open thread whose sealed record already counts 3 replies the part never sent replies here, up to the limit its record and this part's count allow"
 - "a count file that is not the part's keeps messages off, says so in the log, and changes nothing"
 
 ### SN5

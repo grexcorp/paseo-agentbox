@@ -1383,7 +1383,7 @@ name it; another where the write refuses but the button says nothing.
   Connections file never does" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
   (`test/sb-job.test.ts`)
-- "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
+- "MT1, A-N1: a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 - "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches
   it, none; the instructions name a target only where a message reaches it" (`test/sb-message-targets.test.ts`)

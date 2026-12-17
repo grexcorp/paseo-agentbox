@@ -81,7 +81,7 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   no comment" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
   (`test/sb-job.test.ts`)
-- "MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no
+- "MT1, A-N1: a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 
 ### MT2

@@ -81,7 +81,7 @@ changed in its own tab; the tab shows names only, never an address, a token or a
 
 ## Messages and scheduled runs
 
-This plugin replaces the Switchboard plugin and does its three jobs. **Scheduled runs**: a run of a Paseo schedule
+The plugin does three jobs. **Scheduled runs**: a run of a Paseo schedule
 you switch on (or one set by an agent) that has nothing to say (its answer is `silent`) is archived (with its
 workspace, when no other agent works there), and a run with news stays open and sends you one push, on the
 *Scheduled runs* tab. **Messages between projects**: an agent asks an agent in another project for help and gets
@@ -92,7 +92,8 @@ by agents are off until you set them up. The plugin does these jobs from the sta
 gives them up.
 
 [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md) has
-each step and what agents can send.
+each step and what agents can send; before you install, see its
+[Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md#messages-and-scheduled-runs).
 
 ## Documentation
 
@@ -103,9 +104,9 @@ each step and what agents can send.
 - [Claude accounts](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/claude-accounts.md): the
   gateway it needs, the usage checks, automatic switching and their limits
 - [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md):
-  the three jobs of Switchboard, their tabs, what agents can send
-- [Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md): among them, this plugin
-  replaces Switchboard, so Switchboard is not installed beside it
+  the three jobs, their tabs, what agents can send
+- [Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md): what Infisical, Paseo and
+  the host do not allow, and what the plugin cannot do
 - [CHANGELOG](CHANGELOG.md) and [CONTRIBUTING](CONTRIBUTING.md)
 
 ## License

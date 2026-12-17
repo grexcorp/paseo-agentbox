@@ -2,16 +2,15 @@
 
 Code: `shared/switchboard/settings.ts`, `server/switchboard/texts.ts`
 
-The settings document `messages` is Switchboard's settings document, moved into this plugin with its values,
-defaults and helpers unchanged, plus `activeIn` (whether this plugin does the job; not set by default, MT6) and
-`messagesService`. The Switchboard part registers it (`createSwitchboard`, see "Switchboard part" below). In
+The settings document `messages` holds the settings of messages and scheduled runs, with their defaults and
+helpers, among them `activeIn` (whether this plugin does the job; not set by default, MT6) and `messagesService`. The Switchboard part registers it (`createSwitchboard`, see "Switchboard part" below). In
 `test/sb-settings.test.ts`, `test/sb-texts.test.ts` and `test/sb-words.test.ts`; the property tests run with their own
 seed (see below).
 
 ### SB1
 
-An empty document parses to Switchboard's defaults with `activeIn: null` (where the job is not set, MT6) and no messages
-service, and a document with every setting parses unchanged, but for an approval it holds twice (the third exception
+An empty document parses to the defaults (messages off, empty lists and records) with `activeIn: null` (where the
+job is not set, MT6) and no messages service, and a document with every setting parses unchanged, but for an approval it holds twice (the third exception
 below).
 Single values stay lenient as in Switchboard (a value that does not parse counts as off or nothing; in
 `silentConfirmed`, any value or key that does not parse, or a value that is not a record, also an array of any length,

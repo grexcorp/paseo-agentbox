@@ -604,7 +604,7 @@ test("while the job is turned off, the settings screen lists agent schedules but
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
-test("MT1, A-N1: on a host without Switchboard a delete refused while another program holds the listen port names no Switchboard, and deletes nothing", async (t) => {
+test("MT1, A-N1: a delete refused while another program holds the listen port names no Switchboard, and deletes nothing", async (t) => {
   const { host, create, settle, cli } = await ready(t);
   assert.equal((await create()).status, 202);
   const other = createServer();
@@ -620,7 +620,7 @@ test("MT1, A-N1: on a host without Switchboard a delete refused while another pr
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
-// Right after a start the part has not tried its listen port yet: that is no sign that Switchboard holds it. The
+// Right after a start the part has not tried its listen port yet: that is no sign that another program holds it. The
 // delete waits for the first bind instead of refusing.
 // The in-process fake answers the delete's list at once, so the delete reaches its decision before that bind.
 test("right after a restart, the settings screen's delete waits for the first bind and deletes", async (t) => {

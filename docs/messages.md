@@ -1,7 +1,6 @@
 # Messages and scheduled runs
 
-This plugin does the three jobs of the Switchboard plugin, which it replaces (do not install both:
-[Limits](limits.md#messages-and-scheduled-runs)):
+This plugin does three jobs (what to keep in mind: [Limits](limits.md#messages-and-scheduled-runs)):
 
 - **Scheduled runs**: for the schedules you switch on and those set by agents, a run with nothing new is archived,
   and a run with news stays open and sends you one push. Needs nothing besides Paseo.
@@ -17,8 +16,8 @@ become the relay. Messages and schedules set by agents give exactly these two ba
 up scheduled runs helps either way: Paseo archives either every run of a schedule, so you miss the one that mattered,
 or none, so each run leaves an open agent to archive by hand.
 
-Everything an agent uses is as Switchboard had it: the variable `SWITCHBOARD_BADGE`, the headers, the requests and
-their answers, the labels and the marks of agent schedules. Agents that worked with Switchboard keep working.
+What an agent uses: the variable `SWITCHBOARD_BADGE`, the headers, the requests and their answers, the labels and
+the marks of agent schedules, each described below.
 [Security](security.md) has what each job may do and what it relies on; [Reference](reference.md) the files it keeps.
 
 ## Where the job is

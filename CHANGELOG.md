@@ -19,13 +19,10 @@
   for the settings screen's calls of the *Messages* and *Scheduled runs* tabs.
 - The connection test starts no step once its total time has passed; only the revoke of a test session it fetched
   in time still runs.
-- The plugin now does the jobs of the Switchboard plugin, which it replaces (do not install both; docs/limits.md,
-  "Messages and scheduled runs"): it tidies up scheduled runs (a run that answers `silent` is archived, with its
-  workspace when no other agent works there, a report stays open and sends one push), carries messages between
+- Messages and scheduled runs: the plugin tidies up scheduled runs (a run that answers `silent` is archived, with
+  its workspace when no other agent works there, a report stays open and sends one push), carries messages between
   projects through a listener that agents reach through Agent Vault, and lets agents set schedules for their own
-  project within the limits you set. Everything an agent already uses stays as Switchboard had it (the variable
-  `SWITCHBOARD_BADGE`, the headers, the requests and their answers, the marks of agent schedules), so agents keep
-  working; see [Messages and scheduled runs](docs/messages.md).
+  project within the limits you set; see [Messages and scheduled runs](docs/messages.md).
 - The job of messages and scheduled runs is this plugin's from the start: the *Scheduled runs*, *Messages* and
   *Connections* tabs, the threads screen and the Overview's tiles allow changes right away, instead of asking to turn
   the job on first. *Turn Off* gives the job up and *Turn On* takes it again.

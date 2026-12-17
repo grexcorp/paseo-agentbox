@@ -6,8 +6,7 @@ import { canAddProject, MAX_PROJECTS, projectRecord, serviceNameSchema, type Cha
 import { fitsAsProvider, writtenModelRef } from "../paseo-values";
 
 /*
- * The messages settings document, ported from Switchboard's settings document with every value unchanged,
- * and two settings of this plugin's own (`activeIn`, `messagesService`). Past a cap, a list or
+ * The messages settings document, with the settings `activeIn` and `messagesService` among them. Past a cap, a list or
  * record is refused as a whole before any of its items is read (`shared/capped.ts`); leniency
  * (`.catch`) stays where Switchboard has it and is never around a cap.
  */
