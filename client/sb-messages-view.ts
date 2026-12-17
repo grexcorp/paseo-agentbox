@@ -44,20 +44,21 @@ export const MESSAGES_TEXTS = {
     unsaved: { title: "The copy was not saved", hint: "Copy Switchboard's settings again. Nothing in Switchboard changes, and it keeps working." },
     waiting: {
       title: "Waiting for Switchboard to stop",
-      hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after.`,
+      hint: `Turn it off in Paseo's plugin list. Agent Vault takes over ${WITHIN_RETRY} after. If this stays once it is off, another program uses the port: choose another under Advanced.`,
     },
     starting: {
       title: "Agent Vault is starting this job",
       hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
     },
-    keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
+    /** With refused keys, from Switchboard or not: the same words, and no button either way. */
     keysRefusedAlone: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
     done: {
       title: "Agent Vault does this job",
-      /** From Switchboard, while it is still found on the host. */
-      hint: "Once the checklist is done, remove Switchboard in Paseo's plugin list.",
+      /** From Switchboard, while it (or its leftover folder) is still found on the host. */
+      hint: "Once the checklist is done, Switchboard can go: remove it in Paseo's plugin list if it is still there.",
       /** From Switchboard, once it is gone from the host. */
       moved: "Moved here from Switchboard.",
+      /** Nothing copied: turned on here, also where a Switchboard folder is found since. */
       fresh: "Turned on on this host.",
       /** While where the job came from can't be read, so whether Turn Off is offered can't be told. */
       unread: "Where this job came from can't be read right now; the plugin log says why.",
@@ -295,19 +296,19 @@ export function takeoverView(values: Settings, status: Known<TakeoverStatus>, no
     case "starting":
       return { ...view, ...T.starting, busy: true, actions: ["turn-off"] };
     case "keys-refused":
-      return { ...view, ...T.keysRefused };
+      return { ...view, ...T.keysRefusedAlone };
     case "keys-refused-alone":
       return { ...view, ...T.keysRefusedAlone, actions: ["turn-off"] };
     case "done": {
-      const origin = originOf(status.value);
       const imported = status.value.imported;
       const copiedAt = imported.state !== "at" || Number.isNaN(Date.parse(imported.at)) ? null : clock(Date.parse(imported.at), now);
       const pill = values.stage2Enabled ? ({ tone: "success", word: "Working" } as const) : ({ tone: "muted", word: "Off" } as const);
-      // Where the job came from picks whether Turn Off is offered; while it can't be read, it is not.
-      if (origin === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
-      if (origin === "here") {
+      // Where the job came from picks whether Turn Off is offered: wherever nothing was copied, whatever a Switchboard
+      // folder found since says; while that can't be read, it is not.
+      if (imported.state === "never") {
         return { ...view, title: T.done.title, hint: T.done.fresh, pill, more: { copiedAt: null, action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } } };
       }
+      if (originOf(status.value) === "unknown") return { ...view, title: T.done.title, hint: T.done.unread, pill };
       const hint = status.value.switchboardFound === "yes" ? T.done.hint : T.done.moved;
       return { ...view, title: T.done.title, hint, pill, more: copiedAt === null ? null : { copiedAt, action: null } };
     }

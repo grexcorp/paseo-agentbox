@@ -5,7 +5,8 @@
 // `$PASEO_HOME/plugin-data/switchboard/` (`secret`, `token-sha256`). Read only: each file is opened without following
 // a symlink, must be a plain file of this plugin's user that no one else can open, and is refused past its size before
 // it is read; nothing of Switchboard's is written, renamed or deleted. What the takeover keeps is no copy of the values
-// but hashes of the parts the owner may change afterwards, so the screen can tell what changed since.
+// but hashes of the parts the owner may change afterwards: still written, as the record's format has them, but nothing
+// reads them now.
 import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";

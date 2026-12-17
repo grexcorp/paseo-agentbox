@@ -31,9 +31,9 @@ plugin checks at each start whether Switchboard is on the host; its limits are i
 While Switchboard does the job, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's tiles and
 the *Connections* tab show what they read, say in one sentence where the job is (with *Open in Messages* where that
 tab is the way on) and change nothing. Once the job is here, the *Messages* tab's card says *Agent Vault does this
-job*; where it was turned on without Switchboard (none on the host and nothing copied from it), *More* there has
-*Turn Off*, which gives the job up and keeps your settings, and *Turn On* takes it again; where it came from
-Switchboard, *More* shows when it was copied, and the card says to remove Switchboard after the check
+job*; where it was turned on without Switchboard (nothing copied from it, also where a Switchboard folder turns up
+since), *More* there has *Turn Off*, which gives the job up and keeps your settings, and *Turn On* takes it again; where it came from
+Switchboard, *More* shows when it was copied, and the card says that Switchboard can go after the check
 ([Moving from Switchboard](switchboard-move.md#removing-switchboard)).
 
 ## Scheduled runs

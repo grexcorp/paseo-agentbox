@@ -30,6 +30,7 @@ runs, its job moves here in a few steps on the *Messages* tab, without a gap for
    closed, or saving failed), the tab says *The copy was not saved* and offers *Copy Again*.
 3. **Switch.** Press *Switch to Agent Vault*. With messages on and a listen address and port set, the tab says
    *Waiting for Switchboard to stop*: Switchboard still holds the port, and this plugin does nothing of the job yet.
+   If this stays once Switchboard is off, another program uses the port: choose another under *Advanced*.
 4. **Turn Switchboard off** in Paseo's plugin list: deactivate it; remove it after the check (step 5,
    [Removing Switchboard](#removing-switchboard)). Its stop closes its listener, and this plugin takes over at its
    next try of the port (invariant TK4). A request that comes in that moment gets an error from Agent Vault's proxy;

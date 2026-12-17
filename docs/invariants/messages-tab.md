@@ -20,13 +20,14 @@ its two halves (the part took the keys over and wrote its record, the app never 
 document that does not set where the job is, since a saved copy always sets it; CONTRIBUTING.md, Known classes, "Files
 that belong together"),
 no button while waiting or with refused keys from Switchboard; once done More shows the copy's time, and Turn Off where
-it was turned on without Switchboard; none while the status is read or can't be read, with one sentence.
+nothing was copied (also where a Switchboard folder is found since); none while the status is read or can't be read,
+with one sentence.
 The status's own `unread` values (the server's boundary, TK5) count as can't be read: `phaseOf` maps them to `failed`,
 by exhaustive switches the type checker keeps complete, wherever the phase depends on them (where the job is; whether it
 came from Switchboard while it is not done; the copy's record and whether Switchboard is on the host while it is not
 here), the status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and
 nothing pins the document to this plugin while the part could not read the document (where it did and put the job here,
-MT6 pins it as before); once done, Turn Off is left out while where the job came from can't be read.
+MT6 pins it as before); once done, Turn Off is left out while the copy's record can't be read.
 Where Switchboard is not on the host (turned on without it, or turned off there) nothing speaks of Switchboard: while
 the part starts (the port not free yet) or its keys are refused Turn Off is offered (with refused keys the card
 says that a restart does not help until the keys are made anew), and no sentence of the table, of Connections (its list,
@@ -43,7 +44,7 @@ What every surface shows and allows comes from one table keyed by the phase plus
 `client/sb-phase.ts`): other tabs' one sentence and its jump, the Overview tiles' line and pill, the sentence above
 locked controls, the token form's lock and whether the document's controls can be used.
 No client file but `client/sb-phase.ts` reads the takeover's `switchboardFound`, `imported` or `state` or the document's
-`activeIn`, but for listed reads, each with what it decides (the takeover card's Copy Again, the done hint and
+`activeIn`, but for listed reads, each with what it decides (the takeover card's Copy Again, the done hint, Turn Off and
 the copy's time, how often a status is read again, the writes' own guards, the checklist's hints while the status is
 unread); in `client/sb-phase.ts` only `phaseOf`, `jobHere` and `writableDocument` read `activeIn` (`phaseView` goes by
 `jobHere`, which the module does not export), and the Connections tab, which reads no field of the takeover's status,
@@ -93,6 +94,7 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   and it is read again"
 - "L1, L2: where the part could not read whether Switchboard is on the host or the copy's record, no phase that depends
   on it is claimed"
+- "once done, Turn Off stays wherever nothing was copied, also once a Switchboard folder is found"
 - "MT1: no surface speaks of Switchboard where the job is not from it or the status is unread: Connections (list, map,
   pills, sheet), the takeover card, the listener's line and every refused write, in every phase"
 - "refused keys without Switchboard: the card says a restart does not help and the keys must be made anew, naming no

@@ -158,7 +158,8 @@ sentence and writes nothing. Nothing of Switchboard's is written, renamed or del
 become this plugin's keys (`switchboard/` in its data folder, as above) and are never shown, logged or sent; the
 settings values go to the app, which writes them into the messages document, which every connected app gets
 anyway (it holds no secret). The takeover keeps a record, `switchboard/takeover.json`: when, SHA-256 fingerprints
-of the three files and hashes of the parts the owner may change afterwards, never a key or a value.
+of the three files and hashes of the parts the owner may change afterwards (still written for the record's format;
+nothing reads them now), never a key or a value.
 
 The two plugins never do the job at once: the listen port is the lock. How the part waits for it, also with keys
 this start refused, is invariant TK4. With keys refused, new keys fix it (see the reference,

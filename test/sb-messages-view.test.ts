@@ -169,8 +169,9 @@ test("the takeover buttons follow the status RPC: a table over every state, wher
     }
     // Where the job came from: from Switchboard, turned on without it, or not known while what tells it is unread.
     const origin = found === "found" || copy === "copied" ? "switchboard" : found === "none" && copy === "new" ? "here" : "unknown";
-    // Once done, Turn Off only where the job was turned on here; from Switchboard, or while that is unknown, no button.
-    if (state === "active") return origin === "here" ? "done: more:turn-off" : "done: ";
+    // Once done, Turn Off wherever nothing was copied, whether a Switchboard folder is found or not; from Switchboard,
+    // or while the copy's record is unknown, no button.
+    if (state === "active") return copy === "new" ? "done: more:turn-off" : "done: ";
     if (origin === "unknown") return "null: ";
     // Turned on without Switchboard: Turn Off gives the job up, also while the part starts or its keys are refused.
     if (origin === "here") return state === "keys-refused" ? "keys-refused-alone: turn-off" : "starting: turn-off";
@@ -231,10 +232,18 @@ test("L1, L2: where the part could not read whether Switchboard is on the host o
     const status = statusOf({ ...patch, state: "inactive" });
     assert.equal(phaseView(off, read(status)).key, "failed", JSON.stringify(patch));
     assert.equal(phaseView(ON, read({ ...status, state: "keys-refused" })).key, "failed", JSON.stringify(patch));
-    // Once done the job is here: only Turn Off depends on where it came from, and it is not offered while unknown.
-    const done = takeoverView(ON, read({ ...status, state: "active" }), NOW.getTime());
-    assert.deepEqual([done.phase, done.more, done.hint], ["done", null, MESSAGES_TEXTS.takeover.done.unread]);
     assert.equal(phaseView(ON, read({ ...status, state: "active" })).tokenWritable, true);
+  }
+  // Once done the job is here: only Turn Off depends on where it came from, and it is not offered while the copy's
+  // record can't be read.
+  const done = takeoverView(ON, read(statusOf({ switchboardFound: "no", imported: { state: "unread" }, state: "active" })), NOW.getTime());
+  assert.deepEqual([done.phase, done.more, done.hint], ["done", null, MESSAGES_TEXTS.takeover.done.unread]);
+});
+
+test("once done, Turn Off stays wherever nothing was copied, also once a Switchboard folder is found", () => {
+  for (const switchboardFound of ["yes", "unread"] as const) {
+    const done = takeoverView({ ...ON, activeIn: "agent-vault" }, read(statusOf({ switchboardFound, imported: { state: "never" }, state: "active" })), NOW.getTime());
+    assert.deepEqual([done.phase, done.more?.action?.action, done.hint], ["done", "turn-off", MESSAGES_TEXTS.takeover.done.fresh], switchboardFound);
   }
 });
 
@@ -344,12 +353,15 @@ test("the takeover card's words in each phase: Title Case buttons, the steps, th
   assert.equal(unset.facts?.[3]?.value, "None");
   const waiting = takeoverView(ON, read(statusOf({ state: "waiting-for-switchboard" })), NOW.getTime());
   assert.deepEqual([waiting.title, waiting.busy, waiting.steps?.map((s) => s.state), waiting.actions], ["Waiting for Switchboard to stop", true, ["done", "done", "now"], []]);
+  // Also where Switchboard is already off or another program holds the port: the hint says what to do then.
+  assert.match(waiting.hint, /another program uses the port: choose another under Advanced/);
   const refused = takeoverView(ON, read(statusOf({ state: "keys-refused" })), NOW.getTime());
   assert.deepEqual([refused.phase, refused.hint, refused.actions], ["keys-refused", MESSAGES_TEXTS.takeover.keysRefusedAlone.hint, []]);
   const done = takeoverView(ON, read(STATUS), NOW.getTime());
   assert.deepEqual([done.steps, done.busy, done.title], [null, false, "Agent Vault does this job"]);
-  // Moved from Switchboard: remove it once the checklist is done; behind More only when the copy was made, no button.
-  assert.deepEqual([done.hint, done.more?.action], ["Once the checklist is done, remove Switchboard in Paseo's plugin list.", null]);
+  // Moved from Switchboard: remove it once the checklist is done, worded so it stays true once it is removed (a
+  // leftover folder still counts as found); behind More only when the copy was made, no button.
+  assert.deepEqual([done.hint, done.more?.action], ["Once the checklist is done, Switchboard can go: remove it in Paseo's plugin list if it is still there.", null]);
   assert.ok(done.more?.copiedAt !== null && done.more?.copiedAt !== undefined);
   const moved = takeoverView(ON, read(statusOf({ switchboardFound: "no" })), NOW.getTime());
   assert.deepEqual([moved.hint, moved.more?.action], ["Moved here from Switchboard.", null]);
@@ -1325,7 +1337,8 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase: the
- * takeover card's Copy Again and its done hint (each by whether Switchboard is found) and the copy's time (how often the listener is read
+ * takeover card's Copy Again and its done hint (each by whether Switchboard is found), its Turn Off (by whether nothing
+ * was copied) and the copy's time (how often the listener is read
  * again goes by `phaseView`, like its query key in client/sb-route-reads.ts; the status's pace is `statusPollMs` in
  * sb-phase.ts); the writes' own guards on the document as saved, and the copy's; and the checklist, which while the
  * status is unread says what the document alone says. A document that does not set where the job is was never
