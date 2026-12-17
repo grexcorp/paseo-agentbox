@@ -240,8 +240,27 @@ export function enabledSchedule(
   scheduleId: string,
   agentScheduleIds: ReadonlySet<string> = new Set(),
 ): ScheduleEntry | null {
+  return enabledEntry(scheduleEntries(settings), scheduleId, agentScheduleIds);
+}
+
+/**
+ * The document's schedule entries by ID, the first of an ID as `find` meets it: a map made once for many lookups
+ * (`enabledEntry`), never a walk over the document's schedules per lookup.
+ */
+export function scheduleEntries(settings: Pick<Settings, "schedules">): ReadonlyMap<string, ScheduleEntry> {
+  const byId = new Map<string, ScheduleEntry>();
+  for (const s of settings.schedules) if (!byId.has(s.scheduleId)) byId.set(s.scheduleId, s);
+  return byId;
+}
+
+/** `enabledSchedule` through the entries made once (`scheduleEntries`). */
+export function enabledEntry(
+  entries: ReadonlyMap<string, ScheduleEntry>,
+  scheduleId: string,
+  agentScheduleIds: ReadonlySet<string> = new Set(),
+): ScheduleEntry | null {
   if (scheduleId.trim() === "") return null;
-  const own = settings.schedules.find((s) => s.scheduleId === scheduleId);
+  const own = entries.get(scheduleId);
   if (own) return own;
   return agentScheduleIds.has(scheduleId) ? { scheduleId, push: true } : null;
 }

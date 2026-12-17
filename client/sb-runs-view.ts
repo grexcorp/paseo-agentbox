@@ -1,5 +1,5 @@
 import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type schedulesRpc, type TakeoverStatus } from "../shared/switchboard/rpc";
-import { enabledSchedule, type Settings } from "../shared/switchboard/settings";
+import { enabledEntry, scheduleEntries, type ScheduleEntry, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
 import { paseoTime } from "../shared/paseo-values";
@@ -256,21 +256,35 @@ function setUpBy(agent: ScheduleAgent, project: RunProject | null): { text: stri
 }
 
 /**
+ * The messages document as the tab's decisions read it: its `values`, and its schedule entries by ID, made once per view
+ * (`runsDoc`), so a decision per schedule Paseo lists looks its entry up instead of walking the document's schedules.
+ */
+export interface RunsDoc {
+  values: Settings;
+  entries: ReadonlyMap<string, ScheduleEntry>;
+}
+
+/** The document `values` for the tab's decisions, its schedule entries by ID made once (`scheduleEntries`). */
+export function runsDoc(values: Settings): RunsDoc {
+  return { values, entries: scheduleEntries(values) };
+}
+
+/**
  * Whether the schedule of `row` is tidied up: the owner switched it on, or it is an agent schedule, whatever its project
  * allows now. One whose mark could not be checked is tidied up only as the owner's: the part does not tell it either.
  */
-export function scheduleEnabled(values: Settings, row: Pick<ScheduleListRow, "id" | "agent">): boolean {
-  return row.agent === "yes" || values.schedules.some((s) => s.scheduleId === row.id);
+export function scheduleEnabled(doc: RunsDoc, row: Pick<ScheduleListRow, "id" | "agent">): boolean {
+  return row.agent === "yes" || doc.entries.has(row.id);
 }
 
 /** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
-export const pushOn = (values: Settings, scheduleId: string): boolean => enabledSchedule(values, scheduleId)?.push ?? true;
+export const pushOn = (doc: RunsDoc, scheduleId: string): boolean => enabledEntry(doc.entries, scheduleId)?.push ?? true;
 
 /**
  * Whether the owner's Hide Question for `row` still holds at `now`: the runs the list reads reach back to it, and none
  * of them that started later was silent. Before those runs, whether one was silent cannot be told.
  */
-function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boolean {
+function silentConfirmed({ values }: RunsDoc, row: ScheduleListRow, now: Date): boolean {
   if (!Object.hasOwn(values.silentConfirmed, row.id)) return false;
   // The answer keeps the last run's time as Paseo wrote it (`confirmSilent`).
   const confirmed = paseoTime(values.silentConfirmed[row.id]!);
@@ -283,13 +297,13 @@ function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boo
 type DoubtKind = "archive" | "error" | "silent";
 
 /** What the tab asks about schedule `row` while it is tidied up under `values`, at `now`, or null. */
-function doubtOf(row: ScheduleListRow, values: Settings, now: Date): DoubtKind | null {
-  if (!scheduleEnabled(values, row)) return null;
+function doubtOf(row: ScheduleListRow, doc: RunsDoc, now: Date): DoubtKind | null {
+  if (!scheduleEnabled(doc, row)) return null;
   const { recent } = row;
   if (recent[0] === "unchecked") return "archive";
   if (recent[0] === "error") return "error";
   if (recent.length < RECENT_RUNS || recent.some((result) => result !== "report")) return null;
-  return silentConfirmed(values, row, now) ? null : "silent";
+  return silentConfirmed(doc, row, now) ? null : "silent";
 }
 
 /**
@@ -298,8 +312,8 @@ function doubtOf(row: ScheduleListRow, values: Settings, now: Date): DoubtKind |
  * asks whether its prompt tells the agent to answer silent, unless the owner hid that question and it still holds at
  * `now`. `confirm`: the tab offers Hide Question.
  */
-export function scheduleDoubt(row: ScheduleListRow, values: Settings, now: Date): { kind: DoubtKind; text: string; confirm: boolean } | null {
-  const kind = doubtOf(row, values, now);
+export function scheduleDoubt(row: ScheduleListRow, doc: RunsDoc, now: Date): { kind: DoubtKind; text: string; confirm: boolean } | null {
+  const kind = doubtOf(row, doc, now);
   return kind === null ? null : { kind, text: RUNS_TEXTS.look[kind], confirm: kind === "silent" };
 }
 
@@ -314,8 +328,8 @@ export function neverRan(row: ScheduleListRow, runsRead: boolean): boolean {
 }
 
 /** Whether tidied up schedule `row` waits for its first run: it is tidied up and has never run (`neverRan`). */
-export function scheduleWaiting(row: ScheduleListRow, values: Settings, runsRead: boolean): boolean {
-  return scheduleEnabled(values, row) && neverRan(row, runsRead);
+export function scheduleWaiting(row: ScheduleListRow, doc: RunsDoc, runsRead: boolean): boolean {
+  return scheduleEnabled(doc, row) && neverRan(row, runsRead);
 }
 
 /**
@@ -323,8 +337,8 @@ export function scheduleWaiting(row: ScheduleListRow, values: Settings, runsRead
  * and is not tidied up, so switching Tidy up on or off neither adds nor removes the line; none once it has run, or
  * while the tab is not `active` for one that is not tidied up (no switch can fill the slot then).
  */
-export function waitSlot(row: ScheduleListRow, values: Settings, runsRead: boolean, active: boolean): "pill" | "empty" | "none" {
-  if (scheduleWaiting(row, values, runsRead)) return "pill";
+export function waitSlot(row: ScheduleListRow, doc: RunsDoc, runsRead: boolean, active: boolean): "pill" | "empty" | "none" {
+  if (scheduleWaiting(row, doc, runsRead)) return "pill";
   return active && neverRan(row, runsRead) ? "empty" : "none";
 }
 
@@ -333,8 +347,8 @@ export function waitSlot(row: ScheduleListRow, values: Settings, runsRead: boole
  * push, and for the owner's own schedule the two steps in Paseo to do before it runs (an agent writes its own
  * schedule's prompt).
  */
-export function waitingView(row: ScheduleListRow, values: Settings, runsRead: boolean, now: Date): { text: string; remind: string | null } | null {
-  if (!scheduleWaiting(row, values, runsRead) || doubtOf(row, values, now) !== null) return null;
+export function waitingView(row: ScheduleListRow, doc: RunsDoc, runsRead: boolean, now: Date): { text: string; remind: string | null } | null {
+  if (!scheduleWaiting(row, doc, runsRead) || doubtOf(row, doc, now) !== null) return null;
   return { text: RUNS_TEXTS.firstRun, remind: row.agent === "no" ? RUNS_TEXTS.remind : null };
 }
 
@@ -345,8 +359,8 @@ export function unlistedIds(enabled: readonly string[], listed: readonly { id: s
 }
 
 /** Paseo's schedules with those the tab has a question about at `now` first, otherwise in Paseo's order. */
-export function doubtsFirst<Row extends ScheduleListRow>(values: Settings, rows: readonly Row[], now: Date): Row[] {
-  const doubted = (row: Row) => doubtOf(row, values, now) !== null;
+export function doubtsFirst<Row extends ScheduleListRow>(doc: RunsDoc, rows: readonly Row[], now: Date): Row[] {
+  const doubted = (row: Row) => doubtOf(row, doc, now) !== null;
   return [...rows.filter(doubted), ...rows.filter((row) => !doubted(row))];
 }
 
@@ -471,9 +485,11 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
   if (list !== null && !list.listed) notices.push({ key: "unlisted", text: RUNS_TEXTS.unlisted });
   if (list !== null && list.listed && !list.runsRead) notices.push({ key: "runs", text: RUNS_TEXTS.runsUnread });
 
-  const ordered = doubtsFirst(values, rows, now);
+  // The document's schedules looked up through one map for the whole view, not walked per schedule Paseo lists.
+  const doc = runsDoc(values);
+  const ordered = doubtsFirst(doc, rows, now);
   const looks: LookRow[] = ordered.flatMap((row): LookRow[] => {
-    const doubt = scheduleDoubt(row, values, now);
+    const doubt = scheduleDoubt(row, doc, now);
     if (doubt === null) return [];
     const pill: Pill = doubt.kind === "error" ? { tone: "danger", word: RUNS_TEXTS.look.failed } : { tone: "warning", word: RUNS_TEXTS.look.pill };
     return [
@@ -508,18 +524,18 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
   }
 
   const runs = ordered.map((row): RunRow => {
-    const enabled = scheduleEnabled(values, row);
-    const waitView = waitingView(row, values, runsRead, now);
+    const enabled = scheduleEnabled(doc, row);
+    const waitView = waitingView(row, doc, runsRead, now);
     const project = projectOf(row);
     const hint = [cadenceInWords(row, zone), lastRunText(row.lastRun, now), row.agent === "yes" ? RUNS_TEXTS.byAgent : null];
-    const push = pushOn(values, row.id);
+    const push = pushOn(doc, row.id);
     return {
       id: row.id,
       agent: row.agent === "yes",
       name: row.name ?? row.id,
       project,
       hint: hint.filter((part) => part !== null).join(" · "),
-      wait: waitSlot(row, values, runsRead, active),
+      wait: waitSlot(row, doc, runsRead, active),
       // Only the owner's own schedule can be switched: not an agent's, nor one whose mark could not be checked.
       tidy: { on: enabled, word: row.agent === "yes" ? RUNS_TEXTS.tidy.agent : RUNS_TEXTS.tidy.owner, locked: row.agent !== "no" || !active },
       more: {
@@ -534,8 +550,8 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
   });
 
   const { counts, timed } = summaryClaim(list, failed, () => ({
-    tidied: rows.filter((row) => scheduleEnabled(values, row)).length,
-    waiting: rows.filter((row) => scheduleWaiting(row, values, runsRead)).length,
+    tidied: rows.filter((row) => scheduleEnabled(doc, row)).length,
+    waiting: rows.filter((row) => scheduleWaiting(row, doc, runsRead)).length,
     looks: looks.length,
   }));
   const at = updatedAt === null || !timed ? null : updatedAt;

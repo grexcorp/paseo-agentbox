@@ -101,3 +101,17 @@ told, and its Tidy up stays locked.
   mark not told as the owner's either" (`test/sb-schedule-list.test.ts`)
 - "A-N6: a schedule whose mark could not be checked is neither an agent's nor the owner's: not You, in Paseo, its Tidy
   up locked, tidied up only as the document says" (`test/sb-runs-view.test.ts`)
+
+### RT7
+
+The tab and its tile look each schedule Paseo lists up in the document's schedules through a map made once per view
+(`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), the first entry of an ID
+as a walk meets it and none for a blank ID, never by a walk over the document's schedules per schedule; so their work
+is linear in Paseo's list, which has no cap.
+
+**Test:**
+
+- "RT7: the tab and its tile at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 schedules Paseo
+  lists, with the document's schedules at their cap" (`underOnLongList` in `test/linear-cost.ts`)
+- "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
+  first of an ID, none for a blank one"

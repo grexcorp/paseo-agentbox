@@ -832,13 +832,15 @@ before any work on its services, never cutting it (A10), and the conflict check 
 through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so
 `expandEntries`, the switches of `shared/assignment.ts` and `findConflicts` are linear in the members and the services
 chosen and stand in a cost test at `MAX_CATALOG` (A9).
+Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view
+(`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), never by a walk over
+them per schedule, and stand in a cost test (RT7).
 Open, each planned for a pull request of its own: the plugin's own files are read to their end without a size bound (`server/credentials.ts`,
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
 `readPrivateFile`; server side); the views not in a cost test yet, each with a walk over one list per item of another
 (planned for each: its lookups through a map made once per view, as `projectIndex` does, and its cost test): a
 project's sheet and the lines of removed projects walk the projects and the rules per route (`sheetView` and `leftOf` in
-`client/connections-sheet-view.ts`), Scheduled runs and its tile walk the document's schedules per schedule Paseo
-lists (`runsView`, `runsTile`), a route's state walks the rules and the notes per route (`pairRule` and `notesOf`,
+`client/connections-sheet-view.ts`), a route's state walks the rules and the notes per route (`pairRule` and `notesOf`,
 through `routeState`), and the Agent Vault tab's project rows, headline and picker walk the catalog per entry and per
 bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 
@@ -880,6 +882,10 @@ bundle (`describeAssignment`, `bundleGroups`, `BundlePicker`).
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
   one byte" in `test/sb-private-file.test.ts`
 - A9 (`test/assignment.cost.test.ts`, `underOnLongList`) and A10 (`test/infisical-client.test.ts`)
+- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile at the schema's limits are made in a fixed budget:
+  1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
+  "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
+  first of an ID, none for a blank one"
 
 ### A port that refuses, or reads otherwise, what the original took, without saying so
 
