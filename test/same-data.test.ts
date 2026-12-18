@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { sameData } from "../shared/same-data";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 
 const PAIRS: ReadonlyArray<readonly [unknown, unknown]> = [
   [null, null],
@@ -156,14 +156,11 @@ test("sameData: a Map is compared by its entries, not by itself", () => {
 });
 
 /**
- * Lines and placed nodes as many, and the budget in milliseconds of comparing two equal copies: twice a map's at the
- * schema's limits (1000 projects with 50 services each are about 51,000 of each). Measured on a quiet machine: about 7
- * and 85 ms; with its Maps compared entry against entry, the first took 4.8 s.
+ * Lines and placed nodes as many, compared as two equal copies: up to twice a map's at the schema's limits (1000
+ * projects with 50 services each are about 51,000 of each). With its Maps compared entry against entry, 10,000 took
+ * 4.8 s.
  */
-const SIZES: ReadonlyArray<[number, number]> = [
-  [10_000, 40],
-  [100_000, 400],
-];
+const SIZES = [10_000, 100_000];
 
 test("sameData: its work is linear in the size of the data: two equal lists and Maps of 100,000 entries each, twice a map's at the schema's limits", () => {
   const data = (n: number) => {
@@ -182,5 +179,5 @@ test("sameData: its work is linear in the size of the data: two equal lists and 
     );
     return [{ edges, nodes, ratio: 2 }, structuredClone({ edges, nodes, ratio: 2 })] as const;
   };
-  underOnLongList("sameData", "entries in each list", SIZES, data, ([a, b]) => assert.ok(sameData(a, b)));
+  linearOnLongList("sameData", "entries in each list", SIZES, data, ([a, b]) => assert.ok(sameData(a, b)));
 });

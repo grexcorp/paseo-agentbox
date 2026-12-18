@@ -256,14 +256,14 @@ server's notes, a list the RPC does not cap, far past them.
 
 **Test:**
 
-- "MT7: routeStates is made in a fixed budget with the server's notes far past the rules, and with the rules at
+- "MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules up to
   MAX_LIST, each incomplete"
-- "MT7: the checklist is made in a fixed budget with the server's notes far past the rules, and with the rules at
+- "MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules up to
   MAX_LIST, each incomplete"
-- "MT7: the overview's messages tile is made in a fixed budget with the server's notes far past the rules, and with
-  the rules at MAX_LIST, each incomplete"
-- "MT7: the Connections model's routes are made in a fixed budget with the server's notes far past the rules, and with
-  the rules at MAX_LIST, each incomplete"
+- "MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the
+  rules up to MAX_LIST, each incomplete"
+- "MT7: the Connections model's routes are made in linear time with the server's notes far past the rules, and with the
+  rules up to MAX_LIST, each incomplete"
 - "MT7: the rules per pair from one index decide exactly as the walk over all rules: for any rules, doubled, incomplete
   or within one project, and every pair"
 - "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds, and every route's state
