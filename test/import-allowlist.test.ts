@@ -649,11 +649,10 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/colors.ts": [
       "ButtonKind",
       "Tone",
+      "accountLineColor",
       "cardLineColor",
       "mapLineColors",
-      "markColors",
       "openCardEdge",
-      "pillColors",
       "routeLineColor",
       "strongerColors",
     ],
@@ -873,7 +872,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "resetOffered",
       "updateChanged",
     ],
-    "client/shapes.ts": ["ACCOUNT_MARK", "CARD_RADIUS", "PROJECT_MARK", "SMALL_RADIUS"],
+    "client/shapes.ts": ["CARD_RADIUS", "PROJECT_MARK", "SMALL_RADIUS", "accountMarkRoom"],
     "client/soft.tsx": ["SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
     "client/type-scale.ts": ["TypeScale", "typeScale"],
@@ -905,6 +904,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "StatusPill",
       "SummaryLine",
       "Tile",
+      "ToneIcon",
       "WordSlot",
       "fieldStyle",
       "usePhone",
@@ -1298,4 +1298,91 @@ test("L12: the import allowlist refuses SVG in every form: react-native-svg impo
   );
   for (const group of Object.keys(ALLOWED) as Group[])
     assert.ok(!Object.hasOwn(ALLOWED[group], "react-native-svg") && !Object.hasOwn(ALLOWED[group], INTRINSIC), group);
+});
+
+/**
+ * The measures of the More line, the pills and the account mark: only the building blocks of `client/visuals.tsx` and
+ * its friends reach them, so a screen draws a More line, a pill or an account's mark only as `Facts`, `StatusPill`,
+ * `CountPill`, `ToneIcon`, `AccountMark` or `AccountPiece`.
+ */
+const BLOCKS_ONLY: Readonly<Record<string, readonly string[]>> = {
+  "client/shapes.ts": [
+    "ACCOUNT_MARK",
+    "MORE_BLEED",
+    "MORE_CHEVRON",
+    "MORE_GAP",
+    "MORE_LABEL",
+    "MORE_LINE",
+    "moreLabel",
+  ],
+  "client/colors.ts": ["markColors", "pillColors"],
+};
+
+test("L12: the import allowlist keeps the More line's, the pills' and the account mark's measures to the building blocks, in every form a view sized as a More line took", () => {
+  const cases: Array<[string, string, string]> = [
+    // The forms of the old More size check: a view sized by MORE_LINE, MORE_LABEL or moreLabel, however named.
+    [
+      "more-line.tsx",
+      `import { MORE_LINE } from "./shapes";\nexport const a = { minHeight: MORE_LINE };\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    [
+      "more-label-renamed.tsx",
+      `import { MORE_LABEL as w } from "./shapes";\nexport const a = { width: w };\n`,
+      "client/shapes.ts: MORE_LABEL",
+    ],
+    [
+      "more-label-member.tsx",
+      `import * as shapes from "./shapes";\nexport const a = { width: shapes.MORE_LABEL - 4 };\n`,
+      "client/shapes.ts: MORE_LABEL",
+    ],
+    [
+      "more-line-const.tsx",
+      `import { MORE_LINE } from "./shapes";\nconst tall = MORE_LINE;\nconst minHeight = tall;\nexport const a = { minHeight };\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    [
+      "more-label-call.tsx",
+      `import { moreLabel as w } from "./shapes";\nexport const a = (scale: never) => ({ width: w(scale) });\n`,
+      "client/shapes.ts: moreLabel",
+    ],
+    [
+      "more-label-member-call.tsx",
+      `import * as shapes from "./shapes";\nexport const a = (scale: never) => ({ width: shapes.moreLabel(scale) });\n`,
+      "client/shapes.ts: moreLabel",
+    ],
+    [
+      "more-gap.tsx",
+      `import { MORE_GAP } from "./shapes";\nexport const a = { width: MORE_GAP };\n`,
+      "client/shapes.ts: MORE_GAP",
+    ],
+    // A pill or an account's mark drawn by hand: its colours and its size.
+    [
+      "pill-colors.tsx",
+      `import { pillColors } from "./colors";\nexport const a = (c: never) => pillColors("warning", c).fill;\n`,
+      "client/colors.ts: pillColors",
+    ],
+    [
+      "mark-colors.tsx",
+      `import * as colors from "./colors";\nexport const a = (c: never) => colors["markColors"](0, c).fill;\n`,
+      "client/colors.ts: markColors",
+    ],
+    [
+      "account-mark.tsx",
+      `const { ACCOUNT_MARK: m } = require("./shapes");\nexport const a = { width: m.size };\n`,
+      "client/shapes.ts: ACCOUNT_MARK",
+    ],
+  ];
+  const found = refusedIn(cases.map(([name, code]) => [name, code]));
+  assert.deepEqual(
+    cases.flatMap(([name, , refused], i) => (found[i]!.includes(refused) ? [] : [`${name}: ${found[i]!.join(", ")}`])),
+    [],
+  );
+  for (const group of ["state", "screens"] as const)
+    for (const [module, names] of Object.entries(BLOCKS_ONLY))
+      assert.deepEqual(
+        names.filter((name) => ALLOWED[group][module]?.includes(name) ?? false),
+        [],
+        `${group}: ${module}`,
+      );
 });

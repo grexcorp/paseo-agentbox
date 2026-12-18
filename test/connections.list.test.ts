@@ -2257,7 +2257,10 @@ test("the tiles: the fourth counts the routes and marks in the warning colour th
   );
   assert.ok(nodesIn(tile).some((n) => ts.isConditionalExpression(n) && printed(n.condition) === "tile.attention"));
   const mark = screenFunction(SCREEN(), "LookMark");
-  assert.deepEqual(initializers(mark, "warning").map(printed), ['pillColors("warning", theme.colors)']);
+  assert.deepEqual(
+    jsxIn(mark, "ToneIcon").map((e) => [e.attributes.get("tone"), e.attributes.get("name")]),
+    [['"warning"', undefined]],
+  );
   assert.deepEqual(
     returnedJsx(mark).map((e) => e.attributes.get("accessibilityLabel")),
     ["CONNECTION_TEXTS.needsLook"],

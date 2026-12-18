@@ -7,15 +7,7 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { sameData } from "../shared/same-data";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { useBoxList } from "./box-list";
-import {
-  cardLineColor,
-  mapLineColors,
-  markColors,
-  openCardEdge,
-  pillColors,
-  routeLineColor,
-  strongerColors,
-} from "./colors";
+import { accountLineColor, cardLineColor, mapLineColors, openCardEdge, routeLineColor, strongerColors } from "./colors";
 import {
   connectionsView,
   type AccountPart,
@@ -89,6 +81,7 @@ import {
   ProjectName,
   StateDot,
   StateLine,
+  ToneIcon,
   usePhone,
 } from "./visuals";
 
@@ -454,10 +447,9 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
 
 /** The mark of something that needs a look (a route that does not work): the warning icon, in the warning colour, read as its words. */
 function LookMark({ size, theme }: { size: number; theme: PluginTheme }) {
-  const warning = pillColors("warning", theme.colors);
   return (
     <View accessible accessibilityLabel={CONNECTION_TEXTS.needsLook}>
-      <Icon name={warning.icon} size={size} color={warning.text} />
+      <ToneIcon tone="warning" size={size} theme={theme} />
     </View>
   );
 }
@@ -1293,7 +1285,7 @@ function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap
       : !line.strong
         ? colors.faint
         : line.slot !== null
-          ? markColors(line.slot, theme.colors).fill
+          ? accountLineColor(line.slot, theme.colors)
           : colors.strong;
   return (
     <View
@@ -1456,7 +1448,7 @@ function MapNodeButton({
         ) : null}
         {node.within !== null ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Icon name="Repeat" size={scale.px(14)} color={pillColors(node.within.tone, theme.colors).text} />
+            <ToneIcon tone={node.within.tone} name="Repeat" size={scale.px(14)} theme={theme} />
           </View>
         ) : null}
         {node.look ? (

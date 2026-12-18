@@ -3,7 +3,7 @@ import { MAX_LIST } from "../shared/switchboard/settings";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Columns } from "./connections-list";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { ACCOUNT_MARK } from "./shapes";
+import { accountMarkRoom } from "./shapes";
 import type { TypeScale } from "./type-scale";
 
 /*
@@ -106,7 +106,7 @@ const COMPACT_GAP = 10;
 
 /** The least an account column of a compact row gets: the account's mark, the gap after it and eight characters of its name. */
 export function accountLeast(s: TypeScale): number {
-  return s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap + 8 * glyph(s);
+  return accountMarkRoom(s) + 8 * glyph(s);
 }
 
 /** Which of the columns a row of the list by projects has; each is left out without its data. */

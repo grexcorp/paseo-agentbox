@@ -1099,16 +1099,17 @@ holds the stronger colours, and refuses them handed on, with each file's line ta
 (`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript checker, also
 through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
 declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker
-through the type scale's `px` and the variables a size names; L1's More check (a view sized by `MORE_LINE` or
-`MORE_LABEL` under any import name, and a More's lines found by type and handed only to `Facts`); L1's shape of the
+through the type scale's `px` and the variables a size names; L1's More check (a More's lines found by type and
+handed only to `Facts`); L1's shape of the
 panel and of a line; L4's account piece without a mark; L8's map node name; the check that a `WordSlot` hides its
 sizers and that none of them can be pressed or focused, following the consts its sizers name (`test/look.test.ts`);
 L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import name, through a namespace or run-time
 import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
 name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
 client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
-files, and a member or destructured name of what `require()` and `import()` return, to its module
-(`test/import-allowlist.test.ts`); TH3's check of the threads screen's
+files, and a member or destructured name of what `require()` and `import()` return, to its module,
+and keeps a More line's, a pill's and an account mark's measures to the building blocks, so a view sized as a More
+line is refused by its import (`test/import-allowlist.test.ts`); TH3's check of the threads screen's
 registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the tests
 (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's
@@ -1181,7 +1182,7 @@ way.
   type size check finds a text size or line height written by hand, however it is written", "L10: the field height
   check finds a text field whose height does not grow with its text, however its style is written", "L2's check reads
   code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
-  the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed elsewhere",
+  the More check finds a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
   focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
   (`test/look.test.ts`)
@@ -1193,8 +1194,9 @@ way.
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,
-  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group"
-  (`test/import-allowlist.test.ts`)
+  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import
+  allowlist keeps the More line's, the pills' and the account mark's measures to the building blocks, in every form a
+  view sized as a More line took" (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
 - "L6: the label check reads a literal given to titleCase or asWritten as written, follows a shorthand, and follows a
