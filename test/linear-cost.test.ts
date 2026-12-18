@@ -1,10 +1,11 @@
 // The cost checks of test/linear-cost.ts count the work they time, and only it: not the time the thread waits while
-// another process (a test file running beside this one) has the core.
+// another process (a test file running beside this one) has the core. And they tell linear work (n log n too) from
+// quadratic work by how its time grows, on any machine and with a busy neighbour beside them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { overBudget, threadMs } from "./linear-cost";
-
-const SIZES: ReadonlyArray<[number, number]> = [[1, 10]];
+import { spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { CPU_GRAIN_MS, linearOnLongList, overGrowth, threadMs, workMs } from "./linear-cost";
 
 /** Holds the thread off the core for `ms`, as a busy neighbour does: the time passes, the thread does no work. */
 function offCore(ms: number): void {
@@ -22,24 +23,47 @@ function busy(ms: number, clock: () => number = threadMs): void {
   while (clock() - started < ms);
 }
 
+/** `n` numbers in no order, the same on every run. */
+const numbers = (n: number): Float64Array => Float64Array.from({ length: n }, (_, i) => (i * 7919) % 10_007);
+
+/** One pass over the list. */
+const linear = (list: Float64Array): number => {
+  let sum = 0;
+  for (const x of list) sum += x;
+  return sum;
+};
+
+/** A sorted copy of the list: n log n, as a sort in a view is. */
+const sorted = (list: Float64Array): Float64Array => Float64Array.from(list).sort();
+
+/** For each item, a walk over the items before it: quadratic, as a lookup by a walk per item is. */
+const quadratic = (list: Float64Array): number => {
+  let sum = 0;
+  for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) sum += list[j] ?? 0;
+  return sum;
+};
+
+/** The three works, each at sizes where it takes about a millisecond at the smallest. */
+function checkWorks(): void {
+  assert.equal(overGrowth([100_000, 1_000_000], numbers, linear), null, "linear");
+  assert.equal(overGrowth([30_000, 300_000], numbers, sorted), null, "n log n");
+  const over = overGrowth([1_000, 10_000], numbers, quadratic);
+  assert.ok(over !== null, "quadratic passed");
+  assert.equal(over.small, 1_000);
+  assert.equal(over.large, 10_000);
+  assert.ok(over.largeMs > over.bound, `${over.largeMs} ms against ${over.bound} ms`);
+}
+
 test("a cost check does not count the time its thread is off the core", () => {
-  assert.equal(
-    overBudget(
-      SIZES,
-      () => null,
-      () => offCore(30),
-    ),
-    null,
-  );
+  const ms = workMs(() => offCore(30));
+  // The thread's CPU clock moves in steps of its grain: each of the two readings may lag the work by one.
+  assert.ok(ms <= 2 * CPU_GRAIN_MS + 1 && ms < 30, `${ms} ms, grain ${CPU_GRAIN_MS} ms`);
 });
 
 test("a cost check counts the time its own work takes", () => {
-  const over = overBudget(
-    SIZES,
-    () => null,
-    () => busy(30),
-  );
-  assert.ok(over !== null && over.best >= 30, `best ${over?.best}`);
+  // busy reads the same CPU clock, whose reading may lag the work by its grain: a grain more makes 30 ms of work.
+  const ms = workMs(() => busy(30 + CPU_GRAIN_MS));
+  assert.ok(ms >= 30, `${ms} ms`);
 });
 
 test("busy works until a difference of its clock's readings reaches its milliseconds, rounding included", () => {
@@ -53,5 +77,26 @@ test("busy works until a difference of its clock's readings reaches its millisec
     const started = clock();
     busy(30, clock);
     assert.ok(last - started >= 30, `from ${startUs} µs: ${last - started} ms`);
+  }
+});
+
+test("a cost check passes linear and n log n work and fails quadratic work, naming the sizes, both times and the bound", () => {
+  checkWorks();
+  assert.throws(
+    () => linearOnLongList("a walk per item", "items", [1_000, 10_000], numbers, quadratic),
+    /^AssertionError.*a walk per item: [\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over the bound of [\d.]+ ms/,
+  );
+});
+
+test("a cost check passes linear and n log n work and fails quadratic work with a busy neighbour on every core", async () => {
+  const neighbours = Array.from({ length: availableParallelism() }, () =>
+    spawn(process.execPath, ["-e", "for (;;);"], { stdio: "ignore" }),
+  );
+  try {
+    await Promise.all(neighbours.map((n) => new Promise((resolve) => n.once("spawn", resolve))));
+    offCore(100);
+    checkWorks();
+  } finally {
+    for (const n of neighbours) n.kill();
   }
 });
