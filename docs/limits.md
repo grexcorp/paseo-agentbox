@@ -60,3 +60,34 @@
 - Rarely, an agent a message started stays open in the target project: when the plugin stops while it handles the
   message, or when Paseo refuses to archive it (the log says so). Whether it can still reply, its thread record
   decides (invariant SX7); archive it by hand.
+
+## Boxes: what Paseo runs on the host
+
+Checked in the code of Paseo 0.21.1 (`@getpaseo/server`). A box only covers what Paseo starts through a hook with a
+launch wrap. These run on the host as the daemon user, and no plugin hook reaches them:
+
+- Provider checks. Claude Code and Codex must be installed on the host too, also when every agent runs in a box:
+  Paseo looks them up on the host (`which`, then `--version`) and refuses to open an agent whose command it does not
+  find there. Their model lists, `codex app-server` for archive and import, and `claude --version` run unwrapped.
+- Draft agents. While the app lists the slash commands or controls of an agent not yet started, Paseo starts Claude
+  Code (or `codex app-server`) unwrapped in the project folder, and Claude Code reads the project's settings there.
+- Paseo's own Git. Paseo runs `git` in every project and worktree folder: at start, every 5 minutes, on file changes,
+  a `fetch` every 3 minutes, and for commit, merge, pull, push and worktree actions. Git reads the repository's own
+  configuration, so filters, hooks, `core.sshCommand` and `credential.helper` written by an agent run on the host.
+  Paseo turns off only `core.fsmonitor`. No setting turns Paseo's Git off, and a plugin cannot change which `git` it
+  starts or its environment. `GIT_CEILING_DIRECTORIES` does not stop it: Git still finds the `.git` of the folder it
+  starts in.
+- `paseo.json`. `worktree.servicePorts.portScript` runs as a program, without a hook, each time a service script
+  starts. `command.run.before` reaches only `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go
+  through `terminal.create.before`.
+- Worktrees. The built-in plugin `worktree-include` copies the files listed in `.worktreeinclude` into each new
+  trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
+  worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
+  same way.
+
+The launch wrap itself:
+
+- Claude Code and Codex both take the wrap and both take an appended system prompt.
+- Paseo asks the plugins' `agent.open.before` hooks in the order of their ids, and the first wrap set stays. When a
+  later plugin sets a different one, the open fails, and the plugin that set the first wrap is not told: there is no
+  event and no agent state for it.

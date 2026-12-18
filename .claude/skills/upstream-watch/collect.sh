@@ -138,6 +138,13 @@ paseo_side() {
     packages/server/src/server/agent/agent-run-state.ts packages/server/src/server/agent/agent-prompt.ts || return 1
   diff_to paseo "$from" "$newest" paseo-model-ref.diff packages/server/src/server/agent/mcp-shared.ts \
     packages/server/src/server/agent/create-agent/create.ts || return 1
+  diff_to paseo "$from" "$newest" paseo-host-unhooked.diff packages/server/src/utils/run-git-command.ts \
+    packages/server/src/utils/git-repository-discovery.ts packages/server/src/server/workspace-git-service.ts \
+    packages/server/src/server/workspace-git-fetch.ts packages/server/src/server/workspace-service-port-allocator.ts \
+    packages/server/src/server/command-run-hook.ts packages/server/src/utils/worktree.ts plugins/worktree-include \
+    packages/server/src/executable-resolution packages/server/src/server/agent/provider-registry.ts \
+    packages/server/src/server/agent/providers/claude/agent.ts \
+    packages/server/src/server/agent/providers/codex-app-server-agent.ts || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
   notes getpaseo/paseo "$run/paseo-new.txt" paseo-notes

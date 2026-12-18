@@ -115,6 +115,19 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   kept in its group as `project:ID`, which only takes IDs of `PROJECT_ID_PATTERN` (`shared/box-groups.ts`),
   and the folded sections are kept per host ID (at most 256 characters, `client/collapsed.ts`). A new ID or
   another shape drops such a row from its group or unfolds the sections; nothing else depends on it.
+- **Paseo, what runs on the host past the boxes** (`docs/limits.md`, "Boxes: what Paseo runs on the host", as of
+  0.21.1; no plugin code yet, the facts decide how built-in boxes are built) (premise `host-runs-unhooked`:
+  `packages/server/src/utils/run-git-command.ts`, `packages/server/src/utils/git-repository-discovery.ts`,
+  `packages/server/src/server/workspace-git-service.ts`, `packages/server/src/server/workspace-git-fetch.ts`,
+  `packages/server/src/server/workspace-service-port-allocator.ts`, `packages/server/src/server/command-run-hook.ts`,
+  `packages/server/src/utils/worktree.ts`, `plugins/worktree-include`, `packages/server/src/executable-resolution`,
+  `packages/server/src/server/agent/provider-registry.ts`, `packages/server/src/server/agent/agent-manager.ts`,
+  `packages/server/src/server/agent/providers/claude/agent.ts`,
+  `packages/server/src/server/agent/providers/codex-app-server-agent.ts`): Paseo's own Git, `portScript`,
+  `worktree-include`, the provider checks and the draft listings run on the host without a hook; `command.run.before`
+  reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
+  tells no plugin. A hook or a setting that reaches one of them, or a new thing run on the host without a hook, is a
+  finding.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
   `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;
