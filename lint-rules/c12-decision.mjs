@@ -9,8 +9,8 @@
 // `.reload(` or `.send(` outside `goOn` and the reopen RPC (`host.handle(claudeReopenRpc, ...)`); a `.setOverride(`
 // with a value other than null outside `move`; a `move`, `wait` or `goOn` that takes no `Decided` first (or second,
 // after the Paseo calls) or does not call `staleBecause`; and an await in `onTurnFailed`, `resumeWaiting`,
-// `accountForOpen` or `goOn` that is not `await step(...)`. Who writes a wait is checked in
-// test/claude.model.test.ts. It takes `await (step(...))` (the brackets are not in the tree) and counts a private
+// `accountForOpen` or `goOn` that is not `await step(...)`. Who writes a wait is checked by
+// invariant/c12-waiting. It takes `await (step(...))` (the brackets are not in the tree) and counts a private
 // field of a class nested in `Decided`.
 const FUNCTIONS = [
   "move",
