@@ -4,24 +4,9 @@
 // is no floor: a remaining time is never raised to a least amount after the deadline, as a floor once let fast calls
 // begin, decide and write on after their limit (docs/classes/request-without-deadline.md). The one named exception is
 // `cleanup`, a fixed time for clean-up that must run after the deadline (revoking the connection test's session).
-// `test/deadline-source.test.ts` keeps every other clock reading for a time limit out of `server/` and `shared/`.
-
-/** A clock in ms that never goes back, and a timer on it; the monotonic one unless replaced for tests. */
-export interface Clock {
-  now(): number;
-  /** Runs `fire` once after `ms` and returns what cancels it. */
-  timer(ms: number, fire: () => void): () => void;
-}
-
-/** `performance.now()` and a timer that does not keep the process alive. */
-export const MONOTONIC: Clock = {
-  now: () => performance.now(),
-  timer: (ms, fire) => {
-    const handle = setTimeout(fire, ms);
-    handle.unref?.();
-    return () => clearTimeout(handle);
-  },
-};
+// It reads its time and sets its timers through a `Clock` (`server/time.ts`), the real one unless a test hands in
+// another; `test/deadline-source.test.ts` keeps every other clock reading out of `server/` and `shared/`.
+import { REAL_CLOCK, type Clock } from "./time";
 
 /** What a deadline answers once it has run out, or once a call's limit under it has passed: a fixed text. */
 export class DeadlineError extends Error {
@@ -55,13 +40,13 @@ export class Deadline {
     this.cancel = Number.isFinite(ms) ? clock.timer(ms, () => this.runOut()) : NOTHING;
   }
 
-  /** A deadline `ms` from now, on `clock` (the monotonic one by default). */
-  static start(ms: number, clock: Clock = MONOTONIC): Deadline {
+  /** A deadline `ms` from now, on `clock` (the real one by default). */
+  static start(ms: number, clock: Clock = REAL_CLOCK): Deadline {
     return new Deadline(ms, clock);
   }
 
   /** A deadline that never runs out: each call keeps only its own limit. */
-  static none(clock: Clock = MONOTONIC): Deadline {
+  static none(clock: Clock = REAL_CLOCK): Deadline {
     return new Deadline(Infinity, clock);
   }
 

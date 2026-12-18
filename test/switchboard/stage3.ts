@@ -6,7 +6,7 @@ import type { TestContext } from "node:test";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
 import { inProcessPaseo, installFakePaseo, type CliCall, type FakePaseo, type InProcessAnswer } from "./fake-paseo";
 import { createHost, type FakeProject, type Host, type PartOptions } from "./harness";
-import { MONOTONIC } from "../../server/deadline";
+import { REAL_CLOCK } from "../../server/time";
 import { addRun } from "./runs";
 import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start } from "./stage2";
 
@@ -117,7 +117,7 @@ export async function ready(
 }
 
 /**
- * How the in-process fake answers: `ls` after `lsMs` by the clock of the RPC's `Deadline` (`MONOTONIC`); "hang"
+ * How the in-process fake answers: `ls` after `lsMs` by the clock of the RPC's `Deadline` (`REAL_CLOCK`); "hang"
  * never; for `create`, "made-then-hang" makes the schedule, then never answers, like `created-then` "hang".
  */
 export interface InProcessPlan {
@@ -130,7 +130,7 @@ export interface InProcessPlan {
 /**
  * The fake `paseo` inside the test process for one test, answering as Paseo at once until the test
  * changes `plan`; its `exec` goes to `ready`. No call starts a process, so no call's duration grows with
- * the machine's load: an `ls` takes `plan.lsMs` by the clock of the RPC's `Deadline` (`MONOTONIC`), and only a
+ * the machine's load: an `ls` takes `plan.lsMs` by the clock of the RPC's `Deadline` (`REAL_CLOCK`), and only a
  * call that hangs meets its time limit. A test with a short CLI time limit uses it, so that only the call meant to
  * meet the limit does.
  */
@@ -151,14 +151,14 @@ export function inProcess() {
 }
 
 /**
- * Resolves once `MONOTONIC.now()`, the clock the RPC's one time limit (its `Deadline`) is kept on, has moved `ms` on.
+ * Resolves once `REAL_CLOCK.now()`, the clock the RPC's one time limit (its `Deadline`) is kept on, has moved `ms` on.
  * A plain `setTimeout(ms)`, or a wait on `Date.now()`, which counts whole ms, can end before `ms` have passed by that
  * clock, which leaves the next call up to 1 ms more of the RPC's limit than the test allows for.
  */
 export function monotonicDelay(ms: number): Promise<void> {
-  const until = MONOTONIC.now() + ms;
+  const until = REAL_CLOCK.now() + ms;
   return new Promise((resolve) => {
-    const step = () => (MONOTONIC.now() >= until ? resolve() : setTimeout(step, until - MONOTONIC.now()));
+    const step = () => (REAL_CLOCK.now() >= until ? resolve() : setTimeout(step, until - REAL_CLOCK.now()));
     step();
   });
 }
