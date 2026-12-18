@@ -1236,13 +1236,12 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
       "client/shapes.ts: MORE_LINE",
     ],
     ["chain-d.tsx", `import { Line } from "./chain-c";\nexport const a = Line;\n`, "client/shapes.ts: MORE_LINE"],
-    ["chain-e.tsx", `export * from "./shapes";\n`, "client/shapes.ts: *"],
     [
-      "chain-f.tsx",
-      `import { MORE_LINE } from "./chain-e";\nexport const a = MORE_LINE;\n`,
+      "chain-e.tsx",
+      `import { MORE_LINE } from "./export-all";\nexport const a = MORE_LINE;\n`,
       "client/shapes.ts: MORE_LINE",
     ],
-    ["chain-g.tsx", `import * as ui from "./chain-a";\nexport const a = ui.Face;\n`, `${UI}: ProjectIcon`],
+    ["chain-f.tsx", `import * as ui from "./chain-a";\nexport const a = ui.Face;\n`, `${UI}: ProjectIcon`],
   ];
   // What a screen may use passes, however it is written.
   assert.deepEqual(
@@ -1269,7 +1268,7 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
   );
 });
 
-test("L12: the import allowlist refuses SVG in every form: react-native-svg imported, renamed, required or loaded, its Svg element, an intrinsic svg element", () => {
+test("L12: the import allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded, an intrinsic svg element", () => {
   const cases: Array<[string, string, string]> = [
     ["svg-default.tsx", `import Svg from "react-native-svg";\nexport const a = Svg;\n`, "react-native-svg"],
     [
@@ -1279,8 +1278,9 @@ test("L12: the import allowlist refuses SVG in every form: react-native-svg impo
     ],
     ["svg-require.tsx", `export const svg = require("react-native-svg");\n`, "react-native-svg"],
     ["svg-import.tsx", `export const svg = import("react-native-svg");\n`, "react-native-svg"],
+    // An Svg element is refused by the import that names it, not at the element.
     [
-      "svg-element.tsx",
+      "svg-element-import.tsx",
       `import Svg from "react-native-svg";\nexport const A = () => <Svg />;\n`,
       "react-native-svg: default",
     ],

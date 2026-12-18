@@ -292,5 +292,5 @@ value.
   the import allowlist refuses a client file in no group", "L12: every client file uses only the modules and names its
   group's allowlist names, and none draws with SVG", "L12: the import allowlist finds a name or module a screen may
   not use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by
-  require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported, renamed,
-  required or loaded, its Svg element, an intrinsic svg element"
+  require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported (for an
+  element too), renamed, required or loaded, an intrinsic svg element"

@@ -1189,8 +1189,8 @@ way.
   threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
-  allowlist refuses SVG in every form: react-native-svg imported, renamed, required or loaded, its Svg element, an
-  intrinsic svg element", "L12: the import allowlist refuses a client file in no group"
+  allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,
+  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group"
   (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
