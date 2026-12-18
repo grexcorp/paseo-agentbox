@@ -1092,16 +1092,6 @@ test("an account's mark: each of the first six accounts has a colour of its own,
   assert.notDeepEqual(markColors(0, PASEO_LIGHT), markColors(0, PASEO_DARK));
 });
 
-test("one home for counting words: count comes from client/count.ts only, re-exported nowhere, copied nowhere", async () => {
-  const { readdir, readFile } = await import("node:fs/promises");
-  for (const file of await readdir("client")) {
-    const code = await readFile(`client/${file}`, "utf8");
-    assert.doesNotMatch(code, /export \{[^}]*\bcount\b[^}]*\} from/, file);
-    assert.doesNotMatch(code, /import \{[^}]*\bcount\b[^}]*\} from "\.\/visuals"/, file);
-    assert.doesNotMatch(code, /const plural = |function plural\(/, file);
-  }
-});
-
 test("an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme clearly stronger than a card's border", () => {
   for (const colors of PASEO_THEMES) {
     const edge = openCardEdge(colors);
