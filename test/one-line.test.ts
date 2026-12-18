@@ -93,14 +93,24 @@ test("oneLine and logPart: the result never holds a character that breaks a line
   );
 });
 
-test("messageOf: an Error gives its message; any other rejection reason gives its text, and none throws", () => {
+test("messageOf: an Error or an object with a text message gives that message; any other rejection reason gives its text, and none throws", () => {
   assert.equal(messageOf(new Error("refused")), "refused");
   assert.equal(messageOf(new TypeError("")), "");
   assert.equal(messageOf(undefined), "undefined");
   assert.equal(messageOf(null), "null");
   assert.equal(messageOf("plain text"), "plain text");
   assert.equal(messageOf(42), "42");
-  assert.equal(messageOf({ message: "not an Error" }), "[object Object]");
+  // An Error from another realm or a plain object a call rejects with: its message, as a cast to Error read it.
+  assert.equal(messageOf({ message: "Invalid credentials" }), "Invalid credentials");
+  assert.equal(messageOf({ message: 42 }), "[object Object]");
+  assert.equal(
+    messageOf({
+      get message(): string {
+        throw new Error("boom");
+      },
+    }),
+    "[object Object]",
+  );
   // String() throws on these: an object without a prototype, and one whose toString throws.
   assert.equal(messageOf(Object.create(null)), "a value that is no Error");
   assert.equal(

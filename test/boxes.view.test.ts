@@ -1039,7 +1039,7 @@ const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
 
 test("a project's Agent Vault services: what is assigned, how many a new session gets, what is no longer granted", () => {
   assert.deepEqual(vaultView(undefined, null), { line: "Checking…", dropped: null });
-  assert.deepEqual(vaultView(undefined, new Error("offline")), {
+  assert.deepEqual(vaultView(undefined, "offline"), {
     line: "Cannot ask the plugin for the services: offline",
     dropped: null,
   });

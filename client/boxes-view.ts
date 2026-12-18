@@ -757,9 +757,9 @@ export interface VaultView {
   dropped: string | null;
 }
 
-/** A project's Agent Vault services, from the plugin's status of the project. */
-export function vaultView(status: ProjectStatus | undefined, error: Error | null): VaultView {
-  if (!status) return { line: error ? BOX_TEXTS.servicesFailed(error.message) : BOX_TEXTS.checking, dropped: null };
+/** A project's Agent Vault services, from the plugin's status of the project; `failed` is why the status could not be read. */
+export function vaultView(status: ProjectStatus | undefined, failed: string | null): VaultView {
+  if (!status) return { line: failed !== null ? BOX_TEXTS.servicesFailed(failed) : BOX_TEXTS.checking, dropped: null };
   if (status.assigned.length === 0) return { line: BOX_TEXTS.noServices, dropped: null };
   const n = status.usable.length;
   const gets = n === 0 ? BOX_TEXTS.noService : count(n, "service");
