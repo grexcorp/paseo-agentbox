@@ -6,7 +6,7 @@ npm run setup         # installs the locked dependencies (npm ci)
 npm run format        # Prettier writes the formatting of the code, JSON and YAML (.prettierrc.json, .prettierignore)
 npm run format:check  # checks the formatting without writing
 npm run typecheck
-npm run lint          # ESLint with its typed rules (eslint.config.mjs) over every file the typecheck sees
+npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
@@ -142,7 +142,7 @@ A class that is solved gets a test over the class, not the instance (an invarian
 event sequences), listed in its area's file in [docs/invariants/](docs/invariants.md), and its file in
 docs/classes/, listed below.
 A class closed by a linter rule has the rule as its test over the class: its file's "Covered by" names the rule in
-`eslint.config.mjs`, and docs/invariants/ gets no entry for it.
+`eslint.config.mjs` (or its file in `lint-rules/`), and docs/invariants/ gets no entry for it.
 The pull request that closes a class by structure or a linter rule also deletes what that makes redundant: the
 class's source checks, their own tests, the per-instance tests the class test covers, and the sentences in its
 file and in docs/invariants/ that describe them.

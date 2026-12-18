@@ -21,8 +21,9 @@ The seed list is one sentence (docs/invariants.md, "Other seeds and replaying a 
 Which tests CI runs with a new seed and repeats is not listed by hand: its stress job runs the whole suite, with a
 seed from the range `propertyOptions` takes.
 The seed and runs of the random tests: one reader, `propertyOptions` in `test/property.ts`, which takes each file's
-defaults and fails the test on a value out of range; a source check, read as the compiler parses the code, finds any
-other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/` (a key built at run time it does not see).
+defaults and fails the test on a value out of range; the lint rule `invariant/seed-range`
+([lint-rules/seed-range.mjs](../../lint-rules/seed-range.mjs)) reports any other read of `FC_SEED` or `FC_RUNS` in
+`test/` and `scripts/` (a key built at run time it does not see).
 
 **Covered by:**
 
@@ -39,6 +40,6 @@ other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/` (a key built at r
   name's refusal comes from its constant, the one the settings check with" (`test/caps.test.ts`), "the tab says how
   often an agent is moved at most by the pause the move decision keeps" (`test/claude.view.test.ts`)
 - invariants SL1, SX7 and N7
-- "FC_SEED is taken at each end of the seed range and refused one past it", "the seed CI draws lies in the range
-  propertyOptions takes" and "seed source check: outside test/property.ts, nothing in test/ or scripts/ reads FC_SEED
-  or FC_RUNS" (`test/property-seed.test.ts`)
+- "FC_SEED is taken at each end of the seed range and refused one past it" and "the seed CI draws lies in the range
+  propertyOptions takes" (`test/property-seed.test.ts`), and the lint rule `invariant/seed-range`
+  ([lint-rules/seed-range.mjs](../../lint-rules/seed-range.mjs)), run by `npm run lint`
