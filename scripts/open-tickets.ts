@@ -70,12 +70,16 @@ function idOf(prefix: string, number: string): string {
   return /^[A-Z]+$/.test(prefix) ? `${prefix}${number}` : `${prefix} ${number}`;
 }
 
-/** The value of each `**Field:**` line, with the lines that continue it, as one line. */
+/**
+ * The value of each `**Field:**` line, and of each plain `Status:` line and the like for the fields read here (the
+ * form docs/agents/issue-tracker.md describes), with the lines that continue it, as one line.
+ */
 function fieldsOf(text: string): Map<string, string> {
   const fields = new Map<string, string>();
   let current: string | undefined;
   for (const line of text.split("\n")) {
-    const field = /^\*\*([^*:]+):?\*\*:?(.*)$/.exec(line);
+    const field =
+      /^\*\*([^*:]+):?\*\*:?(.*)$/.exec(line) ?? /^(Status|Blocked by|Parallel mit|Große Dateien):(.*)$/.exec(line);
     if (field) {
       current = field[1]!.trim();
       fields.set(current, field[2]!.trim());
@@ -143,24 +147,43 @@ function blockersOf(
     before = plain;
     plain = plain.replace(/\([^()]*\)/g, " ").replace(/\[[^[\]]*\]/g, " ");
   }
+  const glued = (word: string) =>
+    folders
+      .flatMap((candidate) => candidate.names.map((prefix) => ({ candidate, prefix })))
+      .sort((a, b) => b.prefix.length - a.prefix.length)
+      .find(({ prefix }) => word.startsWith(prefix) && /^\d{2}$/.test(word.slice(prefix.length)));
   for (const part of plain.split(/[,;]/)) {
     let folder = own;
     let last: number | undefined;
     let range = false;
+    // A folder's name not yet followed by a number: `R16` names folder R16 before a number, else ticket 16 of R.
+    let pending: string | undefined;
+    const add = (into: Folder, number: number) => {
+      const from = range && last !== undefined && into === folder ? last + 1 : number;
+      for (let n = from; n <= number; n++) tickets.push({ folder: into, number: String(n).padStart(2, "0") });
+      folder = into;
+      last = number;
+      range = false;
+    };
+    const settle = () => {
+      if (pending === undefined) return;
+      const ticket = glued(pending);
+      if (ticket) add(ticket.candidate, Number(pending.slice(ticket.prefix.length)));
+      else more = true;
+      pending = undefined;
+    };
     for (const raw of part.split(/\s+/)) {
       const word = trimDots(raw);
       if (word === "") continue;
       if (NONE.has(word.toLowerCase()) && tickets.length === 0 && pulls.length === 0) continue;
-      if (/^#\d+$/.test(word)) {
-        pulls.push(Number(word.slice(1)));
+      if (/^\d{2}$/.test(word)) {
+        pending = undefined;
+        add(folder, Number(word));
         continue;
       }
-      if (/^\d{2}$/.test(word)) {
-        const number = Number(word);
-        const from = range && last !== undefined ? last + 1 : number;
-        for (let n = from; n <= number; n++) tickets.push({ folder, number: String(n).padStart(2, "0") });
-        last = number;
-        range = false;
+      settle();
+      if (/^#\d+$/.test(word)) {
+        pulls.push(Number(word.slice(1)));
         continue;
       }
       if (word.toLowerCase() === "bis") {
@@ -171,19 +194,18 @@ function blockersOf(
       const name = word.endsWith("-Ticket") ? word.slice(0, -"-Ticket".length) : word;
       const named = folders.find((candidate) => candidate.names.includes(name));
       if (named) {
+        pending = name;
         folder = named;
         continue;
       }
-      const glued = folders
-        .flatMap((candidate) => candidate.names.map((prefix) => ({ candidate, prefix })))
-        .sort((a, b) => b.prefix.length - a.prefix.length)
-        .find(({ prefix }) => word.startsWith(prefix) && /^\d{2}$/.test(word.slice(prefix.length)));
-      if (glued) {
-        tickets.push({ folder: glued.candidate, number: word.slice(glued.prefix.length) });
+      const ticket = glued(word);
+      if (ticket) {
+        add(ticket.candidate, Number(word.slice(ticket.prefix.length)));
         continue;
       }
       more = true;
     }
+    settle();
   }
   return { tickets, pulls, more };
 }

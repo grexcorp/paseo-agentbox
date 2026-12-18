@@ -13,6 +13,7 @@ const PREFIXES = [
   "| A | `.scratch/alpha/` | Alpha |",
   "| S6 | `.scratch/s6/` | |",
   "| B | `.scratch/beta/` | Backlog |",
+  "| A16 | `.scratch/alpha16/` | |",
 ].join("\n");
 
 const TICKETS: Record<string, string> = {
@@ -45,8 +46,16 @@ const TICKETS: Record<string, string> = {
   "beta/issues/02-after-pr.md":
     "# 02: After PR\n\n**Blocked by:** Merge von #11, A01 ([note](../a (b).md))\n\n**Status:** ready-for-agent\n",
   "beta/issues/03-done.md": "# 03: Done\n\n**Status:** wontfix\n",
+  "beta/issues/04-resolved.md": "# 04: Resolved\n\n**Status:** resolved\n",
+  "beta/issues/05-middle.md": "# 05: Middle\n\n**Status:** ready-for-agent\n",
+  "beta/issues/06-resolved.md": "# 06: Resolved\n\n**Status:** resolved\n",
   "s6/issues/01-range.md": "# 01: Range\n\n**Blocked by:** Alpha 01 bis 02\n\n**Status:** needs-info\n",
-  "gamma/issues/01-no-prefix.md": "# 01: No prefix\n\n**Status:** ready-for-agent\n",
+  "s6/issues/02-glued-range.md": "# 02: Glued range\n\n**Blocked by:** B04 bis B06\n\n**Status:** ready-for-agent\n",
+  "s6/issues/03-glued-then-bare.md":
+    "# 03: Glued then bare\n\n**Blocked by:** B04 und 05\n\n**Status:** ready-for-agent\n",
+  "s6/issues/04-prefix-or-ticket.md": "# 04: Prefix or ticket\n\n**Blocked by:** A16\n\n**Status:** ready-for-agent\n",
+  "gamma/issues/01-plain.md": "# 01: Plain lines\n\nStatus: resolved\n",
+  "gamma/issues/02-no-prefix.md": "# 02: No prefix\n\nBlocked by: 01\n\nStatus: ready-for-agent\n",
   "delta/spec.md": "# a folder without tickets\n",
 };
 
@@ -94,17 +103,21 @@ test("lists every open ticket with its fields, the next free number per folder a
         "| A04 | Fourth | ready-for-human | Alpha 01 ([overview](../overview.md)), Host-Fix für A01 (owner) |  |  | check |",
         "| B01 | Merged PR | ready-for-agent | None (can start) |  |  | yes |",
         "| B02 | After PR | ready-for-agent | Merge von #11, A01 ([note](../a (b).md)) |  |  | yes |",
+        "| B05 | Middle | ready-for-agent |  |  |  | yes |",
         "| S6 01 | Range | needs-info | Alpha 01 bis 02 |  |  | no |",
-        "| gamma 01 | No prefix | ready-for-agent |  |  |  | yes |",
+        "| S6 02 | Glued range | ready-for-agent | B04 bis B06 |  |  | no |",
+        "| S6 03 | Glued then bare | ready-for-agent | B04 und 05 |  |  | no |",
+        "| S6 04 | Prefix or ticket | ready-for-agent | A16 |  |  | check |",
+        "| gamma 02 | No prefix | ready-for-agent | 01 |  |  | yes |",
         "",
         "## Next free number",
         "",
         "| Prefix | Folder | Next |",
         "| --- | --- | --- |",
         "| A | alpha | 07 |",
-        "| B | beta | 04 |",
-        "| S6 | s6 | 02 |",
-        "| gamma | gamma | 02 |",
+        "| B | beta | 07 |",
+        "| S6 | s6 | 05 |",
+        "| gamma | gamma | 03 |",
         "",
         "## Pull requests",
         "",
