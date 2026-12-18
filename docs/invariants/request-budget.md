@@ -3,7 +3,7 @@
 Code: `server/stop.ts`, `server/plugin.ts`, `server/claude-accounts.ts`, `server/switchboard/limits.ts`
 
 In `test/call-budget.test.ts`. Paseo gives every request it makes of the plugin 30 s (`REQUEST_TIMEOUT_MS`, Paseo
-0.21.2): an RPC, a usage read, or one hook, whose handlers of one plugin it calls one after another in that one
+0.21.6): an RPC, a usage read, or one hook, whose handlers of one plugin it calls one after another in that one
 request, calling none once the time has passed, nor any after a handler of a launch hook that refused the launch
 (`invoke` and `openSession` let its error through). The plugin answers each within `PASEO_REQUEST_BUDGET_MS`
 (25 s), at the one place every registration passes (`PluginStop.host`), so no handler has to keep a deadline of its

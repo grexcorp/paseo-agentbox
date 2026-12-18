@@ -11,7 +11,7 @@
 // check sees exactly the runs Paseo will start, repeated wall-clock times after a DST change included. It
 // is written here rather than imported: the protocol package is 18 MB with its own dependencies, and its
 // scan is not published at all. The wall clock of a minute is the UTC fields of that minute moved by the
-// zone's offset from UTC then, read from `Intl` as Paseo 0.20.3 and 0.21.2 read it (`createCronOffsetReader` in
+// zone's offset from UTC then, read from `Intl` as Paseo 0.20.3 to 0.21.6 read it (`createCronOffsetReader` in
 // `dist/server/server/schedule/cron.js`: `timeZoneName: "longOffset"`, floored to whole minutes); no clock time is
 // formatted (test C9).
 

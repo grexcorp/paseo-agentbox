@@ -85,7 +85,7 @@ It leaves the list once it was told to go on, or once its reopening or message f
 held (told, as above), and only the wait the resume decided on: a message that fails after a settings change or the
 stop's begin made the decision stale (C12) leaves it waiting (a message to the agent has ended the wait already), and a
 wait its new turn wrote meanwhile (stopped at a limit again) stays; the turn that message starts is not taken for
-someone writing to it, also in the log (as Paseo 0.21.2 runs agent.turn.before for it before `send` answers, premise
+someone writing to it, also in the log (as Paseo 0.21.6 runs agent.turn.before for it before `send` answers, premise
 `turn-before-send-answers`; a hook that comes only after finds no wait left to end and says nothing).
 Writing to it (also while the failed turn is still handled) or archiving it ends the wait, also before the plugin has
 read its files after a start (`endWait` waits for that read, which would otherwise put the wait back).
@@ -244,11 +244,11 @@ decision is a type error, a source check keeps `new Decided` in `decidedNow` and
 one read of the settings: it records the settings object it read (a change replaces it, never changes it), what happened
 to the agent from outside (`AgentChanges`: a message, a close and an archive each count one on; nothing resets or
 deletes a count while the plugin runs, so a close or an archive followed by an opening and a new turn still shows, as
-Paseo 0.21.2 sends an archive of an open agent as agent.archive.after and then agent.close.after (premise
-`archive-then-close`); the agent's own turn that `goOn`'s `Continue.` starts counts nothing, as Paseo 0.21.2 runs
+Paseo 0.21.6 sends an archive of an open agent as agent.archive.after and then agent.close.after (premise
+`archive-then-close`); the agent's own turn that `goOn`'s `Continue.` starts counts nothing, as Paseo 0.21.6 runs
 agent.turn.before for the turn `send` starts before `send` answers (premise `turn-before-send-answers`); a close Paseo
 sends while `goOn` opens the agent again is held apart until Paseo answers, and counts unless Paseo refused the opening,
-as Paseo 0.21.2 sends a close of its own only for an opening that fails, so a close during one that succeeds is
+as Paseo 0.21.6 sends a close of its own only for an opening that fails, so a close during one that succeeds is
 someone's (premise `close-only-on-failed-open`); one that does not answer in time holds nothing back after `goOn` gave
 up on it) and the agent's wait, the record itself.
 What acts on it (`move` records a move, `wait` a wait, `goOn` opens the agent again and tells it to go on) takes it and
