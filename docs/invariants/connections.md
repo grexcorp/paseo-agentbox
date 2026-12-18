@@ -320,7 +320,7 @@ list's notice of it (`noticesOf`), and an account card's active and unused words
 - "N10: the counts on the nodes and the cards are the lines they have"
 - "N10: the map's projects per node come from one index: the map with it is exactly the map with a walk over the
   projects per node, for any model and selection"
-- "N10: the map's view of a model is made in linear time: 100, 300 and 1000 projects with 50 services each, none shared,
+- "N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared,
   and with five routes per project grown past their cap, with and without a selection"
 - plus the examples "a project selected: its account and services lit, its own lines strong, the rest dimmed, and below
   the list's More of it"

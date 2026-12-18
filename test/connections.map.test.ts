@@ -1277,11 +1277,12 @@ test("N11: the lines of a map are worked out in linear time: crossings and route
 /**
  * Projects with `MAX_ENTRIES` distinct services each, for `mapView` three times (without a selection, a service and an
  * account selected). Measured on a quiet machine at the sizes: about 19, 70 and 350 ms; with a walk over the projects
- * for each node, 680 ms already at 100 and 4.6 s at 300, so it fails at 300.
+ * for each node, 680 ms already at 100 and 4.6 s at 300. The sizes start at 20, where such a walk is still quick: from
+ * 100, where it is not, to 300 it grows only by a little more than the bound.
  */
-const MAP_VIEW_SIZES = [100, 300, MAX_PROJECTS];
+const MAP_VIEW_SIZES = [20, 300, MAX_PROJECTS];
 
-test("N10: the map's view of a model is made in linear time: 100, 300 and 1000 projects with 50 services each, none shared, and with five routes per project grown past their cap, with and without a selection", () => {
+test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per project grown past their cap, with and without a selection", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
   linearOnLongList("mapView", unit, MAP_VIEW_SIZES, bigModel, (m) => {
     mapView(m, null);
