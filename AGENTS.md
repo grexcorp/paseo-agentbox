@@ -46,6 +46,8 @@ Paseo plugin "Agent Vault for Infisical".
 
 - A session with subagents coordinates: it writes the briefs, starts fresh agents, reads their reports and merges.
   The building happens in the subagents, also for a quick fix.
+- At most five subagents run at once.
+- Subagents start through the Agent tool; the Workflow tool is not used.
 - Every build brief tells the agent:
   - Do the work yourself, without forks or subagents of your own. If it needs splitting, stop and report the
     split; the coordinator starts fresh agents for the parts.
