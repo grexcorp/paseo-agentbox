@@ -32,7 +32,7 @@ import {
   type ModelChecks,
   type Reading,
 } from "../shared/claude-model";
-import { underOnLongText } from "./linear-cost";
+import { linearOnLongText } from "./linear-cost";
 import {
   chosenAccount,
   claudeSettingsSchema,
@@ -595,13 +595,13 @@ test("C10: the model an agent is checked with: its model as Paseo reports it, on
 
 // docs/classes/more-than-linear-work.md: the model name comes from Paseo, so its suffix is dropped at a cost linear in
 // it.
-test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters, under 100 ms", () => {
-  underOnLongText(
+test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters", () => {
+  linearOnLongText(
     "modelOfAgent on brackets",
     (n) => `${FABLE}${"[".repeat(n)}`,
     (model) => modelOfAgent({ model }),
   );
-  underOnLongText(
+  linearOnLongText(
     "modelOfAgent on a long suffix",
     (n) => `${FABLE}[${"x".repeat(n)}`,
     (model) => modelOfAgent({ model }),

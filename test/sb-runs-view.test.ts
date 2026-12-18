@@ -42,7 +42,7 @@ import {
   waitingView,
   type RunsInput,
 } from "../client/sb-runs-view";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const ZONE = "Etc/GMT-1";
@@ -893,33 +893,32 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
 
 /**
  * The tab and its tile on `n` schedules Paseo lists (its list has no cap, so the sizes go far past any real host), each
- * with five reports, with the document's schedules at their cap (`MAX_LIST`), none of them listed. The budget is in
- * milliseconds for the tab's view and the tile made once each. Measured on a quiet machine at the sizes: about 12, 27
- * and 80 ms; with a walk over the document's schedules per schedule listed, about 70, 180 and 355 ms, over the budget
- * at each size.
+ * with five reports, with as many of the document's schedules up to their cap (`MAX_LIST`), none of them listed: both
+ * lists grow from 50 to 500, so a walk over the document's schedules per schedule listed grows with their product.
  */
-const RUNS_BUDGETS: ReadonlyArray<[number, number]> = [
-  [1000, 40],
-  [3000, 90],
-  [10_000, 220],
-];
+const RUNS_SIZES = [50, MAX_LIST, 10_000];
 
-test("RT7: the tab and its tile at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap", () => {
-  const values: Settings = {
-    ...VALUES,
-    schedules: Array.from({ length: MAX_LIST }, (_, i) => ({ scheduleId: `own-${i}`, push: i % 2 === 0 })),
-  };
+test("RT7: the tab and its tile at the schema's limits are made in linear time: 50, 500 and 10000 schedules Paseo lists, with as many of the document's schedules up to their cap", () => {
   const list = (n: number) => ({
-    listed: true,
-    runsRead: true,
-    schedules: Array.from({ length: n }, (_, i): ScheduleListRow => ({
-      ...FIVE_REPORTS,
-      id: `sched-${i}`,
-      name: `Schedule ${i}`,
-    })),
+    values: {
+      ...VALUES,
+      schedules: Array.from({ length: Math.min(n, MAX_LIST) }, (_, i) => ({
+        scheduleId: `own-${i}`,
+        push: i % 2 === 0,
+      })),
+    } satisfies Settings,
+    list: {
+      listed: true,
+      runsRead: true,
+      schedules: Array.from({ length: n }, (_, i): ScheduleListRow => ({
+        ...FIVE_REPORTS,
+        id: `sched-${i}`,
+        name: `Schedule ${i}`,
+      })),
+    },
   });
   const status = { state: "read" as const, value: ACTIVE };
-  underOnLongList("runsView and runsTile", `schedules with ${MAX_LIST} in the document`, RUNS_BUDGETS, list, (l) => {
+  linearOnLongList("runsView and runsTile", "schedules", RUNS_SIZES, list, ({ values, list: l }) => {
     runsView(input({ values, list: l }));
     runsTile(values, { state: "read", value: l }, status, NOW);
   });

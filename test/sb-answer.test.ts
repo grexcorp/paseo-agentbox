@@ -4,18 +4,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { firstLine, isSilent, reportLine } from "../server/switchboard/answer";
-import { underOnLongText } from "./linear-cost";
+import { linearOnLongText } from "./linear-cost";
 
 // A long run of spaces in a run's answer: a trim anchored only at the line's end tried every start position in a run of spaces and read to its end
 // from each, so `"x" + 76,000 spaces + "y"` held the daemon about 8 s per reading.
-test("firstLine, isSilent and reportLine stay under 100 ms on an answer of up to 1e6 spaces between two words", () => {
+test("firstLine, isSilent and reportLine take linear time on an answer of up to 1e6 spaces between two words", () => {
   for (const space of [" ", "\t", "\r", "\v", "\f"]) {
     for (const [name, read] of [
       ["firstLine", firstLine],
       ["isSilent", isSilent],
       ["reportLine", reportLine],
     ] as const) {
-      underOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read);
+      linearOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read);
     }
   }
 });

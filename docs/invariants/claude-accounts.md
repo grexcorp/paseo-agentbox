@@ -212,8 +212,7 @@ moving an agent after a failed turn the accounts it may move to are checked with
 - "C10: for an agent's model, an account at a general limit and the model's own counts as full until the later one, when
   moving, waiting and ending a move" (generated readings)
 - "C10: a model at its own limit says other models have room only while the general check finds room"
-- "C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters,
-  under 100 ms"
+- "C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters"
 
 ### C11
 
