@@ -2,9 +2,12 @@
 // the modules and names listed for it (`ALLOWED`), also from `react-native` and Paseo's UI module. It reads the client
 // as one program with the type checker (`clientProgram`) and follows each name to where it comes from: a renamed or
 // default import, a namespace and its members (`ns.X`, `ns["X"]`), `export { X } from` and `export *`, a name a
-// client file imports and exports again, `require()` and `import()` (the module; a member of `await import()` in
-// place too). It does not follow a value handed on under a name of its own (`const P = Path`, counted at the file
-// that imports it) or a member of what `require()` returns (untyped; its module is still checked).
+// client file imports and exports again, the module of `require()` and `import()`, and a name taken from what they
+// return: a member (`require("m").X`, `(await import("m")).X`) or destructured (`const { X } = require("m")`, the
+// same from `await import("m")`, `import("m").then(({ X }) => ...)`), in place, through a variable set from one of
+// them or through the `then` callback's parameter. It does not follow a value handed on under a name of its own
+// (`const P = Path`, counted at the file that imports it) or a module handed on in other ways (in an object, from a
+// function, a promise of `import()` kept before its `then`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dirname, join, relative } from "node:path";
@@ -237,8 +240,9 @@ function boundName(element: ts.BindingElement): string {
  * What `file` uses of other modules, each with the node it stands at: every module it names (an import, a re-export,
  * `import x = require()`, `require()`, `import()`, `import("m")` as a type; one named at run time by no literal is
  * `(computed)`), and every name it takes, followed by `originOf`: an imported or re-exported name, `*` for `export *`,
- * a member of a module held whole (`ns.X`, `ns["X"]`, a member of `await import()`; `*` for a key that is no
- * literal), `*` for such a module used whole otherwise, and each intrinsic JSX element.
+ * a member of a module held whole (`moduleHeld`: `ns.X`, `ns["X"]`, `require("m").X`; `*` for a key that is no
+ * literal), each name destructured from one (`*` for a rest element), `*` for a namespace used whole otherwise, and
+ * each intrinsic JSX element.
  */
 function usesIn(
   program: ts.Program,

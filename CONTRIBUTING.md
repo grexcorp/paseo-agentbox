@@ -1105,7 +1105,8 @@ L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import
 import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
 name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
 client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
-files, `require()` and `import()` to its module (`test/import-allowlist.test.ts`); TH3's check of the threads screen's
+files, and a member or destructured name of what `require()` and `import()` return, to its module
+(`test/import-allowlist.test.ts`); TH3's check of the threads screen's
 registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the tests
 (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's

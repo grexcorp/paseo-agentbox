@@ -282,7 +282,9 @@ the raw status and settings documents and hold what a tab keeps) or screens and 
 group fails.
 Each group uses only the modules and, per module, the names listed for it (also from `react-native` and Paseo's UI
 module), however a name is taken: renamed, by default, as a namespace or its member, re-exported, through another
-client file, by `require()` or `import()`. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
+client file, or from what `require()` or `import()` returns, as a member or destructured (in place, through a variable
+set from it, or in the callback of `import().then`). A value handed on under a name of its own (`const P = Path`) is
+counted at the file that imports it. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
 `<path>`): the client draws with plain views. The lists hold today's imports; narrowing them is how a screen loses a raw
 value.
 
