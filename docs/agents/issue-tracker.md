@@ -6,9 +6,39 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 
 - One feature per directory: `.scratch/<feature-slug>/`
 - The spec is `.scratch/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
+- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file; a new ticket takes the next free number in its folder, so no number appears twice in one folder
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
+
+## Prefixes
+
+Every feature folder has a prefix. A reference to a ticket always names prefix and number (`B27`, `LT03`, `R08`),
+also inside its own folder, because the same number exists in many folders. A new folder gets its prefix here when it
+is made.
+
+| Prefix | Folder |
+| --- | --- |
+| B | `.scratch/backlog/` |
+| LT | `.scratch/log-text/` |
+| LF | `.scratch/lifetime/` |
+| PF | `.scratch/paseo-fake/` |
+| S5 | `.scratch/s5-rootless-box/` |
+| S6 | `.scratch/s6-hardening/` |
+| S7 | `.scratch/s7-network-per-box/` |
+| Ein-Zustand | `.scratch/one-state-per-thing/` |
+| FR | `.scratch/fix-review-2.0/` |
+| R16 | `.scratch/retro-2026-12-16/` |
+| R | `.scratch/retro-2026-12-18/` |
+
+## Order and parallel work
+
+The order of all open tickets across features stands in `.scratch/plan.md`; the waves inside one feature stand in its
+`overview.md`. Each ticket has a `Parallel mit:` line, decided by the files it changes:
+
+- Tickets that change the same place run one after the other.
+- A large shared file (`AGENTS.md`, `CONTRIBUTING.md`, `test/import-allowlist.test.ts`) is changed by at most one open
+  ticket at a time, also when the tickets touch different sections of it (owner, 2026-12-18).
+- Each ticket names the large shared files it changes in a `Große Dateien:` line (`keine` when it changes none).
 
 ## Backlog
 
@@ -16,7 +46,7 @@ An open point that belongs to no feature (a review finding left unfixed that is 
 [docs/review.md](../review.md), a decision the owner still has to take) is one ticket file in
 `.scratch/backlog/issues/`, with `Status: needs-triage` until the owner decides. `wontfix` closes a point that
 will not be done. A ticket still `needs-triage` after 60 days is closed as `wontfix` by whoever opens the backlog
-next. There is no other list of open points.
+next. Every open point is a ticket; their order stands in `.scratch/plan.md`.
 
 ## When a skill says "publish to the issue tracker"
 
