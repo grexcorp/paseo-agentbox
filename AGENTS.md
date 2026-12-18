@@ -42,6 +42,16 @@ Paseo plugin "Agent Vault for Infisical".
   brought up to date with `git pull --ff-only`.
 - Notes and briefs for subagents go to `tmp/<ticket>/` in the project folder.
 
+## Subagents
+
+- A session with subagents coordinates: it writes the briefs, starts fresh agents, reads their reports and merges.
+  The building happens in the subagents, also for a quick fix.
+- Every build brief tells the agent:
+  - Do the work yourself, without forks or subagents of your own. If it needs splitting, stop and report the
+    split; the coordinator starts fresh agents for the parts.
+  - Commit at every green intermediate state.
+  - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh agent continues from it.
+
 ## Agent skills
 
 ### Issue tracker
