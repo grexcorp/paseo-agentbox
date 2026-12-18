@@ -295,9 +295,11 @@ export class PluginStop implements Landing, StopState {
   private readonly log: (line: LogText) => void;
 
   /**
-   * `options.timer` times the request budget; the timer of `options.clock` by default, replaceable for tests. `options.clock` times each
-   * hook handler's own bound where its registration names no clock (`HookShare.clock`), the monotonic clock by default. `options.log` gets the line of a handler still running
-   * past its bound (`boundPassedText`); without one, nothing is logged (the plugin hands in its log sink).
+   * `options.clock` times each hook handler's deadline and its own bound where its registration names no clock
+   * (`HookShare.clock`), the real clock by default; `options.timer` times the request budget, the timer of
+   * `options.clock` by default, replaceable for tests. `options.log` gets the line of a handler still running past its
+   * bound (`boundPassedText`); without one, nothing is logged. The plugin makes its stop as its `Lifetime`
+   * (`server/lifetime.ts`), which hands in its clock and its log sink.
    */
   constructor(options: { timer?: Timer; clock?: Clock; log?: (line: LogText) => void } = {}) {
     this.clock = options.clock ?? REAL_CLOCK;
