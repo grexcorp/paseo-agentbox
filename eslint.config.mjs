@@ -31,4 +31,55 @@ export default defineConfig(
       "@typescript-eslint/use-unknown-in-catch-callback-variable": "error",
     },
   },
+  // The module boundary: client/ runs in the Paseo app, server/ in the Paseo daemon, shared/ in both. Each pattern
+  // matches a relative path at any depth (`./`, `../`, `../../` ...) whose first folder is the other side; the core
+  // rule also checks `import type` and `export ... from`.
+  {
+    files: ["client/**", "index.client.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(\\.\\.?/)+(server(/|$)|index\\.server(\\.ts)?$)",
+              message: "The app never loads the daemon's code: move what both need to shared/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["server/**", "index.server.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(\\.\\.?/)+(client(/|$)|index\\.client(\\.tsx)?$)",
+              message: "The daemon never loads the app's code (React Native): move what both need to shared/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["shared/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(\\.\\.?/)+(client|server)(/|$)|^(\\.\\.?/)+index\\.(client|server)",
+              message: "shared/ runs in both the app and the daemon, so it imports neither client/ nor server/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );
