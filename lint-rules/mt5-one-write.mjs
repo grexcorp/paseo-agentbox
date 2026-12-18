@@ -1,5 +1,5 @@
 // @ts-check
-// One write at a time in the Messages tab (MT5, docs/invariants/messages-tab.md): every write of the messages document
+// One write at a time in the Messages tab (invariant MT5): every write of the messages document
 // in `client/sb-messages-screen.tsx` runs inside the tab's one runner `one`, so no control writes beside another. This
 // rule reports every call of `update` or `updateChanged` there that is not inside a call of `one` (in the function
 // handed to it), however it is awaited or assigned: `await updateChanged(update, change, text)` beside the runner is
