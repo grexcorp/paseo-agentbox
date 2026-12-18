@@ -20,6 +20,7 @@ import {
   type AgentScheduleRules,
   type PushLanguage,
 } from "../../shared/switchboard/settings";
+import { errorCode, failure as failureOf } from "../log-text";
 import type { CliFailure } from "../paseo-cli";
 import type { ReportLine, ReportTag } from "./answer";
 import type { DoneReason } from "./done-decision";
@@ -31,41 +32,8 @@ const PREFIX = "switchboard:";
 /** Why the part did not make a write: from the moment the plugin's stop begins it makes none. */
 const STOP_BEGUN = "the plugin's stop has begun";
 
-/** An error code or class name a log line may carry. */
-const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-
-/**
- * What `read` gives, or undefined when it throws: a getter or a proxy can throw anything, and a log line
- * is built in a catch handler, which must not raise a new error with its message.
- */
-const unlessThrown = <T>(read: () => T): T | undefined => {
-  try {
-    return read();
-  } catch {
-    return undefined;
-  }
-};
-
-const codeOf = (error: unknown): unknown =>
-  unlessThrown(() => (typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined));
-
-/** An error's code (such as `EADDRINUSE`) when it is a plain word, else null. Never its message. */
-export function errorCode(error: unknown): string | null {
-  const code = codeOf(error);
-  return typeof code === "string" && PLAIN_WORD.test(code) ? code : null;
-}
-
-/**
- * An error as every log line carries it: a fixed word with the error's code, or else its class
- * name, when that is a plain word or a whole number. Never its message.
- */
-function failureOf(error: unknown): string {
-  const code = codeOf(error);
-  if ((typeof code === "string" && PLAIN_WORD.test(code)) || Number.isSafeInteger(code))
-    return `error (${String(code)})`;
-  const name = unlessThrown(() => (error instanceof Error ? error.name : null));
-  return typeof name === "string" && PLAIN_WORD.test(name) ? `error (${name})` : "error";
-}
+/** An error's code (such as `EADDRINUSE`) when it is a plain word, else null; built in server/log-text.ts. */
+export { errorCode };
 
 /** The part's one error class: a code that names it in a log line (see `failureOf`), and a message built here. */
 class PluginError extends Error {
@@ -111,7 +79,7 @@ export const partText = {
    * off until the keys are stored again (docs/reference.md says what to do).
    */
   keysUnusable: (error: unknown) =>
-    codeOf(error) === STORE_MISMATCH
+    errorCode(error) === STORE_MISMATCH
       ? `${PREFIX} the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: ${failureOf(error)}`
       : `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
   /** The count of thread replies (`threads.json`) could not be opened: messages stay off. */
