@@ -22,7 +22,7 @@ import {
   type PushLanguage,
   type Settings,
 } from "../shared/switchboard/settings";
-import { cardLineColor, strongerColors } from "./colors";
+import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -60,7 +60,6 @@ import {
 } from "./sb-messages-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { CARD_RADIUS } from "./shapes";
 import { typeScale } from "./type-scale";
 import {
   AttentionCard,
@@ -104,7 +103,7 @@ function Messages({ theme }: PluginSurfaceProps) {
   );
   const update = useSettingsUpdater<Settings>(settings);
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
 
   const header = (
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
@@ -269,7 +268,7 @@ function LineRow({
 }) {
   const phone = usePhone();
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
   const sizers = words.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   const shown =
     pill === undefined || pill === null ? null : <StatusPill tone={pill.tone} label={pill.word} theme={theme} />;
@@ -517,7 +516,7 @@ function Advanced({
           theme={theme}
         />
         {view.hint !== null ? (
-          <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: typeScale(theme.fontSize).small }}>
+          <Text style={{ color: quietTextColor(theme.colors), fontSize: typeScale(theme.fontSize).small }}>
             {view.hint}
           </Text>
         ) : null}

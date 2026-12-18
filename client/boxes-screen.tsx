@@ -39,7 +39,8 @@ import {
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { SoftPart } from "./soft";
-import { cardLineColor, strongerColors } from "./colors";
+import { quietTextColor } from "./colors";
+import { cardDivider } from "./edges";
 import {
   boxesView,
   changeDialog,
@@ -312,7 +313,7 @@ function TopLine({
   onGroups(): void;
 }) {
   const scale = typeScale(theme.fontSize);
-  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: scale.smallPlus };
+  const quiet = { color: quietTextColor(theme.colors), fontSize: scale.smallPlus };
   // One piece: without a box overview the note replaces the counts, never the buttons.
   return (
     <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
@@ -369,7 +370,7 @@ function GroupsNotice({
     >
       <Text
         style={{
-          color: strongerColors(theme.colors).quietText,
+          color: quietTextColor(theme.colors),
           fontSize: scale.small,
           lineHeight: scale.smallLine,
           flexShrink: 1,
@@ -449,9 +450,9 @@ function Row({
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const { quietText } = strongerColors(theme.colors);
+  const quietText = quietTextColor(theme.colors);
   const scale = typeScale(theme.fontSize);
-  const line = { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, "strong") };
+  const line = cardDivider(theme, "strong");
   const name = row.name;
   const group = row.group;
   const choices = row.more.choices;
@@ -773,7 +774,7 @@ function FieldLine({ text, error, theme }: { text: string; error: boolean; theme
   return (
     <Text
       style={{
-        color: error ? theme.colors.statusDanger : strongerColors(theme.colors).quietText,
+        color: error ? theme.colors.statusDanger : quietTextColor(theme.colors),
         fontSize: scale.small,
         lineHeight: scale.smallLine,
       }}

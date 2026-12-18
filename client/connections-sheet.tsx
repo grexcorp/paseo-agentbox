@@ -34,7 +34,7 @@ import {
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import type { TabProject } from "./boxes-view";
-import { strongerColors } from "./colors";
+import { quietTextColor } from "./colors";
 import type { ModelRoute } from "./connections-model";
 import { useSbLists, useSheetReads } from "./connections-sheet-reads";
 import {
@@ -56,7 +56,7 @@ import { known } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update";
-import { SMALL_RADIUS } from "./shapes";
+import { CORNERS } from "./edges";
 import { typeScale } from "./type-scale";
 import { Button, fieldStyle, usePhone } from "./visuals";
 
@@ -597,7 +597,7 @@ function TickRow({
   theme: PluginTheme;
 }) {
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
   const phone = usePhone();
   return (
     <Pressable
@@ -614,7 +614,7 @@ function TickRow({
         rowGap: 6,
         paddingHorizontal: 4,
         paddingVertical: 8,
-        borderRadius: SMALL_RADIUS.field,
+        ...CORNERS.field,
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
         opacity: locked ? 0.6 : 1,
       })}
@@ -623,7 +623,7 @@ function TickRow({
         style={{
           width: scale.px(18),
           height: scale.px(18),
-          borderRadius: SMALL_RADIUS.chip,
+          ...CORNERS.chip,
           borderWidth: 1.5,
           borderColor: tick.on ? theme.colors.foreground : quiet,
           backgroundColor: tick.on ? theme.colors.foreground : "transparent",
@@ -648,7 +648,7 @@ function TickRow({
 function Told({ text, theme }: { text: string; theme: PluginTheme }) {
   const scale = typeScale(theme.fontSize);
   return (
-    <View style={{ borderRadius: SMALL_RADIUS.field, backgroundColor: theme.colors.surface2, padding: 12 }}>
+    <View style={{ ...CORNERS.field, backgroundColor: theme.colors.surface2, padding: 12 }}>
       <Text selectable style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>
         {text}
       </Text>
@@ -674,7 +674,7 @@ function Quiet({ text, theme }: { text: string; theme: PluginTheme }) {
     <Text
       style={{
         flexShrink: 1,
-        color: strongerColors(theme.colors).quietText,
+        color: quietTextColor(theme.colors),
         fontSize: scale.smallPlus,
         lineHeight: scale.smallLine,
       }}

@@ -7,15 +7,7 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { sameData } from "../shared/same-data";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { useBoxList } from "./box-list";
-import {
-  cardLineColor,
-  mapLineColors,
-  markColors,
-  openCardEdge,
-  pillColors,
-  routeLineColor,
-  strongerColors,
-} from "./colors";
+import { mapLineColors, markColors, pillColors, quietTextColor, routeLineColor } from "./colors";
 import {
   connectionsView,
   type AccountPart,
@@ -75,7 +67,8 @@ import { useJobStatus } from "./sb-job-reads";
 import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { CARD_RADIUS, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { CORNERS, cardEdge, openEdge } from "./edges";
+import { PROJECT_MARK } from "./shapes";
 import { typeScale, type TypeScale } from "./type-scale";
 import {
   AccountMark,
@@ -109,7 +102,7 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
 }
 
 /**
- * The theme, the quiet text a step stronger than the theme's (`strongerColors`), the type scale of Paseo's Interface
+ * The theme, the quiet text a step stronger than the theme's (`quietTextColor`), the type scale of Paseo's Interface
  * size (`typeScale`) and the columns' widths at it (`columns`), for every piece of the tab.
  */
 interface Look {
@@ -186,7 +179,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   // The stronger colours and the widths (at the tab's measured width, for the columns the list shows), worked out once per drawing and handed down with the theme.
   const look: Look = {
     theme,
-    quiet: strongerColors(theme.colors).quietText,
+    quiet: quietTextColor(theme.colors),
     scale,
     widths: columns(scale, width, columnsShown(view.columns)),
   };
@@ -426,9 +419,8 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
         minWidth: 0,
         paddingHorizontal: 14,
         paddingVertical: 12,
-        borderRadius: CARD_RADIUS,
-        borderWidth: 1,
-        borderColor: tile.chosen ? foreground : cardLineColor(theme.colors, "strong"),
+        ...cardEdge(theme, "strong"),
+        ...(tile.chosen ? { borderColor: foreground } : null),
         backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
       })}
     >
@@ -688,7 +680,8 @@ function ProjectLine({
   const { theme, quiet, scale } = look;
   const more = row.more;
   const cols = look.widths[compact ? "compact" : "wide"];
-  const card = PROJECT_CARD[compact ? "compact" : "wide"];
+  const shape = compact ? "compact" : "wide";
+  const card = PROJECT_CARD[shape];
   // The services on a line of their own when the layout says so, and only below a box or an account.
   const below = cols.servicesBelow && (row.box !== null || row.account !== null);
   const title = (
@@ -754,9 +747,7 @@ function ProjectLine({
   return (
     <View
       style={{
-        borderWidth: 1,
-        borderRadius: card.radius,
-        borderColor: row.open ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong"),
+        ...(row.open ? openEdge(theme, shape) : cardEdge(theme, "strong", shape)),
         backgroundColor: theme.colors.surface1,
         overflow: "hidden",
       }}
@@ -950,7 +941,7 @@ function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
     <View
       style={{
         flexShrink: 0,
-        borderRadius: SMALL_RADIUS.chip,
+        ...CORNERS.chip,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface2,
@@ -1170,9 +1161,7 @@ function MapPanel({
       style={{
         gap: 14,
         padding: card.paddingX,
-        borderRadius: CARD_RADIUS,
-        borderWidth: 1,
-        borderColor: cardLineColor(theme.colors, "strong"),
+        ...cardEdge(theme, "strong"),
         backgroundColor: theme.colors.surface1,
       }}
     >
@@ -1430,9 +1419,7 @@ function MapNodeButton({
           minHeight: scale.px(MAP.node.minHeight),
           height: height ?? undefined,
           paddingHorizontal: MAP.node.paddingX,
-          borderRadius: scale.px(MAP.node.radius),
-          borderWidth: 1,
-          borderColor: cardLineColor(theme.colors, "strong"),
+          ...cardEdge(theme, "strong", "node"),
           backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
         })}
       >
@@ -1476,9 +1463,7 @@ function MapNodeButton({
               top: -1,
               right: -1,
               bottom: -1,
-              borderWidth: 1,
-              borderColor: openCardEdge(theme.colors),
-              borderRadius: scale.px(MAP.node.radius),
+              ...openEdge(theme, "node"),
               opacity: ring.value,
               pointerEvents: "none",
             }}
@@ -1604,9 +1589,7 @@ function MapCardView({
     <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{card.title}</Text>
   );
   const frame = {
-    borderWidth: 1,
-    borderRadius: CARD_RADIUS,
-    borderColor: openCardEdge(theme.colors),
+    ...openEdge(theme),
     backgroundColor: theme.colors.surface1,
     overflow: "hidden" as const,
   };

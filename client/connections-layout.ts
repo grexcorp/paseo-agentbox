@@ -36,17 +36,16 @@ export const PAGE_PADDING = 16;
 
 /** The shape of a project's own card in the list by projects. */
 export interface CardShape {
-  readonly radius: number;
   /** The row's padding on each side; the card's edge adds one more. Also the inset of the line above the details. */
   readonly paddingX: number;
   readonly paddingY: number;
   readonly minHeight: number;
 }
 
-/** Each project its own card, shaped like a tall pill (taller than the search field), 8 px apart. */
+/** Each project its own card, shaped like a tall pill (taller than the search field; its radius `PROJECT_CARD_RADIUS`), 8 px apart. */
 export const PROJECT_CARD: { readonly wide: CardShape; readonly compact: CardShape; readonly gap: number } = {
-  wide: { radius: 22, paddingX: 20, paddingY: 12, minHeight: 60 },
-  compact: { radius: 20, paddingX: 16, paddingY: 12, minHeight: 60 },
+  wide: { paddingX: 20, paddingY: 12, minHeight: 60 },
+  compact: { paddingX: 16, paddingY: 12, minHeight: 60 },
   gap: 8,
 };
 
@@ -237,8 +236,8 @@ export function moreColumns(shown: ColumnsShown, s: TypeScale): MoreColumns | nu
  * width is shared by the three columns and the least width of each.
  */
 export const MAP = {
-  /** A pill; `gap` between its pieces (a mark, a box dot, the name, a count); its height and radius at scale 1 (`px`). */
-  node: { minHeight: 36, radius: 18, paddingX: 14, gap: 8 },
+  /** A pill; `gap` between its pieces (a mark, a box dot, the name, a count); its height at scale 1 (`px`), its radius `MAP_NODE_RADIUS`. */
+  node: { minHeight: 36, paddingX: 14, gap: 8 },
   /** Between the nodes of a column. */
   nodeGap: 8,
   /** The least gap before the projects and before the services; `mapGaps` widens it for more lanes. */
