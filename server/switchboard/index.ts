@@ -26,6 +26,7 @@ import {
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import { Deadline } from "../deadline";
+import type { LogText } from "../log-text";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
@@ -46,7 +47,6 @@ import { deleteOwnerSchedule } from "./writes";
 import {
   carriesScreenText,
   listenerStatusText,
-  oneLine,
   partText,
   rpcError,
   rpcText,
@@ -64,8 +64,8 @@ export interface SwitchboardDeps {
   cli: PaseoCli;
   /** The clock. */
   now: () => Date;
-  /** The plugin's log; the part's lines are built in `texts.ts` and handed on one line each. */
-  log: (line: string) => void;
+  /** The plugin's log; the part hands it only `LogText`, each line built in `texts.ts`. */
+  log: (line: LogText) => void;
   /** Any of the part's limits (`limits.ts`); replaceable for tests. */
   limits?: Partial<Limits>;
   /** Runs `run` once after `ms` and returns what cancels it (the next try of a taken port); a timer unless replaced for tests. */
@@ -104,9 +104,7 @@ function timer(ms: number, run: () => void): () => void {
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
   const { now } = deps;
-  // Every line the part logs, whatever its modules put into it (an ID from the messages document or from
-  // Paseo), stays on one line: no value can start a line of its own.
-  const log = (line: string): void => deps.log(oneLine(line));
+  const { log } = deps;
   const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
   // Paseo serves the document to the settings screens; the part only reads it and follows its changes.
   const document = host.registerSettings(settingsDefinition);
@@ -427,7 +425,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // What the status could not read, each logged once while it lasts: the client reads the status again every 2 s then,
   // and a line per read would fill the log.
   const statusUnread = new Set<"settings">();
-  const unreadOnce = (what: "settings", unread: boolean, line: () => string): void => {
+  const unreadOnce = (what: "settings", unread: boolean, line: () => LogText): void => {
     if (!unread) statusUnread.delete(what);
     else if (!statusUnread.has(what)) {
       statusUnread.add(what);

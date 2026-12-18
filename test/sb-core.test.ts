@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, 
 import { join, relative } from "node:path";
 import { createPlugin, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
+import { logLine } from "../server/log-text";
 import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { PluginStop, type PaseoCalls } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
@@ -72,7 +73,7 @@ test("createPlugin starts the part once, after the vault's hooks, with the plugi
   const seen: Array<{ hooks: string[]; begun: boolean; dataDir: string }> = [];
   const { stop, logs, dataDir } = plugin((h) => (host, deps) => {
     seen.push({ hooks: h.hookHandlers().map(([name]) => name), begun: deps.stop.begun, dataDir: deps.data.dir });
-    deps.log("part started");
+    deps.log(logLine`part started`);
     assert.equal(typeof host.addHook, "function");
     return { close: async () => undefined };
   });
