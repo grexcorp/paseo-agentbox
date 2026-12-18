@@ -505,7 +505,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "moreLabel",
     ],
     "client/soft.tsx": ["SoftPart"],
-    "client/type-scale.ts": ["TypeScale", "typeScale"],
+    "client/type-scale.ts": ["TextLine", "TextSize", "TypeScale", "fieldOf", "textOf", "typeScale"],
     "client/ui-texts.ts": ["SUMMARY_TEXTS", "spokenLine"],
     "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
     "client/words.tsx": ["Grow"],
@@ -1422,5 +1422,84 @@ test("L12: a screen reaches no radius and no card line: the raw radii and the li
   assert.deepEqual(
     cases.flatMap(([name, , refused], i) => (found[i]!.includes(refused) ? [] : [`${name}: ${found[i]!.join(", ")}`])),
     [],
+  );
+});
+
+/**
+ * How a screen file is refused, each source a file of its own beside the client's in one program: `allowlist` when it
+ * uses what screens may not, `type` when the type checker reports an error in it, else `none`.
+ */
+function refusalsOf(bodies: readonly string[]): Array<"allowlist" | "type" | "none"> {
+  const head =
+    'import { Animated, View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\nimport { Field, Words } from "./words";\ndeclare const theme: PluginTheme;\ndeclare const odd: boolean;\n';
+  const files = bodies.map((body, i) => [join(CLIENT, `l10-screen-${i}.tsx`), head + body] as const);
+  const program = clientProgram(new Map(files));
+  return files.map(([path]) => {
+    const file = program.getSourceFile(path)!;
+    if (usesOutside(program, file, "screens").length > 0) return "allowlist";
+    const errors = [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)];
+    return errors.length > 0 ? "type" : "none";
+  });
+}
+
+test("L10: a screen cannot write a text size, a line height or a field's height: each form of the L10 checks' self-tests, put into a screen, is refused by the allowlist or the type checker", () => {
+  const cases: Array<[string, "allowlist" | "type" | "none"]> = [
+    // What a screen may write: a text and a field of the blocks, a size by its name.
+    [
+      'export const a = <View><Words theme={theme} size="small" line="small" style={{ color: "red" }}>x</Words><Field theme={theme} error={false} style={{ flex: 1, width: 80 }} /></View>;',
+      "none",
+    ],
+    // Text and text field of their own, and the type scale itself.
+    ['import { Text } from "react-native";\nexport const a = <Text style={{ fontSize: 12 }}>x</Text>;', "allowlist"],
+    [
+      'import { TextInput } from "@getpaseo/plugin/client/ui";\nexport const a = <TextInput style={{ height: 34 }} />;',
+      "allowlist",
+    ],
+    ['import { typeScale } from "./type-scale";\nexport const a = typeScale(undefined).px(12);', "allowlist"],
+    ['import { SMALL as S } from "./visuals";\nexport const a = S;', "allowlist"],
+    // A size or line in the text block's style, however written.
+    ['export const a = <Words theme={theme} size="small" style={{ fontSize: 12 }}>x</Words>;', "type"],
+    [
+      'export const a = <Words theme={theme} size="small" style={{ "lineHeight": 18, ["fontSize"]: 12 }}>x</Words>;',
+      "type",
+    ],
+    [
+      'const s = { color: "red", fontSize: 12 };\nexport const a = <Words theme={theme} size="small" style={s}>x</Words>;',
+      "type",
+    ],
+    [
+      'export const a = <Words theme={theme} size="small" style={odd ? { color: "red" } : { fontSize: 12 }}>x</Words>;',
+      "type",
+    ],
+    [
+      'const fontSize = 13;\nexport const a = <Words theme={theme} size="small" style={{ fontSize }}>x</Words>;',
+      "type",
+    ],
+    ['export const a = <Words theme={theme} size="small" style={{ ...{ lineHeight: 18 } }}>x</Words>;', "type"],
+    ["export const a = <Words theme={theme} size={12}>x</Words>;", "type"],
+    // A size as an attribute of an allowed component.
+    ['export const a = <Words theme={theme} size="small" fontSize={12}>x</Words>;', "type"],
+    ["export const a = <View fontSize={12} />;", "type"],
+    // A height or a text size in the field block's style, however written.
+    ["export const a = <Field theme={theme} error={false} style={{ height: 34 }} />;", "type"],
+    ['export const a = <Field theme={theme} error={false} style={{ "minHeight": 36 }} />;', "type"],
+    [
+      "function field() {\n  return { height: 36, flex: 1 };\n}\nexport const a = <Field theme={theme} error={false} style={{ ...field(), flex: 1 }} />;",
+      "type",
+    ],
+    [
+      "const H = 36;\nconst style = { height: H };\nexport const a = <Field theme={theme} error={false} style={style} />;",
+      "type",
+    ],
+    ["export const a = <Field theme={theme} error={false} style={odd ? { flex: 1 } : { height: 36 + 0 }} />;", "type"],
+    ["export const a = <Field theme={theme} error={false} style={{ fontSize: 12 }} />;", "type"],
+    // Not refused, so the L10 checks stay: an animated text of react-native's `Animated` (which screens use for
+    // `Animated.View`), and a view of a fixed height that holds a field.
+    ["export const a = <Animated.Text style={{ fontSize: 12 }}>x</Animated.Text>;", "none"],
+    ["export const a = <View style={{ height: 34 }}><Field theme={theme} error={false} /></View>;", "none"],
+  ];
+  assert.deepEqual(
+    refusalsOf(cases.map(([body]) => body)),
+    cases.map(([, refused]) => refused),
   );
 });
