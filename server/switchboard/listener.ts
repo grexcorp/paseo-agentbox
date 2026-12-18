@@ -5,6 +5,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, isIP } from "node:net";
 import { LISTEN_PORT_MAX } from "../../shared/switchboard/settings";
+import type { LogText } from "../log-text";
 import type { Limits } from "./limits";
 import type { ListenerStatus } from "./stage2";
 import { errorCode, listenerError, listenerText } from "./texts";
@@ -47,7 +48,7 @@ export interface ListenerDeps {
   /** Whether the plugin's stop has begun: once it has, no move opens a listener. */
   stopped(): boolean;
   /** The part's log; the lines are built in `texts.ts`. */
-  log(line: string): void;
+  log(line: LogText): void;
 }
 
 export function createListener(deps: ListenerDeps) {

@@ -645,10 +645,9 @@ Each value in a log text goes through `logPart`, which keeps it on one line and 
 `server/log-text.ts` is the one maker of `LogText`, the type of a log line's text; a value placed in a line by its
 builders (`logLine`, `outside`, `failure`, `infisicalFailure`) is a `LogText`, a string is not, so the typecheck finds a
 value without a builder once the parts and the sink take only `LogText` (invariants LG1 and LG2).
-The Switchboard part uses the same rule: its modules log only through `log` in `createSwitchboard`
-(`server/switchboard/index.ts`), which puts the whole line on one line with that `oneLine` (re-exported by
-`server/switchboard/texts.ts`; where else the part uses it: invariants LG1 to LG3) and
-hands it to the sink.
+The Switchboard part uses the same builders: its `log` (`SwitchboardDeps` in `server/switchboard/index.ts`) and the
+`log` of each of its modules take only a `LogText`, each line built in `server/switchboard/texts.ts` with `logLine` and
+each value through `outside` or `failureOf` (invariants LG1 to LG3), and hand it to the sink.
 A source check fails on any other way to the console or the process's output in the daemon's code (by name, through
 the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see)
 and on a value a `log` call outside `server/switchboard/` places without `logPart`.

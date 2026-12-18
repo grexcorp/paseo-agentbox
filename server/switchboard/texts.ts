@@ -20,17 +20,17 @@ import {
   type AgentScheduleRules,
   type PushLanguage,
 } from "../../shared/switchboard/settings";
-import { errorCode, failure as failureOf } from "../log-text";
+import { errorCode, failure as failureOf, logLine, outside, type LogText } from "../log-text";
 import type { CliFailure } from "../paseo-cli";
 import type { ReportLine, ReportTag } from "./answer";
 import type { DoneReason } from "./done-decision";
 import type { KeptReason } from "./run-decision";
 import type { ListenerStatus } from "./stage2";
 
-const PREFIX = "switchboard:";
+const PREFIX = logLine`switchboard:`;
 
 /** Why the part did not make a write: from the moment the plugin's stop begins it makes none. */
-const STOP_BEGUN = "the plugin's stop has begun";
+const STOP_BEGUN = logLine`the plugin's stop has begun`;
 
 /** An error's code (such as `EADDRINUSE`) when it is a plain word, else null; built in server/log-text.ts. */
 export { errorCode };
@@ -78,13 +78,13 @@ export const partText = {
    * belong together (`STORE_MISMATCH`) are refused at every start, so their line promises no start: they stay
    * off until the keys are stored again (docs/reference.md says what to do).
    */
-  keysUnusable: (error: unknown) =>
+  keysUnusable: (error: unknown): LogText =>
     errorCode(error) === STORE_MISMATCH
-      ? `${PREFIX} the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: ${failureOf(error)}`
-      : `${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
+      ? logLine`${PREFIX} the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: ${failureOf(error)}`
+      : logLine`${PREFIX} the private folder cannot be used, so messages and schedules set by agents stay off until the next start: ${failureOf(error)}`,
   /** The count of thread replies (`threads.json`) could not be opened: messages stay off. */
-  threadsUnusable: (error: unknown) =>
-    `${PREFIX} the count of thread replies cannot be read, so messages stay off until it can: ${failureOf(error)}`,
+  threadsUnusable: (error: unknown): LogText =>
+    logLine`${PREFIX} the count of thread replies cannot be read, so messages stay off until it can: ${failureOf(error)}`,
 };
 
 // ---- stage 1 ----
@@ -101,22 +101,22 @@ export type WorkspaceResult =
   | { kind: "stopped" }
   | { kind: "failed"; workspaceId: string; error: unknown };
 
-function workspaceText(result: WorkspaceResult): string {
+function workspaceText(result: WorkspaceResult): LogText {
   switch (result.kind) {
     case "none":
-      return "no workspace";
+      return logLine`no workspace`;
     case "archived":
-      return `workspace ${result.workspaceId} archived`;
+      return logLine`workspace ${outside(result.workspaceId)} archived`;
     case "kept-shared":
-      return `workspace ${result.workspaceId} kept, other agents are in it`;
+      return logLine`workspace ${outside(result.workspaceId)} kept, other agents are in it`;
     case "kept-unknown":
-      return `workspace ${result.workspaceId} kept, its agents could not be listed`;
+      return logLine`workspace ${outside(result.workspaceId)} kept, its agents could not be listed`;
     case "kept-decided":
-      return `workspace not archived, the run decided again (${result.reason})`;
+      return logLine`workspace not archived, the run decided again (${outside(result.reason)})`;
     case "stopped":
-      return `workspace not archived, ${STOP_BEGUN}`;
+      return logLine`workspace not archived, ${STOP_BEGUN}`;
     case "failed":
-      return `workspace ${result.workspaceId} archive failed: ${failureOf(result.error)}`;
+      return logLine`workspace ${outside(result.workspaceId)} archive failed: ${failureOf(result.error)}`;
   }
 }
 
@@ -141,57 +141,57 @@ export type PushResult =
   | { kind: "refused"; reason: DecisionReason }
   | { kind: "failed"; error: unknown };
 
-function pushResultText(result: PushResult): string {
+function pushResultText(result: PushResult): LogText {
   switch (result.kind) {
     case "off":
-      return "push off";
+      return logLine`push off`;
     case "sent":
-      return "push sent";
+      return logLine`push sent`;
     case "deduplicated":
-      return "push deduplicated by Paseo, not retried";
+      return logLine`push deduplicated by Paseo, not retried`;
     case "rate_limited":
-      return "push rate limited by Paseo, not retried";
+      return logLine`push rate limited by Paseo, not retried`;
     case "suppressed":
-      return "push suppressed by Paseo while the owner views its agent, not retried";
+      return logLine`push suppressed by Paseo while the owner views its agent, not retried`;
     case "unknown-status":
-      return "push answered with a status this plugin does not know, not retried";
+      return logLine`push answered with a status this plugin does not know, not retried`;
     case "not-sent":
-      return `push not sent, the run decided again (${result.reason})`;
+      return logLine`push not sent, the run decided again (${outside(result.reason)})`;
     case "stopped":
-      return `push not sent, ${STOP_BEGUN}`;
+      return logLine`push not sent, ${STOP_BEGUN}`;
     case "refused":
-      return `push not sent, decided again (${result.reason})`;
+      return logLine`push not sent, decided again (${outside(result.reason)})`;
     case "failed":
-      return `push failed, not retried: ${failureOf(result.error)}`;
+      return logLine`push failed, not retried: ${failureOf(result.error)}`;
   }
 }
 
 /** Stage-1 log lines: one per decision on a run of an enabled schedule. Errors as `failureOf` only. */
 export const stage1Text = {
   skipped: (agentId: string, scheduleId: string, reason: string) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: skipped (${reason})`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: skipped (${outside(reason)})`,
   reported: (agentId: string, scheduleId: string, push: PushResult) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: reported; ${pushResultText(push)}`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: reported; ${pushResultText(push)}`,
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: archived; ${workspaceText(workspace)}`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: archived; ${workspaceText(workspace)}`,
   /** A turn's end left alone, since the messages settings could not be read to learn whether the part does the job. */
   settingsUnread: (agentId: string, error: unknown) =>
-    `${PREFIX} the turn of agent ${agentId} is left alone, the settings could not be read: ${failureOf(error)}`,
+    logLine`${PREFIX} the turn of agent ${outside(agentId)} is left alone, the settings could not be read: ${failureOf(error)}`,
   /** The last check before the archive kept the run; `reason` is one of stage 1's fixed words. */
   notArchived: (agentId: string, scheduleId: string, reason: KeptReason) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: not archived, kept by the last check before the archive (${outside(reason)})`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
   /** The plugin's stop had begun before the run record: nothing done. */
   stopped: (agentId: string, scheduleId: string) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: nothing done, ${STOP_BEGUN}`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: nothing done, ${STOP_BEGUN}`,
   /** The plugin's stop had begun after the run record, before the run's archive. */
   archiveStopped: (agentId: string, scheduleId: string) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but not archived, ${STOP_BEGUN}`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: marked archived, but not archived, ${STOP_BEGUN}`,
   runRecordFailed: (agentId: string, scheduleId: string, error: unknown) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the run record could not be written, nothing done: ${failureOf(error)}`,
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: the run record could not be written, nothing done: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) =>
-    `${PREFIX} stage 1 stopped for agent ${agentId}: ${failureOf(error)}`,
+    logLine`${PREFIX} stage 1 stopped for agent ${outside(agentId)}: ${failureOf(error)}`,
 };
 
 /**
@@ -228,35 +228,32 @@ const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): stri
   };
 
 /** Why a CLI call failed, in fixed words; never the CLI's message. */
-function cliFailureText(why: CliFailure): string {
+function cliFailureText(why: CliFailure): LogText {
   switch (why.kind) {
     case "not-started":
-      return `could not be started (${why.code})`;
+      return logLine`could not be started (${outside(why.code)})`;
     case "timed-out":
-      return `gave no answer within ${why.ms} ms and was stopped`;
+      return logLine`gave no answer within ${outside(why.ms)} ms and was stopped`;
     case "too-much-output":
-      return "wrote more output than allowed and was stopped";
+      return logLine`wrote more output than allowed and was stopped`;
     case "not-json":
-      return "answered with output that is not JSON";
+      return logLine`answered with output that is not JSON`;
     case "unexpected-output":
-      return "answered with output of an unexpected shape";
+      return logLine`answered with output of an unexpected shape`;
     case "stopped":
-      return "was not run or was stopped, as the plugin stops";
-    case "exit":
-      return (
-        `failed (${why.code === null ? `signal ${why.signal ?? "unknown"}` : `exit ${why.code}`}` +
-        `${why.error === null ? "" : `, ${why.error}`})`
-      );
+      return logLine`was not run or was stopped, as the plugin stops`;
+    case "exit": {
+      const end =
+        why.code === null ? logLine`signal ${outside(why.signal ?? "unknown")}` : logLine`exit ${outside(why.code)}`;
+      return why.error === null ? logLine`failed (${end})` : logLine`failed (${end}, ${outside(why.error)})`;
+    }
   }
 }
 
 /** A schedule as agents and the settings screen see it listed: never its prompt. */
 export type ListedForAgent = Pick<AgentScheduleRow, "id" | "name" | "cron" | "timezone" | "nextRunAt" | "expiresAt">;
 
-/**
- * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text, and every log line of the part
- * (`index.ts`), on one line by the plugin's one rule.
- */
+/** A name (a Paseo project's, a schedule's) as it may appear inside a fixed text, on one line by the plugin's one rule. */
 export { oneLine };
 
 /** The agent list reader's error: the list did not end within its page limit. */
@@ -321,14 +318,16 @@ export const carriesScreenText = (error: unknown): boolean =>
 
 /** RPC log lines. */
 export const rpcText = {
-  failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${failureOf(error)}`,
+  failed: (name: string, error: unknown) => logLine`${PREFIX} ${outside(name)} failed: ${failureOf(error)}`,
   /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
   cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) =>
-    `${PREFIX} ${name} failed: paseo schedule ${command} ${cliFailureText(why)}`,
+    logLine`${PREFIX} ${outside(name)} failed: paseo schedule ${outside(command)} ${cliFailureText(why)}`,
   /** The schedule list's runs could not be read: it answers without projects from runs and without results. */
-  runsUnread: (name: string, error: unknown) => `${PREFIX} ${name}: the runs could not be read: ${failureOf(error)}`,
+  runsUnread: (name: string, error: unknown) =>
+    logLine`${PREFIX} ${outside(name)}: the runs could not be read: ${failureOf(error)}`,
   /** The owner deleted an agent schedule on the settings screen. */
-  scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
+  scheduleDeleted: (scheduleId: string) =>
+    logLine`${PREFIX} agent schedule ${outside(scheduleId)} deleted from the settings screen`,
 };
 
 /** The settings screen's note on a pair rule that cannot work, one per reason. */
@@ -345,17 +344,17 @@ export const pairNoteText: Record<PairNoteKind, string> = {
 
 /** Archive when done: what became of a message agent whose turn ended; `reason` is one of its fixed words. */
 export const doneText = {
-  archived: (agentId: string) => `${PREFIX} message agent ${agentId}: archived, its turn is done`,
+  archived: (agentId: string) => logLine`${PREFIX} message agent ${outside(agentId)}: archived, its turn is done`,
   kept: (agentId: string, reason: DoneReason) =>
-    `${PREFIX} message agent ${agentId}: not archived when done (${reason})`,
+    logLine`${PREFIX} message agent ${outside(agentId)}: not archived when done (${outside(reason)})`,
   agentUnread: (agentId: string, error: unknown) =>
-    `${PREFIX} message agent ${agentId}: not archived when done, it could not be read again: ${failureOf(error)}`,
+    logLine`${PREFIX} message agent ${outside(agentId)}: not archived when done, it could not be read again: ${failureOf(error)}`,
   settingsUnread: (agentId: string, error: unknown) =>
-    `${PREFIX} message agent ${agentId}: not archived when done, the settings could not be read: ${failureOf(error)}`,
+    logLine`${PREFIX} message agent ${outside(agentId)}: not archived when done, the settings could not be read: ${failureOf(error)}`,
   archiveFailed: (agentId: string, error: unknown) =>
-    `${PREFIX} message agent ${agentId}: the archive when done failed and is not retried: ${failureOf(error)}`,
+    logLine`${PREFIX} message agent ${outside(agentId)}: the archive when done failed and is not retried: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) =>
-    `${PREFIX} archive when done stopped for agent ${agentId}: ${failureOf(error)}`,
+    logLine`${PREFIX} archive when done stopped for agent ${outside(agentId)}: ${failureOf(error)}`,
 };
 
 /**
@@ -405,13 +404,15 @@ function schedulesLine(url: string, rules: AgentScheduleRules): string {
 
 /** Stage-2 log lines. */
 export const stage2Text = {
-  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
-  tokenSet: `${PREFIX} a new service token was set`,
-  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
-  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
-  unsubscribeFailed: (error: unknown) => `${PREFIX} the settings subscription could not be ended: ${failureOf(error)}`,
+  applyFailed: (error: unknown) =>
+    logLine`${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
+  tokenSet: logLine`${PREFIX} a new service token was set`,
+  settingsInvalid: logLine`${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
+  settingsUnread: logLine`${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+  unsubscribeFailed: (error: unknown) =>
+    logLine`${PREFIX} the settings subscription could not be ended: ${failureOf(error)}`,
   instructionsUnread: (agentId: string, error: unknown) =>
-    `${PREFIX} agent ${agentId} opens without instructions, they could not be read: ${failureOf(error)}`,
+    logLine`${PREFIX} agent ${outside(agentId)} opens without instructions, they could not be read: ${failureOf(error)}`,
 };
 
 const where = (target: { address: string; port: number }) =>
@@ -419,18 +420,19 @@ const where = (target: { address: string; port: number }) =>
 
 /** Listener log lines. */
 export const listenerText = {
-  listening: (target: { address: string; port: number }) => `${PREFIX} listening on ${where(target)}`,
-  closed: (target: { address: string; port: number }) => `${PREFIX} stopped listening on ${where(target)}`,
+  listening: (target: { address: string; port: number }) => logLine`${PREFIX} listening on ${outside(where(target))}`,
+  closed: (target: { address: string; port: number }) =>
+    logLine`${PREFIX} stopped listening on ${outside(where(target))}`,
   notListening: (target: { address: string; port: number }, error: unknown) =>
-    `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${failureOf(error)}`,
+    logLine`${PREFIX} cannot listen on ${outside(where(target))}, the listener stays off: ${failureOf(error)}`,
   serverFailed: (target: { address: string; port: number }, error: unknown) =>
-    `${PREFIX} listener on ${where(target)}: ${failureOf(error)}`,
+    logLine`${PREFIX} listener on ${outside(where(target))}: ${failureOf(error)}`,
   invalidTarget: (problem: "missing" | "address" | "port") =>
     problem === "missing"
-      ? `${PREFIX} stage 2 is on but the listen address or port is not set, the listener stays off`
+      ? logLine`${PREFIX} stage 2 is on but the listen address or port is not set, the listener stays off`
       : problem === "address"
-        ? `${PREFIX} the listen address is not the IP address of one interface, the listener stays off`
-        : `${PREFIX} the listen port is not a number from 1 to ${LISTEN_PORT_MAX}, the listener stays off`,
+        ? logLine`${PREFIX} the listen address is not the IP address of one interface, the listener stays off`
+        : logLine`${PREFIX} the listen port is not a number from 1 to ${outside(LISTEN_PORT_MAX)}, the listener stays off`,
 };
 
 const NOT_LISTENING: Record<NotListeningReason, string> = {
@@ -544,14 +546,21 @@ export interface RequestSubject {
   textBytes: number | null;
 }
 
-function subjectText(subject: RequestSubject): string {
+function subjectText(subject: RequestSubject): LogText {
   if (subject.route === "reply")
-    return `reply on ${subject.thread === null ? "no valid thread" : `thread ${subject.thread}`}`;
-  if (subject.route === "schedule") return `schedule ${subject.schedule === null ? "not created" : subject.schedule}`;
+    return subject.thread === null
+      ? logLine`reply on no valid thread`
+      : logLine`reply on thread ${outside(subject.thread)}`;
+  if (subject.route === "schedule")
+    return subject.schedule === null ? logLine`schedule not created` : logLine`schedule ${outside(subject.schedule)}`;
   if (subject.route === "list")
-    return `list of schedules${subject.listed === null ? "" : `, ${subject.listed} listed`}`;
-  if (subject.route === "delete") return `delete of schedule ${subject.schedule}`;
-  return `message to ${subject.targetProject === null ? "no known project" : `project ${subject.targetProject}`}`;
+    return subject.listed === null
+      ? logLine`list of schedules`
+      : logLine`list of schedules, ${outside(subject.listed)} listed`;
+  if (subject.route === "delete") return logLine`delete of schedule ${outside(String(subject.schedule))}`;
+  return subject.targetProject === null
+    ? logLine`message to no known project`
+    : logLine`message to project ${outside(subject.targetProject)}`;
 }
 
 /**
@@ -561,39 +570,44 @@ function subjectText(subject: RequestSubject): string {
  */
 export const requestText = {
   refused: (time: string, status: number, reason: RefusalReason) =>
-    `${PREFIX} ${time} request refused (${reason}): ${status}`,
+    logLine`${PREFIX} ${outside(time)} request refused (${outside(reason)}): ${outside(status)}`,
   identified: (
     time: string,
     sender: { agentId: string; projectId: string },
     subject: RequestSubject,
     status: number,
     reason: DecisionReason | null,
-    detail: string | null,
-  ) =>
-    `${PREFIX} ${time} request from agent ${sender.agentId} of project ${sender.projectId}: ` +
-    `${subjectText(subject)}, ` +
-    `text ${subject.textBytes === null ? "none" : `${subject.textBytes} bytes`}: ${status}` +
-    `${reason === null ? "" : ` (${reason})`}${detail === null ? "" : `; ${detail}`}`,
-  failed: (time: string, error: unknown) => `${PREFIX} ${time} request failed, answered 404: ${failureOf(error)}`,
+    detail: LogText | null,
+  ) => {
+    const text = subject.textBytes === null ? logLine`none` : logLine`${outside(subject.textBytes)} bytes`;
+    const answer = reason === null ? outside(status) : logLine`${outside(status)} (${outside(reason)})`;
+    const from = logLine`agent ${outside(sender.agentId)} of project ${outside(sender.projectId)}`;
+    const line = logLine`${PREFIX} ${outside(time)} request from ${from}: ${subjectText(subject)}, text ${text}: ${answer}`;
+    return detail === null ? line : logLine`${line}; ${detail}`;
+  },
+  failed: (time: string, error: unknown) =>
+    logLine`${PREFIX} ${outside(time)} request failed, answered 404: ${failureOf(error)}`,
   /** An agent whose creation outlasted the time limit, archived once it appeared (or left, once the stop has begun). */
   lateAgent: (agentId: string, outcome: LateOutcome) =>
-    `${PREFIX} agent ${agentId} was created for a message after the time limit and ${lateOutcomeText(outcome, "")}`,
+    logLine`${PREFIX} agent ${outside(agentId)} was created for a message after the time limit and ${lateOutcomeText(outcome, false)}`,
   /** A discarded message agent whose framing Paseo sent after the time limit, archived again (or left, once the stop has begun). */
   lateSend: (agentId: string, outcome: LateOutcome) =>
-    `${PREFIX} agent ${agentId} got its message after the time limit and ${lateOutcomeText(outcome, " again")}`,
+    logLine`${PREFIX} agent ${outside(agentId)} got its message after the time limit and ${lateOutcomeText(outcome, true)}`,
 };
 
 /** What became of an agent a message made, found after a time limit: archived, left as the stop had begun, or not archived. */
 export type LateOutcome = { kind: "archived" } | { kind: "stopped" } | { kind: "failed"; error: unknown };
 
-function lateOutcomeText(outcome: LateOutcome, again: string): string {
+function lateOutcomeText(outcome: LateOutcome, again: boolean): LogText {
   switch (outcome.kind) {
     case "archived":
-      return `was archived${again}`;
+      return again ? logLine`was archived again` : logLine`was archived`;
     case "stopped":
-      return `is not archived${again}, ${STOP_BEGUN}`;
+      return again ? logLine`is not archived again, ${STOP_BEGUN}` : logLine`is not archived, ${STOP_BEGUN}`;
     case "failed":
-      return `could not be archived${again}: ${failureOf(outcome.error)}`;
+      return again
+        ? logLine`could not be archived again: ${failureOf(outcome.error)}`
+        : logLine`could not be archived: ${failureOf(outcome.error)}`;
   }
 }
 
@@ -607,44 +621,50 @@ export type WriteKind =
   | "create-schedule"
   | "delete-schedule";
 
-const WRITE_WORDS: Record<WriteKind, string> = {
-  "create-agent": "the agent create",
-  "write-record": "the thread record write",
-  "send-message": "the message send",
-  "count-reply": "the reply count",
-  "send-reply": "the reply send",
-  "create-schedule": "paseo schedule create",
-  "delete-schedule": "paseo schedule delete",
+const WRITE_WORDS: Record<WriteKind, LogText> = {
+  "create-agent": logLine`the agent create`,
+  "write-record": logLine`the thread record write`,
+  "send-message": logLine`the message send`,
+  "count-reply": logLine`the reply count`,
+  "send-reply": logLine`the reply send`,
+  "create-schedule": logLine`paseo schedule create`,
+  "delete-schedule": logLine`paseo schedule delete`,
 };
 
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
   error: (error: unknown) => failureOf(error),
   /** Several details in one line, in order; null when there is none. */
-  joined: (parts: ReadonlyArray<string | null>): string | null => {
-    const present = parts.filter((part) => part !== null);
-    return present.length === 0 ? null : present.join("; ");
-  },
+  joined: (parts: ReadonlyArray<LogText | null>): LogText | null =>
+    parts.reduce<LogText | null>(
+      (line, part) => (part === null ? line : line === null ? part : logLine`${line}; ${part}`),
+      null,
+    ),
   /** A request whose decision refused at a write: which write it did not reach. */
-  refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
-  archived: (agentId: string) => `agent ${agentId} archived`,
+  refusedAt: (write: WriteKind) => logLine`refused before ${WRITE_WORDS[write]}`,
+  archived: (agentId: string) => logLine`agent ${outside(agentId)} archived`,
   /** A discarded message agent left as it is: from the stop's begin the part changes nothing in Paseo. */
-  notArchivedAtStop: (agentId: string) => `agent ${agentId} not archived, ${STOP_BEGUN}`,
-  notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
+  notArchivedAtStop: (agentId: string) => logLine`agent ${outside(agentId)} not archived, ${STOP_BEGUN}`,
+  notArchived: (agentId: string, error: unknown) =>
+    logLine`agent ${outside(agentId)} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) =>
-    `thread record of agent ${agentId} not removed: ${failureOf(error)}`,
+    logLine`thread record of agent ${outside(agentId)} not removed: ${failureOf(error)}`,
   /** A reply whose origin agent is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
-    `reply discarded, the origin agent ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
+    why === "archived"
+      ? logLine`reply discarded, the origin agent ${outside(agentId)} is archived`
+      : logLine`reply discarded, the origin agent ${outside(agentId)} is unknown to Paseo`,
   /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
-  cli: (command: "create" | "ls" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
+  cli: (command: "create" | "ls" | "delete", why: CliFailure) =>
+    logLine`paseo schedule ${outside(command)} ${cliFailureText(why)}`,
   /** A create whose answer carries no usable schedule ID: Paseo may have made the schedule. */
-  noScheduleId: "paseo schedule create answered without a usable schedule ID",
+  noScheduleId: logLine`paseo schedule create answered without a usable schedule ID`,
   /** A create whose arguments the CLI's builder refused: nothing ran. */
-  notBuilt: "paseo schedule create was not run, its arguments were refused",
+  notBuilt: logLine`paseo schedule create was not run, its arguments were refused`,
   /** A create with an unclear outcome: counted toward the cap in memory for `ms`, then as Paseo's list shows it. */
-  unclear: (ms: number) => `counted toward the cap for ${ms} ms, then only if paseo schedule ls shows it`,
+  unclear: (ms: number) =>
+    logLine`counted toward the cap for ${outside(ms)} ms, then only if paseo schedule ls shows it`,
   /** The owner's push about a new agent schedule. */
   push: (result: PushResult) => pushResultText(result),
 };

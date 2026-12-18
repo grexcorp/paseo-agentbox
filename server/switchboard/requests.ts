@@ -8,6 +8,7 @@
 // sender's own project through Paseo's CLI.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCHEDULE_ID } from "../paseo-cli";
+import type { LogText } from "../log-text";
 import type { PluginHost, PaseoCalls } from "../stop";
 import { createUnclearCreates, scheduleRow, type CliRunner } from "./agent-schedules";
 import { bodyFields, parseObject, readBody } from "./body";
@@ -71,18 +72,18 @@ interface RequestDeps {
   active(settings: Settings): boolean;
   now(): Date;
   /** The part's log; the lines are built in `texts.ts`. */
-  log(line: string): void;
+  log(line: LogText): void;
 }
 
 type Route = RequestSubject["route"];
 
 /** What a route answers: a refusal, or its response with more for the log line. */
-export type Answered = Refusal | { ok: true; response: Response; detail: string | null };
+export type Answered = Refusal | { ok: true; response: Response; detail: LogText | null };
 
 /** A route: decides a request of an identified sender, counted in its project's rate window, in its project's queue. */
 export type RouteHandler = (ctx: RequestContext, subject: RequestSubject, bytes: Buffer) => Promise<Answered>;
 
-const answered = (response: Response, detail: string | null = null): Answered => ({ ok: true, response, detail });
+const answered = (response: Response, detail: LogText | null = null): Answered => ({ ok: true, response, detail });
 
 /**
  * Checks 6 to 8 of `/message` and `/reply`: the body and the text, then the settings and the sending project's rate
@@ -281,7 +282,7 @@ interface Presented {
 
 interface Decision {
   response: Response;
-  line: string;
+  line: LogText;
 }
 
 export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
