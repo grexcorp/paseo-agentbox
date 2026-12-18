@@ -17,7 +17,7 @@ const collectGarbage = (() => {
  * The milliseconds of work this thread has done so far: its CPU time, user and system. Unlike the clock, it stands
  * still while the thread waits for a core (another process on the machine), so a cost check counts only the work it
  * times. Work slowed by a neighbour that shares the cache and memory still counts: `npm test` runs the files with a
- * cost check alone (`scripts/test.mjs`).
+ * cost check alone (`scripts/test-run.mjs`).
  */
 export function threadMs(): number {
   const { user, system } = process.threadCpuUsage();
