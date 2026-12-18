@@ -1,6 +1,6 @@
 // The client's files as one program with the TypeScript checker, for the source checks that follow a name by its
-// symbol (L1, L3, L6, L7): the repo's compiler options, every file of client/, and files held in memory beside or in
-// place of them, for checking a check against a source it must refuse. `programOf` makes such a program of other
+// symbol (L1, L3, L6, L7, L12): the repo's compiler options, every file of client/, and files held in memory beside or
+// in place of them, for checking a check against a source it must refuse. `programOf` makes such a program of other
 // files (RB4's of the server's).
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
