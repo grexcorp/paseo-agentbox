@@ -15,7 +15,7 @@ Infisical updates.
 
 | Purpose | Call | Notes |
 |---|---|---|
-| Log in | `POST /api/v1/auth/universal-auth/login` `{clientId, clientSecret}` | `{accessToken, expiresIn, accessTokenMaxTTL, tokenType}`; wrong secret: `401 Invalid credentials` |
+| Log in | `POST /api/v1/auth/universal-auth/login` `{clientId, clientSecret}` | `{accessToken, expiresIn, accessTokenMaxTTL, tokenType}`; wrong secret: `401 Invalid credentials`; while the lockout after failed logins lasts ([its defaults](setup.md#when-the-test-fails)), `401` with a message holding `temporarily locked` |
 | Catalog | `GET /api/v1/agent-vault/services?projectId&limit&offset` | `limit` 1 to 100 (default 20), `{services, totalCount}`; a service has `name`, `type` (`http`, `mcp`, `postgres`, `mysql`, `ssh`), `hostPattern`, `allowedMethods`, `allowedPathPrefixes`, `accessBundles[{id,name}]`; no secret values |
 | Session | `POST /api/v1/agent-vault/sessions` `{projectId, services, ttl, label, metadata}` | `{session:{id, token, expiresAt, createdAt, services[{name,…}]}}`; the token (`agv_…`) is returned only here. `ttl` like `24h`, at least 1 minute. `label` up to 128 characters. `metadata` up to 20 string pairs, keys without `=`. No proxy URL in the answer. |
 | Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
@@ -34,6 +34,8 @@ The session request is all or nothing. Error bodies are `{reqId, statusCode, mes
 
 ## Proxy
 
+- `GET <proxy>/_agent-vault/ca` needs no credentials and answers JSON whose `certificate` holds the proxy's CA as
+  PEM; Infisical itself answers `404` there ([setup](setup.md#when-the-test-fails)).
 - Clients authenticate with `x-agent-vault:<token>@` as proxy credentials (basic).
 - Responses carry `X-Agent-Vault-Decision: brokered | passthrough | blocked | error`. A host no service in the
   session covers gets `403` with `X-Agent-Vault-Error: host_not_allowed`.
