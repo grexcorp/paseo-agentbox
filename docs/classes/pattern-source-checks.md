@@ -101,8 +101,9 @@ B18, G7 and the texts and layout checks (`test/boxes.view.test.ts`); L4's
 three named pieces, L5 (the Claude account head too) and the map card's count pill of L8 (`test/look.test.ts`); "one
 home for the limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
 (`test/box-groups.test.ts`); the one helper of the device settings (`test/device-settings.test.ts`); C9
-(`test/claude.model.test.ts`); only `cappedArray` and `cappedRecord` (`test/caps.test.ts`); one home for counting
-words (`test/visuals.test.ts`); the words the Claude accounts texts avoid (`test/words.test.ts`).
+(`test/claude.model.test.ts`); only `cappedArray` and `cappedRecord` (`test/caps.test.ts`); the words the Claude
+accounts texts avoid (`test/words.test.ts`). One home for counting words is held by the lint rule
+`invariant/count-words` ([lint-rules/count-words.mjs](../../lint-rules/count-words.mjs)), run by `npm run lint`.
 Most search a whole file for a name, so a comment or string only makes them fail; they miss a name reached another
 way.
 
