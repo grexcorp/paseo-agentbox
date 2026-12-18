@@ -72,6 +72,26 @@ Open, planned for a pull request of its own: the plugin's own files are read to 
 `server/claude-store.ts`, `server/proxy-ca.ts`, `server/untrusted-store.ts`; planned: a read bounded like
 `readPrivateFile`; server side).
 
+**Input shapes a cost test times:**
+
+A walk per item hides behind harmless inputs: a list that does not grow, a hit found at the first entry, keys that are
+all different. So a cost test times each of these shapes that the work can meet, and says in its name or a comment
+which it covers, or why one does not apply (the work never reads that list, has no lookup, has no reference from one
+entry to another):
+
+- Every list grows, not only one: each list the work reads (projects, services, rules, Paseo's models and providers)
+  at its bound in its own case, as a walk over the one list per entry of another is slow only when both are long.
+  Example: the sheet at 10,000 projects and also at 10,000 models (N14).
+- The hit is at the end, or missing: a lookup that stops at its first hit costs nothing when the hit is first, so the
+  entry looked for is the last of its list, or in no list at all. Example: the sheet's agent is the last provider's
+  last model, and the removed projects' rules come from projects Paseo does not list (N14).
+- Keys or hosts are shared: many entries under one key, so a bucket per key holds the whole list. Example: a catalog
+  whose bundles share hosts, and 49 whole bundles on one host (A11).
+- Duplicates: the same entry twice or more, so a dedupe or a "first of an ID" rule does its work. Example: a schedule
+  ID twice in the document's schedules, of which `scheduleEntries` keeps the first.
+- Chains: one entry refers to the next, so following the references runs the whole list once per entry if nothing
+  remembers the way. Example: a whole bundle that is a chain of clashes, each member clashing with the next (A11).
+
 **Covered by:**
 
 - OT1 (`test/outside-text.test.ts`)
