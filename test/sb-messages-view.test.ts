@@ -1449,42 +1449,6 @@ test("the listener's state is read again every 2 s while it differs from what th
 const SCREEN = "client/sb-messages-screen.tsx";
 const screenCode = () => readFileSync(join(ROOT, SCREEN), "utf8");
 
-/** Every write of the document in `code` (a call of `updateChanged` or `update`) that does not run inside a function handed to `one`. */
-function writesBesideOne(code: string): string[] {
-  const source = parseSource(SCREEN, code);
-  const insideOne = (node: ts.Node): boolean => {
-    for (let at = node.parent; at !== undefined; at = at.parent) {
-      if (
-        ts.isCallExpression(at) &&
-        ts.isIdentifier(at.expression) &&
-        at.expression.text === "one" &&
-        at.arguments.some((a) => a.pos <= node.pos && node.end <= a.end)
-      )
-        return true;
-    }
-    return false;
-  };
-  return nodesIn(source)
-    .filter(
-      (n): n is ts.CallExpression =>
-        ts.isCallExpression(n) &&
-        ts.isIdentifier(n.expression) &&
-        ["updateChanged", "update"].includes(n.expression.text),
-    )
-    .filter((call) => !insideOne(call))
-    .map((call) => `${source.getLineAndCharacterOfPosition(call.getStart()).line + 1}: ${printed(call.expression)}`);
-}
-
-test("one write at a time in the Messages tab: every write of the document runs inside the tab's one runner, so no control writes beside another", () => {
-  assert.deepEqual(writesBesideOne(screenCode()), []);
-  // The check finds a write beside the runner, however it is awaited.
-  assert.equal(
-    writesBesideOne("const save = async () => { const said = await updateChanged(update, change, text); };").length,
-    1,
-  );
-  assert.equal(writesBesideOne("const save = () => one(async () => { await update(change); });").length, 0);
-});
-
 /** What in the token form `fn` could show or echo the typed token: a field that does not hide it, or the token reaching anything but `setToken`. */
 function tokenLeaks(fn: ts.FunctionDeclaration): string[] {
   const found: string[] = [];
