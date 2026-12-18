@@ -121,12 +121,16 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/workspace-git-service.ts`, `packages/server/src/server/workspace-git-fetch.ts`,
   `packages/server/src/server/workspace-service-port-allocator.ts`, `packages/server/src/server/command-run-hook.ts`,
   `packages/server/src/utils/worktree.ts`, `plugins/worktree-include`, `packages/server/src/executable-resolution`,
-  `packages/server/src/server/agent/provider-registry.ts`, `packages/server/src/server/agent/agent-manager.ts`,
+  `packages/server/src/server/agent/provider-registry.ts`, `packages/server/src/server/agent/provider-launch-config.ts`,
+  `packages/server/src/server/config.ts`, `packages/server/src/server/agent/agent-manager.ts`,
+  `packages/server/src/server/session.ts`, `packages/server/src/server/plugins/runtime.ts`,
+  `packages/server/src/server/plugins/session-attachments.ts`,
   `packages/server/src/server/agent/providers/claude/agent.ts`,
   `packages/server/src/server/agent/providers/codex-app-server-agent.ts`): Paseo's own Git, `portScript`,
-  `worktree-include`, the provider checks and the draft listings run on the host without a hook; `command.run.before`
+  `worktree-include`, the provider checks and the draft listings run on the host without a hook (the provider's
+  `command` setting replaces the program there); `command.run.before`
   reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
-  tells no plugin. A hook or a setting that reaches one of them, or a new thing run on the host without a hook, is a
+  tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
   finding.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key

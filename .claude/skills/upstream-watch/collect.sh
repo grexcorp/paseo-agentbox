@@ -143,6 +143,7 @@ paseo_side() {
     packages/server/src/server/workspace-git-fetch.ts packages/server/src/server/workspace-service-port-allocator.ts \
     packages/server/src/server/command-run-hook.ts packages/server/src/utils/worktree.ts plugins/worktree-include \
     packages/server/src/executable-resolution packages/server/src/server/agent/provider-registry.ts \
+    packages/server/src/server/agent/provider-launch-config.ts packages/server/src/server/config.ts \
     packages/server/src/server/agent/providers/claude/agent.ts \
     packages/server/src/server/agent/providers/codex-app-server-agent.ts || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
