@@ -208,6 +208,8 @@ time never stops its project from renewing.
 
 The client secret, client ID, session tokens and access tokens never appear in logs, RPC answers, errors or the
 settings.
+An RPC's error reaches the client only as an `RpcError` (`server/stop.ts`), whose text is a `LogText`; anything else
+a handler throws answers the fixed text `RPC_FAILED`.
 
 **Tests:**
 
@@ -217,6 +219,8 @@ settings.
 - `test/log-text.test.ts`: "S6 against the builder: an Infisical error that repeats the login keeps neither the
   secret nor the client ID", "S6 against the builder: a long echoed secret does not reach the text in part"
 - `test/connection-test.test.ts`: "connection test: nothing secret in the result or the log"
+- `test/stop.test.ts`: "S6: an RPC whose handler throws an Infisical error carrying a secret answers a fixed text
+  without it", "an RPC that fails with an RpcError answers its text, made by the builders of server/log-text.ts"
 - `test/credentials.test.ts`: "a pair whose save was cut off between its two files is not used, and says so"
 
 ### S7
