@@ -169,7 +169,8 @@ No clock time is made on the daemon: notifications and usage cards say how long;
 
 **Test:**
 
-- "C9: no clock time is made on the daemon: server/ and shared/ never format one"
+- the lint rule `invariant/c9-clock-time` ([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), run by
+  `npm run lint`: server/ and shared/ never format a clock time
 - "C9: no clock time is written on the daemon: usage cards and notifications say how long, the app says when"
 
 ### C10

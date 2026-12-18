@@ -85,7 +85,8 @@ zone's offset is read as Paseo reads it, and no clock time is formatted on the d
 - "property: POST /schedules refuses a too-short interval or a cron without a run before the expiry exactly when the run
   times found minute by minute say so"
 - "the runs are those of the schedule's time zone, including a wall-clock time repeated when summer time ends"
-- "C9: no clock time is made on the daemon: server/ and shared/ never format one"
+- the lint rule `invariant/c9-clock-time` ([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), run by
+  `npm run lint`: server/ and shared/ never format a clock time
 
 ### SS5
 
