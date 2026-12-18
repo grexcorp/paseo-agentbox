@@ -151,13 +151,14 @@ export type Overgrowth = {
  * Each list is made first, untimed. A time is the work per run, after one run untimed (a full garbage collection
  * drops the code V8 compiled for a loop inside a run, so the first run after one is slow), repeated to `PRECISION_MS`
  * (`msPerRun`), so the work must give the same result on the same list each run (none changes its list). The smallest
- * size is timed once before the larger sizes and twice after them, and counts at its best: V8 compiles a work at its
- * best only once it has run long enough, which the larger sizes do, so a time taken only before them can be twice as
- * long and let quadratic work pass. A larger size over its bound is timed again, up to three times, and counts at its
- * best, so a slowed core (its sibling busy, a cold cache) does not fail it. The first pass over the sizes stops at the
- * first size over (against the smallest size's first time, never shorter than its best), so code that is slower than
- * quadratic fails at a small size rather than running for hours at a large one; then the larger sizes' times are
- * checked again against the smallest size's best.
+ * size is timed once before the larger sizes and twice after each of them, and counts at its best: V8 compiles a work
+ * at its best only once it has run long enough, which the larger sizes do, so a time taken only before them can be
+ * three times as long and let quadratic work pass. A larger size over its bound is timed again, up to three times, and
+ * counts at its best, so a slowed core (its sibling busy, a cold cache) does not fail it. The sizes are timed in order
+ * and the check stops at the first size over its bound (each time the smallest size's best improves, the sizes timed so
+ * far are checked again), and a larger size's timing is stopped at its deadline (`deadlineOver`), so code that is
+ * slower than quadratic fails at a small size rather than running for hours at a large one. The deadline grows with the
+ * smallest size's time: so its list is small enough that a walk per item over it is still quick.
  * `beforeTry` runs before each timing, untimed: `linearOnLongList` collects the garbage there, so the garbage of an
  * earlier case is not collected inside the timed work and counted as its; a caller that times many small works (each
  * regex of the code) leaves it out, as a collection per try would cost more than the works.
@@ -207,14 +208,15 @@ export function overGrowth<T>(
     const largeMs = timedAt(made, bound);
     if (largeMs > bound) return over(large, largeMs, bound);
     timed.push({ large, made, largeMs });
-  }
-  // Once more at the smallest size, now that the larger ones have run the work long enough to compile it at its best.
-  smallMs = Math.min(smallMs, timedAt(first, 0, 2, Infinity));
-  for (const { large, made, largeMs } of timed) {
-    const bound = smallMs * growthBound(large / small);
-    if (largeMs <= bound) continue;
-    const again = Math.min(largeMs, timedAt(made, bound));
-    if (again > bound) return over(large, again, bound);
+    // Once more at the smallest size, now that the larger one has run the work long enough to compile it at its best;
+    // then each size timed so far against the bound from the smallest size's best.
+    smallMs = Math.min(smallMs, timedAt(first, 0, 2, Infinity));
+    for (const at of timed) {
+      const bound = smallMs * growthBound(at.large / small);
+      if (at.largeMs <= bound) continue;
+      at.largeMs = Math.min(at.largeMs, timedAt(at.made, bound));
+      if (at.largeMs > bound) return over(at.large, at.largeMs, bound);
+    }
   }
   return null;
 }
