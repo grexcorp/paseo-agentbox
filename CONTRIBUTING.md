@@ -6,7 +6,7 @@ npm run setup         # installs the locked dependencies (npm ci)
 npm run format        # Prettier writes the formatting of the code, JSON and YAML (.prettierrc.json, .prettierignore)
 npm run format:check  # checks the formatting without writing
 npm run typecheck
-npm run lint          # ESLint with its typed rules (eslint.config.mjs) over every file the typecheck sees
+npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
@@ -22,8 +22,11 @@ them from their code, with no list to keep. It prints one line per file, pass or
 with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
-are left to CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a
-new seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
+are left to CI: it runs `npm run check` and the build check on every pull request. The stress job runs the whole suite
+three times, each round with a new seed, on each push to `main` and every night, not on pull requests: a red round
+there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
+backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. So every random test
+(each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
 inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
 range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as
 `FC_SEED`;
@@ -142,7 +145,7 @@ A class that is solved gets a test over the class, not the instance (an invarian
 event sequences), listed in its area's file in [docs/invariants/](docs/invariants.md), and its file in
 docs/classes/, listed below.
 A class closed by a linter rule has the rule as its test over the class: its file's "Covered by" names the rule in
-`eslint.config.mjs`, and docs/invariants/ gets no entry for it.
+`eslint.config.mjs` (or its file in `lint-rules/`), and docs/invariants/ gets no entry for it.
 The pull request that closes a class by structure or a linter rule also deletes what that makes redundant: the
 class's source checks, their own tests, the per-instance tests the class test covers, and the sentences in its
 file and in docs/invariants/ that describe them.
@@ -170,8 +173,8 @@ one class meet in a line only when they change the same sentence.
 - [stale-async-read](docs/classes/stale-async-read.md): state read at one point of an async flow and used at a later
   one; enforced by the immutable connection (`server/connection.ts`), `server/host-lock.ts`, `server/shared-read.ts`,
   `readCredentials` of `server/infisical.ts`, the `Decided` type of `server/claude-accounts.ts`,
-  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, and source checks in `test/sb-rules.test.ts` and
-  `test/claude.model.test.ts`.
+  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
+  `test/claude.model.test.ts`, and the lint rule `invariant/c12-decision`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
   enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
   check in `test/sb-rules.test.ts`.
