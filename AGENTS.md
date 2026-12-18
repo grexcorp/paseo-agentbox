@@ -24,7 +24,11 @@ Paseo plugin "Agent Vault for Infisical".
   so two test runs never share the machine.
   What runs locally: CONTRIBUTING.md.
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
-  there: Paseo's plugin format wants them there.
+  there: Paseo's plugin format wants them there. `CHANGELOG.md` stays there too: each release adds a section to it
+  (CONTRIBUTING.md, "Releasing").
+- No `dev` script: the plugin runs only inside the Paseo daemon and app, there is no server of its own to start.
+  `npm run smoke` runs the server bundle with Paseo's loader against the fake Infisical.
+- Releasing stays a section of CONTRIBUTING.md, not a repo skill: three steps, read by maintainers too.
 - Tests live in `test/`, the folder Node's test runner looks in by default, not `tests/`.
 - An open point that needs a decision becomes a backlog ticket
   ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)). Weights of findings: [docs/review.md](docs/review.md).
