@@ -18,9 +18,7 @@ export default {
     "client/connections-sheet-view.ts",
     "client/connections-sheet-reads.ts",
   ],
-  selectors: [
-    "Literal[value=/\\.\\.\\./]",
-    "TemplateElement[value.raw=/\\.\\.\\./]",
-    "JSXText[value=/\\.\\.\\./]",
-  ].map((selector) => ({ selector, message })),
+  selectors: ["Literal[value=/\\.\\.\\./]", "TemplateElement[value.raw=/\\.\\.\\./]", "JSXText[value=/\\.\\.\\./]"].map(
+    (selector) => ({ selector, message }),
+  ),
 };
