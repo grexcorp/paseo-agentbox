@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { Settings } from "../shared/settings";
 import { readCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
+import { logLine, outside } from "./log-text";
+import { RpcError } from "./stop";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
 const VALUE = /^[\x21-\x7e]+$/;
@@ -53,17 +55,17 @@ export class CredentialStore {
   }
 
   /**
-   * The values as they would be stored, trimmed; throws when one looks wrong. Run before anything
-   * is changed, so a refused save changes nothing.
+   * The values as they would be stored, trimmed; throws an `RpcError` that says so when one looks wrong. Run before
+   * anything is changed, so a refused save changes nothing.
    */
   check(clientId: string, clientSecret: string): CredentialPair {
     const id = clientId.trim();
     const secret = clientSecret.trim();
     // Messages never repeat what was entered.
     if (!id || id.length > 256 || !VALUE.test(id))
-      throw new Error("The client ID looks wrong: paste it without spaces or line breaks");
+      throw new RpcError(logLine`The client ID looks wrong: paste it without spaces or line breaks`);
     if (!secret || secret.length > 1024 || !VALUE.test(secret)) {
-      throw new Error("The client secret looks wrong: paste it without spaces or line breaks");
+      throw new RpcError(logLine`The client secret looks wrong: paste it without spaces or line breaks`);
     }
     return { id, secret };
   }
@@ -110,10 +112,12 @@ export class CredentialStore {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
       if (code === "ENOENT") return { id, secret };
-      throw new Error(`Cannot read the credential fingerprint file ${this.fingerprintFile} (${code})`);
+      throw new RpcError(
+        logLine`Cannot read the credential fingerprint file ${outside(this.fingerprintFile)} (${outside(code)})`,
+      );
     }
     if (stored !== fingerprint(id, secret)) {
-      throw new Error("The stored client ID and secret do not belong together; store them again");
+      throw new RpcError(logLine`The stored client ID and secret do not belong together; store them again`);
     }
     return { id, secret };
   }

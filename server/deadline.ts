@@ -7,13 +7,17 @@
 // It reads its time and sets its timers through a `Clock` (`server/time.ts`), the real one unless a test hands in
 // another; `test/deadline-source.test.ts` keeps every other clock reading out of `server/` and `shared/`.
 import { REAL_CLOCK, type Clock } from "./time";
+import { logLine } from "./log-text";
+
+/** `DeadlineError`'s text, which an answer shows (`errorText` in server/stop.ts). */
+export const TIME_RAN_OUT = logLine`The time limit ran out`;
 
 /** What a deadline answers once it has run out, or once a call's limit under it has passed: a fixed text. */
 export class DeadlineError extends Error {
   /** The limit the call ran under, in ms: 0 when it was not started because the deadline had run out. */
   readonly ms: number;
   constructor(ms: number) {
-    super("The time limit ran out");
+    super(TIME_RAN_OUT);
     this.name = "DeadlineError";
     this.ms = ms;
   }
