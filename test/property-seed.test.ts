@@ -1,81 +1,11 @@
 // The seed and runs of the random tests have one reader, `propertyOptions` in `test/property.ts`: the seed CI draws
 // (`randomSeed`) and the seeds it takes are one range, so a seed CI draws is never refused; fast-check runs at both
-// ends of it. The source check below finds every other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/`, read
-// as the compiler parses the code, in these shapes: a property `x.FC_SEED`, a key `x["FC_SEED"]` written as a string,
-// a destructured key (`const { FC_SEED } = process.env`), and `"FC_SEED" in x`. An object literal that sets the
-// variable (`propertyOptions({ FC_SEED: "7" })`) is no read; comments and texts are not code. It does not see a key
-// built at run time (`env[name]`), the module's own way of reading.
+// ends of it. The lint rule invariant/seed-range (lint-rules/seed-range.mjs) holds that single reader: it reports every
+// other read of `FC_SEED` or `FC_RUNS` in `test/` and `scripts/`. The tests here check the reader and the range.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import ts from "typescript";
 import { SEED_MAX, SEED_MIN, propertyOptions, randomSeed } from "./property";
-import { nodesIn, parseSource, propertyName } from "./source-code";
-import { sourcesIn } from "./sources";
-
-const READER = "test/property.ts";
-const NAMES = new Set(["FC_SEED", "FC_RUNS"]);
-
-/** The reads of `FC_SEED` or `FC_RUNS` in `code` of `file` outside the reader, as `file:line: name`. */
-function directReads(file: string, code: string): string[] {
-  if (file === READER) return [];
-  const source = parseSource(file, code);
-  return nodesIn(source).flatMap((node) => {
-    const name = ts.isPropertyAccessExpression(node)
-      ? node.name.text
-      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
-        ? node.argumentExpression.text
-        : ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)
-          ? node.propertyName
-            ? propertyName(node.propertyName)
-            : ts.isIdentifier(node.name)
-              ? node.name.text
-              : null
-          : ts.isBinaryExpression(node) &&
-              node.operatorToken.kind === ts.SyntaxKind.InKeyword &&
-              ts.isStringLiteralLike(node.left)
-            ? node.left.text
-            : null;
-    if (name === null || !NAMES.has(name)) return [];
-    return [`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${name}`];
-  });
-}
-
-test("seed source check: outside test/property.ts, nothing in test/ or scripts/ reads FC_SEED or FC_RUNS", () => {
-  const found = sourcesIn(["test", "scripts"]).flatMap(([file, code]) => directReads(file, code));
-  assert.deepEqual(found, []);
-});
-
-test("seed source check: it finds a direct read of FC_SEED or FC_RUNS in each shape, and leaves comments, texts and an object that sets them alone", () => {
-  assert.deepEqual(
-    directReads(
-      "test/a.test.ts",
-      "const params = { seed: Number(process.env.FC_SEED ?? 1), numRuns: Number(process.env.FC_RUNS ?? 2) };\n",
-    ),
-    ["test/a.test.ts:1: FC_SEED", "test/a.test.ts:1: FC_RUNS"],
-  );
-  assert.deepEqual(directReads("test/a.test.ts", 'const seed = process.env["FC_SEED"];\n'), [
-    "test/a.test.ts:1: FC_SEED",
-  ]);
-  assert.deepEqual(directReads("test/a.test.ts", "const { FC_RUNS } = process.env;\n"), ["test/a.test.ts:1: FC_RUNS"]);
-  assert.deepEqual(directReads("test/a.test.ts", 'const { "FC_SEED": seed } = process.env;\n'), [
-    "test/a.test.ts:1: FC_SEED",
-  ]);
-  assert.deepEqual(directReads("test/a.test.ts", 'const { ["FC_SEED"]: seed } = process.env;\n'), [
-    "test/a.test.ts:1: FC_SEED",
-  ]);
-  assert.deepEqual(directReads("scripts/a.mjs", 'const set = "FC_RUNS" in process.env;\n'), [
-    "scripts/a.mjs:1: FC_RUNS",
-  ]);
-  assert.deepEqual(
-    directReads(
-      "test/a.test.ts",
-      '// set FC_SEED and FC_RUNS to explore further\nconst text = "FC_SEED=7";\npropertyOptions({ seed: 1, numRuns: 2 }, { FC_SEED: "7", "FC_RUNS": "3" });\n',
-    ),
-    [],
-  );
-  assert.deepEqual(directReads(READER, "const seed = process.env.FC_SEED;\n"), []);
-});
 
 test("FC_SEED and FC_RUNS set seed and runs; unset or empty they keep the defaults the file names", () => {
   const defaults = { seed: 45, numRuns: 100 };
