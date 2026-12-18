@@ -1,5 +1,5 @@
 // @ts-check
-// C12 (docs/invariants/claude-accounts.md): a decision about an agent is acted on only while it holds. Only
+// The invariant C12: a decision about an agent is acted on only while it holds. Only
 // `decidedNow` in server/claude-accounts.ts makes a `Decided`: a class of that file, not exported, with a private
 // field, so an object literal or a copy spread from an older decision is a type error (the typecheck test of C12) and
 // `staleBecause` refuses any other copy at run time. This rule reports, in that file: a missing function `move`,
