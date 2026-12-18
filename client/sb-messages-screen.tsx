@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Switch, Text, View } from "react-native";
+import { Switch, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
@@ -60,7 +60,7 @@ import {
 } from "./sb-messages-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { typeScale } from "./type-scale";
+import { grow, Words } from "./words";
 import {
   AttentionCard,
   Button,
@@ -102,23 +102,22 @@ function Messages({ theme }: PluginSurfaceProps) {
     settings.status === "ready" ? (settings.revision ?? null) : null,
   );
   const update = useSettingsUpdater<Settings>(settings);
-  const scale = typeScale(theme.fontSize);
   const quiet = quietTextColor(theme.colors);
 
   const header = (
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Text
+      <Words
+        theme={theme}
+        size="title"
+        line="title"
         accessibilityRole="header"
-        style={{
-          color: theme.colors.foreground,
-          fontSize: scale.title,
-          lineHeight: scale.titleLine,
-          fontWeight: "700",
-        }}
+        style={{ color: theme.colors.foreground, fontWeight: "700" }}
       >
         {TITLE_TEXT}
-      </Text>
-      <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{MESSAGES_TEXTS.intro}</Text>
+      </Words>
+      <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
+        {MESSAGES_TEXTS.intro}
+      </Words>
     </View>
   );
   if (settings.status === "loading") return <Loading />;
@@ -267,7 +266,7 @@ function LineRow({
   leading?: ReactNode;
 }) {
   const phone = usePhone();
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const quiet = quietTextColor(theme.colors);
   const sizers = words.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   const shown =
@@ -288,20 +287,19 @@ function LineRow({
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {leading}
-          <Text
-            style={{
-              flexShrink: 1,
-              color: theme.colors.foreground,
-              fontSize: scale.base,
-              lineHeight: scale.baseLine,
-              fontWeight: "600",
-            }}
+          <Words
+            theme={theme}
+            size="base"
+            line="base"
+            style={{ flexShrink: 1, color: theme.colors.foreground, fontWeight: "600" }}
           >
             {label}
-          </Text>
+          </Words>
         </View>
         {hint !== null && hint !== "" ? (
-          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{hint}</Text>
+          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+            {hint}
+          </Words>
         ) : null}
       </View>
       <View
@@ -516,9 +514,9 @@ function Advanced({
           theme={theme}
         />
         {view.hint !== null ? (
-          <Text style={{ color: quietTextColor(theme.colors), fontSize: typeScale(theme.fontSize).small }}>
+          <Words theme={theme} size="small" style={{ color: quietTextColor(theme.colors) }}>
             {view.hint}
-          </Text>
+          </Words>
         ) : null}
       </View>
       {open ? (

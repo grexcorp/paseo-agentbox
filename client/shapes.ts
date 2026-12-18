@@ -1,4 +1,4 @@
-import type { TypeScale } from "./type-scale";
+import type { Grow } from "./words";
 
 /*
  * The shapes every tab shares, so one thing looks one way in every tab: pure numbers, which the layout tests read
@@ -26,7 +26,7 @@ export const MAP_NODE_RADIUS = 18;
 export const MORE_LABEL = 150;
 
 /** That width at an Interface size: it grows with the labels it holds. */
-export function moreLabel(s: TypeScale): number {
+export function moreLabel(s: Grow): number {
   return s.px(MORE_LABEL);
 }
 

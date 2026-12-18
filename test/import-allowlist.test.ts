@@ -376,6 +376,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "type-scale.ts",
     "ui-texts.ts",
     "visuals.tsx",
+    "words.tsx",
   ],
   state: [
     "box-list.ts",
@@ -442,7 +443,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
   blocks: {
     "@getpaseo/plugin": ["PluginFontSizes", "PluginTheme"],
     "@getpaseo/plugin/client": ["PluginWorkspaceRowBadgeItemProps", "ProjectRef", "useWorkspace"],
-    "@getpaseo/plugin/client/ui": ["Icon", "ProjectIcon", "WorkspaceRowBadge"],
+    "@getpaseo/plugin/client/ui": ["Icon", "ProjectIcon", "TextInput", "WorkspaceRowBadge"],
     react: [
       "Children",
       "ReactNode",
@@ -461,6 +462,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Animated",
       "Pressable",
       "Text",
+      "TextInputProps",
+      "TextProps",
+      "TextStyle",
       "View",
       "ViewProps",
       "ViewStyle",
@@ -504,6 +508,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/type-scale.ts": ["TypeScale", "typeScale"],
     "client/ui-texts.ts": ["SUMMARY_TEXTS", "spokenLine"],
     "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
+    "client/words.tsx": ["Grow"],
     "shared/assignment.ts": ["entryLabel"],
     "shared/settings.ts": ["Settings", "assignedServices"],
   },
@@ -611,13 +616,12 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SettingsSelect",
       "SettingsSwitch",
       "SidebarRow",
-      "TextInput",
       "copyText",
       "useToast",
     ],
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
     react: ["ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
-    "react-native": ["PixelRatio", "Pressable", "Switch", "Text", "View"],
+    "react-native": ["PixelRatio", "Pressable", "Switch", "View"],
     zod: ["z"],
     "client/box-groups-dialogs.ts": [
       "MoveChoice",
@@ -904,7 +908,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/shapes.ts": ["ACCOUNT_MARK", "PROJECT_MARK"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
-    "client/type-scale.ts": ["TypeScale", "typeScale"],
     "client/ui-texts.ts": ["SUMMARY_TEXTS", "asWritten", "titleCase"],
     "client/visuals.tsx": [
       "AccountMark",
@@ -934,9 +937,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SummaryLine",
       "Tile",
       "WordSlot",
-      "fieldStyle",
       "usePhone",
     ],
+    "client/words.tsx": ["Field", "Grow", "SearchField", "Words", "grow"],
     "shared/assignment.ts": [
       "AddServiceProblem",
       "BundleGroup",

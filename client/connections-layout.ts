@@ -4,7 +4,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import type { Columns } from "./connections-list";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { ACCOUNT_MARK } from "./shapes";
-import type { TypeScale } from "./type-scale";
+import type { Grow } from "./words";
 
 /*
  * The fixed columns of the Connections tab's rows by projects, in one place, so the header line
@@ -17,7 +17,7 @@ import type { TypeScale } from "./type-scale";
 /** A generous width per character of the rows' small text at scale 1, so the longest word fits whatever the font. */
 export const GLYPH = 7;
 /** That width at an Interface size: it grows with the text. */
-export function glyph(s: TypeScale): number {
+export function glyph(s: Grow): number {
   return GLYPH * s.factor;
 }
 /** The dot before a box word and the gap after it (`StateLine`). */
@@ -73,8 +73,7 @@ export const ROUTE_WORDS: readonly string[] = [
 /** The slot before a route count that holds the mark of a route needing a look, and the gap after it (as `DOT`). */
 export const ROUTE_MARK = 18;
 
-const widthOf = (words: readonly string[], s: TypeScale) =>
-  Math.ceil(Math.max(...words.map((w) => w.length)) * glyph(s));
+const widthOf = (words: readonly string[], s: Grow) => Math.ceil(Math.max(...words.map((w) => w.length)) * glyph(s));
 /** The widths at scale 1 that hold text of their own: the account's mark and name, the title's least, More / Less with its chevron. */
 const ACCOUNT = 168;
 const TITLE = 160;
@@ -104,7 +103,7 @@ export const COMPACT_BUDGET = SMALL_PHONE - 2 * PAGE_PADDING - 2 * (PROJECT_CARD
 const COMPACT_GAP = 10;
 
 /** The least an account column of a compact row gets: the account's mark, the gap after it and eight characters of its name. */
-export function accountLeast(s: TypeScale): number {
+export function accountLeast(s: Grow): number {
   return s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap + 8 * glyph(s);
 }
 
@@ -134,14 +133,14 @@ export interface ColumnSets {
 }
 
 /** The fixed words' columns at an Interface size: the box (its dot and the longest box word), the services and the routes (their mark slot and the longest count). */
-const fixedColumns = (s: TypeScale) => ({
+const fixedColumns = (s: Grow) => ({
   box: DOT + widthOf(BOX_WORDS, s),
   services: widthOf(SERVICE_WORDS, s),
   routes: ROUTE_MARK + widthOf(ROUTE_WORDS, s),
 });
 
 /** The wide layout's columns at an Interface size, one line per row: the title takes what is left, at least `title`. */
-export function wideColumns(s: TypeScale): ColumnSet {
+export function wideColumns(s: Grow): ColumnSet {
   return {
     ...fixedColumns(s),
     account: s.px(ACCOUNT),
@@ -171,7 +170,7 @@ function compactBudget(tab: number | null): number {
  * third line of their own and the account gets what the box leaves; never less than none (its name is then cut). The
  * routes always take a line of their own, after those, at their least width.
  */
-function compactColumns(s: TypeScale, tab: number | null, shown: ColumnsShown): ColumnSet {
+function compactColumns(s: Grow, tab: number | null, shown: ColumnsShown): ColumnSet {
   const { box, services, routes } = fixedColumns(s);
   const budget = compactBudget(tab);
   const beforeAccount = shown.box ? box + COMPACT_GAP : 0;
@@ -194,12 +193,12 @@ function compactColumns(s: TypeScale, tab: number | null, shown: ColumnsShown): 
  * Interface size alone (`wideColumns`), compact also from the tab's measured width and the columns shown
  * (`compactColumns`). The one place a column's width is worked out.
  */
-export function columns(s: TypeScale, tab: number | null, shown: ColumnsShown): ColumnSets {
+export function columns(s: Grow, tab: number | null, shown: ColumnsShown): ColumnSets {
   return { wide: wideColumns(s), compact: compactColumns(s, tab, shown) };
 }
 
 /** Narrower than this, the rows by projects take two lines or more (`servicesBelow`, the routes' own line); `routes` whether the rows show the routes column. */
-export function wideMin(s: TypeScale, routes = false): number {
+export function wideMin(s: Grow, routes = false): number {
   const wide = wideColumns(s);
   const columns = wide.title + wide.box + wide.account + wide.services + wide.toggle + 4 * wide.gap;
   return 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + columns + (routes ? wide.routes + wide.gap : 0);
@@ -221,7 +220,7 @@ export interface MoreColumns {
  * width, and a line that leads to another tab keeps only its chevron's column (`MORE_CHEVRON`). Null for a row without
  * columns: its More keeps the label column of `moreLabel`.
  */
-export function moreColumns(shown: ColumnsShown, s: TypeScale): MoreColumns | null {
+export function moreColumns(shown: ColumnsShown, s: Grow): MoreColumns | null {
   const wide = wideColumns(s);
   const all: readonly ("box" | "account" | "services" | "routes")[] =
     shown.routes === true ? ["box", "account", "services", "routes"] : ["box", "account", "services"];
@@ -286,7 +285,7 @@ export function mapGaps(
  * arrives (routes out above it, routes in below), a row of `MAP.ports` apart each: the node's least height and those
  * rows above and below, so every port stays on its left edge, clear of its round ends. From counts alone.
  */
-export function projectNodeHeight(ports: number, s: TypeScale): number {
+export function projectNodeHeight(ports: number, s: Grow): number {
   return s.px(MAP.node.minHeight) + 2 * ports * 2 * MAP.ports.step;
 }
 
@@ -294,7 +293,7 @@ export function projectNodeHeight(ports: number, s: TypeScale): number {
  * The least width of a map column at an Interface size: `MAP.columnMin`, growing with larger text and never below it,
  * since a node's padding and the slot of a box's dot do not shrink with smaller text.
  */
-export function mapColumnMin(s: TypeScale): number {
+export function mapColumnMin(s: Grow): number {
   return Math.max(MAP.columnMin, s.px(MAP.columnMin));
 }
 
@@ -302,7 +301,7 @@ export function mapColumnMin(s: TypeScale): number {
  * The least width the map needs at an Interface size: the card's padding and edge, three columns of their least width
  * (`mapColumnMin`), and the gaps with a lane per account, service and route. From the counts alone, never from names.
  */
-export function mapWidth(accounts: number, services: number, s: TypeScale, routes = 0): number {
+export function mapWidth(accounts: number, services: number, s: Grow, routes = 0): number {
   const gaps = mapGaps(accounts, services, routes);
   return 2 * (PROJECT_CARD.wide.paddingX + CARD_EDGE) + 3 * mapColumnMin(s) + gaps.projects + gaps.services;
 }

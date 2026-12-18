@@ -1146,18 +1146,3 @@ export function AccountPiece({
     </View>
   );
 }
-
-/** A one-line text field of the dialogs and the Connections sheet, outlined in the danger color while what it holds is refused. */
-export function fieldStyle(theme: PluginTheme, error: boolean) {
-  const scale = typeScale(theme.fontSize);
-  return {
-    height: scale.px(36),
-    borderRadius: SMALL_RADIUS.field,
-    borderWidth: 1,
-    borderColor: error ? theme.colors.statusDanger : theme.colors.border,
-    backgroundColor: theme.colors.surface1,
-    color: theme.colors.foreground,
-    paddingHorizontal: 12,
-    fontSize: scale.base,
-  };
-}

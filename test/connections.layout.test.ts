@@ -546,8 +546,7 @@ test("N8: a service chip never shrinks or wraps inside itself: its view does not
 
 test("N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink on it", () => {
   const chipView = "<View\n      style={{\n        flexShrink: 0,";
-  const chipText =
-    "<Text style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>";
+  const chipText = '<Words theme={theme} size="small" line="small" style={{ color: theme.colors.foreground }}>';
   // Each is the chip's alone, so a change below is made inside the chip.
   for (const shape of [chipView, chipText]) assert.equal(SCREEN.split(shape).length, 2, shape);
   const inText = (style: string) => SCREEN.replace(chipText, chipText.replace("{{ ", `{{ ${style}, `));

@@ -1665,14 +1665,15 @@ function nodeCheck(screen: string): void {
   );
   // A project's name is the base size (14 at Paseo's default)/600 here as in the rows; a service's stays regular. The
   // title on one line, cut with an ellipsis.
-  const name = jsxIn(node, "Text").filter((t) => JSON.stringify(t.children) === '["{node.label}"]');
+  const name = jsxIn(node, "Words").filter((t) => JSON.stringify(t.children) === '["{node.label}"]');
   assert.deepEqual(
     name.map((t) => [
       t.attributes.get("numberOfLines"),
-      objectOf(t.values.get("style")).get("fontSize"),
+      t.attributes.get("size"),
+      t.attributes.get("line"),
       objectOf(t.values.get("style")).get("fontWeight"),
     ]),
-    [["1", "scale.base", 'node.kind === "service" ? "400" : "600"']],
+    [["1", '"base"', undefined, 'node.kind === "service" ? "400" : "600"']],
   );
 }
 
