@@ -1054,17 +1054,17 @@ test("L10: every text size and line height in client/ comes from the type scale 
     );
 });
 
-/**
- * Where a client file gives a text field a height that does not grow with its text: a `height`, `minHeight` or `maxHeight` of the
- * style of a `TextInput` or of a field block (`Field`, `SearchField`, `client/words.tsx`) or of the element that holds it, that holds a number or a name of a fixed one
- * outside the type scale's `px` (`TypeScale.px`, by the declaration it stands for). A style is followed with the type
- * checker through spreads, both sides of a choice, a style returned by a function of the press state, a const and a
- * function that returns one; a name of a number through the variables it names. Anything inside `px`
- * grows.
- */
 /** The text field and the field blocks a screen draws instead. */
 const FIELDS = ["TextInput", "Field", "SearchField"];
 
+/**
+ * Where a client file gives a text field a height that does not grow with its text: a `height`, `minHeight` or
+ * `maxHeight` of the style of a `TextInput` or of a field block (`Field`, `SearchField`, `client/words.tsx`) or of the
+ * element that holds it, that holds a number or a name of a fixed one outside the type scale's `px` (`TypeScale.px`,
+ * by the declaration it stands for). A style is followed with the type checker through spreads, both sides of a
+ * choice, a style returned by a function of the press state, a const and a function that returns one; a name of a
+ * number through the variables it names. Anything inside `px` grows.
+ */
 function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
   const checker = program.getTypeChecker();
   const at = (node: ts.Node) =>
