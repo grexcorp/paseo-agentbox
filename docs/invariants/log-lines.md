@@ -1,9 +1,15 @@
 # Log lines
 
-Code: `shared/one-line.ts`, `server/plugin.ts`
+Code: `shared/one-line.ts`, `server/log-text.ts`, `server/plugin.ts`
 
 Every line the plugin logs goes through one sink, `logSink` in `server/plugin.ts`. The rule for one line is
-`oneLine` in `shared/one-line.ts`, the one place for it. The Switchboard part uses the same rule:
+`oneLine` in `shared/one-line.ts`, the one place for it.
+`server/log-text.ts` is the one maker of `LogText`, the type of a log line's text (a string is none): `logLine` for the
+plugin's fixed words with values each made there, `outside` for a value from outside (`logPart`), `failure` for an
+error as its code or class name, never its message, and `infisicalFailure` for an error from Infisical as the text
+`toError` left of it, without the request's secrets (S6). The sink takes a `LogText`, and a string until every part
+builds its lines there. The Switchboard part's `failureOf` is `failure`.
+Tests of the builders in `test/log-text.test.ts`. The Switchboard part uses the same rule:
 `server/switchboard/texts.ts` re-exports this `oneLine` for the names the part compares and shows and for its log
 lines, which then reach the sink like every other (SR7, SM3). Unit and property tests in `test/one-line.test.ts`;
 the sink and the source check in `test/plugin.test.ts`.
@@ -23,6 +29,9 @@ Neither result holds such a character, and `logPart` never runs past its cap plu
 - "logPart: a value within the cap is kept whole; past it, cut with a plain ... marker"
 - "oneLine and logPart: the result never holds a character that breaks a line, and never runs past the cap plus the
   marker"
+- "LG1 for the builders: outside keeps a value on one line and cut to its cap, as logPart does", "LG1 for the builders:
+  a log line of fixed words and values is one line, its values as outside made them" and "failure: an error as its
+  code or class name, never its message, and it never throws" (`test/log-text.test.ts`)
 
 ### LG2
 
@@ -39,6 +48,7 @@ session counts as one line, cut only at the line's cap, after the project it nam
 - "LG2: the log line names every service Infisical left out of a session"
 - "LG2: the line of services Infisical left out names the project when the list runs past the line's cap"
 - "LG2: an error text from Infisical is logged as whole as the plugin keeps it"
+- "LG2: the sink gives the same line for a LogText as for a string of the same content" (`test/log-text.test.ts`)
 
 ### LG3
 

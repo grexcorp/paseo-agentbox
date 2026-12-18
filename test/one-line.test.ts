@@ -4,15 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { LOG_LINE_MAX, LOG_PART_MAX, logPart, messageOf, oneLine } from "../shared/one-line";
+import { BREAKS_A_LINE } from "./breaks-a-line";
 import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261217, numRuns: 400 });
 
-/**
- * What must not be on one line, spelled out rather than by Unicode property: the control characters (Cc),
- * the line and paragraph separators (Zl, Zp) and the bidi controls (Bidi_Control).
- */
-const BREAKS_A_LINE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const MARKER = "...";
 
 test("oneLine: line breaks, carriage returns, NUL, line and paragraph separators and bidi controls become one space, trimmed", () => {

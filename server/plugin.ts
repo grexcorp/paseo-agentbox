@@ -39,6 +39,7 @@ import { DataFolder, defaultDataDir } from "./data-dir";
 import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
+import type { LogText } from "./log-text";
 import { HostLock, SerialQueue } from "./host-lock";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
@@ -217,8 +218,9 @@ const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: 
  * (`oneLine`) and cut to `LOG_LINE_MAX`, before it reaches `write` or the console. A value with a line
  * break in it (a workspace ID, a name, an error's message) so cannot start a line of its own. The sink is
  * the guarantee; `logPart` around each value in a log text keeps the values short and the line readable.
+ * It takes a `LogText` (server/log-text.ts), and a string until every part builds its lines there.
  */
-export function logSink(write: ((message: string) => void) | undefined): (message: string) => void {
+export function logSink(write: ((message: string) => void) | undefined): (message: LogText | string) => void {
   const out = write ?? ((line: string) => console.log(`[agent-vault] ${line}`));
   return (message) => out(logPart(message, LOG_LINE_MAX));
 }
