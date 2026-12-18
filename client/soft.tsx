@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AccessibilityInfo, Animated } from "react-native";
+import { AccessibilityInfo, Animated, type ViewProps, type ViewStyle } from "react-native";
 import { glideFrom, motionEasing, partLook } from "./motion";
 
 /*
- * The one place that moves a value on the screen (invariant L11): a part that opens and closes (SoftPart) and a value
- * that glides between 0 and 1 (useGlide), with client/motion.ts's length and curve. Under Reduce Motion nothing moves.
+ * The one place that moves a value on the screen (invariant L11): a part that opens and closes (SoftPart), a value
+ * that glides between 0 and 1 (useGlide) and a view that fades with it (GlideView), with client/motion.ts's length and
+ * curve. Under Reduce Motion nothing moves. The only file that takes Animated (the import allowlist, L12).
  */
 
 /** Reduce Motion, read once for every user of the hook; true until the system answers, so nothing moves before. */
@@ -71,6 +72,26 @@ export function useGlide(target: 0 | 1, still = false): { value: Animated.Value;
   }, [glide, target, reduced, still]);
   useEffect(() => () => glide.stopAnimation(), [glide]);
   return { value: glide, moving };
+}
+
+/** What useGlide hands a screen: the value and whether it moves. */
+export type Glide = ReturnType<typeof useGlide>;
+
+/**
+ * A view whose opacity follows `glide`: `fade[0]` where the glide stands at 0, `fade[1]` at 1, in between on the way.
+ */
+export function GlideView({
+  glide,
+  fade = [0, 1],
+  style,
+  ...view
+}: Omit<ViewProps, "style"> & { glide: Glide; fade?: readonly [number, number]; style?: ViewStyle }) {
+  return (
+    <Animated.View
+      {...view}
+      style={{ ...style, opacity: glide.value.interpolate({ inputRange: [0, 1], outputRange: [...fade] }) }}
+    />
+  );
 }
 
 /**

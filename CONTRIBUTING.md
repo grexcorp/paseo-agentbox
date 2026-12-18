@@ -1107,10 +1107,10 @@ L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import
 import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
 name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
 client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
-files, and a member or destructured name of what `require()` and `import()` return, to its module
-(`test/import-allowlist.test.ts`); TH3's check of the threads screen's
-registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the tests
-(`test/harness.test.ts`,
+files, and a member or destructured name of what `require()` and `import()` return, to its module, and keeps
+`Animated` to `client/soft.tsx`, the one home that moves a value (L11) (`test/import-allowlist.test.ts`); TH3's check
+of the threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed
+waits in the tests (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's
 horizontal padding are the named constants the layout test reads, never a literal, and its check that a service chip
 does not shrink (`test/connections.layout.test.ts`); L1's shape of a jump line and its check that a More line is read
@@ -1121,7 +1121,7 @@ N12's check of the screen and its notice (`test/connections.choice.test.ts`); th
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
 the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the plain button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
-function that returns it, and L11's checks of the one home that moves a value, of its five places and that no part
+function that returns it, and L11's checks of its five places and that no part
 that opens stands in a container with a gap (`test/look.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
@@ -1193,7 +1193,9 @@ way.
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,
-  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group"
+  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import allowlist
+  keeps Animated to client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is
+  refused in a screen and in another building block"
   (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
