@@ -768,7 +768,7 @@ export const REFUSAL_STATUS: Readonly<Record<Refused, RefusalStatus>> = {
 };
 
 /** One body per status, so that all refusals of a status are byte-identical and none carries a secret or a text. */
-const REFUSAL_BODY: Readonly<Record<RefusalStatus, string>> = {
+export const REFUSAL_BODY: Readonly<Record<RefusalStatus, string>> = {
   400: '{"error":"bad request"}',
   404: '{"error":"not found"}',
   413: '{"error":"too large"}',
@@ -785,7 +785,7 @@ const REFUSAL_FOR_AGENTS: Readonly<Record<RefusalStatus, string>> = {
   503: "not ready yet, try again later",
 };
 
-/** The refusal statuses with their words for agents, in the order of `REFUSAL_FOR_AGENTS`. */
+/** The refusal statuses with their words for agents, in ascending order (the order of integer keys). */
 function answersForAgents(): string {
   return Object.entries(REFUSAL_FOR_AGENTS)
     .map(([status, words]) => `${status} ${words}`)

@@ -185,5 +185,5 @@ out the `400` the code gives; the instructions' answers line, written by hand, l
 - "SL8: the page's table gives every refusal its status as the code does, each status once"
 - "SL8: each status has one body, the page's, so all refusals of a status are byte-identical"
 - "SL8: a response is built only in server/switchboard/texts.ts: an object of status and body is none"
-- "SL8: the agents' instructions name 202 and every status a refusal is answered with, each once"
+- "SL8: the agents' instructions name 202 and every status a refusal has a body for, each once"
   (`test/sb-answers.test.ts`)

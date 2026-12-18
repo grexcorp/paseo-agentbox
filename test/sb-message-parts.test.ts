@@ -336,7 +336,7 @@ test("a sending project's agent learns the projects of its allowed rules in name
   assert.ok(text.includes("X-Switchboard-Agent: $PASEO_AGENT_ID"), text);
   assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);
   assert.ok(text.includes("$AGENT_VAULT_PROXY"), text);
-  assert.match(text, /202.*404.*400.*413.*429/s);
+  assert.match(text, /202.*400.*404.*413.*429.*503/s);
   assert.ok(!text.includes("/reply"), "Alpha is no target of these rules");
   assert.ok(!text.includes("/schedules"), "Alpha does not allow schedules set by agents");
 });

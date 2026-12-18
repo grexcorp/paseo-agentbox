@@ -5,7 +5,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REFUSAL_STATUS, instructionsText, refusalFor, type Refused, type Response } from "../server/switchboard/texts";
+import {
+  REFUSAL_BODY,
+  REFUSAL_STATUS,
+  instructionsText,
+  refusalFor,
+  type Refused,
+  type Response,
+} from "../server/switchboard/texts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -81,14 +88,14 @@ test("SL8: a response is built only in server/switchboard/texts.ts: an object of
   assert.equal(changed.status, 400);
 });
 
-test("SL8: the agents' instructions name 202 and every status a refusal is answered with, each once", () => {
+test("SL8: the agents' instructions name 202 and every status a refusal has a body for, each once", () => {
   const text = instructionsText("http://127.0.0.1:1", ["Beta"], true, null);
   const line = text.split("\n").find((l) => l.includes("Answers: "));
   assert.ok(line !== undefined, "the instructions have an answers line");
   const named = [...line.slice(line.indexOf("Answers: ")).matchAll(/\b(\d{3})\b/g)].map((m) => Number(m[1]));
   assert.deepEqual(
     [...named].sort(),
-    [202, ...new Set(REASONS.map((r) => REFUSAL_STATUS[r]))].sort(),
+    [202, ...Object.keys(REFUSAL_BODY).map(Number)].sort(),
     "202 and each refusal status, once",
   );
   assert.equal(named[0], 202, "202 accepted comes first");
