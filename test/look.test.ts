@@ -1236,6 +1236,7 @@ test("a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on And
 // import allowlist keeps Animated to it, test/import-allowlist.test.ts); the five places use it, and each part that
 // opens keeps its spacing inside, so closing ends without a jump.
 
+const ANIMATED_MOVES = /^Animated\.(timing|spring|decay|parallel|sequence|stagger|loop|delay)$/;
 const readClient = (file: string) => readFileSync(join(ROOT, file), "utf8");
 
 /** What opens each SoftPart under `node`, in source order. */
@@ -1276,8 +1277,18 @@ function softPartsInGaps(file: string, code: string): string[] {
   );
 }
 
-test("L11: client/soft.tsx moves a value with client/motion.ts's length and curve, and Reduce Motion turns it off", () => {
+test("L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length and curve, and Reduce Motion turns it off", () => {
   const soft = parseSource("client/soft.tsx", readClient("client/soft.tsx"));
+  // Inside the one home, one move: a single Animated.timing, no other kind of move and no Easing of React Native's.
+  assert.deepEqual(
+    nodesIn(soft).flatMap((n) =>
+      (ts.isPropertyAccessExpression(n) && ANIMATED_MOVES.test(printed(n))) ||
+      (ts.isIdentifier(n) && n.text === "Easing")
+        ? [printed(n)]
+        : [],
+    ),
+    ["Animated.timing"],
+  );
   const timing = nodesIn(soft).find(
     (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "Animated.timing",
   );

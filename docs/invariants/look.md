@@ -266,8 +266,8 @@ closing ends without a jump and nothing above the part moves.
   Easing.out(Easing.cubic)", "L11: under Reduce Motion every move takes 0 ms and stands at its target at once", "L11: a
   move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", "L11: a
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
-- in `test/look.test.ts`: "L11: client/soft.tsx moves a value with client/motion.ts's length and curve, and Reduce
-  Motion turns it off", "L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", "L11: an
+- in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
+  and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", "L11: an
   own group of the Boxes tab opens and closes softly, the folding
   sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
   close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
