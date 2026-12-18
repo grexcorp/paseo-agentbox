@@ -1888,6 +1888,7 @@ test("review 3: waiting for the first settings load counts toward the start's ti
     return { ...r, refresh: async () => (await settle(300), r.refresh()) };
   };
   const logs: string[] = [];
+  const startLimits: AbortSignal[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
@@ -1895,11 +1896,22 @@ test("review 3: waiting for the first settings load counts toward the start's ti
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     hookBudgetMs: 400,
+    timeLimit: (ms: number, purpose: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      if (purpose === "start") startLimits.push(controller.signal);
+      return { signal: controller.signal, clear: () => clearTimeout(timer) };
+    },
   });
   const t0 = Date.now();
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   assert.ok(Date.now() - t0 < 550, `took ${Date.now() - t0} ms`);
   assert.ok(logs.includes("no session for workspace ws-a: error (VaultUnavailableError)"), JSON.stringify(logs));
+  // The start gave up because its time limit passed, not for another reason: the log line names only the class.
+  assert.deepEqual(
+    startLimits.map((s) => s.aborted),
+    [true],
+  );
   await settle(300);
   await stop();
 });

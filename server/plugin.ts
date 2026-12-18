@@ -39,7 +39,7 @@ import { DataFolder, defaultDataDir } from "./data-dir";
 import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
-import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
+import { failure, logLine, outside, type LogText } from "./log-text";
 import { HostLock, SerialQueue } from "./host-lock";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
@@ -235,7 +235,10 @@ interface WorkspaceInfo {
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
   const now = deps.now ?? Date.now;
-  /** The sink, for the parts that still hand it a string (the Claude accounts, the Switchboard part). */
+  /**
+   * The sink as it takes a string. The Claude accounts still hand it one, until ticket 03; the Switchboard part,
+   * wired to it too, hands it only LogText. Narrowed to LogText in ticket 05.
+   */
   const sink = logSink(deps.log);
   /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
   const log: (text: LogText) => void = sink;
@@ -345,7 +348,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         for (const r of list)
           log(logLine`assignment of project ${outside(r.projectId)} changed; revoked ${outside(r.revoked)} session(s)`);
       })
-      .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${infisicalFailure(error)}`));
+      .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${failure(error)}`));
   }
 
   /** The settings as saved, or `fallback` while the document is invalid. */
@@ -456,7 +459,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           }
           await apply(state.values as Settings);
         })
-        .catch((error: unknown) => log(logLine`could not apply settings: ${infisicalFailure(error)}`));
+        .catch((error: unknown) => log(logLine`could not apply settings: ${failure(error)}`));
       applyQueued = queued;
     }
     return applyQueued;
@@ -594,7 +597,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     } catch (error) {
       const message = messageOf(error);
       if (projectId) manager.recordError(projectId, message);
-      log(logLine`no session for workspace ${outside(workspaceId)}: ${infisicalFailure(error)}`);
+      log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
       if (entry?.settings.onFailure === "block") throw new Error(`Agent Vault: ${message}`);
       return null;
     } finally {
