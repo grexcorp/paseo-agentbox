@@ -79,7 +79,9 @@ export class CatalogIndex<T extends Listed = CatalogService> {
   members(bundle: string): readonly T[] {
     let list = this.sorted.get(bundle);
     if (!list) {
-      list = (this.byBundle.get(bundle) ?? []).map((i) => this.catalog[i]!).sort((a, b) => a.name.localeCompare(b.name));
+      list = (this.byBundle.get(bundle) ?? [])
+        .map((i) => this.catalog[i]!)
+        .sort((a, b) => a.name.localeCompare(b.name));
       this.sorted.set(bundle, list);
     }
     return list;
@@ -90,7 +92,10 @@ export class CatalogIndex<T extends Listed = CatalogService> {
     let own = this.onlyIn.get(bundle);
     if (!own) {
       own = new Set(
-        (this.byBundle.get(bundle) ?? []).map((i) => this.catalog[i]!).filter((s) => s.bundles.every((b) => b === bundle)).map((s) => s.name),
+        (this.byBundle.get(bundle) ?? [])
+          .map((i) => this.catalog[i]!)
+          .filter((s) => s.bundles.every((b) => b === bundle))
+          .map((s) => s.name),
       );
       this.onlyIn.set(bundle, own);
     }
@@ -132,7 +137,10 @@ export class CatalogIndex<T extends Listed = CatalogService> {
   groups(this: CatalogIndex<CatalogService>): BundleGroup[] {
     if (this.grouped === null) {
       const names = [...this.byBundle.keys()].sort();
-      this.grouped = names.map((bundle) => ({ bundle, services: this.byBundle.get(bundle)!.map((i) => this.catalog[i]!) }));
+      this.grouped = names.map((bundle) => ({
+        bundle,
+        services: this.byBundle.get(bundle)!.map((i) => this.catalog[i]!),
+      }));
       if (this.loose.length > 0) this.grouped.push({ bundle: null, services: this.loose.map((i) => this.catalog[i]!) });
     }
     return this.grouped;
@@ -155,7 +163,10 @@ export function catalogIndex<T extends Listed>(catalog: Catalog<T>): CatalogInde
  * shares a host with one already chosen, since one session cannot hold both; this keeps a bundle
  * that gains such a service later from blocking the project's sessions.
  */
-export function expandEntries<T extends Listed>(entries: readonly string[], catalog: Catalog<T>): {
+export function expandEntries<T extends Listed>(
+  entries: readonly string[],
+  catalog: Catalog<T>,
+): {
   services: string[];
   dropped: string[];
   leftOut: LeftOut[];
@@ -298,7 +309,9 @@ export class Expansion<T extends Listed = CatalogService> {
       const keys = hostKeys(member.hostPattern);
       // Every service the run chose before comes before those of this bundle, so its first clash is the run's, if any.
       const first = rerun.firstClash(member.name, keys, at);
-      const clash = first ? { b: first.name, keys: keys.filter((k) => first.keys.includes(k)) } : hosts.firstConflict(member);
+      const clash = first
+        ? { b: first.name, keys: keys.filter((k) => first.keys.includes(k)) }
+        : hosts.firstConflict(member);
       if (clash) out.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
       else {
         has.add(member.name);
@@ -364,7 +377,10 @@ export class Expansion<T extends Listed = CatalogService> {
           list.splice(i, 0, holder);
           if (once(`+key ${key}`)) enqueue(steps.chosenOnKey.get(key), seq);
         } else {
-          list.splice(list.findIndex((h) => h.seq === seq && h.name === name), 1);
+          list.splice(
+            list.findIndex((h) => h.seq === seq && h.name === name),
+            1,
+          );
           // The left-out steps on the key before its first holder left: no holder there blocks them, and one after
           // it is blocked there or of its name, which is then chosen before it.
           enqueue(steps.outOnKey.get(key), seq, list[0]?.seq ?? Infinity);
@@ -372,10 +388,13 @@ export class Expansion<T extends Listed = CatalogService> {
       }
     };
     if (otherSingles !== this.singles) {
-      for (const [name, service] of this.singles) if (!otherSingles.has(name)) change(name, hostKeys(service.hostPattern), -1, false);
-      for (const [name, service] of otherSingles) if (!this.singles.has(name)) change(name, hostKeys(service.hostPattern), -1, true);
+      for (const [name, service] of this.singles)
+        if (!otherSingles.has(name)) change(name, hostKeys(service.hostPattern), -1, false);
+      for (const [name, service] of otherSingles)
+        if (!this.singles.has(name)) change(name, hostKeys(service.hostPattern), -1, true);
     }
-    const has = (name: string, seq: number) => (nameChosen.get(name) ?? this.chosenAt.get(name) ?? []).some((q) => q < seq);
+    const has = (name: string, seq: number) =>
+      (nameChosen.get(name) ?? this.chosenAt.get(name) ?? []).some((q) => q < seq);
     const firstClash = (name: string, keys: readonly string[], seq: number): Holder | null => {
       let first: Holder | null = null;
       for (const key of keys) {
@@ -409,7 +428,12 @@ interface StepIndex {
 }
 
 function stepIndex(steps: readonly Step[]): StepIndex {
-  const index: StepIndex = { chosenOnKey: new Map(), outOnKey: new Map(), chosenOfName: new Map(), skippedOfName: new Map() };
+  const index: StepIndex = {
+    chosenOnKey: new Map(),
+    outOnKey: new Map(),
+    chosenOfName: new Map(),
+    skippedOfName: new Map(),
+  };
   for (const [seq, step] of steps.entries()) {
     if (step.fate === "chosen") push(index.chosenOfName, step.name, seq);
     if (step.fate === "skipped") push(index.skippedOfName, step.name, seq);
@@ -571,7 +595,11 @@ export interface SwitchOnClash {
  * Whether switching `name` on in `entries` would clash with a service the list uses; null when it
  * can be switched on (or is used already).
  */
-export function switchOnClash<T extends Listed>(entries: readonly string[], name: string, catalog: Catalog<T>): SwitchOnClash | null {
+export function switchOnClash<T extends Listed>(
+  entries: readonly string[],
+  name: string,
+  catalog: Catalog<T>,
+): SwitchOnClash | null {
   const index = catalogIndex(catalog);
   const service = index.first(name);
   if (!service) return null;
@@ -653,7 +681,11 @@ export function setSingleService(
  * The list with it added as a single entry (`setSingleService`), or, when it clashes with a service the list uses
  * (`switchOnClash`), the list as it is with that clash, which the caller says in the picker's words.
  */
-export function switchServiceOn(entries: readonly string[], name: string, catalog: Catalog<Listed>): { entries: string[]; clash: SwitchOnClash | null } {
+export function switchServiceOn(
+  entries: readonly string[],
+  name: string,
+  catalog: Catalog<Listed>,
+): { entries: string[]; clash: SwitchOnClash | null } {
   // setSingleService leaves the list as it is on a clash; the clash is handed back so the caller can say it.
   return { entries: setSingleService(entries, name, true, catalog), clash: switchOnClash(entries, name, catalog) };
 }
@@ -694,19 +726,33 @@ export type AddServiceProblem =
  * write on the document as read). Refused by its code when the catalog does not list the service, it clashes with a
  * service the list uses, or the list would pass a cap; a service the list reaches already changes nothing.
  */
-export function addSingleService(settings: Settings, projectId: string, name: string, catalog: readonly Listed[]): Changed<Settings, AddServiceProblem> {
-  if (!catalog.some((s) => s.name === name)) return { values: settings, problem: { kind: "not-in-catalog", service: name } };
-  if (expandEntries(assignedServices(settings, projectId), catalog).services.includes(name)) return { values: settings, problem: null };
+export function addSingleService(
+  settings: Settings,
+  projectId: string,
+  name: string,
+  catalog: readonly Listed[],
+): Changed<Settings, AddServiceProblem> {
+  if (!catalog.some((s) => s.name === name))
+    return { values: settings, problem: { kind: "not-in-catalog", service: name } };
+  if (expandEntries(assignedServices(settings, projectId), catalog).services.includes(name))
+    return { values: settings, problem: null };
   const { clash } = switchServiceOn(assignedServices(settings, projectId), name, catalog);
   if (clash !== null) return { values: settings, problem: { kind: "clash", service: name, with: clash.with } };
   const changed = changeProjectList(settings, projectId, (list) => switchServiceOn(list, name, catalog).entries);
-  return { values: changed.values, problem: changed.problem === null ? null : { kind: changed.problem.kind, service: name } };
+  return {
+    values: changed.values,
+    problem: changed.problem === null ? null : { kind: changed.problem.kind, service: name },
+  };
 }
 
 /**
  * The settings with `projectId`'s own list made `next` of the list it has now (its own, or the defaults it follows):
  * the one place a project's list is changed from what it is, for the Agent Vault tab's picker and `addSingleService`.
  */
-export function changeProjectList(settings: Settings, projectId: string, next: (entries: string[]) => readonly string[]): Changed<Settings, OwnListProblem> {
+export function changeProjectList(
+  settings: Settings,
+  projectId: string,
+  next: (entries: string[]) => readonly string[],
+): Changed<Settings, OwnListProblem> {
   return setAssignment(settings, projectId, next(assignedServices(settings, projectId)));
 }

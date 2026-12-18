@@ -69,7 +69,11 @@ export function everyAgentSchedule(secret: Buffer, rows: ReadonlyMap<string, Lis
 }
 
 /** The agent schedules of `projectId` among `rows`, in Paseo's order. Completed schedules do not count. */
-export function agentSchedulesOf(secret: Buffer, rows: ReadonlyMap<string, ListedSchedule>, projectId: string): AgentSchedule[] {
+export function agentSchedulesOf(
+  secret: Buffer,
+  rows: ReadonlyMap<string, ListedSchedule>,
+  projectId: string,
+): AgentSchedule[] {
   return everyAgentSchedule(secret, rows).filter((schedule) => schedule.projectId === projectId);
 }
 
@@ -94,7 +98,12 @@ export function scheduleRow(schedule: AgentSchedule): ListedForAgent {
  * Whether `scheduleId` is an agent schedule of `projectId` in Paseo's list `rows`: shown with a mark that
  * names that project and verifies (also once completed, so the run of its last turn is still its own).
  */
-export function isAgentSchedule(secret: Buffer, rows: ReadonlyMap<string, ListedSchedule>, scheduleId: string, projectId: string): boolean {
+export function isAgentSchedule(
+  secret: Buffer,
+  rows: ReadonlyMap<string, ListedSchedule>,
+  scheduleId: string,
+  projectId: string,
+): boolean {
   const row = rows.get(scheduleId);
   return row !== undefined && agentScheduleOf(secret, row)?.projectId === projectId;
 }

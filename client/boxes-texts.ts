@@ -31,7 +31,8 @@ export const BOX_TEXTS = {
   noBoxes: "No boxes yet",
   counts: (running: number, stopped: number, broken: number) =>
     [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),
-  skipped: (n: number) => (n === 1 ? "1 entry of the box list was not readable" : `${n} entries of the box list were not readable`),
+  skipped: (n: number) =>
+    n === 1 ? "1 entry of the box list was not readable" : `${n} entries of the box list were not readable`,
   newBox: "New Box…",
 
   projects: "Projects",
@@ -110,7 +111,8 @@ export const BOX_TEXTS = {
   advanced: "Advanced",
   memory: "Memory",
   memoryHint: "How much memory the box may use.",
-  memoryOption: (size: MemorySize) => (size === STANDARD_MEMORY ? `${MEMORY_WORDS[size]} (Standard)` : MEMORY_WORDS[size]),
+  memoryOption: (size: MemorySize) =>
+    size === STANDARD_MEMORY ? `${MEMORY_WORDS[size]} (Standard)` : MEMORY_WORDS[size],
   byAdmin: "Set by your admin.",
   profileTitle: (name: string) => `Change the profile of ${quoted(name)}?`,
   profileWhat: (title: string) => `The box is set up again with the profile ${quoted(title)}. ${KEEPS}`,
@@ -130,8 +132,10 @@ export const BOX_TEXTS = {
     invalid: () => TRY_AGAIN,
     error: () => TRY_AGAIN,
   } satisfies Record<CallRefusalReason, (name: string) => string>,
-  inUse: (name: string) => `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
-  couldNot: (verb: string, name: string) => `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,
+  inUse: (name: string) =>
+    `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
+  couldNot: (verb: string, name: string) =>
+    `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   details: "Details",

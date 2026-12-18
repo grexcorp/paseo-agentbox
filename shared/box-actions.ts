@@ -32,14 +32,24 @@ const nameSchema = z.string().regex(BOX_NAME_PATTERN);
  * `profile` or `memory` means back to Standard. No other key.
  */
 export const boxActionInputSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.enum(["new", "renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() }).strict(),
+  z
+    .object({ action: z.enum(["new", "renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() })
+    .strict(),
   /** `data`: also delete the box's files and chats. */
   z.object({ action: z.literal("rm"), name: nameSchema, data: z.boolean().optional() }).strict(),
-  z.object({ action: z.literal("profile"), name: nameSchema, profile: z.string().regex(PROFILE_NAME_PATTERN).nullable() }).strict(),
+  z
+    .object({
+      action: z.literal("profile"),
+      name: nameSchema,
+      profile: z.string().regex(PROFILE_NAME_PATTERN).nullable(),
+    })
+    .strict(),
   z.object({ action: z.literal("memory"), name: nameSchema, memory: z.enum(MEMORY_SIZES).nullable() }).strict(),
 ]);
 export type BoxActionInput = z.output<typeof boxActionInputSchema>;
-const INPUT_KEYS: ReadonlySet<string> = new Set(boxActionInputSchema.options.flatMap((option) => Object.keys(option.shape)));
+const INPUT_KEYS: ReadonlySet<string> = new Set(
+  boxActionInputSchema.options.flatMap((option) => Object.keys(option.shape)),
+);
 /** The actions never asked for the shared box: removing it, or changing what other projects use. */
 const NOT_FOR_NO_BOX: ReadonlySet<BoxAction> = new Set(["rm", "profile", "memory"]);
 
@@ -55,8 +65,7 @@ export type BoxActionArgv = (
 };
 
 export type BoxActionPlan =
-  | { ok: true; action: BoxAction; name: string; data: boolean; argv: BoxActionArgv }
-  | { ok: false };
+  { ok: true; action: BoxAction; name: string; data: boolean; argv: BoxActionArgv } | { ok: false };
 
 /**
  * The arguments for a request, or a refusal. Accepts only a plain object of one of the shapes of

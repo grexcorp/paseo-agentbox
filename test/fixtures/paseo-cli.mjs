@@ -21,7 +21,10 @@ const forever = () => setInterval(() => undefined, 60_000);
 switch (behavior) {
   case "echo":
     // What it was started with, and an answer as `schedule delete` gives it.
-    writeFileSync(join(home, "seen.json"), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }));
+    writeFileSync(
+      join(home, "seen.json"),
+      JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }),
+    );
     process.stdout.write(JSON.stringify({ id: "a0000001", status: "deleted" }));
     break;
   case "hang":
@@ -31,7 +34,9 @@ switch (behavior) {
     break;
   case "grandchild": {
     // Starts a program that keeps the output open and sleeps, notes its pid, and ends at once.
-    const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], { stdio: ["ignore", "inherit", "ignore"] });
+    const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], {
+      stdio: ["ignore", "inherit", "ignore"],
+    });
     writeFileSync(join(home, "grandchild.pid"), String(grandchild.pid));
     grandchild.unref();
     process.exit(0);
@@ -52,7 +57,9 @@ switch (behavior) {
   case "big-stdout":
   case "big-stderr": {
     // More than 1 MiB on one stream, then waits, with a program of its own holding the output.
-    const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], { stdio: ["ignore", "inherit", "inherit"] });
+    const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
     writeFileSync(join(home, "grandchild.pid"), String(grandchild.pid));
     grandchild.unref();
     const stream = behavior === "big-stdout" ? process.stdout : process.stderr;

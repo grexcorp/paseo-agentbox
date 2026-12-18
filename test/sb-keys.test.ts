@@ -8,7 +8,19 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,7 +55,10 @@ const SECRET_B = Buffer.from("7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7fa5a5a5a5a5a5a5a5a5
 
 test("sha256 gives Switchboard's digests", () => {
   assert.equal(sha256("").toString("hex"), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-  assert.equal(sha256("service-token-1").toString("hex"), "118181d783653687d8aac069243c031c33b5bc63b3f19d6ebe15cd72a1608956");
+  assert.equal(
+    sha256("service-token-1").toString("hex"),
+    "118181d783653687d8aac069243c031c33b5bc63b3f19d6ebe15cd72a1608956",
+  );
   assert.equal(sha256("Grüße").toString("hex"), "f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074");
 });
 
@@ -54,7 +69,11 @@ test("a badge is the HMAC-SHA256 of the badge tag and the agent ID, as Switchboa
     [SECRET_A, "", "b2f45f2ed24cabad170c92b4057693a4d7d065defafc1e06be867b040d61c81a"],
     [SECRET_A, 'Grüße "x"', "3b8f33bc22082e535defe56a2884bc894dc78c87b8f2bced5b4bd97769bce02c"],
     [SECRET_B, "agent-1", "595383bd8fe0e0d2ef3f9492de0050aedaa9b369fa47eb53ce7ceb99a4785b67"],
-    [SECRET_B, "0f9b2a64-7c1d-4e2a-9d3b-5a6c7e8f9a0b", "35e09e581332903d994567f03959cbdd4c6fbe9f4a351ec8cdd60f118a26e159"],
+    [
+      SECRET_B,
+      "0f9b2a64-7c1d-4e2a-9d3b-5a6c7e8f9a0b",
+      "35e09e581332903d994567f03959cbdd4c6fbe9f4a351ec8cdd60f118a26e159",
+    ],
   ];
   for (const [secret, agentId, badge] of vectors) {
     assert.equal(badgeFor({ secret }, agentId), badge, `badge of ${JSON.stringify(agentId)}`);
@@ -85,12 +104,21 @@ test("a thread record is sealed as Switchboard sealed it: same keys in the same 
   assert.equal(JSON.stringify(sealThread(SECRET_A, "agent-holder", { ...THREAD, done: true })), SEALED_DONE);
   assert.equal(JSON.stringify(sealThread(SECRET_B, "agent-holder", { ...THREAD, replies: 0 })), SEALED_ZERO);
   // Fields beyond the record's, or in another order, change nothing.
-  const reordered = { replies: 2, created: THREAD.created, toProject: THREAD.toProject, fromProject: THREAD.fromProject, fromAgent: "agent-from", v: 1, extra: "x" };
+  const reordered = {
+    replies: 2,
+    created: THREAD.created,
+    toProject: THREAD.toProject,
+    fromProject: THREAD.fromProject,
+    fromAgent: "agent-from",
+    v: 1,
+    extra: "x",
+  };
   assert.equal(JSON.stringify(sealThread(SECRET_A, "agent-holder", reordered as ThreadFields)), SEALED_OPEN);
 });
 
 test("a record Switchboard sealed verifies; edited, copied to another agent or signed with another secret it does not", () => {
-  for (const sealed of [SEALED_OPEN, SEALED_DONE]) assert.deepEqual(verifyThread(SECRET_A, "agent-holder", JSON.parse(sealed)), JSON.parse(sealed));
+  for (const sealed of [SEALED_OPEN, SEALED_DONE])
+    assert.deepEqual(verifyThread(SECRET_A, "agent-holder", JSON.parse(sealed)), JSON.parse(sealed));
   assert.deepEqual(verifyThread(SECRET_B, "agent-holder", JSON.parse(SEALED_ZERO)), JSON.parse(SEALED_ZERO));
   const open = JSON.parse(SEALED_OPEN) as Record<string, unknown>;
   const refused: Array<[string, unknown, Buffer, string]> = [
@@ -115,11 +143,26 @@ test("a record Switchboard sealed verifies; edited, copied to another agent or s
 });
 
 const MARKS = [
-  { secret: SECRET_A, projectId: "prj_0123456789abcdef", random: "d89cb0c55847f8f9", expiry: "1797757200000", signature: "795e15ffdf8c7929" },
+  {
+    secret: SECRET_A,
+    projectId: "prj_0123456789abcdef",
+    random: "d89cb0c55847f8f9",
+    expiry: "1797757200000",
+    signature: "795e15ffdf8c7929",
+  },
   { secret: SECRET_B, projectId: "web_shop", random: "55591a4c6e4370d4", expiry: "1", signature: "a441974f519f0685" },
 ];
 
-const listed = (name: string | null) => ({ id: "sch-1", name, cron: "0 9 * * *", timezone: null, everyMs: null, status: "active", nextRunAt: null, lastRunAt: null });
+const listed = (name: string | null) => ({
+  id: "sch-1",
+  name,
+  cron: "0 9 * * *",
+  timezone: null,
+  everyMs: null,
+  status: "active",
+  nextRunAt: null,
+  lastRunAt: null,
+});
 
 test("a mark's signature is Switchboard's: HMAC-SHA256 over the mark tag, project, random value and expiry, 16 hex digits", () => {
   for (const m of MARKS) assert.equal(signature(m.secret, m.projectId, m.random, m.expiry), m.signature);
@@ -192,16 +235,44 @@ test("badges and tokens of any length compare in constant time, without an excep
   try {
     const badge = badgeFor({ secret: SECRET_A }, "agent-1");
     const stored = sha256("service-token-1");
-    for (const presented of ["", "x", badge.slice(1), `${badge}0`, badge.toUpperCase(), "é".repeat(100), "z".repeat(10_000)]) {
+    for (const presented of [
+      "",
+      "x",
+      badge.slice(1),
+      `${badge}0`,
+      badge.toUpperCase(),
+      "é".repeat(100),
+      "z".repeat(10_000),
+    ]) {
       compared.length = 0;
       assert.equal(badgeMatches({ secret: SECRET_A }, "agent-1", presented), false);
       assert.equal(tokenMatches(stored, presented), false);
-      assert.deepEqual(compared, [[32, 32], [32, 32]], `compared through timingSafeEqual: ${presented.length} characters`);
+      assert.deepEqual(
+        compared,
+        [
+          [32, 32],
+          [32, 32],
+        ],
+        `compared through timingSafeEqual: ${presented.length} characters`,
+      );
     }
     compared.length = 0;
     assert.notEqual(verifyThread(SECRET_A, "agent-holder", JSON.parse(SEALED_OPEN)), null);
-    assert.notEqual(agentScheduleOf(SECRET_A, listed("Switchboard: daily #prj_0123456789abcdef.d89cb0c55847f8f9.1797757200000.795e15ffdf8c7929")), null);
-    assert.deepEqual(compared, [[32, 32], [16, 16]], "thread MAC and mark signature compared through timingSafeEqual");
+    assert.notEqual(
+      agentScheduleOf(
+        SECRET_A,
+        listed("Switchboard: daily #prj_0123456789abcdef.d89cb0c55847f8f9.1797757200000.795e15ffdf8c7929"),
+      ),
+      null,
+    );
+    assert.deepEqual(
+      compared,
+      [
+        [32, 32],
+        [16, 16],
+      ],
+      "thread MAC and mark signature compared through timingSafeEqual",
+    );
   } finally {
     crypto.timingSafeEqual = original;
     syncBuiltinESMExports();
@@ -224,7 +295,14 @@ function folder(landing: { land<T>(write: () => Promise<T>): Promise<T> } = { la
     file: (name: string) => join(sb, name),
     read: (name: string) => readFileSync(join(sb, name), "utf8"),
     names: () => (existsSync(sb) ? readdirSync(sb).sort() : []),
-    snapshot: () => (existsSync(sb) ? Object.fromEntries(readdirSync(sb).sort().map((n) => [n, readFileSync(join(sb, n), "utf8")])) : {}),
+    snapshot: () =>
+      existsSync(sb)
+        ? Object.fromEntries(
+            readdirSync(sb)
+              .sort()
+              .map((n) => [n, readFileSync(join(sb, n), "utf8")]),
+          )
+        : {},
     [Symbol.dispose]: () => rmSync(root, { recursive: true, force: true }),
   };
 }
@@ -256,7 +334,11 @@ test("the first open creates a secret of 32 random bytes and its fingerprint, fo
   const again = await SwitchboardKeys.open(KeyFolder.in(f.data));
   assert.equal(again.secret.toString("hex"), keys.secret.toString("hex"), "the secret is kept");
   using g = folder();
-  assert.notEqual((await SwitchboardKeys.open(KeyFolder.in(g.data))).secret.toString("hex"), keys.secret.toString("hex"), "each host its own");
+  assert.notEqual(
+    (await SwitchboardKeys.open(KeyFolder.in(g.data))).secret.toString("hex"),
+    keys.secret.toString("hex"),
+    "each host its own",
+  );
 });
 
 test("a token hash set is kept with a new fingerprint and read back on the next open", async () => {
@@ -330,7 +412,11 @@ test("a missing or mismatching fingerprint next to a secret is refused, the erro
     ["token hash replaced", (f) => writeFileSync(f.file("token-sha256"), HASH_2.toString("hex"))],
     ["token hash removed", (f) => unlinkSync(f.file("token-sha256"))],
     ["fingerprint of another set", (f) => writeFileSync(f.file("fingerprint"), "ef".repeat(32))],
-    ["fingerprint without the token hash", (f, secret) => writeFileSync(f.file("fingerprint"), crypto.createHash("sha256").update(`${secret}\nnone`).digest("hex"))],
+    [
+      "fingerprint without the token hash",
+      (f, secret) =>
+        writeFileSync(f.file("fingerprint"), crypto.createHash("sha256").update(`${secret}\nnone`).digest("hex")),
+    ],
   ];
   for (const [what, damage] of cases) {
     using f = folder();
@@ -338,7 +424,12 @@ test("a missing or mismatching fingerprint next to a secret is refused, the erro
     await keys.setTokenHash(HASH_1, allowed);
     const secret = keys.secret.toString("hex");
     damage(f, secret);
-    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_MISMATCH", [secret, HASH_1.toString("hex"), HASH_2.toString("hex"), "cd".repeat(32)]);
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_MISMATCH", [
+      secret,
+      HASH_1.toString("hex"),
+      HASH_2.toString("hex"),
+      "cd".repeat(32),
+    ]);
   }
 });
 
@@ -375,7 +466,11 @@ test("symlinks are refused: the folder, the data folder, and each of the three f
     rmSync(f.sb, { recursive: true });
     symlinkSync(moved, f.sb);
     await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), "STORE_NOT_A_FOLDER");
-    assert.deepEqual(readdirSync(moved).sort(), ["fingerprint", "secret"], "nothing written into the folder it points at");
+    assert.deepEqual(
+      readdirSync(moved).sort(),
+      ["fingerprint", "secret"],
+      "nothing written into the folder it points at",
+    );
   }
   {
     using f = folder();
@@ -391,7 +486,9 @@ test("folders of another user are refused (checked against the uid given), and n
   using f = folder();
   const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
   const other = (process.getuid?.() ?? 1000) + 1;
-  await refused(SwitchboardKeys.open(KeyFolder.in(f.data), { uid: other }), "STORE_OTHER_USER", [keys.secret.toString("hex")]);
+  await refused(SwitchboardKeys.open(KeyFolder.in(f.data), { uid: other }), "STORE_OTHER_USER", [
+    keys.secret.toString("hex"),
+  ]);
   using g = folder();
   mkdirSync(g.dir, { mode: 0o700 });
   await refused(SwitchboardKeys.open(KeyFolder.in(g.data), { uid: other }), "STORE_OTHER_USER");
@@ -435,7 +532,11 @@ test("malformed files are refused: wrong length, upper case, a line break, a fol
     ["token hash not hex", "STORE_MALFORMED", (f) => writeFileSync(f.file("token-sha256"), "zz".repeat(32))],
     ["fingerprint not hex", "STORE_MALFORMED", (f) => writeFileSync(f.file("fingerprint"), "not a fingerprint")],
     ["secret a folder", "STORE_NOT_A_FILE", (f) => (unlinkSync(f.file("secret")), mkdirSync(f.file("secret")))],
-    ["token hash a folder", "STORE_NOT_A_FILE", (f) => (unlinkSync(f.file("token-sha256")), mkdirSync(f.file("token-sha256")))],
+    [
+      "token hash a folder",
+      "STORE_NOT_A_FILE",
+      (f) => (unlinkSync(f.file("token-sha256")), mkdirSync(f.file("token-sha256"))),
+    ],
     ["switchboard a file", "STORE_NOT_A_FOLDER", (f) => (rmSync(f.sb, { recursive: true }), writeFileSync(f.sb, "x"))],
     ["secret readable by others", "STORE_OPEN_TO_OTHERS", (f) => chmodSync(f.file("secret"), 0o644)],
     ["fingerprint writable by the group", "STORE_OPEN_TO_OTHERS", (f) => chmodSync(f.file("fingerprint"), 0o620)],
@@ -446,7 +547,10 @@ test("malformed files are refused: wrong length, upper case, a line break, a fol
     const keys = await SwitchboardKeys.open(KeyFolder.in(f.data));
     await keys.setTokenHash(HASH_1, allowed);
     damage(f);
-    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), code, [keys.secret.toString("hex"), HASH_1.toString("hex")]).catch((error: unknown) => {
+    await refused(SwitchboardKeys.open(KeyFolder.in(f.data)), code, [
+      keys.secret.toString("hex"),
+      HASH_1.toString("hex"),
+    ]).catch((error: unknown) => {
       throw new Error(`${what}: ${String(error)}`);
     });
   }
@@ -514,7 +618,10 @@ test("P3: once the stop is over, the keys create or change no file, and the valu
     using f = folder();
     const stop = new PluginStop();
     await stop.end();
-    await assert.rejects(SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, stop))), (error: Error) => error.message === STOPPED);
+    await assert.rejects(
+      SwitchboardKeys.open(KeyFolder.in(new DataFolder(f.dir, stop))),
+      (error: Error) => error.message === STOPPED,
+    );
     assert.equal(existsSync(f.dir), false, "no folder or secret created after the stop");
   }
   {
@@ -540,7 +647,12 @@ test("the keys show neither the secret nor the token hash when logged, inspected
   await keys.setTokenHash(HASH_1, allowed);
   const secret = keys.secret.toString("hex");
   const hash = HASH_1.toString("hex");
-  for (const shown of [inspect(keys, { showHidden: true, depth: 10 }), JSON.stringify(keys), String(keys), `${inspect({ keys })}`]) {
+  for (const shown of [
+    inspect(keys, { showHidden: true, depth: 10 }),
+    JSON.stringify(keys),
+    String(keys),
+    `${inspect({ keys })}`,
+  ]) {
     assert.ok(!shown.includes(secret), shown);
     assert.ok(!shown.includes(hash), shown);
     assert.ok(!shown.includes(SECRET_A.toString("hex").slice(0, 16)), shown);

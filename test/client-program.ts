@@ -12,7 +12,9 @@ export const CLIENT = join(ROOT, "client");
 /** The client's program; `files` (absolute path to code) are added, or read instead of the file of that path. */
 export function clientProgram(files: ReadonlyMap<string, string> = new Map()): ts.Program {
   return programOf(
-    readdirSync(CLIENT).filter((f) => /\.tsx?$/.test(f)).map((f) => join(CLIENT, f)),
+    readdirSync(CLIENT)
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => join(CLIENT, f)),
     files,
   );
 }
@@ -22,12 +24,18 @@ export function clientProgram(files: ReadonlyMap<string, string> = new Map()): t
  * added, or read instead of the file of that path.
  */
 export function programOf(roots: readonly string[], files: ReadonlyMap<string, string> = new Map()): ts.Program {
-  const config = ts.getParsedCommandLineOfConfigFile(join(ROOT, "tsconfig.json"), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} })!;
+  const config = ts.getParsedCommandLineOfConfigFile(
+    join(ROOT, "tsconfig.json"),
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} },
+  )!;
   const host = ts.createCompilerHost(config.options);
   const getSourceFile = host.getSourceFile;
   host.getSourceFile = (name, version, ...rest) => {
     const held = files.get(name);
-    return held !== undefined ? ts.createSourceFile(name, held, version, true, name.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS) : getSourceFile(name, version, ...rest);
+    return held !== undefined
+      ? ts.createSourceFile(name, held, version, true, name.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+      : getSourceFile(name, version, ...rest);
   };
   const fileExists = host.fileExists;
   host.fileExists = (name) => files.has(name) || fileExists(name);
@@ -57,14 +65,27 @@ export function resolved(checker: ts.TypeChecker, symbol: ts.Symbol | undefined)
 export function declaredAt(declaration: ts.Node): string | null {
   const names: string[] = [];
   for (let node: ts.Node = declaration; ; node = node.parent) {
-    if (ts.isVariableDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isFunctionDeclaration(node)) {
+    if (
+      ts.isVariableDeclaration(node) ||
+      ts.isInterfaceDeclaration(node) ||
+      ts.isTypeAliasDeclaration(node) ||
+      ts.isFunctionDeclaration(node)
+    ) {
       if (node.name === undefined || !ts.isIdentifier(node.name)) return null;
       if (ts.isVariableDeclaration(node) && !ts.isSourceFile(node.parent.parent.parent)) return null;
       names.unshift(node.name.text);
       return `${node.getSourceFile().fileName.replace(/^.*\//, "")}:${names.join(".")}`;
     }
-    if (ts.isPropertyAssignment(node) || ts.isPropertySignature(node) || ts.isShorthandPropertyAssignment(node)) names.unshift(node.name.getText().replace(/^["']|["']$/g, ""));
-    else if (!(ts.isObjectLiteralExpression(node) || ts.isTypeLiteralNode(node) || ts.isUnionTypeNode(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node))) {
+    if (ts.isPropertyAssignment(node) || ts.isPropertySignature(node) || ts.isShorthandPropertyAssignment(node))
+      names.unshift(node.name.getText().replace(/^["']|["']$/g, ""));
+    else if (!(
+      ts.isObjectLiteralExpression(node) ||
+      ts.isTypeLiteralNode(node) ||
+      ts.isUnionTypeNode(node) ||
+      ts.isAsExpression(node) ||
+      ts.isSatisfiesExpression(node) ||
+      ts.isParenthesizedExpression(node)
+    )) {
       return null;
     }
   }

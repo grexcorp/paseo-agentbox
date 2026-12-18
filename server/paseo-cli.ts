@@ -90,7 +90,8 @@ export function scheduleCreateArgv(input: ScheduleCreateInput): PaseoArgv | null
   const provider = optionValue(input.provider);
   const mode = optionValue(input.mode);
   const name = optionValue(input.name);
-  if (cwd === null || !isAbsolute(cwd) || cron === null || provider === null || mode === null || name === null) return null;
+  if (cwd === null || !isAbsolute(cwd) || cron === null || provider === null || mode === null || name === null)
+    return null;
   if (input.timeZone !== null && timeZone === null) return null;
   if (typeof input.expiryMs !== "number" || !Number.isFinite(input.expiryMs)) return null;
   const seconds = Math.round(input.expiryMs / 1000);
@@ -188,7 +189,12 @@ export interface ExecChild {
  * Starts the program, with `execFile`'s calling convention: the callback gets the output when it
  * has ended, or the error. May throw for arguments it cannot pass at all. Tests put a fake here.
  */
-export type Exec = (file: typeof PASEO_PROGRAM, args: readonly string[], options: ExecOptions, callback: ExecCallback) => ExecChild;
+export type Exec = (
+  file: typeof PASEO_PROGRAM,
+  args: readonly string[],
+  options: ExecOptions,
+  callback: ExecCallback,
+) => ExecChild;
 
 /**
  * The real exec: a run of server/child-run.ts (in `/`, as `options.cwd` always is), whose group is killed however
@@ -208,7 +214,12 @@ const execInGroup: Exec = (file, args, options, callback) => {
     killGroup: "always",
   });
   void run.result.then((end) => {
-    if (end.kind === "exit") callback(end.code === 0 && end.signal === null ? null : { code: end.code, signal: end.signal }, end.stdout, end.stderr);
+    if (end.kind === "exit")
+      callback(
+        end.code === 0 && end.signal === null ? null : { code: end.code, signal: end.signal },
+        end.stdout,
+        end.stderr,
+      );
     else if (end.kind === "cannotStart") callback({ code: end.code ?? "error" }, "", "");
     else if (end.kind === "timeout") callback({ code: null, killed: true, signal: "SIGKILL" }, "", "");
     else if (end.kind === "tooMuchOutput") callback({ code: MAX_BUFFER }, "", "");
@@ -276,7 +287,10 @@ export class PaseoCli {
         );
       } catch (error) {
         // Arguments it cannot pass at all, such as one with a NUL byte, throw.
-        finish({ ok: false, why: { kind: "not-started", code: errorCode((error as NodeJS.ErrnoException | null)?.code) } });
+        finish({
+          ok: false,
+          why: { kind: "not-started", code: errorCode((error as NodeJS.ErrnoException | null)?.code) },
+        });
         return;
       }
       if (done) return;
@@ -292,7 +306,8 @@ function outcome(error: ExecError | null, stdout: string, stderr: string, limits
   if (error) {
     if (error.code === MAX_BUFFER) return { ok: false, why: { kind: "too-much-output" } };
     if (typeof error.code === "string") return { ok: false, why: { kind: "not-started", code: errorCode(error.code) } };
-    if (error.killed === true && error.signal === "SIGKILL") return { ok: false, why: { kind: "timed-out", ms: limits.cliMs } };
+    if (error.killed === true && error.signal === "SIGKILL")
+      return { ok: false, why: { kind: "timed-out", ms: limits.cliMs } };
     return {
       ok: false,
       why: {

@@ -44,7 +44,9 @@ async function readKeyFile(path: string, uid: number | undefined): Promise<strin
 
 /** The fingerprint of a set: a SHA-256 of the secret and the token hash, or the word `none` while no hash is set. */
 function fingerprintOf(secretHex: string, tokenHashHex: string | null): string {
-  return createHash("sha256").update(`${secretHex}\n${tokenHashHex ?? "none"}`, "utf8").digest("hex");
+  return createHash("sha256")
+    .update(`${secretHex}\n${tokenHashHex ?? "none"}`, "utf8")
+    .digest("hex");
 }
 
 /** The keys' folder `switchboard/` in the plugin's data folder; the only way to write the key files. */

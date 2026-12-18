@@ -10,7 +10,12 @@ import { checklist, messagesTile, type MessagesReads } from "../client/sb-messag
 import { instructionsAnswer } from "../server/switchboard/instructions";
 import { pairNotes } from "../server/switchboard/pair-notes";
 import type { PaseoProject } from "../server/switchboard/reads";
-import { decideMessage, requestContext, type ContextFields, type RequestContext } from "../server/switchboard/request-decision";
+import {
+  decideMessage,
+  requestContext,
+  type ContextFields,
+  type RequestContext,
+} from "../server/switchboard/request-decision";
 import { pairNoteText } from "../server/switchboard/texts";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import type { Lists } from "../shared/switchboard/rpc";
@@ -26,7 +31,14 @@ interface Listed {
   root: string;
 }
 
-const PROVIDERS: Lists["providers"] = [{ provider: "claude", label: "Claude", models: [{ id: "opus", label: "Opus", isDefault: true }], modes: [{ id: "plan", label: "Plan" }] }];
+const PROVIDERS: Lists["providers"] = [
+  {
+    provider: "claude",
+    label: "Claude",
+    models: [{ id: "opus", label: "Opus", isDefault: true }],
+    modes: [{ id: "plan", label: "Plan" }],
+  },
+];
 
 /** The one rule from `from` to `to`, messages on, the job here, an address for agents, a messages service chosen. */
 const settingsFor = (from: string, to: string): Settings =>
@@ -42,7 +54,16 @@ const settingsFor = (from: string, to: string): Settings =>
 
 /** Paseo's project list as `paseo.projects.list` answers it, with the fields the part reads. */
 const paseoProjects = (projects: readonly Listed[]): PaseoProject[] =>
-  projects.map((p) => ({ projectId: p.id, projectDisplayName: p.name, projectCustomName: null, projectRootPath: p.root, projectKind: "git" }) as unknown as PaseoProject);
+  projects.map(
+    (p) =>
+      ({
+        projectId: p.id,
+        projectDisplayName: p.name,
+        projectCustomName: null,
+        projectRootPath: p.root,
+        projectKind: "git",
+      }) as unknown as PaseoProject,
+  );
 
 /** The same list as `reads.lists()` gives it to the pair notes. */
 const listsOf = (projects: readonly Listed[]): Lists => ({
@@ -54,7 +75,8 @@ const listsOf = (projects: readonly Listed[]): Lists => ({
 function requestFrom(from: Listed, projects: readonly Listed[], values: Settings): RequestContext {
   const reads = fakeRequestReads({
     projects: async () => ({ ok: true, value: paseoProjects(projects) }),
-    agent: async (id) => (id === "agent-1" ? { state: "open", project: { id: from.id, name: from.name } } : { state: "unknown" }) as never,
+    agent: async (id) =>
+      (id === "agent-1" ? { state: "open", project: { id: from.id, name: from.name } } : { state: "unknown" }) as never,
     settings: async () => ({ state: "ready", values }),
   });
   const fields = {
@@ -70,7 +92,11 @@ function requestFrom(from: Listed, projects: readonly Listed[], values: Settings
 
 /** Whether some target a sender can give (any listed name, the project's ID or its root path) reaches `to` from `from`. */
 async function reached(from: Listed, to: string, projects: readonly Listed[], values: Settings): Promise<boolean> {
-  const tries = new Set([...projects.map((p) => p.name), to, ...projects.filter((p) => p.id === to).map((p) => p.root)]);
+  const tries = new Set([
+    ...projects.map((p) => p.name),
+    to,
+    ...projects.filter((p) => p.id === to).map((p) => p.root),
+  ]);
   for (const name of tries) {
     const decided = await decideMessage(requestFrom(from, projects, values), name, { write: "create-agent" });
     if (decided.ok && decided.targetProject === to) return true;
@@ -86,9 +112,16 @@ const STATUS = { state: "active" as const };
 
 test("SN1, MT2: a route to a project whose name Paseo lists for another project too is not working on any surface, and its sender is told no target", async () => {
   const values = settingsFor(A.id, B.id);
-  for (const [third, works] of [["Beta", false], ["Gamma", true]] as const) {
+  for (const [third, works] of [
+    ["Beta", false],
+    ["Gamma", true],
+  ] as const) {
     const projects = [A, B, C(third)];
-    assert.equal(await reached(A, B.id, projects, values), works, `a message reaches Beta with the third project named ${third}`);
+    assert.equal(
+      await reached(A, B.id, projects, values),
+      works,
+      `a message reaches Beta with the third project named ${third}`,
+    );
     const notes = pairNotes(values.pairs, listsOf(projects));
     assert.deepEqual(notes[0]!.notes, works ? [] : [{ kind: "to-name-shared", text: pairNoteText["to-name-shared"] }]);
 
@@ -101,7 +134,11 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
       vault: read(VAULT),
     };
     const routes = checklist(values, reads).find((i) => i.step === "routes")!;
-    assert.equal(routes.state, works ? "done" : "todo", `the checklist's routes item with the third project named ${third}`);
+    assert.equal(
+      routes.state,
+      works ? "done" : "todo",
+      `the checklist's routes item with the third project named ${third}`,
+    );
     assert.equal(messagesTile(values, { ...reads, threads: read([]) }).pill === "Working", works);
     const model = connectionsModel(
       inputs({
@@ -114,7 +151,12 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
       }),
     );
     const route = model.routes!.find((r) => r.from.id === A.id && r.to.id === B.id)!;
-    assert.deepEqual(route.state, works ? { tone: "success", word: "Working", reason: null } : { tone: "warning", word: "Not working", reason: pairNoteText["to-name-shared"] });
+    assert.deepEqual(
+      route.state,
+      works
+        ? { tone: "success", word: "Working", reason: null }
+        : { tone: "warning", word: "Not working", reason: pairNoteText["to-name-shared"] },
+    );
 
     // The sender is told the target, and the receiver how to reply, only where a message reaches it; else both are
     // told nothing, for the reason that no message reaches where their routes lead.
@@ -133,7 +175,11 @@ const NAMEABLE = new Set(["Alpha", "Beta", "Gamma"]);
 
 const anyCase = fc
   .uniqueArray(
-    fc.record({ id: fc.constantFrom("p1", "p2", "p3", "p4", "p5"), name: fc.constantFrom(...NAMES), root: fc.constantFrom("/srv/x", "") }),
+    fc.record({
+      id: fc.constantFrom("p1", "p2", "p3", "p4", "p5"),
+      name: fc.constantFrom(...NAMES),
+      root: fc.constantFrom("/srv/x", ""),
+    }),
     { minLength: 1, maxLength: 5, selector: (p) => p.id },
   )
   .chain((projects) =>
@@ -152,14 +198,21 @@ test("SN1, MT2, SM3: where the request path refuses a route's target, the route 
       const values = settingsFor(from.id, to);
       const reaches = await reached(from, to, projects, values);
       const notes = pairNotes(values.pairs, listsOf(projects))[0]!.notes;
-      assert.equal(notes.length === 0, reaches, `notes ${JSON.stringify(notes.map((n) => n.kind))}, reached ${reaches}`);
+      assert.equal(
+        notes.length === 0,
+        reaches,
+        `notes ${JSON.stringify(notes.map((n) => n.kind))}, reached ${reaches}`,
+      );
 
       const answer = instructionsAnswer(values, from.id, paseoProjects(projects));
       const target = projects.find((p) => p.id === to);
       if (!reaches) assert.deepEqual(answer, { told: "none", why: "no-target" });
       else if (NAMEABLE.has(target!.name)) {
         assert.equal(answer.told, "text");
-        assert.ok(answer.told === "text" && answer.text.includes(`${target!.name}.`), "the instructions name the target");
+        assert.ok(
+          answer.told === "text" && answer.text.includes(`${target!.name}.`),
+          "the instructions name the target",
+        );
       } else assert.deepEqual(answer, { told: "none", why: "no-target" });
       // The receiving project's agents are told how to reply only where a message reaches them.
       if (target !== undefined) {

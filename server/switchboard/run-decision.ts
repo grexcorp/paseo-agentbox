@@ -20,7 +20,8 @@ const PARENT_LABEL = "paseo.parent-agent-id";
 type Snapshot = { background?: boolean; labels: Readonly<Record<string, string>> };
 
 /** Whether Paseo's snapshot shows a background agent or a subagent: neither is a run (GLOSSARY "Run"). */
-const backgroundOrSubagent = (snapshot: Snapshot) => snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined;
+const backgroundOrSubagent = (snapshot: Snapshot) =>
+  snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined;
 
 /**
  * The schedule ID of a run as Paseo's snapshot shows the agent (GLOSSARY "Run"): its `paseo.schedule-id`, unless it is
@@ -128,9 +129,15 @@ type Step = RunDecision | { need: "settings" | "list" | "timeline" | "open-agent
  * the last read of its kind is not (invariants SR3 and SR10). An agent Paseo answers for with another ID
  * counts as gone.
  */
-export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoCalls, stage: RunStage): Promise<RunDecision> {
+export async function decideRun(
+  deps: RunDecisionDeps,
+  event: TurnAfter,
+  paseo: PaseoCalls,
+  stage: RunStage,
+): Promise<RunDecision> {
   // Row 1: background agents and subagents are not runs.
-  if (event.agent.background || event.agent.parentAgentId !== null) return { row: "nothing", reason: "background-or-subagent" };
+  if (event.agent.background || event.agent.parentAgentId !== null)
+    return { row: "nothing", reason: "background-or-subagent" };
   const reads = deps.reads(paseo);
   const slow: SlowReads = typeof stage === "string" ? {} : { turn: stage.archived.turn };
   // Each round reads the agent and, when the rows get that far, the settings. A round that had to read the schedule
@@ -202,14 +209,17 @@ function decideOn(
 
   // Row 3: every run is handled at most once, also one Switchboard marked. Premise of leaving it out after the run
   // record: this handler wrote the run record itself (another writer replacing it within the same moment is accepted).
-  if (stage === "first" && (hasRunRecord(event.agent.metadata) || hasRunRecord(now.metadata))) return nothing("already-handled");
+  if (stage === "first" && (hasRunRecord(event.agent.metadata) || hasRunRecord(now.metadata)))
+    return nothing("already-handled");
 
   // Row 4: anything but a plain, finished first turn is left to the owner.
   const skip = (reason: SkipReason): RunDecision => ({ row: "skip", scheduleId, reason });
   // Anything but `completed` counts, including outcome kinds a later Paseo adds.
   const kind: string = event.outcome.kind;
   if (kind !== "completed") {
-    return skip(kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed");
+    return skip(
+      kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed",
+    );
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
@@ -225,10 +235,13 @@ function decideOn(
   // Rows 5 and 6.
   if (isSilent(turn.answer)) {
     const workspaceId = snapshot.workspaceId ?? null;
-    if (typeof stage === "string" || workspaceId === null) return { row: "archive", scheduleId, workspaceId, turn, open: null };
+    if (typeof stage === "string" || workspaceId === null)
+      return { row: "archive", scheduleId, workspaceId, turn, open: null };
     if (slow.open === undefined) return { need: "open-agents" };
     return { row: "archive", scheduleId, workspaceId, turn, open: slow.open };
   }
-  const push = schedule.push ? pushText(settings.values.pushLanguage, now.project?.name ?? null, reportLine(turn.answer)) : null;
+  const push = schedule.push
+    ? pushText(settings.values.pushLanguage, now.project?.name ?? null, reportLine(turn.answer))
+    : null;
   return { row: "report", scheduleId, push };
 }

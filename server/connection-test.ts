@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ConnectionTestResult, TestStep } from "../shared/rpc";
-import {
-  infisicalUrlProblem,
-  missingConnectionSettings,
-  proxyUrlProblem,
-  type Settings,
-} from "../shared/settings";
+import { infisicalUrlProblem, missingConnectionSettings, proxyUrlProblem, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { Deadline, DeadlineError, MONOTONIC, type Clock } from "./deadline";
 import { InfisicalClient, InfisicalError } from "./infisical";
@@ -61,10 +56,7 @@ class StepFailure extends Error {}
  * gets the smaller of its own limit and what is left of the total, and none begins after the total;
  * only the revoke of a test session fetched in time runs after it, with its own fixed time.
  */
-export async function runConnectionTest(
-  settings: Settings,
-  deps: ConnectionTestDeps,
-): Promise<ConnectionTestResult> {
+export async function runConnectionTest(settings: Settings, deps: ConnectionTestDeps): Promise<ConnectionTestResult> {
   const now = deps.now ?? Date.now;
   const total = deps.totalBudgetMs ?? CONNECTION_TEST_MS;
   const deadline = Deadline.start(total, deps.clock ?? MONOTONIC);
@@ -85,7 +77,10 @@ export async function runConnectionTest(
       return value;
     } catch (error) {
       entry.status = "failed";
-      entry.detail = error instanceof DeadlineError ? `The test used up its ${total / 1000} s before this step was done.` : explain(id, error);
+      entry.detail =
+        error instanceof DeadlineError
+          ? `The test used up its ${total / 1000} s before this step was done.`
+          : explain(id, error);
       throw new StepFailure();
     }
   }

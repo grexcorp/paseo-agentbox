@@ -16,7 +16,9 @@ export const ACCOUNT_NAME_MAX = 32;
 
 /** An account's name as the gateway knows it; also the value of `ACCOUNT_ENV`. */
 export const ACCOUNT_NAME = new RegExp(`^[a-z0-9]{1,${ACCOUNT_NAME_MAX}}$`);
-export const accountNameSchema = z.string().regex(ACCOUNT_NAME, `Lowercase letters and digits, at most ${ACCOUNT_NAME_MAX}`);
+export const accountNameSchema = z
+  .string()
+  .regex(ACCOUNT_NAME, `Lowercase letters and digits, at most ${ACCOUNT_NAME_MAX}`);
 
 /** The environment variable the plugin sets for the agent start; your launcher maps it to a gateway route. */
 export const ACCOUNT_ENV = "CLAUDE_GATEWAY_ACCOUNT";
@@ -52,22 +54,21 @@ function namedOnce(accounts: ReadonlyArray<{ name: string }>, ctx: z.RefinementC
 }
 
 /** Past a cap, a list or record is refused before any of its items is read (`shared/capped.ts`). */
-export const claudeSettingsSchema = z
-  .object({
-    /** The gateway address of one account, with `{account}` where its name goes. Empty: no checks. */
-    gatewayUrl: z.string().trim().max(512).default(""),
-    /** Check every account's usage every ten minutes. */
-    probe: z.boolean().default(true),
-    accounts: cappedArray(claudeAccountSchema, MAX_ACCOUNTS).superRefine(namedOnce).default([]),
-    /** The account new agents get; empty: none is set, and the launcher's default applies. */
-    activeAccount: z.union([accountNameSchema, z.literal("")]).default(""),
-    /** Paseo project ID → account name, for projects that use another account than the active one. */
-    projectAccounts: projectRecord(accountNameSchema).default({}),
-    /** Move an agent off an account at its limit, and give new agents another account then. */
-    autoSwitch: z.boolean().default(false),
-    /** Providers whose agents get an account. */
-    providers: cappedArray(z.string().trim().min(1).max(64), 20).default(["claude"]),
-  });
+export const claudeSettingsSchema = z.object({
+  /** The gateway address of one account, with `{account}` where its name goes. Empty: no checks. */
+  gatewayUrl: z.string().trim().max(512).default(""),
+  /** Check every account's usage every ten minutes. */
+  probe: z.boolean().default(true),
+  accounts: cappedArray(claudeAccountSchema, MAX_ACCOUNTS).superRefine(namedOnce).default([]),
+  /** The account new agents get; empty: none is set, and the launcher's default applies. */
+  activeAccount: z.union([accountNameSchema, z.literal("")]).default(""),
+  /** Paseo project ID → account name, for projects that use another account than the active one. */
+  projectAccounts: projectRecord(accountNameSchema).default({}),
+  /** Move an agent off an account at its limit, and give new agents another account then. */
+  autoSwitch: z.boolean().default(false),
+  /** Providers whose agents get an account. */
+  providers: cappedArray(z.string().trim().min(1).max(64), 20).default(["claude"]),
+});
 
 export type ClaudeSettings = z.output<typeof claudeSettingsSchema>;
 
@@ -83,7 +84,8 @@ export const DEFAULT_CLAUDE_SETTINGS: ClaudeSettings = claudeSettingsSchema.pars
 /** Checks the gateway address: http or https, `{account}` once in its path, no credentials, query or fragment. */
 export function gatewayUrlProblem(value: string): string | null {
   if (!value) return null;
-  if (value.split(ACCOUNT_PLACEHOLDER).length !== 2) return `Put ${ACCOUNT_PLACEHOLDER} once where the account's name goes`;
+  if (value.split(ACCOUNT_PLACEHOLDER).length !== 2)
+    return `Put ${ACCOUNT_PLACEHOLDER} once where the account's name goes`;
   let url: URL;
   try {
     url = new URL(value.replace(ACCOUNT_PLACEHOLDER, "name"));
@@ -118,7 +120,11 @@ export function chosenAccount(settings: ClaudeSettings, projectId: string | null
  * project more than `MAX_PROJECTS` changes nothing and says why in one sentence. Applied to the
  * settings as saved by then, so it is safe on any of them.
  */
-export function setProjectAccount(settings: ClaudeSettings, projectId: string, account: string | null): Changed<ClaudeSettings> {
+export function setProjectAccount(
+  settings: ClaudeSettings,
+  projectId: string,
+  account: string | null,
+): Changed<ClaudeSettings> {
   if (account !== null && !canAddProject(settings.projectAccounts, projectId)) {
     return {
       values: settings,

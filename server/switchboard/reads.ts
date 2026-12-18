@@ -51,7 +51,8 @@ export type AgentNow = { state: "unknown" } | ({ state: "archived" } & Placed) |
 export type Read<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
 /** The settings as saved: valid with their values, invalid, or not read (failed or over the time limit). */
-export type SettingsNow = { state: "ready"; values: Settings } | { state: "invalid" } | { state: "unread"; error: unknown };
+export type SettingsNow =
+  { state: "ready"; values: Settings } | { state: "invalid" } | { state: "unread"; error: unknown };
 
 /** What the timeline says about a run's first turn. */
 export type FirstTurn =
@@ -169,86 +170,102 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         if (!found || found.agent.id !== agentId) return { state: "unknown" };
         const projectId = found.project?.projectKey;
         const placed: Placed = {
-          project: !found.project || typeof projectId !== "string" || projectId === "" ? null : { id: projectId, name: found.project.projectName },
+          project:
+            !found.project || typeof projectId !== "string" || projectId === ""
+              ? null
+              : { id: projectId, name: found.project.projectName },
           metadata: found.agent.metadata ?? {},
           agent: found.agent,
         };
         return found.agent.archivedAt != null ? { state: "archived", ...placed } : { state: "open", ...placed };
       },
 
-      openAgents: (includeBackground) => read(async () => {
-        const entries: AgentEntry[] = [];
-        let cursor: string | undefined;
-        for (let page = 0; page < MAX_PAGES; page++) {
-          const result = await within(time.deadline, time.paseoMs, () =>
-            paseo.agents.list({
-              includeBackground,
-              // Paseo 0.18.2 ignores `includeInternal`; asked anyway, in case a later Paseo lists them.
-              filter: { includeArchived: false, includeBackground, includeInternal: true },
-              page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
-            }),
-          );
-          entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
-          if (!result.pageInfo.hasMore) return entries;
-          if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
-          cursor = result.pageInfo.nextCursor;
-        }
-        throw agentListError.incomplete();
-      }),
+      openAgents: (includeBackground) =>
+        read(async () => {
+          const entries: AgentEntry[] = [];
+          let cursor: string | undefined;
+          for (let page = 0; page < MAX_PAGES; page++) {
+            const result = await within(time.deadline, time.paseoMs, () =>
+              paseo.agents.list({
+                includeBackground,
+                // Paseo 0.18.2 ignores `includeInternal`; asked anyway, in case a later Paseo lists them.
+                filter: { includeArchived: false, includeBackground, includeInternal: true },
+                page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
+              }),
+            );
+            entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
+            if (!result.pageInfo.hasMore) return entries;
+            if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
+            cursor = result.pageInfo.nextCursor;
+          }
+          throw agentListError.incomplete();
+        }),
 
-      recentAgents: (since) => read(async () => {
-        const entries: AgentEntry[] = [];
-        // An agent whose creation time cannot be read counts as older than `since`, so the read stops at it.
-        const after = (e: AgentEntry) => (paseoTime(e.agent.createdAt) ?? -Infinity) >= since.getTime();
-        let cursor: string | undefined;
-        for (let page = 0; page < MAX_PAGES; page++) {
-          const result = await within(time.deadline, time.paseoMs, () =>
-            paseo.agents.list({
-              filter: { includeArchived: true },
-              sort: [{ key: "created_at", direction: "desc" }],
-              page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
-            }),
-          );
-          entries.push(...result.entries.filter(after));
-          if (!result.pageInfo.hasMore || result.entries.some((e) => !after(e))) return entries;
-          if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
-          cursor = result.pageInfo.nextCursor;
-        }
-        throw agentListError.incomplete();
-      }),
+      recentAgents: (since) =>
+        read(async () => {
+          const entries: AgentEntry[] = [];
+          // An agent whose creation time cannot be read counts as older than `since`, so the read stops at it.
+          const after = (e: AgentEntry) => (paseoTime(e.agent.createdAt) ?? -Infinity) >= since.getTime();
+          let cursor: string | undefined;
+          for (let page = 0; page < MAX_PAGES; page++) {
+            const result = await within(time.deadline, time.paseoMs, () =>
+              paseo.agents.list({
+                filter: { includeArchived: true },
+                sort: [{ key: "created_at", direction: "desc" }],
+                page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
+              }),
+            );
+            entries.push(...result.entries.filter(after));
+            if (!result.pageInfo.hasMore || result.entries.some((e) => !after(e))) return entries;
+            if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
+            cursor = result.pageInfo.nextCursor;
+          }
+          throw agentListError.incomplete();
+        }),
 
-      projects: () => read(async () => (await within(time.deadline, time.paseoMs, () => paseo.projects.list())).projects),
+      projects: () =>
+        read(async () => (await within(time.deadline, time.paseoMs, () => paseo.projects.list())).projects),
 
-      workspaceProject: (workspaceId) => read(async () => {
-        const found = await within(time.deadline, time.paseoMs, () => paseo.workspaces.ref(workspaceId).refresh());
-        return found && found.id === workspaceId && typeof found.projectId === "string" && found.projectId !== "" ? found.projectId : null;
-      }),
+      workspaceProject: (workspaceId) =>
+        read(async () => {
+          const found = await within(time.deadline, time.paseoMs, () => paseo.workspaces.ref(workspaceId).refresh());
+          return found && found.id === workspaceId && typeof found.projectId === "string" && found.projectId !== ""
+            ? found.projectId
+            : null;
+        }),
 
-      lists: () => read(async () => {
-        const [{ projects }, { entries }] = await Promise.all([
-          within(time.deadline, time.paseoMs, () => paseo.projects.list()),
-          within(time.deadline, time.paseoMs, () => paseo.providers.snapshot()),
-        ]);
-        return {
-          projects: projects
-            .map((p) => ({ projectId: p.projectId, name: p.projectDisplayName, rootPath: p.projectRootPath }))
-            .sort((a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId)),
-          providers: entries
-            .filter((entry) => entry.enabled !== false)
-            .map((entry) => ({
-              provider: entry.provider,
-              label: entry.label ?? entry.provider,
-              models: (entry.models ?? []).map((m) => ({ id: m.id, label: m.label, isDefault: m.isDefault === true })),
-              modes: (entry.modes ?? []).map((m) => ({ id: m.id, label: m.label })),
-            })),
-        };
-      }),
+      lists: () =>
+        read(async () => {
+          const [{ projects }, { entries }] = await Promise.all([
+            within(time.deadline, time.paseoMs, () => paseo.projects.list()),
+            within(time.deadline, time.paseoMs, () => paseo.providers.snapshot()),
+          ]);
+          return {
+            projects: projects
+              .map((p) => ({ projectId: p.projectId, name: p.projectDisplayName, rootPath: p.projectRootPath }))
+              .sort((a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId)),
+            providers: entries
+              .filter((entry) => entry.enabled !== false)
+              .map((entry) => ({
+                provider: entry.provider,
+                label: entry.label ?? entry.provider,
+                models: (entry.models ?? []).map((m) => ({
+                  id: m.id,
+                  label: m.label,
+                  isDefault: m.isDefault === true,
+                })),
+                modes: (entry.modes ?? []).map((m) => ({ id: m.id, label: m.label })),
+              })),
+          };
+        }),
 
       async firstTurn(agentId, turnId) {
         let page: TimelinePage;
         try {
           page = await within(time.deadline, time.paseoMs, () =>
-            paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }),
+            paseo.agents
+              .ref(agentId)
+              .timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }),
           );
         } catch {
           return { kind: "unreadable" };
@@ -296,7 +313,11 @@ const EVERY_CADENCE = /^every:(?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/;
 function everyMsOf(cadence: string): number | null {
   const every = EVERY_CADENCE.exec(cadence);
   if (every === null) return null;
-  const [hours, minutes, seconds] = [every[1], every[2], every[3]].map((n) => Number(n ?? 0)) as [number, number, number];
+  const [hours, minutes, seconds] = [every[1], every[2], every[3]].map((n) => Number(n ?? 0)) as [
+    number,
+    number,
+    number,
+  ];
   return ((hours * 60 + minutes) * 60 + seconds) * 1000;
 }
 

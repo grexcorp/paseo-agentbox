@@ -4,7 +4,17 @@ import { settingsDefinition, type Settings } from "../shared/settings";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { ConnectionsView } from "./connections-choice";
 import { updateDocument, type Updatable } from "./settings-update";
-import { DEVICE_TEXTS, deviceSettings, deviceValue, deviceWriteStep, heldChange, withDeviceValue, type DeviceDocument, type DeviceKey, type DeviceValue } from "./nav";
+import {
+  DEVICE_TEXTS,
+  deviceSettings,
+  deviceValue,
+  deviceWriteStep,
+  heldChange,
+  withDeviceValue,
+  type DeviceDocument,
+  type DeviceKey,
+  type DeviceValue,
+} from "./nav";
 
 export type SettingsHandle = SettingsState<typeof settingsDefinition.schema>;
 
@@ -22,7 +32,11 @@ export function useSettingsUpdater<Values = Settings>(settings: Updatable<Values
     latest.current = settings;
   }, [settings]);
 
-  return useCallback((change: (values: Values) => Values): Promise<boolean> => updateDocument(() => latest.current as Updatable<Values>, change), []);
+  return useCallback(
+    (change: (values: Values) => Values): Promise<boolean> =>
+      updateDocument(() => latest.current as Updatable<Values>, change),
+    [],
+  );
 }
 
 /**

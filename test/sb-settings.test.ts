@@ -60,7 +60,14 @@ const rules = (over: Record<string, unknown> = {}) => ({
   allowed: [{ provider: "claude/opus", mode: "plan" }],
   ...over,
 });
-const pair = (fromProject: string, toProject: string) => ({ fromProject, toProject, provider: "claude", model: "opus", mode: "plan", archiveWhenDone: false });
+const pair = (fromProject: string, toProject: string) => ({
+  fromProject,
+  toProject,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+  archiveWhenDone: false,
+});
 
 /** A document as Switchboard saves it (Switchboard's `test/projects.test.ts`, with a schedule run confirmed silent). */
 const SWITCHBOARD_DOCUMENT = {
@@ -71,7 +78,14 @@ const SWITCHBOARD_DOCUMENT = {
   listenPort: 8787,
   agentAddress: null,
   allowSameProject: { [ALPHA]: true, [GONE]: true },
-  pairs: [pair(ALPHA, BETA), pair(GONE, ALPHA), pair(BETA, GONE), pair(ALPHA, GAMMA), pair(ALPHA, ALPHA), pair(GAMMA, ALPHA)],
+  pairs: [
+    pair(ALPHA, BETA),
+    pair(GONE, ALPHA),
+    pair(BETA, GONE),
+    pair(ALPHA, GAMMA),
+    pair(ALPHA, ALPHA),
+    pair(GAMMA, ALPHA),
+  ],
   rateLimitPerHour: 12,
   agentSchedules: { [ALPHA]: rules(), [GONE]: rules({ enabled: false }) },
   silentConfirmed: { sch_1: "2026-12-04T08:00:00.000Z" },
@@ -89,7 +103,14 @@ test("activeIn takes only not-here, agent-vault or null (not set); messagesServi
   assert.equal(settingsSchema.parse({ activeIn: "not-here" }).activeIn, "not-here");
   assert.equal(settingsSchema.parse({ activeIn: null }).activeIn, null);
   assert.equal(settingsSchema.parse({ messagesService: "web-shop" }).messagesService, "web-shop");
-  for (const bad of [{ activeIn: "switchboard" }, { activeIn: "both" }, { activeIn: true }, { messagesService: "Web Shop" }, { messagesService: "" }, { messagesService: 7 }]) {
+  for (const bad of [
+    { activeIn: "switchboard" },
+    { activeIn: "both" },
+    { activeIn: true },
+    { messagesService: "Web Shop" },
+    { messagesService: "" },
+    { messagesService: 7 },
+  ]) {
     assert.equal(settingsSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
 });
@@ -102,7 +123,10 @@ test("single values stay lenient as in Switchboard: a value that does not parse 
     agentSchedules: { [ALPHA]: { enabled: true, cap: 21 } },
   });
   const [entry] = parsed.schedules;
-  assert.deepEqual([parsed.schedules.length, entry?.scheduleId, entry?.push, entry?.since], [1, "sched-1", true, undefined]);
+  assert.deepEqual(
+    [parsed.schedules.length, entry?.scheduleId, entry?.push, entry?.since],
+    [1, "sched-1", true, undefined],
+  );
   assert.equal(parsed.pairs[0]?.archiveWhenDone, false);
   assert.equal(parsed.allowSameProject[ALPHA], false);
   assert.equal(parsed.agentSchedules[ALPHA]?.enabled, false);
@@ -111,7 +135,8 @@ test("single values stay lenient as in Switchboard: a value that does not parse 
 test("a project's approvals are read trimmed and once each: [A,A,B,B], and entries that differ only by whitespace, give one approval each, first given first", () => {
   const A = { provider: "claude/opus", mode: "plan" };
   const B = { provider: "codex/gpt", mode: "auto" };
-  const read = (allowed: unknown[]) => settingsSchema.parse({ agentSchedules: { [ALPHA]: rules({ allowed }) } }).agentSchedules[ALPHA]!.allowed;
+  const read = (allowed: unknown[]) =>
+    settingsSchema.parse({ agentSchedules: { [ALPHA]: rules({ allowed }) } }).agentSchedules[ALPHA]!.allowed;
   assert.deepEqual(read([A, A, B, B]), [A, B]);
   assert.deepEqual(read([A, B, A, B]), [A, B]);
   assert.deepEqual(read([B, { provider: " codex/gpt ", mode: "auto " }, A]), [B, A]);
@@ -121,13 +146,24 @@ test("a project's approvals are read trimmed and once each: [A,A,B,B], and entri
     { provider: "claude/opus", mode: "auto" },
     { provider: "claude/sonnet", mode: "plan" },
   ]);
-  assert.deepEqual(read([{ provider: "a\nb", mode: "c" }, { provider: "a", mode: "b\nc" }]), [
-    { provider: "a\nb", mode: "c" },
-    { provider: "a", mode: "b\nc" },
-  ]);
+  assert.deepEqual(
+    read([
+      { provider: "a\nb", mode: "c" },
+      { provider: "a", mode: "b\nc" },
+    ]),
+    [
+      { provider: "a\nb", mode: "c" },
+      { provider: "a", mode: "b\nc" },
+    ],
+  );
   // The cap counts the entries as written, before any is read (SB2): 50 copies of one approval are taken, 51 refused.
   assert.deepEqual(read(Array.from({ length: MAX_APPROVED }, () => A)), [A]);
-  assert.equal(settingsSchema.safeParse({ agentSchedules: { [ALPHA]: rules({ allowed: Array.from({ length: MAX_APPROVED + 1 }, () => A) }) } }).success, false);
+  assert.equal(
+    settingsSchema.safeParse({
+      agentSchedules: { [ALPHA]: rules({ allowed: Array.from({ length: MAX_APPROVED + 1 }, () => A) }) },
+    }).success,
+    false,
+  );
   // What the app saves again parses to the same document.
   const parsed = settingsSchema.parse({ agentSchedules: { [ALPHA]: rules({ allowed: [A, A, B] }) } });
   assert.deepEqual(settingsSchema.parse(JSON.parse(JSON.stringify(parsed))), parsed);
@@ -135,11 +171,24 @@ test("a project's approvals are read trimmed and once each: [A,A,B,B], and entri
 
 test("approvalKey reads an approval as the schema does: two entries are one approval exactly when the schema reads them the same", () => {
   // Whitespace around a value, also beyond ASCII (as zod trims it), and a line break inside one.
-  const field = (...words: string[]) => fc.tuple(fc.constantFrom("", " ", "\t", "\u00a0"), fc.constantFrom(...words), fc.constantFrom("", " ", "\n", "\u00a0")).map((parts) => parts.join(""));
-  const entryArb = fc.record({ provider: field("claude/opus", "Claude/opus", "a", "a\nb"), mode: field("plan", "Plan", "c", "b\nc") });
+  const field = (...words: string[]) =>
+    fc
+      .tuple(
+        fc.constantFrom("", " ", "\t", "\u00a0"),
+        fc.constantFrom(...words),
+        fc.constantFrom("", " ", "\n", "\u00a0"),
+      )
+      .map((parts) => parts.join(""));
+  const entryArb = fc.record({
+    provider: field("claude/opus", "Claude/opus", "a", "a\nb"),
+    mode: field("plan", "Plan", "c", "b\nc"),
+  });
   fc.assert(
     fc.property(entryArb, entryArb, (a, b) => {
-      assert.equal(approvalKey(a) === approvalKey(b), isDeepStrictEqual(approvedSchema.parse(a), approvedSchema.parse(b)));
+      assert.equal(
+        approvalKey(a) === approvalKey(b),
+        isDeepStrictEqual(approvedSchema.parse(a), approvedSchema.parse(b)),
+      );
     }),
     params,
   );
@@ -173,7 +222,11 @@ test("silentConfirmed is empty by default; a value that does not parse counts as
 
 test("records by project take Paseo project IDs of 1 to 128 characters; another key refuses the document", () => {
   for (const key of [ALPHA, "p", "p".repeat(128)]) {
-    assert.equal(settingsSchema.safeParse({ allowSameProject: { [key]: true }, agentSchedules: { [key]: rules() } }).success, true, key);
+    assert.equal(
+      settingsSchema.safeParse({ allowSameProject: { [key]: true }, agentSchedules: { [key]: rules() } }).success,
+      true,
+      key,
+    );
   }
   for (const key of ["", "p".repeat(129), "p".repeat(200)]) {
     assert.equal(settingsSchema.safeParse({ allowSameProject: { [key]: true } }).success, false, `${key.length}`);
@@ -183,12 +236,42 @@ test("records by project take Paseo project IDs of 1 to 128 characters; another 
 
 // ---- Caps ------------------------------------------------------------------------------------------
 
-const CAPPED: Array<{ name: string; max: number; item: (i: number) => unknown; as: "array" | "record"; doc: (value: unknown) => unknown }> = [
-  { name: "schedules", max: MAX_LIST, item: (i) => ({ scheduleId: `sch_${i}` }), as: "array", doc: (schedules) => ({ schedules }) },
+const CAPPED: Array<{
+  name: string;
+  max: number;
+  item: (i: number) => unknown;
+  as: "array" | "record";
+  doc: (value: unknown) => unknown;
+}> = [
+  {
+    name: "schedules",
+    max: MAX_LIST,
+    item: (i) => ({ scheduleId: `sch_${i}` }),
+    as: "array",
+    doc: (schedules) => ({ schedules }),
+  },
   { name: "pairs", max: MAX_LIST, item: (i) => pair(`p${i}`, BETA), as: "array", doc: (pairs) => ({ pairs }) },
-  { name: "projects allowed within", max: MAX_PROJECTS, item: () => true, as: "record", doc: (allowSameProject) => ({ allowSameProject }) },
-  { name: "projects with schedule rules", max: MAX_PROJECTS, item: () => rules(), as: "record", doc: (agentSchedules) => ({ agentSchedules }) },
-  { name: "schedules confirmed silent", max: MAX_LIST, item: () => "2026-12-04T08:00:00.000Z", as: "record", doc: (silentConfirmed) => ({ silentConfirmed }) },
+  {
+    name: "projects allowed within",
+    max: MAX_PROJECTS,
+    item: () => true,
+    as: "record",
+    doc: (allowSameProject) => ({ allowSameProject }),
+  },
+  {
+    name: "projects with schedule rules",
+    max: MAX_PROJECTS,
+    item: () => rules(),
+    as: "record",
+    doc: (agentSchedules) => ({ agentSchedules }),
+  },
+  {
+    name: "schedules confirmed silent",
+    max: MAX_LIST,
+    item: () => "2026-12-04T08:00:00.000Z",
+    as: "record",
+    doc: (silentConfirmed) => ({ silentConfirmed }),
+  },
   {
     name: "approved providers",
     max: MAX_APPROVED,
@@ -244,7 +327,8 @@ test("pairRule fails closed: two rules for one pair, an empty field, a provider 
       const settings: Settings = settingsSchema.parse(raw);
       const rule = pairRule(settings, from, to);
       const matching = settings.pairs.filter((r) => r.fromProject === from && r.toProject === to);
-      const incomplete = (r: Settings["pairs"][number]) => r.provider === "" || r.provider.includes("/") || r.model === "" || r.mode === "";
+      const incomplete = (r: Settings["pairs"][number]) =>
+        r.provider === "" || r.provider.includes("/") || r.model === "" || r.mode === "";
       const closed =
         from === "" ||
         to === "" ||
@@ -271,7 +355,14 @@ test("pairRule: the one complete rule of a pair allows it; within one project on
 // ---- agentOrigin -----------------------------------------------------------------------------------
 
 /** Hosts written in plain ASCII as the parser reads them; it gives their normal form (lower case, an IPv4 address dotted). */
-const PLAIN_HOSTS = ["example.com", "192.0.2.10", "[2001:db8::1]", "web-shop.example.com", "Example.COM", "0xc0.0.2.10"];
+const PLAIN_HOSTS = [
+  "example.com",
+  "192.0.2.10",
+  "[2001:db8::1]",
+  "web-shop.example.com",
+  "Example.COM",
+  "0xc0.0.2.10",
+];
 
 const urlArb = fc.record({
   scheme: fc.constantFrom("http", "https", "HTTPS", "ftp", "file", "ws", "javascript"),
@@ -304,7 +395,13 @@ test("agentOrigin takes only a plain http or https origin as written: no user, p
       // A host is plain as written, or with a line break at its end when nothing follows but the space trimmed away.
       const tail = `${u.port}${u.path}${u.query}${u.hash}`;
       const host = tail === "" ? u.host.trimEnd() : u.host;
-      const plain = /^https?$/i.test(u.scheme) && u.user === "" && PLAIN_HOSTS.includes(host) && (u.path === "" || u.path === "/") && u.query === "" && u.hash === "";
+      const plain =
+        /^https?$/i.test(u.scheme) &&
+        u.user === "" &&
+        PLAIN_HOSTS.includes(host) &&
+        (u.path === "" || u.path === "/") &&
+        u.query === "" &&
+        u.hash === "";
       const origin = agentOrigin(text);
       if (!plain) return assert.equal(origin, null, text);
       assert.equal(origin, new URL(text.trim()).origin, text);
@@ -322,16 +419,35 @@ test("agentOrigin refuses what is not an address", () => {
     }),
     params,
   );
-  for (const text of ["http://example.com\u0001", "http://exa\u200bmple.com", "http://exa\u00admple.com", "http://\uff45xample.com", "http://%65xample.com", "http://example.com:8787\u001f"]) {
+  for (const text of [
+    "http://example.com\u0001",
+    "http://exa\u200bmple.com",
+    "http://exa\u00admple.com",
+    "http://\uff45xample.com",
+    "http://%65xample.com",
+    "http://example.com:8787\u001f",
+  ]) {
     assert.equal(agentOrigin(text), null, JSON.stringify(text));
   }
-  for (const text of ["", "example.com", "example.com:8787", "//example.com", "http://", "mailto:web-shop@example.com", "http:example.com", "http:/example.com", "http:\\\\example.com", "\u0001http://example.com"]) {
+  for (const text of [
+    "",
+    "example.com",
+    "example.com:8787",
+    "//example.com",
+    "http://",
+    "mailto:web-shop@example.com",
+    "http:example.com",
+    "http:/example.com",
+    "http:\\\\example.com",
+    "\u0001http://example.com",
+  ]) {
     assert.equal(agentOrigin(text), null, JSON.stringify(text));
   }
 });
 
 test("agentUrl: the address for agents when set, else the listen address and port; null when the one that applies is incomplete", () => {
-  const values = (over: Partial<Settings>) => settingsSchema.parse({ listenAddress: "192.0.2.10", listenPort: 8787, ...over });
+  const values = (over: Partial<Settings>) =>
+    settingsSchema.parse({ listenAddress: "192.0.2.10", listenPort: 8787, ...over });
   assert.equal(agentUrl(values({})), "http://192.0.2.10:8787");
   assert.equal(agentUrl(values({ listenAddress: "2001:db8::1" })), "http://[2001:db8::1]:8787");
   assert.equal(agentUrl(values({ agentAddress: "https://example.com:8443" })), "https://example.com:8443");
@@ -341,5 +457,6 @@ test("agentUrl: the address for agents when set, else the listen address and por
 });
 
 test("the messages document holds no secret: no token, no hash, no badge", () => {
-  for (const key of Object.keys(settingsSchema.shape)) assert.doesNotMatch(key, /token|secret|hash|badge|password/i, key);
+  for (const key of Object.keys(settingsSchema.shape))
+    assert.doesNotMatch(key, /token|secret|hash|badge|password/i, key);
 });

@@ -9,7 +9,10 @@ import type { Limits } from "./limits";
 import type { ListenerStatus } from "./stage2";
 import { errorCode, listenerError, listenerText } from "./texts";
 
-export type ListenerLimits = Pick<Limits, "headersTimeoutMs" | "requestTimeoutMs" | "checkIntervalMs" | "keepAliveTimeoutMs">;
+export type ListenerLimits = Pick<
+  Limits,
+  "headersTimeoutMs" | "requestTimeoutMs" | "checkIntervalMs" | "keepAliveTimeoutMs"
+>;
 
 export interface ListenTarget {
   address: string;
@@ -108,7 +111,11 @@ export function createListener(deps: ListenerDeps) {
   }
 
   const OFF: ListenerStatus = { state: "off" };
-  const listening = (target: ListenTarget): ListenerStatus => ({ state: "listening", address: target.address, port: target.port });
+  const listening = (target: ListenTarget): ListenerStatus => ({
+    state: "listening",
+    address: target.address,
+    port: target.port,
+  });
 
   /** The last move begun; a shutdown waits for it. */
   let moving: Promise<ListenerStatus> = Promise.resolve(OFF);

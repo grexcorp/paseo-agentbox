@@ -244,7 +244,10 @@ export function enabledEntry(
 }
 
 /** A project's stage-3 rules while its switch is on, else null. Only the value `true` turns it on. */
-export function agentScheduleRules(settings: Pick<Settings, "agentSchedules">, projectId: string): AgentScheduleRules | null {
+export function agentScheduleRules(
+  settings: Pick<Settings, "agentSchedules">,
+  projectId: string,
+): AgentScheduleRules | null {
   if (projectId === "" || !Object.hasOwn(settings.agentSchedules, projectId)) return null;
   const rules = settings.agentSchedules[projectId]!;
   return rules.enabled === true ? rules : null;
@@ -289,7 +292,12 @@ export function sameProjectAllowed(settings: Settings, projectId: string): boole
  * both are decided here so that new messages and replies cannot disagree.
  */
 export function pairRule(settings: Settings, fromProject: string, toProject: string): PairRule | null {
-  return allowingRule(settings, fromProject, toProject, settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject));
+  return allowingRule(
+    settings,
+    fromProject,
+    toProject,
+    settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject),
+  );
 }
 
 /**
@@ -322,7 +330,12 @@ export class PairIndex {
 }
 
 /** `pairRule`'s decision, given every rule of `settings` for the pair (`rules`). */
-function allowingRule(settings: Settings, fromProject: string, toProject: string, rules: readonly PairRule[]): PairRule | null {
+function allowingRule(
+  settings: Settings,
+  fromProject: string,
+  toProject: string,
+  rules: readonly PairRule[],
+): PairRule | null {
   if (fromProject === "" || toProject === "") return null;
   if (fromProject === toProject && !sameProjectAllowed(settings, fromProject)) return null;
   if (rules.length !== 1) return null;
@@ -447,7 +460,10 @@ export function setPush(doc: Settings, schedule: { id: string; agent: boolean },
   if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptId(schedule.id)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   const listed = doc.schedules.some((s) => s.scheduleId === schedule.id);
-  if (schedule.agent && push) return listed ? changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== schedule.id) }) : changed(doc);
+  if (schedule.agent && push)
+    return listed
+      ? changed({ ...doc, schedules: doc.schedules.filter((s) => s.scheduleId !== schedule.id) })
+      : changed(doc);
   if (!listed) {
     if (!schedule.agent) return changed(doc);
     if (doc.schedules.length >= MAX_LIST) return refused(doc, SCHEDULE_WRITE_TEXTS.full);
@@ -463,7 +479,12 @@ export function setPush(doc: Settings, schedule: { id: string; agent: boolean },
  * `listed` (Paseo's list now) are dropped. An ID or a start the document cannot keep, or more answers than
  * it holds, are refused.
  */
-export function confirmSilent(doc: Settings, scheduleId: string, lastRunAt: string, listed: readonly string[]): MessagesChange {
+export function confirmSilent(
+  doc: Settings,
+  scheduleId: string,
+  lastRunAt: string,
+  listed: readonly string[],
+): MessagesChange {
   if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptId(scheduleId)) return refused(doc, SCHEDULE_WRITE_TEXTS.badId);
   if (lastRunAt.length > 64) return refused(doc, SCHEDULE_WRITE_TEXTS.badTime);
@@ -532,8 +553,9 @@ const keptProject = (id: string) => id.trim() !== "" && id.trim() === id && id.l
 
 /** Whether `agent` is complete as `pairRule` counts it: no empty field, no "/" in the provider. */
 const completeAgent = (agent: RouteAgent) =>
-  [agent.provider, agent.model, agent.mode].every((field) => field.trim() !== "" && field.trim() === field && field.length <= 200) &&
-  fitsAsProvider(agent.provider);
+  [agent.provider, agent.model, agent.mode].every(
+    (field) => field.trim() !== "" && field.trim() === field && field.length <= 200,
+  ) && fitsAsProvider(agent.provider);
 
 /** The rules of the route `fromProject` → `toProject`. */
 const rulesOf = (doc: Settings, fromProject: string, toProject: string) =>
@@ -556,14 +578,20 @@ export function setRoute(doc: Settings, fromProject: string, toProject: string, 
   if (!completeAgent(agent)) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
   if (!canAddRoute(doc)) return refused(doc, ROUTE_WRITE_TEXTS.full);
   const { provider, model, mode } = agent;
-  return changed({ ...doc, pairs: [...doc.pairs, { fromProject, toProject, provider, model, mode, archiveWhenDone: false }] });
+  return changed({
+    ...doc,
+    pairs: [...doc.pairs, { fromProject, toProject, provider, model, mode, archiveWhenDone: false }],
+  });
 }
 
 /** The document without the route `fromProject` → `toProject`: every rule of it removed, a doubled one too. */
 export function removeRoute(doc: Settings, fromProject: string, toProject: string): MessagesChange {
   if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (rulesOf(doc, fromProject, toProject).length === 0) return changed(doc);
-  return changed({ ...doc, pairs: doc.pairs.filter((rule) => rule.fromProject !== fromProject || rule.toProject !== toProject) });
+  return changed({
+    ...doc,
+    pairs: doc.pairs.filter((rule) => rule.fromProject !== fromProject || rule.toProject !== toProject),
+  });
 }
 
 /**
@@ -589,7 +617,12 @@ export function setRouteDetails(
     ...(details.archiveWhenDone === undefined ? {} : { archiveWhenDone: details.archiveWhenDone }),
   };
   if (!completeAgent(next)) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
-  if (next.provider === rule.provider && next.model === rule.model && next.mode === rule.mode && next.archiveWhenDone === rule.archiveWhenDone) {
+  if (
+    next.provider === rule.provider &&
+    next.model === rule.model &&
+    next.mode === rule.mode &&
+    next.archiveWhenDone === rule.archiveWhenDone
+  ) {
     return changed(doc);
   }
   return changed({ ...doc, pairs: doc.pairs.map((r) => (r === rule ? next : r)) });
@@ -600,7 +633,12 @@ export function setRouteDetails(
  * the rule starting `agent` (refused without one); off clears the switch and removes that rule, so no route within it
  * is left that cannot work, and needs no agent.
  */
-export function setSameProject(doc: Settings, projectId: string, on: boolean, agent: RouteAgent | null): MessagesChange {
+export function setSameProject(
+  doc: Settings,
+  projectId: string,
+  on: boolean,
+  agent: RouteAgent | null,
+): MessagesChange {
   if (!jobAssigned(doc.activeIn)) return refused(doc, NOT_HERE);
   if (!keptProject(projectId)) return refused(doc, ROUTE_WRITE_TEXTS.badProject);
   if (!on) {
@@ -611,7 +649,8 @@ export function setSameProject(doc: Settings, projectId: string, on: boolean, ag
     return changed({ ...removed, allowSameProject });
   }
   if (!canAddProject(doc.allowSameProject, projectId)) return refused(doc, ROUTE_WRITE_TEXTS.projectsFull);
-  if (agent === null && rulesOf(doc, projectId, projectId).length === 0) return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
+  if (agent === null && rulesOf(doc, projectId, projectId).length === 0)
+    return refused(doc, ROUTE_WRITE_TEXTS.incomplete);
   const routed = agent === null ? changed(doc) : setRoute(doc, projectId, projectId, agent);
   if (routed.problem !== null) return routed;
   if (sameProjectAllowed(routed.values, projectId)) return routed;
@@ -626,7 +665,10 @@ export const approving =
 /** The sheet's Remove, a change for `setAgentScheduleRules`: the approved list without `entry`, every copy of it (`approvalKey`). */
 export const unapproving =
   (entry: ApprovedProviderMode) =>
-  (rules: AgentScheduleRules): AgentScheduleRules => ({ ...rules, allowed: rules.allowed.filter((other) => approvalKey(other) !== approvalKey(entry)) });
+  (rules: AgentScheduleRules): AgentScheduleRules => ({
+    ...rules,
+    allowed: rules.allowed.filter((other) => approvalKey(other) !== approvalKey(entry)),
+  });
 
 /** Whether `after` holds an approval more than once and more often than `before` does: a copy the change adds (`approvalKey`). */
 function addsCopy(before: readonly ApprovedProviderMode[], after: readonly ApprovedProviderMode[]): boolean {

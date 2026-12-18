@@ -10,7 +10,13 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
 import { PASEO_CALLS, PluginStop, type PaseoCalls } from "../server/stop";
-import { CLI_LIMITS, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv, type PaseoCli } from "../server/paseo-cli";
+import {
+  CLI_LIMITS,
+  scheduleCreateArgv,
+  scheduleDeleteArgv,
+  scheduleListArgv,
+  type PaseoCli,
+} from "../server/paseo-cli";
 import { createSwitchboard } from "../server/switchboard/index";
 import { statusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
@@ -126,7 +132,15 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
 }
 
 const untrustedFork = {
-  workspace: { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} },
+  workspace: {
+    id: "ws-fork",
+    projectId: "prj-a",
+    cwd: "/",
+    name: null,
+    archivedAt: null,
+    untrusted: true,
+    metadata: {},
+  },
 };
 
 test("P1: after a stop, every RPC answers that the plugin stopped and starts no work", async () => {
@@ -151,7 +165,12 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   };
   const names = h.rpcNames();
   // Every RPC the plugin registers, including the Claude accounts' and the box list.
-  for (const name of ["agent-vault.status", "agent-vault.credentials.save", "agent-vault.claude.reopen", "agent-vault.boxes"]) {
+  for (const name of [
+    "agent-vault.status",
+    "agent-vault.credentials.save",
+    "agent-vault.claude.reopen",
+    "agent-vault.boxes",
+  ]) {
     assert.ok(names.includes(name), `${name} is registered`);
   }
   // One input with the fields of every RPC's input; the stop answers before an input is read.
@@ -173,7 +192,11 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   }
   // Paseo's usage cards read through the usage source, as through an RPC.
   const usageSource = h.usageSource();
-  await assert.rejects(usageSource.discover({ kind: "global" }), (error: Error) => error.message === STOPPED, "usage discovery");
+  await assert.rejects(
+    usageSource.discover({ kind: "global" }),
+    (error: Error) => error.message === STOPPED,
+    "usage discovery",
+  );
   await assert.rejects(usageSource.fetch({ account: "a" }), (error: Error) => error.message === STOPPED, "usage read");
   await settle(500);
   assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
@@ -299,8 +322,25 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
 /** One payload with the fields of every hook's payload, as P1's one input for every RPC. */
 const anyHook = {
   request: openRequest({ agentId: "agent-2" }),
-  workspace: { id: "ws-new", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} },
-  agent: { id: "agent-1", workspaceId: "ws-a", parentAgentId: null, provider: "claude", cwd: "/p", title: null, background: false, metadata: {} },
+  workspace: {
+    id: "ws-new",
+    projectId: "prj-a",
+    cwd: "/",
+    name: null,
+    archivedAt: null,
+    untrusted: true,
+    metadata: {},
+  },
+  agent: {
+    id: "agent-1",
+    workspaceId: "ws-a",
+    parentAgentId: null,
+    provider: "claude",
+    cwd: "/p",
+    title: null,
+    background: false,
+    metadata: {},
+  },
   turnId: "turn-1",
   outcome: { kind: "failed", error: { message: "Claude AI usage limit reached" } },
 };
@@ -312,7 +352,10 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
   // Hooks Paseo dispatched before the plugin took them away.
   const hooks = h.hookHandlers();
   for (const name of ["agent.open.before", "workspace.create.after", "agent.turn.after", "agent.archive.after"]) {
-    assert.ok(hooks.some(([n]) => n === name), `${name} is registered`);
+    assert.ok(
+      hooks.some(([n]) => n === name),
+      `${name} is registered`,
+    );
   }
   await stop();
   await settle();
@@ -392,7 +435,11 @@ test("P2: recording an untrusted workspace under way when the stop begins ends b
   await Promise.all([recording, stopping]);
   assert.deepEqual(ended, ["hook", "stop"]);
   assert.equal(askedAfterBegin, 0, "no Paseo change asked for after the stop began");
-  assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n', "the record of the untrusted workspace landed before the stop was over");
+  assert.equal(
+    readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"),
+    '["ws-fork"]\n',
+    "the record of the untrusted workspace landed before the stop was over",
+  );
 });
 
 /** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass on a timer. */
@@ -440,7 +487,10 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await settle(200);
-  assert.ok((await h.runHook("agent.open.before", { request: openRequest() }))?.env?.AGENT_VAULT_PROXY, "an agent has a session");
+  assert.ok(
+    (await h.runHook("agent.open.before", { request: openRequest() }))?.env?.AGENT_VAULT_PROXY,
+    "an agent has a session",
+  );
   // Infisical takes its time with the revocation, so the save is inside its turn at the stop.
   mock.delays = { "/api/v1/agent-vault/sessions/": 1000 };
   const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
@@ -505,7 +555,12 @@ test("P3: a failed turn handled across the stop moves no agent after it", async 
   const handling = h.runHook("agent.turn.after", anyHook);
   await settle(20);
   await stop();
-  const atStop = { files: files(h.dir), reloaded: [...h.reloaded], sent: h.sent.length, notifications: h.notifications.length };
+  const atStop = {
+    files: files(h.dir),
+    reloaded: [...h.reloaded],
+    sent: h.sent.length,
+    notifications: h.notifications.length,
+  };
   release();
   await handling;
   await settle(100);
@@ -524,7 +579,9 @@ test("P3: a failed turn handled across the stop moves no agent after it", async 
 async function claudeAcrossStop() {
   const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
   const run = start(
-    { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } },
+    {
+      claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} },
+    },
     { providers: ["claude"], autoSwitch: true },
   );
   const { h } = run;
@@ -557,7 +614,9 @@ function claudeRecordOf(h: ReturnType<typeof createHarness>, agentId: string) {
   };
   return {
     override: record.overrides[agentId]?.account ?? null,
-    switches: record.switches.filter((s) => s.agentId === agentId).map((s) => ({ to: s.to, reason: s.reason, continued: s.continued })),
+    switches: record.switches
+      .filter((s) => s.agentId === agentId)
+      .map((s) => ({ to: s.to, reason: s.reason, continued: s.continued })),
   };
 }
 
@@ -587,14 +646,22 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
     assert.deepEqual(h.reloaded, atBegin.reloaded, "no agent reloaded after the stop began");
     assert.equal(h.sent.length, atBegin.sent, "no message sent after the stop began");
     assert.equal(h.metadataWrites.length, atBegin.metadata, "no workspace metadata written after the stop began");
-    assert.deepEqual(h.changes, atBegin.changes, "no agent created, archived or given metadata, no workspace archived after the stop began");
+    assert.deepEqual(
+      h.changes,
+      atBegin.changes,
+      "no agent created, archived or given metadata, no workspace archived after the stop began",
+    );
     assert.equal(h.notifications.length, atBegin.notifications, "no notification sent after the stop began");
     assert.deepEqual(atBegin.record, { override: null, switches: [] });
     assert.deepEqual(
       claudeRecordOf(h, agentId),
       {
         override: "b",
-        switches: [hook === "agent.turn.after" ? { to: "b", reason: "limit", continued: false } : { to: "b", reason: "open", continued: null }],
+        switches: [
+          hook === "agent.turn.after"
+            ? { to: "b", reason: "limit", continued: false }
+            : { to: "b", reason: "open", continued: null },
+        ],
       },
       "the hook's writes landed before the stop was over",
     );
@@ -603,7 +670,9 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
 
 /** The plugin's usage checks answered from `answers`, by account, as they are when a check asks. */
 function claudeAnswers(answers: Record<string, CheckAnswer>): Parameters<typeof createPlugin>[1] {
-  return { claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} } };
+  return {
+    claudeProbe: async (url) => answers[/\/account\/([^/]+)\//.exec(url)?.[1] ?? ""] ?? { status: 404, headers: {} },
+  };
 }
 
 /**
@@ -612,10 +681,7 @@ function claudeAnswers(answers: Record<string, CheckAnswer>): Parameters<typeof 
  */
 async function claudeWaiting(extra: Parameters<typeof createPlugin>[1] = {}) {
   const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
-  const run = start(
-    { ...claudeAnswers(answers), ...extra },
-    { providers: ["claude"], autoSwitch: true },
-  );
+  const run = start({ ...claudeAnswers(answers), ...extra }, { providers: ["claude"], autoSwitch: true });
   const { h } = run;
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
@@ -623,7 +689,10 @@ async function claudeWaiting(extra: Parameters<typeof createPlugin>[1] = {}) {
   answers.b = usage(1, 0.9, 429);
   await h.rpc("agent-vault.claude.check", { account: "b" });
   await h.runHook("agent.turn.after", anyHook);
-  const waiting = () => Object.keys(JSON.parse(readFileSync(join(h.dir, "data", "claude-waiting.json"), "utf8")) as Record<string, unknown>);
+  const waiting = () =>
+    Object.keys(
+      JSON.parse(readFileSync(join(h.dir, "data", "claude-waiting.json"), "utf8")) as Record<string, unknown>,
+    );
   assert.deepEqual(waiting(), ["agent-1"], "agent-1 waits");
   answers.b = usage(0.2, 0.3);
   return { ...run, waiting };
@@ -690,7 +759,10 @@ test("P2: a waiting agent whose message to go on fails as the stop begins stays 
   assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
   assert.deepEqual(h.sent, [], "not told to go on");
   assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
-  assert.ok(logs.includes("agent agent-1 keeps waiting for a Claude account: the plugin is stopping"), `the log says so: ${logs.join(" | ")}`);
+  assert.ok(
+    logs.includes("agent agent-1 keeps waiting for a Claude account: the plugin is stopping"),
+    `the log says so: ${logs.join(" | ")}`,
+  );
 });
 
 for (const answer of ["taken", "failed"] as const) {
@@ -721,9 +793,16 @@ for (const answer of ["taken", "failed"] as const) {
     // Its taking off the list would land after the stop (P3): it is refused, so the agent is not lost.
     assert.deepEqual(waiting(), ["agent-1"], "still waiting, for the next start");
     // The next start, on the same data folder, tells it to go on once more, and then it no longer waits.
-    const next = start({ ...claudeAnswers({ a: usage(1, 0.7, 429), b: usage(0.2, 0.3) }), dataDir: join(h.dir, "data") }, { providers: ["claude"], autoSwitch: true });
+    const next = start(
+      { ...claudeAnswers({ a: usage(1, 0.7, 429), b: usage(0.2, 0.3) }), dataDir: join(h.dir, "data") },
+      { providers: ["claude"], autoSwitch: true },
+    );
     await next.h.rpc("agent-vault.claude.check", { account: "b" });
-    assert.deepEqual(next.h.sent.map((m) => m.id), ["agent-1"], "told to go on once at the next start");
+    assert.deepEqual(
+      next.h.sent.map((m) => m.id),
+      ["agent-1"],
+      "told to go on once at the next start",
+    );
     await next.stop();
     assert.deepEqual(waiting(), [], "no longer waiting: a start after that tells it nothing");
   });
@@ -858,11 +937,23 @@ async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof
         await call();
         continue;
       }
-      await assert.rejects(call({ key: null }), (error: Error) => error.message === STOPPED, `${group}.${name} refuses`);
+      await assert.rejects(
+        call({ key: null }),
+        (error: Error) => error.message === STOPPED,
+        `${group}.${name} refuses`,
+      );
     }
   }
-  assert.equal(walked, Object.values(PASEO_CALLS).flatMap((calls) => Object.keys(calls)).length, "every entry of PASEO_CALLS is walked");
-  await assert.rejects(host.notify({ title: "t", body: "b" }), (error: Error) => error.message === STOPPED, "a notification refuses");
+  assert.equal(
+    walked,
+    Object.values(PASEO_CALLS).flatMap((calls) => Object.keys(calls)).length,
+    "every entry of PASEO_CALLS is walked",
+  );
+  await assert.rejects(
+    host.notify({ title: "t", body: "b" }),
+    (error: Error) => error.message === STOPPED,
+    "a notification refuses",
+  );
   await settle();
   assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
   assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
@@ -878,7 +969,8 @@ test("P1: once the stop has begun, every Paseo call that changes something and e
   await assertChangesRefuse(stopped);
   const writes = folderWrites(folder, path);
   assertEveryWrite(writes);
-  for (const [name, write] of Object.entries(writes)) await write().catch((error: Error) => assert.fail(`${name} refused: ${error.message}`));
+  for (const [name, write] of Object.entries(writes))
+    await write().catch((error: Error) => assert.fail(`${name} refused: ${error.message}`));
   assert.throws(() => readFileSync(path), "the last write, the removal, landed");
 });
 
@@ -901,7 +993,12 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.
   let cli: PaseoCli | null = null;
   const { h, stop, boxDir } = start({
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH: `${fake.bin}:${PATH}`, PASEO_HOME: fake.bin, XDG_RUNTIME_DIR: tmpdir() },
+    daemonEnv: {
+      AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"),
+      PATH: `${fake.bin}:${PATH}`,
+      PASEO_HOME: fake.bin,
+      XDG_RUNTIME_DIR: tmpdir(),
+    },
     switchboard: (host, deps) => {
       cli = deps.cli;
       return createSwitchboard(host, deps);
@@ -961,7 +1058,13 @@ for (const failure of ["fails", "says invalid", "throws at once"] as const) {
       if (failure === "fails") return Promise.reject(new Error("EACCES"));
       return Promise.resolve({ status: "invalid", revision: "x", error: "bad" });
     });
-    const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+    const stop = createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv: {},
+      log: boundChecked(() => {}),
+      pruneIntervalMs: 60_000,
+      dataDir: join(h.dir, "data"),
+    });
     await settle();
     await h.runHook("agent.open.before", { request: openRequest() });
     assert.equal(mock.activeSessions().length, 1);
@@ -1030,13 +1133,18 @@ for (const reading of ["answers only after its share of the stop's time", "never
       read,
       api: (real) => ({
         // The first session request gets no answer: a check for leftovers is noted for the connection.
-        createSession: (input, signal) => (++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal)),
+        createSession: (input, signal) =>
+          ++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal),
         // Once the read holds, that check cannot read its list, so the stop's report says what is left.
         listOwnActiveSessions: (metadata, signal) =>
           holding ? Promise.reject(new Error("list refused")) : real.listOwnActiveSessions(metadata, signal),
       }),
     });
-    assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+    assert.equal(
+      await h.runHook("agent.open.before", { request: openRequest() }),
+      undefined,
+      "the first request got no answer",
+    );
     await h.runHook("agent.open.before", { request: openRequest() });
     assert.equal(mock.activeSessions().length, 1);
     // The client's access token no longer counts, so revoking needs a new login: a retired client cannot.
@@ -1055,7 +1163,11 @@ for (const reading of ["answers only after its share of the stop's time", "never
     end("stop read");
     await until(() => returned, "the stop returned");
     await stopped;
-    assert.equal(activeAtReturn, 0, "the session was revoked by the client in use, logging in again, before the stop returned");
+    assert.equal(
+      activeAtReturn,
+      0,
+      "the session was revoked by the client in use, logging in again, before the stop returned",
+    );
     if (reading === "answers only after its share of the stop's time") {
       // Settings that make another connection, too late: the stop takes none of them. Asserted once
       // the plugin had the answer and as long again as the stop took, so what it does with it shows.
@@ -1065,12 +1177,21 @@ for (const reading of ["answers only after its share of the stop's time", "never
       await answered;
       await waitAsLongAgain(tookMs);
     }
-    assert.ok(logs.includes("revoked 1 session(s) on stop"), `the log says the stop revoked the session: ${logs.join(" | ")}`);
+    assert.ok(
+      logs.includes("revoked 1 session(s) on stop"),
+      `the log says the stop revoked the session: ${logs.join(" | ")}`,
+    );
     assert.ok(!logs.some((m) => m.includes("ran out of time")), "the stop did not run out of time");
     // The settings could not be read: what the connection in use at the stop left may stay.
     assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
-    assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
-    assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+    assert.ok(
+      !logs.some((m) => m.includes("previous Infisical connection")),
+      `no previous connection: ${logs.join(" | ")}`,
+    );
+    assert.ok(
+      !logs.some((m) => m.includes("the next start's check for leftovers revokes")),
+      "nothing left to the next start",
+    );
   });
 }
 
@@ -1106,7 +1227,11 @@ test("P5: a stop that overtook a connection change says what the connection in u
       },
     }),
   });
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  assert.equal(
+    await h.runHook("agent.open.before", { request: openRequest() }),
+    undefined,
+    "the first request got no answer",
+  );
   const launch = h.runHook("agent.open.before", { request: openRequest() });
   await atGate;
   listing = false;
@@ -1119,8 +1244,14 @@ test("P5: a stop that overtook a connection change says what the connection in u
   await stopped;
   assert.equal(retired, 1, "the stop retired the client the saved settings replaced");
   assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use at the stop: ${logs.join(" | ")}`);
-  assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
-  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  assert.ok(
+    !logs.some((m) => m.includes("previous Infisical connection")),
+    `no previous connection: ${logs.join(" | ")}`,
+  );
+  assert.ok(
+    !logs.some((m) => m.includes("the next start's check for leftovers revokes")),
+    "nothing left to the next start",
+  );
 });
 
 test("P5: the stop's time cuts off its read of the settings when the read's own share has not passed, which counts as unreadable, and the revocations then get a time of their own", async () => {
@@ -1143,7 +1274,8 @@ test("P5: the stop's time cuts off its read of the settings when the read's own 
     read,
     api: (real) => ({
       // The first session request gets no answer: a check for leftovers is noted for the connection.
-      createSession: (input, signal) => (++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal)),
+      createSession: (input, signal) =>
+        ++requests === 1 ? Promise.reject(noAnswer()) : real.createSession(input, signal),
       // Once the read holds, that check cannot read its list, so the log says what is left.
       listOwnActiveSessions: (metadata, signal) =>
         holding ? Promise.reject(new Error("list refused")) : real.listOwnActiveSessions(metadata, signal),
@@ -1153,7 +1285,11 @@ test("P5: the stop's time cuts off its read of the settings when the read's own 
       },
     }),
   });
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  assert.equal(
+    await h.runHook("agent.open.before", { request: openRequest() }),
+    undefined,
+    "the first request got no answer",
+  );
   await h.runHook("agent.open.before", { request: openRequest() });
   assert.equal(mock.activeSessions().length, 1);
   holding = true;
@@ -1162,11 +1298,17 @@ test("P5: the stop's time cuts off its read of the settings when the read's own 
   end("stop");
   await stopped;
   // The read's share never passes: only the stop's time lets the stop's turn go on to revoke.
-  await until(() => revocations > 0, "the stop's time cut the read off and the stop's turn asked to revoke with a time of its own");
+  await until(
+    () => revocations > 0,
+    "the stop's time cut the read off and the stop's turn asked to revoke with a time of its own",
+  );
   await until(() => mock.activeSessions().length === 0, "the session was revoked after the stop's time was up");
   // Unreadable: nothing is left to the next start, and what the connection in use at the stop left may stay.
   assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
-  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  assert.ok(
+    !logs.some((m) => m.includes("the next start's check for leftovers revokes")),
+    "nothing left to the next start",
+  );
 });
 
 test("P5: a stop whose time runs out during its read of the settings still revokes with a time of its own", async () => {
@@ -1198,7 +1340,11 @@ test("P5: a stop whose time runs out during its read of the settings still revok
   await stopped;
   end("stop read");
   await until(() => revocationsDone > 0, "the stop's turn asked to revoke the session");
-  assert.equal(mock.activeSessions().length, 0, "the session was revoked after the stop's time ran out during the read");
+  assert.equal(
+    mock.activeSessions().length,
+    0,
+    "the session was revoked after the stop's time ran out during the read",
+  );
 });
 
 test("P5: a stop whose turn a launch holds until just before its time is up asks to revoke once its time is up, also when its read then hangs", async () => {
@@ -1248,7 +1394,10 @@ test("P5: a stop whose turn a launch holds until just before its time is up asks
   await began;
   end("stop");
   await stopped;
-  await until(() => revocations > 0, "the stop's turn asked to revoke the launch's session once the stop's time was up");
+  await until(
+    () => revocations > 0,
+    "the stop's turn asked to revoke the launch's session once the stop's time was up",
+  );
   await until(() => mock.activeSessions().length === 0, "the launch's session was revoked");
 });
 
@@ -1298,7 +1447,11 @@ test("P5: a stop's turn whose read begins just before the stop's time is up has 
       },
     }),
   });
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  assert.equal(
+    await h.runHook("agent.open.before", { request: openRequest() }),
+    undefined,
+    "the first request got no answer",
+  );
   gated = true;
   const launch = h.runHook("agent.open.before", { request: openRequest() });
   await atGate;
@@ -1316,15 +1469,25 @@ test("P5: a stop's turn whose read begins just before the stop's time is up has 
   await stopped;
   // The stop's time cut the read off: unreadable, so the client stays able to log in for the
   // revocations, which get a time of their own.
-  await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session with a time of its own");
+  await until(
+    () => mock.activeSessions().length === 0,
+    "the stop's turn revoked the launch's session with a time of its own",
+  );
   // The read answers after the stop's time, with the settings of the overtaken change. Asserted as
   // long again as the stop took to return once its time was up, so a turn deciding from it would show.
   answer();
   await answered;
   await waitAsLongAgain(Date.now() - timeUp);
-  assert.equal(retired, 0, "the stop's turn did not decide from the settings it could not read in time and retired no client");
+  assert.equal(
+    retired,
+    0,
+    "the stop's turn did not decide from the settings it could not read in time and retired no client",
+  );
   assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
-  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  assert.ok(
+    !logs.some((m) => m.includes("the next start's check for leftovers revokes")),
+    "nothing left to the next start",
+  );
 });
 
 test("P5: once the stop's time is up, its report does not wait for the settings and its turn's read keeps to its share, also when a launch ends just after", async () => {
@@ -1376,7 +1539,10 @@ test("P5: once the stop's time is up, its report does not wait for the settings 
     await ticks(k);
     timeUp = true;
     end("stop");
-    await until(() => returned, `the stop returned without waiting for a read of the settings (launch ended ${k} microtasks before)`);
+    await until(
+      () => returned,
+      `the stop returned without waiting for a read of the settings (launch ended ${k} microtasks before)`,
+    );
     await stopped;
     await launch;
     // The stop's turn reads before it asks to revoke the launch's session; a read it begins after
@@ -1387,7 +1553,10 @@ test("P5: once the stop's time is up, its report does not wait for the settings 
       assert.equal(revocations, 0, "the turn waits for its read within the read's share");
       end("stop read");
     }
-    await until(() => revocations > 0, `the stop's turn asked to revoke the launch's session (launch ended ${k} microtasks before)`);
+    await until(
+      () => revocations > 0,
+      `the stop's turn asked to revoke the launch's session (launch ended ${k} microtasks before)`,
+    );
   }
   assert.ok(late.length > 0, "in some rounds the stop's turn read the settings after the stop's time was up");
 });
@@ -1414,7 +1583,11 @@ test("P5: a stop a launch holds up past its time says what may stay active, nami
       },
     }),
   });
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the first request got no answer");
+  assert.equal(
+    await h.runHook("agent.open.before", { request: openRequest() }),
+    undefined,
+    "the first request got no answer",
+  );
   const launch = h.runHook("agent.open.before", { request: openRequest() });
   await atGate;
   const stopped = stop();
@@ -1429,8 +1602,14 @@ test("P5: a stop a launch holds up past its time says what may stay active, nami
     `the log says the launch's session may stay: ${logs.join(" | ")}`,
   );
   assert.ok(logs.includes(IN_USE_MAY_STAY), `the log names the connection in use: ${logs.join(" | ")}`);
-  assert.ok(!logs.some((m) => m.includes("previous Infisical connection")), `no previous connection: ${logs.join(" | ")}`);
-  assert.ok(!logs.some((m) => m.includes("the next start's check for leftovers revokes")), "nothing left to the next start");
+  assert.ok(
+    !logs.some((m) => m.includes("previous Infisical connection")),
+    `no previous connection: ${logs.join(" | ")}`,
+  );
+  assert.ok(
+    !logs.some((m) => m.includes("the next start's check for leftovers revokes")),
+    "nothing left to the next start",
+  );
   open();
   await launch;
   await until(() => mock.activeSessions().length === 0, "the stop's turn revoked the launch's session");
@@ -1528,7 +1707,13 @@ const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
  * stop path's functions. A stop-path function that binds one of them itself fails the check, as the
  * check could not tell what it calls.
  */
-const OWN_NAMES: readonly string[] = ["untilAborted", "timeoutSignal", "anySignal", "timeLimit", ...Object.keys(STOP_PATH)];
+const OWN_NAMES: readonly string[] = [
+  "untilAborted",
+  "timeoutSignal",
+  "anySignal",
+  "timeLimit",
+  ...Object.keys(STOP_PATH),
+];
 
 /** The first function `name` of `source`, read by the compiler: a function declaration or a named function expression. */
 function stopPathFunction(source: string, name: string): ts.FunctionDeclaration | ts.FunctionExpression {
@@ -1542,19 +1727,30 @@ function stopPathFunction(source: string, name: string): ts.FunctionDeclaration 
 }
 
 /** The nodes of a function's parameters and body, the functions inside them included. */
-const partsOf = (fn: ts.FunctionLikeDeclaration): ts.Node[] => [...fn.parameters.flatMap(nodesIn), ...(fn.body ? nodesIn(fn.body) : [])];
+const partsOf = (fn: ts.FunctionLikeDeclaration): ts.Node[] => [
+  ...fn.parameters.flatMap(nodesIn),
+  ...(fn.body ? nodesIn(fn.body) : []),
+];
 
 /** The expressions awaited in a function, `for await` included. */
 function awaited(fn: ts.FunctionLikeDeclaration): ts.Expression[] {
   return partsOf(fn).flatMap((node) =>
-    ts.isAwaitExpression(node) ? [node.expression] : ts.isForOfStatement(node) && node.awaitModifier ? [node.expression] : [],
+    ts.isAwaitExpression(node)
+      ? [node.expression]
+      : ts.isForOfStatement(node) && node.awaitModifier
+        ? [node.expression]
+        : [],
   );
 }
 
 /** The expressions returned in a function that call something: what an async function returns is waited for as an await is. */
 function returnedCalls(fn: ts.FunctionLikeDeclaration): ts.Expression[] {
   return partsOf(fn).flatMap((node) =>
-    ts.isReturnStatement(node) && node.expression && nodesIn(node.expression).some((n) => ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n))
+    ts.isReturnStatement(node) &&
+    node.expression &&
+    nodesIn(node.expression).some(
+      (n) => ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n),
+    )
       ? [node.expression]
       : [],
   );
@@ -1566,7 +1762,8 @@ function returnedCalls(fn: ts.FunctionLikeDeclaration): ts.Expression[] {
  */
 function disposals(fn: ts.FunctionLikeDeclaration): ts.VariableDeclarationList[] {
   return partsOf(fn).filter(
-    (node): node is ts.VariableDeclarationList => ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.AwaitUsing,
+    (node): node is ts.VariableDeclarationList =>
+      ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.AwaitUsing,
   );
 }
 
@@ -1574,7 +1771,9 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** Whether a binding name (a name or a destructuring pattern) binds `name`. */
 function binds(binding: ts.BindingName, name: string): boolean {
-  return ts.isIdentifier(binding) ? binding.text === name : binding.elements.some((e) => !ts.isOmittedExpression(e) && binds(e.name, name));
+  return ts.isIdentifier(binding)
+    ? binding.text === name
+    : binding.elements.some((e) => !ts.isOmittedExpression(e) && binds(e.name, name));
 }
 
 /**
@@ -1586,12 +1785,17 @@ function binds(binding: ts.BindingName, name: string): boolean {
 function bindingsOf(name: string, fn: ts.FunctionLikeDeclaration): string[] {
   const found = fn.parameters.filter((p) => binds(p.name, name)).map((p) => p.getText());
   for (const node of partsOf(fn)) {
-    if (ts.isVariableDeclarationList(node) && node.declarations.some((d) => binds(d.name, name))) found.push(node.getText());
+    if (ts.isVariableDeclarationList(node) && node.declarations.some((d) => binds(d.name, name)))
+      found.push(node.getText());
     if (isRunnableFunction(node) && node.parameters.some((p) => binds(p.name, name))) {
       found.push(node.getSourceFile().text.slice(node.parameters.pos, node.parameters.end).trim());
     }
-    if (ts.isCatchClause(node) && node.variableDeclaration && binds(node.variableDeclaration.name, name)) found.push(node.variableDeclaration.getText());
-    if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isClassLike(node)) && node.name?.text === name) {
+    if (ts.isCatchClause(node) && node.variableDeclaration && binds(node.variableDeclaration.name, name))
+      found.push(node.variableDeclaration.getText());
+    if (
+      (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isClassLike(node)) &&
+      node.name?.text === name
+    ) {
       found.push(`${ts.isClassLike(node) ? "class" : "function"} ${name}`);
     }
   }
@@ -1610,10 +1814,15 @@ function assignments(name: string, fn: ts.FunctionLikeDeclaration): number {
       ts.isTypeAssertionExpression(node) ||
       ts.isSatisfiesExpression(node)) &&
       targets(node.expression)) ||
-    (ts.isArrayLiteralExpression(node) && node.elements.some((e) => targets(ts.isSpreadElement(e) ? e.expression : e))) ||
+    (ts.isArrayLiteralExpression(node) &&
+      node.elements.some((e) => targets(ts.isSpreadElement(e) ? e.expression : e))) ||
     (ts.isObjectLiteralExpression(node) &&
       node.properties.some((p) =>
-        ts.isShorthandPropertyAssignment(p) ? is(p.name) : ts.isPropertyAssignment(p) ? targets(p.initializer) : ts.isSpreadAssignment(p) && targets(p.expression),
+        ts.isShorthandPropertyAssignment(p)
+          ? is(p.name)
+          : ts.isPropertyAssignment(p)
+            ? targets(p.initializer)
+            : ts.isSpreadAssignment(p) && targets(p.expression),
       )) ||
     (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && targets(node.left));
   const increments = [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken];
@@ -1623,9 +1832,15 @@ function assignments(name: string, fn: ts.FunctionLikeDeclaration): number {
         node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
         node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
         targets(node.left)) ||
-      ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && increments.includes(node.operator) && targets(node.operand)) ||
-      ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && !ts.isVariableDeclarationList(node.initializer) && targets(node.initializer)) ||
-      ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) && node.initializer !== undefined && is(node.name)),
+      ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+        increments.includes(node.operator) &&
+        targets(node.operand)) ||
+      ((ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
+        !ts.isVariableDeclarationList(node.initializer) &&
+        targets(node.initializer)) ||
+      ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) &&
+        node.initializer !== undefined &&
+        is(node.name)),
   ).length;
 }
 
@@ -1641,19 +1856,25 @@ function bindingProblems(name: string, fn: ts.FunctionLikeDeclaration, at: StopP
     if (found.length !== 1 || found[0] !== expected) {
       problems.push(`${name} binds ${binding} as ${found.join(" and ") || "nothing"}, not only as ${expected}`);
     }
-    if (assignments(binding, fn) !== (expected.startsWith("const ") ? 1 : 0)) problems.push(`${name} assigns ${binding} elsewhere`);
+    if (assignments(binding, fn) !== (expected.startsWith("const ") ? 1 : 0))
+      problems.push(`${name} assigns ${binding} elsewhere`);
   }
   return problems;
 }
 
 /** The names of `OWN_NAMES` that function `name` binds itself: as a parameter, variable, function or class, or by assigning it. */
 function ownNameProblems(name: string, fn: ts.FunctionLikeDeclaration): string[] {
-  return OWN_NAMES.filter((own) => bindingsOf(own, fn).length > 0 || assignments(own, fn) > 0).map((own) => `${name} binds ${own} itself`);
+  return OWN_NAMES.filter((own) => bindingsOf(own, fn).length > 0 || assignments(own, fn) > 0).map(
+    (own) => `${name} binds ${own} itself`,
+  );
 }
 
 /** A name or a chain of names (`a.b.c`), without optional chaining. */
 function isDottedName(node: ts.Expression): boolean {
-  return ts.isIdentifier(node) || (ts.isPropertyAccessExpression(node) && !node.questionDotToken && isDottedName(node.expression));
+  return (
+    ts.isIdentifier(node) ||
+    (ts.isPropertyAccessExpression(node) && !node.questionDotToken && isDottedName(node.expression))
+  );
 }
 
 /**
@@ -1701,11 +1922,18 @@ function bounded(expression: ts.Expression, at: StopPathFunction): boolean {
 function waitsForNothingMore(step: ts.CallExpression): boolean {
   const kind = (step.expression as ts.PropertyAccessExpression).name.text;
   const [handler] = step.arguments;
-  if (step.arguments.length !== 1 || handler === undefined || !ts.isArrowFunction(handler) || handler.parameters.length > 0 || handler.modifiers?.length) {
+  if (
+    step.arguments.length !== 1 ||
+    handler === undefined ||
+    !ts.isArrowFunction(handler) ||
+    handler.parameters.length > 0 ||
+    handler.modifiers?.length
+  ) {
     return false;
   }
   const body = handler.body;
-  if (kind === "catch") return body.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(body) && body.text === "undefined");
+  if (kind === "catch")
+    return body.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(body) && body.text === "undefined");
   return ts.isBlock(body) && !nodesIn(body).some(ts.isReturnStatement);
 }
 
@@ -1736,13 +1964,15 @@ test("P5: no await or returned call in the stop path's functions waits without t
     // The stop function's exception holds only there.
     "stop.end()",
   ];
-  for (const expression of bad) assert.equal(bounded(expressionOf(expression), stopping), false, `the check finds: ${expression}`);
+  for (const expression of bad)
+    assert.equal(bounded(expressionOf(expression), stopping), false, `the check finds: ${expression}`);
   const good = [
     'untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined)',
     'Promise.allSettled([manager.revokeAll("x", signal), leftovers.finish(signal, next)])',
     "nextStart(connection, limit.signal.aborted ? undefined : limit.signal)",
   ];
-  for (const expression of good) assert.equal(bounded(expressionOf(expression), stopping), true, `the check lets pass: ${expression}`);
+  for (const expression of good)
+    assert.equal(bounded(expressionOf(expression), stopping), true, `the check lets pass: ${expression}`);
   const source = readFileSync(join(import.meta.dirname, "..", "server", "plugin.ts"), "utf8");
   for (const [name, at] of Object.entries(STOP_PATH)) {
     assert.ok(awaited(stopPathFunction(source, name)).length > 0, `${name} awaits something`);
@@ -1762,7 +1992,9 @@ function unbounded(source: string, name: string, at: StopPathFunction): string[]
     ...[...awaited(fn), ...returnedCalls(fn)]
       .filter((expression) => !bounded(expression, at))
       .map((expression) => `${name} waits without the stop's deadline: ${expression.getText()}`),
-    ...disposals(fn).map((declaration) => `${name} waits without the stop's deadline: ${oneLine(declaration.getText())}`),
+    ...disposals(fn).map(
+      (declaration) => `${name} waits without the stop's deadline: ${oneLine(declaration.getText())}`,
+    ),
   ];
 }
 
@@ -1775,7 +2007,9 @@ test("P5: the stop path's source check finds a signal variable that does not hol
     "}",
   ].join("\n");
   assert.ok(
-    unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) => problem.startsWith("stopping binds signal as const signal = timeoutSignal(60_000)")),
+    unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) =>
+      problem.startsWith("stopping binds signal as const signal = timeoutSignal(60_000)"),
+    ),
     "a `signal` of its own is not the stop's",
   );
 });
@@ -1814,12 +2048,18 @@ test("P5: the stop path's source check finds a helper or a stop-path function th
         "}",
       ].join("\n");
       assert.ok(
-        unbounded(source, "stopping", STOP_PATH.stopping!).some((problem) => problem === `stopping binds ${name} itself`),
+        unbounded(source, "stopping", STOP_PATH.stopping!).some(
+          (problem) => problem === `stopping binds ${name} itself`,
+        ),
         `the check finds: ${form}`,
       );
     }
     const asParameter = ["async function stopPlugin(" + name + ") {", "  await stopping();", "}"].join("\n");
-    assert.deepEqual(unbounded(asParameter, "stopPlugin", STOP_PATH.stopPlugin!), [`stopPlugin binds ${name} itself`], `a parameter ${name}`);
+    assert.deepEqual(
+      unbounded(asParameter, "stopPlugin", STOP_PATH.stopPlugin!),
+      [`stopPlugin binds ${name} itself`],
+      `a parameter ${name}`,
+    );
   }
 });
 
@@ -1842,16 +2082,35 @@ test("P5: the stop path's source check reads a parameter list with a call in it 
       '  await untilAborted(revoking, limit.signal, "timeout").catch(() => null);',
       "}",
     ].join("\n");
-    assert.deepEqual(unbounded(source, "stopping", STOP_PATH.stopping!), ["stopping binds untilAborted itself"], `the check finds: ${form}`);
+    assert.deepEqual(
+      unbounded(source, "stopping", STOP_PATH.stopping!),
+      ["stopping binds untilAborted itself"],
+      `the check finds: ${form}`,
+    );
   }
 });
 
 test("P5: the stop path's source check reads code after a string with // in it", () => {
-  const source = ["async function stopPlugin() {", '  log("see https://example.com"); await settingsHandle.read();', "}"].join("\n");
-  assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), ["stopPlugin waits without the stop's deadline: settingsHandle.read()"]);
+  const source = [
+    "async function stopPlugin() {",
+    '  log("see https://example.com"); await settingsHandle.read();',
+    "}",
+  ].join("\n");
+  assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), [
+    "stopPlugin waits without the stop's deadline: settingsHandle.read()",
+  ]);
   // Comments are no code, and strings and regular expressions that look like comments hide none.
-  const tricky = ["async function stopPlugin() {", '  a("//x", \'/*\', `//`); // await note()', "  b(/\\/\\/[/]/, 4 / 2); /* await note() */ await c();", "}"].join("\n");
-  assert.deepEqual(unbounded(tricky, "stopPlugin", STOP_PATH.stopPlugin!), ["stopPlugin waits without the stop's deadline: c()"], "comments go, strings and regular expressions stay");
+  const tricky = [
+    "async function stopPlugin() {",
+    "  a(\"//x\", '/*', `//`); // await note()",
+    "  b(/\\/\\/[/]/, 4 / 2); /* await note() */ await c();",
+    "}",
+  ].join("\n");
+  assert.deepEqual(
+    unbounded(tricky, "stopPlugin", STOP_PATH.stopPlugin!),
+    ["stopPlugin waits without the stop's deadline: c()"],
+    "comments go, strings and regular expressions stay",
+  );
 });
 
 test("a notification Paseo does not show because its agent is open on screen is passed on as Paseo answered it", async () => {
@@ -1868,9 +2127,15 @@ test("P5: the stop path's source check finds a parameter of a method, accessor o
   // Each form, and the parameter list the check should name for it.
   const forms: Array<[string, string]> = [
     ["const helper = { run(signal) { return settingsHandle.read(signal); } };", "signal"],
-    ["const helper = { async run(signal: AbortSignal) { await settingsHandle.read(signal); } };", "signal: AbortSignal"],
+    [
+      "const helper = { async run(signal: AbortSignal) { await settingsHandle.read(signal); } };",
+      "signal: AbortSignal",
+    ],
     ["const helper = { async *run(x, signal) { await settingsHandle.read(signal); } };", "x, signal"],
-    ["const helper = { async run<T>(signal: AbortSignal): Promise<T> { return settingsHandle.read(signal); } };", "signal: AbortSignal"],
+    [
+      "const helper = { async run<T>(signal: AbortSignal): Promise<T> { return settingsHandle.read(signal); } };",
+      "signal: AbortSignal",
+    ],
     ["const helper = { set run(signal) { void settingsHandle.read(signal); } };", "signal"],
     ["class Helper { constructor(signal) { void settingsHandle.read(signal); } }", "signal"],
     ["class Helper { async run(signal) { await settingsHandle.read(signal); } }", "signal"],
@@ -1917,7 +2182,13 @@ test("P5: the stop path's source check counts an await using as a wait without a
   // so the declaration is source text here, not code of this test.
   for (const form of ["await using held = openHeld();", "for (await using held of openAll()) log(held);"]) {
     const source = ["async function stopPlugin() {", `  ${form}`, "  await stopping();", "}"].join("\n");
-    assert.deepEqual(unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!), [`stopPlugin waits without the stop's deadline: ${form.includes("for") ? "await using held" : "await using held = openHeld()"}`], form);
+    assert.deepEqual(
+      unbounded(source, "stopPlugin", STOP_PATH.stopPlugin!),
+      [
+        `stopPlugin waits without the stop's deadline: ${form.includes("for") ? "await using held" : "await using held = openHeld()"}`,
+      ],
+      form,
+    );
   }
   // A plain using waits for nothing.
   const plain = ["async function stopPlugin() {", "  using held = openHeld();", "  await stopping();", "}"].join("\n");
@@ -1941,6 +2212,9 @@ test("P5: the stop path's source check finds the stop's signal assigned through 
       '  return untilAborted(settingsHandle.read(), deadline.signal, "t");',
       "}",
     ].join("\n");
-    assert.ok(unbounded(source, "nextStart", STOP_PATH.nextStart!).includes("nextStart assigns signal elsewhere"), line);
+    assert.ok(
+      unbounded(source, "nextStart", STOP_PATH.nextStart!).includes("nextStart assigns signal elsewhere"),
+      line,
+    );
   }
 });

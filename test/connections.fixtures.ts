@@ -12,7 +12,13 @@ import type { Box } from "../shared/boxes";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
-import { NOT_LISTENING_REASONS, PAIR_NOTE_KINDS, JOB_STATES, type PairNotes, type JobStatus } from "../shared/switchboard/rpc";
+import {
+  NOT_LISTENING_REASONS,
+  PAIR_NOTE_KINDS,
+  JOB_STATES,
+  type PairNotes,
+  type JobStatus,
+} from "../shared/switchboard/rpc";
 import { settingsSchema as messagesSchema, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
 import type { Known } from "../client/sb-phase";
@@ -23,7 +29,15 @@ export const NOW = Date.UTC(2026, 11, 13, 12, 0);
 export const CHECKED = NOW - 60_000;
 export const iso = (at: number) => new Date(at).toISOString();
 
-export const box = (name: string, state = "running"): Box => ({ name, state, imageCurrent: true, preview: null, role: null, profile: null, memory: null });
+export const box = (name: string, state = "running"): Box => ({
+  name,
+  state,
+  imageCurrent: true,
+  preview: null,
+  role: null,
+  profile: null,
+  memory: null,
+});
 export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => ({
   available: true,
   boxes,
@@ -58,15 +72,34 @@ const CLAUDE: ClaudeSettings = claudeSettingsSchema.parse({
 /** The messages document of the example host: messages on and done here, no route yet. */
 const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault", stage2Enabled: true });
 export const read = <T>(value: T): Known<T> => ({ state: "read", value });
-export const LISTENING: ListenerStatus = { state: "listening", address: "192.0.2.10", port: 8787, text: "Listening on 192.0.2.10:8787." };
+export const LISTENING: ListenerStatus = {
+  state: "listening",
+  address: "192.0.2.10",
+  port: 8787,
+  text: "Listening on 192.0.2.10:8787.",
+};
 /** Where the job is, as the part answers where it does the job. */
 export const JOB_ACTIVE: Known<JobStatus> = read({ state: "active" });
 
 /** The example host. */
-export const INPUTS: Inputs = { projects: PROJECTS, boxes: BOXES, vault: VAULT, claude: CLAUDE, messages: MESSAGES, notes: read([]), listener: read(LISTENING), jobStatus: JOB_ACTIVE, now: NOW };
+export const INPUTS: Inputs = {
+  projects: PROJECTS,
+  boxes: BOXES,
+  vault: VAULT,
+  claude: CLAUDE,
+  messages: MESSAGES,
+  notes: read([]),
+  listener: read(LISTENING),
+  jobStatus: JOB_ACTIVE,
+  now: NOW,
+};
 
 /** A pair rule from one project to another, by their IDs, with an agent the form offers. */
-export const pair = (fromProject: string, toProject: string, patch: Partial<MessagesSettings["pairs"][number]> = {}) => ({
+export const pair = (
+  fromProject: string,
+  toProject: string,
+  patch: Partial<MessagesSettings["pairs"][number]> = {},
+) => ({
   fromProject,
   toProject,
   provider: "claude",
@@ -98,7 +131,11 @@ const RULES = [
 export const ROUTES: Partial<Inputs> = {
   vault: settingsSchema.parse({
     defaultServices: ["github"],
-    assignments: { "p-shop": ["stripe", "github", "bundle:observability", "messages"], "p-notes": ["messages"], "p-billing": ["stripe"] },
+    assignments: {
+      "p-shop": ["stripe", "github", "bundle:observability", "messages"],
+      "p-notes": ["messages"],
+      "p-billing": ["stripe"],
+    },
   }),
   messages: messagesSchema.parse({
     activeIn: "agent-vault",
@@ -109,10 +146,15 @@ export const ROUTES: Partial<Inputs> = {
     listenPort: 8787,
     pairs: RULES,
   }),
-  notes: read(RULES.map(({ fromProject, toProject, provider, model, mode }) => ({
-    rule: { fromProject, toProject, provider, model, mode },
-    notes: toProject === "p-gone" ? [{ kind: "to-unlisted" as const, text: "Paseo no longer lists the receiving project." }] : [],
-  }))),
+  notes: read(
+    RULES.map(({ fromProject, toProject, provider, model, mode }) => ({
+      rule: { fromProject, toProject, provider, model, mode },
+      notes:
+        toProject === "p-gone"
+          ? [{ kind: "to-unlisted" as const, text: "Paseo no longer lists the receiving project." }]
+          : [],
+    })),
+  ),
   listener: read(LISTENING),
 };
 export const inputs = (patch: Partial<Inputs> = {}): Inputs => ({ ...INPUTS, ...patch });
@@ -132,13 +174,27 @@ const secrets = fc.record({
   agent: hex.map((h) => `http://a${h}.example:18787`),
   port: fc.integer({ min: 40_000, max: 65_000 }).map(String),
 });
-export type Secrets = { url: string; proxy: string; gateway: string; path: string; token: string; preview: string; listen: string; agent: string; port: string };
+export type Secrets = {
+  url: string;
+  proxy: string;
+  gateway: string;
+  path: string;
+  token: string;
+  preview: string;
+  listen: string;
+  agent: string;
+  port: string;
+};
 
 const anyProjects = (s: Secrets) =>
   fc.uniqueArray(
     fc.record({
       id: fc.constantFrom("p1", "p2", "p3", "p4", "p5", "p6", "p7"),
-      rootPath: fc.oneof(fc.constantFrom(...NAMES.map((n) => `/srv/${n}`)), fc.constant(`${s.path}/web-shop`), fc.constant(s.path)),
+      rootPath: fc.oneof(
+        fc.constantFrom(...NAMES.map((n) => `/srv/${n}`)),
+        fc.constant(`${s.path}/web-shop`),
+        fc.constant(s.path),
+      ),
       title: fc.oneof(fc.string({ maxLength: 6 }), fc.constantFrom("web-shop", "Blog", "API")),
     }),
     { maxLength: 7, selector: (p) => p.id },
@@ -202,11 +258,18 @@ const anyClaude = (s: Secrets) =>
     fc
       .record({
         accounts: fc.uniqueArray(
-          fc.record({ name: fc.constantFrom("work", "personal", "studio", "x1"), label: fc.constantFrom("", "Work", "Ölfeld", "studio 2") }),
+          fc.record({
+            name: fc.constantFrom("work", "personal", "studio", "x1"),
+            label: fc.constantFrom("", "Work", "Ölfeld", "studio 2"),
+          }),
           { maxLength: 4, selector: (a) => a.name },
         ),
         activeAccount: fc.constantFrom("", "work", "personal", "gone"),
-        projectAccounts: fc.dictionary(fc.constantFrom("p1", "p2", "p3", "p9"), fc.constantFrom("work", "studio", "gone"), { maxKeys: 4 }),
+        projectAccounts: fc.dictionary(
+          fc.constantFrom("p1", "p2", "p3", "p9"),
+          fc.constantFrom("work", "studio", "gone"),
+          { maxKeys: 4 },
+        ),
       })
       .map((c) => claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway })),
   );
@@ -222,32 +285,56 @@ const anyMessages = (s: Secrets) =>
         messagesService: fc.constantFrom(null, "github", "stripe", "messages"),
         allowSameProject: fc.dictionary(fc.constantFrom(...ROUTE_ENDS), fc.boolean(), { maxKeys: 4 }),
         pairs: fc.array(
-          fc.record({ fromProject: fc.constantFrom(...ROUTE_ENDS, ""), toProject: fc.constantFrom(...ROUTE_ENDS), provider: fc.constantFrom("claude", "", "a/b"), model: fc.constantFrom("sonnet", "") }),
+          fc.record({
+            fromProject: fc.constantFrom(...ROUTE_ENDS, ""),
+            toProject: fc.constantFrom(...ROUTE_ENDS),
+            provider: fc.constantFrom("claude", "", "a/b"),
+            model: fc.constantFrom("sonnet", ""),
+          }),
           { maxLength: 12 },
         ),
       })
-      .map((m) => messagesSchema.parse({ ...m, listenAddress: s.listen, listenPort: Number(s.port), agentAddress: s.agent })),
+      .map((m) =>
+        messagesSchema.parse({ ...m, listenAddress: s.listen, listenPort: Number(s.port), agentAddress: s.agent }),
+      ),
   );
 /** A read of a route's reads: still read, failed, or read. */
 const anyRead = <T>(value: fc.Arbitrary<T>): fc.Arbitrary<Known<T>> =>
-  fc.oneof(fc.constantFrom<Known<T>>({ state: "reading" }, { state: "failed" }), value.map((v) => read(v)));
+  fc.oneof(
+    fc.constantFrom<Known<T>>({ state: "reading" }, { state: "failed" }),
+    value.map((v) => read(v)),
+  );
 /** The notes on the rules of `messages`, each with any kinds and the text the server sends for its kind. */
 const anyNotes = (s: Secrets, messages: Inputs["messages"]): fc.Arbitrary<Known<PairNotes>> =>
   anyRead(
-    fc.tuple(...(typeof messages === "string" ? [] : messages.pairs).map(() => fc.subarray([...PAIR_NOTE_KINDS]))).map((kinds) =>
-      (typeof messages === "string" ? [] : messages.pairs).map(({ fromProject, toProject, provider, model, mode }, i) => ({
-        rule: { fromProject, toProject, provider, model, mode },
-        notes: kinds[i]!.map((kind) => ({ kind, text: pairNoteText[kind] })),
-      })),
-    ),
+    fc
+      .tuple(...(typeof messages === "string" ? [] : messages.pairs).map(() => fc.subarray([...PAIR_NOTE_KINDS])))
+      .map((kinds) =>
+        (typeof messages === "string" ? [] : messages.pairs).map(
+          ({ fromProject, toProject, provider, model, mode }, i) => ({
+            rule: { fromProject, toProject, provider, model, mode },
+            notes: kinds[i]!.map((kind) => ({ kind, text: pairNoteText[kind] })),
+          }),
+        ),
+      ),
   );
 /** The listener, with the address and the port in its fields and its text. */
 const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
   anyRead(
     fc.oneof(
       fc.constant<ListenerStatus>({ state: "off", text: `Off, would listen on ${s.listen}:${s.port}` }),
-      fc.constant<ListenerStatus>({ state: "listening", address: s.listen, port: Number(s.port), text: `Listening on ${s.listen}:${s.port}` }),
-      fc.constantFrom(...NOT_LISTENING_REASONS).map((reason): ListenerStatus => ({ state: "not-listening", reason, code: s.token, text: `Not on ${s.agent}` })),
+      fc.constant<ListenerStatus>({
+        state: "listening",
+        address: s.listen,
+        port: Number(s.port),
+        text: `Listening on ${s.listen}:${s.port}`,
+      }),
+      fc.constantFrom(...NOT_LISTENING_REASONS).map((reason): ListenerStatus => ({
+        state: "not-listening",
+        reason,
+        code: s.token,
+        text: `Not on ${s.agent}`,
+      })),
     ),
   );
 /** Where the job is, as the part answers it (MT6): any state. */
@@ -257,7 +344,10 @@ export const anyHost = secrets.chain((s) =>
   fc
     .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyJobStatus)
     .chain(([projects, boxes, vault, claude, messages, listener, jobStatus]) =>
-      anyNotes(s, messages).map((notes) => ({ s, inputs: { projects, boxes, vault, claude, messages, notes, listener, jobStatus, now: NOW } as Inputs })),
+      anyNotes(s, messages).map((notes) => ({
+        s,
+        inputs: { projects, boxes, vault, claude, messages, notes, listener, jobStatus, now: NOW } as Inputs,
+      })),
     ),
 );
 export const params = propertyOptions({ seed: 20261215, numRuns: 400 });
@@ -286,14 +376,24 @@ export function component(name: string, file = "connections-screen.tsx"): string
  */
 export function bigInputs(projects: number): Inputs {
   const ids = Array.from({ length: projects }, (_, p) => `p${p}`);
-  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, a) => ({ name: `a${a}`, label: `A${a}`, tokenCreated: "2026-11-02" }));
+  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, a) => ({
+    name: `a${a}`,
+    label: `A${a}`,
+    tokenCreated: "2026-11-02",
+  }));
   return inputs({
     projects: ids.map((id) => ({ id, rootPath: `/srv/projects/${id}`, title: id })),
     vault: settingsSchema.parse({
       defaultServices: Array.from({ length: MAX_ENTRIES }, (_, s) => `d${s}`),
-      assignments: Object.fromEntries(ids.map((id, p) => [id, Array.from({ length: MAX_ENTRIES }, (_, s) => `s${p * MAX_ENTRIES + s}`)])),
+      assignments: Object.fromEntries(
+        ids.map((id, p) => [id, Array.from({ length: MAX_ENTRIES }, (_, s) => `s${p * MAX_ENTRIES + s}`)]),
+      ),
     }),
-    claude: claudeSettingsSchema.parse({ accounts, activeAccount: "a0", projectAccounts: Object.fromEntries(ids.map((id, p) => [id, `a${p % MAX_ACCOUNTS}`])) }),
+    claude: claudeSettingsSchema.parse({
+      accounts,
+      activeAccount: "a0",
+      projectAccounts: Object.fromEntries(ids.map((id, p) => [id, `a${p % MAX_ACCOUNTS}`])),
+    }),
   });
 }
 
@@ -302,7 +402,13 @@ export function bigInputs(projects: number): Inputs {
  * each project on one of them: what the list and the map are made from at the schema's limits.
  */
 export function bigModel(projects: number): ConnectionsModel {
-  const accounts = Array.from({ length: 3 }, (_, slot) => ({ name: `a${slot}`, label: `A${slot}`, initial: "A", slot, active: slot === 0 }));
+  const accounts = Array.from({ length: 3 }, (_, slot) => ({
+    name: `a${slot}`,
+    label: `A${slot}`,
+    initial: "A",
+    slot,
+    active: slot === 0,
+  }));
   const entries = Array.from({ length: projects * MAX_ENTRIES }, (_, s) => ({ entry: `s${s}`, label: `s${s}` }));
   return {
     projects: Array.from({ length: projects }, (_, p) => ({
@@ -331,13 +437,23 @@ export function bigModel(projects: number): ConnectionsModel {
  * projects spread over the list, each to the one some rows on, all working: the same host with that many routes.
  */
 export function withRoutes(model: ConnectionsModel, n: number, out = 0): ConnectionsModel {
-  const ps = model.projects.map((p) => ({ ...p, routes: { out: [] as ModelRoute[], in: [] as ModelRoute[], within: null } }));
+  const ps = model.projects.map((p) => ({
+    ...p,
+    routes: { out: [] as ModelRoute[], in: [] as ModelRoute[], within: null },
+  }));
   const end = (i: number) => ({ id: ps[i]!.id, title: ps[i]!.title, listed: true });
   const routes: ModelRoute[] = [];
   for (let k = 0; k < n; k++) {
-    const [a, b] = k < out && k + 1 < ps.length ? [0, 1 + k] : [(k * 7) % ps.length, (k * 7 + 1 + (k % 13)) % ps.length];
+    const [a, b] =
+      k < out && k + 1 < ps.length ? [0, 1 + k] : [(k * 7) % ps.length, (k * 7 + 1 + (k % 13)) % ps.length];
     if (a === b || routes.some((r) => r.key === `${ps[a]!.id}>${ps[b]!.id}`)) continue;
-    const route: ModelRoute = { key: `${ps[a]!.id}>${ps[b]!.id}`, from: end(a), to: end(b), within: false, state: { tone: "success", word: "Working", reason: null } };
+    const route: ModelRoute = {
+      key: `${ps[a]!.id}>${ps[b]!.id}`,
+      from: end(a),
+      to: end(b),
+      within: false,
+      state: { tone: "success", word: "Working", reason: null },
+    };
     routes.push(route);
     ps[a]!.routes.out.push(route);
     ps[b]!.routes.in.push(route);

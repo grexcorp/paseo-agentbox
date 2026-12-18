@@ -12,16 +12,41 @@ import { join } from "node:path";
 import { listenerStatusRpc, setTokenRpc, threadsRpc } from "../shared/switchboard/rpc";
 import type { FakeProject, Host } from "./switchboard/harness";
 import { turnAfter } from "./switchboard/runs";
-import { NOW, TOKEN, addAgent, badgeOf, dataDir, freePort, listenOnFreePort, send, start, stored, waitFor } from "./switchboard/stage2";
+import {
+  NOW,
+  TOKEN,
+  addAgent,
+  badgeOf,
+  dataDir,
+  freePort,
+  listenOnFreePort,
+  send,
+  start,
+  stored,
+  waitFor,
+} from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan", archiveWhenDone: true };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+  archiveWhenDone: true,
+};
 const RECORD = "switchboard/thread";
 
 /** Stage 2 on and listening with A → B allowed (archive when done on), a token set, agent-1 in Alpha. */
 async function ready(t: TestContext, host?: Host) {
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100 };
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B],
+    rateLimitPerHour: 100,
+  };
   const started = await start(t, initial, {}, host === undefined ? {} : { host });
   const settings = await listenOnFreePort(started.host, initial);
   await started.host.rpc(setTokenRpc.name, { token: TOKEN });
@@ -40,17 +65,26 @@ function withRequests(started: Awaited<ReturnType<typeof start>>, port: number) 
   });
   /** agent-1 (Alpha) messages Beta; resolves to the ID of the message agent. */
   const thread = async (): Promise<string> => {
-    const answer = await send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }) });
+    const answer = await send(port, {
+      headers: headers("agent-1"),
+      body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }),
+    });
     assert.equal(answer.status, 202);
     return JSON.parse(answer.body).thread;
   };
   const reply = (agentId: string, extra: Record<string, unknown> = {}) =>
-    send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "The invoice is fine.", ...extra }) });
+    send(port, {
+      path: "/reply",
+      headers: headers(agentId),
+      body: JSON.stringify({ text: "The invoice is fine.", ...extra }),
+    });
   return { ...started, port, thread, reply };
 }
 
-const recordOf = (host: Host, agentId: string) => structuredClone(host.agents.get(agentId)!.metadata[RECORD]) as Record<string, any>;
-const putBack = (host: Host, agentId: string, record: Record<string, any>) => (host.agents.get(agentId)!.metadata[RECORD] = structuredClone(record) as never);
+const recordOf = (host: Host, agentId: string) =>
+  structuredClone(host.agents.get(agentId)!.metadata[RECORD]) as Record<string, any>;
+const putBack = (host: Host, agentId: string, record: Record<string, any>) =>
+  (host.agents.get(agentId)!.metadata[RECORD] = structuredClone(record) as never);
 const repliesSent = (host: Host) => host.ops("agent.send").filter((c) => c.id === "agent-1").length;
 
 /** Switchboard's thread MAC (its GLOSSARY "Thread record"), computed here from its definition. */
@@ -70,7 +104,10 @@ test("a used-up thread's first record, put back by its agent, takes no sixth rep
   const sixth = await reply(holder);
   assert.equal(sixth.status, 404);
   assert.equal(repliesSent(host), 5, "never a sixth reply");
-  assert.ok(host.logs.some((line) => line.includes(`reply on thread ${holder}`) && line.includes("(thread-used-up)")), host.logs.join("\n"));
+  assert.ok(
+    host.logs.some((line) => line.includes(`reply on thread ${holder}`) && line.includes("(thread-used-up)")),
+    host.logs.join("\n"),
+  );
 });
 
 test("an older record put back counts on from the part's count, and its next reply is sealed with that count", async (t) => {
@@ -96,7 +133,10 @@ test("a record put back without done still archives its agent when its turn comp
   assert.equal((await reply(holder, { done: true })).status, 202);
   putBack(host, holder, notDone);
   await host.fire("agent.turn.after", turnAfter(host.agents.get(holder)!));
-  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), [holder]);
+  assert.deepEqual(
+    host.ops("agent.archive").map((c) => c.id),
+    [holder],
+  );
 });
 
 test("the threads screen shows the replies left and done as the part counted them", async (t) => {
@@ -126,13 +166,25 @@ test("an open thread whose sealed record already counts 3 replies the part never
   const { host, reply } = await ready(t);
   const { secret } = stored(host);
   // The message agent in Beta with its labels, title and a sealed record that counts 3 replies the part never sent.
-  const fields = { v: 1, fromAgent: "agent-1", fromProject: ALPHA.projectId, toProject: BETA.projectId, created: NOW, replies: 3 };
+  const fields = {
+    v: 1,
+    fromAgent: "agent-1",
+    fromProject: ALPHA.projectId,
+    toProject: BETA.projectId,
+    created: NOW,
+    replies: 3,
+  };
   const record = { ...fields, mac: switchboardMac(secret, "sb-thread-1", fields) };
-  addAgent(host, "sb-thread-1", { id: BETA.projectId, name: BETA.name }, {
-    title: "Message from Alpha",
-    labels: { switchboard: "message", "switchboard.from-project": ALPHA.projectId },
-    metadata: { [RECORD]: record },
-  });
+  addAgent(
+    host,
+    "sb-thread-1",
+    { id: BETA.projectId, name: BETA.name },
+    {
+      title: "Message from Alpha",
+      labels: { switchboard: "message", "switchboard.from-project": ALPHA.projectId },
+      metadata: { [RECORD]: record },
+    },
+  );
   assert.equal((await reply("sb-thread-1")).status, 202);
   assert.equal(recordOf(host, "sb-thread-1").replies, 4);
   assert.equal((await reply("sb-thread-1", { done: true })).status, 202);
@@ -140,7 +192,11 @@ test("an open thread whose sealed record already counts 3 replies the part never
   assert.equal(repliesSent(host), 2);
   const last = recordOf(host, "sb-thread-1");
   assert.deepEqual({ replies: last.replies, done: last.done }, { replies: 5, done: true });
-  assert.equal(last.mac, switchboardMac(secret, "sb-thread-1", last), "the record the part leaves verifies with the same MAC");
+  assert.equal(
+    last.mac,
+    switchboardMac(secret, "sb-thread-1", last),
+    "the record the part leaves verifies with the same MAC",
+  );
 });
 
 // SN4: what holds without exception is the part's own count, which only grows: a record put back with fewer replies,
@@ -151,17 +207,29 @@ test("the part itself sends at most 5 replies per thread, also after the job was
   assert.equal((await reply(holder)).status, 202);
   const partSealed = recordOf(host, holder);
   assert.equal(partSealed.replies, 1);
-  const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, pairs: [A_TO_B], rateLimitPerHour: 100 };
+  const settings = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: port,
+    pairs: [A_TO_B],
+    rateLimitPerHour: 100,
+  };
   // The job is turned off, and the record in the metadata says the thread is used up.
   await host.setSettings({ ...settings, activeIn: "not-here" });
-  await waitFor(async () => (await host.rpc(listenerStatusRpc.name, {})).state !== "listening", "the part stopped listening");
+  await waitFor(
+    async () => (await host.rpc(listenerStatusRpc.name, {})).state !== "listening",
+    "the part stopped listening",
+  );
   const { secret } = stored(host);
   const { mac: _mac, ...fields } = partSealed;
   const usedUp = { ...fields, replies: 5 };
   putBack(host, holder, { ...usedUp, mac: switchboardMac(secret, holder, usedUp) });
   // Back here within the thread's days; its agent puts back the record the part sealed after its own reply.
   await host.setSettings({ ...settings, activeIn: "agent-vault" });
-  await waitFor(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "listening", "the part listens again");
+  await waitFor(
+    async () => (await host.rpc(listenerStatusRpc.name, {})).state === "listening",
+    "the part listens again",
+  );
   assert.equal((await reply(holder)).status, 404, "used up as the record says");
   putBack(host, holder, partSealed);
   for (let n = 0; n < 2 * 5; n++) await reply(holder);
@@ -174,15 +242,26 @@ test("the part itself sends at most 5 replies per thread, also after the job was
 test("a count file that is not the part's keeps messages off, says so in the log, and changes nothing", async (t) => {
   const port = await freePort();
   const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, pairs: [A_TO_B] };
-  const { host } = await start(t, settings, {}, {
-    seed: (data) => {
-      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
+  const { host } = await start(
+    t,
+    settings,
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+        writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
+      },
     },
-  });
-  await waitFor(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the listener status");
+  );
+  await waitFor(
+    async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening",
+    "the listener status",
+  );
   assert.equal((await host.rpc(listenerStatusRpc.name, {})).reason, "store-refused");
-  assert.ok(host.logs.some((line) => /count of thread replies cannot be read.*error \(STORE_MALFORMED\)/.test(line)), host.logs.join("\n"));
+  assert.ok(
+    host.logs.some((line) => /count of thread replies cannot be read.*error \(STORE_MALFORMED\)/.test(line)),
+    host.logs.join("\n"),
+  );
   await assert.rejects(host.rpc(threadsRpc.name, {}), /private folder cannot be used/);
   assert.equal(readFileSync(join(dataDir(host), "threads.json"), "utf8"), "not json");
 });

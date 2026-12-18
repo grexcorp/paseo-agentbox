@@ -53,9 +53,26 @@ test("logPart: a value within the cap is kept whole; past it, cut with a plain .
   assert.equal(logPart("a😀b", 3), `a😀${MARKER}`);
 });
 
-const awkward = fc.constantFrom("\n", "\r", "\u0000", "\t", "\u0085", "\u2028", "\u2029", "\u202E", "\u2066", "\u200F", " ", "a", "😀");
+const awkward = fc.constantFrom(
+  "\n",
+  "\r",
+  "\u0000",
+  "\t",
+  "\u0085",
+  "\u2028",
+  "\u2029",
+  "\u202E",
+  "\u2066",
+  "\u200F",
+  " ",
+  "a",
+  "😀",
+);
 // Longer than the default cap, so the cut by default is reached too.
-const text = fc.oneof(fc.string({ unit: "binary", maxLength: LOG_PART_MAX + 200 }), fc.string({ unit: awkward, maxLength: LOG_PART_MAX + 200 }));
+const text = fc.oneof(
+  fc.string({ unit: "binary", maxLength: LOG_PART_MAX + 200 }),
+  fc.string({ unit: awkward, maxLength: LOG_PART_MAX + 200 }),
+);
 
 test("oneLine and logPart: the result never holds a character that breaks a line, and never runs past the cap plus the marker", () => {
   fc.assert(

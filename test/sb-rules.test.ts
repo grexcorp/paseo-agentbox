@@ -52,14 +52,28 @@ const REQUESTS = "requests.ts";
  * Where each answer of `RESPONSES` that is built from values gets them: what Paseo holds, given out after a decision
  * read it (`decision`), or what the request's own write made (`write`). The test below holds it to `RESPONSES`.
  */
-const ANSWER_VALUES: Record<string, "decision" | "write"> = { listed: "decision", accepted: "write", scheduled: "write" };
+const ANSWER_VALUES: Record<string, "decision" | "write"> = {
+  listed: "decision",
+  accepted: "write",
+  scheduled: "write",
+};
 /** The answers that give out Paseo's data. */
 const DATA_ANSWERS = Object.keys(ANSWER_VALUES).filter((name) => ANSWER_VALUES[name] === "decision");
-const callsOfKind = (kind: "read" | "change") =>
-  [...new Set(Object.values(PASEO_CALLS).flatMap((calls) => Object.entries(calls).filter(([, k]) => k === kind).map(([name]) => name)))];
+const callsOfKind = (kind: "read" | "change") => [
+  ...new Set(
+    Object.values(PASEO_CALLS).flatMap((calls) =>
+      Object.entries(calls)
+        .filter(([, k]) => k === kind)
+        .map(([name]) => name),
+    ),
+  ),
+];
 
 /** The calls that change Paseo or reach the owner, and the CLI's changes. */
-const CHANGES = { methods: [...callsOfKind("change"), "notify"], functions: ["scheduleCreateArgv", "scheduleDeleteArgv"] };
+const CHANGES = {
+  methods: [...callsOfKind("change"), "notify"],
+  functions: ["scheduleCreateArgv", "scheduleDeleteArgv"],
+};
 /** The reads of Paseo, of the settings and of the CLI's schedule list. */
 const READ_CALLS = { methods: [...callsOfKind("read"), "timeline", "read"], functions: ["scheduleListArgv"] };
 
@@ -73,23 +87,29 @@ function calleeName(expression: ts.Expression): string | null {
 }
 
 const isLiteralText = (node: ts.Node | undefined) =>
-  node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node));
+  node !== undefined &&
+  (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node));
 
 /**
  * Whether `fn` is the write handed to `timedWrite` as its call (`timedWrite(deadline, () => write, …)`): `timedWrite`
  * runs it at once, so it runs in the function around it.
  */
 const handedToTimedWrite = (fn: ts.FunctionLikeDeclaration) =>
-  ts.isArrowFunction(fn) && ts.isCallExpression(fn.parent) && calleeName(fn.parent.expression) === "timedWrite" && fn.parent.arguments.some((a) => a === fn);
+  ts.isArrowFunction(fn) &&
+  ts.isCallExpression(fn.parent) &&
+  calleeName(fn.parent.expression) === "timedWrite" &&
+  fn.parent.arguments.some((a) => a === fn);
 
 /** The function a node runs in: the nearest function around it (seen through a write handed to `timedWrite`), or null at the top level. */
 function functionOf(node: ts.Node): ts.FunctionLikeDeclaration | null {
-  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) if (isRunnableFunction(at) && !handedToTimedWrite(at)) return at;
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent)
+    if (isRunnableFunction(at) && !handedToTimedWrite(at)) return at;
   return null;
 }
 
 /** Whether `node` awaits a decision: `await decide…(…)`. */
-const awaitsDecision = (node: ts.AwaitExpression) => ts.isCallExpression(node.expression) && /^decide/.test(calleeName(node.expression.expression) ?? "");
+const awaitsDecision = (node: ts.AwaitExpression) =>
+  ts.isCallExpression(node.expression) && /^decide/.test(calleeName(node.expression.expression) ?? "");
 
 /** Whether `a` and `b` lie in the same function, by where it lies (`writesIn` parses the code itself). */
 function inSameFunction(a: ts.Node, b: ts.Node): boolean {
@@ -125,7 +145,9 @@ function undecidedWrites(code: string): string[] {
   for (const write of writesIn(new Map([[WRITES, code]]), CHANGES)) {
     if (!ownAwaits(source, write.node).some(awaitsDecision)) continue;
     if (!decidedRightBefore(source, write.node)) {
-      breaks.push(`${WRITES}:${write.line}: ${write.write} comes after an await that is not its decision; decide right before the write`);
+      breaks.push(
+        `${WRITES}:${write.line}: ${write.write} comes after an await that is not its decision; decide right before the write`,
+      );
     }
   }
   return breaks;
@@ -134,7 +156,13 @@ function undecidedWrites(code: string): string[] {
 /** Whether `node` lies in the body of a function declaration or method named `name`. */
 function inFunctionNamed(node: ts.Node, name: string): boolean {
   for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
-    if ((ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at)) && at.name !== undefined && ts.isIdentifier(at.name) && at.name.text === name) return true;
+    if (
+      (ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at)) &&
+      at.name !== undefined &&
+      ts.isIdentifier(at.name) &&
+      at.name.text === name
+    )
+      return true;
   }
   return false;
 }
@@ -151,15 +179,24 @@ function undecidedAnswers(files: ReadonlyMap<string, string>): string[] {
     const answer =
       ts.isPropertyAccessExpression(parent) && parent.expression === use.node
         ? parent.name.text
-        : ts.isElementAccessExpression(parent) && parent.expression === use.node && ts.isStringLiteralLike(parent.argumentExpression)
+        : ts.isElementAccessExpression(parent) &&
+            parent.expression === use.node &&
+            ts.isStringLiteralLike(parent.argumentExpression)
           ? parent.argumentExpression.text
           : null;
     if (answer === null) {
-      breaks.push(`${at} names no answer, so no check sees whether it gives out Paseo's data; name the answer where it is given`);
+      breaks.push(
+        `${at} names no answer, so no check sees whether it gives out Paseo's data; name the answer where it is given`,
+      );
     } else if (DATA_ANSWERS.includes(answer)) {
-      if (use.file !== REQUESTS) breaks.push(`${at}.${answer} gives out Paseo's data outside ${REQUESTS}; answer it in a route, right after its decision`);
+      if (use.file !== REQUESTS)
+        breaks.push(
+          `${at}.${answer} gives out Paseo's data outside ${REQUESTS}; answer it in a route, right after its decision`,
+        );
       else if (!decidedRightBefore(parseSource(REQUESTS, files.get(REQUESTS)!), parent)) {
-        breaks.push(`${at}.${answer} gives out Paseo's data after an await that is not its decision; answer right after the decision`);
+        breaks.push(
+          `${at}.${answer} gives out Paseo's data after an await that is not its decision; answer right after the decision`,
+        );
       }
     }
   }
@@ -168,7 +205,13 @@ function undecidedAnswers(files: ReadonlyMap<string, string>): string[] {
 
 /** Whether `fn` is one of stage 1's writes: it has a parameter typed `RunWriteDeps`. */
 const takesRunDeps = (fn: ts.FunctionLikeDeclaration) =>
-  fn.parameters.some((p) => p.type !== undefined && ts.isTypeReferenceNode(p.type) && ts.isIdentifier(p.type.typeName) && p.type.typeName.text === "RunWriteDeps");
+  fn.parameters.some(
+    (p) =>
+      p.type !== undefined &&
+      ts.isTypeReferenceNode(p.type) &&
+      ts.isIdentifier(p.type.typeName) &&
+      p.type.typeName.text === "RunWriteDeps",
+  );
 
 /** The writes in `code` (the part's `writes.ts`) of a stage 1 write function that does not ask `stopped()` after its last await before the write. */
 function unaskedWrites(code: string): string[] {
@@ -181,7 +224,9 @@ function unaskedWrites(code: string): string[] {
     const start = write.node.getStart();
     const from = Math.max(inside.pos, ...awaitsBefore(source, write.node).map((a) => a.end));
     if (!asks.some((a) => inSameFunction(a, write.node) && a.pos >= from && a.end <= start)) {
-      breaks.push(`${WRITES}:${write.line}: ${write.write} in a stage 1 write without stopped() after the last await; ask the stop right before the write`);
+      breaks.push(
+        `${WRITES}:${write.line}: ${write.write} in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
+      );
     }
   }
   return breaks;
@@ -192,13 +237,15 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
   const breaks: string[] = [];
   const add = (file: string, line: number, why: string) => breaks.push(`${file}:${line}: ${why}`);
   for (const write of writesIn(files, CHANGES)) {
-    if (write.file !== WRITES) add(write.file, write.line, `${write.write} changes Paseo or reaches the owner; make it in ${WRITES}`);
+    if (write.file !== WRITES)
+      add(write.file, write.line, `${write.write} changes Paseo or reaches the owner; make it in ${WRITES}`);
   }
   const writes = files.get(WRITES);
   if (writes !== undefined) breaks.push(...undecidedWrites(writes), ...unaskedWrites(writes));
   breaks.push(...undecidedAnswers(files));
   for (const read of writesIn(files, READ_CALLS)) {
-    if (read.file !== READS) add(read.file, read.line, `${read.write} reads Paseo; make it in ${READS}, where it gets its time limit`);
+    if (read.file !== READS)
+      add(read.file, read.line, `${read.write} reads Paseo; make it in ${READS}, where it gets its time limit`);
   }
   for (const [file, code] of files) {
     const source = parseSource(file, code);
@@ -215,13 +262,21 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
         if (ts.isCallExpression(node) && ERROR_NAME.test(calleeName(node.expression) ?? "")) {
           add(file, lineOf(node), `calls an error class; build the error through a factory in ${TEXTS}`);
         }
-        if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ExtendsKeyword && node.types.some((t) => ERROR_NAME.test(calleeName(t.expression) ?? ""))) {
+        if (
+          ts.isHeritageClause(node) &&
+          node.token === ts.SyntaxKind.ExtendsKeyword &&
+          node.types.some((t) => ERROR_NAME.test(calleeName(t.expression) ?? ""))
+        ) {
           add(file, lineOf(node), `defines an error class; define it in ${TEXTS}`);
         }
         if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword) {
           add(file, lineOf(node), `super() builds an error of any class; define the class in ${TEXTS}`);
         }
-        if (ts.isIdentifier(node) && node.text === "console" && !(parent && ts.isPropertyAccessExpression(parent) && parent.name === node)) {
+        if (
+          ts.isIdentifier(node) &&
+          node.text === "console" &&
+          !(parent && ts.isPropertyAccessExpression(parent) && parent.name === node)
+        ) {
           add(file, lineOf(node), `writes to the console; log through the part's log with a line from ${TEXTS}`);
         }
       }
@@ -233,7 +288,11 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
             ? (node.propertyName ?? node.name).getText(source)
             : null;
       if (key === "message" || key === "stack") {
-        add(file, lineOf(node), "reads an error's message or stack; a text names the failure, not the error's own text");
+        add(
+          file,
+          lineOf(node),
+          "reads an error's message or stack; a text names the failure, not the error's own text",
+        );
       }
       if (ts.isThrowStatement(node) && isLiteralText(node.expression)) {
         add(file, lineOf(node), `throws a literal; throw an error built in ${TEXTS}`);
@@ -241,8 +300,17 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
       if (ts.isIdentifier(node) && node.text === "PaseoCli" && ![READS, WRITES, INDEX].includes(file)) {
         add(file, lineOf(node), `names the CLI's runner; run the CLI in ${READS} or ${WRITES}`);
       }
-      if (ts.isCallExpression(node) && calleeName(node.expression) === "within" && file !== READS && !(file === WRITES && inFunctionNamed(node, "timedWrite"))) {
-        add(file, lineOf(node), `sets a Paseo call's time limit; a read goes in ${READS}, a write through timedWrite in ${WRITES}`);
+      if (
+        ts.isCallExpression(node) &&
+        calleeName(node.expression) === "within" &&
+        file !== READS &&
+        !(file === WRITES && inFunctionNamed(node, "timedWrite"))
+      ) {
+        add(
+          file,
+          lineOf(node),
+          `sets a Paseo call's time limit; a read goes in ${READS}, a write through timedWrite in ${WRITES}`,
+        );
       }
     }
   }
@@ -259,7 +327,8 @@ function partFiles(): Map<string, string> {
 }
 
 /** The breaks in a tree of the given files, beside a `texts.ts` that builds everything. */
-const check = (files: Record<string, string>) => ruleBreaks(new Map(Object.entries({ [TEXTS]: "export const text = 1;\n", ...files })));
+const check = (files: Record<string, string>) =>
+  ruleBreaks(new Map(Object.entries({ [TEXTS]: "export const text = 1;\n", ...files })));
 
 test("the part keeps its module rules", () => {
   const files = partFiles();
@@ -285,7 +354,10 @@ for (const [what, line] of [
   ["a write reached by destructuring", "const { setMetadata } = paseo.agents.ref(id);"],
   ["a notification", "await host.notify(input);"],
   ["a CLI create", "const argv = scheduleCreateArgv(input);"],
-  ["a CLI delete under another name", 'import { scheduleDeleteArgv as remove } from "../paseo-cli";\nconst argv = remove(id);'],
+  [
+    "a CLI delete under another name",
+    'import { scheduleDeleteArgv as remove } from "../paseo-cli";\nconst argv = remove(id);',
+  ],
 ] as const) {
   test(`outside ${WRITES}, ${what} is refused; in it, allowed`, () => {
     const code = `export const x = 1;\n${line}\n`;
@@ -344,8 +416,17 @@ test(`in ${TEXTS}, error classes, literal texts and log lines are allowed, and a
     'export const line = () => log("switchboard: started");',
     "",
   ].join("\n");
-  const elsewhere = 'import { listError } from "./texts";\nexport function f(error: unknown) {\n  if (error instanceof TypeError) throw listError.incomplete();\n  throw error;\n}\n';
-  assert.deepEqual(ruleBreaks(new Map([[TEXTS, texts], ["stage1.ts", elsewhere]])), []);
+  const elsewhere =
+    'import { listError } from "./texts";\nexport function f(error: unknown) {\n  if (error instanceof TypeError) throw listError.incomplete();\n  throw error;\n}\n';
+  assert.deepEqual(
+    ruleBreaks(
+      new Map([
+        [TEXTS, texts],
+        ["stage1.ts", elsewhere],
+      ]),
+    ),
+    [],
+  );
 });
 
 for (const [what, line] of [
@@ -357,7 +438,10 @@ for (const [what, line] of [
   test(`everywhere, ${TEXTS} included, ${what} is refused`, () => {
     for (const file of ["stage1.ts", TEXTS]) {
       const breaks = check({ [file]: `export const x = 1;\n${line}\n` });
-      assert.ok(breaks.some((b) => b.startsWith(`${file}:2:`)), `${file}: ${breaks.join("\n")}`);
+      assert.ok(
+        breaks.some((b) => b.startsWith(`${file}:2:`)),
+        `${file}: ${breaks.join("\n")}`,
+      );
     }
   });
 }
@@ -365,14 +449,18 @@ for (const [what, line] of [
 test(`the CLI's runner is named only in ${READS}, ${WRITES} and ${INDEX}`, () => {
   const code = 'import type { PaseoCli } from "../paseo-cli";\nexport type Runner = PaseoCli;\n';
   const breaks = check({ "stage3.ts": code });
-  assert.deepEqual(breaks.map((b) => b.split(":").slice(0, 2).join(":")), ["stage3.ts:1", "stage3.ts:2"]);
+  assert.deepEqual(
+    breaks.map((b) => b.split(":").slice(0, 2).join(":")),
+    ["stage3.ts:1", "stage3.ts:2"],
+  );
   for (const file of [READS, WRITES, INDEX]) assert.deepEqual(check({ [file]: code }), [], file);
 });
 
 test(`within( is called only in ${READS} and in the body of timedWrite in ${WRITES}; its definition is not a call`, () => {
   const definition = "export function within<T>(promise: Promise<T>, ms: number): Promise<T> {\n  return promise;\n}\n";
   assert.deepEqual(check({ "within.ts": definition, [READS]: "within(read(), 10);\n" }), []);
-  const writes = "export function timedWrite<T>(write: Promise<T>, ms: number) {\n  return within(write, ms);\n}\nwithin(other(), 10);\n";
+  const writes =
+    "export function timedWrite<T>(write: Promise<T>, ms: number) {\n  return within(write, ms);\n}\nwithin(other(), 10);\n";
   assert.deepEqual(check({ [WRITES]: writes }), [
     `${WRITES}:4: sets a Paseo call's time limit; a read goes in ${READS}, a write through timedWrite in ${WRITES}`,
   ]);
@@ -405,12 +493,18 @@ test(`in ${WRITES}, a function that awaits a decision awaits nothing else betwee
     `${WRITES}:4: .archive( comes after an await that is not its decision; decide right before the write`,
   ]);
   // A write handed to timedWrite runs at once, in the function around it: the rule sees through it.
-  const handed = between.replace("  await paseo.workspaces.ref(id).archive();", "  await timedWrite(deadline, () => paseo.workspaces.ref(id).archive(), 10, 'decided-before');");
+  const handed = between.replace(
+    "  await paseo.workspaces.ref(id).archive();",
+    "  await timedWrite(deadline, () => paseo.workspaces.ref(id).archive(), 10, 'decided-before');",
+  );
   assert.deepEqual(check({ [WRITES]: handed }), [
     `${WRITES}:4: .archive( comes after an await that is not its decision; decide right before the write`,
   ]);
-  const before = "export async function pushIt(host: Host) {\n  await host.notify(push);\n  await decidePush(ctx);\n}\n";
-  assert.deepEqual(check({ [WRITES]: before }), [`${WRITES}:2: .notify( comes after an await that is not its decision; decide right before the write`]);
+  const before =
+    "export async function pushIt(host: Host) {\n  await host.notify(push);\n  await decidePush(ctx);\n}\n";
+  assert.deepEqual(check({ [WRITES]: before }), [
+    `${WRITES}:2: .notify( comes after an await that is not its decision; decide right before the write`,
+  ]);
   // Elsewhere the rule does not apply: writes are refused there anyway.
   assert.ok(check({ "stage1.ts": between }).every((b) => !b.includes("its decision")));
 });
@@ -456,9 +550,16 @@ test(`in ${REQUESTS}, an answer with Paseo's data comes right after its decision
   ].join("\n");
   assert.deepEqual(check({ [REQUESTS]: after }), [undecided(4)]);
   // An answer of what the request's own write made needs no decision of its own.
-  assert.deepEqual(check({ [REQUESTS]: "async function m(ctx: C) {\n  const made = await createIt(ctx);\n  return RESPONSES.accepted(made.id);\n}\n" }), []);
+  assert.deepEqual(
+    check({
+      [REQUESTS]:
+        "async function m(ctx: C) {\n  const made = await createIt(ctx);\n  return RESPONSES.accepted(made.id);\n}\n",
+    }),
+    [],
+  );
   // Paseo's data given out anywhere but a route, and the answers handed on without naming one.
-  const elsewhere = "export async function listAnswer(ctx: C) {\n  const decided = await decideList(ctx);\n  return RESPONSES.listed(decided.schedules);\n}\n";
+  const elsewhere =
+    "export async function listAnswer(ctx: C) {\n  const decided = await decideList(ctx);\n  return RESPONSES.listed(decided.schedules);\n}\n";
   assert.deepEqual(check({ "request-decision.ts": elsewhere }), [
     "request-decision.ts:3: RESPONSES.listed gives out Paseo's data outside requests.ts; answer it in a route, right after its decision",
   ]);
@@ -500,7 +601,10 @@ test(`in ${WRITES}, a stage 1 write function asks stopped() after its last await
   assert.deepEqual(check({ [WRITES]: unasked }), [
     `${WRITES}:3: .archive( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
   ]);
-  const handed = unasked.replace("  await paseo.agents.ref(id).archive();", "  await timedWrite(deadline, () => paseo.agents.ref(id).archive(), 10, 'decided-before');");
+  const handed = unasked.replace(
+    "  await paseo.agents.ref(id).archive();",
+    "  await timedWrite(deadline, () => paseo.agents.ref(id).archive(), 10, 'decided-before');",
+  );
   assert.deepEqual(check({ [WRITES]: handed }), [
     `${WRITES}:3: .archive( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
   ]);
@@ -518,5 +622,11 @@ test(`in ${WRITES}, a stage 1 write function asks stopped() after its last await
     `${WRITES}:5: .notify( in a stage 1 write without stopped() after the last await; ask the stop right before the write`,
   ]);
   // Without an await before the write, a call of stopped() anywhere before it in the function counts.
-  assert.deepEqual(check({ [WRITES]: "export async function markIt(deps: RunWriteDeps, paseo: Paseo) {\n  if (deps.stopped()) return;\n  await paseo.agents.ref('a').setMetadata({});\n}\n" }), []);
+  assert.deepEqual(
+    check({
+      [WRITES]:
+        "export async function markIt(deps: RunWriteDeps, paseo: Paseo) {\n  if (deps.stopped()) return;\n  await paseo.agents.ref('a').setMetadata({});\n}\n",
+    }),
+    [],
+  );
 });

@@ -165,13 +165,24 @@ test("C1: a reading holds no text of the answer, whatever the headers say", () =
   fc.assert(
     fc.property(
       fc.integer({ min: 100, max: 599 }),
-      fc.dictionary(fc.string({ maxLength: 30 }).map((k) => k.toLowerCase()), fc.string({ maxLength: 40 })),
+      fc.dictionary(
+        fc.string({ maxLength: 30 }).map((k) => k.toLowerCase()),
+        fc.string({ maxLength: 40 }),
+      ),
       (status, headers) => {
         const reading = classify({ status, headers }, NOW);
-        const allowed = reading.kind === "ok" ? ["at", "kind", "fiveHour", "week", "rejected"] : ["at", "kind", "error", "status", "retryAt"];
+        const allowed =
+          reading.kind === "ok"
+            ? ["at", "kind", "fiveHour", "week", "rejected"]
+            : ["at", "kind", "error", "status", "retryAt"];
         assert.deepEqual(Object.keys(reading).sort(), [...allowed].sort());
         for (const value of Object.values(reading)) {
-          assert.ok(value === null || ["number", "boolean", "object"].includes(typeof value) || value === reading.kind || value === (reading as { error?: string }).error);
+          assert.ok(
+            value === null ||
+              ["number", "boolean", "object"].includes(typeof value) ||
+              value === reading.kind ||
+              value === (reading as { error?: string }).error,
+          );
         }
       },
     ),
@@ -195,8 +206,16 @@ test("the limit: a full window until its reset, a refusal until the earliest res
 test("C8: a refusal ends with the reset that was ahead at the check, not with a later one", () => {
   // Refused with the 5-hour window full: after its reset the week's reset does not keep it limited.
   assert.equal(limitedUntil(ok(NOW, 1, 0.5, true), NOW + 3 * HOUR), null);
-  assert.equal(limitedUntil(ok(NOW, 0.4, 0.5, true), NOW + 3 * HOUR), null, "refused without a full window: the earliest reset ahead at the check");
-  assert.equal(limitedUntil(ok(NOW, 0.4, 1, true), NOW + 3 * HOUR), NOW + 3 * DAY, "a full week stays full until its reset");
+  assert.equal(
+    limitedUntil(ok(NOW, 0.4, 0.5, true), NOW + 3 * HOUR),
+    null,
+    "refused without a full window: the earliest reset ahead at the check",
+  );
+  assert.equal(
+    limitedUntil(ok(NOW, 0.4, 1, true), NOW + 3 * HOUR),
+    NOW + 3 * DAY,
+    "a full week stays full until its reset",
+  );
 });
 
 test("C8: a limit that ended since the last check is no longer known: the account counts as unchecked until checked again", () => {
@@ -223,7 +242,10 @@ test("the pace: a window that rises runs out before its reset; a flat one lasts"
 test("the pace never puts the end before the last check or after the reset", () => {
   fc.assert(
     fc.property(
-      fc.array(fc.tuple(fc.integer({ min: 0, max: 120 }), fc.double({ min: 0, max: 1.2, noNaN: true })), { minLength: 1, maxLength: 12 }),
+      fc.array(fc.tuple(fc.integer({ min: 0, max: 120 }), fc.double({ min: 0, max: 1.2, noNaN: true })), {
+        minLength: 1,
+        maxLength: 12,
+      }),
       (points) => {
         const history = [...points]
           .sort((a, b) => b[0] - a[0])
@@ -258,8 +280,14 @@ test("the gateway address: {account} once in the path, nothing else is ever call
   assert.match(gatewayUrlProblem("https://user:pw@gateway.example/{account}")!, /credentials/);
   assert.match(gatewayUrlProblem("https://gateway.example/{account}?x=1")!, /\?/);
   assert.match(gatewayUrlProblem("ftp://gateway.example/{account}")!, /https/);
-  assert.equal(probeUrl("https://gateway.example/account/{account}", "a"), "https://gateway.example/account/a/v1/messages");
-  assert.equal(probeUrl("https://gateway.example/account/{account}/", "a"), "https://gateway.example/account/a/v1/messages");
+  assert.equal(
+    probeUrl("https://gateway.example/account/{account}", "a"),
+    "https://gateway.example/account/a/v1/messages",
+  );
+  assert.equal(
+    probeUrl("https://gateway.example/account/{account}/", "a"),
+    "https://gateway.example/account/a/v1/messages",
+  );
   assert.equal(probeUrl("https://gateway.example/account/{account}", "../x"), null, "a name outside the pattern");
   assert.equal(probeUrl("https://gateway.example/", "a"), null, "an address without {account}");
 });
@@ -277,7 +305,11 @@ test("C3: only names of the pattern go into the settings, the address and the va
     }),
     params,
   );
-  assert.equal(claudeSettingsSchema.safeParse({ accounts: [{ name: "a" }, { name: "a" }] }).success, false, "listed twice");
+  assert.equal(
+    claudeSettingsSchema.safeParse({ accounts: [{ name: "a" }, { name: "a" }] }).success,
+    false,
+    "listed twice",
+  );
 });
 
 test("a project's own account wins over the active one; an account not listed is none", () => {
@@ -313,10 +345,17 @@ test("C4: the recommendation never picks an account that is flagged, full, faili
   const state = fc.constantFrom("ok", "full", "error", "stale", "none");
   fc.assert(
     fc.property(
-      fc.array(fc.record({ state, autoSelect: fc.boolean(), token: fc.constantFrom("", "2026-12-12", "2025-12-15", "2026-11-01") }), {
-        minLength: 1,
-        maxLength: 5,
-      }),
+      fc.array(
+        fc.record({
+          state,
+          autoSelect: fc.boolean(),
+          token: fc.constantFrom("", "2026-12-12", "2025-12-15", "2026-11-01"),
+        }),
+        {
+          minLength: 1,
+          maxLength: 5,
+        },
+      ),
       (specs) => {
         const accounts = specs.map((s, i) => account(`a${i}`, { autoSelect: s.autoSelect, tokenCreated: s.token }));
         const histories = Object.fromEntries(
@@ -355,7 +394,10 @@ test("C5: a switch only with automatic switching on, only off a full account, at
       fc.array(fc.constantFrom(0.2, 1), { minLength: 0, maxLength: 3 }),
       (autoSwitch, fromUsed, sinceSwitch, others) => {
         const accounts = [account("from"), ...others.map((_, i) => account(`o${i}`))];
-        const histories = { from: [ok(NOW, fromUsed)], ...Object.fromEntries(others.map((u, i) => [`o${i}`, [ok(NOW, u)]])) };
+        const histories = {
+          from: [ok(NOW, fromUsed)],
+          ...Object.fromEntries(others.map((u, i) => [`o${i}`, [ok(NOW, u)]])),
+        };
         const decision = decideSwitch({
           from: "from",
           autoSwitch,
@@ -397,7 +439,11 @@ test("all full: the account free first may be the agent's own", () => {
     lastSwitchAt: null,
     now: NOW,
   });
-  assert.deepEqual(decision, { kind: "all-full", limitedUntil: NOW + 2 * HOUR, firstFree: { name: "a", at: NOW + 2 * HOUR } });
+  assert.deepEqual(decision, {
+    kind: "all-full",
+    limitedUntil: NOW + 2 * HOUR,
+    firstFree: { name: "a", at: NOW + 2 * HOUR },
+  });
 });
 
 test("opening: the agent's switched account while the one it left is full; with switching on, a full chosen account is passed over", () => {
@@ -428,7 +474,11 @@ test("opening: a switched account that is full itself is passed over too, with s
     account: "c",
     newOverride: { account: "c", from: "b", until: NOW + 2 * HOUR, at: NOW },
   });
-  assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false }), { account: "b", newOverride: null }, "off: no choice made");
+  assert.deepEqual(
+    accountAtOpen({ ...base, autoSwitch: false }),
+    { account: "b", newOverride: null },
+    "off: no choice made",
+  );
 });
 
 test("a stale check says nothing, except a limit that has not ended", () => {
@@ -448,7 +498,10 @@ test("how long, in words: minutes, hours and minutes, days and hours", () => {
 
 test("C9: no clock time is made on the daemon: server/ and shared/ never format one", () => {
   const files = sourcesIn(["server", "shared"]);
-  assert.ok(files.some(([file]) => file.startsWith(join("shared", "switchboard"))), "the files of subfolders are read");
+  assert.ok(
+    files.some(([file]) => file.startsWith(join("shared", "switchboard"))),
+    "the files of subfolders are read",
+  );
   for (const [file, text] of files) {
     assert.doesNotMatch(text, /toLocaleTimeString|getHours|getMinutes|hour12|hourCycle/, file);
   }
@@ -479,10 +532,16 @@ test("C10: every unified window of an answer is read, with whether it refused; o
   // The refusal ends with the window that refused, not with the 5-hour reset.
   assert.equal(limitedUntil(reading, NOW), NOW + 4 * DAY);
   // A window that is full but did not refuse this request belongs to another model: it limits nothing here.
-  const other = classify({ status: 200, headers: rateHeaders(0.15, 0.54, {
-    "anthropic-ratelimit-unified-7d_oi-utilization": "1.0",
-    "anthropic-ratelimit-unified-7d_oi-reset": sec(NOW + 4 * DAY),
-  }) }, NOW);
+  const other = classify(
+    {
+      status: 200,
+      headers: rateHeaders(0.15, 0.54, {
+        "anthropic-ratelimit-unified-7d_oi-utilization": "1.0",
+        "anthropic-ratelimit-unified-7d_oi-reset": sec(NOW + 4 * DAY),
+      }),
+    },
+    NOW,
+  );
   assert.equal(limitedUntil(other, NOW), null);
   assert.deepEqual(other.kind === "ok" && other.others, [{ key: "7d_oi", used: 1, resetsAt: NOW + 4 * DAY }]);
 });
@@ -507,25 +566,50 @@ test("C10: an account full for one model is full for that model only", () => {
   assert.equal(accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account, "b");
   assert.equal(accountAtOpen({ ...base, model: "claude-opus-5-5", modelChecks: models }).account, "a");
   // A turn failed on a: for that model it is full, and the agent moves to b.
-  const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories: histories2, lastSwitchAt: null, now: NOW, model: FABLE, modelChecks: models });
+  const decision = decideSwitch({
+    from: "a",
+    autoSwitch: true,
+    accounts,
+    histories: histories2,
+    lastSwitchAt: null,
+    now: NOW,
+    model: FABLE,
+    modelChecks: models,
+  });
   assert.equal(decision.kind, "switch");
   assert.equal(decision.kind === "switch" && decision.to, "b");
 });
 
 test("C10: the model an agent is checked with: its model as Paseo reports it, only a Claude model id", () => {
   assert.equal(modelOfAgent({ model: FABLE }), FABLE);
-  assert.equal(modelOfAgent({ model: "claude-opus-5-5", runtimeInfo: { model: `${FABLE}[1m]` } }), FABLE, "the model it runs with wins");
+  assert.equal(
+    modelOfAgent({ model: "claude-opus-5-5", runtimeInfo: { model: `${FABLE}[1m]` } }),
+    FABLE,
+    "the model it runs with wins",
+  );
   assert.equal(modelOfAgent({ model: "opus" }), null, "an alias names no model to check with");
   assert.equal(modelOfAgent({ model: null }), null);
   assert.equal(modelOfAgent({ model: PROBE_MODEL }), null, "the general check is made with that model already");
-  assert.equal(modelOfAgent({ model: "claude-x\"; rm" }), null);
+  assert.equal(modelOfAgent({ model: 'claude-x"; rm' }), null);
 });
 
 // CONTRIBUTING.md, "Known classes": the model name comes from Paseo, so its suffix is dropped at a cost linear in it.
 test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters, under 100 ms", () => {
-  underOnLongText("modelOfAgent on brackets", (n) => `${FABLE}${"[".repeat(n)}`, (model) => modelOfAgent({ model }));
-  underOnLongText("modelOfAgent on a long suffix", (n) => `${FABLE}[${"x".repeat(n)}`, (model) => modelOfAgent({ model }));
-  assert.equal(modelOfAgent({ model: `${FABLE}[${"x".repeat(1_000)}]` }), null, "a name past its length is no model id");
+  underOnLongText(
+    "modelOfAgent on brackets",
+    (n) => `${FABLE}${"[".repeat(n)}`,
+    (model) => modelOfAgent({ model }),
+  );
+  underOnLongText(
+    "modelOfAgent on a long suffix",
+    (n) => `${FABLE}[${"x".repeat(n)}`,
+    (model) => modelOfAgent({ model }),
+  );
+  assert.equal(
+    modelOfAgent({ model: `${FABLE}[${"x".repeat(1_000)}]` }),
+    null,
+    "a name past its length is no model id",
+  );
   assert.equal(modelOfAgent({ model: `${FABLE}[a[b]` }), FABLE, "the suffix starts at the first [ after the last ]");
   assert.equal(modelOfAgent({ model: `${FABLE}[a]b]` }), null);
   assert.equal(modelOfAgent({ model: `${FABLE}]` }), null);
@@ -551,23 +635,36 @@ test("C11: a move ends once the account it left has room again by a check, not o
     newOverride: null,
   });
   // a was reset early and a check found room: back to a, and the move is over.
-  const freed = { a: [ok(NOW - HOUR, 1), { ...ok(NOW - MINUTE, 0.02), fiveHour: { used: 0.02, resetsAt: NOW + 5 * HOUR } }], b: [ok(NOW, 0.2)] };
-  assert.deepEqual(accountAtOpen({ ...base, histories: freed }), { account: "a", newOverride: null, endOverride: true });
+  const freed = {
+    a: [ok(NOW - HOUR, 1), { ...ok(NOW - MINUTE, 0.02), fiveHour: { used: 0.02, resetsAt: NOW + 5 * HOUR } }],
+    b: [ok(NOW, 0.2)],
+  };
+  assert.deepEqual(accountAtOpen({ ...base, histories: freed }), {
+    account: "a",
+    newOverride: null,
+    endOverride: true,
+  });
   // A move for a model's limit ends when a check with that model finds room.
   const fableOverride = { ...override, model: FABLE };
   const fableFull: ModelChecks = { a: { [FABLE]: [classify({ status: 429, headers: modelRefused() }, NOW - MINUTE)] } };
   const general = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW, 0.2)] };
   assert.equal(
-    accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFull }).account,
+    accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFull })
+      .account,
     "b",
   );
   assert.equal(
-    accountAtOpen({ ...base, override: fableOverride, histories: general, model: null, modelChecks: fableFull }).account,
+    accountAtOpen({ ...base, override: fableOverride, histories: general, model: null, modelChecks: fableFull })
+      .account,
     "b",
     "the model of the move counts when the agent's is not known now",
   );
   const fableFree: ModelChecks = { a: { [FABLE]: [ok(NOW - MINUTE, 0.15, 0.54)] } };
-  assert.equal(accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFree }).account, "a");
+  assert.equal(
+    accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFree })
+      .account,
+    "a",
+  );
 });
 
 test("C8: a model's limit that ended since its check is no longer known: no room for that model until it is checked with it again", () => {
@@ -575,7 +672,10 @@ test("C8: a model's limit that ended since its check is no longer known: no room
   // The general check finds room on a; b is full for every model.
   const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW - MINUTE, 1)] };
   // An hour ago a refused the agent's model; that window's reset has passed since, a minute ago.
-  const refused = classify({ status: 429, headers: { ...modelRefused(), "anthropic-ratelimit-unified-7d_oi-reset": sec(NOW - MINUTE) } }, NOW - HOUR);
+  const refused = classify(
+    { status: 429, headers: { ...modelRefused(), "anthropic-ratelimit-unified-7d_oi-reset": sec(NOW - MINUTE) } },
+    NOW - HOUR,
+  );
   const ended: ModelChecks = { a: { [FABLE]: [refused] } };
   const fable = { model: FABLE, checks: ended };
   const waiting = { projectId: null, projectName: null, from: "a", since: NOW - HOUR };
@@ -583,9 +683,15 @@ test("C8: a model's limit that ended since its check is no longer known: no room
   assert.notEqual(stateFor(histories, "a", NOW, fable).kind, "ok", "a reset that passed is no check");
   assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: ended })?.account ?? null, null);
   assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none");
-  assert.equal(resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: ended })?.account ?? null, "a", "other models are judged by the general check");
+  assert.equal(
+    resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: ended })?.account ?? null,
+    "a",
+    "other models are judged by the general check",
+  );
   // Checked with the model again, with room: a has room for it.
-  const checked: ModelChecks = { a: { [FABLE]: [refused, classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, NOW)] } };
+  const checked: ModelChecks = {
+    a: { [FABLE]: [refused, classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, NOW)] },
+  };
   assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: checked })?.account ?? null, "a");
   const pick = recommend(accounts, histories, NOW, [], { model: FABLE, checks: checked });
   assert.equal(pick.kind === "pick" && pick.name, "a");
@@ -604,7 +710,11 @@ test("C10: a check with an agent's model that failed tells nothing of its limit:
   assert.equal(stateFor(histories, "a", NOW, fable).kind, "limited");
   const waiting = { projectId: null, projectName: null, from: "a", since: NOW - 10 * MINUTE };
   const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
-  assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: failed })?.account ?? null, null, "a waiting agent does not go on");
+  assert.equal(
+    resumeAccount({ ...base, model: FABLE, modelChecks: failed })?.account ?? null,
+    null,
+    "a waiting agent does not go on",
+  );
   assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none", "no account is picked for the model");
   const move = { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW - 10 * MINUTE, model: FABLE };
   assert.equal(
@@ -612,7 +722,11 @@ test("C10: a check with an agent's model that failed tells nothing of its limit:
     "b",
     "a move made at the model's limit holds",
   );
-  assert.equal(resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: failed })?.account ?? null, "a", "other models are judged by the general check");
+  assert.equal(
+    resumeAccount({ ...base, model: "claude-opus-5-5", modelChecks: failed })?.account ?? null,
+    "a",
+    "other models are judged by the general check",
+  );
 });
 
 test("C10: for an agent's model, an account has room only when the newest check with that model that answered found room (or none did), whatever failed after it", () => {
@@ -640,7 +754,8 @@ test("C10: for an agent's model, an account has room only when the newest check 
           const headers = { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) };
           return classify({ status: 429, headers }, at);
         }
-        if (told === "limited") return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
+        if (told === "limited")
+          return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
         return classify(failures[failure]!, at);
       });
       const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
@@ -662,14 +777,25 @@ test("C10: a limit found with an agent's model holds until its reset, also while
   const b = [ok(NOW - MINUTE, 0.2, 0.3)];
   // The general check of a is older than half an hour, or its newest one failed.
   const stale = { a: [ok(NOW - 40 * MINUTE, 0.15, 0.54)], b };
-  const failed = { a: [ok(NOW - 40 * MINUTE, 0.15, 0.54), classify({ status: 529, headers: { "request-id": "req_1" } }, NOW - MINUTE)], b };
+  const failed = {
+    a: [ok(NOW - 40 * MINUTE, 0.15, 0.54), classify({ status: 529, headers: { "request-id": "req_1" } }, NOW - MINUTE)],
+    b,
+  };
   for (const histories of [stale, failed]) {
     const state = stateFor(histories, "a", NOW, fable);
     assert.equal(state.kind, "limited");
     assert.equal(state.kind === "limited" && state.until, NOW - MINUTE + 4 * DAY);
     const base = { chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
-    assert.equal(accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account, "b", "an agent with the model opens elsewhere");
-    assert.equal(accountAtOpen({ ...base, model: "claude-opus-5-5", modelChecks: models }).account, "a", "other models: the general check");
+    assert.equal(
+      accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account,
+      "b",
+      "an agent with the model opens elsewhere",
+    );
+    assert.equal(
+      accountAtOpen({ ...base, model: "claude-opus-5-5", modelChecks: models }).account,
+      "a",
+      "other models: the general check",
+    );
     assert.notEqual(stateFor(histories, "a", NOW).kind, "limited", "without a model: the general check alone");
   }
 });
@@ -690,21 +816,34 @@ test("C8: keeping only the newest checks never changes what they tell, in genera
           const at = NOW - minutesAgo * MINUTE;
           if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
           if (told === "refused") {
-            return classify({ status: 429, headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) } }, at);
+            return classify(
+              {
+                status: 429,
+                headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": sec(at + lasts * MINUTE) },
+              },
+              at,
+            );
           }
           return classify(failures[failure]!, at);
         });
       const kept = keepLimitChecks(readings, length);
       assert.ok(kept.length <= length, "no more than the length");
-      assert.deepEqual(kept, readings.filter((r) => kept.includes(r)), "in the order made");
+      assert.deepEqual(
+        kept,
+        readings.filter((r) => kept.includes(r)),
+        "in the order made",
+      );
       assert.deepEqual(kept.slice(-1), readings.slice(-1), "the newest check stays");
       const histories = { a: [ok(NOW - MINUTE, 0.15, 0.54)] };
-      const judged = (list: readonly Reading[]) => stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: list } } });
+      const judged = (list: readonly Reading[]) =>
+        stateFor(histories, "a", NOW, { model: FABLE, checks: { a: { [FABLE]: list } } });
       assert.deepEqual(judged(kept), judged(readings));
       // Kept as the general checks: the same state and limit (the pace reads only the newest ones anyway).
       const general = (list: readonly Reading[]) => {
         const state = accountState(list, NOW);
-        return state.kind === "limited" ? { kind: state.kind, until: state.until, failed: state.failed } : { kind: state.kind };
+        return state.kind === "limited"
+          ? { kind: state.kind, until: state.until, failed: state.failed }
+          : { kind: state.kind };
       };
       assert.deepEqual(general(kept), general(readings), "in general");
     }),
@@ -735,9 +874,18 @@ test("C8: a limit a general check found holds through any run of failed checks u
         const at = NOW - minutesAgo * MINUTE;
         const end = sec(at + lasts * MINUTE);
         if (told === "room") return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, at);
-        if (told === "full") return classify({ status: 200, headers: rateHeaders(0.15, 1, { "anthropic-ratelimit-unified-7d-reset": end }) }, at);
-        if (told === "refused") return classify({ status: 429, headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": end } }, at);
-        if (told === "limited") return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
+        if (told === "full")
+          return classify(
+            { status: 200, headers: rateHeaders(0.15, 1, { "anthropic-ratelimit-unified-7d-reset": end }) },
+            at,
+          );
+        if (told === "refused")
+          return classify(
+            { status: 429, headers: { ...modelRefused(at), "anthropic-ratelimit-unified-7d_oi-reset": end } },
+            at,
+          );
+        if (told === "limited")
+          return classify({ status: 429, headers: { "request-id": "req_1", "retry-after": String(lasts * 60) } }, at);
         return classify(failures[failure]!, at);
       });
       const state = accountState(readings, NOW);
@@ -751,8 +899,10 @@ test("C8: a limit a general check found holds through any run of failed checks u
         const current = latest?.kind === "error" && latest.error !== "limited" && NOW - latest.at <= 30 * MINUTE;
         const failed = current ? { error: latest.error, status: latest.status, at: latest.at } : undefined;
         assert.deepEqual(state.kind === "limited" && state.failed, failed);
-      } else if (!latest || NOW - latest.at > 30 * MINUTE) assert.equal(state.kind, "unknown", "a stale check says nothing");
-      else if (checks.at(-1)!.told === "failed") assert.equal(state.kind, "error", "after the limit's end, the failed check decides");
+      } else if (!latest || NOW - latest.at > 30 * MINUTE)
+        assert.equal(state.kind, "unknown", "a stale check says nothing");
+      else if (checks.at(-1)!.told === "failed")
+        assert.equal(state.kind, "error", "after the limit's end, the failed check decides");
       else if (end !== null) assert.equal(state.kind, "unknown", "a limit that ended since: unchecked");
       else assert.equal(state.kind, "ok");
     }),
@@ -769,7 +919,11 @@ test("C8: a failed check after a limit is told beside it only while it is recent
   assert.equal(state.kind, "limited");
   assert.equal(failedCheck(state), null, "with the limit, the old failure says nothing either");
   const recent = classify({ status: 401, headers: { "request-id": "req_1" } }, NOW - 30 * MINUTE);
-  assert.deepEqual(failedCheck(accountState([full, recent], NOW)), { error: "token-rejected", status: 401, at: NOW - 30 * MINUTE }, "a recent one is told");
+  assert.deepEqual(
+    failedCheck(accountState([full, recent], NOW)),
+    { error: "token-rejected", status: 401, at: NOW - 30 * MINUTE },
+    "a recent one is told",
+  );
 });
 
 test("C8: a weekly limit found before a failed general check counts for an agent's model whose own limit ends earlier", () => {
@@ -781,12 +935,33 @@ test("C8: a weekly limit found before a failed general check counts for an agent
   const modelChecks: ModelChecks = { a: { [FABLE]: [fableLimit(NOW + 4 * HOUR)] } };
   const fable = { model: FABLE, checks: modelChecks };
   const state = stateFor(histories, "a", NOW, fable);
-  assert.equal(state.kind === "limited" && state.until, NOW + 3 * DAY, "free for FABLE at the weekly reset, not at FABLE's own");
+  assert.equal(
+    state.kind === "limited" && state.until,
+    NOW + 3 * DAY,
+    "free for FABLE at the weekly reset, not at FABLE's own",
+  );
   assert.equal(accountState(histories.a, NOW).kind, "limited", "in general too");
-  const opened = accountAtOpen({ chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW, model: FABLE, modelChecks });
-  assert.deepEqual(opened.newOverride, { account: "b", from: "a", until: NOW + 3 * DAY, at: NOW }, "the move holds until the weekly reset");
+  const opened = accountAtOpen({
+    chosen: "a",
+    override: null,
+    autoSwitch: true,
+    accounts,
+    histories,
+    now: NOW,
+    model: FABLE,
+    modelChecks,
+  });
+  assert.deepEqual(
+    opened.newOverride,
+    { account: "b", from: "a", until: NOW + 3 * DAY, at: NOW },
+    "the move holds until the weekly reset",
+  );
   const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW });
-  assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: NOW + 3 * DAY }, "other models: the weekly limit too");
+  assert.deepEqual(
+    decision,
+    { kind: "switch", to: "b", limitedUntil: NOW + 3 * DAY },
+    "other models: the weekly limit too",
+  );
 });
 
 test("C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads agentModels", () => {
@@ -800,7 +975,9 @@ test("C10: one place gives the model an agent is judged for: no code but modelFo
     // Code only: comments may name it.
     const code = rest.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     // Writing it (what Paseo said), and making it, are no judgment.
-    const reads = code.replace(/\bconst agentModels = new Map<[^>]*>\(\)/g, "").replace(/\bagentModels\.(set|delete)\(/g, "");
+    const reads = code
+      .replace(/\bconst agentModels = new Map<[^>]*>\(\)/g, "")
+      .replace(/\bagentModels\.(set|delete)\(/g, "");
     assert.doesNotMatch(reads, /\bagentModels\b/, `${file} reads agentModels for a judgment; use modelFor`);
   }
 });
@@ -821,28 +998,71 @@ function generalLimit(until: number | null): Reading {
 /** A check with FABLE made a minute ago: refused for its own window until `until`, or with room. */
 function fableLimit(until: number | null): Reading {
   if (until === null) return classify({ status: 200, headers: rateHeaders(0.15, 0.54) }, NOW - MINUTE);
-  return classify({ status: 429, headers: { ...modelRefused(NOW - MINUTE), "anthropic-ratelimit-unified-7d_oi-reset": sec(until) } }, NOW - MINUTE);
+  return classify(
+    { status: 429, headers: { ...modelRefused(NOW - MINUTE), "anthropic-ratelimit-unified-7d_oi-reset": sec(until) } },
+    NOW - MINUTE,
+  );
 }
 
 test("C10: an account at both a general limit and its model's own is free for that model at the later of the two", () => {
   // a: the 5-hour window full for two hours, and FABLE refused for four days; b: FABLE refused for one day.
   const accounts = [account("a"), account("b")];
   const histories = { a: [generalLimit(NOW + 2 * HOUR)], b: [generalLimit(null)] };
-  const modelChecks: ModelChecks = { a: { [FABLE]: [fableLimit(NOW + 4 * DAY)] }, b: { [FABLE]: [fableLimit(NOW + DAY)] } };
+  const modelChecks: ModelChecks = {
+    a: { [FABLE]: [fableLimit(NOW + 4 * DAY)] },
+    b: { [FABLE]: [fableLimit(NOW + DAY)] },
+  };
   const fable = { model: FABLE, checks: modelChecks };
   const state = stateFor(histories, "a", NOW, fable);
   assert.equal(state.kind === "limited" && state.until, NOW + 4 * DAY);
-  const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW, model: FABLE, modelChecks });
-  assert.deepEqual(decision, { kind: "all-full", limitedUntil: NOW + 4 * DAY, firstFree: { name: "b", at: NOW + DAY } });
+  const decision = decideSwitch({
+    from: "a",
+    autoSwitch: true,
+    accounts,
+    histories,
+    lastSwitchAt: null,
+    now: NOW,
+    model: FABLE,
+    modelChecks,
+  });
+  assert.deepEqual(decision, {
+    kind: "all-full",
+    limitedUntil: NOW + 4 * DAY,
+    firstFree: { name: "b", at: NOW + DAY },
+  });
   // With room on b for FABLE, the move holds until FABLE's reset on a, and notes the model.
   const room: ModelChecks = { ...modelChecks, b: { [FABLE]: [fableLimit(null)] } };
-  const opened = accountAtOpen({ chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW, model: FABLE, modelChecks: room });
+  const opened = accountAtOpen({
+    chosen: "a",
+    override: null,
+    autoSwitch: true,
+    accounts,
+    histories,
+    now: NOW,
+    model: FABLE,
+    modelChecks: room,
+  });
   assert.deepEqual(opened.newOverride, { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW, model: FABLE });
   // After the 5-hour reset the general check finds room on a; the move still holds for FABLE.
   const later = NOW + 2 * HOUR + MINUTE;
-  const freed = { ...histories, a: [generalLimit(NOW + 2 * HOUR), { ...ok(later - MINUTE, 0.02, 0.5), fiveHour: { used: 0.02, resetsAt: later + 5 * HOUR } }] };
+  const freed = {
+    ...histories,
+    a: [
+      generalLimit(NOW + 2 * HOUR),
+      { ...ok(later - MINUTE, 0.02, 0.5), fiveHour: { used: 0.02, resetsAt: later + 5 * HOUR } },
+    ],
+  };
   assert.deepEqual(
-    accountAtOpen({ chosen: "a", override: opened.newOverride, autoSwitch: true, accounts, histories: freed, now: later, model: FABLE, modelChecks: room }),
+    accountAtOpen({
+      chosen: "a",
+      override: opened.newOverride,
+      autoSwitch: true,
+      accounts,
+      histories: freed,
+      now: later,
+      model: FABLE,
+      modelChecks: room,
+    }),
     { account: "b", newOverride: null },
   );
 });
@@ -854,30 +1074,67 @@ test("C10: for an agent's model, an account at a general limit and the model's o
     fc.property(limits, limits, (a, b) => {
       const at = (m: number | null) => (m === null ? null : NOW + m * MINUTE);
       const histories = { a: [generalLimit(at(a.general))], b: [generalLimit(at(b.general))] };
-      const modelChecks: ModelChecks = { a: { [FABLE]: [fableLimit(at(a.model))] }, b: { [FABLE]: [fableLimit(at(b.model))] } };
+      const modelChecks: ModelChecks = {
+        a: { [FABLE]: [fableLimit(at(a.model))] },
+        b: { [FABLE]: [fableLimit(at(b.model))] },
+      };
       const ends = (l: typeof a) => {
         const both = [at(l.general), at(l.model)].filter((t): t is number => t !== null);
         return both.length > 0 ? Math.max(...both) : null;
       };
       const [endA, endB] = [ends(a), ends(b)];
       const fable = { model: FABLE, checks: modelChecks };
-      for (const [name, end] of [["a", endA], ["b", endB]] as const) {
+      for (const [name, end] of [
+        ["a", endA],
+        ["b", endB],
+      ] as const) {
         const state = stateFor(histories, name, NOW, fable);
-        assert.equal(state.kind === "limited" ? state.until : null, end, `${name} is free for FABLE at the later limit`);
+        assert.equal(
+          state.kind === "limited" ? state.until : null,
+          end,
+          `${name} is free for FABLE at the later limit`,
+        );
       }
       const accounts = [account("a"), account("b")];
-      const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW, model: FABLE, modelChecks });
+      const decision = decideSwitch({
+        from: "a",
+        autoSwitch: true,
+        accounts,
+        histories,
+        lastSwitchAt: null,
+        now: NOW,
+        model: FABLE,
+        modelChecks,
+      });
       if (endA === null) return assert.equal(decision.kind, "not-limited");
       if (endB !== null) {
         const firstFree = endB < endA ? { name: "b", at: endB } : { name: "a", at: endA };
         return assert.deepEqual(decision, { kind: "all-full", limitedUntil: endA, firstFree });
       }
       assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: endA });
-      const { newOverride } = accountAtOpen({ chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW, model: FABLE, modelChecks });
+      const { newOverride } = accountAtOpen({
+        chosen: "a",
+        override: null,
+        autoSwitch: true,
+        accounts,
+        histories,
+        now: NOW,
+        model: FABLE,
+        modelChecks,
+      });
       // The model is noted when its limit is what ends last, so the end of the move is judged with it.
       const byModel = a.model !== null && (a.general === null || a.model > a.general);
-      assert.deepEqual(newOverride, { account: "b", from: "a", until: endA, at: NOW, ...(byModel ? { model: FABLE } : {}) });
-      assert.ok(overrideHolds(newOverride!, { accounts, histories, now: endA - 1, model: null, modelChecks }), "the move holds until then");
+      assert.deepEqual(newOverride, {
+        account: "b",
+        from: "a",
+        until: endA,
+        at: NOW,
+        ...(byModel ? { model: FABLE } : {}),
+      });
+      assert.ok(
+        overrideHolds(newOverride!, { accounts, histories, now: endA - 1, model: null, modelChecks }),
+        "the move holds until then",
+      );
     }),
     params,
   );
@@ -914,16 +1171,21 @@ function decisionProblems(code: string): string[] {
   const inReopenRpc = (node: ts.Node) =>
     within(
       node,
-      (p) => ts.isCallExpression(p) && p.expression.getText() === "host.handle" && p.arguments[0]?.getText() === "claudeReopenRpc",
+      (p) =>
+        ts.isCallExpression(p) &&
+        p.expression.getText() === "host.handle" &&
+        p.arguments[0]?.getText() === "claudeReopenRpc",
     );
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const problems: string[] = [];
-  for (const name of [...ACTING, "decidedNow", "staleBecause", ...DECIDING]) if (!named(name)) problems.push(`no function ${name}`);
+  for (const name of [...ACTING, "decidedNow", "staleBecause", ...DECIDING])
+    if (!named(name)) problems.push(`no function ${name}`);
   const decided = nodes.find((n): n is ts.ClassDeclaration => ts.isClassDeclaration(n) && n.name?.text === "Decided");
   if (!decided) problems.push("Decided is no class of this file");
   else {
     if (decided.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) problems.push("Decided is exported");
-    if (!decided.members.some((m) => m.name !== undefined && ts.isPrivateIdentifier(m.name))) problems.push("Decided has no private field");
+    if (!decided.members.some((m) => m.name !== undefined && ts.isPrivateIdentifier(m.name)))
+      problems.push("Decided has no private field");
   }
   for (const node of nodes) {
     if ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) && node.type.getText() === "Decided") {
@@ -949,7 +1211,8 @@ function decisionProblems(code: string): string[] {
     if (fn.parameters[0]?.type?.getText() !== "Decided" && fn.parameters[1]?.type?.getText() !== "Decided") {
       problems.push(`${name} takes no Decided`);
     }
-    if (!nodesIn(fn).some((n) => ts.isCallExpression(n) && n.expression.getText() === "staleBecause")) problems.push(`${name} does not ask staleBecause`);
+    if (!nodesIn(fn).some((n) => ts.isCallExpression(n) && n.expression.getText() === "staleBecause"))
+      problems.push(`${name} does not ask staleBecause`);
   }
   for (const name of DECIDING) {
     const fn = named(name);
@@ -957,7 +1220,8 @@ function decisionProblems(code: string): string[] {
     for (const node of nodesIn(fn)) {
       if (!ts.isAwaitExpression(node)) continue;
       const awaited = node.expression;
-      if (!ts.isCallExpression(awaited) || awaited.expression.getText() !== "step") problems.push(`line ${line(node)}: an await in ${name} not through step`);
+      if (!ts.isCallExpression(awaited) || awaited.expression.getText() !== "step")
+        problems.push(`line ${line(node)}: an await in ${name} not through step`);
     }
   }
   return problems;
@@ -983,20 +1247,43 @@ test("C12: the decision rule's source check finds a decision made elsewhere, a r
   `;
   assert.deepEqual(decisionProblems(fine), []);
   const broken: Record<string, string> = {
-    "a Decided made outside decidedNow": fine.replace("async function resumeWaiting() {}", "async function resumeWaiting() { const d = new Decided('x'); }"),
+    "a Decided made outside decidedNow": fine.replace(
+      "async function resumeWaiting() {}",
+      "async function resumeWaiting() { const d = new Decided('x'); }",
+    ),
     "an assertion to Decided": fine.replace("return new Decided(agentId);", "return { agentId } as Decided;"),
-    "Decided is no class of this file": fine.replace("class Decided {", "interface Decided {").replace("readonly #byDecidedNow = true; constructor(readonly agentId: string) {}", "readonly agentId: string;"),
+    "Decided is no class of this file": fine
+      .replace("class Decided {", "interface Decided {")
+      .replace("readonly #byDecidedNow = true; constructor(readonly agentId: string) {}", "readonly agentId: string;"),
     "Decided is exported": fine.replace("class Decided", "export class Decided"),
     "Decided has no private field": fine.replace("readonly #byDecidedNow = true; ", ""),
-    ".reload( outside goOn": fine.replace("async function resumeWaiting() {}", "async function resumeWaiting() { paseo.agents.ref('x').reload(); }"),
-    ".send( outside goOn": fine.replace("async function accountForOpen() {}", "async function accountForOpen() { paseo.agents.ref('x').send('Continue.'); }"),
-    ".setOverride( with a value outside move": fine.replace('store.setOverride("x", null)', 'store.setOverride("x", next)'),
-    "an await in accountForOpen not through step": fine.replace("async function accountForOpen() {}", "async function accountForOpen() { await ready; }"),
+    ".reload( outside goOn": fine.replace(
+      "async function resumeWaiting() {}",
+      "async function resumeWaiting() { paseo.agents.ref('x').reload(); }",
+    ),
+    ".send( outside goOn": fine.replace(
+      "async function accountForOpen() {}",
+      "async function accountForOpen() { paseo.agents.ref('x').send('Continue.'); }",
+    ),
+    ".setOverride( with a value outside move": fine.replace(
+      'store.setOverride("x", null)',
+      'store.setOverride("x", next)',
+    ),
+    "an await in accountForOpen not through step": fine.replace(
+      "async function accountForOpen() {}",
+      "async function accountForOpen() { await ready; }",
+    ),
     "move takes no Decided": fine.replace("function move(decided: Decided,", "function move(decided: string,"),
-    "wait does not ask staleBecause": fine.replace("function wait(decided: Decided, waiting: Waiting) { if (staleBecause(decided)) return;", "function wait(decided: Decided, waiting: Waiting) {"),
+    "wait does not ask staleBecause": fine.replace(
+      "function wait(decided: Decided, waiting: Waiting) { if (staleBecause(decided)) return;",
+      "function wait(decided: Decided, waiting: Waiting) {",
+    ),
   };
   for (const [problem, code] of Object.entries(broken)) {
-    assert.ok(decisionProblems(code).some((p) => p.includes(problem)), `finds: ${problem} (${decisionProblems(code).join("; ")})`);
+    assert.ok(
+      decisionProblems(code).some((p) => p.includes(problem)),
+      `finds: ${problem} (${decisionProblems(code).join("; ")})`,
+    );
   }
 });
 
@@ -1010,7 +1297,10 @@ test("C12: a decision about an agent made outside decidedNow, by spreading an ol
     literal: "{ agentId, settings: decision.settings, changes: changesOf(agentId), waiting: store.waitingOf(agentId) }",
   };
   for (const [how, value] of Object.entries(made)) {
-    const edited = shipped.replace(anchor, `        const fresh: Decided = ${value};\n${anchor.replace("goOn(paseo, decision)", "goOn(paseo, fresh)")}`);
+    const edited = shipped.replace(
+      anchor,
+      `        const fresh: Decided = ${value};\n${anchor.replace("goOn(paseo, decision)", "goOn(paseo, fresh)")}`,
+    );
     const at = edited.split("\n").findIndex((l) => l.includes("const fresh: Decided"));
     const program = programOf([file], new Map([[file, edited]]));
     const errors = ts
@@ -1035,31 +1325,52 @@ function waitingWriteProblems(accounts: string, store: string): string[] {
     return false;
   };
   const nameOf = (n: ts.Node) =>
-    (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name && ts.isIdentifier(n.name) ? n.name.text : null;
+    (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name && ts.isIdentifier(n.name)
+      ? n.name.text
+      : null;
   const inFunction = (node: ts.Node, ...names: string[]) => within(node, (p) => names.includes(nameOf(p) ?? ""));
   const inHook = (node: ts.Node, hook: string) =>
-    within(node, (p) => ts.isCallExpression(p) && p.expression.getText() === "host.addHook" && p.arguments[0]?.getText() === JSON.stringify(hook));
+    within(
+      node,
+      (p) =>
+        ts.isCallExpression(p) &&
+        p.expression.getText() === "host.addHook" &&
+        p.arguments[0]?.getText() === JSON.stringify(hook),
+    );
   const a = parseSource("claude-accounts.ts", accounts);
-  const lineIn = (source: ts.SourceFile) => (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  const lineIn = (source: ts.SourceFile) => (node: ts.Node) =>
+    source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const line = lineIn(a);
   const nodes = nodesIn(a);
   for (const node of nodes) {
     if (!ts.isCallExpression(node)) continue;
     const callee = node.expression;
-    const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
-    if (method === "setWaiting") problems.push(`line ${line(node)}: .setWaiting( writes the waiting record without a compare`);
+    const method = ts.isPropertyAccessExpression(callee)
+      ? callee.name.text
+      : ts.isIdentifier(callee)
+        ? callee.text
+        : "";
+    if (method === "setWaiting")
+      problems.push(`line ${line(node)}: .setWaiting( writes the waiting record without a compare`);
     if (method === "replaceWaiting") {
       const fn = ["wait", "leave", "endWait"].find((name) => inFunction(node, name));
       if (!fn) problems.push(`line ${line(node)}: .replaceWaiting( outside wait, leave and endWait`);
       if (fn === "wait" || fn === "leave") {
-        const declared = nodes.find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === fn);
+        const declared = nodes.find(
+          (n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === fn,
+        );
         const decision = declared?.parameters.find((p) => p.type?.getText() === "Decided")?.name.getText();
         if (!decision || node.arguments[1]?.getText() !== `${decision}.waiting`) {
           problems.push(`line ${line(node)}: ${fn} replaces a wait other than the one its decision saw`);
         }
       }
     }
-    if (ts.isIdentifier(callee) && callee.text === "endWait" && !inFunction(node, "forget") && !inHook(node, "agent.turn.before")) {
+    if (
+      ts.isIdentifier(callee) &&
+      callee.text === "endWait" &&
+      !inFunction(node, "forget") &&
+      !inHook(node, "agent.turn.before")
+    ) {
       problems.push(`line ${line(node)}: endWait( outside forget and the agent.turn.before hook`);
     }
   }
@@ -1072,7 +1383,9 @@ function waitingWriteProblems(accounts: string, store: string): string[] {
       node.left.getText() === "this.waitingAgents" &&
       !inFunction(node, "load", "replaceWaiting")
     ) {
-      problems.push(`claude-store.ts line ${lineIn(s)(node)}: the waiting agents written outside load and replaceWaiting`);
+      problems.push(
+        `claude-store.ts line ${lineIn(s)(node)}: the waiting agents written outside load and replaceWaiting`,
+      );
     }
   }
   return problems;
@@ -1090,12 +1403,24 @@ test("C12: the store replaces an agent's wait only while the record there is the
   const second = { ...first, since: 2 };
   assert.equal(await store.replaceWaiting("agent-1", first, null), false, "nothing to take off where it does not wait");
   assert.equal(await store.replaceWaiting("agent-1", undefined, first), true, "a wait where there was none");
-  assert.equal(await store.replaceWaiting("agent-1", undefined, second), false, "not over a wait the caller did not see");
+  assert.equal(
+    await store.replaceWaiting("agent-1", undefined, second),
+    false,
+    "not over a wait the caller did not see",
+  );
   assert.equal(await store.replaceWaiting("agent-1", { ...first }, null), false, "a record like it is not the record");
   assert.equal(store.waitingOf("agent-1"), first);
   assert.equal(await store.replaceWaiting("agent-1", first, second), true, "the wait expected, replaced");
-  assert.equal(await store.replaceWaiting("agent-1", first, null), false, "the old record no longer takes the new one off");
-  assert.equal(store.waitingOf("constructor"), undefined, "an agent ID that names a property of every object does not wait");
+  assert.equal(
+    await store.replaceWaiting("agent-1", first, null),
+    false,
+    "the old record no longer takes the new one off",
+  );
+  assert.equal(
+    store.waitingOf("constructor"),
+    undefined,
+    "an agent ID that names a property of every object does not wait",
+  );
   const again = new ClaudeStore(new DataFolder(dir, { land: (write) => write() }), () => undefined);
   await again.load();
   assert.deepEqual(again.waiting(), { "agent-1": second }, "the file holds the last record written");
@@ -1118,17 +1443,47 @@ test("C12: the waiting record's source check finds a raw write, a write outside 
   `;
   assert.deepEqual(waitingWriteProblems(accounts, store), []);
   const broken: Record<string, [string, string]> = {
-    "writes the waiting record without a compare": [accounts.replace("async function resumeWaiting() {}", "async function resumeWaiting() { await store.setWaiting('x', null); }"), store],
-    ".replaceWaiting( outside wait, leave and endWait": [accounts.replace("async function resumeWaiting() {}", "async function resumeWaiting() { await store.replaceWaiting('x', store.waitingOf('x'), null); }"), store],
-    "leave replaces a wait other than the one its decision saw": [accounts.replace("store.replaceWaiting(decided.agentId, decided.waiting, null)", "store.replaceWaiting(decided.agentId, store.waitingOf(decided.agentId), null)"), store],
-    "wait replaces a wait other than the one its decision saw": [accounts.replace("decided.waiting, waiting)", "undefined, waiting)"), store],
-    "endWait( outside forget and the agent.turn.before hook": [accounts.replace("async function resumeWaiting() {}", "async function resumeWaiting() { await endWait('x'); }"), store],
+    "writes the waiting record without a compare": [
+      accounts.replace(
+        "async function resumeWaiting() {}",
+        "async function resumeWaiting() { await store.setWaiting('x', null); }",
+      ),
+      store,
+    ],
+    ".replaceWaiting( outside wait, leave and endWait": [
+      accounts.replace(
+        "async function resumeWaiting() {}",
+        "async function resumeWaiting() { await store.replaceWaiting('x', store.waitingOf('x'), null); }",
+      ),
+      store,
+    ],
+    "leave replaces a wait other than the one its decision saw": [
+      accounts.replace(
+        "store.replaceWaiting(decided.agentId, decided.waiting, null)",
+        "store.replaceWaiting(decided.agentId, store.waitingOf(decided.agentId), null)",
+      ),
+      store,
+    ],
+    "wait replaces a wait other than the one its decision saw": [
+      accounts.replace("decided.waiting, waiting)", "undefined, waiting)"),
+      store,
+    ],
+    "endWait( outside forget and the agent.turn.before hook": [
+      accounts.replace("async function resumeWaiting() {}", "async function resumeWaiting() { await endWait('x'); }"),
+      store,
+    ],
     "the store has a setWaiting": [accounts, store.replace("async load()", "setWaiting() { } async load()")],
-    "the waiting agents written outside load and replaceWaiting": [accounts, store.replace("async load()", "clear() { this.waitingAgents = {}; } async load()")],
+    "the waiting agents written outside load and replaceWaiting": [
+      accounts,
+      store.replace("async load()", "clear() { this.waitingAgents = {}; } async load()"),
+    ],
   };
   for (const [problem, [a, s]] of Object.entries(broken)) {
     const found = waitingWriteProblems(a, s);
-    assert.ok(found.some((p) => p.includes(problem)), `finds: ${problem} (${found.join("; ")})`);
+    assert.ok(
+      found.some((p) => p.includes(problem)),
+      `finds: ${problem} (${found.join("; ")})`,
+    );
   }
 });
 
@@ -1140,9 +1495,21 @@ test("C7: a waiting agent goes on only while automatic switching is on, and with
   const base = { waiting, override: null, accounts, histories, model: null, modelChecks: {}, now: NOW };
   const moved = resumeAccount({ ...base, chosen: "a", autoSwitch: true });
   assert.equal(moved?.account, "b", "it goes on with b");
-  assert.deepEqual(moved?.newOverride && { account: moved.newOverride.account, from: moved.newOverride.from }, { account: "b", from: "a" }, "as its move off a");
-  assert.deepEqual(resumeAccount({ ...base, chosen: "b", autoSwitch: true }), { account: "b", newOverride: null }, "b is its own account: no move");
+  assert.deepEqual(
+    moved?.newOverride && { account: moved.newOverride.account, from: moved.newOverride.from },
+    { account: "b", from: "a" },
+    "as its move off a",
+  );
+  assert.deepEqual(
+    resumeAccount({ ...base, chosen: "b", autoSwitch: true }),
+    { account: "b", newOverride: null },
+    "b is its own account: no move",
+  );
   for (const chosen of ["a", "b"]) {
-    assert.equal(resumeAccount({ ...base, chosen, autoSwitch: false }), null, `switching off: it waits, also when ${chosen}, its own account, has room`);
+    assert.equal(
+      resumeAccount({ ...base, chosen, autoSwitch: false }),
+      null,
+      `switching off: it waits, also when ${chosen}, its own account, has room`,
+    );
   }
 });

@@ -73,17 +73,30 @@ const byOp: Label = (call) => call.op;
  * between them is a read that sees the change (the decision should have refused), or is not one of the change's rest
  * window.
  */
-function actedOnOld(calls: readonly PacedCall[], at: number, acted: number, change: Change<never>, label: Label = byOp): string | null {
+function actedOnOld(
+  calls: readonly PacedCall[],
+  at: number,
+  acted: number,
+  change: Change<never>,
+  label: Label = byOp,
+): string | null {
   const between = calls.slice(at, acted).map(label);
   const outsideRest = (read: string) => change.seenBy.has(read) || !change.rest.has(read);
   return between.some(outsideRest) ? `after ${between.join(", ")}` : null;
 }
 
-const status = async (host: Host): Promise<string> => ((await host.rpc(jobStatusRpc.name, {})) as { state: string }).state;
+const status = async (host: Host): Promise<string> =>
+  ((await host.rpc(jobStatusRpc.name, {})) as { state: string }).state;
 
 // ---- The listener's routes ----
 
-const PAIR = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const PAIR = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 
 /** Every route of the listener, as `requests.ts` keys its handlers. */
 type Route = RequestSubject["route"];
@@ -104,13 +117,16 @@ async function readyToRoute(t: TestContext, seen: (call: PacedCall) => Promise<v
 }
 
 /** POST /message from agent-1 in Alpha to Beta. */
-const message = (part: Routed) => send(part.port, { headers: part.headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello" }) });
+const message = (part: Routed) =>
+  send(part.port, { headers: part.headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello" }) });
 
 /** A write of a thread record: a message's record or a reply's count, not the removal of a record. */
-const recordWrite = (call: PacedCall) => call.op === "agent.setMetadata" && (call.arg as Record<string, unknown> | undefined)?.[THREAD_KEY] != null;
+const recordWrite = (call: PacedCall) =>
+  call.op === "agent.setMetadata" && (call.arg as Record<string, unknown> | undefined)?.[THREAD_KEY] != null;
 
 /** The IDs a GET /schedules answer lists. */
-const listed = (answer: Reply): string[] => (JSON.parse(answer.body) as { schedules: Array<{ id: string }> }).schedules.map((s) => s.id);
+const listed = (answer: Reply): string[] =>
+  (JSON.parse(answer.body) as { schedules: Array<{ id: string }> }).schedules.map((s) => s.id);
 
 /** What a request came to: its answer (null when the connection was cut) and the log line its handler wrote. */
 interface Outcome {
@@ -143,7 +159,10 @@ interface RouteFlow {
   afterSender: string[];
 }
 
-const STAGE3_OFF = { what: "the project's stage 3 is switched off", make: (part: Routed) => part.settle({ agentSchedules: {} }) };
+const STAGE3_OFF = {
+  what: "the project's stage 3 is switched off",
+  make: (part: Routed) => part.settle({ agentSchedules: {} }),
+};
 const PAIR_REMOVED = { what: "the pair rule is removed", make: (part: Routed) => part.settle({ pairs: [] }) };
 
 async function oneSchedule(part: Routed): Promise<void> {
@@ -164,7 +183,8 @@ const ROUTES: Record<Route, RouteFlow> = {
       assert.ok(ops.includes("schedule.ls"), ops.join(", "));
     },
     forbidden: () => false,
-    givesOut: ({ answer, line }) => (answer === null ? / [1-9][0-9]* listed, /.test(line) : answer.status === 200 && listed(answer).length > 0),
+    givesOut: ({ answer, line }) =>
+      answer === null ? / [1-9][0-9]* listed, /.test(line) : answer.status === 200 && listed(answer).length > 0,
     rule: STAGE3_OFF,
     afterSender: ["settings.read"],
   },
@@ -218,7 +238,8 @@ const ROUTES: Record<Route, RouteFlow> = {
       const started = await message(part);
       assert.deepEqual([started.status, started.body], [202, JSON.stringify({ thread: "created-1" })]);
     },
-    run: (part) => send(part.port, { path: "/reply", headers: part.headers("created-1"), body: JSON.stringify({ text: "done" }) }),
+    run: (part) =>
+      send(part.port, { path: "/reply", headers: part.headers("created-1"), body: JSON.stringify({ text: "done" }) }),
     works: ({ answer }, ops) => {
       assert.equal(answer?.status, 202, answer?.body);
       assert.ok(ops.includes("agent.send"), ops.join(", "));
@@ -249,10 +270,23 @@ function routeChanges(flow: RouteFlow): Array<Change<Routed>> {
   // Each but the move is checked by the decisions' settings read and, right after it from memory, the token and badge.
   const bySettings = { seenBy: new Set(["settings.read"]), rest: new Set<string>() };
   return [
-    { what: "the sender is moved to another project", make: (part) => moveToOtherProject(part, flow.sender), seenBy: new Set(["sender.read"]), rest: new Set(flow.afterSender) },
+    {
+      what: "the sender is moved to another project",
+      make: (part) => moveToOtherProject(part, flow.sender),
+      seenBy: new Set(["sender.read"]),
+      rest: new Set(flow.afterSender),
+    },
     { what: flow.rule.what, make: flow.rule.make, ...bySettings },
-    { what: "a new service token is set", make: (part) => part.host.rpc(setTokenRpc.name, { token: "the-next-token" }), ...bySettings },
-    { what: "the job is turned off", make: (part) => switchJob(part, { activeIn: "not-here" }, "inactive"), ...bySettings },
+    {
+      what: "a new service token is set",
+      make: (part) => part.host.rpc(setTokenRpc.name, { token: "the-next-token" }),
+      ...bySettings,
+    },
+    {
+      what: "the job is turned off",
+      make: (part) => switchJob(part, { activeIn: "not-here" }, "inactive"),
+      ...bySettings,
+    },
   ];
 }
 
@@ -303,7 +337,12 @@ async function runRoute(t: TestContext, flow: RouteFlow, each: (part: Routed, in
   const lineOf = () =>
     part.host.logs
       .slice(from)
-      .find((line) => line.includes(` request from agent ${flow.sender} `) || line.includes(" request refused (") || line.includes(" request failed"));
+      .find(
+        (line) =>
+          line.includes(` request from agent ${flow.sender} `) ||
+          line.includes(" request refused (") ||
+          line.includes(" request failed"),
+      );
   rec.start();
   const answer = await flow.run(part).catch(() => null);
   await until(() => lineOf() !== undefined, "the request's handler wrote its log line");
@@ -341,11 +380,17 @@ for (const flow of Object.values(ROUTES)) {
           reached.set(change.what, reached.get(change.what)! + 1);
           const acted = calls.flatMap((call, index) => (index >= at && flow.forbidden(call) ? [index] : []));
           if (flow.givesOut(outcome)) acted.push(calls.length);
-          for (const w of acted) assert.equal(actedOnOld(calls, at, w, change, label), null, `call ${w}: ${calls.map(label).join(", ")}; ${outcome.line}`);
+          for (const w of acted)
+            assert.equal(
+              actedOnOld(calls, at, w, change, label),
+              null,
+              `call ${w}: ${calls.map(label).join(", ")}; ${outcome.line}`,
+            );
         });
       }
     }
-    for (const change of changes) assert.equal(reached.get(change.what), length, `${change.what}: made before every call`);
+    for (const change of changes)
+      assert.equal(reached.get(change.what), length, `${change.what}: made before every call`);
   });
 }
 
@@ -468,25 +513,59 @@ for (const flow of KEY_FLOWS) {
 
 test("the check: an answer or write after a call outside the rest window, or after a read that sees the change, acts on the old state", () => {
   const call = (read: string): PacedCall =>
-    read === "sender.read" ? { op: "agent.refresh", id: "agent-1" } : read === "agent.read" ? { op: "agent.refresh", id: "agent-2" } : { op: read };
+    read === "sender.read"
+      ? { op: "agent.refresh", id: "agent-1" }
+      : read === "agent.read"
+        ? { op: "agent.refresh", id: "agent-2" }
+        : { op: read };
   const calls = (...reads: string[]) => reads.map(call);
   const label = routeLabel("agent-1");
   const [moved, stage3Off, token, back] = routeChanges(ROUTES.list);
-  assert.equal(actedOnOld(calls("sender.read", "settings.read", "schedule.ls"), 1, 3, moved!, label), "after settings.read, schedule.ls");
+  assert.equal(
+    actedOnOld(calls("sender.read", "settings.read", "schedule.ls"), 1, 3, moved!, label),
+    "after settings.read, schedule.ls",
+  );
   assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 2, 3, moved!, label), null);
-  assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 1, 3, moved!, label), "after sender.read, settings.read");
-  assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 2, 3, stage3Off!, label), "after settings.read");
+  assert.equal(
+    actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 1, 3, moved!, label),
+    "after sender.read, settings.read",
+  );
+  assert.equal(
+    actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 2, 3, stage3Off!, label),
+    "after settings.read",
+  );
   assert.equal(actedOnOld(calls("schedule.ls", "sender.read", "settings.read"), 3, 3, token!, label), null);
   // The wait in the project's queue is no read of any rest window.
-  assert.equal(actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 1, 2, moved!, label), "after queue.ahead");
-  assert.equal(actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 2, 3, back!, label), "after settings.read");
+  assert.equal(
+    actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 1, 2, moved!, label),
+    "after queue.ahead",
+  );
+  assert.equal(
+    actedOnOld(calls("sender.read", "queue.ahead", "settings.read"), 2, 3, back!, label),
+    "after settings.read",
+  );
   // A message's write into its agent reads that agent after the sender: in the rest window of a move of the sender.
   const [messageMoved] = routeChanges(ROUTES.message);
-  assert.equal(actedOnOld(calls("sender.read", "agent.read", "settings.read", "agent.send"), 1, 3, messageMoved!, label), null);
-  assert.equal(actedOnOld(calls("sender.read", "agent.read", "settings.read", "agent.send"), 0, 3, messageMoved!, label), "after sender.read, agent.read, settings.read");
+  assert.equal(
+    actedOnOld(calls("sender.read", "agent.read", "settings.read", "agent.send"), 1, 3, messageMoved!, label),
+    null,
+  );
+  assert.equal(
+    actedOnOld(calls("sender.read", "agent.read", "settings.read", "agent.send"), 0, 3, messageMoved!, label),
+    "after sender.read, agent.read, settings.read",
+  );
   const turningOff = KEY_FLOWS[0]!.change;
-  assert.equal(actedOnOld(calls("settings.read", "settings.read", "keys.queued", "keys.write"), 2, 3, turningOff), "after keys.queued");
+  assert.equal(
+    actedOnOld(calls("settings.read", "settings.read", "keys.queued", "keys.write"), 2, 3, turningOff),
+    "after keys.queued",
+  );
   // A check asked when the change was queued, not at its turn: the write after the change ahead acts on the old state.
-  assert.equal(actedOnOld(calls("settings.read", "keys.queued", "ahead.write", "keys.write"), 2, 3, turningOff), "after ahead.write");
-  assert.equal(actedOnOld(calls("settings.read", "keys.queued", "settings.read", "keys.write"), 3, 3, turningOff), null);
+  assert.equal(
+    actedOnOld(calls("settings.read", "keys.queued", "ahead.write", "keys.write"), 2, 3, turningOff),
+    "after ahead.write",
+  );
+  assert.equal(
+    actedOnOld(calls("settings.read", "keys.queued", "settings.read", "keys.write"), 3, 3, turningOff),
+    null,
+  );
 });

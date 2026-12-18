@@ -30,9 +30,16 @@ test("readPrivateFile reads a file up to its limit whole, and refuses one past i
  * Makes every file handle's stat answer the size first and then append `grow` to `path`, as another process appending
  * between the two; counts the bytes the handles' reads return. Undone after the test.
  */
-async function growsAfterStat(t: { after(fn: () => void): void }, path: string, grow: string): Promise<{ bytesRead: number }> {
+async function growsAfterStat(
+  t: { after(fn: () => void): void },
+  path: string,
+  grow: string,
+): Promise<{ bytesRead: number }> {
   const probe = await open(path, "r");
-  const proto = Object.getPrototypeOf(probe) as { stat: (...args: unknown[]) => Promise<unknown>; read: (...args: unknown[]) => Promise<{ bytesRead: number }> };
+  const proto = Object.getPrototypeOf(probe) as {
+    stat: (...args: unknown[]) => Promise<unknown>;
+    read: (...args: unknown[]) => Promise<{ bytesRead: number }>;
+  };
   await probe.close();
   const { stat, read } = proto;
   const counted = { bytesRead: 0 };
@@ -57,7 +64,10 @@ test("readPrivateFile refuses a file that grows past its limit after the size ch
   const path = join(scratch(t), "grows");
   writeFileSync(path, "x".repeat(MAX), { mode: 0o600 });
   const counted = await growsAfterStat(t, path, "y".repeat(1024 * 1024));
-  await assert.rejects(readPrivateFile(path, undefined, MAX, () => new Error("too large")), /too large/);
+  await assert.rejects(
+    readPrivateFile(path, undefined, MAX, () => new Error("too large")),
+    /too large/,
+  );
   assert.ok(counted.bytesRead <= MAX + 1, `read ${counted.bytesRead} bytes`);
 });
 

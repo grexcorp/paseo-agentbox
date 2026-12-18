@@ -22,7 +22,16 @@ function install() {
   console.log(`installing @getpaseo/server@${version} into ${dir}`);
   execFileSync(
     "npm",
-    ["install", "--prefix", dir, "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error", `@getpaseo/server@${version}`],
+    [
+      "install",
+      "--prefix",
+      dir,
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--loglevel=error",
+      `@getpaseo/server@${version}`,
+    ],
     { stdio: "inherit" },
   );
 }

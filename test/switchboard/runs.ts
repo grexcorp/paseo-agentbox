@@ -3,7 +3,16 @@
 // `test/runs.ts`; the part starts through `startPart` instead of Switchboard's `createPlugin`.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { TestContext } from "node:test";
-import { answer, openPart, prompt, startPart, type FakeAgent, type Host, type PacedCall, type PartOptions } from "./harness";
+import {
+  answer,
+  openPart,
+  prompt,
+  startPart,
+  type FakeAgent,
+  type Host,
+  type PacedCall,
+  type PartOptions,
+} from "./harness";
 
 export const NOW = "2026-12-04T08:30:00.000Z";
 export const RUN_RECORD_KEY = "switchboard/handled";
@@ -16,7 +25,8 @@ const ONE_SCHEDULE = { schedules: [{ scheduleId: "sched-1", push: true }] };
  * itself; anything but a plain object stays as it is (an invalid document stays invalid).
  */
 export function active(settings: unknown): unknown {
-  if (typeof settings !== "object" || settings === null || Array.isArray(settings) || "activeIn" in settings) return settings;
+  if (typeof settings !== "object" || settings === null || Array.isArray(settings) || "activeIn" in settings)
+    return settings;
   return { ...settings, activeIn: "agent-vault" };
 }
 
@@ -26,7 +36,11 @@ const partOptions = (settings: unknown, deps: PartOptions["deps"]): PartOptions 
 });
 
 /** The part on a fake host with `settings` (made active, see `active`), stopped when the test ends. */
-export async function start(t: TestContext, settings: unknown = ONE_SCHEDULE, deps: PartOptions["deps"] = {}): Promise<Host> {
+export async function start(
+  t: TestContext,
+  settings: unknown = ONE_SCHEDULE,
+  deps: PartOptions["deps"] = {},
+): Promise<Host> {
   return (await startPart(t, partOptions(settings, deps))).host;
 }
 
@@ -34,7 +48,10 @@ export async function start(t: TestContext, settings: unknown = ONE_SCHEDULE, de
  * The part on a fake host, stopped by `close`; for a test that starts one per generated case.
  * Within one test, close each before opening the next.
  */
-export async function open(settings: unknown = ONE_SCHEDULE, deps: PartOptions["deps"] = {}): Promise<{ host: Host; close(): Promise<void> }> {
+export async function open(
+  settings: unknown = ONE_SCHEDULE,
+  deps: PartOptions["deps"] = {},
+): Promise<{ host: Host; close(): Promise<void> }> {
   const { host, close } = await openPart(partOptions(settings, deps));
   return { host, close };
 }
@@ -50,7 +67,13 @@ export function addRun(host: Host, options: RunOptions = {}): FakeAgent {
   const id = over.id ?? "run-1";
   const workspaceId = "workspaceId" in over ? over.workspaceId : `ws-${id}`;
   if (workspaceId && !host.workspaces.has(workspaceId)) {
-    host.workspaces.set(workspaceId, { id: workspaceId, projectId: "prj-a", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
+    host.workspaces.set(workspaceId, {
+      id: workspaceId,
+      projectId: "prj-a",
+      projectName: "Alpha",
+      cwd: "/projects/alpha",
+      archivedAt: null,
+    });
   }
   const agent: FakeAgent = {
     id,
@@ -140,7 +163,11 @@ export const turnCall = (call: PacedCall): Promise<void> => turnTakes(call);
  * page of the agent list and each call handed in through `turnCall`. The calls of other work of the part meanwhile (stage 2's start, and what `each` sets
  * off) are left out. Resolves to the calls, in order.
  */
-export async function fireTurn(host: Host, event: unknown, each: (call: PacedCall, index: number) => Promise<void> | void = () => {}): Promise<PacedCall[]> {
+export async function fireTurn(
+  host: Host,
+  event: unknown,
+  each: (call: PacedCall, index: number) => Promise<void> | void = () => {},
+): Promise<PacedCall[]> {
   const calls: PacedCall[] = [];
   const seen = async (call: PacedCall) => {
     if (inTurn.getStore() === undefined) return;

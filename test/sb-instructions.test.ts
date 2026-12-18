@@ -15,20 +15,39 @@ const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", roo
 const GAMMA: FakeProject = { projectId: "prj_cccccccccccccccc", name: "Gamma", rootPath: "/projects/gamma" };
 const DELTA: FakeProject = { projectId: "prj_dddddddddddddddd", name: "Delta", rootPath: "/projects/delta" };
 
-const rule = (from: FakeProject, to: FakeProject) => ({ fromProject: from.projectId, toProject: to.projectId, provider: "claude", model: "opus" });
+const rule = (from: FakeProject, to: FakeProject) => ({
+  fromProject: from.projectId,
+  toProject: to.projectId,
+  provider: "claude",
+  model: "opus",
+});
 
 // A free port: the part does the job, and so hands out badges and instructions, only once it holds the port (TK4).
 const PORT = await freePort();
-const BASE = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: PORT, pairs: [rule(ALPHA, BETA), rule(ALPHA, GAMMA)] };
+const BASE = {
+  stage2Enabled: true,
+  listenAddress: "127.0.0.1",
+  listenPort: PORT,
+  pairs: [rule(ALPHA, BETA), rule(ALPHA, GAMMA)],
+};
 
 /** Stage 2 on with `settings`, the four projects listed, and one workspace per project (`ws-<name>`). */
 async function ready(t: TestContext, settings: Record<string, unknown> = BASE, limits: Record<string, number> = {}) {
   const { host } = await start(t, settings, { limits });
   for (const p of [ALPHA, BETA, GAMMA, DELTA]) {
     host.projects.set(p.projectId, p);
-    host.workspaces.set(`ws-${p.name}`, { id: `ws-${p.name}`, projectId: p.projectId, projectName: p.name, cwd: p.rootPath, archivedAt: null });
+    host.workspaces.set(`ws-${p.name}`, {
+      id: `ws-${p.name}`,
+      projectId: p.projectId,
+      projectName: p.name,
+      cwd: p.rootPath,
+      archivedAt: null,
+    });
   }
-  await waitFor(async () => (await host.open(openRequest("probe"))).env[BADGE_VARIABLE] !== undefined, "stage 2 applied");
+  await waitFor(
+    async () => (await host.open(openRequest("probe"))).env[BADGE_VARIABLE] !== undefined,
+    "stage 2 applied",
+  );
   /** Opens agent `agentId` in project `p`'s workspace; resolves to the request as the hooks left it. */
   const open = (agentId: string, p: FakeProject, over: Record<string, unknown> = {}) =>
     host.open(openRequest(agentId, { workspaceId: `ws-${p.name}`, cwd: p.rootPath, ...over }));
@@ -56,7 +75,10 @@ test("an agent in a sending project gets the text with the projects it may messa
 test("an agent in a target project learns how to reply", async (t) => {
   const { open } = await ready(t);
   const text = textOf(await open("agent-2", BETA));
-  assert.ok(text !== null && text.includes(`POST http://127.0.0.1:${PORT}/reply`) && !text.includes("/message"), String(text));
+  assert.ok(
+    text !== null && text.includes(`POST http://127.0.0.1:${PORT}/reply`) && !text.includes("/message"),
+    String(text),
+  );
 });
 
 test("an agent in a project without an allowed pair rule gets no text, only its badge", async (t) => {
@@ -88,7 +110,10 @@ test("Paseo 0.18.2: the open gets the badge and the text, and the result has no 
 
 test("Paseo 0.21.0: the open gets the badge and the text, and its read-only capabilities come back unchanged", async (t) => {
   const { host, open } = await ready(t);
-  for (const [agentId, p] of [["agent-1", ALPHA], ["agent-4", DELTA]] as const) {
+  for (const [agentId, p] of [
+    ["agent-1", ALPHA],
+    ["agent-4", DELTA],
+  ] as const) {
     const opened = await open(agentId, p, { capabilities: CAPABILITIES });
     assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, agentId));
     assert.deepEqual(opened.capabilities, CAPABILITIES);
@@ -183,8 +208,14 @@ test("the messages screen gets a project's text as an agent there would get it, 
   const { host, open } = await ready(t);
   const opened = textOf(await open("agent-1", ALPHA));
   const before = host.calls.length;
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), { told: "text", text: opened });
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), { told: "none", why: "nothing" });
+  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), {
+    told: "text",
+    text: opened,
+  });
+  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), {
+    told: "none",
+    why: "nothing",
+  });
   assert.deepEqual([...new Set(host.calls.slice(before).map((c) => c.op))], ["projects.list"]);
   const shown = JSON.stringify(await host.rpc(instructionsRpc.name, { projectId: BETA.projectId }));
   assert.ok(!shown.includes(badgeOf(host, "agent-1")), "no badge value");
@@ -199,23 +230,41 @@ test("C-3: the messages screen is told why a project with routes gets no text: m
   assert.deepEqual(await told(), { told: "none", why: "no-address" });
   // Both targets of Alpha's routes under a name Paseo lists twice: the text could name none of them.
   await host.setSettings(BASE);
-  host.projects.set("prj_eeeeeeeeeeeeeeee", { projectId: "prj_eeeeeeeeeeeeeeee", name: "Beta", rootPath: "/projects/beta2" });
-  host.projects.set("prj_ffffffffffffffff", { projectId: "prj_ffffffffffffffff", name: "Gamma", rootPath: "/projects/gamma2" });
+  host.projects.set("prj_eeeeeeeeeeeeeeee", {
+    projectId: "prj_eeeeeeeeeeeeeeee",
+    name: "Beta",
+    rootPath: "/projects/beta2",
+  });
+  host.projects.set("prj_ffffffffffffffff", {
+    projectId: "prj_ffffffffffffffff",
+    name: "Gamma",
+    rootPath: "/projects/gamma2",
+  });
   assert.deepEqual(await told(), { told: "none", why: "no-target" });
 });
 
 test("the messages screen is told the settings could not be read, with a log line, rather than no text", async (t) => {
   const { host } = await ready(t);
   host.fail.settingsRead = true;
-  await assert.rejects(host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), { message: rpcError.settingsUnread().message });
-  assert.ok(host.logs.some((line) => line.includes(`${instructionsRpc.name} failed`)), host.logs.join("\n"));
+  await assert.rejects(host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), {
+    message: rpcError.settingsUnread().message,
+  });
+  assert.ok(
+    host.logs.some((line) => line.includes(`${instructionsRpc.name} failed`)),
+    host.logs.join("\n"),
+  );
 });
 
 // The remaining cases of Switchboard's `test/instructions.test.ts`, through the open hook.
 test("only allowed rules count: doubled rules, an incomplete rule and a pair within the project with its switch off list nothing", async (t) => {
   const settings = {
     ...BASE,
-    pairs: [rule(ALPHA, BETA), { ...rule(ALPHA, BETA), model: "sonnet" }, { ...rule(ALPHA, GAMMA), model: "" }, rule(ALPHA, ALPHA)],
+    pairs: [
+      rule(ALPHA, BETA),
+      { ...rule(ALPHA, BETA), model: "sonnet" },
+      { ...rule(ALPHA, GAMMA), model: "" },
+      rule(ALPHA, ALPHA),
+    ],
   };
   const { open } = await ready(t, settings);
   assert.equal(textOf(await open("agent-1", ALPHA)), null);
@@ -223,14 +272,22 @@ test("only allowed rules count: doubled rules, an incomplete rule and a pair wit
 });
 
 test("a pair within the project with its switch on lists the project itself and tells how to reply", async (t) => {
-  const { open } = await ready(t, { ...BASE, pairs: [rule(ALPHA, ALPHA)], allowSameProject: { [ALPHA.projectId]: true } });
+  const { open } = await ready(t, {
+    ...BASE,
+    pairs: [rule(ALPHA, ALPHA)],
+    allowSameProject: { [ALPHA.projectId]: true },
+  });
   const text = textOf(await open("agent-1", ALPHA));
   assert.ok(text !== null && text.includes("Projects: Alpha.") && text.includes("/reply"), String(text));
 });
 
 test("a target whose name Paseo lists twice is left out, since a message to it is refused", async (t) => {
   const { host, open } = await ready(t);
-  host.projects.set("prj_eeeeeeeeeeeeeeee", { projectId: "prj_eeeeeeeeeeeeeeee", name: "Gamma", rootPath: "/projects/gamma2" });
+  host.projects.set("prj_eeeeeeeeeeeeeeee", {
+    projectId: "prj_eeeeeeeeeeeeeeee",
+    name: "Gamma",
+    rootPath: "/projects/gamma2",
+  });
   const text = textOf(await open("agent-1", ALPHA));
   assert.ok(text !== null && text.includes("Projects: Beta.") && !text.includes("Gamma"), String(text));
 });
@@ -243,7 +300,12 @@ test("the address for agents, when set, is the one the text names; empty means t
 });
 
 test("an address for agents that is not a plain http or https origin names nothing: no text", async (t) => {
-  for (const agentAddress of ["ftp://example.com", "http://user:pw@example.com", "https://example.com/path", "example.com"]) {
+  for (const agentAddress of [
+    "ftp://example.com",
+    "http://user:pw@example.com",
+    "https://example.com/path",
+    "example.com",
+  ]) {
     // A port of its own: the parts started before hold theirs until the test ends.
     const { open } = await ready(t, { ...BASE, agentAddress, listenPort: await freePort() });
     assert.equal(textOf(await open("agent-1", ALPHA)), null, agentAddress);
@@ -271,7 +333,11 @@ const SCHEDULING = {
       cap: 2,
       minIntervalMinutes: 60,
       maxExpiryDays: 14,
-      allowed: [{ provider: "claude/opus", mode: "plan" }, { provider: "", mode: "" }, { provider: "codex/gpt-5", mode: "auto" }],
+      allowed: [
+        { provider: "claude/opus", mode: "plan" },
+        { provider: "", mode: "" },
+        { provider: "codex/gpt-5", mode: "auto" },
+      ],
     },
     [GAMMA.projectId]: { enabled: false, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] },
   },
@@ -287,7 +353,8 @@ test("an agent in a project that allows schedules set by agents learns the endpo
   assert.ok(line.includes(`POST http://127.0.0.1:${PORT}/schedules`), line);
   assert.ok(line.includes(`GET http://127.0.0.1:${PORT}/schedules`), line);
   assert.ok(line.includes(`DELETE http://127.0.0.1:${PORT}/schedules/<id>`), line);
-  for (const field of ['"prompt"', '"cron"', '"timezone"', '"expiresIn"', '"provider"', '"mode"', '"name"']) assert.ok(line.includes(field), field);
+  for (const field of ['"prompt"', '"cron"', '"timezone"', '"expiresIn"', '"provider"', '"mode"', '"name"'])
+    assert.ok(line.includes(field), field);
   assert.ok(line.includes("at most 2 at a time"), line);
   assert.equal(line.split(". ").length, 1, "one sentence");
   assert.ok(line.includes("at least 60 minutes apart"), line);
@@ -299,7 +366,10 @@ test("an agent in a project that allows schedules set by agents learns the endpo
 });
 
 test("a project that allows schedules set by agents but approves no provider and mode is told none is approved yet", async (t) => {
-  const { open } = await ready(t, { ...SCHEDULING, agentSchedules: { [DELTA.projectId]: { ...SCHEDULING.agentSchedules[DELTA.projectId], allowed: [] } } });
+  const { open } = await ready(t, {
+    ...SCHEDULING,
+    agentSchedules: { [DELTA.projectId]: { ...SCHEDULING.agentSchedules[DELTA.projectId], allowed: [] } },
+  });
   const text = textOf(await open("agent-1", DELTA));
   assert.ok(text?.includes("none approved yet"), text ?? "no text");
 });
@@ -308,5 +378,8 @@ test("the messages screen shows the schedules line too", async (t) => {
   const { host, open } = await ready(t, SCHEDULING);
   const opened = textOf(await open("agent-1", DELTA));
   assert.ok(opened?.includes("/schedules"), opened ?? "no text");
-  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), { told: "text", text: opened });
+  assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), {
+    told: "text",
+    text: opened,
+  });
 });

@@ -77,7 +77,6 @@ const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
 const LEFTOVER_RETRY_MS = 5 * 60_000;
 
-
 export interface PluginDeps {
   /** Replaces the Infisical client, for tests. */
   createApi?: (settings: Settings) => VaultApi & Pick<InfisicalClient, "listServices">;
@@ -128,7 +127,10 @@ export function computeHostId(env: NodeJS.ProcessEnv = process.env): string {
     // Keep the configured path.
   }
   const hash = createHash("sha256").update(resolved).digest("hex").slice(0, 8);
-  const name = hostname().replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60) || "host";
+  const name =
+    hostname()
+      .replace(/[^A-Za-z0-9._-]/g, "-")
+      .slice(0, 60) || "host";
   return `${name}-${hash}`;
 }
 
@@ -252,12 +254,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
-  const proxyCa = new ProxyCaStore(
-    data,
-    deps.fetchCa ?? fetchProxyCa,
-    now,
-    log,
-    () => (connection && !connection.settings.caFile ? connection.settings.proxyUrl : null),
+  const proxyCa = new ProxyCaStore(data, deps.fetchCa ?? fetchProxyCa, now, log, () =>
+    connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
   );
   const credentials = new CredentialStore(data);
   let credentialGeneration = 0;
@@ -300,7 +298,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /** Fetches the proxy's CA when launches need it and none is stored or the stored one is old. */
   function refreshCaIfDue(s: Settings | null): void {
     if (!s || s.caFile || !s.proxyUrl || proxyUrlProblem(s.proxyUrl) || !proxyCa.due(s.proxyUrl)) return;
-    void proxyCa.refresh(s.proxyUrl).catch((error: Error) => log(`could not fetch the proxy's CA: ${logPart(error.message)}`));
+    void proxyCa
+      .refresh(s.proxyUrl)
+      .catch((error: Error) => log(`could not fetch the proxy's CA: ${logPart(error.message)}`));
   }
 
   /**
@@ -336,7 +336,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     void manager
       .revokeChanged("the assigned services changed", touched)
       .then((list) => {
-        for (const r of list) log(`assignment of project ${logPart(r.projectId)} changed; revoked ${logPart(r.revoked)} session(s)`);
+        for (const r of list)
+          log(`assignment of project ${logPart(r.projectId)} changed; revoked ${logPart(r.revoked)} session(s)`);
       })
       .catch((error: Error) => log(`could not revoke after an assignment change: ${logPart(error.message)}`));
   }
@@ -365,7 +366,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const r = await manager.revokeAll("the Infisical connection changed");
       if (r.revoked > 0) log(`revoked ${logPart(r.revoked)} session(s) after a connection change`);
       if (r.failed > 0) {
-        log(`${logPart(r.failed)} session(s) of the previous connection could not be revoked; they stay valid until they expire unless a retry succeeds`);
+        log(
+          `${logPart(r.failed)} session(s) of the previous connection could not be revoked; they stay valid until they expire unless a retry succeeds`,
+        );
       }
     }
     const next = await savedOr(fallback);
@@ -387,11 +390,19 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // After each read, sessions that hold a service the list no longer gives them are revoked.
     const vault: Vault = {
       api,
-      catalog: new Catalog((signal) => api.listServices(signal), now, undefined, () => {
-        void manager.revokeWider(vault).then((list) => {
-          for (const r of list) log(`a service left the assignment of project ${logPart(r.projectId)}; revoked ${logPart(r.revoked)} session(s)`);
-        });
-      }),
+      catalog: new Catalog(
+        (signal) => api.listServices(signal),
+        now,
+        undefined,
+        () => {
+          void manager.revokeWider(vault).then((list) => {
+            for (const r of list)
+              log(
+                `a service left the assignment of project ${logPart(r.projectId)}; revoked ${logPart(r.revoked)} session(s)`,
+              );
+          });
+        },
+      ),
     };
     return vault;
   }
@@ -461,7 +472,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     try {
       return (await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, "timeout")).untrusted;
     } catch {
-      return untrusted.ready().then(() => untrusted.has(workspaceId), () => true);
+      return untrusted.ready().then(
+        () => untrusted.has(workspaceId),
+        () => true,
+      );
     }
   }
 
@@ -582,64 +596,88 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   }
 
-  host.addHook("agent.open.before", async ({ request }, { paseo }) => {
-    if (request.purpose === "history") return undefined;
-    // The Claude account and the session are decided side by side; neither waits for the other.
-    const [account, granted] = await Promise.all([
-      claude.accountForOpen(paseo, request).catch((error: Error) => {
-        log(`no Claude account for agent ${logPart(request.agentId)}: ${logPart(error.message)}`);
-        return null;
-      }),
-      grant(paseo, request.workspaceId, request.env),
-    ]);
-    if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
-    else manager.untrackAgent(request.agentId);
-    if (!granted && !account) return undefined;
-    const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
-    return { ...request, env };
-  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) });
+  host.addHook(
+    "agent.open.before",
+    async ({ request }, { paseo }) => {
+      if (request.purpose === "history") return undefined;
+      // The Claude account and the session are decided side by side; neither waits for the other.
+      const [account, granted] = await Promise.all([
+        claude.accountForOpen(paseo, request).catch((error: Error) => {
+          log(`no Claude account for agent ${logPart(request.agentId)}: ${logPart(error.message)}`);
+          return null;
+        }),
+        grant(paseo, request.workspaceId, request.env),
+      ]);
+      if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
+      else manager.untrackAgent(request.agentId);
+      if (!granted && !account) return undefined;
+      const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
+      return { ...request, env };
+    },
+    { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) },
+  );
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
-  host.addHook("terminal.create.before", async ({ request }, { paseo }) => {
-    claude.seen(paseo);
-    const granted = await grant(paseo, request.workspaceId, request.env);
-    if (!granted) return undefined;
-    manager.trackTerminal(granted.projectId, granted.session.id);
-    return { ...request, env: granted.env };
-  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget });
-  host.addHook("command.run.before", async ({ request }, { paseo }) => {
-    claude.seen(paseo);
-    const granted = await grant(paseo, request.workspaceId, request.env);
-    if (!granted) return undefined;
-    return { ...request, env: granted.env };
-  }, { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget });
-  host.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
-    claude.seen(paseo);
-    if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-    await answerWithin(stop, onLater.timer, NOTE_BOUND_MS, async () => {
-      // Remember it across restarts in two places; Paseo tells plugins only at creation.
-      const [file, metadata] = await Promise.allSettled([
-        untrusted.add(workspace.id),
-        paseo.workspaces.ref(workspace.id).setMetadata({ [UNTRUSTED_KEY]: true }),
-      ]);
-      if (file.status === "rejected" && metadata.status === "rejected") {
-        log(
-          `could not record workspace ${logPart(workspace.id)} as untrusted; it gets no session until the plugin restarts: ` +
-            `${logPart((file.reason as Error).message)}`,
-        );
-      }
-    });
-  }, { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS, clock: onLater });
-  host.addHook("agent.close.after", async ({ agent }, { paseo }) => {
-    claude.seen(paseo);
-    manager.untrackAgent(agent.id);
-    claude.untrack(agent.id);
-  }, { budgetMs: NOTE_SHARE_MS, boundMs: 0 });
-  host.addHook("agent.archive.after", async ({ agent }, { paseo }) => {
-    claude.seen(paseo);
-    manager.untrackAgent(agent.id);
-    claude.forget(agent.id);
-  }, { budgetMs: NOTE_SHARE_MS, boundMs: 0 });
+  host.addHook(
+    "terminal.create.before",
+    async ({ request }, { paseo }) => {
+      claude.seen(paseo);
+      const granted = await grant(paseo, request.workspaceId, request.env);
+      if (!granted) return undefined;
+      manager.trackTerminal(granted.projectId, granted.session.id);
+      return { ...request, env: granted.env };
+    },
+    { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget },
+  );
+  host.addHook(
+    "command.run.before",
+    async ({ request }, { paseo }) => {
+      claude.seen(paseo);
+      const granted = await grant(paseo, request.workspaceId, request.env);
+      if (!granted) return undefined;
+      return { ...request, env: granted.env };
+    },
+    { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget },
+  );
+  host.addHook(
+    "workspace.create.after",
+    async ({ workspace }, { paseo }) => {
+      claude.seen(paseo);
+      if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
+      await answerWithin(stop, onLater.timer, NOTE_BOUND_MS, async () => {
+        // Remember it across restarts in two places; Paseo tells plugins only at creation.
+        const [file, metadata] = await Promise.allSettled([
+          untrusted.add(workspace.id),
+          paseo.workspaces.ref(workspace.id).setMetadata({ [UNTRUSTED_KEY]: true }),
+        ]);
+        if (file.status === "rejected" && metadata.status === "rejected") {
+          log(
+            `could not record workspace ${logPart(workspace.id)} as untrusted; it gets no session until the plugin restarts: ` +
+              `${logPart((file.reason as Error).message)}`,
+          );
+        }
+      });
+    },
+    { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS, clock: onLater },
+  );
+  host.addHook(
+    "agent.close.after",
+    async ({ agent }, { paseo }) => {
+      claude.seen(paseo);
+      manager.untrackAgent(agent.id);
+      claude.untrack(agent.id);
+    },
+    { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
+  );
+  host.addHook(
+    "agent.archive.after",
+    async ({ agent }, { paseo }) => {
+      claude.seen(paseo);
+      manager.untrackAgent(agent.id);
+      claude.forget(agent.id);
+    },
+    { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
+  );
   // The Switchboard part, after the vault's hooks: Paseo chains one plugin's handlers in the order they
   // were registered, so the part's handlers get the request the vault's made and only add to it.
   const switchboard = (deps.switchboard ?? createSwitchboard)(host, {
@@ -680,7 +718,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const vault = connection?.vault;
     if (vault) await withTimeout(vault.catalog.get(60_000), 5_000, "timeout").catch(() => undefined);
     manager.prune();
-    return { ...manager.status(projectId, connection), untrusted: workspaceId ? await isUntrusted(paseo, workspaceId) : false };
+    return {
+      ...manager.status(projectId, connection),
+      untrusted: workspaceId ? await isUntrusted(paseo, workspaceId) : false,
+    };
   });
 
   host.handle(revokeRpc, async ({ projectId }) => {
@@ -893,7 +934,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const readLimit = timeLimit(STOP_READ_MS, "stop read");
     const deadline = anySignal([signal, readLimit.signal]);
     // A read that throws at once counts as one that fails.
-    const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) => resolve(settingsHandle.read()));
+    const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) =>
+      resolve(settingsHandle.read()),
+    );
     const state = await untilAborted(reading, deadline.signal, "settings not read in time")
       .catch(() => null)
       .finally(() => {
@@ -913,7 +956,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stopUpkeep();
     // Not awaited: the stop's revocations do not wait for it.
     Promise.resolve(unsubscribe()).catch((error: unknown) =>
-      log(`could not end the settings subscription: ${logPart(error instanceof Error ? error.message : String(error))}`),
+      log(
+        `could not end the settings subscription: ${logPart(error instanceof Error ? error.message : String(error))}`,
+      ),
     );
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
@@ -953,7 +998,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // meanwhile. What is still under way when the time is up writes nothing and changes nothing in
     // Paseo once the stop is over.
     const written = stop.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
-    await untilAborted(Promise.all([written, claude.stop(), switchboard.close()]), limit.signal, "timeout").catch(() => undefined);
+    await untilAborted(Promise.all([written, claude.stop(), switchboard.close()]), limit.signal, "timeout").catch(
+      () => undefined,
+    );
     limit.clear();
     if (!r) {
       // The report never waits for the settings: the turn's decision if it is made, otherwise

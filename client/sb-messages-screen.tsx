@@ -2,9 +2,26 @@ import { useRef, useState, type ReactNode } from "react";
 import { Switch, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Loading, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  Loading,
+  SettingsInput,
+  SettingsRow,
+  SettingsSection,
+  SettingsSelect,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import { setTokenRpc } from "../shared/switchboard/rpc";
-import { setMessagesOn, setMessagesService, setPushLanguage, settingsDefinition, switchTo, turnOff, type MessagesChange, type PushLanguage, type Settings } from "../shared/switchboard/settings";
+import {
+  setMessagesOn,
+  setMessagesService,
+  setPushLanguage,
+  settingsDefinition,
+  switchTo,
+  turnOff,
+  type MessagesChange,
+  type PushLanguage,
+  type Settings,
+} from "../shared/switchboard/settings";
 import { cardLineColor, strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
@@ -45,7 +62,18 @@ import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CARD_RADIUS } from "./shapes";
 import { typeScale } from "./type-scale";
-import { AttentionCard, Button, Facts, Notice, StateDot, StatusPill, usePhone, WordSlot, type Fact, type Tone } from "./visuals";
+import {
+  AttentionCard,
+  Button,
+  Facts,
+  Notice,
+  StateDot,
+  StatusPill,
+  usePhone,
+  WordSlot,
+  type Fact,
+  type Tone,
+} from "./visuals";
 
 /*
  * The Messages tab: where the job is (Turn On, Turn Off), the switch of messages between projects, what they need, a
@@ -70,14 +98,25 @@ function Messages({ theme }: PluginSurfaceProps) {
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
-  const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(
+    values,
+    settings.status === "ready" ? (settings.revision ?? null) : null,
+  );
   const update = useSettingsUpdater<Settings>(settings);
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
 
   const header = (
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: scale.title, lineHeight: scale.titleLine, fontWeight: "700" }}>
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: theme.colors.foreground,
+          fontSize: scale.title,
+          lineHeight: scale.titleLine,
+          fontWeight: "700",
+        }}
+      >
         {TITLE_TEXT}
       </Text>
       <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{MESSAGES_TEXTS.intro}</Text>
@@ -118,7 +157,8 @@ function Messages({ theme }: PluginSurfaceProps) {
    * A change that may be refused, written in turn: null once written, else the one sentence why not (a refusal because
    * the job is not here in the phase's words, `phaseWorded`); undefined while another write runs.
    */
-  const writeInTurn = (change: (doc: Settings) => MessagesChange) => one(() => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved));
+  const writeInTurn = (change: (doc: Settings) => MessagesChange) =>
+    one(() => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved));
   /** A change that may be refused; a refusal or a failed write is said in one toast. */
   const write = (change: (doc: Settings) => MessagesChange) =>
     void writeInTurn(change).then((said) => {
@@ -176,7 +216,15 @@ function Messages({ theme }: PluginSurfaceProps) {
           label={THREADS_TEXTS.card.title}
           hint={threadsCard(reads.threads)}
           theme={theme}
-          end={<Button kind="plain" label={THREADS_TEXTS.card.open} icon="ChevronRight" onPress={nav.openThreads} theme={theme} />}
+          end={
+            <Button
+              kind="plain"
+              label={THREADS_TEXTS.card.open}
+              icon="ChevronRight"
+              onPress={nav.openThreads}
+              theme={theme}
+            />
+          }
         />
       </AttentionCard>
       <Advanced
@@ -223,17 +271,52 @@ function LineRow({
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
   const sizers = words.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
-  const shown = pill === undefined || pill === null ? null : <StatusPill tone={pill.tone} label={pill.word} theme={theme} />;
+  const shown =
+    pill === undefined || pill === null ? null : <StatusPill tone={pill.tone} label={pill.word} theme={theme} />;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        columnGap: 12,
+        rowGap: 10,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        minHeight: 56,
+      }}
+    >
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {leading}
-          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" }}>{label}</Text>
+          <Text
+            style={{
+              flexShrink: 1,
+              color: theme.colors.foreground,
+              fontSize: scale.base,
+              lineHeight: scale.baseLine,
+              fontWeight: "600",
+            }}
+          >
+            {label}
+          </Text>
         </View>
-        {hint !== null && hint !== "" ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{hint}</Text> : null}
+        {hint !== null && hint !== "" ? (
+          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{hint}</Text>
+        ) : null}
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", columnGap: 8, rowGap: 8, marginLeft: "auto", ...(phone ? { width: "100%" } : {}) }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          columnGap: 8,
+          rowGap: 8,
+          marginLeft: "auto",
+          ...(phone ? { width: "100%" } : {}),
+        }}
+      >
         {words.length > 0 ? (
           <View style={phone ? { marginRight: "auto" } : {}}>
             <WordSlot sizers={sizers} shown={shown} align={phone ? "flex-start" : "flex-end"} />
@@ -249,7 +332,17 @@ function LineRow({
  * The card of where the job is: the phase in one title and hint, its buttons (the last the main one) as the status RPC
  * answers; once the job is here the pill (Working, or the muted Off while messages are off) and More (Turn Off).
  */
-function JobCard({ view, busy, onAction, theme }: { view: JobCardView; busy: boolean; onAction(action: JobAction): void; theme: PluginTheme }) {
+function JobCard({
+  view,
+  busy,
+  onAction,
+  theme,
+}: {
+  view: JobCardView;
+  busy: boolean;
+  onAction(action: JobAction): void;
+  theme: PluginTheme;
+}) {
   const [open, setOpen] = useState(false);
   const actions = view.actions.map((action, index) => (
     <Button
@@ -276,7 +369,14 @@ function JobCard({ view, busy, onAction, theme }: { view: JobCardView; busy: boo
   const moreAction = ({ label, value, action }: { label: string; value: string; action: JobAction }): Fact => ({
     label,
     value,
-    action: <Button label={MESSAGES_TEXTS.job.actions[action]} disabled={busy} onPress={() => onAction(action)} theme={theme} />,
+    action: (
+      <Button
+        label={MESSAGES_TEXTS.job.actions[action]}
+        disabled={busy}
+        onPress={() => onAction(action)}
+        theme={theme}
+      />
+    ),
   });
   const facts: Fact[] = more === null ? [] : [moreAction(more.action)];
   return (
@@ -309,10 +409,27 @@ function JobCard({ view, busy, onAction, theme }: { view: JobCardView; busy: boo
 /** One item of the checklist: its label and what to do; at the right its pill and, in a slot every row keeps, its jump. */
 function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginTheme; onJump(tab: CheckJump): void }) {
   const sizers = CHECK_JUMPS.map((tab) => (
-    <Button key={tab} kind="plain" disabled label={CONNECTION_TEXTS.openIn(tab)} icon="ChevronRight" onPress={() => undefined} theme={theme} />
+    <Button
+      key={tab}
+      kind="plain"
+      disabled
+      label={CONNECTION_TEXTS.openIn(tab)}
+      icon="ChevronRight"
+      onPress={() => undefined}
+      theme={theme}
+    />
   ));
   const target = item.jump;
-  const jump = target === null ? null : <Button kind="plain" label={CONNECTION_TEXTS.openIn(target)} icon="ChevronRight" onPress={() => onJump(target)} theme={theme} />;
+  const jump =
+    target === null ? null : (
+      <Button
+        kind="plain"
+        label={CONNECTION_TEXTS.openIn(target)}
+        icon="ChevronRight"
+        onPress={() => onJump(target)}
+        theme={theme}
+      />
+    );
   return (
     <LineRow
       label={item.label}
@@ -348,7 +465,19 @@ interface AdvancedProps {
  * Advanced: the listener's typed fields with their own Save and Discard, the listener's state, the service token and
  * the two choices that save right away. It folds only with nothing unsaved (`advancedView`).
  */
-function Advanced({ values, phase, listener, token, services, locked, writing, writeInTurn, write, refreshToken, theme }: AdvancedProps) {
+function Advanced({
+  values,
+  phase,
+  listener,
+  token,
+  services,
+  locked,
+  writing,
+  writeInTurn,
+  write,
+  refreshToken,
+  theme,
+}: AdvancedProps) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>({});
@@ -370,7 +499,10 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
       return;
     }
     setDraft(afterSave(draft, done.saved));
-    if (done.refused.length > 0) toast.error(MESSAGES_TEXTS.savedRefused(done.refused.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")));
+    if (done.refused.length > 0)
+      toast.error(
+        MESSAGES_TEXTS.savedRefused(done.refused.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")),
+      );
   };
   return (
     <View style={{ gap: 14 }}>
@@ -384,7 +516,11 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
           onPress={() => setOpen(!open)}
           theme={theme}
         />
-        {view.hint !== null ? <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: typeScale(theme.fontSize).small }}>{view.hint}</Text> : null}
+        {view.hint !== null ? (
+          <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: typeScale(theme.fontSize).small }}>
+            {view.hint}
+          </Text>
+        ) : null}
       </View>
       {open ? (
         <>
@@ -397,7 +533,13 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
             <AttentionCard theme={theme} lines="strong" tone="neutral">
               <SettingsRow
                 label={MESSAGES_TEXTS.listenerStatus}
-                hint={listener.state === "read" ? listener.value.text : listener.state === "reading" ? MESSAGES_TEXTS.tile.checking : MESSAGES_TEXTS.listenerUnread}
+                hint={
+                  listener.state === "read"
+                    ? listener.value.text
+                    : listener.state === "reading"
+                      ? MESSAGES_TEXTS.tile.checking
+                      : MESSAGES_TEXTS.listenerUnread
+                }
               />
               {LISTENER_FIELDS.map((field) => {
                 const text = shownText(draft, values, field);
@@ -421,7 +563,14 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
                 <LineRow
                   label={MESSAGES_TEXTS.notSaved}
                   hint={changed.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")}
-                  end={<Button label={MESSAGES_TEXTS.saveLabel} disabled={locked} onPress={() => void saveFields()} theme={theme} />}
+                  end={
+                    <Button
+                      label={MESSAGES_TEXTS.saveLabel}
+                      disabled={locked}
+                      onPress={() => void saveFields()}
+                      theme={theme}
+                    />
+                  }
                   theme={theme}
                 />
                 <LineRow
@@ -444,7 +593,14 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
             ) : null}
           </SettingsSection>
           <SettingsSection title={MESSAGES_TEXTS.secretTitle}>
-            <TokenCard status={token} phase={phase} writing={writing} onTyped={setTokenTyped} onStored={refreshToken} theme={theme} />
+            <TokenCard
+              status={token}
+              phase={phase}
+              writing={writing}
+              onTyped={setTokenTyped}
+              onStored={refreshToken}
+              theme={theme}
+            />
           </SettingsSection>
           <SettingsSection title={MESSAGES_TEXTS.serviceTitle}>
             <AttentionCard theme={theme} lines="strong" tone="neutral">
@@ -460,7 +616,10 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
                 label={MESSAGES_TEXTS.language.label}
                 hint={MESSAGES_TEXTS.language.hint}
                 value={values.pushLanguage}
-                options={(["en", "de"] as const).map((language) => ({ label: MESSAGES_TEXTS.language.options[language], value: language }))}
+                options={(["en", "de"] as const).map((language) => ({
+                  label: MESSAGES_TEXTS.language.options[language],
+                  value: language,
+                }))}
                 disabled={locked}
                 onValueChange={(language) => write((doc) => setPushLanguage(doc, language))}
               />
@@ -475,8 +634,12 @@ function Advanced({ values, phase, listener, token, services, locked, writing, w
 /** The messages service's choices: none, then Agent Vault's services by name, and the one chosen when the list lacks it. */
 function serviceOptions(chosen: string | null, services: Known<readonly string[]>): { label: string; value: string }[] {
   const names = services.state === "read" ? [...services.value] : [];
-  const options = [{ label: MESSAGES_TEXTS.service.none, value: "" }, ...names.map((name) => ({ label: name, value: name }))];
-  if (chosen !== null && !names.includes(chosen)) options.push({ label: MESSAGES_TEXTS.service.notListed(chosen), value: chosen });
+  const options = [
+    { label: MESSAGES_TEXTS.service.none, value: "" },
+    ...names.map((name) => ({ label: name, value: name })),
+  ];
+  if (chosen !== null && !names.includes(chosen))
+    options.push({ label: MESSAGES_TEXTS.service.notListed(chosen), value: chosen });
   return options;
 }
 
@@ -542,7 +705,11 @@ function TokenCard({
         hint={view.note ?? K.hint}
         pill={view.pill}
         words={[K.words.set, K.words.unset]}
-        end={view.action !== null && !formOpen ? <Button label={view.action} disabled={locked} onPress={() => setFormOpen(true)} theme={theme} /> : null}
+        end={
+          view.action !== null && !formOpen ? (
+            <Button label={view.action} disabled={locked} onPress={() => setFormOpen(true)} theme={theme} />
+          ) : null
+        }
         theme={theme}
       />
       {formOpen ? (
@@ -557,7 +724,15 @@ function TokenCard({
               onTyped(text.trim() !== "");
             }}
           />
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "flex-end",
+              gap: 8,
+              paddingHorizontal: 16,
+              paddingBottom: 12,
+            }}
+          >
             <Button label={K.cancel} disabled={dialog.busy} onPress={close} theme={theme} />
             <Button kind="primary" label={K.send} disabled={dialog.busy || locked} onPress={store} theme={theme} />
           </View>

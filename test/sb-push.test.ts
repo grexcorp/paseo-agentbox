@@ -14,13 +14,21 @@ test("row 6: a report is marked, stays open and sends one push for the run", asy
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
   assert.deepEqual(host.notifications, [
-    { title: "Alpha", body: "2 new suggestions", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+    {
+      title: "Alpha",
+      body: "2 new suggestions",
+      key: "switchboard:run:run-1",
+      open: { type: "agent", agentId: "run-1" },
+    },
   ]);
 });
 
 /** The body of the one push a run with first answer `says` sends. */
 async function bodyFor(t: TestContext, says: string, pushLanguage?: "en" | "de"): Promise<string> {
-  const host = await start(t, { schedules: [{ scheduleId: "sched-1", push: true }], ...(pushLanguage ? { pushLanguage } : {}) });
+  const host = await start(t, {
+    schedules: [{ scheduleId: "sched-1", push: true }],
+    ...(pushLanguage ? { pushLanguage } : {}),
+  });
   const run = addRun(host, { says });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.equal(host.notifications.length, 1, "one push");
@@ -77,7 +85,12 @@ test('title: a run without a project placement gets "Scheduled run"', async (t) 
   const run = addRun(host, { says: "2", workspaceId: undefined });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, [
-    { title: "Scheduled run", body: "2 new suggestions", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+    {
+      title: "Scheduled run",
+      body: "2 new suggestions",
+      key: "switchboard:run:run-1",
+      open: { type: "agent", agentId: "run-1" },
+    },
   ]);
 });
 
@@ -200,7 +213,9 @@ test("a push Paseo 0.21.0 suppresses, as the owner is viewing the run, is logged
   assert.equal(host.notifications.length, 1);
   assert.deepEqual(
     host.logs.filter((l) => l.includes("run-1")),
-    ["switchboard: run run-1 of schedule sched-1: reported; push suppressed by Paseo while the owner views its agent, not retried"],
+    [
+      "switchboard: run run-1 of schedule sched-1: reported; push suppressed by Paseo while the owner views its agent, not retried",
+    ],
   );
 });
 
@@ -213,7 +228,9 @@ test("a push status a later Paseo adds is logged with fixed words and not retrie
   assert.equal(host.notifications.length, 1, "sent once, not retried");
   assert.deepEqual(
     host.logs.filter((l) => l.includes("run-1")),
-    ["switchboard: run run-1 of schedule sched-1: reported; push answered with a status this plugin does not know, not retried"],
+    [
+      "switchboard: run run-1 of schedule sched-1: reported; push answered with a status this plugin does not know, not retried",
+    ],
   );
 });
 

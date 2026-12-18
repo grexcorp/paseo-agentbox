@@ -12,7 +12,11 @@ import { freePort, listenOnFreePort, start } from "./switchboard/stage2";
 
 const status = (host: Host) => host.rpc(listenerStatusRpc.name, {});
 
-const on = (port: unknown, address: unknown = "127.0.0.1") => ({ stage2Enabled: true, listenAddress: address, listenPort: port });
+const on = (port: unknown, address: unknown = "127.0.0.1") => ({
+  stage2Enabled: true,
+  listenAddress: address,
+  listenPort: port,
+});
 
 /** The status's state and reason fields, without the display text. */
 async function kindOf(host: Host): Promise<Record<string, unknown>> {
@@ -47,7 +51,10 @@ test("stage 2 on with a free port on 127.0.0.1: listening on that address and po
   const { host } = await start(t);
   const applied = await listenOnFreePort(host, on(port) as { listenPort: number });
   const read = await status(host);
-  assert.deepEqual({ ...read, text: undefined }, { state: "listening", address: "127.0.0.1", port: applied.listenPort, text: undefined });
+  assert.deepEqual(
+    { ...read, text: undefined },
+    { state: "listening", address: "127.0.0.1", port: applied.listenPort, text: undefined },
+  );
   assert.ok(read.text.includes(`127.0.0.1:${applied.listenPort}`), read.text);
 });
 
@@ -59,7 +66,10 @@ test("a port the test already bound: not listening, bind failed with the code EA
   const { host } = await start(t);
   await host.setSettings(on(port));
   const read = await status(host);
-  assert.deepEqual({ ...read, text: undefined }, { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: undefined });
+  assert.deepEqual(
+    { ...read, text: undefined },
+    { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: undefined },
+  );
   assert.ok(read.text.includes("EADDRINUSE"), read.text);
   assert.ok(!read.text.includes("address already in use"), `the error message reached the status: ${read.text}`);
 });
@@ -104,17 +114,25 @@ test("an invalid settings document: not listening, the settings document is inva
 
 test("a refused private folder with stage 2 on: not listening, the private folder cannot be used", async (t) => {
   const port = await freePort();
-  const { host } = await start(t, {}, {}, {
-    seed: (data) => {
-      mkdirSync(data, { recursive: true, mode: 0o700 });
-      writeFileSync(`${data}/switchboard`, "not a folder");
+  const { host } = await start(
+    t,
+    {},
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(data, { recursive: true, mode: 0o700 });
+        writeFileSync(`${data}/switchboard`, "not a folder");
+      },
     },
-  });
+  );
   // With a listen target set the part does none of the job (TK4), and the line says so; what to do is the Messages
   // tab's phase, which knows whether Switchboard is on the host (MT1).
   await host.setSettings(on(port));
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "keys-refused", code: null });
-  assert.equal((await status(host)).text, "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set");
+  assert.equal(
+    (await status(host)).text,
+    "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set",
+  );
   // Without one (port 0 is none), stage 1 still runs: the line says only why nothing listens.
   await host.setSettings(on(0));
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "store-refused", code: null });
@@ -129,7 +147,10 @@ test("a settings change that removes the cause: listening once applied, no earli
   const applied = await listenOnFreePort(host, on(port) as { listenPort: number });
   const read = await status(host);
   assert.deepEqual(Object.keys(read).sort(), ["address", "port", "state", "text"]);
-  assert.deepEqual({ ...read, text: undefined }, { state: "listening", address: "127.0.0.1", port: applied.listenPort, text: undefined });
+  assert.deepEqual(
+    { ...read, text: undefined },
+    { state: "listening", address: "127.0.0.1", port: applied.listenPort, text: undefined },
+  );
   assert.ok(!read.text.includes("not accepted"), read.text);
 });
 
@@ -163,6 +184,9 @@ for (const [what, code, shown] of [
     listen.mock.restore();
     const read = await status(host);
     assert.ok(!JSON.stringify(read).includes(CANARY), `the canary reached the RPC's output: ${JSON.stringify(read)}`);
-    assert.deepEqual({ ...read, text: undefined }, { state: "not-listening", reason: "bind-failed", code: shown, text: undefined });
+    assert.deepEqual(
+      { ...read, text: undefined },
+      { state: "not-listening", reason: "bind-failed", code: shown, text: undefined },
+    );
   });
 }

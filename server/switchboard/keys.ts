@@ -33,7 +33,9 @@ export function sha256(text: string): Buffer {
  * badges apart from the other signatures made with the secret.
  */
 export function badgeFor(key: BadgeKey, agentId: string): string {
-  return createHmac("sha256", key.secret).update(JSON.stringify(["badge", agentId]), "utf8").digest("hex");
+  return createHmac("sha256", key.secret)
+    .update(JSON.stringify(["badge", agentId]), "utf8")
+    .digest("hex");
 }
 
 /** Whether `presented` is `expected`, compared in constant time over their digests, so any lengths compare. */
@@ -95,7 +97,15 @@ function macOf(secret: Buffer, holder: string, f: ThreadFields): string {
 /** The record for the agent `holder`, with its MAC, its keys in the spec's order. */
 export function sealThread(secret: Buffer, holder: string, fields: ThreadFields): ThreadRecord {
   const { v, fromAgent, fromProject, toProject, created, replies, done } = fields;
-  const plain: ThreadFields = { v, fromAgent, fromProject, toProject, created, replies, ...(done === true ? { done } : {}) };
+  const plain: ThreadFields = {
+    v,
+    fromAgent,
+    fromProject,
+    toProject,
+    created,
+    replies,
+    ...(done === true ? { done } : {}),
+  };
   return { ...plain, mac: macOf(secret, holder, plain) };
 }
 
@@ -111,8 +121,10 @@ const isText = (value: unknown): value is string => typeof value === "string" &&
 export function verifyThread(secret: Buffer, holder: string, value: unknown): ThreadRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const r = value as Record<string, unknown>;
-  if (r.v !== 1 || !isText(r.fromAgent) || !isText(r.fromProject) || !isText(r.toProject) || !isText(r.created)) return null;
-  if (typeof r.replies !== "number" || !Number.isInteger(r.replies) || r.replies < 0 || r.replies > REPLY_LIMIT) return null;
+  if (r.v !== 1 || !isText(r.fromAgent) || !isText(r.fromProject) || !isText(r.toProject) || !isText(r.created))
+    return null;
+  if (typeof r.replies !== "number" || !Number.isInteger(r.replies) || r.replies < 0 || r.replies > REPLY_LIMIT)
+    return null;
   if (r.done !== undefined && r.done !== true) return null;
   if (typeof r.mac !== "string" || !HEX_32.test(r.mac)) return null;
   const fields: ThreadFields = {
@@ -149,7 +161,10 @@ export function canMark(projectId: string): boolean {
 
 /** The signature of a mark: HMAC-SHA256 with the secret over the project, the random value and the expiry, 16 hex digits. */
 export function signature(secret: Buffer, projectId: string, random: string, expiry: string): string {
-  return createHmac("sha256", secret).update(JSON.stringify(["schedule-mark", projectId, random, expiry]), "utf8").digest("hex").slice(0, 16);
+  return createHmac("sha256", secret)
+    .update(JSON.stringify(["schedule-mark", projectId, random, expiry]), "utf8")
+    .digest("hex")
+    .slice(0, 16);
 }
 
 /**
@@ -176,7 +191,10 @@ export interface MarkedSchedule<Listed> {
  * The schedule as an agent schedule, whatever its status: its name ends in a mark whose signature
  * verifies for the project the mark names. Null for any other name.
  */
-export function agentScheduleOf<Listed extends { readonly name: string | null }>(secret: Buffer, listed: Listed): MarkedSchedule<Listed> | null {
+export function agentScheduleOf<Listed extends { readonly name: string | null }>(
+  secret: Buffer,
+  listed: Listed,
+): MarkedSchedule<Listed> | null {
   const found = MARK_IN_NAME.exec(listed.name ?? "");
   if (found === null) return null;
   const [, projectId, random, expiry, signed] = found as unknown as [string, string, string, string, string];

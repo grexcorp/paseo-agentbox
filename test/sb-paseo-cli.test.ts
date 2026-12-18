@@ -98,10 +98,23 @@ const takesAsOption = (value: unknown): value is string =>
 /** Whether `input` is one the builder must accept, decided apart from it. */
 function acceptable(input: ScheduleCreateInput): boolean {
   const { cwd, cron, timeZone, provider, mode, name, prompt, expiryMs } = input as unknown as Record<string, unknown>;
-  if (!takesAsOption(cwd) || !isAbsolute(cwd) || !takesAsOption(cron) || !takesAsOption(provider) || !takesAsOption(mode) || !takesAsOption(name)) return false;
+  if (
+    !takesAsOption(cwd) ||
+    !isAbsolute(cwd) ||
+    !takesAsOption(cron) ||
+    !takesAsOption(provider) ||
+    !takesAsOption(mode) ||
+    !takesAsOption(name)
+  )
+    return false;
   if (timeZone !== null && !takesAsOption(timeZone)) return false;
   if (typeof prompt !== "string" || prompt.includes("\0")) return false;
-  return typeof expiryMs === "number" && Number.isFinite(expiryMs) && Math.round(expiryMs / 1000) >= 1 && Number.isSafeInteger(Math.round(expiryMs / 1000));
+  return (
+    typeof expiryMs === "number" &&
+    Number.isFinite(expiryMs) &&
+    Math.round(expiryMs / 1000) >= 1 &&
+    Number.isSafeInteger(Math.round(expiryMs / 1000))
+  );
 }
 
 /** Which of the three shapes `argv` has, checked to the last argument; throws for any other argv. */
@@ -124,12 +137,18 @@ function shapeOf(argv: readonly string[]): "list" | "create" | "delete" {
   flags.forEach((flag, i) => {
     assert.equal(argv[2 + i * 2], flag);
     const value = argv[3 + i * 2]!;
-    assert.ok(value !== "" && !value.startsWith("-") && !value.includes("\0"), `the value of ${flag}: ${JSON.stringify(value)}`);
+    assert.ok(
+      value !== "" && !value.startsWith("-") && !value.includes("\0"),
+      `the value of ${flag}: ${JSON.stringify(value)}`,
+    );
   });
   const rest = 2 + flags.length * 2;
   assert.match(argv[rest - 1]!, /^[1-9][0-9]*s$/);
   assert.ok(isAbsolute(argv[3]!));
-  assert.deepEqual([argv[rest], argv[rest + 1], argv[rest + 3], argv[rest + 4]], ["--no-archive-on-finish", "--name", "--json", "--"]);
+  assert.deepEqual(
+    [argv[rest], argv[rest + 1], argv[rest + 3], argv[rest + 4]],
+    ["--no-archive-on-finish", "--name", "--json", "--"],
+  );
   const name = argv[rest + 2]!;
   assert.ok(name !== "" && !name.startsWith("-") && !name.includes("\0"));
   assert.equal(argv.indexOf("--"), argv.length - 2, "the first -- is the one before the prompt");
@@ -137,9 +156,33 @@ function shapeOf(argv: readonly string[]): "list" | "create" | "delete" {
   return "create";
 }
 
-const tricky = ["-x", "--json", "--", "--cwd=/etc", "", " ", "-", "a\0b", "\uD800", "\uDFFFx", "web-shop", "/", "/home/user/web-shop", "relative/path", "-/abs"];
-const textArb = fc.oneof(fc.constantFrom(...tricky), fc.string(), fc.string({ unit: "binary" }), fc.constant("/").chain((s) => fc.string().map((t) => s + t)));
-const fieldArb = fc.oneof({ weight: 6, arbitrary: textArb }, { weight: 1, arbitrary: fc.constantFrom<unknown>(null, undefined, 5, ["x"], {}) });
+const tricky = [
+  "-x",
+  "--json",
+  "--",
+  "--cwd=/etc",
+  "",
+  " ",
+  "-",
+  "a\0b",
+  "\uD800",
+  "\uDFFFx",
+  "web-shop",
+  "/",
+  "/home/user/web-shop",
+  "relative/path",
+  "-/abs",
+];
+const textArb = fc.oneof(
+  fc.constantFrom(...tricky),
+  fc.string(),
+  fc.string({ unit: "binary" }),
+  fc.constant("/").chain((s) => fc.string().map((t) => s + t)),
+);
+const fieldArb = fc.oneof(
+  { weight: 6, arbitrary: textArb },
+  { weight: 1, arbitrary: fc.constantFrom<unknown>(null, undefined, 5, ["x"], {}) },
+);
 const expiryArb = fc.oneof(
   fc.integer({ min: -10_000, max: 10 ** 12 }),
   fc.double(),
@@ -165,7 +208,13 @@ test("PC1: the argv builders give only the list, create and delete shapes, with 
       assert.equal(argv !== null, acceptable(input), "accepted exactly when every value fits");
       if (argv === null) return;
       assert.equal(shapeOf(argv), "create");
-      const values = [input.cwd, input.cron, ...(input.timeZone === null ? [] : [input.timeZone]), input.provider, input.mode];
+      const values = [
+        input.cwd,
+        input.cron,
+        ...(input.timeZone === null ? [] : [input.timeZone]),
+        input.provider,
+        input.mode,
+      ];
       values.forEach((value, i) => assert.equal(argv[3 + i * 2], asArgument(value)));
       assert.equal(argv.at(-4), asArgument(input.name));
       assert.equal(argv.at(-1), asArgument(input.prompt), "the prompt, whatever it starts with, is the last argument");
@@ -186,8 +235,26 @@ test("PC1: examples: Switchboard's create, with and without a time zone; a promp
   assert.deepEqual(
     [...scheduleCreateArgv(VALID)!],
     [
-      "schedule", "create", "--cwd", "/home/user/web-shop", "--cron", "0 9 * * 1-5", "--timezone", "Etc/GMT-1", "--provider", "claude",
-      "--mode", "default", "--expires-in", "604800s", "--no-archive-on-finish", "--name", VALID.name, "--json", "--", "Check the build.",
+      "schedule",
+      "create",
+      "--cwd",
+      "/home/user/web-shop",
+      "--cron",
+      "0 9 * * 1-5",
+      "--timezone",
+      "Etc/GMT-1",
+      "--provider",
+      "claude",
+      "--mode",
+      "default",
+      "--expires-in",
+      "604800s",
+      "--no-archive-on-finish",
+      "--name",
+      VALID.name,
+      "--json",
+      "--",
+      "Check the build.",
     ],
   );
   const noZone = scheduleCreateArgv({ ...VALID, timeZone: null })!;
@@ -214,7 +281,8 @@ test("PC1: examples: Switchboard's create, with and without a time zone; a promp
     assert.equal(scheduleCreateArgv({ ...VALID, ...refused }), null, JSON.stringify(refused));
   }
   assert.deepEqual([...scheduleDeleteArgv("a0000001")!], ["schedule", "delete", "a0000001", "--json"]);
-  for (const id of ["-a", "--json", "", "a/b", "a b", "a".repeat(65), "../x"]) assert.equal(scheduleDeleteArgv(id), null, id);
+  for (const id of ["-a", "--json", "", "a/b", "a b", "a".repeat(65), "../x"])
+    assert.equal(scheduleDeleteArgv(id), null, id);
 });
 
 // --- PC2: program, arguments, environment ----------------------------------------------------------
@@ -246,17 +314,30 @@ test("PC2: the CLI's environment holds only the allowed variables, and only thos
 
 test("PC2: a run starts paseo from the PATH with exactly the builder's argv, no shell, in /, with only the allowed variables", async () => {
   const { home, env } = host("echo");
-  const { cli: runner } = cli({ ...env, PASEO_AGENT_ID: "agent-1", PASEO_WORKSPACE_ID: "ws-1", PASEO_HOST: "192.0.2.10:6767", AV_TOKEN: "t" });
+  const { cli: runner } = cli({
+    ...env,
+    PASEO_AGENT_ID: "agent-1",
+    PASEO_WORKSPACE_ID: "ws-1",
+    PASEO_HOST: "192.0.2.10:6767",
+    AV_TOKEN: "t",
+  });
   const prompt = `$(touch ${join(home, "pwned")}); echo | cat > ${join(home, "pwned")}`;
   const argv = scheduleCreateArgv({ ...VALID, cwd: home, prompt })!;
   const result = await runner.run(argv, limits());
   assert.deepEqual(result, { ok: true, output: { id: "a0000001", status: "deleted" } });
-  const seen = JSON.parse(readFileSync(join(home, "seen.json"), "utf8")) as { argv: string[]; cwd: string; env: Record<string, string> };
+  const seen = JSON.parse(readFileSync(join(home, "seen.json"), "utf8")) as {
+    argv: string[];
+    cwd: string;
+    env: Record<string, string>;
+  };
   assert.deepEqual(seen.argv, [...argv]);
   assert.equal(seen.cwd, "/");
   assert.deepEqual(seen.env, paseoCliEnv(env));
   assert.ok(!existsSync(join(home, "pwned")), "no shell ran the prompt");
-  assert.deepEqual(await runner.run(scheduleListArgv(), limits()), { ok: true, output: { id: "a0000001", status: "deleted" } });
+  assert.deepEqual(await runner.run(scheduleListArgv(), limits()), {
+    ok: true,
+    output: { id: "a0000001", status: "deleted" },
+  });
   assert.deepEqual(runs(home).at(-1), ["schedule", "ls", "--json"]);
 });
 
@@ -289,14 +370,22 @@ test("PC2: an exec put in its place gets the program paseo, the argv and the opt
   for (const call of calls) {
     assert.equal(call.file, "paseo");
     assert.deepEqual([...call.args], ["schedule", "ls", "--json"]);
-    assert.deepEqual(call.options, { cwd: "/", env: { PATH: "/usr/bin" }, maxBuffer: CLI_LIMITS.cliMaxBufferBytes, timeout: 1234 });
+    assert.deepEqual(call.options, {
+      cwd: "/",
+      env: { PATH: "/usr/bin" },
+      maxBuffer: CLI_LIMITS.cliMaxBufferBytes,
+      timeout: 1234,
+    });
   }
 });
 
 test("PC2: a program that cannot start fails with its error code only", async () => {
   const { env } = host("echo");
   const { cli: runner } = cli({ ...env, PATH: "/nonexistent" });
-  assert.deepEqual(await runner.run(scheduleListArgv(), limits()), { ok: false, why: { kind: "not-started", code: "ENOENT" } });
+  assert.deepEqual(await runner.run(scheduleListArgv(), limits()), {
+    ok: false,
+    why: { kind: "not-started", code: "ENOENT" },
+  });
 });
 
 // --- PC3: the time limit ---------------------------------------------------------------------------
@@ -328,7 +417,11 @@ test("PC3: a program that never ends is killed at the time limit", async () => {
 });
 
 test("PC3: what the program started is killed with its group also when the program ends first: with an answer, an exit, output that is not JSON", async () => {
-  for (const [behavior, kind] of [["orphan-ok", "ok"], ["orphan-exit", "exit"], ["orphan-not-json", "not-json"]] as const) {
+  for (const [behavior, kind] of [
+    ["orphan-ok", "ok"],
+    ["orphan-exit", "exit"],
+    ["orphan-not-json", "not-json"],
+  ] as const) {
     const { home, env } = host(behavior);
     const { cli: runner } = cli(env);
     const result = await runner.run(scheduleListArgv(), limits({ cliMs: 60_000 }));
@@ -454,7 +547,11 @@ test("PC6: neither output reaches a failure: an exit, a signal, output that is n
 
 test("PC7: one module starts paseo, names the program and makes its argv", () => {
   const files = shippedSources();
-  const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
+  const where = (pattern: RegExp) =>
+    files
+      .filter(([, text]) => pattern.test(text))
+      .map(([file]) => file)
+      .sort();
   // A runner per program: the box command's and this one, the only users of server/child-run.ts, where every
   // program starts (LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule).
   assert.deepEqual(where(/\bPASEO_PROGRAM\b/), ["server/paseo-cli.ts"]);

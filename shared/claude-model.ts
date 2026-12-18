@@ -58,8 +58,7 @@ export type Reading =
 
 /** An answer as the check saw it: the status and the headers, names in lower case; or no answer. */
 export type CheckAnswer =
-  | { status: number; headers: Readonly<Record<string, string>> }
-  | { failure: "unreachable" | "timeout" };
+  { status: number; headers: Readonly<Record<string, string>> } | { failure: "unreachable" | "timeout" };
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -91,13 +90,21 @@ function windowFrom(headers: Readonly<Record<string, string>>, key: string): Win
   const reset = Number(headers[`${UNIFIED}${key}-reset`]);
   if (!headers[`${UNIFIED}${key}-utilization`] || !Number.isFinite(used) || used < 0) return null;
   if (!headers[`${UNIFIED}${key}-reset`] || !Number.isFinite(reset) || reset <= 0) return null;
-  return { used, resetsAt: reset * 1000, ...(headers[`${UNIFIED}${key}-status`] === "rejected" ? { rejected: true } : {}) };
+  return {
+    used,
+    resetsAt: reset * 1000,
+    ...(headers[`${UNIFIED}${key}-status`] === "rejected" ? { rejected: true } : {}),
+  };
 }
 
 /** The windows of an answer besides the 5-hour and the weekly one, by key. */
 function otherWindows(headers: Readonly<Record<string, string>>): OtherWindow[] {
   const keys = Object.keys(headers)
-    .map((name) => name.startsWith(UNIFIED) && name.endsWith("-utilization") ? name.slice(UNIFIED.length, -"-utilization".length) : "")
+    .map((name) =>
+      name.startsWith(UNIFIED) && name.endsWith("-utilization")
+        ? name.slice(UNIFIED.length, -"-utilization".length)
+        : "",
+    )
     .filter((key) => WINDOW_KEY.test(key) && key !== "5h" && key !== "7d")
     .sort()
     .slice(0, OTHER_WINDOWS);
@@ -174,7 +181,8 @@ function windowsOf(reading: Reading & { kind: "ok" }): WindowReading[] {
  * nothing here.
  */
 function limitEnd(reading: Reading): number | null {
-  if (reading.kind === "error") return reading.error === "limited" ? (reading.retryAt ?? reading.at + CHECK_EVERY_MS) : null;
+  if (reading.kind === "error")
+    return reading.error === "limited" ? (reading.retryAt ?? reading.at + CHECK_EVERY_MS) : null;
   const windows = windowsOf(reading);
   const full = windows.filter((w) => w.used >= 1).map((w) => w.resetsAt);
   const refused = reading.rejected
@@ -277,7 +285,13 @@ export function accountState(history: readonly Reading[], now: number): AccountS
   const fiveHourRunsOut = runsOutAt(history, "fiveHour");
   const weekRunsOut = runsOutAt(history, "week");
   const ends = [fiveHourRunsOut, weekRunsOut].filter((t): t is number => t !== null);
-  return { kind: "ok", reading: latest, fiveHourRunsOut, weekRunsOut, lastsUntil: ends.length ? Math.min(...ends) : null };
+  return {
+    kind: "ok",
+    reading: latest,
+    fiveHourRunsOut,
+    weekRunsOut,
+    lastsUntil: ends.length ? Math.min(...ends) : null,
+  };
 }
 
 /** The newest check, when it failed: what an account in error, or at a limit found before the failure, has to tell. */
@@ -351,7 +365,10 @@ function withoutBracketSuffix(name: string): string {
  * a name longer than `MODEL_TEXT_MAX`, or none), or the general check's own model, which the
  * general check covers.
  */
-export function modelOfAgent(agent: { model?: string | null; runtimeInfo?: { model?: string | null } | null }): string | null {
+export function modelOfAgent(agent: {
+  model?: string | null;
+  runtimeInfo?: { model?: string | null } | null;
+}): string | null {
   for (const raw of [agent.runtimeInfo?.model, agent.model]) {
     if (!raw || raw.length > MODEL_TEXT_MAX) continue;
     const model = withoutBracketSuffix(raw);
@@ -418,7 +435,12 @@ function viewOf(model: string | null | undefined, checks: ModelChecks | undefine
  * that limit ends last (the general check finds room, or its limit ends earlier), so the move ends
  * once a check with that model finds room.
  */
-export function limitModel(histories: Histories, from: string, now: number, view: ModelView | null): { model?: string } {
+export function limitModel(
+  histories: Histories,
+  from: string,
+  now: number,
+  view: ModelView | null,
+): { model?: string } {
   if (!view) return {};
   const general = accountState(histories[from] ?? [], now);
   if (general.kind !== "limited") return { model: view.model };
@@ -463,7 +485,10 @@ export function recommend(
   const rank = (t: number | null) => (t === null ? Number.POSITIVE_INFINITY : t);
   scored.sort(
     (a, b) =>
-      rank(b.lastsUntil) - rank(a.lastsUntil) || a.week - b.week || a.fiveHour - b.fiveHour || a.name.localeCompare(b.name),
+      rank(b.lastsUntil) - rank(a.lastsUntil) ||
+      a.week - b.week ||
+      a.fiveHour - b.fiveHour ||
+      a.name.localeCompare(b.name),
   );
   const best = scored[0];
   return best ? { kind: "pick", name: best.name, lastsUntil: best.lastsUntil } : { kind: "none", firstFree };
@@ -499,14 +524,16 @@ export type SwitchDecision =
  * switching on, only when `from` is at its limit, at most once per cooldown, and only to an account
  * `recommend` picks. Otherwise it says why not, and when an account is free again.
  */
-export function decideSwitch(input: ForModel & {
-  from: string;
-  autoSwitch: boolean;
-  accounts: readonly ClaudeAccount[];
-  histories: Histories;
-  lastSwitchAt: number | null;
-  now: number;
-}): SwitchDecision {
+export function decideSwitch(
+  input: ForModel & {
+    from: string;
+    autoSwitch: boolean;
+    accounts: readonly ClaudeAccount[];
+    histories: Histories;
+    lastSwitchAt: number | null;
+    now: number;
+  },
+): SwitchDecision {
   const { from, accounts, histories, now } = input;
   if (!input.autoSwitch) return { kind: "off" };
   const view = viewOf(input.model, input.modelChecks);
@@ -544,14 +571,16 @@ export function overrideHolds(
  * automatic switching on and that account at its limit for the agent's model (the override's
  * too), the account `recommend` picks instead, which becomes its override.
  */
-export function accountAtOpen(input: ForModel & {
-  chosen: string | null;
-  override: Override | null;
-  autoSwitch: boolean;
-  accounts: readonly ClaudeAccount[];
-  histories: Histories;
-  now: number;
-}): { account: string | null; newOverride: Override | null; endOverride?: true } {
+export function accountAtOpen(
+  input: ForModel & {
+    chosen: string | null;
+    override: Override | null;
+    autoSwitch: boolean;
+    accounts: readonly ClaudeAccount[];
+    histories: Histories;
+    now: number;
+  },
+): { account: string | null; newOverride: Override | null; endOverride?: true } {
   const { override, accounts, histories, now } = input;
   const holds = override !== null && overrideHolds(override, input);
   // Ended before the reset it named: the account it left has room again.
@@ -563,7 +592,13 @@ export function accountAtOpen(input: ForModel & {
   if (state.kind !== "limited") return { account: current, newOverride: null, ...ended };
   const pick = recommend(accounts, histories, now, [current], view);
   if (pick.kind !== "pick") return { account: current, newOverride: null, ...ended };
-  const newOverride = { account: pick.name, from: current, until: state.until, at: now, ...limitModel(histories, current, now, view) };
+  const newOverride = {
+    account: pick.name,
+    from: current,
+    until: state.until,
+    at: now,
+    ...limitModel(histories, current, now, view),
+  };
   return { account: pick.name, newOverride };
 }
 
@@ -584,19 +619,23 @@ export interface Waiting {
  * on, the account it would get as it opens, once that one has room by a check made after the limit
  * (not merely by a reset that passed).
  */
-export function resumeAccount(input: ForModel & {
-  waiting: Waiting;
-  chosen: string | null;
-  override: Override | null;
-  autoSwitch: boolean;
-  accounts: readonly ClaudeAccount[];
-  histories: Histories;
-  now: number;
-}): { account: string; newOverride: Override | null } | null {
+export function resumeAccount(
+  input: ForModel & {
+    waiting: Waiting;
+    chosen: string | null;
+    override: Override | null;
+    autoSwitch: boolean;
+    accounts: readonly ClaudeAccount[];
+    histories: Histories;
+    now: number;
+  },
+): { account: string; newOverride: Override | null } | null {
   if (!input.autoSwitch) return null;
   const { account, newOverride } = accountAtOpen(input);
   if (!account) return null;
-  return stateFor(input.histories, account, input.now, viewOf(input.model, input.modelChecks)).kind === "ok" ? { account, newOverride } : null;
+  return stateFor(input.histories, account, input.now, viewOf(input.model, input.modelChecks)).kind === "ok"
+    ? { account, newOverride }
+    : null;
 }
 
 /** The window lengths, for Paseo's usage cards. */

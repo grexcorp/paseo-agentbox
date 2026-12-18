@@ -2,7 +2,14 @@ import { parseProfiles, type BoxProfile } from "../shared/box-profiles";
 import { parseBoxList } from "../shared/boxes";
 import { logPart } from "../shared/one-line";
 import type { BoxesResult } from "../shared/rpc";
-import { BOX_LIST_ARGV, NOT_ABSOLUTE, PROFILES_ARGV, type BoxCommand, type RunLimits, type RunResult } from "./box-command";
+import {
+  BOX_LIST_ARGV,
+  NOT_ABSOLUTE,
+  PROFILES_ARGV,
+  type BoxCommand,
+  type RunLimits,
+  type RunResult,
+} from "./box-command";
 import { SharedRead } from "./shared-read";
 
 /** How long a run may take; then its process group is killed. After a normal end nothing is killed. */
@@ -62,7 +69,10 @@ export class BoxSource {
       stderr: false,
     };
     // Both through the one runner, so the stop ends both and starts neither once it has begun.
-    const [outcome, profilesOutcome] = await Promise.all([command.run(BOX_LIST_ARGV, limits), command.run(PROFILES_ARGV, limits)]);
+    const [outcome, profilesOutcome] = await Promise.all([
+      command.run(BOX_LIST_ARGV, limits),
+      command.run(PROFILES_ARGV, limits),
+    ]);
     if (!outcome.ok) {
       log(`box command: ${logPart(outcome.reason)}`);
       return none;
@@ -76,7 +86,13 @@ export class BoxSource {
       log(`box command: ${logPart(list.reason)}`);
       return none;
     }
-    return { available: true, boxes: list.boxes, skipped: list.skipped, profiles: this.profiles(profilesOutcome), checkedAt };
+    return {
+      available: true,
+      boxes: list.boxes,
+      skipped: list.skipped,
+      profiles: this.profiles(profilesOutcome),
+      checkedAt,
+    };
   }
 
   /** The checked profiles of a run, or null, with a log line naming why there are none when that reason is new. */

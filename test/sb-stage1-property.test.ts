@@ -47,8 +47,18 @@ function firstNonEmptyLine(answer: string): string | null {
 type Language = "en" | "de";
 type Tag = "deadline" | "reply" | "info";
 const WORDS: Record<Language, { generic: string; one: string; many: string; tags: Record<Tag, string> }> = {
-  en: { generic: "New report from a scheduled run", one: "new suggestion", many: "new suggestions", tags: { deadline: "Deadline", reply: "Reply possible", info: "FYI" } },
-  de: { generic: "Neuer Bericht eines geplanten Laufs", one: "neuer Vorschlag", many: "neue Vorschläge", tags: { deadline: "Frist", reply: "Antwort möglich", info: "zur Info" } },
+  en: {
+    generic: "New report from a scheduled run",
+    one: "new suggestion",
+    many: "new suggestions",
+    tags: { deadline: "Deadline", reply: "Reply possible", info: "FYI" },
+  },
+  de: {
+    generic: "Neuer Bericht eines geplanten Laufs",
+    one: "neuer Vorschlag",
+    many: "neue Vorschläge",
+    tags: { deadline: "Frist", reply: "Antwort möglich", info: "zur Info" },
+  },
 };
 const isTag = (word: string): word is Tag => word === "deadline" || word === "reply" || word === "info";
 
@@ -58,7 +68,8 @@ function referenceBody(line: string, language: Language): string {
   const [number = "", ...rest] = line.split(" ");
   const tags = rest.map(asciiLowerCase);
   const count = /^[1-9][0-9]?$/.test(number) ? Number(number) : 0;
-  const matches = count >= 1 && count <= 99 && tags.length <= 3 && new Set(tags).size === tags.length && tags.every(isTag);
+  const matches =
+    count >= 1 && count <= 99 && tags.length <= 3 && new Set(tags).size === tags.length && tags.every(isTag);
   if (!matches) return words.generic;
   return [`${count} ${count === 1 ? words.one : words.many}`, ...tags.map((tag) => words.tags[tag as Tag])].join(" · ");
 }
@@ -88,14 +99,26 @@ const padding = fc.oneof(
   { arbitrary: fc.constant(""), weight: 2 },
   {
     arbitrary: fc
-      .array(fc.oneof({ arbitrary: fc.constantFrom(...SPACE), weight: 4 }, { arbitrary: fc.constantFrom(...NOT_SPACE), weight: 1 }), { minLength: 1, maxLength: 3 })
+      .array(
+        fc.oneof(
+          { arbitrary: fc.constantFrom(...SPACE), weight: 4 },
+          { arbitrary: fc.constantFrom(...NOT_SPACE), weight: 1 },
+        ),
+        { minLength: 1, maxLength: 3 },
+      )
       .map((chars) => chars.join("")),
     weight: 2,
   },
 );
 const blankLines = fc.array(padding, { maxLength: 2 }).map((lines) => lines.map((line) => `${line}\n`).join(""));
 /** What follows the first line; the canary ZQXJ must never reach the push. */
-const after = fc.constantFrom("", "\nZQXJ call +49 151 0000 at once", "\r\nMore ZQXJ below.", "\n\nsilent", "\n2 reply ZQXJ");
+const after = fc.constantFrom(
+  "",
+  "\nZQXJ call +49 151 0000 at once",
+  "\r\nMore ZQXJ below.",
+  "\n\nsilent",
+  "\n2 reply ZQXJ",
+);
 
 const anyCase = (word: string) =>
   fc
@@ -111,34 +134,68 @@ const LOOK_ALIKES: Record<string, string[]> = {
   t: [...u(0x0442, 0xff54, 0x0163), "+"],
 };
 /** `silent` in any case with one letter replaced by a look-alike, or with a space or invisible character inside. */
-const lookAlike = fc.tuple(anyCase("silent"), fc.nat(5), fc.nat(9), fc.constantFrom(...NOT_SPACE, ...SPACE)).map(([word, at, pick, inner]) => {
-  const letters = [...word];
-  const options = LOOK_ALIKES[letters[at]!.toLowerCase()];
-  if (options && pick < options.length) letters[at] = options[pick]!;
-  else letters.splice(at + 1, 0, inner);
-  return letters.join("");
-});
+const lookAlike = fc
+  .tuple(anyCase("silent"), fc.nat(5), fc.nat(9), fc.constantFrom(...NOT_SPACE, ...SPACE))
+  .map(([word, at, pick, inner]) => {
+    const letters = [...word];
+    const options = LOOK_ALIKES[letters[at]!.toLowerCase()];
+    if (options && pick < options.length) letters[at] = options[pick]!;
+    else letters.splice(at + 1, 0, inner);
+    return letters.join("");
+  });
 const nearWord = fc.oneof(
   { arbitrary: anyCase("silent"), weight: 8 },
   { arbitrary: lookAlike, weight: 3 },
-  { arbitrary: fc.constantFrom("silently", "silent \u2013 but", "silent - but", "not silent", "silence", "silen", "silentt", "silent!", "silent:", "silent ."), weight: 1 },
+  {
+    arbitrary: fc.constantFrom(
+      "silently",
+      "silent \u2013 but",
+      "silent - but",
+      "not silent",
+      "silence",
+      "silen",
+      "silentt",
+      "silent!",
+      "silent:",
+      "silent .",
+    ),
+    weight: 1,
+  },
 );
-const MARKUP: Array<[string, string]> = [["**", "**"], ["`", "`"], ["_", "_"], ["*", "*"], ["~~", "~~"], ["> ", ""], ["# ", ""], ["- ", ""], ["(", ")"]];
+const MARKUP: Array<[string, string]> = [
+  ["**", "**"],
+  ["`", "`"],
+  ["_", "_"],
+  ["*", "*"],
+  ["~~", "~~"],
+  ["> ", ""],
+  ["# ", ""],
+  ["- ", ""],
+  ["(", ")"],
+];
 const markup = (inner: fc.Arbitrary<string>) =>
   fc.oneof(
     { arbitrary: inner, weight: 5 },
-    { arbitrary: fc.tuple(fc.constantFrom(...MARKUP), inner).map(([[before, behind], text]) => before + text + behind), weight: 1 },
+    {
+      arbitrary: fc.tuple(fc.constantFrom(...MARKUP), inner).map(([[before, behind], text]) => before + text + behind),
+      weight: 1,
+    },
   );
 /** One or more trailing full stops, and stops that only look like one. */
 const stops = fc.oneof(
   { arbitrary: fc.constantFrom("", "."), weight: 4 },
   { arbitrary: fc.constantFrom("..", "...", "!", ". .", ...u(0x3002, 0x2026, 0x2024, 0xff0e)), weight: 1 },
 );
-const nearSilent = fc.tuple(blankLines, padding, markup(nearWord), stops, padding, after).map((parts) => parts.join(""));
+const nearSilent = fc
+  .tuple(blankLines, padding, markup(nearWord), stops, padding, after)
+  .map((parts) => parts.join(""));
 
 const tagWord = fc.oneof(
   { arbitrary: fc.constantFrom("deadline", "reply", "info").chain(anyCase), weight: 8 },
-  { arbitrary: fc.constantFrom("urgent", "fyi", "replies", "infos", "dead line", "", `${u(0x0130)}nfo`, "ZQXJ"), weight: 1 },
+  {
+    arbitrary: fc.constantFrom("urgent", "fyi", "replies", "infos", "dead line", "", `${u(0x0130)}nfo`, "ZQXJ"),
+    weight: 1,
+  },
 );
 const separator = fc.oneof(
   { arbitrary: fc.constant(" "), weight: 12 },
@@ -152,8 +209,19 @@ const count = fc.oneof(
 );
 /** Distinct known tags in any order and case, or any tags with any separators. */
 const tagList = fc.oneof(
-  { arbitrary: fc.shuffledSubarray(["deadline", "reply", "info"]).chain((tags) => fc.tuple(...tags.map((tag) => anyCase(` ${tag}`)))), weight: 2 },
-  { arbitrary: fc.array(fc.tuple(separator, tagWord).map(([sep, tag]) => sep + tag), { maxLength: 4 }), weight: 2 },
+  {
+    arbitrary: fc
+      .shuffledSubarray(["deadline", "reply", "info"])
+      .chain((tags) => fc.tuple(...tags.map((tag) => anyCase(` ${tag}`)))),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.array(
+      fc.tuple(separator, tagWord).map(([sep, tag]) => sep + tag),
+      { maxLength: 4 },
+    ),
+    weight: 2,
+  },
 );
 const reportLine = fc.tuple(count, tagList).map(([n, tags]) => n + tags.join(""));
 const nearReport = fc.tuple(blankLines, padding, markup(reportLine), padding, after).map((parts) => parts.join(""));
@@ -164,7 +232,16 @@ const firstAnswer = fc.oneof(
   { arbitrary: fc.string({ unit: "binary", maxLength: 30 }), weight: 1 },
   { arbitrary: fc.array(fc.constantFrom(...SPACE, "\n"), { maxLength: 4 }).map((chars) => chars.join("")), weight: 1 },
   /** Answers that look blank or silent but hold a character outside ASCII whitespace: reports. */
-  { arbitrary: fc.tuple(fc.array(fc.constantFrom(...SPACE, "\n"), { maxLength: 3 }), fc.constantFrom(...NOT_SPACE), fc.constantFrom("", "silent", "\nsilent")).map(([space, char, rest]) => space.join("") + char + rest), weight: 1 },
+  {
+    arbitrary: fc
+      .tuple(
+        fc.array(fc.constantFrom(...SPACE, "\n"), { maxLength: 3 }),
+        fc.constantFrom(...NOT_SPACE),
+        fc.constantFrom("", "silent", "\nsilent"),
+      )
+      .map(([space, char, rest]) => space.join("") + char + rest),
+    weight: 1,
+  },
 );
 
 // ---------------------------------------------------------------------------------------------
@@ -174,30 +251,49 @@ test("property: a run is archived exactly when its first answer is silent, and i
   const inputs = createHash("sha256");
   const seen = { archived: 0, reported: 0, "with a count": 0, blank: 0 };
   await fc.assert(
-    fc.asyncProperty(firstAnswer, fc.constantFrom<Language>("en", "de"), fc.boolean(), async (says, language, placed) => {
-      inputs.update(JSON.stringify([says, language, placed]));
-      const expected = reference(says, language, placed ? "Alpha" : null);
-      seen[expected.outcome]++;
-      if (firstNonEmptyLine(says) === null) seen.blank++;
-      if (expected.outcome === "reported" && /^[0-9]/.test(expected.body)) seen["with a count"]++;
-      const { host, close } = await open({ schedules: [{ scheduleId: "sched-1", push: true }], pushLanguage: language });
-      try {
-        const run = addRun(host, { says, ...(placed ? {} : { workspaceId: undefined }) });
-        await host.fire("agent.turn.after", turnAfter(run));
-        assert.deepEqual(runRecord(host), { outcome: expected.outcome, at: NOW });
-        assert.deepEqual(archivedAgents(host), expected.outcome === "archived" ? ["run-1"] : []);
-        assert.deepEqual(
-          host.notifications,
-          expected.outcome === "reported"
-            ? [{ title: expected.title, body: expected.body, key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } }]
-            : [],
-        );
-      } finally {
-        await close();
-      }
-    }),
+    fc.asyncProperty(
+      firstAnswer,
+      fc.constantFrom<Language>("en", "de"),
+      fc.boolean(),
+      async (says, language, placed) => {
+        inputs.update(JSON.stringify([says, language, placed]));
+        const expected = reference(says, language, placed ? "Alpha" : null);
+        seen[expected.outcome]++;
+        if (firstNonEmptyLine(says) === null) seen.blank++;
+        if (expected.outcome === "reported" && /^[0-9]/.test(expected.body)) seen["with a count"]++;
+        const { host, close } = await open({
+          schedules: [{ scheduleId: "sched-1", push: true }],
+          pushLanguage: language,
+        });
+        try {
+          const run = addRun(host, { says, ...(placed ? {} : { workspaceId: undefined }) });
+          await host.fire("agent.turn.after", turnAfter(run));
+          assert.deepEqual(runRecord(host), { outcome: expected.outcome, at: NOW });
+          assert.deepEqual(archivedAgents(host), expected.outcome === "archived" ? ["run-1"] : []);
+          assert.deepEqual(
+            host.notifications,
+            expected.outcome === "reported"
+              ? [
+                  {
+                    title: expected.title,
+                    body: expected.body,
+                    key: "switchboard:run:run-1",
+                    open: { type: "agent", agentId: "run-1" },
+                  },
+                ]
+              : [],
+          );
+        } finally {
+          await close();
+        }
+      },
+    ),
     options,
   );
   t.diagnostic(`seed ${options.seed}, ${options.numRuns} runs, inputs sha256 ${inputs.digest("hex").slice(0, 16)}`);
-  t.diagnostic(`cases: ${Object.entries(seen).map(([kind, n]) => `${n} ${kind}`).join(", ")}`);
+  t.diagnostic(
+    `cases: ${Object.entries(seen)
+      .map(([kind, n]) => `${n} ${kind}`)
+      .join(", ")}`,
+  );
 });

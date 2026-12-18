@@ -60,7 +60,8 @@ export class CredentialStore {
     const id = clientId.trim();
     const secret = clientSecret.trim();
     // Messages never repeat what was entered.
-    if (!id || id.length > 256 || !VALUE.test(id)) throw new Error("The client ID looks wrong: paste it without spaces or line breaks");
+    if (!id || id.length > 256 || !VALUE.test(id))
+      throw new Error("The client ID looks wrong: paste it without spaces or line breaks");
     if (!secret || secret.length > 1024 || !VALUE.test(secret)) {
       throw new Error("The client secret looks wrong: paste it without spaces or line breaks");
     }

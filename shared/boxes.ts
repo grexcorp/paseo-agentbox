@@ -102,14 +102,11 @@ export type Box = z.output<typeof boxSchema>;
 
 /** Why a list the box command printed gives nothing; never names any part of the output. */
 export type ListRefusal<Max extends number = never> =
-  | "output is not valid JSON"
-  | "output is not a JSON array"
-  | `output has more than ${Max} entries`;
+  "output is not valid JSON" | "output is not a JSON array" | `output has more than ${Max} entries`;
 
 /** A list of named entries the box command printed, as `readNamedList` reads it. */
 export type NamedList<Item, Max extends number = never> =
-  | { ok: true; items: Item[]; skipped: number }
-  | { ok: false; reason: ListRefusal<Max> };
+  { ok: true; items: Item[]; skipped: number } | { ok: false; reason: ListRefusal<Max> };
 
 /**
  * Reads a JSON array of named entries the box command printed (the box list, the profile list).

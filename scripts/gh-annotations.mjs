@@ -22,6 +22,7 @@ export function annotation({ name, file, details }, cwd = process.cwd()) {
 export default async function* githubAnnotations(source) {
   const on = Boolean(process.env.GITHUB_ACTIONS);
   for await (const event of source) {
-    if (on && event.type === "test:fail" && event.data.details?.error?.failureType !== "subtestsFailed") yield annotation(event.data);
+    if (on && event.type === "test:fail" && event.data.details?.error?.failureType !== "subtestsFailed")
+      yield annotation(event.data);
   }
 }

@@ -34,7 +34,8 @@ export const boxProfileSchema = z.object({
 });
 export type BoxProfile = z.output<typeof boxProfileSchema>;
 
-export type ProfileList = { ok: true; profiles: BoxProfile[]; skipped: number } | { ok: false; reason: ListRefusal<typeof MAX_PROFILES> };
+export type ProfileList =
+  { ok: true; profiles: BoxProfile[]; skipped: number } | { ok: false; reason: ListRefusal<typeof MAX_PROFILES> };
 
 /**
  * Reads the output of `profiles --json` (`readNamedList`). An array of more than 50 entries is

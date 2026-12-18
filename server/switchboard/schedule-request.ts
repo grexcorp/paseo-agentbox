@@ -46,7 +46,8 @@ function durationMs(value: unknown): number | null {
   } else {
     if (!/^(?:\d{1,7}[smhd])+$/.test(value)) return null;
     const unit = { s: 1, m: 60, h: 3600, d: 86400 } as const;
-    for (const [, amount, u] of value.matchAll(/(\d{1,7})([smhd])/g)) seconds += Number(amount) * unit[u as keyof typeof unit];
+    for (const [, amount, u] of value.matchAll(/(\d{1,7})([smhd])/g))
+      seconds += Number(amount) * unit[u as keyof typeof unit];
   }
   return seconds > 0 ? seconds * SECOND : null;
 }
@@ -79,7 +80,8 @@ export function checkSchedule(fields: Record<string, unknown>, rules: AgentSched
 
   // Provider and mode: exactly an approved provider and mode of this project. No default.
   const { provider, mode } = fields;
-  if (typeof provider !== "string" || typeof mode !== "string" || !providerModeApproved(rules, provider, mode)) return refused("provider-mode-not-approved");
+  if (typeof provider !== "string" || typeof mode !== "string" || !providerModeApproved(rules, provider, mode))
+    return refused("provider-mode-not-approved");
 
   // The expiry: mandatory, at most the project's maximum.
   if (fields.expiresIn === undefined || fields.expiresIn === null) return refused("no-expiry");
@@ -93,7 +95,12 @@ export function checkSchedule(fields: Record<string, unknown>, rules: AgentSched
   const cron = typeof fields.cron === "string" ? parseCron(fields.cron) : null;
   if (cron === null) return refused("bad-cron");
 
-  return { ok: true, checked: { prompt, name, cron: cron.expression, timeZone, provider, mode, expiryMs }, cadence: cron, promptBytes };
+  return {
+    ok: true,
+    checked: { prompt, name, cron: cron.expression, timeZone, provider, mode, expiryMs },
+    cadence: cron,
+    promptBytes,
+  };
 }
 
 /**

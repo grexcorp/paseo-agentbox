@@ -111,7 +111,10 @@ export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): Gr
       const made = groupNamed(latest, name);
       if (made !== null) return moveKey(latest, key, made.id);
       const id = newGroupId(latest);
-      return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);
+      return allOrNone(
+        (d) => addGroup(d, name, id),
+        (d) => moveKey(d, key, id),
+      )(latest);
     },
   };
 }
@@ -155,7 +158,11 @@ export function addCheck(saved: BoxGroups, text: string): GroupCheck {
  * against the names the groups end with (so two groups can swap names). `field` is the group's
  * ID, or `add`, of the first name that cannot be taken: of two renames that clash, the later one.
  */
-export function doneCheck(saved: BoxGroups, drafts: ReadonlyMap<string, string>, addText: string): GroupCheck & { field: string | null } {
+export function doneCheck(
+  saved: BoxGroups,
+  drafts: ReadonlyMap<string, string>,
+  addText: string,
+): GroupCheck & { field: string | null } {
   const renames = new Map<string, string>();
   for (const group of saved.groups) {
     const draft = drafts.get(group.id);
@@ -166,7 +173,11 @@ export function doneCheck(saved: BoxGroups, drafts: ReadonlyMap<string, string>,
     const draft = renames.get(group.id);
     if (draft === undefined) continue;
     // Against the groups before it and those keeping their names, so a clash marks the later rename.
-    const error = nameError(draft, final.filter((g, j) => j < i || !renames.has(g.id)), group.id);
+    const error = nameError(
+      draft,
+      final.filter((g, j) => j < i || !renames.has(g.id)),
+      group.id,
+    );
     if (error !== null) return { error, field: group.id, change: null };
   }
   const adding = addText.trim() !== "";

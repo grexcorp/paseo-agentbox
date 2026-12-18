@@ -1,4 +1,9 @@
-import type { PluginClientContext, PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
+import type {
+  PluginClientContext,
+  PluginScreenProps,
+  PluginSurfaceProps,
+  PluginWorkspacePanelProps,
+} from "@getpaseo/plugin/client";
 import { VaultBadge } from "./client/badge";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
@@ -82,7 +87,12 @@ export default function contribute(client: PluginClientContext) {
   // Apps older than this API have no row badges.
   if (client.addWorkspaceRowBadgeItem) {
     removers.push(
-      client.addWorkspaceRowBadgeItem({ id: "services", title: "Agent Vault services", icon: "KeyRound", Component: VaultBadge }),
+      client.addWorkspaceRowBadgeItem({
+        id: "services",
+        title: "Agent Vault services",
+        icon: "KeyRound",
+        Component: VaultBadge,
+      }),
     );
   }
   // A remover may answer with a promise; Paseo gets them all, so a failed removal is not lost.

@@ -8,7 +8,13 @@ import { ROOT } from "./sources";
 
 /** `source` of `file` as the compiler parses it (TSX for a `.tsx` or `.jsx` file), with parents set. */
 export function parseSource(file: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  return ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
 }
 
 /** Every node under `node`, itself included, in source order. */
@@ -27,7 +33,13 @@ export function nodesIn(node: ts.Node): ts.Node[] {
  * `['flex']`, `aria-label`); null for a computed name that is not a string.
  */
 export function propertyName(name: ts.PropertyName | ts.JsxAttributeName): string | null {
-  if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name)) return name.text;
+  if (
+    ts.isIdentifier(name) ||
+    ts.isPrivateIdentifier(name) ||
+    ts.isStringLiteralLike(name) ||
+    ts.isNumericLiteral(name)
+  )
+    return name.text;
   if (ts.isComputedPropertyName(name)) return ts.isStringLiteralLike(name.expression) ? name.expression.text : null;
   return name.getText();
 }
@@ -87,7 +99,7 @@ export function writesIn(files: ReadonlyMap<string, string>, writers: Writers): 
   };
   // The names writers are exported under, until no file adds one.
   const exported = new Set(writers.functions);
-  for (let size = -1; size !== exported.size; ) {
+  for (let size = -1; size !== exported.size;) {
     size = exported.size;
     for (const source of sources) {
       const local = importedAs(source, exported);
@@ -110,7 +122,8 @@ export function writesIn(files: ReadonlyMap<string, string>, writers: Writers): 
           ts.isExportSpecifier(parent) ||
           ((ts.isFunctionDeclaration(parent) || ts.isVariableDeclaration(parent)) && parent.name === node) ||
           (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
-          (ts.isBindingElement(parent) && (parent.propertyName === node || (parent.propertyName === undefined && parent.name === node)));
+          (ts.isBindingElement(parent) &&
+            (parent.propertyName === node || (parent.propertyName === undefined && parent.name === node)));
         if (!naming) return `${node.text}${called(node) ? "(" : ""}`;
       }
       const key = ts.isPropertyAccessExpression(node)
@@ -135,7 +148,15 @@ export function writesIn(files: ReadonlyMap<string, string>, writers: Writers): 
     return nodesIn(source).flatMap((node) => {
       const write = node === source ? null : writeOf(node);
       if (write === null) return [];
-      return [{ file: source.fileName, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, write, inside: topLevel(node), node }];
+      return [
+        {
+          file: source.fileName,
+          line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+          write,
+          inside: topLevel(node),
+          node,
+        },
+      ];
     });
   });
 }
@@ -169,13 +190,21 @@ export function importGraph(entry: string, override: ReadonlyMap<string, string>
 function moduleNames(file: string, code: string): string[] {
   const names: string[] = [];
   const named = (spec: ts.Node | undefined, at: ts.Node) => {
-    assert.ok(spec !== undefined && ts.isStringLiteralLike(spec), `${file} names a module by more than a string: ${at.getText()}`);
+    assert.ok(
+      spec !== undefined && ts.isStringLiteralLike(spec),
+      `${file} names a module by more than a string: ${at.getText()}`,
+    );
     names.push(spec.text);
   };
   for (const node of nodesIn(parseSource(file, code))) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) named(node.moduleSpecifier, node);
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier)
+      named(node.moduleSpecifier, node);
     if (ts.isExternalModuleReference(node)) named(node.expression, node);
-    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
       named(node.arguments[0], node);
     }
   }
@@ -183,9 +212,15 @@ function moduleNames(file: string, code: string): string[] {
 }
 
 /** The top-level function `name` of `file` (a path from the root), or of `code` read as that file, as the compiler parses it. */
-export function functionIn(file: string, name: string, code = readFileSync(join(ROOT, file), "utf8")): ts.FunctionDeclaration {
+export function functionIn(
+  file: string,
+  name: string,
+  code = readFileSync(join(ROOT, file), "utf8"),
+): ts.FunctionDeclaration {
   const source = parseSource(file, code);
-  const found = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name);
+  const found = source.statements.find(
+    (s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name,
+  );
   assert.ok(found, `${file}: function ${name}`);
   return found;
 }
@@ -214,19 +249,29 @@ export function printed(node: ts.Node): string {
 
 /** A declaration `const name = …` (or `let`) under `node`, by its initializer; each one found, in source order. */
 export function initializers(node: ts.Node, name: string): ts.Expression[] {
-  return nodesIn(node).flatMap((n) => (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name && n.initializer !== undefined ? [n.initializer] : []));
+  return nodesIn(node).flatMap((n) =>
+    ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name && n.initializer !== undefined
+      ? [n.initializer]
+      : [],
+  );
 }
 
 /** An object literal written in place (in parentheses or not), by property name however quoted, each value printed; a spread as `...x` with an empty value. */
 export function objectOf(node: ts.Node | undefined): Map<string, string> {
   let object = node;
   while (object !== undefined && ts.isParenthesizedExpression(object)) object = object.expression;
-  assert.ok(object !== undefined && ts.isObjectLiteralExpression(object), `no object written in place: ${node === undefined ? "nothing" : printed(node)}`);
+  assert.ok(
+    object !== undefined && ts.isObjectLiteralExpression(object),
+    `no object written in place: ${node === undefined ? "nothing" : printed(node)}`,
+  );
   return new Map(
     object.properties.map((p): [string, string] => {
       if (ts.isSpreadAssignment(p)) return [`...${printed(p.expression)}`, ""];
       if (ts.isShorthandPropertyAssignment(p)) return [p.name.text, p.name.text];
-      return [propertyName(p.name) ?? printed(p.name), ts.isPropertyAssignment(p) ? printed(p.initializer) : printed(p)];
+      return [
+        propertyName(p.name) ?? printed(p.name),
+        ts.isPropertyAssignment(p) ? printed(p.initializer) : printed(p),
+      ];
     }),
   );
 }
@@ -249,7 +294,10 @@ export interface Jsx {
 export function jsx(node: ts.Node | undefined): Jsx {
   let element = node;
   while (element !== undefined && ts.isParenthesizedExpression(element)) element = element.expression;
-  assert.ok(element !== undefined && (ts.isJsxElement(element) || ts.isJsxSelfClosingElement(element)), `no JSX element: ${node === undefined ? "nothing" : printed(node)}`);
+  assert.ok(
+    element !== undefined && (ts.isJsxElement(element) || ts.isJsxSelfClosingElement(element)),
+    `no JSX element: ${node === undefined ? "nothing" : printed(node)}`,
+  );
   const opening = ts.isJsxElement(element) ? element.openingElement : element;
   const attributes = new Map<string, string>();
   const values = new Map<string, ts.Expression>();
@@ -260,7 +308,14 @@ export function jsx(node: ts.Node | undefined): Jsx {
     }
     const name = propertyName(a.name) ?? a.name.getText();
     const init = a.initializer;
-    const value = init === undefined ? undefined : ts.isJsxExpression(init) ? init.expression : ts.isStringLiteral(init) ? init : undefined;
+    const value =
+      init === undefined
+        ? undefined
+        : ts.isJsxExpression(init)
+          ? init.expression
+          : ts.isStringLiteral(init)
+            ? init
+            : undefined;
     attributes.set(name, init === undefined ? "true" : value === undefined ? printed(init) : printed(value));
     if (value !== undefined) values.set(name, value);
   }
@@ -275,7 +330,10 @@ export function jsx(node: ts.Node | undefined): Jsx {
 export function childrenOf(node: ts.Node | null): { children: string[]; elements: Jsx[] } {
   let parent = node;
   while (parent !== null && ts.isParenthesizedExpression(parent)) parent = parent.expression;
-  assert.ok(parent === null || ts.isJsxElement(parent) || ts.isJsxFragment(parent), `no JSX element or fragment: ${parent === null ? "nothing" : printed(parent)}`);
+  assert.ok(
+    parent === null || ts.isJsxElement(parent) || ts.isJsxFragment(parent),
+    `no JSX element or fragment: ${parent === null ? "nothing" : printed(parent)}`,
+  );
   const kids = parent === null ? [] : [...parent.children];
   const children: string[] = [];
   const elements: Jsx[] = [];
@@ -310,5 +368,7 @@ export function returnedJsx(fn: ts.FunctionLikeDeclaration): Jsx[] {
     while (!isRunnableFunction(at)) at = at.parent;
     return at === fn;
   };
-  return nodesIn(fn).flatMap((n) => (ts.isReturnStatement(n) && own(n) && n.expression !== undefined ? [jsx(n.expression)] : []));
+  return nodesIn(fn).flatMap((n) =>
+    ts.isReturnStatement(n) && own(n) && n.expression !== undefined ? [jsx(n.expression)] : [],
+  );
 }

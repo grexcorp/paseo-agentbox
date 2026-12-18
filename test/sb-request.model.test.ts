@@ -12,7 +12,17 @@ import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { requestText } from "../server/switchboard/texts";
 import { propertyOptions } from "./property";
-import { OWNER_AGENTS, TARGET_NAMES, World, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./switchboard/request-model";
+import {
+  OWNER_AGENTS,
+  TARGET_NAMES,
+  World,
+  describeEvent,
+  installModelHooks,
+  runModel,
+  type Change,
+  type Faults,
+  type ModelEvent,
+} from "./switchboard/request-model";
 
 let uninstall: (() => void) | null = null;
 before(() => {
@@ -22,11 +32,17 @@ after(() => uninstall?.());
 
 const project = fc.constantFrom("alpha" as const, "beta" as const, "gamma" as const);
 /** Mostly the owner's agents, sometimes an agent a message started. */
-const sender = fc.oneof({ weight: 3, arbitrary: fc.nat({ max: OWNER_AGENTS.length - 1 }) }, { weight: 1, arbitrary: fc.nat({ max: 7 }) });
+const sender = fc.oneof(
+  { weight: 3, arbitrary: fc.nat({ max: OWNER_AGENTS.length - 1 }) },
+  { weight: 1, arbitrary: fc.nat({ max: 7 }) },
+);
 /** Half the time the agent the latest message started, so that threads get many replies. */
 const holder = fc.oneof(fc.constant(-1), fc.nat({ max: 7 }));
 /** Mostly names that exist from the start. */
-const target = fc.oneof({ weight: 6, arbitrary: fc.constantFrom("Beta", "Beta", "Gamma", "Alpha") }, { weight: 1, arbitrary: fc.constantFrom(...TARGET_NAMES) });
+const target = fc.oneof(
+  { weight: 6, arbitrary: fc.constantFrom("Beta", "Beta", "Gamma", "Alpha") },
+  { weight: 1, arbitrary: fc.constantFrom(...TARGET_NAMES) },
+);
 
 const changeArb: fc.Arbitrary<Change> = fc.oneof(
   { weight: 4, arbitrary: fc.record({ k: fc.constant("pair" as const), from: project, to: project }) },
@@ -52,31 +68,69 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
     arbitrary: fc.record({
       t: fc.constant("schedule" as const),
       from: sender,
-      providerMode: fc.oneof({ weight: 4, arbitrary: fc.constant("approved" as const) }, { weight: 1, arbitrary: fc.constant("other" as const) }),
-      cron: fc.oneof({ weight: 4, arbitrary: fc.constant("daily" as const) }, { weight: 1, arbitrary: fc.constant("tight" as const) }),
-      expiry: fc.oneof({ weight: 4, arbitrary: fc.constant("7d" as const) }, { weight: 1, arbitrary: fc.constant("60d" as const) }),
-      body: fc.oneof({ weight: 8, arbitrary: fc.constant("ok" as const) }, { weight: 1, arbitrary: fc.constantFrom("bad" as const, "huge" as const) }),
+      providerMode: fc.oneof(
+        { weight: 4, arbitrary: fc.constant("approved" as const) },
+        { weight: 1, arbitrary: fc.constant("other" as const) },
+      ),
+      cron: fc.oneof(
+        { weight: 4, arbitrary: fc.constant("daily" as const) },
+        { weight: 1, arbitrary: fc.constant("tight" as const) },
+      ),
+      expiry: fc.oneof(
+        { weight: 4, arbitrary: fc.constant("7d" as const) },
+        { weight: 1, arbitrary: fc.constant("60d" as const) },
+      ),
+      body: fc.oneof(
+        { weight: 8, arbitrary: fc.constant("ok" as const) },
+        { weight: 1, arbitrary: fc.constantFrom("bad" as const, "huge" as const) },
+      ),
     }),
   },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("list" as const), from: sender }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant("delete" as const), from: sender, pick: fc.nat({ max: 7 }) }) },
   { weight: 6, arbitrary: fc.record({ t: fc.constant("settings" as const), change: changeArb }) },
   // One Paseo time limit, the create and CLI limit, and eight days (threads and schedules expire).
-  { weight: 2, arbitrary: fc.record({ t: fc.constant("time" as const), ms: fc.constantFrom(10_000, 30_000, 30_000, 8 * 24 * 60 * 60 * 1000) }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      t: fc.constant("time" as const),
+      ms: fc.constantFrom(10_000, 30_000, 30_000, 8 * 24 * 60 * 60 * 1000),
+    }),
+  },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("owner-delete" as const), pick: fc.nat({ max: 7 }) }) },
   { weight: 1, arbitrary: fc.constant({ t: "owner-list" as const }) },
-  { weight: 1, arbitrary: fc.record({ t: fc.constant("rename" as const), project: fc.constantFrom("beta" as const, "gamma" as const) }) },
-  { weight: 1, arbitrary: fc.record({ t: fc.constant("remove" as const), project: fc.constantFrom("beta" as const, "gamma" as const) }) },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      t: fc.constant("rename" as const),
+      project: fc.constantFrom("beta" as const, "gamma" as const),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      t: fc.constant("remove" as const),
+      project: fc.constantFrom("beta" as const, "gamma" as const),
+    }),
+  },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("archive" as const), agent: sender }) },
   {
     weight: 1,
-    arbitrary: fc.record({ t: fc.constant("turn" as const), agent: fc.nat({ max: OWNER_AGENTS.length - 1 }), running: fc.boolean(), permission: fc.boolean() }),
+    arbitrary: fc.record({
+      t: fc.constant("turn" as const),
+      agent: fc.nat({ max: OWNER_AGENTS.length - 1 }),
+      running: fc.boolean(),
+      permission: fc.boolean(),
+    }),
   },
   { weight: 1, arbitrary: fc.constant({ t: "restart" as const }) },
 );
 
 const faultsArb: fc.Arbitrary<Faults> = fc.record({
-  paseo: fc.array(fc.oneof({ weight: 14, arbitrary: fc.constant(false) }, { weight: 1, arbitrary: fc.constant(true) }), { maxLength: 80 }),
+  paseo: fc.array(
+    fc.oneof({ weight: 14, arbitrary: fc.constant(false) }, { weight: 1, arbitrary: fc.constant(true) }),
+    { maxLength: 80 },
+  ),
   cli: fc.array(
     fc.oneof(
       { weight: 6, arbitrary: fc.constant("paseo" as const) },
@@ -91,45 +145,57 @@ const eventsArb = fc.array(eventArb, { minLength: 1, maxLength: 30, size: "max" 
 // Seed -1889897043: a run ended by a violation while the launch hook of an agent a message had just created waited on
 // a Paseo call the scheduler held. The stop waits for that hook, so the end of the run must answer the calls already
 // waiting, not only later ones.
-test("request model: a run cut short while a hook waits on the scheduler still stops", { timeout: 60_000 }, async () => {
-  const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
-  const world = new World(s!, { paseo: [], cli: [] });
-  const turns = () => new Promise((resolve) => setImmediate(resolve));
-  try {
-    await world.begin();
-    world.run({ t: "message", from: 0, to: "Beta", body: "ok" }, 0);
-    for (;;) {
-      for (let i = 0; i < 50; i++) await turns();
-      const created = world.story.some((line) => /^agent\.create for request #\d+: answers$/.test(line));
-      if (created && s!.count() > 0) break;
-      assert.ok(s!.count() > 0, `nothing waits once the agent is created:\n${world.story.join("\n")}`);
-      await s!.waitNext(1);
+test(
+  "request model: a run cut short while a hook waits on the scheduler still stops",
+  { timeout: 60_000 },
+  async () => {
+    const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
+    const world = new World(s!, { paseo: [], cli: [] });
+    const turns = () => new Promise((resolve) => setImmediate(resolve));
+    try {
+      await world.begin();
+      world.run({ t: "message", from: 0, to: "Beta", body: "ok" }, 0);
+      for (;;) {
+        for (let i = 0; i < 50; i++) await turns();
+        const created = world.story.some((line) => /^agent\.create for request #\d+: answers$/.test(line));
+        if (created && s!.count() > 0) break;
+        assert.ok(s!.count() > 0, `nothing waits once the agent is created:\n${world.story.join("\n")}`);
+        await s!.waitNext(1);
+      }
+    } finally {
+      await world.dispose();
     }
-  } finally {
-    await world.dispose();
-  }
-  assert.ok(world.story.includes("plugin stopped #1"), world.story.join("\n"));
-});
+    assert.ok(world.story.includes("plugin stopped #1"), world.story.join("\n"));
+  },
+);
 
 // A stop that does not end leaves the process in a state no later run can trust (it may still run and reach the
 // next run's hooks), so the test process ends at once with the stuck run's story: for the end's own stop and for a
 // restart's stop still under way.
-test("request model: a stop that does not end, its own or a restart's, ends the test process with the run's story", { timeout: 60_000 }, async () => {
-  const run = (mode: string) =>
-    new Promise<{ code: number | null; out: string }>((resolve) => {
-      const child = spawn(process.execPath, ["--import", "tsx", "test/switchboard/stuck-stop.ts", mode], { stdio: ["ignore", "pipe", "pipe"] });
-      let out = "";
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (out += d));
-      child.on("close", (code) => resolve({ code, out }));
-    });
-  for (const [mode, result] of await Promise.all(["own", "restart"].map(async (mode) => [mode, await run(mode)] as const))) {
-    assert.equal(result.code, 1, `${mode}: ${result.out}`);
-    assert.match(result.out, /did not stop within \d+ ms/, mode);
-    assert.match(result.out, /What happened:\n.*plugin stop #1/s, mode);
-    assert.doesNotMatch(result.out, /dispose returned/, mode);
-  }
-});
+test(
+  "request model: a stop that does not end, its own or a restart's, ends the test process with the run's story",
+  { timeout: 60_000 },
+  async () => {
+    const run = (mode: string) =>
+      new Promise<{ code: number | null; out: string }>((resolve) => {
+        const child = spawn(process.execPath, ["--import", "tsx", "test/switchboard/stuck-stop.ts", mode], {
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let out = "";
+        child.stdout.on("data", (d) => (out += d));
+        child.stderr.on("data", (d) => (out += d));
+        child.on("close", (code) => resolve({ code, out }));
+      });
+    for (const [mode, result] of await Promise.all(
+      ["own", "restart"].map(async (mode) => [mode, await run(mode)] as const),
+    )) {
+      assert.equal(result.code, 1, `${mode}: ${result.out}`);
+      assert.match(result.out, /did not stop within \d+ ms/, mode);
+      assert.match(result.out, /What happened:\n.*plugin stop #1/s, mode);
+      assert.doesNotMatch(result.out, /dispose returned/, mode);
+    }
+  },
+);
 
 test("request model: every invariant holds over random event sequences", async (t) => {
   const options = propertyOptions({ seed: 45, numRuns: 100 });
@@ -232,8 +298,14 @@ test("request model: a message agent created only after the stop began is excuse
 
   const edits: Array<[string, (logs: string[], at: number) => void]> = [
     ["without the line", (logs, at) => void logs.splice(at, 1)],
-    ["with the line of another agent", (logs, at) => void (logs[at] = requestText.lateAgent("created-2", { kind: "stopped" }))],
-    ["with a line that says it was archived", (logs, at) => void (logs[at] = requestText.lateAgent("created-1", { kind: "archived" }))],
+    [
+      "with the line of another agent",
+      (logs, at) => void (logs[at] = requestText.lateAgent("created-2", { kind: "stopped" })),
+    ],
+    [
+      "with a line that says it was archived",
+      (logs, at) => void (logs[at] = requestText.lateAgent("created-1", { kind: "archived" })),
+    ],
     ["with the line written before the stop began", (logs, at) => void logs.unshift(...logs.splice(at, 1))],
   ];
   for (const [what, edit] of edits) {

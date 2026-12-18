@@ -20,7 +20,8 @@ const WRITES = new Set(["agent.setMetadata", "notifications.send", "agent.archiv
  * The rest window of a change to the settings (invariant SR3): after their last read only the write follows,
  * but for the workspace's archive, whose decision reads the list of open agents after them.
  */
-const settingsRest = (write: string): ReadonlySet<string> => new Set(write === "workspace.archive" ? ["agents.list"] : []);
+const settingsRest = (write: string): ReadonlySet<string> =>
+  new Set(write === "workspace.archive" ? ["agents.list"] : []);
 
 interface Change {
   what: string;
@@ -49,7 +50,10 @@ const CHANGES: Change[] = [
   },
   {
     what: "the job is turned off",
-    make: async (host) => (await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }), true),
+    make: async (host) => (
+      await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }),
+      true
+    ),
     seenBy: new Set(["settings.read"]),
     forbids: WRITES,
     rest: settingsRest,
@@ -99,7 +103,10 @@ for (const says of ["silent", "2 deadline"]) {
     let length: number;
     try {
       const calls = await fireTurn(plain.host, turnAfter(addRun(plain.host, { says })));
-      assert.ok(calls.some((c) => WRITES.has(c.op)), "the run is acted on");
+      assert.ok(
+        calls.some((c) => WRITES.has(c.op)),
+        "the run is acted on",
+      );
       length = calls.length;
     } finally {
       await plain.close();
@@ -116,7 +123,11 @@ for (const says of ["silent", "2 deadline"]) {
           });
           if (!changed) continue;
           made++;
-          assert.deepEqual(actedOnOld(calls, at, change), [], `${change.what} before call ${at}: ${calls.map((c) => c.op).join(", ")}`);
+          assert.deepEqual(
+            actedOnOld(calls, at, change),
+            [],
+            `${change.what} before call ${at}: ${calls.map((c) => c.op).join(", ")}`,
+          );
         } finally {
           await close();
         }
@@ -131,13 +142,18 @@ for (const says of ["silent", "2 deadline"]) {
   test(`every change after any read of a run of an agent schedule that says ${JSON.stringify(says)}: no write acts on the state before it, but in the rest window`, async (t) => {
     /** The part with one agent schedule of Alpha's created, and a run of it. */
     async function agentScheduleRun(t: TestContext) {
-      const cli = inProcessPaseo({ now: () => NOW, begin: (call) => (call.argv[1] === "ls" ? turnCall({ op: "schedule.ls" }) : Promise.resolve()) });
+      const cli = inProcessPaseo({
+        now: () => NOW,
+        begin: (call) => (call.argv[1] === "ls" ? turnCall({ op: "schedule.ls" }) : Promise.resolve()),
+      });
       const part = await ready(t, { schedules: [] }, {}, { exec: cli.exec });
       assert.equal((await part.create()).status, 202);
       const id = cli.schedules[0]!.id;
       return { ...part, cli, run: addAlphaRun(part.host, { scheduleId: id, says }) };
     }
-    const changes: Array<Change & { makeIn?: (part: Awaited<ReturnType<typeof agentScheduleRun>>) => Promise<boolean> | boolean }> = [
+    const changes: Array<
+      Change & { makeIn?: (part: Awaited<ReturnType<typeof agentScheduleRun>>) => Promise<boolean> | boolean }
+    > = [
       ...CHANGES.filter((c) => c.what !== "the schedule is switched off"),
       {
         what: "the project's settings for agent schedules are removed",
@@ -162,8 +178,14 @@ for (const says of ["silent", "2 deadline"]) {
     await t.test("without a change", async (t) => {
       const part = await agentScheduleRun(t);
       const calls = await fireTurn(part.host, turnAfter(part.run));
-      assert.ok(calls.some((c) => c.op === "schedule.ls"), "Paseo's schedule list is read");
-      assert.ok(calls.some((c) => WRITES.has(c.op)), "the run is acted on");
+      assert.ok(
+        calls.some((c) => c.op === "schedule.ls"),
+        "Paseo's schedule list is read",
+      );
+      assert.ok(
+        calls.some((c) => WRITES.has(c.op)),
+        "the run is acted on",
+      );
       length = calls.length;
     });
     let made = 0;
@@ -190,30 +212,46 @@ test("the check: a write after a slow read, a write or a read that sees the chan
   const calls = (...ops: string[]) => ops.map((op) => ({ op }));
   // A change to the settings: after their last read only the write may follow, but for the workspace the list of
   // open agents.
-  assert.deepEqual(actedOnOld(calls("settings.read", "agent.timeline", "agent.archive"), 1, toSwitchboard!), ["agent.archive after agent.timeline"]);
-  assert.deepEqual(actedOnOld(calls("agent.timeline", "settings.read", "agent.archive"), 1, toSwitchboard!), ["agent.archive after settings.read"]);
-  assert.deepEqual(actedOnOld(calls("agent.timeline", "agent.archive", "agent.refresh", "workspace.archive"), 1, toSwitchboard!), [
-    "workspace.archive after agent.archive, agent.refresh",
+  assert.deepEqual(actedOnOld(calls("settings.read", "agent.timeline", "agent.archive"), 1, toSwitchboard!), [
+    "agent.archive after agent.timeline",
   ]);
-  assert.deepEqual(actedOnOld(calls("settings.read", "agent.refresh", "agent.archive"), 1, toSwitchboard!), ["agent.archive after agent.refresh"]);
+  assert.deepEqual(actedOnOld(calls("agent.timeline", "settings.read", "agent.archive"), 1, toSwitchboard!), [
+    "agent.archive after settings.read",
+  ]);
+  assert.deepEqual(
+    actedOnOld(calls("agent.timeline", "agent.archive", "agent.refresh", "workspace.archive"), 1, toSwitchboard!),
+    ["workspace.archive after agent.archive, agent.refresh"],
+  );
+  assert.deepEqual(actedOnOld(calls("settings.read", "agent.refresh", "agent.archive"), 1, toSwitchboard!), [
+    "agent.archive after agent.refresh",
+  ]);
   assert.deepEqual(actedOnOld(calls("settings.read", "agent.archive"), 1, toSwitchboard!), []);
   assert.deepEqual(actedOnOld(calls("agent.archive", "settings.read"), 1, toSwitchboard!), []);
   assert.deepEqual(actedOnOld(calls("settings.read", "agents.list", "workspace.archive"), 1, toSwitchboard!), []);
-  assert.deepEqual(actedOnOld(calls("settings.read", "agents.list", "agent.archive"), 1, toSwitchboard!), ["agent.archive after agents.list"]);
+  assert.deepEqual(actedOnOld(calls("settings.read", "agents.list", "agent.archive"), 1, toSwitchboard!), [
+    "agent.archive after agents.list",
+  ]);
   // A change to the run: the settings read may follow it; the list of open agents sees it too.
   assert.deepEqual(actedOnOld(calls("agent.refresh", "settings.read", "agent.archive"), 1, opened!), []);
-  assert.deepEqual(actedOnOld(calls("agent.refresh", "agents.list", "workspace.archive"), 1, opened!), ["workspace.archive after agents.list"]);
-  assert.deepEqual(actedOnOld(calls("agent.refresh", "settings.read", "agents.list", "workspace.archive"), 1, opened!), [
-    "workspace.archive after settings.read, agents.list",
+  assert.deepEqual(actedOnOld(calls("agent.refresh", "agents.list", "workspace.archive"), 1, opened!), [
+    "workspace.archive after agents.list",
   ]);
+  assert.deepEqual(
+    actedOnOld(calls("agent.refresh", "settings.read", "agents.list", "workspace.archive"), 1, opened!),
+    ["workspace.archive after settings.read, agents.list"],
+  );
   // A second agent in the workspace: only the list of open agents sees it, and nothing may lie between it and the
   // workspace's archive, not the run's or the settings' reads either.
   assert.deepEqual(actedOnOld(calls("agents.list", "workspace.archive"), 1, secondAgent!), []);
-  assert.deepEqual(actedOnOld(calls("agents.list", "agent.refresh", "settings.read", "workspace.archive"), 1, secondAgent!), [
-    "workspace.archive after agent.refresh, settings.read",
+  assert.deepEqual(
+    actedOnOld(calls("agents.list", "agent.refresh", "settings.read", "workspace.archive"), 1, secondAgent!),
+    ["workspace.archive after agent.refresh, settings.read"],
+  );
+  assert.deepEqual(
+    actedOnOld(calls("agents.list", "agent.archive", "agent.refresh", "workspace.archive"), 1, secondAgent!),
+    ["workspace.archive after agent.archive, agent.refresh"],
+  );
+  assert.deepEqual(actedOnOld(calls("agent.refresh", "agents.list", "workspace.archive"), 1, secondAgent!), [
+    "workspace.archive after agents.list",
   ]);
-  assert.deepEqual(actedOnOld(calls("agents.list", "agent.archive", "agent.refresh", "workspace.archive"), 1, secondAgent!), [
-    "workspace.archive after agent.archive, agent.refresh",
-  ]);
-  assert.deepEqual(actedOnOld(calls("agent.refresh", "agents.list", "workspace.archive"), 1, secondAgent!), ["workspace.archive after agents.list"]);
 });

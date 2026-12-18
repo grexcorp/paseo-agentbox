@@ -7,7 +7,13 @@ import { answer, createHost, prompt, type FakeAgent, type Host } from "./switchb
 
 function host(_t: TestContext): Host {
   const h = createHost();
-  h.workspaces.set("ws-1", { id: "ws-1", projectId: "prj_aaaaaaaaaaaaaaaa", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
+  h.workspaces.set("ws-1", {
+    id: "ws-1",
+    projectId: "prj_aaaaaaaaaaaaaaaa",
+    projectName: "Alpha",
+    cwd: "/projects/alpha",
+    archivedAt: null,
+  });
   return h;
 }
 
@@ -90,20 +96,36 @@ test("refresh never resolves a full agent ID it does not know, nor an internal a
 
 test("a created agent lands in the oldest project whose root is its cwd, else in a new project at the cwd", async (t) => {
   const h = host(t);
-  h.projects.set("prj_bbbbbbbbbbbbbbbb", { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" });
-  h.projects.set("prj_cccccccccccccccc", { projectId: "prj_cccccccccccccccc", name: "Beta copy", rootPath: "/projects/beta" });
+  h.projects.set("prj_bbbbbbbbbbbbbbbb", {
+    projectId: "prj_bbbbbbbbbbbbbbbb",
+    name: "Beta",
+    rootPath: "/projects/beta",
+  });
+  h.projects.set("prj_cccccccccccccccc", {
+    projectId: "prj_cccccccccccccccc",
+    name: "Beta copy",
+    rootPath: "/projects/beta",
+  });
   const config = { provider: "claude/sonnet" };
   const inBeta = await (await h.paseo.agents.create({ cwd: "/projects/beta", config })).refresh();
   assert.equal(inBeta?.project?.projectKey, "prj_bbbbbbbbbbbbbbbb");
 
   const elsewhere = await (await h.paseo.agents.create({ cwd: "/projects/gamma", config })).refresh();
   const made = elsewhere?.project?.projectKey;
-  assert.ok(typeof made === "string" && !["prj_aaaaaaaaaaaaaaaa", "prj_bbbbbbbbbbbbbbbb", "prj_cccccccccccccccc"].includes(made), `placed in ${made}`);
+  assert.ok(
+    typeof made === "string" &&
+      !["prj_aaaaaaaaaaaaaaaa", "prj_bbbbbbbbbbbbbbbb", "prj_cccccccccccccccc"].includes(made),
+    `placed in ${made}`,
+  );
   const listed = (await h.paseo.projects.list()).projects.find((p: { projectId: string }) => p.projectId === made);
   assert.equal(listed?.projectRootPath, "/projects/gamma");
 });
 
-const EVERYTHING = { includeBackground: true, filter: { includeArchived: false, includeBackground: true, includeInternal: true }, page: { limit: 200 } };
+const EVERYTHING = {
+  includeBackground: true,
+  filter: { includeArchived: false, includeBackground: true, includeInternal: true },
+  page: { limit: 200 },
+};
 const ids = (listed: { entries: Array<{ agent: { id: string } }> }) => listed.entries.map((e) => e.agent.id);
 
 test("the agent list never shows Paseo's internal helper agents, even when asked", async (t) => {
@@ -123,8 +145,19 @@ test("the agent list leaves out agents without a placement", async (t) => {
 // `agent.open.before` results, checked as Paseo checks them (`checkOpenResult` in the harness): a request
 // without `capabilities` is 0.18.2's, one with them 0.21.0's.
 const OPEN = {
-  agentId: "agent-1", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", reason: "create",
-  purpose: "interactive", title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {},
+  agentId: "agent-1",
+  workspaceId: "ws-1",
+  provider: "claude",
+  cwd: "/projects/alpha",
+  reason: "create",
+  purpose: "interactive",
+  title: null,
+  background: false,
+  labels: {},
+  metadata: {},
+  tools: [],
+  env: {},
+  mcpServers: {},
 };
 const CAPS = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
 
@@ -153,7 +186,10 @@ test("Paseo 0.21.2: an agent whose open fails at its create is never registered,
     throw new Error("the open failed");
   });
   const before = [...h.agents.keys()];
-  await assert.rejects(h.paseo.agents.create({ cwd: "/projects/alpha", config: { provider: "claude/sonnet" } }), /the open failed/);
+  await assert.rejects(
+    h.paseo.agents.create({ cwd: "/projects/alpha", config: { provider: "claude/sonnet" } }),
+    /the open failed/,
+  );
   assert.deepEqual([...h.agents.keys()], before);
   assert.equal(await h.paseo.agents.ref("created-1").refresh(), null);
 });
@@ -183,8 +219,12 @@ test("Paseo 0.21.0: unknown keys are dropped, capabilities are frozen, kept when
 test("Paseo 0.21.0 suppresses only a send that opens an agent; any other send is sent", async (t) => {
   const h = host(t);
   h.notify.result = "suppressed";
-  const send = (input: Record<string, unknown>) => (h.server as any).notifications.send({ title: "T", body: "B", ...input });
-  assert.deepEqual(await send({ open: { type: "agent", agentId: "agent-1" } }), { status: "suppressed", reason: "focused" });
+  const send = (input: Record<string, unknown>) =>
+    (h.server as any).notifications.send({ title: "T", body: "B", ...input });
+  assert.deepEqual(await send({ open: { type: "agent", agentId: "agent-1" } }), {
+    status: "suppressed",
+    reason: "focused",
+  });
   assert.equal((await send({})).status, "sent");
   assert.equal((await send({ open: { type: "screen", screenId: "settings" } })).status, "sent");
 });

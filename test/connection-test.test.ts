@@ -291,7 +291,8 @@ function outside(answer: <T>(name: string, value: T, signal: AbortSignal) => Pro
 }
 
 /** The calls of `calls` (`<name>@<ms>`) begun after `ms`, the revoke of the test session (its clean-up) left out. */
-const begunAfter = (calls: string[], ms: number) => calls.filter((c) => !/^(revoke|list)@/.test(c) && Number(c.split("@")[1]) > ms);
+const begunAfter = (calls: string[], ms: number) =>
+  calls.filter((c) => !/^(revoke|list)@/.test(c) && Number(c.split("@")[1]) > ms);
 
 test("connection test: no step begins after the test's total, while each call answers within its step's limit", async () => {
   const TOTAL = 300;
@@ -307,10 +308,14 @@ test("connection test: no step begins after the test's total, while each call an
       calls.push(`${name}@${Math.round(performance.now() - started)}`);
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => resolve(value), CALL_MS);
-        signal.addEventListener("abort", () => {
-          clearTimeout(timer);
-          reject(new Error(`${name} aborted`));
-        }, { once: true });
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(new Error(`${name} aborted`));
+          },
+          { once: true },
+        );
       });
     }),
   });
@@ -345,8 +350,16 @@ function movedClock() {
 }
 
 for (const { name, credentialsMs, durations } of [
-  { name: "the credential read takes longer than the total", credentialsMs: 26_000, durations: {} as Record<string, number> },
-  { name: "the login answers just before the total", credentialsMs: 0, durations: { login: 24_900, catalog: 50 } as Record<string, number> },
+  {
+    name: "the credential read takes longer than the total",
+    credentialsMs: 26_000,
+    durations: {} as Record<string, number>,
+  },
+  {
+    name: "the login answers just before the total",
+    credentialsMs: 0,
+    durations: { login: 24_900, catalog: 50 } as Record<string, number>,
+  },
 ]) {
   test(`connection test with the default limits on a clock the test moves: no step begins after the total (${name})`, async () => {
     const { clock, advance, at } = movedClock();

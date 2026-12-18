@@ -82,7 +82,15 @@ function throughProxy(url: string, token: string, caFile: string): Promise<Proxy
     execFile(
       "curl",
       [
-        "-sS", "-o", "/dev/null", "-D", "-", "--max-time", "20", "--cacert", caFile,
+        "-sS",
+        "-o",
+        "/dev/null",
+        "-D",
+        "-",
+        "--max-time",
+        "20",
+        "--cacert",
+        caFile,
         ...(proxyCaFile ? ["--proxy-cacert", proxyCaFile] : []),
         url,
       ],
@@ -139,7 +147,10 @@ async function main(): Promise<void> {
     console.error("Set SMOKE_PROXY_URL to the Agent Vault proxy, such as https://proxy.example.com:17324");
     process.exit(2);
   }
-  for (const [name, value] of [["SMOKE_URL", env.SMOKE_URL], ["SMOKE_DENIED_URL", deniedUrl]] as const) {
+  for (const [name, value] of [
+    ["SMOKE_URL", env.SMOKE_URL],
+    ["SMOKE_DENIED_URL", deniedUrl],
+  ] as const) {
     if (value && !/^https?:\/\//.test(value)) {
       console.error(`${name} must be a full address starting with https:// or http://`);
       process.exit(2);
@@ -222,7 +233,11 @@ async function main(): Promise<void> {
       const extra = session.services.filter((s) => !services.includes(s));
       if (missing.length > 0) fail("session", `Infisical left out ${missing.join(", ")}`);
       else if (extra.length > 0) fail("session", `Infisical added ${extra.join(", ")}`);
-      else pass("session", `bundle ${bundle}: ${services.join(", ")}${leftOut.length ? ` (${leftOut.length} left out)` : ""}`);
+      else
+        pass(
+          "session",
+          `bundle ${bundle}: ${services.join(", ")}${leftOut.length ? ` (${leftOut.length} left out)` : ""}`,
+        );
     } catch (error) {
       fail("session", (error as Error).message);
       return;
@@ -238,13 +253,20 @@ async function main(): Promise<void> {
       if (answer.decision === "brokered") {
         brokeredUrl = url;
         pass("brokered request", `${hostOf(url)} answered ${answer.status}`);
-      }
-      else fail("brokered request", `${url}: status ${answer.status}, ${answer.error ?? answer.curlError ?? "not brokered"}`);
+      } else
+        fail(
+          "brokered request",
+          `${url}: status ${answer.status}, ${answer.error ?? answer.curlError ?? "not brokered"}`,
+        );
     }
     const denied = await throughProxy(deniedUrl, session.token, caFile);
     if (denied.error === "host_not_allowed") pass("refused request", `${hostOf(deniedUrl)}: host_not_allowed`);
     else if (denied.decision === "brokered") fail("refused request", `${deniedUrl} went through`);
-    else fail("refused request", `${deniedUrl}: expected host_not_allowed, got ${denied.error ?? denied.curlError ?? `status ${denied.status}`}`);
+    else
+      fail(
+        "refused request",
+        `${deniedUrl}: expected host_not_allowed, got ${denied.error ?? denied.curlError ?? `status ${denied.status}`}`,
+      );
 
     // 6. Two services on one host cannot share a session
     const conflict = findConflicts(catalog)[0];
@@ -263,7 +285,8 @@ async function main(): Promise<void> {
         fail("host conflict", `Infisical accepted ${conflict.a} and ${conflict.b} in one session`);
       } catch (error) {
         const code = error instanceof InfisicalError ? error.code : null;
-        if (code === "ServiceHostConflict") pass("host conflict", `${conflict.a} + ${conflict.b} refused (${conflict.keys.join(", ")})`);
+        if (code === "ServiceHostConflict")
+          pass("host conflict", `${conflict.a} + ${conflict.b} refused (${conflict.keys.join(", ")})`);
         else fail("host conflict", `expected ServiceHostConflict, got ${(error as Error).message}`);
       }
       // The plugin's answer to that: next to a single service, a bundle leaves the clashing member out.
@@ -309,7 +332,11 @@ async function main(): Promise<void> {
       }
       if (answer.error === "session_invalid") pass("revoked token", "refused by the proxy (session_invalid)");
       else if (answer.decision === "brokered") fail("revoked token", "the proxy still accepts it after 2 minutes");
-      else fail("revoked token", `no clear answer after 2 minutes: ${answer.error ?? answer.curlError ?? `status ${answer.status}`}`);
+      else
+        fail(
+          "revoked token",
+          `no clear answer after 2 minutes: ${answer.error ?? answer.curlError ?? `status ${answer.status}`}`,
+        );
     }
   }
 }

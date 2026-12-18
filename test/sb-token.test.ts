@@ -41,7 +41,11 @@ test("the token is never returned or logged", async (t) => {
     await host.rpc(setTokenRpc.name, { token: TOKEN }),
     await host.rpc(tokenStatusRpc.name, {}),
   ];
-  assertNoSecrets(host, [TOKEN, sha256(TOKEN)], outputs.map((o) => JSON.stringify(o)));
+  assertNoSecrets(
+    host,
+    [TOKEN, sha256(TOKEN)],
+    outputs.map((o) => JSON.stringify(o)),
+  );
 });
 
 test("an empty or blank token is refused and nothing is stored", async (t) => {
@@ -77,12 +81,17 @@ test("with the settings unread, the token is not set", async (t) => {
 });
 
 test("with the private folder refused, the token cannot be set and the screen is told so", async (t) => {
-  const { host } = await start(t, {}, {}, {
-    seed: (data) => {
-      mkdirSync(data, { mode: 0o700 });
-      symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+  const { host } = await start(
+    t,
+    {},
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(data, { mode: 0o700 });
+        symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+      },
     },
-  });
+  );
   assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: false, usable: false });
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), /private folder/);
   assert.equal(existsSync(join(host.dir, "data", "nowhere")), false);

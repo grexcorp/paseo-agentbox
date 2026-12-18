@@ -26,7 +26,13 @@ export const SCHEDULE_PUSH_TAB: TabId = "messages";
  * schedule an agent set up opens `SCHEDULE_PUSH_TAB`, which no declarative target can. Any other push (a
  * report run's) throws here, so Paseo falls back to its own target (the run's agent).
  */
-export function openPushTab({ event, openSettings }: { event: { data: Readonly<Record<string, unknown>> | undefined }; openSettings(id: string): void }): void {
+export function openPushTab({
+  event,
+  openSettings,
+}: {
+  event: { data: Readonly<Record<string, unknown>> | undefined };
+  openSettings(id: string): void;
+}): void {
   if (event.data?.kind !== SCHEDULE_PUSH_KIND) throw new Error("not a push about a schedule set by an agent");
   openSettings(SCHEDULE_PUSH_TAB);
 }
@@ -86,7 +92,11 @@ export function deviceValue<K extends DeviceKey>(stored: DeviceDocument, key: K)
 }
 
 /** The stored document with one value set, everything else as stored. */
-export function withDeviceValue<K extends DeviceKey>(stored: DeviceDocument, key: K, value: DeviceValue<K>): DeviceDocument {
+export function withDeviceValue<K extends DeviceKey>(
+  stored: DeviceDocument,
+  key: K,
+  value: DeviceValue<K>,
+): DeviceDocument {
   return { ...stored, [key]: value };
 }
 

@@ -4,12 +4,7 @@ import { findConflicts, hostKeys, conflictsWith, keyCovered, urlHostKey } from "
 import { cleanText } from "../server/sessions";
 import { buildEnv, proxyWithToken } from "../server/env";
 import { expandPath, readSecretFile } from "../server/credentials";
-import {
-  assignedServices,
-  gitUrlProblem,
-  proxyUrlProblem,
-  settingsSchema,
-} from "../shared/settings";
+import { assignedServices, gitUrlProblem, proxyUrlProblem, settingsSchema } from "../shared/settings";
 import { nth } from "./harness";
 
 test("host keys: default port, comma list, case, trailing dot, ipv6", () => {
@@ -49,7 +44,14 @@ test("env: own names only, deterministic, git entries continue the count", () =>
     generalProxy: false,
     hostKeys: ["git.example:443", "*.github.com:443", "github.com:443"],
   };
-  const incoming = { KEEP: "1", GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "a", GIT_CONFIG_VALUE_0: "b", GIT_CONFIG_KEY_1: "c", GIT_CONFIG_VALUE_1: "d" };
+  const incoming = {
+    KEEP: "1",
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "a",
+    GIT_CONFIG_VALUE_0: "b",
+    GIT_CONFIG_KEY_1: "c",
+    GIT_CONFIG_VALUE_1: "d",
+  };
   const a = buildEnv(options, incoming, { GIT_CONFIG_COUNT: "7" });
   const b = buildEnv(options, incoming, { GIT_CONFIG_COUNT: "7" });
   assert.deepEqual(a, b);
@@ -75,7 +77,14 @@ test("env: own names only, deterministic, git entries continue the count", () =>
 });
 
 test("env: daemon count when the request has none; bad count skips git", () => {
-  const options = { proxyUrl: "http://v:1", token: "t", caFile: "", gitUrls: ["https://g/"], generalProxy: false, hostKeys: ["g:443"] };
+  const options = {
+    proxyUrl: "http://v:1",
+    token: "t",
+    caFile: "",
+    gitUrls: ["https://g/"],
+    generalProxy: false,
+    hostKeys: ["g:443"],
+  };
   const fromDaemon = buildEnv(options, {}, { GIT_CONFIG_COUNT: "3" }).env;
   assert.equal(fromDaemon.GIT_CONFIG_KEY_3, "http.https://g/.proxy");
   assert.equal(fromDaemon.GIT_CONFIG_KEY_4, "http.https://g/.proxyAuthMethod");
@@ -142,13 +151,31 @@ test("git addresses only for hosts the session covers", () => {
   assert.ok(!keyCovered("example.com:443", ["*.example.com:443"]));
   assert.ok(!keyCovered("a.example.com:8443", ["*.example.com:443"]));
   const env = buildEnv(
-    { proxyUrl: "http://v:1", token: "t", caFile: "/ca", gitUrls: ["https://a.example/", "https://b.example/"], generalProxy: false, hostKeys: ["b.example:443"] },
+    {
+      proxyUrl: "http://v:1",
+      token: "t",
+      caFile: "/ca",
+      gitUrls: ["https://a.example/", "https://b.example/"],
+      generalProxy: false,
+      hostKeys: ["b.example:443"],
+    },
     {},
     {},
   ).env;
   assert.equal(env.GIT_CONFIG_COUNT, "3");
   assert.equal(env.GIT_CONFIG_KEY_0, "http.https://b.example/.proxy");
-  const none = buildEnv({ proxyUrl: "http://v:1", token: "t", caFile: "", gitUrls: ["https://a.example/"], generalProxy: false, hostKeys: [] }, {}, {}).env;
+  const none = buildEnv(
+    {
+      proxyUrl: "http://v:1",
+      token: "t",
+      caFile: "",
+      gitUrls: ["https://a.example/"],
+      generalProxy: false,
+      hostKeys: [],
+    },
+    {},
+    {},
+  ).env;
   assert.equal(none.GIT_CONFIG_COUNT, undefined);
 });
 
@@ -163,7 +190,13 @@ test("labels and metadata values are cleaned for Infisical", () => {
 test("bundles: expand, describe, whole and single switches", async () => {
   const { expandEntries, describeAssignment, setWholeBundle, setSingleService } = await import("../shared/assignment");
   const svc = (name: string, bundles: string[], hostPattern = `${name}.example`) => ({
-    name, type: "http" as const, description: null, hostPattern, allowedMethods: null, allowedPathPrefixes: null, bundles,
+    name,
+    type: "http" as const,
+    description: null,
+    hostPattern,
+    allowedMethods: null,
+    allowedPathPrefixes: null,
+    bundles,
   });
   const catalog = [svc("a", ["one"]), svc("b", ["one", "two"]), svc("c", ["two"]), svc("d", [])];
   assert.deepEqual(expandEntries(["bundle:one"], catalog), { services: ["a", "b"], dropped: [], leftOut: [] });
@@ -198,7 +231,13 @@ test("settings accept bundle entries and refuse malformed ones", () => {
 test("review: a bundle member that clashes with a chosen service is left out, not fatal", async () => {
   const { expandEntries, describeLeftOut } = await import("../shared/assignment");
   const svc = (name: string, bundles: string[], hostPattern: string) => ({
-    name, type: "http" as const, description: null, hostPattern, allowedMethods: null, allowedPathPrefixes: null, bundles,
+    name,
+    type: "http" as const,
+    description: null,
+    hostPattern,
+    allowedMethods: null,
+    allowedPathPrefixes: null,
+    bundles,
   });
   const catalog = [svc("c", [], "api.example"), svc("d", ["one"], "api.example"), svc("e", ["one"], "e.example")];
   const r = expandEntries(["bundle:one", "c"], catalog);
@@ -210,7 +249,13 @@ test("review: a bundle member that clashes with a chosen service is left out, no
 test("a left-out service can be taken instead of the one it clashes with", async () => {
   const { expandEntries, describeAssignment, preferService, setSingleService } = await import("../shared/assignment");
   const svc = (name: string, bundles: string[], hostPattern: string) => ({
-    name, type: "http" as const, description: null, hostPattern, allowedMethods: null, allowedPathPrefixes: null, bundles,
+    name,
+    type: "http" as const,
+    description: null,
+    hostPattern,
+    allowedMethods: null,
+    allowedPathPrefixes: null,
+    bundles,
   });
   const catalog = [
     svc("c", ["alpha"], "api.example"),
@@ -227,12 +272,18 @@ test("a left-out service can be taken instead of the one it clashes with", async
 
   // The rival comes with a whole bundle: that bundle stays, and leaves c out instead.
   const both = ["bundle:alpha", "bundle:beta"];
-  assert.deepEqual(expandEntries(both, catalog).leftOut.map((l) => l.service), ["d"]);
+  assert.deepEqual(
+    expandEntries(both, catalog).leftOut.map((l) => l.service),
+    ["d"],
+  );
   const preferred = preferService(both, "d", catalog);
   assert.deepEqual(preferred, ["bundle:alpha", "bundle:beta", "d"]);
   const r = expandEntries(preferred, catalog);
   assert.deepEqual(r.services, ["d", "e", "f"]);
-  assert.deepEqual(r.leftOut.map((l) => `${l.service}/${l.with}`), ["c/d"]);
+  assert.deepEqual(
+    r.leftOut.map((l) => `${l.service}/${l.with}`),
+    ["c/d"],
+  );
 
   // Switching off another member keeps the left-out one out, rather than making it a clashing single.
   const rest = setSingleService(["bundle:beta", "c"], "e", false, catalog);
@@ -240,10 +291,17 @@ test("a left-out service can be taken instead of the one it clashes with", async
   assert.deepEqual(expandEntries(rest, catalog).services, ["c"]);
 
   // A service on two hosts displaces a single entry and leaves a bundle member out.
-  const wide = [svc("c", [], "h1.example"), svc("d", ["beta"], "h1.example, h2.example"), svc("a-x", ["beta"], "h2.example")];
+  const wide = [
+    svc("c", [], "h1.example"),
+    svc("d", ["beta"], "h1.example, h2.example"),
+    svc("a-x", ["beta"], "h2.example"),
+  ];
   const taken = preferService(["bundle:beta", "c"], "d", wide);
   assert.deepEqual(taken, ["bundle:beta", "d"]);
-  assert.deepEqual(expandEntries(taken, wide).leftOut.map((l) => l.service), ["a-x"]);
+  assert.deepEqual(
+    expandEntries(taken, wide).leftOut.map((l) => l.service),
+    ["a-x"],
+  );
 });
 
 test("hardening: the Infisical URL takes plain http only for this machine", async () => {
@@ -257,7 +315,10 @@ test("hardening: the Infisical URL takes plain http only for this machine", asyn
 
 test("final review: the machine identity form says which Infisical the credentials go to", async () => {
   const { credentialsUsedWith } = await import("../shared/settings");
-  assert.match(credentialsUsedWith("https://eu.infisical.com/"), /^Used with https:\/\/eu\.infisical\.com, the Infisical URL as saved/);
+  assert.match(
+    credentialsUsedWith("https://eu.infisical.com/"),
+    /^Used with https:\/\/eu\.infisical\.com, the Infisical URL as saved/,
+  );
   assert.doesNotMatch(credentialsUsedWith("https://user:pw@infisical.example"), /user|pw/);
   assert.match(credentialsUsedWith(""), /No Infisical URL saved yet\. Save it under Infisical first/);
 });

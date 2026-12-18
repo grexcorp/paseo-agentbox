@@ -122,7 +122,11 @@ export type RpcHandle = <I extends ZodType, O extends ZodType>(
  * request ran out and it failed the launch.
  */
 export type LaunchHook = {
-  [Name in keyof PluginHooks]: PluginHooks[Name] extends { result: infer Result } ? ("env" extends keyof Result ? Name : never) : never;
+  [Name in keyof PluginHooks]: PluginHooks[Name] extends { result: infer Result }
+    ? "env" extends keyof Result
+      ? Name
+      : never
+    : never;
 }[keyof PluginHooks];
 
 /**
@@ -305,7 +309,6 @@ export class PluginStop implements Landing, StopState {
     this.log = options.log ?? (() => undefined);
   }
 
-
   get begun(): boolean {
     return this.moment !== "running";
   }
@@ -329,7 +332,8 @@ export class PluginStop implements Landing, StopState {
         const given = this.hookShares.get(name) ?? 0;
         // Checked here too: a caller the typecheck does not reach may leave it out.
         const budgetMs: unknown = share?.budgetMs;
-        if (typeof budgetMs !== "number" || !(budgetMs > 0)) throw new Error(`The handler of ${name} has no share of the request budget`);
+        if (typeof budgetMs !== "number" || !(budgetMs > 0))
+          throw new Error(`The handler of ${name} has no share of the request budget`);
         if (given + budgetMs > PASEO_REQUEST_BUDGET_MS) {
           throw new Error(
             `The handlers of ${name} would take ${given + budgetMs} ms together, beyond the ${PASEO_REQUEST_BUDGET_MS} ms of a request`,
@@ -349,7 +353,13 @@ export class PluginStop implements Landing, StopState {
           this.run(
             () => {
               const deadline = Deadline.start(boundMs, this.clock);
-              return this.measured(name, boundMs, measuredOn, deadline, handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }));
+              return this.measured(
+                name,
+                boundMs,
+                measuredOn,
+                deadline,
+                handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }),
+              );
             },
             nothing,
             budgetMs,
@@ -437,7 +447,13 @@ export class PluginStop implements Landing, StopState {
    * its bound, the stop logs `boundPassedText` once, so a bound only stated, never kept, shows (the test harnesses fail a
    * test that logs it). The handler's `deadline` is let go once it has ended, or once the stop is over.
    */
-  private measured<T>(hook: string, boundMs: number, clock: Clock, deadline: Deadline, running: Promise<T>): Promise<T> {
+  private measured<T>(
+    hook: string,
+    boundMs: number,
+    clock: Clock,
+    deadline: Deadline,
+    running: Promise<T>,
+  ): Promise<T> {
     // Looked at once what was due by then has run (`setImmediate`): a timer that ends the handler at its bound and the
     // measuring one may fire in one turn of the loop (a clock moved on by a test), and the handler then ends just after.
     const cancel = clock.timer(boundMs + BOUND_SLACK_MS, () =>
@@ -461,7 +477,12 @@ export class PluginStop implements Landing, StopState {
    * Runs `work` unless the stop has begun (then `stopped`), and counts it as under way until it
    * settles; answers what it answers, or `late` once `budgetMs` have passed.
    */
-  private run<T>(work: () => T | Promise<T>, stopped: () => Promise<T>, budgetMs: number, late: () => Promise<T>): Promise<T> {
+  private run<T>(
+    work: () => T | Promise<T>,
+    stopped: () => Promise<T>,
+    budgetMs: number,
+    late: () => Promise<T>,
+  ): Promise<T> {
     if (this.begun) return stopped();
     let result: Promise<T>;
     try {

@@ -1,4 +1,12 @@
-import { RECENT_RUNS, RUNS_BACK_DAYS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type schedulesRpc, type JobStatus } from "../shared/switchboard/rpc";
+import {
+  RECENT_RUNS,
+  RUNS_BACK_DAYS,
+  RUNS_BACK_MS,
+  type ScheduleAgent,
+  type ScheduleListRow,
+  type schedulesRpc,
+  type JobStatus,
+} from "../shared/switchboard/rpc";
 import { enabledEntry, scheduleEntries, type ScheduleEntry, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock } from "./clock";
@@ -33,7 +41,8 @@ export const RUNS_TEXTS = {
   copied: "Copied",
   notCopied: "Could not copy; select the sentence instead.",
   reading: "Reading Paseo's schedules…",
-  unreadSettings: "The settings of scheduled runs can't be read right now. Read them again; if that does not help, the plugin log says why.",
+  unreadSettings:
+    "The settings of scheduled runs can't be read right now. Read them again; if that does not help, the plugin log says why.",
   reload: "Reload",
   sectionLabel: (title: string, count: number) => `${title}, ${count}`,
   noProject: "None",
@@ -57,9 +66,23 @@ export const RUNS_TEXTS = {
   notRun: "not run yet",
   lastRun: (when: string) => `last run ${when}`,
   lastRunResult: (when: string, result: string) => `last run ${when}: ${result}`,
-  result: { report: "report", nothing: "nothing new", running: "running", error: "failed", unchecked: "archived before it was read" },
-  ago: { minutes: (n: number) => `${n} min ago`, hours: (n: number) => `${n} h ago`, days: (n: number) => (n === 1 ? "1 day ago" : `${n} days ago`) },
-  inTime: { minutes: (n: number) => `in ${n} min`, hours: (n: number) => `in ${n} h`, days: (n: number) => (n === 1 ? "in 1 day" : `in ${n} days`) },
+  result: {
+    report: "report",
+    nothing: "nothing new",
+    running: "running",
+    error: "failed",
+    unchecked: "archived before it was read",
+  },
+  ago: {
+    minutes: (n: number) => `${n} min ago`,
+    hours: (n: number) => `${n} h ago`,
+    days: (n: number) => (n === 1 ? "1 day ago" : `${n} days ago`),
+  },
+  inTime: {
+    minutes: (n: number) => `in ${n} min`,
+    hours: (n: number) => `in ${n} h`,
+    days: (n: number) => (n === 1 ? "in 1 day" : `in ${n} days`),
+  },
   facts: {
     nextRun: "Next run",
     project: "Project",
@@ -74,7 +97,8 @@ export const RUNS_TEXTS = {
   you: "You, in Paseo",
   /** A schedule whose name carries a mark the plugin could not check. */
   unchecked: "Can't be told now: the plugin's private folder can't be used, so its mark can't be checked.",
-  byAgentOf: (project: string | null) => `${project === null ? "An agent" : `An agent of ${project}`}. Delete it in Connections.`,
+  byAgentOf: (project: string | null) =>
+    `${project === null ? "An agent" : `An agent of ${project}`}. Delete it in Connections.`,
   firstRun: "No push comes for a failed run; this tab shows it.",
   remind: 'Add the sentence for silent runs to its prompt, and turn off "Archive on finish" for it in Paseo.',
   pushOn: "On: a push for each run with news. It never shows what the run wrote.",
@@ -85,7 +109,8 @@ export const RUNS_TEXTS = {
     gone: "Gone",
     silent: `The last ${RECENT_RUNS} runs all had news. If one had nothing new, add the sentence for silent runs to its prompt.`,
     error: "The last run failed. Open it in Paseo to see why.",
-    archive: 'Paseo archived the last run before it was read. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.',
+    archive:
+      'Paseo archived the last run before it was read. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.',
     goneTitle: "A schedule that is gone",
     goneText: (id: string) => `Set to tidy up here, but Paseo no longer has it (ID ${id}). Remove only clears it here.`,
     remove: "Remove",
@@ -95,7 +120,11 @@ export const RUNS_TEXTS = {
   steps: {
     title: "How to set up a schedule",
     hint: "Three steps in Paseo and here.",
-    lines: ["Add this sentence to the schedule's prompt:", 'In Paseo, open the schedule and turn off "Archive on finish".', 'Turn on "Tidy up" for the schedule above.'],
+    lines: [
+      "Add this sentence to the schedule's prompt:",
+      'In Paseo, open the schedule and turn off "Archive on finish".',
+      'Turn on "Tidy up" for the schedule above.',
+    ],
     silentNote: "Only a run whose answer starts with the word silent is archived.",
     archiveNote: "Otherwise Paseo archives every run itself, also those with news, and you get no push.",
   },
@@ -155,7 +184,8 @@ function cronShape(cron: string): { words: string; timed: boolean } | null {
   const hourStep = stepOf(hour, 24);
   if (dom === "*" && dow === "*") {
     if (minuteStep !== null && hour === "*") return { words: every(minuteStep, "minute", "minutes"), timed: false };
-    if (minute === "0" && hourStep !== null && hourStep > 1) return { words: every(hourStep, "hour", "hours"), timed: false };
+    if (minute === "0" && hourStep !== null && hourStep > 1)
+      return { words: every(hourStep, "hour", "hours"), timed: false };
   }
   const minutes = numbersOf(minute, 0, 59);
   if (minutes === null || minutes.length !== 1) return null;
@@ -195,7 +225,10 @@ function everyInWords(everyMs: number): string {
  * A schedule's rhythm in words, or null when Paseo's list gives none the tab can tell. A rhythm at a time of day, and
  * any other cron expression, names the schedule's time zone (UTC without one) unless it is `deviceZone`.
  */
-export function cadenceInWords(row: Pick<ScheduleListRow, "cron" | "timezone" | "everyMs">, deviceZone: string): string | null {
+export function cadenceInWords(
+  row: Pick<ScheduleListRow, "cron" | "timezone" | "everyMs">,
+  deviceZone: string,
+): string | null {
   if (row.everyMs !== null) return everyInWords(row.everyMs);
   if (row.cron === null) return null;
   const shape = cronShape(row.cron) ?? { words: `cron ${row.cron}`, timed: true };
@@ -224,7 +257,9 @@ function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date): string {
   if (lastRun === null) return RUNS_TEXTS.notRun;
   const at = paseoTime(lastRun.at);
   const when = at === null ? RUNS_TEXTS.next.unknown : agoText(at, now);
-  return lastRun.result === null ? RUNS_TEXTS.lastRun(when) : RUNS_TEXTS.lastRunResult(when, RUNS_TEXTS.result[lastRun.result]);
+  return lastRun.result === null
+    ? RUNS_TEXTS.lastRun(when)
+    : RUNS_TEXTS.lastRunResult(when, RUNS_TEXTS.result[lastRun.result]);
 }
 
 /** A schedule's next run, due once its time has come, paused or finished as Paseo's status says, or not known. */
@@ -278,7 +313,8 @@ export function scheduleEnabled(doc: RunsDoc, row: Pick<ScheduleListRow, "id" | 
 }
 
 /** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
-export const pushOn = (doc: RunsDoc, scheduleId: string): boolean => enabledEntry(doc.entries, scheduleId)?.push ?? true;
+export const pushOn = (doc: RunsDoc, scheduleId: string): boolean =>
+  enabledEntry(doc.entries, scheduleId)?.push ?? true;
 
 /**
  * Whether the owner's Hide Question for `row` still holds at `now`: the runs the list reads reach back to it, and none
@@ -312,7 +348,11 @@ function doubtOf(row: ScheduleListRow, doc: RunsDoc, now: Date): DoubtKind | nul
  * asks whether its prompt tells the agent to answer silent, unless the owner hid that question and it still holds at
  * `now`. `confirm`: the tab offers Hide Question.
  */
-export function scheduleDoubt(row: ScheduleListRow, doc: RunsDoc, now: Date): { kind: DoubtKind; text: string; confirm: boolean } | null {
+export function scheduleDoubt(
+  row: ScheduleListRow,
+  doc: RunsDoc,
+  now: Date,
+): { kind: DoubtKind; text: string; confirm: boolean } | null {
   const kind = doubtOf(row, doc, now);
   return kind === null ? null : { kind, text: RUNS_TEXTS.look[kind], confirm: kind === "silent" };
 }
@@ -337,7 +377,12 @@ export function scheduleWaiting(row: ScheduleListRow, doc: RunsDoc, runsRead: bo
  * and is not tidied up, so switching Tidy up on or off neither adds nor removes the line; none once it has run, or
  * while the tab is not `active` for one that is not tidied up (no switch can fill the slot then).
  */
-export function waitSlot(row: ScheduleListRow, doc: RunsDoc, runsRead: boolean, active: boolean): "pill" | "empty" | "none" {
+export function waitSlot(
+  row: ScheduleListRow,
+  doc: RunsDoc,
+  runsRead: boolean,
+  active: boolean,
+): "pill" | "empty" | "none" {
   if (scheduleWaiting(row, doc, runsRead)) return "pill";
   return active && neverRan(row, runsRead) ? "empty" : "none";
 }
@@ -347,7 +392,12 @@ export function waitSlot(row: ScheduleListRow, doc: RunsDoc, runsRead: boolean, 
  * push, and for the owner's own schedule the two steps in Paseo to do before it runs (an agent writes its own
  * schedule's prompt).
  */
-export function waitingView(row: ScheduleListRow, doc: RunsDoc, runsRead: boolean, now: Date): { text: string; remind: string | null } | null {
+export function waitingView(
+  row: ScheduleListRow,
+  doc: RunsDoc,
+  runsRead: boolean,
+  now: Date,
+): { text: string; remind: string | null } | null {
   if (!scheduleWaiting(row, doc, runsRead) || doubtOf(row, doc, now) !== null) return null;
   return { text: RUNS_TEXTS.firstRun, remind: row.agent === "no" ? RUNS_TEXTS.remind : null };
 }
@@ -418,7 +468,17 @@ export type LookRow =
       /** The question about silent: Copy the Sentence, and under More Hide Question, which keeps the start of its newest run. */
       silent: { lastRunAt: string } | null;
     }
-  | { key: string; kind: "gone"; scheduleId: string; title: string; project: null; hint: null; text: string; pill: Pill; silent: null };
+  | {
+      key: string;
+      kind: "gone";
+      scheduleId: string;
+      title: string;
+      project: null;
+      hint: null;
+      text: string;
+      pill: Pill;
+      silent: null;
+    };
 
 export interface RunsView {
   /** Whether the phase lets the tab change the document (`phaseView`); else it shows what it reads and offers no change. */
@@ -455,7 +515,8 @@ export interface RunsInput {
   status: Known<JobStatus>;
 }
 
-const projectOf = (row: ScheduleListRow): RunProject | null => (row.project === null ? null : { id: row.project.id, name: row.project.name ?? row.project.id });
+const projectOf = (row: ScheduleListRow): RunProject | null =>
+  row.project === null ? null : { id: row.project.id, name: row.project.name ?? row.project.id };
 
 /**
  * What the summary line may claim from what was read (`list`, or the read that `failed`): while nothing was read, that
@@ -471,7 +532,10 @@ export function summaryClaim(
   if (list === null) return { counts: failed === null ? RUNS_TEXTS.reading : RUNS_TEXTS.unreadSummary, timed: false };
   if (!list.listed) return { counts: RUNS_TEXTS.unreadSummary, timed: false };
   const { tidied, waiting, looks } = count();
-  return { counts: list.runsRead ? RUNS_TEXTS.counts(tidied, waiting, looks) : RUNS_TEXTS.runsUnreadSummary(tidied), timed: true };
+  return {
+    counts: list.runsRead ? RUNS_TEXTS.counts(tidied, waiting, looks) : RUNS_TEXTS.runsUnreadSummary(tidied),
+    timed: true,
+  };
 }
 
 /** The tab as `input` shows it. */
@@ -491,7 +555,10 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
   const looks: LookRow[] = ordered.flatMap((row): LookRow[] => {
     const doubt = scheduleDoubt(row, doc, now);
     if (doubt === null) return [];
-    const pill: Pill = doubt.kind === "error" ? { tone: "danger", word: RUNS_TEXTS.look.failed } : { tone: "warning", word: RUNS_TEXTS.look.pill };
+    const pill: Pill =
+      doubt.kind === "error"
+        ? { tone: "danger", word: RUNS_TEXTS.look.failed }
+        : { tone: "warning", word: RUNS_TEXTS.look.pill };
     return [
       {
         key: row.id,
@@ -527,7 +594,11 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
     const enabled = scheduleEnabled(doc, row);
     const waitView = waitingView(row, doc, runsRead, now);
     const project = projectOf(row);
-    const hint = [cadenceInWords(row, zone), lastRunText(row.lastRun, now), row.agent === "yes" ? RUNS_TEXTS.byAgent : null];
+    const hint = [
+      cadenceInWords(row, zone),
+      lastRunText(row.lastRun, now),
+      row.agent === "yes" ? RUNS_TEXTS.byAgent : null,
+    ];
     const push = pushOn(doc, row.id);
     return {
       id: row.id,
@@ -537,7 +608,11 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
       hint: hint.filter((part) => part !== null).join(" · "),
       wait: waitSlot(row, doc, runsRead, active),
       // Only the owner's own schedule can be switched: not an agent's, nor one whose mark could not be checked.
-      tidy: { on: enabled, word: row.agent === "yes" ? RUNS_TEXTS.tidy.agent : RUNS_TEXTS.tidy.owner, locked: row.agent !== "no" || !active },
+      tidy: {
+        on: enabled,
+        word: row.agent === "yes" ? RUNS_TEXTS.tidy.agent : RUNS_TEXTS.tidy.owner,
+        locked: row.agent !== "no" || !active,
+      },
       more: {
         nextRun: nextRunText(row, now),
         project,

@@ -7,7 +7,20 @@ import { createHmac, randomBytes } from "node:crypto";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import type { PacedCall, PartOptions } from "./switchboard/harness";
-import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, freePort, listenOnFreePort, openRequest, send, start, stored, type Reply } from "./switchboard/stage2";
+import {
+  NOW,
+  TOKEN,
+  addAgent,
+  assertNoSecrets,
+  badgeOf,
+  freePort,
+  listenOnFreePort,
+  openRequest,
+  send,
+  start,
+  stored,
+  type Reply,
+} from "./switchboard/stage2";
 import { ALPHA as ALPHA_PROJECT, BETA as BETA_PROJECT, ready as readyForSchedules } from "./switchboard/stage3";
 
 const ALPHA = { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" };
@@ -23,7 +36,10 @@ async function ready(t: TestContext, deps: PartOptions["deps"] = {}, over: Recor
   addAgent(host, "agent-1", ALPHA);
   addAgent(host, "agent-2", BETA);
   /** POST /message as an agent; every header can be replaced or left out (undefined). */
-  const post = (headers: Record<string, string | undefined> = {}, body = JSON.stringify({ to: "Beta", text: "hello" })) => {
+  const post = (
+    headers: Record<string, string | undefined> = {},
+    body = JSON.stringify({ to: "Beta", text: "hello" }),
+  ) => {
     const all: Record<string, string | undefined> = {
       "content-type": "application/json",
       authorization: `Bearer ${TOKEN}`,
@@ -80,9 +96,15 @@ test("the ID the badge was made for must be the agent's full ID, not a prefix Pa
 test("the ID the badge was made for must be the agent's own ID, not another agent's title Paseo would resolve", async (t) => {
   const { host, post } = await ready(t);
   addAgent(host, "agent-7", ALPHA, { title: "Night shift" });
-  const reply = await post({ "x-switchboard-agent": "Night shift", "x-switchboard-badge": badgeOf(host, "Night shift") });
+  const reply = await post({
+    "x-switchboard-agent": "Night shift",
+    "x-switchboard-badge": badgeOf(host, "Night shift"),
+  });
   assert.equal(reply.status, 404);
-  assert.ok(host.ops("agent.refresh").some((c) => c.id === "Night shift"), "the badge passed and Paseo was asked");
+  assert.ok(
+    host.ops("agent.refresh").some((c) => c.id === "Night shift"),
+    "the badge passed and Paseo was asked",
+  );
   assert.deepEqual(identifiedLines(host), []);
 });
 
@@ -91,7 +113,9 @@ test("every refusal gets the same 404 body as an identified request", async (t) 
   addAgent(host, "archived-1", ALPHA, { archivedAt: "2026-12-04T09:00:00.000Z" });
   addAgent(host, "homeless-1", null);
   const otherSecret = randomBytes(32);
-  const foreignBadge = createHmac("sha256", otherSecret).update(JSON.stringify(["badge", "agent-1"])).digest("hex");
+  const foreignBadge = createHmac("sha256", otherSecret)
+    .update(JSON.stringify(["badge", "agent-1"]))
+    .digest("hex");
   const identified = await post();
   const refusals: Record<string, Reply> = {
     "no service token": await post({ authorization: undefined }),
@@ -104,8 +128,14 @@ test("every refusal gets the same 404 body as an identified request", async (t) 
     "a long badge": await post({ "x-switchboard-badge": "f".repeat(4000) }),
     "a badge in upper case": await post({ "x-switchboard-badge": badgeOf(host, "agent-1").toUpperCase() }),
     "no agent ID": await post({ "x-switchboard-agent": undefined }),
-    "an unknown agent": await post({ "x-switchboard-agent": "ghost-1", "x-switchboard-badge": badgeOf(host, "ghost-1") }),
-    "an archived agent": await post({ "x-switchboard-agent": "archived-1", "x-switchboard-badge": badgeOf(host, "archived-1") }),
+    "an unknown agent": await post({
+      "x-switchboard-agent": "ghost-1",
+      "x-switchboard-badge": badgeOf(host, "ghost-1"),
+    }),
+    "an archived agent": await post({
+      "x-switchboard-agent": "archived-1",
+      "x-switchboard-badge": badgeOf(host, "archived-1"),
+    }),
     "an agent without a project placement": await post({
       "x-switchboard-agent": "homeless-1",
       "x-switchboard-badge": badgeOf(host, "homeless-1"),
@@ -120,10 +150,11 @@ test("every refusal gets the same 404 body as an identified request", async (t) 
   }
   // Only the one identified request was logged as coming from an agent.
   assert.equal(identifiedLines(host).length, 1);
-  assertNoSecrets(host, [TOKEN, stored(host).secret, badgeOf(host, "agent-1"), badgeOf(host, "archived-1"), foreignBadge], [
-    identified.body,
-    ...Object.values(refusals).map((r) => r.body),
-  ]);
+  assertNoSecrets(
+    host,
+    [TOKEN, stored(host).secret, badgeOf(host, "agent-1"), badgeOf(host, "archived-1"), foreignBadge],
+    [identified.body, ...Object.values(refusals).map((r) => r.body)],
+  );
 });
 
 test("with no service token set, a request with a valid badge is refused", async (t) => {
@@ -133,10 +164,18 @@ test("with no service token set, a request with a valid badge is refused", async
   await host.open(openRequest("agent-1"));
   addAgent(host, "agent-1", ALPHA);
   const reply = await send(port, {
-    headers: { authorization: "Bearer ", "x-switchboard-agent": "agent-1", "x-switchboard-badge": badgeOf(host, "agent-1") },
+    headers: {
+      authorization: "Bearer ",
+      "x-switchboard-agent": "agent-1",
+      "x-switchboard-badge": badgeOf(host, "agent-1"),
+    },
   });
   const empty = await send(port, {
-    headers: { authorization: `Bearer ${TOKEN}`, "x-switchboard-agent": "agent-1", "x-switchboard-badge": badgeOf(host, "agent-1") },
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      "x-switchboard-agent": "agent-1",
+      "x-switchboard-badge": badgeOf(host, "agent-1"),
+    },
   });
   assert.equal(reply.status, 404);
   assert.equal(empty.status, 404);
@@ -167,13 +206,22 @@ function holdInQueue(held: () => Promise<void>) {
 for (const route of ["POST /message", "GET /schedules", "POST /schedules"] as const) {
   test(`blocker: a ${route} that waited in its project's queue while the owner set a new token is refused as a wrong token is, and makes no write`, async (t) => {
     const cli = inProcessPaseo({ now: () => NOW, begin: () => Promise.resolve() });
-    const pair = { fromProject: ALPHA_PROJECT.projectId, toProject: BETA_PROJECT.projectId, provider: "claude", model: "opus", mode: "plan" };
+    const pair = {
+      fromProject: ALPHA_PROJECT.projectId,
+      toProject: BETA_PROJECT.projectId,
+      provider: "claude",
+      model: "opus",
+      mode: "plan",
+    };
     const part = await readyForSchedules(t, { pairs: [pair] }, {}, { exec: cli.exec });
     // One schedule, so that a list has something to give out.
     assert.equal((await part.create()).status, 202);
     const writes = () => ({ schedules: cli.schedules.length, agents: part.host.ops("agent.create").length });
     const before = writes();
-    const wrongToken = await send(part.port, { headers: { ...part.headers("agent-1"), authorization: "Bearer wrong" }, body: "{}" });
+    const wrongToken = await send(part.port, {
+      headers: { ...part.headers("agent-1"), authorization: "Bearer wrong" },
+      body: "{}",
+    });
     let replaced = false;
     part.host.paced.by = holdInQueue(async () => {
       assert.deepEqual(await part.host.rpc(setTokenRpc.name, { token: "a-new-token-after-a-leak" }), { set: true });
@@ -184,12 +232,18 @@ for (const route of ["POST /message", "GET /schedules", "POST /schedules"] as co
         ? await part.list()
         : route === "POST /schedules"
           ? await part.create()
-          : await send(part.port, { headers: part.headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello" }) });
+          : await send(part.port, {
+              headers: part.headers("agent-1"),
+              body: JSON.stringify({ to: "Beta", text: "hello" }),
+            });
     part.host.paced.by = null;
     assert.ok(replaced, "the token was set while the request waited");
     assert.deepEqual([answer.status, answer.body], [wrongToken.status, wrongToken.body]);
     assert.deepEqual(writes(), before);
-    assert.ok(part.host.logs.some((line) => line.includes("request from agent agent-1") && line.includes("(service-token)")), part.host.logs.join("\n"));
+    assert.ok(
+      part.host.logs.some((line) => line.includes("request from agent agent-1") && line.includes("(service-token)")),
+      part.host.logs.join("\n"),
+    );
   });
 }
 

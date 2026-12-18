@@ -21,7 +21,11 @@ interface Indexed {
 }
 
 /** The note for each reason a message does not reach the receiving project. */
-const TO_NOTES: Record<Unreached, PairNoteKind> = { unlisted: "to-unlisted", "name-shared": "to-name-shared", "no-root": "to-no-root" };
+const TO_NOTES: Record<Unreached, PairNoteKind> = {
+  unlisted: "to-unlisted",
+  "name-shared": "to-name-shared",
+  "no-root": "to-no-root",
+};
 
 /** Every reason `rule` cannot work under `lists`, in a fixed order. */
 function noteKinds(rule: PairRule, lists: Indexed): PairNoteKind[] {
@@ -37,14 +41,22 @@ function noteKinds(rule: PairRule, lists: Indexed): PairNoteKind[] {
 
 /** Each rule, in order, with a note for every reason it cannot work. */
 export function pairNotes(rules: readonly PairRule[], lists: Lists): PairNotes {
-  const providers = new Map([...firstBy(lists.providers, (p) => p.provider)].map(([id, p]) => [id, new Set(p.models.map((m) => m.id))]));
+  const providers = new Map(
+    [...firstBy(lists.providers, (p) => p.provider)].map(([id, p]) => [id, new Set(p.models.map((m) => m.id))]),
+  );
   const indexed: Indexed = {
     projects: firstBy(lists.projects, (p) => p.projectId),
     targets: messageTargets(lists.projects, { id: (p) => p.projectId, name: (p) => p.name, root: (p) => p.rootPath }),
     providers,
   };
   return rules.map((rule) => ({
-    rule: { fromProject: rule.fromProject, toProject: rule.toProject, provider: rule.provider, model: rule.model, mode: rule.mode },
+    rule: {
+      fromProject: rule.fromProject,
+      toProject: rule.toProject,
+      provider: rule.provider,
+      model: rule.model,
+      mode: rule.mode,
+    },
     notes: noteKinds(rule, indexed).map((kind) => ({ kind, text: pairNoteText[kind] })),
   }));
 }

@@ -83,7 +83,11 @@ function secrets(): Array<[string, string]> {
 
 /** Fails the step for each kind of secret in `text`; returns whether there was one. */
 function scan(where: string, text: string, during = step): boolean {
-  const found = new Set(secrets().filter(([, value]) => text.includes(value)).map(([kind]) => kind));
+  const found = new Set(
+    secrets()
+      .filter(([, value]) => text.includes(value))
+      .map(([kind]) => kind),
+  );
   for (const kind of found) fail(`${where} holds ${kind}`, during);
   return found.size > 0;
 }
@@ -92,7 +96,8 @@ function scan(where: string, text: string, during = step): boolean {
 function flushPrinted(): void {
   for (const { step: from, text } of printed.splice(0)) {
     const leak = scan("a printed line", text, from);
-    for (const line of text.split("\n").filter(Boolean)) say(leak ? "    | [line withheld: it holds a secret]" : `    | ${line}`);
+    for (const line of text.split("\n").filter(Boolean))
+      say(leak ? "    | [line withheld: it holds a secret]" : `    | ${line}`);
   }
 }
 
@@ -108,7 +113,10 @@ function createHost(documents: Record<string, Record<string, unknown>>) {
       ? { status: "ready", values: parsed.data, revision: String(s.revision) }
       : { status: "invalid", error: "invalid settings", revision: String(s.revision) };
   };
-  const workspaces: Record<string, { id: string; projectId: string; projectDisplayName: string; metadata: Record<string, unknown> }> = {
+  const workspaces: Record<
+    string,
+    { id: string; projectId: string; projectDisplayName: string; metadata: Record<string, unknown> }
+  > = {
     "ws-a": { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha", metadata: {} },
   };
   const missing = (call: string) => async () => {
@@ -128,11 +136,24 @@ function createHost(documents: Record<string, Record<string, unknown>>) {
     projects: { list: async () => ({ requestId: "r", projects: [] }) },
     providers: { snapshot: async () => ({ requestId: "r", entries: [] }) },
     agents: {
-      list: async () => ({ requestId: "r", entries: [], pageInfo: { nextCursor: null, prevCursor: null, hasMore: false } }),
+      list: async () => ({
+        requestId: "r",
+        entries: [],
+        pageInfo: { nextCursor: null, prevCursor: null, hasMore: false },
+      }),
       create: missing("agent create"),
       ref: (id: string) => ({
         id,
-        timeline: { refetch: async () => ({ requestId: "r", agentId: id, entries: [], hasOlder: false, hasNewer: false, error: null }) },
+        timeline: {
+          refetch: async () => ({
+            requestId: "r",
+            agentId: id,
+            entries: [],
+            hasOlder: false,
+            hasNewer: false,
+            error: null,
+          }),
+        },
         refresh: async () => ({ agent: { id, model: null }, project: null }),
         setMetadata: async () => undefined,
         reload: missing("agent reload"),
@@ -294,9 +315,15 @@ try {
 
   await run("read: log in and list the services", async () => {
     check(host !== null, "the plugin did not start");
-    await until(async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).services.length > 0, "the catalog lists services");
+    await until(
+      async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).services.length > 0,
+      "the catalog lists services",
+    );
     const answer = await host!.rpc("agent-vault.catalog", { refresh: false });
-    const names = answer.services.map((s: { name: string }) => s.name).sort().join(",");
+    const names = answer.services
+      .map((s: { name: string }) => s.name)
+      .sort()
+      .join(",");
     check(names === "smoke-a,smoke-b", `the catalog lists ${names}, not smoke-a,smoke-b`);
     check(answer.error === null, "the catalog carries an error");
     check(mock.loginCount > 0, "the plugin never logged in");
@@ -305,14 +332,28 @@ try {
   await run("write: open a session for an agent", async () => {
     check(host !== null, "the plugin did not start");
     const request = {
-      agentId: "agent-1", workspaceId: "ws-a", provider: "codex", cwd: "/projects/a", reason: "create", purpose: "interactive",
-      title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {},
+      agentId: "agent-1",
+      workspaceId: "ws-a",
+      provider: "codex",
+      cwd: "/projects/a",
+      reason: "create",
+      purpose: "interactive",
+      title: null,
+      background: false,
+      labels: {},
+      metadata: {},
+      tools: [],
+      env: {},
+      mcpServers: {},
     };
     const answer = await host!.runHook("agent.open.before", { request });
     const active = mock.activeSessions();
     check(active.length === 1, `Infisical holds ${active.length} active sessions, not 1`);
     const proxy = String(answer?.env?.AGENT_VAULT_PROXY ?? "");
-    check(proxy.includes(`x-agent-vault:${active[0]!.token}@127.0.0.1:17323`), "the agent's AGENT_VAULT_PROXY does not carry the session");
+    check(
+      proxy.includes(`x-agent-vault:${active[0]!.token}@127.0.0.1:17323`),
+      "the agent's AGENT_VAULT_PROXY does not carry the session",
+    );
     check([...active[0]!.services].sort().join(",") === "smoke-a,smoke-b", "the session does not hold both services");
     const status = await host!.rpc("agent-vault.status", { projectId: "prj-a" });
     check(status !== null && typeof status === "object", "the status RPC gave no answer");
@@ -341,10 +382,24 @@ try {
   await run("clean stop", async () => {
     check(cleanup !== null && host !== null, "the plugin did not start");
     host!.save("agent-vault", { clientSecretFile: join(folder, "client-secret") });
-    await until(async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).error === null, "the catalog reads again with the right secret");
+    await until(
+      async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).error === null,
+      "the catalog reads again with the right secret",
+    );
     const request = {
-      agentId: "agent-2", workspaceId: "ws-a", provider: "codex", cwd: "/projects/a", reason: "create", purpose: "interactive",
-      title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {},
+      agentId: "agent-2",
+      workspaceId: "ws-a",
+      provider: "codex",
+      cwd: "/projects/a",
+      reason: "create",
+      purpose: "interactive",
+      title: null,
+      background: false,
+      labels: {},
+      metadata: {},
+      tools: [],
+      env: {},
+      mcpServers: {},
     };
     await host!.runHook("agent.open.before", { request });
     check(mock.activeSessions().length === 1, "no session open before the stop");

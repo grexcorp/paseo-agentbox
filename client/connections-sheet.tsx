@@ -2,7 +2,16 @@ import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { Icon, Modal, SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  Icon,
+  Modal,
+  SettingsCard,
+  SettingsRow,
+  SettingsSelect,
+  SettingsSwitch,
+  TextInput,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
 import { modelRef } from "../shared/paseo-values";
@@ -28,7 +37,16 @@ import type { TabProject } from "./boxes-view";
 import { strongerColors } from "./colors";
 import type { ModelRoute } from "./connections-model";
 import { useSbLists, useSheetReads } from "./connections-sheet-reads";
-import { addServiceWorded, agentOptions, defaultAgent, limitValue, sheetView, type RouteDetail, type SheetView, type Tick } from "./connections-sheet-view";
+import {
+  addServiceWorded,
+  agentOptions,
+  defaultAgent,
+  limitValue,
+  sheetView,
+  type RouteDetail,
+  type SheetView,
+  type Tick,
+} from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import type { TabId } from "./nav";
@@ -84,11 +102,21 @@ function useSheetWrites(
   };
   return {
     busy: dialog.busy,
-    messages: (change, then) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then }),
-    vault: (change) => dialog.send(async () => said(await updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)), { stay: true }),
-    remove: (scheduleId, then) =>
-      dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
-    forget: (change) => dialog.send(async () => said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved))),
+    messages: (change, then) =>
+      dialog.send(
+        async () => said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),
+        { stay: true, then },
+      ),
+    vault: (change) =>
+      dialog.send(
+        async () => said(await updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)),
+        { stay: true },
+      ),
+    remove: (scheduleId, then) => dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
+    forget: (change) =>
+      dialog.send(async () =>
+        said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),
+      ),
   };
 }
 
@@ -142,7 +170,13 @@ export function ConnectionsSheet(props: SheetProps) {
         <Quiet text={view.removed === null ? T.sub : view.removed.text} theme={theme} />
         {view.notice !== null ? (
           <Line text={view.notice.text} theme={theme}>
-            <Button kind="plain" label={CONNECTION_TEXTS.openIn(view.notice.jump)} icon="ChevronRight" onPress={() => props.onJump(view.notice!.jump)} theme={theme} />
+            <Button
+              kind="plain"
+              label={CONNECTION_TEXTS.openIn(view.notice.jump)}
+              icon="ChevronRight"
+              onPress={() => props.onJump(view.notice!.jump)}
+              theme={theme}
+            />
           </Line>
         ) : null}
         {view.removed !== null ? (
@@ -168,7 +202,9 @@ export function ConnectionsSheet(props: SheetProps) {
                   <Button
                     label={T.addService}
                     disabled={locked || services === null || view.lacking.problem !== null}
-                    onPress={() => services !== null && writes.vault((doc) => addSingleService(doc, id, service, services))}
+                    onPress={() =>
+                      services !== null && writes.vault((doc) => addSingleService(doc, id, service, services))
+                    }
                     theme={theme}
                   />
                 </Line>
@@ -199,7 +235,9 @@ export function ConnectionsSheet(props: SheetProps) {
                 hint={view.rulesProblem ?? view.schedulesHint}
                 value={view.schedulesOn}
                 disabled={locked || (!view.schedulesOn && view.rulesProblem !== null)}
-                onValueChange={(on) => writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, enabled: on })))}
+                onValueChange={(on) =>
+                  writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, enabled: on })))
+                }
               />
             </SettingsCard>
             <Button
@@ -210,7 +248,9 @@ export function ConnectionsSheet(props: SheetProps) {
               onPress={() => setDetails((open) => !open)}
               theme={theme}
             />
-            {details ? <Details view={view} projectId={id} lists={lists} locked={locked} writes={writes} theme={theme} /> : null}
+            {details ? (
+              <Details view={view} projectId={id} lists={lists} locked={locked} writes={writes} theme={theme} />
+            ) : null}
           </>
         )}
         <Actions>
@@ -256,9 +296,36 @@ function Details({
       </SettingsCard>
       <Heading text={T.limits} theme={theme} />
       <SettingsCard>
-        <Limit field="cap" label={T.cap} unit={null} view={view} projectId={id} locked={locked} writes={writes} theme={theme} />
-        <Limit field="minIntervalMinutes" label={T.interval} unit={T.minutes} view={view} projectId={id} locked={locked} writes={writes} theme={theme} />
-        <Limit field="maxExpiryDays" label={T.expiry} unit={T.days} view={view} projectId={id} locked={locked} writes={writes} theme={theme} />
+        <Limit
+          field="cap"
+          label={T.cap}
+          unit={null}
+          view={view}
+          projectId={id}
+          locked={locked}
+          writes={writes}
+          theme={theme}
+        />
+        <Limit
+          field="minIntervalMinutes"
+          label={T.interval}
+          unit={T.minutes}
+          view={view}
+          projectId={id}
+          locked={locked}
+          writes={writes}
+          theme={theme}
+        />
+        <Limit
+          field="maxExpiryDays"
+          label={T.expiry}
+          unit={T.days}
+          view={view}
+          projectId={id}
+          locked={locked}
+          writes={writes}
+          theme={theme}
+        />
       </SettingsCard>
       <Approved view={view} projectId={id} lists={lists} locked={locked} writes={writes} theme={theme} />
       <Schedules view={view} locked={locked} writes={writes} theme={theme} />
@@ -267,7 +334,13 @@ function Details({
       {view.told.text !== null ? (
         <>
           <Actions>
-            <Button kind="plain" label={shown ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more} expanded={shown} onPress={() => setShown((s) => !s)} theme={theme} />
+            <Button
+              kind="plain"
+              label={shown ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more}
+              expanded={shown}
+              onPress={() => setShown((s) => !s)}
+              theme={theme}
+            />
           </Actions>
           {shown ? <Told text={view.told.text} theme={theme} /> : null}
         </>
@@ -277,7 +350,19 @@ function Details({
 }
 
 /** A route's agent and archive when done; locked, with why, while the route has more than one rule. */
-function RouteCard({ route, projectId: id, lists, locked, writes }: { route: RouteDetail; projectId: string; lists: Lists | null; locked: boolean; writes: SheetWrites }) {
+function RouteCard({
+  route,
+  projectId: id,
+  lists,
+  locked,
+  writes,
+}: {
+  route: RouteDetail;
+  projectId: string;
+  lists: Lists | null;
+  locked: boolean;
+  writes: SheetWrites;
+}) {
   // A route with more than one rule can't be changed here; it is removed and set again.
   const doubled = route.locked !== null;
   const to = route.to;
@@ -294,8 +379,20 @@ function RouteCard({ route, projectId: id, lists, locked, writes }: { route: Rou
           if (agent !== null) writes.messages((doc) => setRouteDetails(doc, id, to, agent));
         }}
       />
-      <SettingsSelect label={T.model} value={route.agent.model} options={route.models} disabled={locked || doubled} onValueChange={(model) => writes.messages((doc) => setRouteDetails(doc, id, to, { model }))} />
-      <SettingsSelect label={T.mode} value={route.agent.mode} options={route.modes} disabled={locked || doubled} onValueChange={(mode) => writes.messages((doc) => setRouteDetails(doc, id, to, { mode }))} />
+      <SettingsSelect
+        label={T.model}
+        value={route.agent.model}
+        options={route.models}
+        disabled={locked || doubled}
+        onValueChange={(model) => writes.messages((doc) => setRouteDetails(doc, id, to, { model }))}
+      />
+      <SettingsSelect
+        label={T.mode}
+        value={route.agent.mode}
+        options={route.modes}
+        disabled={locked || doubled}
+        onValueChange={(mode) => writes.messages((doc) => setRouteDetails(doc, id, to, { mode }))}
+      />
       <SettingsSwitch
         label={T.archive}
         hint={T.archiveHint}
@@ -336,7 +433,10 @@ function Limit({
     if (!("value" in checked)) return;
     if (text.trim() === saved) return setDraft(null);
     const value = checked.value;
-    writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, [field]: value })), () => setDraft(null));
+    writes.messages(
+      (doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, [field]: value })),
+      () => setDraft(null),
+    );
   };
   const scale = typeScale(theme.fontSize);
   return (
@@ -401,14 +501,31 @@ function Approved({
           disabled={locked || lists === null}
           onValueChange={(provider) => setAgent((lists === null ? null : defaultAgent(lists, provider)) ?? agent)}
         />
-        <SettingsSelect label={T.model} value={agent.model} options={options.models} disabled={locked || lists === null} onValueChange={(model) => setAgent({ ...agent, model })} />
-        <SettingsSelect label={T.mode} value={agent.mode} options={options.modes} disabled={locked || lists === null} onValueChange={(mode) => setAgent({ ...agent, mode })} />
+        <SettingsSelect
+          label={T.model}
+          value={agent.model}
+          options={options.models}
+          disabled={locked || lists === null}
+          onValueChange={(model) => setAgent({ ...agent, model })}
+        />
+        <SettingsSelect
+          label={T.mode}
+          value={agent.mode}
+          options={options.modes}
+          disabled={locked || lists === null}
+          onValueChange={(mode) => setAgent({ ...agent, mode })}
+        />
       </SettingsCard>
       {view.approveProblem !== null ? <Quiet text={view.approveProblem} theme={theme} /> : null}
       <Actions>
         <Button
           label={T.approve}
-          disabled={locked || view.approveProblem !== null || !ready || view.approved.some((a) => approvalKey(a.entry) === approvalKey(entry))}
+          disabled={
+            locked ||
+            view.approveProblem !== null ||
+            !ready ||
+            view.approved.some((a) => approvalKey(a.entry) === approvalKey(entry))
+          }
           onPress={() => writes.messages((doc) => setAgentScheduleRules(doc, id, approving(entry)))}
           theme={theme}
         />
@@ -418,7 +535,17 @@ function Approved({
 }
 
 /** The project's current agent schedules, each with Delete, asked once more before it deletes. */
-function Schedules({ view, locked, writes, theme }: { view: SheetView; locked: boolean; writes: SheetWrites; theme: PluginTheme }) {
+function Schedules({
+  view,
+  locked,
+  writes,
+  theme,
+}: {
+  view: SheetView;
+  locked: boolean;
+  writes: SheetWrites;
+  theme: PluginTheme;
+}) {
   const [asking, setAsking] = useState<string | null>(null);
   const { lines, note } = view.agentSchedules;
   return (
@@ -432,10 +559,22 @@ function Schedules({ view, locked, writes, theme }: { view: SheetView; locked: b
               {asking === line.id ? (
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <Button label={T.cancel} disabled={writes.busy} onPress={() => setAsking(null)} theme={theme} />
-                  <Button kind="danger" label={T.delete} disabled={locked} onPress={() => writes.remove(line.id, () => setAsking(null))} theme={theme} />
+                  <Button
+                    kind="danger"
+                    label={T.delete}
+                    disabled={locked}
+                    onPress={() => writes.remove(line.id, () => setAsking(null))}
+                    theme={theme}
+                  />
                 </View>
               ) : (
-                <Button kind="plain" label={T.delete} disabled={locked} onPress={() => setAsking(line.id)} theme={theme} />
+                <Button
+                  kind="plain"
+                  label={T.delete}
+                  disabled={locked}
+                  onPress={() => setAsking(line.id)}
+                  theme={theme}
+                />
               )}
             </SettingsRow>
           ))}
@@ -446,7 +585,17 @@ function Schedules({ view, locked, writes, theme }: { view: SheetView; locked: b
 }
 
 /** A project it may message: a tick, its title and why the route does not work, and the route's pill in its slot. */
-function TickRow({ tick, locked, onPress, theme }: { tick: Tick; locked: boolean; onPress(): void; theme: PluginTheme }) {
+function TickRow({
+  tick,
+  locked,
+  onPress,
+  theme,
+}: {
+  tick: Tick;
+  locked: boolean;
+  onPress(): void;
+  theme: PluginTheme;
+}) {
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
   const phone = usePhone();
@@ -486,7 +635,9 @@ function TickRow({ tick, locked, onPress, theme }: { tick: Tick; locked: boolean
       </View>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "70%" : scale.px(200), gap: 2 }}>
         <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{tick.title}</Text>
-        {tick.hint !== null ? <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{tick.hint}</Text> : null}
+        {tick.hint !== null ? (
+          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{tick.hint}</Text>
+        ) : null}
       </View>
       <RoutePill pill={tick.pill} align="flex-end" theme={theme} />
     </Pressable>
@@ -508,7 +659,10 @@ function Told({ text, theme }: { text: string; theme: PluginTheme }) {
 function Heading({ text, theme }: { text: string; theme: PluginTheme }) {
   const scale = typeScale(theme.fontSize);
   return (
-    <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" }}>
+    <Text
+      accessibilityRole="header"
+      style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" }}
+    >
       {text}
     </Text>
   );
@@ -516,7 +670,18 @@ function Heading({ text, theme }: { text: string; theme: PluginTheme }) {
 
 function Quiet({ text, theme }: { text: string; theme: PluginTheme }) {
   const scale = typeScale(theme.fontSize);
-  return <Text style={{ flexShrink: 1, color: strongerColors(theme.colors).quietText, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{text}</Text>;
+  return (
+    <Text
+      style={{
+        flexShrink: 1,
+        color: strongerColors(theme.colors).quietText,
+        fontSize: scale.smallPlus,
+        lineHeight: scale.smallLine,
+      }}
+    >
+      {text}
+    </Text>
+  );
 }
 
 /** One sentence with its action at the right, wrapping below it where there is no room. */
@@ -524,12 +689,27 @@ function Line({ text, theme, children }: { text: string; theme: PluginTheme; chi
   const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 }}>
-      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: scale.px(220), color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}>{text}</Text>
+      <Text
+        style={{
+          flexGrow: 1,
+          flexShrink: 1,
+          flexBasis: scale.px(220),
+          color: theme.colors.foreground,
+          fontSize: scale.base,
+          lineHeight: scale.baseLine,
+        }}
+      >
+        {text}
+      </Text>
       <View style={{ marginLeft: "auto" }}>{children}</View>
     </View>
   );
 }
 
 function Actions({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>{children}</View>;
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+      {children}
+    </View>
+  );
 }

@@ -1,5 +1,13 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
-import { boxActionArgv, NO_BOX, STANDARD_ARG, type BoxAction, type BoxActionAnswer, type BoxActionInput, type BoxJob } from "../shared/box-actions";
+import {
+  boxActionArgv,
+  NO_BOX,
+  STANDARD_ARG,
+  type BoxAction,
+  type BoxActionAnswer,
+  type BoxActionInput,
+  type BoxJob,
+} from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import type { BoxProfile } from "../shared/box-profiles";
 import {
@@ -264,7 +272,13 @@ function jobsByName(jobs: readonly BoxJob[]): Map<string, BoxJob> {
   return byName;
 }
 
-function activityOf(name: string, answer: BoxesResult, jobs: ReadonlyMap<string, BoxJob>, tab: TabState, atProject: boolean): Activity {
+function activityOf(
+  name: string,
+  answer: BoxesResult,
+  jobs: ReadonlyMap<string, BoxJob>,
+  tab: TabState,
+  atProject: boolean,
+): Activity {
   const notices: RowNotice[] = [];
   const refusal = tab.refusals.get(name);
   if (refusal) {
@@ -282,9 +296,12 @@ function activityOf(name: string, answer: BoxesResult, jobs: ReadonlyMap<string,
   if (job) {
     const key = `job:${name}:${job.startedAt}`;
     const verb = BOX_TEXTS.verbs[job.action];
-    if (job.state === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
-    if (job.state === "refused") notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
-    if (job.state === "failed") notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
+    if (job.state === "inUse")
+      notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
+    if (job.state === "refused")
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
+    if (job.state === "failed")
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (job.state === "done" && job.action === "new" && !atProject) {
       notices.push({ key, tone: "success", text: BOX_TEXTS.ready(called(name)), details: null });
     }
@@ -301,7 +318,10 @@ const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: nu
 function choicesOf(box: Box, profiles: readonly BoxProfile[], disabled: boolean): BoxChoices {
   const offered = new Map<string, BoxProfile>();
   for (const p of profiles) if (PROFILE_NAME_PATTERN.test(p.name) && !offered.has(p.name)) offered.set(p.name, p);
-  const options = [{ label: BOX_TEXTS.standard, value: STANDARD_ARG }, ...[...offered.values()].map((p) => ({ label: p.title, value: p.name }))];
+  const options = [
+    { label: BOX_TEXTS.standard, value: STANDARD_ARG },
+    ...[...offered.values()].map((p) => ({ label: p.title, value: p.name })),
+  ];
   const current = typeof box.profile === "string" && PROFILE_NAME_PATTERN.test(box.profile) ? box.profile : null;
   let hint: string | null = BOX_TEXTS.standardAbout;
   if (current !== null) {
@@ -347,7 +367,10 @@ function boxRow(
   let more: MoreView = { ...NO_MORE, facts };
   if (box) {
     if (box.role !== null) facts.push({ label: BOX_TEXTS.facts.role, value: box.role });
-    facts.push({ label: BOX_TEXTS.facts.version, value: box.imageCurrent ? BOX_TEXTS.upToDate : BOX_TEXTS.updateAvailable });
+    facts.push({
+      label: BOX_TEXTS.facts.version,
+      value: box.imageCurrent ? BOX_TEXTS.upToDate : BOX_TEXTS.updateAvailable,
+    });
     const safe = safePreview(box.preview);
     if (safe !== null) facts.push({ label: BOX_TEXTS.facts.preview, value: safe });
     facts.push({ label: BOX_TEXTS.facts.state, value: box.state });
@@ -359,7 +382,12 @@ function boxRow(
         : { word: BOX_TEXTS.stopped, dot: "off" };
     if (busy === null && running) preview = safe;
     const next = request({ action: running ? "stop" : "start", name });
-    if (next !== null) main = { label: running ? BOX_TEXTS.stop : BOX_TEXTS.start, kind: running ? "default" : "primary", request: next };
+    if (next !== null)
+      main = {
+        label: running ? BOX_TEXTS.stop : BOX_TEXTS.start,
+        kind: running ? "default" : "primary",
+        request: next,
+      };
     if (actionable) {
       const disabled = busy !== null;
       more = {
@@ -426,7 +454,12 @@ function namesTwice(boxes: readonly Box[]): Set<string> {
 }
 
 /** The rows in sections: without (readable) groups "Projects" and "Other boxes"; with groups one each, then "Other". */
-function sectionsOf(rows: readonly BoxRow[], others: readonly BoxRow[], saved: BoxGroups | null, collapsed: ReadonlySet<string>): Section[] {
+function sectionsOf(
+  rows: readonly BoxRow[],
+  others: readonly BoxRow[],
+  saved: BoxGroups | null,
+  collapsed: ReadonlySet<string>,
+): Section[] {
   if (saved === null || saved.groups.length === 0) {
     const projects: Section = {
       id: null,
@@ -436,7 +469,12 @@ function sectionsOf(rows: readonly BoxRow[], others: readonly BoxRow[], saved: B
       rows: [...rows],
       empty: { label: BOX_TEXTS.noProjects, hint: BOX_TEXTS.noProjectsHint },
     };
-    return others.length === 0 ? [projects] : [projects, { id: null, title: BOX_TEXTS.others, count: null, collapsed: false, rows: [...others], empty: null }];
+    return others.length === 0
+      ? [projects]
+      : [
+          projects,
+          { id: null, title: BOX_TEXTS.others, count: null, collapsed: false, rows: [...others], empty: null },
+        ];
   }
   const all = [...rows, ...others];
   const section = (id: string, title: string, members: BoxRow[]): Section => ({
@@ -531,9 +569,17 @@ export function boxesView(
   const rows = overview.projects.map(({ id, match }, index): BoxRow => {
     const { title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
-    if (match.kind === "box") return boxRow(base, match.box.name, match.box, activityOf(match.box.name, answer, jobs, tab, true), answer.profiles);
+    if (match.kind === "box")
+      return boxRow(
+        base,
+        match.box.name,
+        match.box,
+        activityOf(match.box.name, answer, jobs, tab, true),
+        answer.profiles,
+      );
     const name = boxNameOf(rootPath);
-    if (match.kind === "none" && name !== null) return boxRow(base, name, null, activityOf(name, answer, jobs, tab, true), null);
+    if (match.kind === "none" && name !== null)
+      return boxRow(base, name, null, activityOf(name, answer, jobs, tab, true), null);
     return {
       ...base,
       name: null,
@@ -568,7 +614,15 @@ export function boxesView(
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
     const activity = activityOf(name, answer, jobs, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
-    others.push(boxRow({ key: boxRowKey(name), ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null }, name, null, activity, null));
+    others.push(
+      boxRow(
+        { key: boxRowKey(name), ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null },
+        name,
+        null,
+        activity,
+        null,
+      ),
+    );
   }
   return finish({
     note: null,
@@ -601,13 +655,23 @@ export interface NameCheck {
 }
 
 /** The New Box dialog's check of the name as typed, with the daemon's pattern. */
-export function newBoxCheck(value: string, projects: readonly TabProject[], answer: BoxesAnswer, tab: TabState): NameCheck {
+export function newBoxCheck(
+  value: string,
+  projects: readonly TabProject[],
+  answer: BoxesAnswer,
+  tab: TabState,
+): NameCheck {
   if (value === "") return { message: BOX_TEXTS.nameRule, error: false, request: null };
   if (!BOX_NAME_PATTERN.test(value)) return { message: BOX_TEXTS.nameRule, error: true, request: null };
   if (value === NO_BOX) return { message: BOX_TEXTS.nameShared, error: true, request: null };
   if (takenNames(answer, tab).has(value)) return { message: BOX_TEXTS.nameTaken(value), error: true, request: null };
   const users = projects.filter((p) => boxNameOf(p.rootPath) === value);
-  const message = users.length === 1 ? BOX_TEXTS.nameUsedBy(users[0]!.title) : users.length > 1 ? BOX_TEXTS.nameUsedByTwo : BOX_TEXTS.nameUnused;
+  const message =
+    users.length === 1
+      ? BOX_TEXTS.nameUsedBy(users[0]!.title)
+      : users.length > 1
+        ? BOX_TEXTS.nameUsedByTwo
+        : BOX_TEXTS.nameUnused;
   return { message, error: false, request: request({ action: "new", name: value }) };
 }
 
@@ -623,7 +687,12 @@ export interface ConfirmDialog {
 export function setUpDialog(name: string): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
-  return { title: BOX_TEXTS.setUpTitle(called(name)), text: BOX_TEXTS.setUpWhat, confirm: BOX_TEXTS.setUpConfirm, request: renew };
+  return {
+    title: BOX_TEXTS.setUpTitle(called(name)),
+    text: BOX_TEXTS.setUpWhat,
+    confirm: BOX_TEXTS.setUpConfirm,
+    request: renew,
+  };
 }
 
 export interface DeleteDialog {
@@ -663,13 +732,23 @@ export function changeDialog(row: BoxRow, which: "profile" | "memory", value: st
   if (which === "profile") {
     const made = request({ action: "profile", name, profile: value === STANDARD_ARG ? null : value });
     if (made === null) return null;
-    return { title: BOX_TEXTS.profileTitle(called(name)), text: BOX_TEXTS.profileWhat(option.label), confirm: BOX_TEXTS.profileConfirm, request: made };
+    return {
+      title: BOX_TEXTS.profileTitle(called(name)),
+      text: BOX_TEXTS.profileWhat(option.label),
+      confirm: BOX_TEXTS.profileConfirm,
+      request: made,
+    };
   }
   const size: MemorySize | undefined = MEMORY_SIZES.find((s) => s === value);
   if (size === undefined) return null;
   const made = request({ action: "memory", name, memory: size === STANDARD_MEMORY ? null : size });
   if (made === null) return null;
-  return { title: BOX_TEXTS.memoryTitle(called(name)), text: BOX_TEXTS.memoryWhat(size), confirm: BOX_TEXTS.memoryConfirm, request: made };
+  return {
+    title: BOX_TEXTS.memoryTitle(called(name)),
+    text: BOX_TEXTS.memoryWhat(size),
+    confirm: BOX_TEXTS.memoryConfirm,
+    request: made,
+  };
 }
 
 export interface VaultView {
@@ -721,7 +800,11 @@ export function claudeProjectView(
  * `claudeProjectView` for many projects: the accounts' cards are made once, at the first project that needs them, and
  * found by name, so a view of every project makes them once, not once per project.
  */
-export function claudeProjectViews(settings: ClaudeSettings | null, status: ClaudeStatus | null, now: number): (projectId: string) => ClaudeProjectView | null {
+export function claudeProjectViews(
+  settings: ClaudeSettings | null,
+  status: ClaudeStatus | null,
+  now: number,
+): (projectId: string) => ClaudeProjectView | null {
   let byName: Map<string, AccountView> | null = null;
   return (projectId) => {
     if (!settings || settings.accounts.length === 0) return null;

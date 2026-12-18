@@ -20,7 +20,17 @@ function fake(_t: TestContext) {
   return { cli, run };
 }
 
-const CREATE = ["schedule", "create", "--cron", "0 9 * * *", "--provider", "claude/sonnet", "--cwd", "/projects/alpha", "--json"];
+const CREATE = [
+  "schedule",
+  "create",
+  "--cron",
+  "0 9 * * *",
+  "--provider",
+  "claude/sonnet",
+  "--cwd",
+  "/projects/alpha",
+  "--json",
+];
 
 test("create keeps the name and the prompt trimmed at both ends and otherwise as given; a blank name is none", (t) => {
   const { cli, run } = fake(t);
@@ -30,7 +40,13 @@ test("create keeps the name and the prompt trimmed at both ends and otherwise as
   const made = run(...CREATE, "--name", ` ${name}\n`, "--", "\n  Check the build.  \t");
   assert.equal(made.name, name);
   run(...CREATE, "--name", "   ", "--", "Second");
-  assert.deepEqual(cli.schedules().map((s) => [s.name, s.prompt]), [[name, "Check the build."], [null, "Second"]]);
+  assert.deepEqual(
+    cli.schedules().map((s) => [s.name, s.prompt]),
+    [
+      [name, "Check the build."],
+      [null, "Second"],
+    ],
+  );
 });
 
 test("ls prints every new-agent schedule in one answer, without the ones that target an existing agent", (t) => {
@@ -60,7 +76,10 @@ test("a create the CLI gave up on lands later: after the next ls has printed", a
   create.kill("SIGTERM");
   assert.deepEqual(await ended, [null, "SIGTERM"]);
   assert.deepEqual(run("schedule", "ls", "--json"), []);
-  assert.deepEqual(cli.schedules().map((s) => s.name), ["Late"]);
+  assert.deepEqual(
+    cli.schedules().map((s) => s.name),
+    ["Late"],
+  );
 });
 
 /** A create as the part builds it, with `name` and `prompt`. */
@@ -87,17 +106,23 @@ test("the in-process fake answers the part's runner through its exec option: cre
   const id = (made.output as { id: string }).id;
   const listed = await cli.run(scheduleListArgv(), CLI_LIMITS);
   assert.ok(listed.ok);
-  assert.deepEqual((listed.output as Array<{ id: string; name: string }>).map((row) => [row.id, row.name]), [[id, "Daily check"]]);
+  assert.deepEqual(
+    (listed.output as Array<{ id: string; name: string }>).map((row) => [row.id, row.name]),
+    [[id, "Daily check"]],
+  );
   assert.equal(fake.schedules[0]?.expiresAt, "2026-12-05T11:00:00.000Z");
   const deleteArgv = scheduleDeleteArgv(id);
   assert.ok(deleteArgv);
   assert.deepEqual((await cli.run(deleteArgv, CLI_LIMITS)).ok, true);
   assert.deepEqual(fake.schedules, []);
-  assert.deepEqual(fake.calls.map((call) => [call.argv[1], call.timeoutMs, call.killed]), [
-    ["create", CLI_LIMITS.cliMs, false],
-    ["ls", CLI_LIMITS.cliMs, false],
-    ["delete", CLI_LIMITS.cliMs, false],
-  ]);
+  assert.deepEqual(
+    fake.calls.map((call) => [call.argv[1], call.timeoutMs, call.killed]),
+    [
+      ["create", CLI_LIMITS.cliMs, false],
+      ["ls", CLI_LIMITS.cliMs, false],
+      ["delete", CLI_LIMITS.cliMs, false],
+    ],
+  );
 });
 
 test("a call the runner gives up on at its time limit is killed, and Paseo still carries it out when released", async () => {
@@ -118,7 +143,10 @@ test("a call the runner gives up on at its time limit is killed, and Paseo still
 });
 
 test("a call under way when the stop begins is killed as the CLI's kill does", async () => {
-  const fake = inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: () => new Promise<void>(() => undefined) });
+  const fake = inProcessPaseo({
+    now: () => "2026-12-05T10:00:00.000Z",
+    begin: () => new Promise<void>(() => undefined),
+  });
   const stop = new PluginStop();
   const cli = new PaseoCli({ stop, env: {}, exec: fake.exec });
   const running = cli.run(scheduleListArgv(), CLI_LIMITS);
@@ -133,10 +161,18 @@ test("the part's harness refuses a time limit below PROCESS_START_MS on a CLI ca
   assert.ok(CLI_BOUNDS.includes("cliMs"), "the time limit of one CLI call is among the limits that bound a CLI call");
   for (const limit of CLI_BOUNDS) {
     const limits = { [limit]: PROCESS_START_MS - 1 };
-    await assert.rejects(openPart({ ...executable, deps: { limits } }), new RegExp(`${limit} of ${PROCESS_START_MS - 1} ms`), limit);
+    await assert.rejects(
+      openPart({ ...executable, deps: { limits } }),
+      new RegExp(`${limit} of ${PROCESS_START_MS - 1} ms`),
+      limit,
+    );
     for (const options of [
       { ...executable, deps: { limits: { [limit]: PROCESS_START_MS } } },
-      { ...executable, deps: { limits }, exec: inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async () => undefined }).exec },
+      {
+        ...executable,
+        deps: { limits },
+        exec: inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async () => undefined }).exec,
+      },
       { env: { PASEO_HOME: dir, PATH: mkdtempSync(join(tmpdir(), "av-sb-no-paseo-")) }, deps: { limits } },
     ]) {
       const part = await openPart(options);

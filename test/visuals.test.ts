@@ -80,27 +80,177 @@ const LIGHT_STATUS = { statusSuccess: "#3e704a", statusDanger: "#9d433b", status
 const DARK_STATUS = { statusSuccess: "#6cb17b", statusDanger: "#d8847b", statusWarning: "#c09664" };
 const WHITE_LABEL = { accentForeground: "#ffffff" };
 const PASEO_THEMES_0_20: Colors[] = [
-  { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", foreground: "#1a1a1e", foregroundMuted: "#71717a", border: "#e4e4e7", accent: "#20744A", ...WHITE_LABEL, ...LIGHT_STATUS },
-  { surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", foreground: "#fafafa", foregroundMuted: "#A1A5A4", border: "#252B2A", accent: "#20744A", ...WHITE_LABEL, ...DARK_STATUS },
-  { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#27272a", accent: "#e4e4e7", accentForeground: "#18181b", ...DARK_STATUS },
-  { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", foreground: "#fafafa", foregroundMuted: "#9a9db0", border: "#242636", accent: "#3b6fcf", ...WHITE_LABEL, ...DARK_STATUS },
-  { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", foreground: "#fafafa", foregroundMuted: "#ada9a5", border: "#2c2a27", accent: "#d97757", ...WHITE_LABEL, ...DARK_STATUS },
-  { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", foreground: "#fafafa", foregroundMuted: "#c8ccd8", border: "#353a47", accent: "#3570e0", ...WHITE_LABEL, ...DARK_STATUS },
-  { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", foreground: "#fafafa", foregroundMuted: "#a1a1aa", border: "#1c1c1c", accent: "#20744A", ...WHITE_LABEL, ...DARK_STATUS },
+  {
+    surface0: "#ffffff",
+    surface1: "#fafafa",
+    surface2: "#f4f4f5",
+    foreground: "#1a1a1e",
+    foregroundMuted: "#71717a",
+    border: "#e4e4e7",
+    accent: "#20744A",
+    ...WHITE_LABEL,
+    ...LIGHT_STATUS,
+  },
+  {
+    surface0: "#181B1A",
+    surface1: "#1E2120",
+    surface2: "#272A29",
+    foreground: "#fafafa",
+    foregroundMuted: "#A1A5A4",
+    border: "#252B2A",
+    accent: "#20744A",
+    ...WHITE_LABEL,
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#18181b",
+    surface1: "#1f1f22",
+    surface2: "#27272a",
+    foreground: "#fafafa",
+    foregroundMuted: "#a1a1aa",
+    border: "#27272a",
+    accent: "#e4e4e7",
+    accentForeground: "#18181b",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#161820",
+    surface1: "#1c1e27",
+    surface2: "#252731",
+    foreground: "#fafafa",
+    foregroundMuted: "#9a9db0",
+    border: "#242636",
+    accent: "#3b6fcf",
+    ...WHITE_LABEL,
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#1f1f1e",
+    surface1: "#262523",
+    surface2: "#2f2d2b",
+    foreground: "#fafafa",
+    foregroundMuted: "#ada9a5",
+    border: "#2c2a27",
+    accent: "#d97757",
+    ...WHITE_LABEL,
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#282c34",
+    surface1: "#2f333d",
+    surface2: "#383c48",
+    foreground: "#fafafa",
+    foregroundMuted: "#c8ccd8",
+    border: "#353a47",
+    accent: "#3570e0",
+    ...WHITE_LABEL,
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#000000",
+    surface1: "#0a0a0a",
+    surface2: "#181818",
+    foreground: "#fafafa",
+    foregroundMuted: "#a1a1aa",
+    border: "#1c1c1c",
+    accent: "#20744A",
+    ...WHITE_LABEL,
+    ...DARK_STATUS,
+  },
 ];
 
 // Paseo 0.21.2's eight built-in themes as a plugin gets them (`toPluginTheme` in `packages/app/src/plugins/theme.ts`).
 // Their border is derived, a translucent `rgba()` of the text colour measured on `surface0` (`deriveBorderLadder` in
 // `packages/app/src/styles/derive-colors.ts`); taken from the web app of 0.21.2's server package.
 const PASEO_THEMES_0_21: Colors[] = [
-  { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", border: "rgba(26, 26, 30, 0.063)", foreground: "#1a1a1e", foregroundMuted: "#71717a", accent: "#20744A", accentForeground: "#ffffff", ...LIGHT_STATUS },
-  { surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#A1A5A4", accent: "#20744A", accentForeground: "#ffffff", ...DARK_STATUS },
-  { surface0: "#18181b", surface1: "#1f1f22", surface2: "#27272a", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#a1a1aa", accent: "#e4e4e7", accentForeground: "#18181b", ...DARK_STATUS },
-  { surface0: "#161820", surface1: "#1c1e27", surface2: "#252731", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#9a9db0", accent: "#3b6fcf", accentForeground: "#ffffff", ...DARK_STATUS },
-  { surface0: "#1f1f1e", surface1: "#262523", surface2: "#2f2d2b", border: "rgba(250, 250, 250, 0.035)", foreground: "#fafafa", foregroundMuted: "#ada9a5", accent: "#d97757", accentForeground: "#ffffff", ...DARK_STATUS },
-  { surface0: "#282c34", surface1: "#2f333d", surface2: "#383c48", border: "rgba(250, 250, 250, 0.031)", foreground: "#fafafa", foregroundMuted: "#c8ccd8", accent: "#3570e0", accentForeground: "#ffffff", ...DARK_STATUS },
-  { surface0: "#222222", surface1: "#262626", surface2: "#2f2e2c", border: "rgba(218, 215, 203, 0.039)", foreground: "#dad7cb", foregroundMuted: "#9b968c", accent: "#e1cd81", accentForeground: "#1e1d1b", ...DARK_STATUS },
-  { surface0: "#000000", surface1: "#0a0a0a", surface2: "#181818", border: "rgba(250, 250, 250, 0.059)", foreground: "#fafafa", foregroundMuted: "#a1a1aa", accent: "#20744A", accentForeground: "#ffffff", ...DARK_STATUS },
+  {
+    surface0: "#ffffff",
+    surface1: "#fafafa",
+    surface2: "#f4f4f5",
+    border: "rgba(26, 26, 30, 0.063)",
+    foreground: "#1a1a1e",
+    foregroundMuted: "#71717a",
+    accent: "#20744A",
+    accentForeground: "#ffffff",
+    ...LIGHT_STATUS,
+  },
+  {
+    surface0: "#181B1A",
+    surface1: "#1E2120",
+    surface2: "#272A29",
+    border: "rgba(250, 250, 250, 0.035)",
+    foreground: "#fafafa",
+    foregroundMuted: "#A1A5A4",
+    accent: "#20744A",
+    accentForeground: "#ffffff",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#18181b",
+    surface1: "#1f1f22",
+    surface2: "#27272a",
+    border: "rgba(250, 250, 250, 0.035)",
+    foreground: "#fafafa",
+    foregroundMuted: "#a1a1aa",
+    accent: "#e4e4e7",
+    accentForeground: "#18181b",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#161820",
+    surface1: "#1c1e27",
+    surface2: "#252731",
+    border: "rgba(250, 250, 250, 0.035)",
+    foreground: "#fafafa",
+    foregroundMuted: "#9a9db0",
+    accent: "#3b6fcf",
+    accentForeground: "#ffffff",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#1f1f1e",
+    surface1: "#262523",
+    surface2: "#2f2d2b",
+    border: "rgba(250, 250, 250, 0.035)",
+    foreground: "#fafafa",
+    foregroundMuted: "#ada9a5",
+    accent: "#d97757",
+    accentForeground: "#ffffff",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#282c34",
+    surface1: "#2f333d",
+    surface2: "#383c48",
+    border: "rgba(250, 250, 250, 0.031)",
+    foreground: "#fafafa",
+    foregroundMuted: "#c8ccd8",
+    accent: "#3570e0",
+    accentForeground: "#ffffff",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#222222",
+    surface1: "#262626",
+    surface2: "#2f2e2c",
+    border: "rgba(218, 215, 203, 0.039)",
+    foreground: "#dad7cb",
+    foregroundMuted: "#9b968c",
+    accent: "#e1cd81",
+    accentForeground: "#1e1d1b",
+    ...DARK_STATUS,
+  },
+  {
+    surface0: "#000000",
+    surface1: "#0a0a0a",
+    surface2: "#181818",
+    border: "rgba(250, 250, 250, 0.059)",
+    foreground: "#fafafa",
+    foregroundMuted: "#a1a1aa",
+    accent: "#20744A",
+    accentForeground: "#ffffff",
+    ...DARK_STATUS,
+  },
 ];
 // Every built-in theme of the Paseo versions the plugin runs on.
 const PASEO_THEMES: Colors[] = [...PASEO_THEMES_0_20, ...PASEO_THEMES_0_21];
@@ -108,21 +258,56 @@ const PASEO_THEMES: Colors[] = [...PASEO_THEMES_0_20, ...PASEO_THEMES_0_21];
 const LIGHT_AND_DARK: Colors[] = [PASEO_LIGHT, PASEO_DARK, PASEO_THEMES_0_21[0]!, PASEO_THEMES_0_21[1]!];
 
 test("a status pill: its status colour on a tint of it, no visible border, and an icon of its own", () => {
-  assert.deepEqual(pillColors("success", LIGHT), { text: "#3e704a", fill: "#3e704a1f", border: "transparent", icon: "CircleCheck" });
-  assert.deepEqual(pillColors("warning", LIGHT), { text: "#7b5d39", fill: "#7b5d391f", border: "transparent", icon: "CircleAlert" });
-  assert.deepEqual(pillColors("danger", LIGHT), { text: "#9d433b", fill: "#9d433b1f", border: "transparent", icon: "CircleX" });
+  assert.deepEqual(pillColors("success", LIGHT), {
+    text: "#3e704a",
+    fill: "#3e704a1f",
+    border: "transparent",
+    icon: "CircleCheck",
+  });
+  assert.deepEqual(pillColors("warning", LIGHT), {
+    text: "#7b5d39",
+    fill: "#7b5d391f",
+    border: "transparent",
+    icon: "CircleAlert",
+  });
+  assert.deepEqual(pillColors("danger", LIGHT), {
+    text: "#9d433b",
+    fill: "#9d433b1f",
+    border: "transparent",
+    icon: "CircleX",
+  });
 });
 
 test("in a dark theme the tint is stronger", () => {
   assert.equal(darkTheme(PASEO_DARK), true);
   assert.equal(darkTheme(LIGHT), false);
-  assert.deepEqual(pillColors("success", PASEO_DARK), { text: "#6cb17b", fill: "#6cb17b29", border: "transparent", icon: "CircleCheck" });
+  assert.deepEqual(pillColors("success", PASEO_DARK), {
+    text: "#6cb17b",
+    fill: "#6cb17b29",
+    border: "transparent",
+    icon: "CircleCheck",
+  });
 });
 
 test("muted, pending and active pills sit on the raised surface with a border, each with its own icon", () => {
-  assert.deepEqual(pillColors("muted", LIGHT), { text: "#666666", fill: "#eeeeee", border: "#dddddd", icon: "CircleDashed" });
-  assert.deepEqual(pillColors("pending", LIGHT), { text: "#7b5d39", fill: "#eeeeee", border: "#dddddd", icon: "CircleDotDashed" });
-  assert.deepEqual(pillColors("active", LIGHT), { text: "#111111", fill: "#eeeeee", border: "#dddddd", icon: "Activity" });
+  assert.deepEqual(pillColors("muted", LIGHT), {
+    text: "#666666",
+    fill: "#eeeeee",
+    border: "#dddddd",
+    icon: "CircleDashed",
+  });
+  assert.deepEqual(pillColors("pending", LIGHT), {
+    text: "#7b5d39",
+    fill: "#eeeeee",
+    border: "#dddddd",
+    icon: "CircleDotDashed",
+  });
+  assert.deepEqual(pillColors("active", LIGHT), {
+    text: "#111111",
+    fill: "#eeeeee",
+    border: "#dddddd",
+    icon: "Activity",
+  });
 });
 
 test("a status colour in another form gets its tint too; one that cannot be read gets none", () => {
@@ -159,10 +344,17 @@ const pillContrast = (tone: Tone, colors: Colors) => {
 
 test("in every dark Paseo theme every pill is at least as readable as Paseo's own weakest status badge", () => {
   for (const colors of PASEO_THEMES.filter(darkTheme)) {
-    const floor = Math.min(pillContrast("success", colors), pillContrast("warning", colors), pillContrast("danger", colors));
+    const floor = Math.min(
+      pillContrast("success", colors),
+      pillContrast("warning", colors),
+      pillContrast("danger", colors),
+    );
     for (const tone of ["active", "muted", "pending"] as const) {
       const contrast = pillContrast(tone, colors);
-      assert.ok(contrast >= floor, `${tone} on ${colors.surface1} ${contrast.toFixed(2)}:1, floor ${floor.toFixed(2)}:1`);
+      assert.ok(
+        contrast >= floor,
+        `${tone} on ${colors.surface1} ${contrast.toFixed(2)}:1, floor ${floor.toFixed(2)}:1`,
+      );
     }
   }
 });
@@ -204,8 +396,13 @@ test("T3: a button's fill keeps the theme's colour where its label already reads
       const { text, fill, border } = buttonColors(kind, colors);
       const theirs = kind === "primary" ? colors.accent : colors.statusDanger;
       assert.equal(border, fill);
-      if (ratio(text, opaque(theirs, colors.surface0)) >= 4.5) assert.equal(fill, theirs, `${kind} on ${colors.surface0}`);
-      else assert.ok(luminance(fill) < luminance(theirs, colors.surface0) === ratio(text, "#000000") > ratio(text, "#ffffff"), `${kind} on ${colors.surface0}: ${fill} moved the wrong way from ${theirs}`);
+      if (ratio(text, opaque(theirs, colors.surface0)) >= 4.5)
+        assert.equal(fill, theirs, `${kind} on ${colors.surface0}`);
+      else
+        assert.ok(
+          luminance(fill) < luminance(theirs, colors.surface0) === ratio(text, "#000000") > ratio(text, "#ffffff"),
+          `${kind} on ${colors.surface0}: ${fill} moved the wrong way from ${theirs}`,
+        );
     }
   }
   // Paseo's Claude theme: white on its orange accent reads 3.12:1, so the orange is darkened, as little as it takes.
@@ -254,18 +451,26 @@ test("in every Paseo theme a count pill's quiet text is readable on the pill's r
   assert.match(pill, /color: strongerColors\(theme\.colors\)\.quietText/);
   for (const colors of PASEO_THEMES) {
     const { quietText } = strongerColors(colors);
-    assert.ok(ratio(quietText, colors.surface2) >= 4.5, `${quietText} on ${colors.surface2}: ${ratio(quietText, colors.surface2).toFixed(2)}:1`);
+    assert.ok(
+      ratio(quietText, colors.surface2) >= 4.5,
+      `${quietText} on ${colors.surface2}: ${ratio(quietText, colors.surface2).toFixed(2)}:1`,
+    );
   }
 });
 
 test("L1: a pressed More line: in every Paseo theme each text on it reads at 4.5:1 or more on the raised surface it takes", () => {
   // `FactLine` in client/visuals.tsx: a line that leads to another tab takes `surface2` while pressed.
-  assert.match(component("FactLine", "visuals.tsx"), /backgroundColor: pressed \? theme\.colors\.surface2 : "transparent"/);
+  assert.match(
+    component("FactLine", "visuals.tsx"),
+    /backgroundColor: pressed \? theme\.colors\.surface2 : "transparent"/,
+  );
   for (const colors of PASEO_THEMES) {
     const texts = {
       value: colors.foreground,
       "label and chevron": strongerColors(colors).quietText,
-      ...Object.fromEntries((["on", "off", "bad", "busy"] as const).map((dot) => [`state ${dot}`, stateWordColor(dot, colors)])),
+      ...Object.fromEntries(
+        (["on", "off", "bad", "busy"] as const).map((dot) => [`state ${dot}`, stateWordColor(dot, colors)]),
+      ),
     };
     for (const [what, color] of Object.entries(texts)) {
       const contrast = ratio(color, colors.surface2);
@@ -278,8 +483,14 @@ test("in every Paseo theme dividers and card edges stand out more than the borde
   for (const colors of PASEO_THEMES) {
     const { line, outline } = strongerColors(colors);
     const border = ratio(colors.border, colors.surface1);
-    assert.ok(ratio(line, colors.surface1) >= 1.4 && ratio(line, colors.surface1) > border, `line ${ratio(line, colors.surface1).toFixed(2)}:1`);
-    assert.ok(ratio(outline, colors.surface1) >= 2 && ratio(outline, colors.surface1) > ratio(line, colors.surface1), `outline ${ratio(outline, colors.surface1).toFixed(2)}:1`);
+    assert.ok(
+      ratio(line, colors.surface1) >= 1.4 && ratio(line, colors.surface1) > border,
+      `line ${ratio(line, colors.surface1).toFixed(2)}:1`,
+    );
+    assert.ok(
+      ratio(outline, colors.surface1) >= 2 && ratio(outline, colors.surface1) > ratio(line, colors.surface1),
+      `outline ${ratio(outline, colors.surface1).toFixed(2)}:1`,
+    );
   }
 });
 
@@ -308,10 +519,13 @@ test("a card's lines: in a tab of strong lines the stronger line, not the theme'
 });
 
 /** Whether a type is the theme's colours, by its shape: what `theme.colors` gives, however it is passed on or copied. */
-const isThemeColors = (type: ts.Type) => ["border", "surface1", "foregroundMuted", "accent"].every((key) => type.getProperty(key) !== undefined);
+const isThemeColors = (type: ts.Type) =>
+  ["border", "surface1", "foregroundMuted", "accent"].every((key) => type.getProperty(key) !== undefined);
 
 const unwrap = (e: ts.Expression): ts.Expression =>
-  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e;
+  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)
+    ? unwrap(e.expression)
+    : e;
 
 /**
  * The lines of a source where a `border…Color` style (or prop) takes the theme's border, each branch of a condition
@@ -335,7 +549,10 @@ function themeBorders(program: ts.Program, file: ts.SourceFile): number[] {
   const isBorder = (e: ts.Expression, depth: number): boolean => {
     const x = unwrap(e);
     if (ts.isPropertyAccessExpression(x)) return x.name.text === "border" && colorsOf(x.expression);
-    if (ts.isElementAccessExpression(x)) return ts.isStringLiteralLike(x.argumentExpression) && x.argumentExpression.text === "border" && colorsOf(x.expression);
+    if (ts.isElementAccessExpression(x))
+      return (
+        ts.isStringLiteralLike(x.argumentExpression) && x.argumentExpression.text === "border" && colorsOf(x.expression)
+      );
     return ts.isIdentifier(x) && fromSymbol(checker.getSymbolAtLocation(x), depth);
   };
   const branches = (e: ts.Expression): ts.Expression[] =>
@@ -343,19 +560,31 @@ function themeBorders(program: ts.Program, file: ts.SourceFile): number[] {
       ? branches(e.expression)
       : ts.isConditionalExpression(e)
         ? [...branches(e.whenTrue), ...branches(e.whenFalse)]
-        : ts.isBinaryExpression(e) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(e.operatorToken.kind)
+        : ts.isBinaryExpression(e) &&
+            [
+              ts.SyntaxKind.QuestionQuestionToken,
+              ts.SyntaxKind.BarBarToken,
+              ts.SyntaxKind.AmpersandAmpersandToken,
+            ].includes(e.operatorToken.kind)
           ? [...branches(e.left), ...branches(e.right)]
           : [e];
   const lines: number[] = [];
   const at = (node: ts.Node) => lines.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
   for (const node of nodesIn(file)) {
-    const key = ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isJsxAttribute(node) ? node.name.getText().replace(/["']/g, "") : "";
+    const key =
+      ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isJsxAttribute(node)
+        ? node.name.getText().replace(/["']/g, "")
+        : "";
     if (!/^border(?:Top|Bottom|Left|Right)?Color$/.test(key)) continue;
     if (ts.isShorthandPropertyAssignment(node)) {
       if (fromSymbol(checker.getShorthandAssignmentValueSymbol(node), 0)) at(node);
       continue;
     }
-    const value = ts.isPropertyAssignment(node) ? node.initializer : ts.isJsxAttribute(node) && node.initializer !== undefined && ts.isJsxExpression(node.initializer) ? node.initializer.expression : undefined;
+    const value = ts.isPropertyAssignment(node)
+      ? node.initializer
+      : ts.isJsxAttribute(node) && node.initializer !== undefined && ts.isJsxExpression(node.initializer)
+        ? node.initializer.expression
+        : undefined;
     for (const branch of value === undefined ? [] : branches(value)) if (isBorder(branch, 0)) at(branch);
   }
   return lines;
@@ -383,28 +612,46 @@ test("the card line check finds the theme's border however it is written, and on
     ["const a = <View style={{ borderWidth: 1, borderColor: theme.colors.border }} />;", 1],
     ["const a = <View style={{ borderTopColor: shared.theme.colors.border }} />;", 1],
     ["const { colors } = theme;\nconst a = <View style={{ borderWidth: 1, borderColor: colors.border }} />;", 1],
-    ["function Card({ theme }: Props) {\n  const colors = theme.colors;\n  return <View style={{ borderColor: colors.border }} />;\n}", 1],
+    [
+      "function Card({ theme }: Props) {\n  const colors = theme.colors;\n  return <View style={{ borderColor: colors.border }} />;\n}",
+      1,
+    ],
     ["const { colors: c } = theme;\nconst a = { borderColor: open ? c.foreground : c.border };", 1],
     ["const { foreground, border } = theme.colors;\nconst a = { borderColor: focused ? foreground : border };", 1],
     ["const { colors: { border } } = theme;\nconst a = { borderLeftColor: border };", 1],
     ["function edge(colors: Colors) {\n  return { borderColor: colors.border };\n}", 1],
     // A prop that holds the theme's colours, a function they are passed to, a const, a shorthand and a copy.
-    ['function Piece({ colors }: { colors: PluginTheme["colors"] }) {\n  return <View style={{ borderColor: colors.border }} />;\n}', 1],
-    ["function edge(c: typeof theme.colors) {\n  return { borderTopColor: c.border };\n}\nconst a = edge(theme.colors);", 1],
+    [
+      'function Piece({ colors }: { colors: PluginTheme["colors"] }) {\n  return <View style={{ borderColor: colors.border }} />;\n}',
+      1,
+    ],
+    [
+      "function edge(c: typeof theme.colors) {\n  return { borderTopColor: c.border };\n}\nconst a = edge(theme.colors);",
+      1,
+    ],
     ["const b = theme.colors.border;\nconst a = { borderColor: b };", 1],
     ["const { border: borderColor } = theme.colors;\nconst a = { borderColor };", 1],
     ['const c = { ...theme.colors, accent: "#000" };\nconst a = { borderColor: c["border"] };', 1],
     // A pill's or a button's colour set has a border of its own; a name bound to it is not the theme's colours, also
     // next to a function that binds the same name to them.
-    ["function Pill({ theme }: Props) {\n  const colors = pillColors(tone, theme.colors);\n  return <View style={{ borderColor: colors.border }} />;\n}", 0],
+    [
+      "function Pill({ theme }: Props) {\n  const colors = pillColors(tone, theme.colors);\n  return <View style={{ borderColor: colors.border }} />;\n}",
+      0,
+    ],
     [
       "function A({ theme }: Props) {\n  const { colors } = theme;\n  return <View style={{ borderColor: colors.border }} />;\n}\n" +
         "function B({ theme }: Props) {\n  const colors = buttonColors(kind, theme.colors);\n  return <View style={{ borderColor: colors.border }} />;\n}",
       1,
     ],
-    ['const a = { borderColor: cardLineColor(theme.colors, "strong"), borderTopColor: openCardEdge(theme.colors) };', 0],
+    [
+      'const a = { borderColor: cardLineColor(theme.colors, "strong"), borderTopColor: openCardEdge(theme.colors) };',
+      0,
+    ],
   ];
-  assert.deepEqual(bordersIn(cases.map(([body]) => body)), cases.map(([, n]) => n));
+  assert.deepEqual(
+    bordersIn(cases.map(([body]) => body)),
+    cases.map(([, n]) => n),
+  );
 });
 
 /** The line a client file's cards take (L7): the strong line, Paseo's border, or, in a file both kinds reach, the tab's as passed on. */
@@ -467,15 +714,22 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
   const original = new Map<string, string>([...CARD_PIECES, ...LINE_FUNCTIONS].map((name) => [name, name]));
   const namespaces = new Set<string>();
   for (const node of nodesIn(code)) {
-    if (ts.isImportSpecifier(node) && original.has((node.propertyName ?? node.name).text)) original.set(node.name.text, (node.propertyName ?? node.name).text);
+    if (ts.isImportSpecifier(node) && original.has((node.propertyName ?? node.name).text))
+      original.set(node.name.text, (node.propertyName ?? node.name).text);
     if (ts.isNamespaceImport(node)) namespaces.add(node.name.text);
   }
   const originalOf = (e: ts.Node): string | undefined => {
     if (ts.isIdentifier(e)) return original.get(e.text);
-    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && namespaces.has(e.expression.text) && original.has(e.name.text)) return e.name.text;
+    if (
+      ts.isPropertyAccessExpression(e) &&
+      ts.isIdentifier(e.expression) &&
+      namespaces.has(e.expression.text) &&
+      original.has(e.name.text)
+    )
+      return e.name.text;
     return undefined;
   };
-  for (let size = -1; size !== original.size; ) {
+  for (let size = -1; size !== original.size;) {
     size = original.size;
     for (const node of nodesIn(code)) {
       if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || node.initializer === undefined) continue;
@@ -485,10 +739,12 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
   }
   const want = kind === "strong" ? "strong" : "paseo";
   const findings: string[] = [];
-  const at = (node: ts.Node, what: string) => findings.push(`${file}:${code.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${what}`);
+  const at = (node: ts.Node, what: string) =>
+    findings.push(`${file}:${code.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${what}`);
   const check = (node: ts.Node, value: ts.Expression | undefined, what: string) => {
     if (kind === "shared") {
-      if (value === undefined || !ts.isIdentifier(value) || value.text !== "lines") at(node, `${what} chooses a line in a shared file`);
+      if (value === undefined || !ts.isIdentifier(value) || value.text !== "lines")
+        at(node, `${what} chooses a line in a shared file`);
     } else if (value === undefined || !ts.isStringLiteral(value) || value.text !== want) {
       at(node, `${what} without lines "${want}"`);
     }
@@ -496,7 +752,13 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
   /** Whether the stronger colours `node` gives may be read for their line: read so, or handed on where the check cannot follow. */
   const mayReadLine = (node: ts.Expression, depth: number): boolean => {
     const parent = node.parent;
-    if (ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isNonNullExpression(parent) || ts.isSatisfiesExpression(parent)) return mayReadLine(parent, depth);
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isSatisfiesExpression(parent)
+    )
+      return mayReadLine(parent, depth);
     if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text === "line";
     if (ts.isElementAccessExpression(parent) && parent.expression === node) {
       return !ts.isStringLiteralLike(parent.argumentExpression) || parent.argumentExpression.text === "line";
@@ -505,7 +767,9 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
     if (ts.isObjectBindingPattern(parent.name)) {
       return parent.name.elements.some((e) => {
         const key = e.propertyName ?? e.name;
-        return e.dotDotDotToken !== undefined || !(ts.isIdentifier(key) || ts.isStringLiteral(key)) || key.text === "line";
+        return (
+          e.dotDotDotToken !== undefined || !(ts.isIdentifier(key) || ts.isStringLiteral(key)) || key.text === "line"
+        );
       });
     }
     if (!ts.isIdentifier(parent.name) || depth > 8) return true;
@@ -514,13 +778,22 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
     while (!ts.isSourceFile(scope) && !ts.isBlock(scope) && !ts.isFunctionLike(scope)) scope = scope.parent;
     return nodesIn(scope).some((n) => {
       if (!ts.isIdentifier(n) || n === held || n.text !== held.text) return false;
-      if ((ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) || (ts.isPropertyAssignment(n.parent) && n.parent.name === n)) return false;
+      if (
+        (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) ||
+        (ts.isPropertyAssignment(n.parent) && n.parent.name === n)
+      )
+        return false;
       return ts.isShorthandPropertyAssignment(n.parent) || mayReadLine(n, depth + 1);
     });
   };
   const visit = (node: ts.Node): void => {
-    if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && CARD_PIECES.has(originalOf(node.tagName) ?? "")) {
-      const attr = node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === "lines");
+    if (
+      (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+      CARD_PIECES.has(originalOf(node.tagName) ?? "")
+    ) {
+      const attr = node.attributes.properties.find(
+        (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === "lines",
+      );
       const init = attr?.initializer;
       const value = init === undefined ? undefined : ts.isJsxExpression(init) ? init.expression : init;
       check(node, value, originalOf(node.tagName)!);
@@ -529,7 +802,8 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
       const name = originalOf(unwrap(node.expression));
       if (name === "cardLineColor") check(node, node.arguments[1], "cardLineColor");
       if (name === "openCardEdge" && want !== "strong") at(node, "an opened card's edge outside a strong tab");
-      if (name === "strongerColors" && want !== "strong" && mayReadLine(node, 0)) at(node, "the stronger line outside a strong tab, or handed on where it cannot be followed");
+      if (name === "strongerColors" && want !== "strong" && mayReadLine(node, 0))
+        at(node, "the stronger line outside a strong tab, or handed on where it cannot be followed");
     }
     ts.forEachChild(node, visit);
   };
@@ -538,7 +812,11 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
 }
 
 test("L7: the card line check finds a card in Boxes or Connections without the strong line, and a card elsewhere with it", () => {
-  const kinds: Record<string, LineKind> = { "boxes-screen.tsx": "strong", "connections-screen.tsx": "strong", "visuals.tsx": "shared" };
+  const kinds: Record<string, LineKind> = {
+    "boxes-screen.tsx": "strong",
+    "connections-screen.tsx": "strong",
+    "visuals.tsx": "shared",
+  };
   const found = (file: string, body: string) => cardLineFindings(file, body, kinds[file] ?? "paseo").length;
   // A strong tab: its cards name "strong"; "paseo", a name or nothing is found.
   assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="neutral" />'), 0);
@@ -547,8 +825,17 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("connections-screen.tsx", "<AttentionCard theme={theme}>x</AttentionCard>"), 1);
   assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 0);
   assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "paseo") };'), 1);
-  assert.equal(found("connections-screen.tsx", "const a = { borderColor: openCardEdge(theme.colors), b: strongerColors(theme.colors).line };"), 0);
-  assert.equal(found("boxes-screen.tsx", 'import { AttentionCard as Card } from "./visuals";\nconst a = <Card theme={theme} />;'), 1);
+  assert.equal(
+    found(
+      "connections-screen.tsx",
+      "const a = { borderColor: openCardEdge(theme.colors), b: strongerColors(theme.colors).line };",
+    ),
+    0,
+  );
+  assert.equal(
+    found("boxes-screen.tsx", 'import { AttentionCard as Card } from "./visuals";\nconst a = <Card theme={theme} />;'),
+    1,
+  );
   // A tab beside Paseo's cards: its cards name "paseo"; the strong line in any form is found.
   assert.equal(found("claude-screen.tsx", '<AttentionCard theme={theme} lines="paseo" tone="warning" />'), 0);
   assert.equal(found("claude-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="warning" />'), 1);
@@ -558,20 +845,59 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("settings-screen.tsx", "const { line } = strongerColors(theme.colors);"), 1);
   assert.equal(found("settings-screen.tsx", "const { quietText } = strongerColors(theme.colors);"), 0);
   // Also through a name that holds the stronger colours, however the line is read from it.
-  assert.equal(found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { borderColor: s.line };"), 1);
+  assert.equal(
+    found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { borderColor: s.line };"),
+    1,
+  );
   assert.equal(found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst { line } = s;"), 1);
-  assert.equal(found("settings-screen.tsx", 'const s = strongerColors(theme.colors);\nconst a = { borderColor: s["line"] };'), 1);
-  assert.equal(found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { color: s.quietText };"), 0);
+  assert.equal(
+    found("settings-screen.tsx", 'const s = strongerColors(theme.colors);\nconst a = { borderColor: s["line"] };'),
+    1,
+  );
+  assert.equal(
+    found("settings-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { color: s.quietText };"),
+    0,
+  );
   assert.equal(found("settings-screen.tsx", 'const a = { borderColor: strongerColors(theme.colors)["line"] };'), 1);
   assert.equal(found("panel.tsx", "const a = { borderColor: openCardEdge(theme.colors) };"), 1);
   // Under another name: an import alias, a renamed piece, a namespace import.
-  assert.equal(found("claude-screen.tsx", 'import { cardLineColor as edge } from "./colors";\nconst a = { borderColor: edge(theme.colors, "strong") };'), 1);
-  assert.equal(found("claude-screen.tsx", 'const Card = AttentionCard;\nconst x = <Card theme={theme} lines="strong" />;'), 1);
-  assert.equal(found("claude-screen.tsx", 'import * as v from "./visuals";\nconst x = <v.AttentionCard theme={theme} lines="strong" />;'), 1);
-  assert.equal(found("claude-screen.tsx", 'import { strongerColors as s } from "./colors";\nconst a = { borderColor: s(theme.colors).line };'), 1);
+  assert.equal(
+    found(
+      "claude-screen.tsx",
+      'import { cardLineColor as edge } from "./colors";\nconst a = { borderColor: edge(theme.colors, "strong") };',
+    ),
+    1,
+  );
+  assert.equal(
+    found("claude-screen.tsx", 'const Card = AttentionCard;\nconst x = <Card theme={theme} lines="strong" />;'),
+    1,
+  );
+  assert.equal(
+    found(
+      "claude-screen.tsx",
+      'import * as v from "./visuals";\nconst x = <v.AttentionCard theme={theme} lines="strong" />;',
+    ),
+    1,
+  );
+  assert.equal(
+    found(
+      "claude-screen.tsx",
+      'import { strongerColors as s } from "./colors";\nconst a = { borderColor: s(theme.colors).line };',
+    ),
+    1,
+  );
   // The stronger colours handed on, where the check cannot see what reads them: refused.
-  assert.equal(found("claude-screen.tsx", "const pick = (s: { line: string }) => s.line;\nconst a = { borderColor: pick(strongerColors(theme.colors)) };"), 1);
-  assert.equal(found("claude-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { borderColor: pick(s) };"), 1);
+  assert.equal(
+    found(
+      "claude-screen.tsx",
+      "const pick = (s: { line: string }) => s.line;\nconst a = { borderColor: pick(strongerColors(theme.colors)) };",
+    ),
+    1,
+  );
+  assert.equal(
+    found("claude-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { borderColor: pick(s) };"),
+    1,
+  );
   assert.equal(found("claude-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { s };"), 1);
   assert.equal(found("claude-screen.tsx", "function f() {\n  return strongerColors(theme.colors);\n}"), 1);
   // The shared pieces pass the tab's line on and never choose one.
@@ -588,8 +914,14 @@ test("L7: the strong tabs are the import graphs of the Boxes, Connections, Sched
     .map((d) => (d.moduleSpecifier as ts.StringLiteral).text)
     .filter((m) => m.startsWith("./client/"))
     .map((m) => [`${m.slice(2)}.tsx`, `${m.slice(2)}.ts`].find((file) => existsSync(join(ROOT, file)))!);
-  assert.deepEqual(imported.filter((f) => SCREENS[f] === undefined && !NOT_SCREENS.has(f)), []);
-  assert.deepEqual(Object.keys(SCREENS).filter((f) => !imported.includes(f)), []);
+  assert.deepEqual(
+    imported.filter((f) => SCREENS[f] === undefined && !NOT_SCREENS.has(f)),
+    [],
+  );
+  assert.deepEqual(
+    Object.keys(SCREENS).filter((f) => !imported.includes(f)),
+    [],
+  );
   const kinds = lineKinds();
   assert.equal(kinds.get("client/boxes-view.ts"), "strong");
   assert.equal(kinds.get("client/connections-list.ts"), "strong");
@@ -604,8 +936,14 @@ test("L7: the strong tabs are the import graphs of the Boxes, Connections, Sched
   assert.equal(kinds.get("client/visuals.tsx"), "shared");
   // A new file imported by boxes-screen.tsx alone counts as Boxes: a card in it without the strong line is found.
   const boxes = readFileSync(join(ROOT, "client/boxes-screen.tsx"), "utf8");
-  const card = 'import { AttentionCard } from "./visuals";\nexport const Cards = () => <AttentionCard theme={theme} lines="paseo" />;\n';
-  const added = lineKinds(new Map([["client/boxes-screen.tsx", `import "./boxes-cards";\n${boxes}`], ["client/boxes-cards.tsx", card]]));
+  const card =
+    'import { AttentionCard } from "./visuals";\nexport const Cards = () => <AttentionCard theme={theme} lines="paseo" />;\n';
+  const added = lineKinds(
+    new Map([
+      ["client/boxes-screen.tsx", `import "./boxes-cards";\n${boxes}`],
+      ["client/boxes-cards.tsx", card],
+    ]),
+  );
   assert.equal(added.get("client/boxes-cards.tsx"), "strong");
   assert.equal(cardLineFindings("boxes-cards.tsx", card, added.get("client/boxes-cards.tsx")!).length, 1);
 });
@@ -614,9 +952,17 @@ test("L7: the strong card line only in Boxes, Connections, Scheduled runs, Messa
   const { readdir } = await import("node:fs/promises");
   const files = (await readdir("client", { recursive: true })).filter((file) => /\.tsx?$/.test(file));
   const kinds = lineKinds();
-  for (const file of [...Object.keys(SCREENS), "client/visuals.tsx"]) assert.ok(files.includes(file.slice("client/".length)), file);
+  for (const file of [...Object.keys(SCREENS), "client/visuals.tsx"])
+    assert.ok(files.includes(file.slice("client/".length)), file);
   const findings: string[] = [];
-  for (const file of files) findings.push(...cardLineFindings(file, readFileSync(join(ROOT, "client", file), "utf8"), kinds.get(`client/${file}`) ?? "paseo"));
+  for (const file of files)
+    findings.push(
+      ...cardLineFindings(
+        file,
+        readFileSync(join(ROOT, "client", file), "utf8"),
+        kinds.get(`client/${file}`) ?? "paseo",
+      ),
+    );
   assert.deepEqual(findings, []);
 });
 
@@ -630,7 +976,16 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
   ]);
   const files = [...graph.keys()].filter((file) => file.startsWith("client/"));
   // Every client file the two screens reach, however deep, not only the screens and the shared pieces.
-  for (const file of ["client/boxes-screen.tsx", "client/connections-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-messages-screen.tsx", "client/sb-threads-screen.tsx", "client/visuals.tsx", "client/colors.ts", "client/claude-screen.tsx"]) {
+  for (const file of [
+    "client/boxes-screen.tsx",
+    "client/connections-screen.tsx",
+    "client/sb-runs-screen.tsx",
+    "client/sb-messages-screen.tsx",
+    "client/sb-threads-screen.tsx",
+    "client/visuals.tsx",
+    "client/colors.ts",
+    "client/claude-screen.tsx",
+  ]) {
     assert.ok(files.includes(file), file);
   }
   // The one text field of the dialogs and the Connections sheet (`fieldStyle`), the Connections search, the List | Map
@@ -664,7 +1019,8 @@ test("an account's mark: in every Paseo theme its letter reads at 4.5:1 or more 
     for (let slot = 0; slot < 6; slot++) {
       const { fill, text } = markColors(slot, colors);
       assert.ok(ratio(text, fill) >= 4.5, `letter on ${fill}: ${ratio(text, fill).toFixed(2)}:1`);
-      for (const base of [colors.surface0, colors.surface1]) assert.ok(ratio(fill, base) >= 3, `${fill} on ${base}: ${ratio(fill, base).toFixed(2)}:1`);
+      for (const base of [colors.surface0, colors.surface1])
+        assert.ok(ratio(fill, base) >= 3, `${fill} on ${base}: ${ratio(fill, base).toFixed(2)}:1`);
     }
   }
 });
@@ -710,13 +1066,19 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
     assert.ok(ratio(faint, card) < ratio(cardLineColor(colors, "strong"), card), `faint ${faint} weaker than a line`);
     // Strong: reads like text on the card, and far from the faint ones beside it.
     assert.ok(ratio(strong, card) >= 4.5, `strong ${strong} on ${card}`);
-    assert.ok(ratio(strong, faint) >= 4.5, `strong ${strong} against faint ${faint}: ${ratio(strong, faint).toFixed(2)}:1`);
+    assert.ok(
+      ratio(strong, faint) >= 4.5,
+      `strong ${strong} against faint ${faint}: ${ratio(strong, faint).toFixed(2)}:1`,
+    );
     // An account's strong line, in its mark's colour: 3:1 or more on the card (a graphic, not text), and apart from
     // the faint lines.
     for (let slot = 0; slot < 6; slot++) {
       const { fill } = markColors(slot, colors);
       assert.ok(ratio(fill, card) >= 3, `mark ${slot} ${fill} on ${card}: ${ratio(fill, card).toFixed(2)}:1`);
-      assert.ok(ratio(fill, faint) >= 2.5, `mark ${slot} ${fill} against faint ${faint}: ${ratio(fill, faint).toFixed(2)}:1`);
+      assert.ok(
+        ratio(fill, faint) >= 2.5,
+        `mark ${slot} ${fill} against faint ${faint}: ${ratio(fill, faint).toFixed(2)}:1`,
+      );
     }
   }
 });
@@ -748,9 +1110,26 @@ test("T1: the colour parser reads #rgb, #rgba, #rrggbb, #rrggbbaa, rgb() and rgb
 
 test("T1: a colour the parser cannot read stays as it is, and nothing throws", () => {
   const garbage = [
-    "", "white", "transparent", "#12", "#12345", "#1234567", "#gggggg", "rgb(1, 2)", "rgba(1, 2, 3, 0.5, 1)",
-    "rgb(256, 0, 0)", "rgb(-1, 0, 0)", "rgba(0, 0, 0, 1.5)", "rgba(0, 0, 0, 101%)", "rgb(1, 2, 3", "rgb(1,, 2, 3)",
-    "rgb(1 2, 3)", "rgb(NaN, 1, 2)", "hsl(0, 0%, 0%)", "var(--line)", "rgb(1, 2, 3) x",
+    "",
+    "white",
+    "transparent",
+    "#12",
+    "#12345",
+    "#1234567",
+    "#gggggg",
+    "rgb(1, 2)",
+    "rgba(1, 2, 3, 0.5, 1)",
+    "rgb(256, 0, 0)",
+    "rgb(-1, 0, 0)",
+    "rgba(0, 0, 0, 1.5)",
+    "rgba(0, 0, 0, 101%)",
+    "rgb(1, 2, 3",
+    "rgb(1,, 2, 3)",
+    "rgb(1 2, 3)",
+    "rgb(NaN, 1, 2)",
+    "hsl(0, 0%, 0%)",
+    "var(--line)",
+    "rgb(1, 2, 3) x",
   ];
   for (const color of garbage) {
     assert.equal(opaque(color, "#ffffff"), color, color);
@@ -759,7 +1138,10 @@ test("T1: a colour the parser cannot read stays as it is, and nothing throws", (
     assert.ok(Number.isNaN(luminance(color, "#ffffff")), color);
     assert.equal(darkTheme({ ...PASEO_DARK, surface0: color }), false, color);
     const stronger = strongerColors({ ...PASEO_DARK, border: color });
-    assert.deepEqual([stronger.line, stronger.outline, mapLineColors({ ...PASEO_DARK, border: color }).faint], [color, color, color]);
+    assert.deepEqual(
+      [stronger.line, stronger.outline, mapLineColors({ ...PASEO_DARK, border: color }).faint],
+      [color, color, color],
+    );
     assert.deepEqual(pillColors("success", { ...PASEO_DARK, statusSuccess: color }).fill, PASEO_DARK.surface2, color);
   }
 });
@@ -830,20 +1212,26 @@ test("T1: the source check knows every way a colour is read or built by hand, an
     "const edge = `1px solid ${colors.border}`;",
     "const { foreground, surface0, border } = theme.colors;",
     "<Line stroke={border} fill={colors?.surface1} />",
-    'const anchor = `/settings#section-${id}`;',
+    "const anchor = `/settings#section-${id}`;",
     "const mixed = mix(colors.border, colors.foreground, 0.12);",
-    'const key = `${project}:${box}`;',
+    "const key = `${project}:${box}`;",
   ];
-  assert.deepEqual(caught.filter((code) => !byHand(code)), []);
+  assert.deepEqual(
+    caught.filter((code) => !byHand(code)),
+    [],
+  );
   assert.deepEqual(handedOn.filter(byHand), []);
 });
 
 test("T1: one reader of theme colours: no file of the app but client/colors.ts parses or builds a colour by hand", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
-  const files = [...(await readdir("client")).map((file) => `client/${file}`), "index.client.tsx"].filter((file) => file !== "client/colors.ts");
+  const files = [...(await readdir("client")).map((file) => `client/${file}`), "index.client.tsx"].filter(
+    (file) => file !== "client/colors.ts",
+  );
   for (const file of files) {
     const code = await readFile(file, "utf8");
-    for (const pattern of BY_HAND) assert.doesNotMatch(code, pattern, `${file} reads or builds colours itself; use client/colors.ts`);
+    for (const pattern of BY_HAND)
+      assert.doesNotMatch(code, pattern, `${file} reads or builds colours itself; use client/colors.ts`);
   }
 });
 
@@ -887,9 +1275,13 @@ test("T1: a contributed theme whose base surface has alpha counts by the surface
     const { quietText, line, outline } = strongerColors(colors);
     const { faint } = mapLineColors(colors);
     const card = colors.surface1;
-    for (const color of [quietText, line, outline, faint, stateWordColor("on", colors)]) assert.match(color, /^#[0-9a-f]{6}$/);
+    for (const color of [quietText, line, outline, faint, stateWordColor("on", colors)])
+      assert.match(color, /^#[0-9a-f]{6}$/);
     assert.ok(ratio(line, card) >= 1.4, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
-    assert.ok(ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card), `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`);
+    assert.ok(
+      ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card),
+      `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`,
+    );
     assert.ok(ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
     assert.notEqual(pillColors("success", colors).border, colors.border);
   }
@@ -901,32 +1293,49 @@ const channel = fc.integer({ min: 0, max: 255 });
 const hexOf = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 const surface = fc.tuple(channel, channel, channel);
 // Painted the way a browser composes a see-through colour over an opaque one, rounded to whole channels.
-const painted = (rgb: number[], alpha: number, under: number[]) => hexOf(rgb.map((c, i) => Math.round(alpha * c + (1 - alpha) * under[i]!)));
+const painted = (rgb: number[], alpha: number, under: number[]) =>
+  hexOf(rgb.map((c, i) => Math.round(alpha * c + (1 - alpha) * under[i]!)));
 
 test("T1: random colours with alpha over random surfaces: painted channel by channel, the same in every form, and measured and mixed as painted", () => {
   fc.assert(
-    fc.property(surface, surface, fc.integer({ min: 0, max: 1000 }), channel, fc.boolean(), (rgb, under, thousandths, alphaByte, upper) => {
-      const base = hexOf(under);
-      const alpha = thousandths / 1000;
-      const functional = `rgba(${rgb.join(", ")}, ${alpha})`;
-      const expected = painted(rgb, alpha, under);
-      assert.equal(opaque(functional, base), expected);
-      let hex = `${hexOf(rgb)}${alphaByte.toString(16).padStart(2, "0")}`;
-      if (upper) hex = hex.toUpperCase();
-      assert.equal(opaque(hex, upper ? base.toUpperCase() : base), painted(rgb, alphaByte / 255, under));
-      assert.equal(opaque(`rgb(${rgb.join(" ")} / ${thousandths / 10}%)`, base), painted(rgb, thousandths / 10 / 100, under));
-      for (const color of [functional, hex]) {
-        const solid = opaque(color, base);
-        assert.match(solid, /^#[0-9a-f]{6}$/);
-        assert.equal(luminance(color, base), luminance(solid));
-        assert.equal(mix(color, "#000000", 0, base), solid);
-        // Each channel lies between the colour's and the surface's.
-        solid.slice(1).match(/../g)!.forEach((pair, i) => {
-          const c = parseInt(pair, 16);
-          assert.ok(c >= Math.min(rgb[i]!, under[i]!) && c <= Math.max(rgb[i]!, under[i]!), `${color} over ${base}: ${solid}`);
-        });
-      }
-    }),
+    fc.property(
+      surface,
+      surface,
+      fc.integer({ min: 0, max: 1000 }),
+      channel,
+      fc.boolean(),
+      (rgb, under, thousandths, alphaByte, upper) => {
+        const base = hexOf(under);
+        const alpha = thousandths / 1000;
+        const functional = `rgba(${rgb.join(", ")}, ${alpha})`;
+        const expected = painted(rgb, alpha, under);
+        assert.equal(opaque(functional, base), expected);
+        let hex = `${hexOf(rgb)}${alphaByte.toString(16).padStart(2, "0")}`;
+        if (upper) hex = hex.toUpperCase();
+        assert.equal(opaque(hex, upper ? base.toUpperCase() : base), painted(rgb, alphaByte / 255, under));
+        assert.equal(
+          opaque(`rgb(${rgb.join(" ")} / ${thousandths / 10}%)`, base),
+          painted(rgb, thousandths / 10 / 100, under),
+        );
+        for (const color of [functional, hex]) {
+          const solid = opaque(color, base);
+          assert.match(solid, /^#[0-9a-f]{6}$/);
+          assert.equal(luminance(color, base), luminance(solid));
+          assert.equal(mix(color, "#000000", 0, base), solid);
+          // Each channel lies between the colour's and the surface's.
+          solid
+            .slice(1)
+            .match(/../g)!
+            .forEach((pair, i) => {
+              const c = parseInt(pair, 16);
+              assert.ok(
+                c >= Math.min(rgb[i]!, under[i]!) && c <= Math.max(rgb[i]!, under[i]!),
+                `${color} over ${base}: ${solid}`,
+              );
+            });
+        }
+      },
+    ),
     params,
   );
 });
@@ -934,12 +1343,20 @@ test("T1: random colours with alpha over random surfaces: painted channel by cha
 test("T1: any text given as a colour comes back unchanged or as a six-digit hex colour, never an error", () => {
   const text = fc.oneof(
     fc.string(),
-    fc.tuple(fc.constantFrom("#", "rgb(", "rgba(", "RGB(", "rgba( "), fc.string({ unit: fc.constantFrom(..."0123456789abcdefABCDEF ,./%()-e+") })).map(([a, b]) => a + b),
+    fc
+      .tuple(
+        fc.constantFrom("#", "rgb(", "rgba(", "RGB(", "rgba( "),
+        fc.string({ unit: fc.constantFrom(..."0123456789abcdefABCDEF ,./%()-e+") }),
+      )
+      .map(([a, b]) => a + b),
   );
   fc.assert(
     fc.property(text, text, (color, under) => {
       const solid = opaque(color, under);
-      assert.ok(solid === color || /^#[0-9a-f]{6}$/.test(solid), `${JSON.stringify(color)} over ${JSON.stringify(under)}: ${solid}`);
+      assert.ok(
+        solid === color || /^#[0-9a-f]{6}$/.test(solid),
+        `${JSON.stringify(color)} over ${JSON.stringify(under)}: ${solid}`,
+      );
       const theme = { ...PASEO_DARK, border: color, surface0: under };
       for (const value of [...Object.values(strongerColors(theme)), mapLineColors(theme).faint]) {
         assert.ok(value === color || /^#[0-9a-f]{6}$/.test(value), value);
@@ -966,7 +1383,12 @@ test("T3: a primary button's label reads at 4.5:1 or more on its fill for any ac
       const after = ratio(label, opaque(fill, colors.surface0));
       assert.ok(after >= 4.5, `${label} on ${accent} over ${colors.surface0}: ${fill} ${after.toFixed(2)}:1`);
       if (before >= 4.5) assert.equal(fill, accent);
-      else assert.equal(luminance(label) > luminance(fill), ratio(label, "#000000") > ratio(label, "#ffffff"), `${label} on ${fill}`);
+      else
+        assert.equal(
+          luminance(label) > luminance(fill),
+          ratio(label, "#000000") > ratio(label, "#ffffff"),
+          `${label} on ${fill}`,
+        );
     }),
     params,
   );
@@ -976,10 +1398,20 @@ test("T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the the
   // A contributed theme's accentForeground is its background, and a dark theme's danger label is its surface0; both
   // may carry alpha. Painted over black or white, #1e1e2e80 reads at most 3.25:1 and #1e1e2e40 at most 1.69:1.
   for (const label of ["#1e1e2e80", "#1e1e2e40", "#80808080"]) {
-    const colors: Colors = { ...PASEO_DARK, surface0: label, accentForeground: label, accent: "#cba6f7", statusDanger: "#d8847b" };
+    const colors: Colors = {
+      ...PASEO_DARK,
+      surface0: label,
+      accentForeground: label,
+      accent: "#cba6f7",
+      statusDanger: "#d8847b",
+    };
     assert.ok(Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) < 4.5, label);
     assert.deepEqual(buttonColors("primary", colors), { text: label, fill: colors.accent, border: colors.accent });
-    assert.deepEqual(buttonColors("danger", colors), { text: label, fill: colors.statusDanger, border: colors.statusDanger });
+    assert.deepEqual(buttonColors("danger", colors), {
+      text: label,
+      fill: colors.statusDanger,
+      border: colors.statusDanger,
+    });
   }
 });
 
@@ -1011,9 +1443,18 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
       assert.notEqual(color, opaque(colors.border, colors.surface0), `${color} is the border itself`);
     }
     const border = ratio(colors.border, card);
-    assert.ok(ratio(line, card) >= 1.4 && ratio(line, card) > border, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
-    assert.ok(ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card), `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`);
-    assert.ok(ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
+    assert.ok(
+      ratio(line, card) >= 1.4 && ratio(line, card) > border,
+      `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`,
+    );
+    assert.ok(
+      ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card),
+      `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`,
+    );
+    assert.ok(
+      ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card),
+      `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`,
+    );
     assert.equal(cardLineColor(colors, "strong"), line);
     assert.equal(buttonColors("default", colors).border, outline);
   }
@@ -1023,6 +1464,10 @@ test("T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so t
   for (const colors of PASEO_THEMES_0_20) {
     const { line, outline } = strongerColors(colors);
     assert.equal(line, mix(colors.border, colors.foreground, 0.12, colors.surface0), `line on ${colors.surface0}`);
-    assert.equal(outline, mix(colors.border, colors.foreground, 0.25, colors.surface0), `outline on ${colors.surface0}`);
+    assert.equal(
+      outline,
+      mix(colors.border, colors.foreground, 0.25, colors.surface0),
+      `outline on ${colors.surface0}`,
+    );
   }
 });

@@ -96,7 +96,9 @@ export class BoxActions {
     const done = run.then((result) => {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
-      log(`box action: ${logPart(plan.argv.join(" "))}: ${logPart(state === "inUse" ? "in use" : state)}${detail ? ` (${logPart(detail)})` : ""}`);
+      log(
+        `box action: ${logPart(plan.argv.join(" "))}: ${logPart(state === "inUse" ? "in use" : state)}${detail ? ` (${logPart(detail)})` : ""}`,
+      );
       // Moved to the end, so the finished jobs stay in the order they ended.
       this.jobs.delete(plan.name);
       this.jobs.set(plan.name, entry);

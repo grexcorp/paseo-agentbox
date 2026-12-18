@@ -131,9 +131,21 @@ test("POST /schedules passes the same identity checks as stage 2: wrong token, w
   const { host, port, headers, cli } = await ready(t);
   const body = JSON.stringify(VALID);
   const answers = [
-    await send(port, { path: "/schedules", headers: { ...headers("agent-1"), authorization: "Bearer wrong-token" }, body }),
-    await send(port, { path: "/schedules", headers: { ...headers("agent-1"), "x-switchboard-badge": badgeOf(host, "agent-2") }, body }),
-    await send(port, { path: "/schedules", headers: { ...headers("agent-1"), "x-switchboard-agent": "agent-2" }, body }),
+    await send(port, {
+      path: "/schedules",
+      headers: { ...headers("agent-1"), authorization: "Bearer wrong-token" },
+      body,
+    }),
+    await send(port, {
+      path: "/schedules",
+      headers: { ...headers("agent-1"), "x-switchboard-badge": badgeOf(host, "agent-2") },
+      body,
+    }),
+    await send(port, {
+      path: "/schedules",
+      headers: { ...headers("agent-1"), "x-switchboard-agent": "agent-2" },
+      body,
+    }),
   ];
   host.agents.get("agent-1")!.archivedAt = "2026-12-05T09:00:00.000Z";
   answers.push(await send(port, { path: "/schedules", headers: headers("agent-1"), body }));
@@ -164,7 +176,13 @@ test("at the highest rate limit, 1000 per hour, a POST /schedules after the proj
 test("a body that is no JSON object gets 400, and so does a prompt that is not a string", async (t) => {
   const { create, cli } = await ready(t);
   const { prompt: _prompt, ...withoutPrompt } = VALID;
-  for (const body of ["{not json", "[]", '"text"', JSON.stringify({ ...VALID, prompt: 42 }), JSON.stringify(withoutPrompt)]) {
+  for (const body of [
+    "{not json",
+    "[]",
+    '"text"',
+    JSON.stringify({ ...VALID, prompt: 42 }),
+    JSON.stringify(withoutPrompt),
+  ]) {
     await refusedWithoutCli(cli, await create(body), 400, body);
   }
 });
@@ -186,7 +204,13 @@ test("an identified agent with stage 3 on gets 404 and no CLI call for any metho
   // Declared, because Node's client frames no body of a GET or DELETE by itself.
   const declared = { ...headers("agent-1"), "content-length": String(Buffer.byteLength(body)) };
   for (const { method, path } of requests) {
-    await refusedWithoutCli(cli, await send(port, { method, path, headers: declared, body }), 404, `${method} ${path}`, port);
+    await refusedWithoutCli(
+      cli,
+      await send(port, { method, path, headers: declared, body }),
+      404,
+      `${method} ${path}`,
+      port,
+    );
   }
 });
 
@@ -194,12 +218,23 @@ test("an identified agent with stage 3 on gets 404 and no CLI call for any metho
 
 test("blocker: project and cwd come from the sender's placement; cwd and project fields in the body are ignored", async (t) => {
   const { create, list, cli } = await ready(t);
-  const answer = await create({ ...VALID, cwd: "/etc", project: "Beta", projectId: BETA.projectId, projectRootPath: BETA.rootPath, to: "Beta" });
+  const answer = await create({
+    ...VALID,
+    cwd: "/etc",
+    project: "Beta",
+    projectId: BETA.projectId,
+    projectRootPath: BETA.rootPath,
+    to: "Beta",
+  });
   assert.equal(answer.status, 202);
   const argv = creates(cli)[0]!.argv;
   assert.deepEqual(argv.slice(2, 4), ["--cwd", ALPHA.rootPath]);
   assert.ok(!argv.includes("/etc") && !argv.includes(BETA.rootPath));
-  assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id), ["a0000001"], "Alpha's agent schedule");
+  assert.deepEqual(
+    JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id),
+    ["a0000001"],
+    "Alpha's agent schedule",
+  );
 });
 
 test("an agent in Beta creates its schedule in Beta's root, under Beta's switch only", async (t) => {
@@ -208,7 +243,11 @@ test("an agent in Beta creates its schedule in Beta's root, under Beta's switch 
     const { create, list, cli, port } = await ready(t, { agentSchedules: betaOn });
     assert.equal((await create(VALID, "agent-2")).status, 202);
     assert.deepEqual(creates(cli)[0]!.argv.slice(2, 4), ["--cwd", BETA.rootPath]);
-    assert.deepEqual(JSON.parse((await list("agent-2")).body).schedules.map((s: { id: string }) => s.id), ["a0000001"], "Beta's agent schedule");
+    assert.deepEqual(
+      JSON.parse((await list("agent-2")).body).schedules.map((s: { id: string }) => s.id),
+      ["a0000001"],
+      "Beta's agent schedule",
+    );
     // Alpha's agent gets nothing from Beta's switch.
     const answer = await create(VALID, "agent-1");
     assert.equal(answer.status, 404);
@@ -234,7 +273,9 @@ test("a sender whose project ID a mark cannot carry gets 404 and no CLI call: it
   for (const projectId of ["Prj_GAMMA", "prj-gamma", "prj.gamma"]) {
     await t.test(projectId, async (t) => {
       const gamma = { projectId, name: "Gamma", rootPath: "/projects/gamma" };
-      const { host, create, cli, port } = await ready(t, { agentSchedules: { [projectId]: ALPHA_ON[ALPHA.projectId] } });
+      const { host, create, cli, port } = await ready(t, {
+        agentSchedules: { [projectId]: ALPHA_ON[ALPHA.projectId] },
+      });
       host.projects.set(projectId, gamma);
       addAgent(host, "agent-3", { id: projectId, name: gamma.name });
       await refusedWithoutCli(cli, await create(VALID, "agent-3"), 404, projectId, port);
@@ -245,7 +286,10 @@ test("a sender whose project ID a mark cannot carry gets 404 and no CLI call: it
 // --- Guard rails ----------------------------------------------------------------------------------
 
 test("blocker: over the cap, the fourth agent schedule of a project gets 429 and no create call; another project keeps its own cap", async (t) => {
-  const both = { ...ALPHA_ON, [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
+  const both = {
+    ...ALPHA_ON,
+    [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] },
+  };
   const { create, cli } = await ready(t, { agentSchedules: both });
   for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202, `schedule ${i}`);
   assert.equal((await create()).status, 429);
@@ -295,7 +339,9 @@ test("fail closed: a list that cannot be read refuses the create: 404 and no cre
     assert.equal((await create()).status, 404, answer);
   }
   assert.equal(paseo.calls.filter((c) => c.argv[1] === "create").length, 1);
-  assert.ok(host.logs.some((l) => l.includes(`: 404 (cli-failed); paseo schedule ls gave no answer within ${CLI_MS} ms`)));
+  assert.ok(
+    host.logs.some((l) => l.includes(`: 404 (cli-failed); paseo schedule ls gave no answer within ${CLI_MS} ms`)),
+  );
 });
 
 test("parallel requests cannot take more places than the cap", async (t) => {
@@ -362,7 +408,8 @@ test("the runs are those of the schedule's time zone, including a wall-clock tim
     await t.test(what, async (t) => {
       const { create, cli } = await ready(t, rules, { now: () => new Date("2026-10-27T10:00:00.000Z") });
       assert.equal((await create(body)).status, status, what);
-      if (status === 202) assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "864000s", "Switchboard: Daily build check"));
+      if (status === 202)
+        assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "864000s", "Switchboard: Daily build check"));
     });
   }
 });
@@ -393,16 +440,30 @@ test("a cron expression or time zone the plugin cannot evaluate gets 404 and no 
     null,
   ];
   const { create, cli, port } = await ready(t);
-  for (const cron of crons) await refusedWithoutCli(cli, await create({ ...VALID, cron }), 404, JSON.stringify(cron), port);
+  for (const cron of crons)
+    await refusedWithoutCli(cli, await create({ ...VALID, cron }), 404, JSON.stringify(cron), port);
   for (const timezone of ["Mars/Olympus", "-America/New_York", "America/New_York; id", "../../etc/passwd", "", 1]) {
-    await refusedWithoutCli(cli, await create({ ...VALID, timezone }), 404, `time zone ${JSON.stringify(timezone)}`, port);
+    await refusedWithoutCli(
+      cli,
+      await create({ ...VALID, timezone }),
+      404,
+      `time zone ${JSON.stringify(timezone)}`,
+      port,
+    );
   }
 });
 
 test("a cron expression without a run before the expiry gets 404 and no CLI call but the cap's ls", async (t) => {
   const { create, cli, port } = await ready(t);
   await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 0 30 2 *" }), 404, "30 February", port, ANY_BUT_LS);
-  await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 9 1 1 *", expiresIn: "7d" }), 404, "1 January, seven days from 5 December", port, ANY_BUT_LS);
+  await refusedWithoutCli(
+    cli,
+    await create({ ...VALID, cron: "0 9 1 1 *", expiresIn: "7d" }),
+    404,
+    "1 January, seven days from 5 December",
+    port,
+    ANY_BUT_LS,
+  );
 });
 
 test("the first run comes before the requested expiry; the CLI's time limit widens only the minimum interval's window", async (t) => {
@@ -411,8 +472,18 @@ test("the first run comes before the requested expiry; the CLI's time limit wide
   const cases: Array<[string, { cron: string; expiresIn: string }, number, string | null]> = [
     ["the expiry a second after the first run", { cron: "1 * * * *", expiresIn: "16s" }, 202, null],
     ["the expiry on the first run", { cron: "1 * * * *", expiresIn: "15s" }, 404, "never-runs"],
-    ["no run before the expiry and two a minute apart after it", { cron: "1,2 * * * *", expiresIn: "15s" }, 404, "never-runs"],
-    ["a run before the expiry and one a minute later, in the CLI's time limit after it", { cron: "1,2 * * * *", expiresIn: "16s" }, 404, "interval-too-short"],
+    [
+      "no run before the expiry and two a minute apart after it",
+      { cron: "1,2 * * * *", expiresIn: "15s" },
+      404,
+      "never-runs",
+    ],
+    [
+      "a run before the expiry and one a minute later, in the CLI's time limit after it",
+      { cron: "1,2 * * * *", expiresIn: "16s" },
+      404,
+      "interval-too-short",
+    ],
   ];
   for (const [what, cadence, status, reason] of cases) {
     await t.test(what, async (t) => {
@@ -455,7 +526,11 @@ test("the minimum interval holds over the window from the decision time: two run
   assert.equal(answer.status, 404);
   const line = host.logs.find((l) => l.includes("request from agent agent-1"));
   assert.ok(line?.endsWith(": 404 (interval-too-short)"), `log line: ${line}`);
-  assert.deepEqual(paseo.calls.filter((c) => c.argv[1] === "create"), [], "no CLI create");
+  assert.deepEqual(
+    paseo.calls.filter((c) => c.argv[1] === "create"),
+    [],
+    "no CLI create",
+  );
 });
 
 test("the first run and the mark's expiry are decided on the same decision time as the minimum interval's window", async (t) => {
@@ -474,7 +549,23 @@ test("blocker: a missing expiry, or one beyond the project's maximum, gets 404 a
   const { create, cli, port } = await ready(t);
   const { expiresIn: _drop, ...withoutExpiry } = VALID;
   await refusedWithoutCli(cli, await create(withoutExpiry), 404, "missing", port);
-  for (const expiresIn of [null, "", "0", "0d", "0s", "31d", "30d1s", "721h", 7, "7 days", "-7d", "1y", "7D", " 7d", "2592001"]) {
+  for (const expiresIn of [
+    null,
+    "",
+    "0",
+    "0d",
+    "0s",
+    "31d",
+    "30d1s",
+    "721h",
+    7,
+    "7 days",
+    "-7d",
+    "1y",
+    "7D",
+    " 7d",
+    "2592001",
+  ]) {
     await refusedWithoutCli(cli, await create({ ...VALID, expiresIn }), 404, JSON.stringify(expiresIn), port);
   }
 });
@@ -522,12 +613,27 @@ test("blocker: a provider and mode not on the project's approved list get 404 an
 
 test("an incomplete approved provider and mode, or one approved only for another project, approves nothing", async (t) => {
   const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
-    ["approved without a model", alphaWith({ allowed: [{ provider: "claude", mode: "default" }] }), { ...VALID, provider: "claude" }],
-    ["approved without a mode", alphaWith({ allowed: [{ provider: "claude/sonnet", mode: "" }] }), { ...VALID, mode: "" }],
-    ["a mode that reads as an option", alphaWith({ allowed: [{ provider: "claude/sonnet", mode: "--yolo" }] }), { ...VALID, mode: "--yolo" }],
+    [
+      "approved without a model",
+      alphaWith({ allowed: [{ provider: "claude", mode: "default" }] }),
+      { ...VALID, provider: "claude" },
+    ],
+    [
+      "approved without a mode",
+      alphaWith({ allowed: [{ provider: "claude/sonnet", mode: "" }] }),
+      { ...VALID, mode: "" },
+    ],
+    [
+      "a mode that reads as an option",
+      alphaWith({ allowed: [{ provider: "claude/sonnet", mode: "--yolo" }] }),
+      { ...VALID, mode: "--yolo" },
+    ],
     [
       "approved for Beta",
-      { ...alphaWith({ allowed: [] }), [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } },
+      {
+        ...alphaWith({ allowed: [] }),
+        [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] },
+      },
       VALID,
     ],
   ];
@@ -621,7 +727,11 @@ test("blocker: a prompt starting with - or holding shell syntax arrives as exact
   for (const prompt of prompts) {
     assert.equal((await create({ ...VALID, prompt })).status, 202, JSON.stringify(prompt));
     const argv = creates(cli).at(-1)!.argv;
-    assert.deepEqual(unmarked(argv), argsFor({ ...VALID, prompt }, "604800s", "Switchboard: Daily build check"), JSON.stringify(prompt));
+    assert.deepEqual(
+      unmarked(argv),
+      argsFor({ ...VALID, prompt }, "604800s", "Switchboard: Daily build check"),
+      JSON.stringify(prompt),
+    );
     assert.equal(argv.indexOf("--"), argv.length - 2, "the first -- is the one before the prompt");
   }
   assert.ok(!existsSync(canary), "no shell ran the prompt");
@@ -634,7 +744,8 @@ test("blocker: prompt text reaches no argument but the last, also when the name 
   assert.equal((await create({ ...withoutName, prompt })).status, 202);
   const argv = creates(cli)[0]!.argv;
   for (const arg of argv.slice(0, -1)) {
-    for (const word of prompt.split(" ").filter((w) => w.length > 4)) assert.ok(!arg.includes(word), `"${word}" in ${JSON.stringify(arg)}`);
+    for (const word of prompt.split(" ").filter((w) => w.length > 4))
+      assert.ok(!arg.includes(word), `"${word}" in ${JSON.stringify(arg)}`);
   }
 });
 
@@ -650,8 +761,16 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
     ["more output than allowed", { kind: "flood", bytes: 3 * 1024 * 1024 }, "more output than allowed"],
     ["output that is no JSON", { kind: "exit", code: 0, stdout: `Created ${PROMPT}` }, "not JSON"],
     ["JSON without an ID", { kind: "exit", code: 0, stdout: "{}" }, "without a usable schedule ID"],
-    ["an ID that reads as an option", { kind: "exit", code: 0, stdout: JSON.stringify({ id: "-rf" }) }, "without a usable schedule ID"],
-    ["an ID that is a path", { kind: "exit", code: 0, stdout: JSON.stringify({ id: "../../x" }) }, "without a usable schedule ID"],
+    [
+      "an ID that reads as an option",
+      { kind: "exit", code: 0, stdout: JSON.stringify({ id: "-rf" }) },
+      "without a usable schedule ID",
+    ],
+    [
+      "an ID that is a path",
+      { kind: "exit", code: 0, stdout: JSON.stringify({ id: "../../x" }) },
+      "without a usable schedule ID",
+    ],
     ["no paseo on the PATH", "no-paseo", "could not be started (ENOENT)"],
   ];
   for (const [what, answer, detail] of cases) {
@@ -718,12 +837,18 @@ test("a create that fails after Paseo made the schedule: 404, nothing is looked 
       );
       assert.deepEqual(host.notifications, []);
       const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404 (cli-failed)"));
-      assert.ok(line?.endsWith(`; counted toward the cap for ${2 * cliMs} ms, then only if paseo schedule ls shows it`), `log line: ${line}`);
+      assert.ok(
+        line?.endsWith(`; counted toward the cap for ${2 * cliMs} ms, then only if paseo schedule ls shows it`),
+        `log line: ${line}`,
+      );
       time.advance(2 * cliMs + 200);
       if (hang) hang.plan.create = "paseo";
       else cli.answer("create", { kind: "paseo" });
       assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429, "Paseo's list shows it");
-      assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id), ["a0000001"]);
+      assert.deepEqual(
+        JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id),
+        ["a0000001"],
+      );
     });
   }
 });
@@ -735,7 +860,12 @@ test("after a restart, a run of an agent schedule is still tidied up: its mark v
   assert.equal((await first.create()).status, 202);
   await first.stop();
   // A new part on the same host and data, as after a restart of the plugin.
-  const again = await start(t, { schedules: [], stage2Enabled: true, agentSchedules: ALPHA_ON }, {}, { host: first.host, env: first.env });
+  const again = await start(
+    t,
+    { schedules: [], stage2Enabled: true, agentSchedules: ALPHA_ON },
+    {},
+    { host: first.host, env: first.env },
+  );
   const run = addAlphaRun(again.host, { scheduleId: "a0000001", says: "silent" });
   await again.host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(again.host), ["run-1"]);
@@ -747,7 +877,12 @@ test("the owner gets one push: the project name as title, the fixed body, openin
   const { host, create } = await ready(t);
   assert.equal((await create()).status, 202);
   assert.deepEqual(host.notifications, [
-    { title: "Alpha", body: "New schedule by an agent", key: "switchboard:schedule:a0000001", data: { kind: "agent-schedule" } },
+    {
+      title: "Alpha",
+      body: "New schedule by an agent",
+      key: "switchboard:schedule:a0000001",
+      data: { kind: "agent-schedule" },
+    },
   ]);
 });
 
@@ -833,6 +968,8 @@ test("one log line per request: time, sender agent and project, the schedule, pr
   assert.equal((await create()).status, 202);
   assert.deepEqual(
     host.logs.filter((l) => l.includes("request from agent")),
-    [`switchboard: ${NOW} request from agent agent-1 of project ${ALPHA.projectId}: schedule a0000001, text ${Buffer.byteLength(PROMPT)} bytes: 202; push sent`],
+    [
+      `switchboard: ${NOW} request from agent agent-1 of project ${ALPHA.projectId}: schedule a0000001, text ${Buffer.byteLength(PROMPT)} bytes: 202; push sent`,
+    ],
   );
 });

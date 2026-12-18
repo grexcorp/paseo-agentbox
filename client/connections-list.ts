@@ -1,5 +1,14 @@
 import { BOX_TEXTS } from "./boxes-texts";
-import { projectIndex, type BoxPart, type ConnectionsModel, type Known, type ModelAccount, type ModelProject, type ModelRoute, type RouteEnd } from "./connections-model";
+import {
+  projectIndex,
+  type BoxPart,
+  type ConnectionsModel,
+  type Known,
+  type ModelAccount,
+  type ModelProject,
+  type ModelRoute,
+  type RouteEnd,
+} from "./connections-model";
 import type { Pivot, TabState } from "./connections-state";
 import type { Mark } from "./claude-view";
 import type { Tone } from "./colors";
@@ -189,12 +198,23 @@ export const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.in
 /** What could not be read, one sentence per source, boxes first; the map shows the settings' sentences in their columns. */
 export function noticesOf(model: ConnectionsModel): Notice[] {
   const notices: Notice[] = [];
-  if (model.boxes === "failed" || model.boxes === "none") notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
+  if (model.boxes === "failed" || model.boxes === "none")
+    notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
   if (model.claude === "unreadable") {
-    notices.push({ key: "claude", text: CONNECTION_TEXTS.claudeUnreadable, hint: CONNECTION_TEXTS.saysWhy("claude"), jump: JUMPS.claude });
+    notices.push({
+      key: "claude",
+      text: CONNECTION_TEXTS.claudeUnreadable,
+      hint: CONNECTION_TEXTS.saysWhy("claude"),
+      jump: JUMPS.claude,
+    });
   }
   if (model.vault === "unreadable") {
-    notices.push({ key: "vault", text: CONNECTION_TEXTS.vaultUnreadable, hint: CONNECTION_TEXTS.saysWhy("vault"), jump: JUMPS.vault });
+    notices.push({
+      key: "vault",
+      text: CONNECTION_TEXTS.vaultUnreadable,
+      hint: CONNECTION_TEXTS.saysWhy("vault"),
+      jump: JUMPS.vault,
+    });
   }
   const messages = messagesNotice(model);
   if (messages !== null) notices.push({ key: "messages", ...messages, jump: JUMPS.messages });
@@ -209,12 +229,15 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
  * is said by their notice, one sentence per source.
  */
 function messagesNotice(model: ConnectionsModel): { text: string; hint: string } | null {
-  if (model.messages === "unreadable") return { text: CONNECTION_TEXTS.messagesUnreadable, hint: CONNECTION_TEXTS.saysWhy("messages") };
+  if (model.messages === "unreadable")
+    return { text: CONNECTION_TEXTS.messagesUnreadable, hint: CONNECTION_TEXTS.saysWhy("messages") };
   if (model.job?.connections) return model.job.connections;
   const states = (model.routes ?? []).map((r) => r.state);
-  if (states.some((s) => s.word === "Off")) return { text: CONNECTION_TEXTS.messagesOff, hint: CONNECTION_TEXTS.turnOn };
+  if (states.some((s) => s.word === "Off"))
+    return { text: CONNECTION_TEXTS.messagesOff, hint: CONNECTION_TEXTS.turnOn };
   const unchecked = uncheckedBy(states);
-  if (unchecked !== null && unchecked !== "services") return { text: CONNECTION_TEXTS.unchecked, hint: CONNECTION_TEXTS.saysWhy("messages") };
+  if (unchecked !== null && unchecked !== "services")
+    return { text: CONNECTION_TEXTS.unchecked, hint: CONNECTION_TEXTS.saysWhy("messages") };
   return null;
 }
 
@@ -228,7 +251,8 @@ const pillOf = (route: ModelRoute): { pill: RoutePill; reason: string | null } =
 });
 
 /** Every route of a project, each once: out, in, and the one within it. */
-const routesOfProject = (p: ModelProject): ModelRoute[] => (p.routes === null ? [] : [...p.routes.out, ...p.routes.in, ...(p.routes.within === null ? [] : [p.routes.within])]);
+const routesOfProject = (p: ModelProject): ModelRoute[] =>
+  p.routes === null ? [] : [...p.routes.out, ...p.routes.in, ...(p.routes.within === null ? [] : [p.routes.within])];
 
 /** Whether a project has a route that needs a look: the mark in its row and on its map node. */
 export const projectNeedsLook = (p: ModelProject): boolean => routesOfProject(p).some(needsLook);
@@ -259,7 +283,13 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   };
   const notices = noticesOf(model);
   if (model.projects.length === 0) {
-    return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } };
+    return {
+      tiles,
+      columns,
+      notices,
+      sections: [],
+      empty: { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint },
+    };
   }
 
   const needle = state.search.trim().toLowerCase();
@@ -271,7 +301,11 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     return p.account === null ? { mark: null, name: CONNECTION_TEXTS.noAccount } : markOf(p.account);
   };
   const servicesLine = (p: ModelProject): string | null =>
-    columns.services === null ? null : p.entries === null ? CONNECTION_TEXTS.checking : CONNECTION_TEXTS.serviceCount(p.entries.length);
+    columns.services === null
+      ? null
+      : p.entries === null
+        ? CONNECTION_TEXTS.checking
+        : CONNECTION_TEXTS.serviceCount(p.entries.length);
   const routesPart = (p: ModelProject): ProjectRow["routes"] => {
     if (columns.routes === null) return null;
     if (p.routes === null) return { word: CONNECTION_TEXTS.checking, attention: false };
@@ -300,7 +334,13 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   const finish = (sections: Section[]): ListView => {
     const kept = searching ? sections.filter((s) => s.rows.length > 0) : sections;
     const rows = kept.reduce((n, s) => n + s.rows.length, 0);
-    return { tiles, columns, notices, sections: kept, empty: rows === 0 && searching ? { label: CONNECTION_TEXTS.noMatch, hint: null } : null };
+    return {
+      tiles,
+      columns,
+      notices,
+      sections: kept,
+      empty: rows === 0 && searching ? { label: CONNECTION_TEXTS.noMatch, hint: null } : null,
+    };
   };
   /** A list whose source is not known yet says so; one that cannot be read is told by its notice alone. */
   const unknown = (state: Known): ListView => ({
@@ -312,7 +352,9 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   });
 
   if (state.pivot === "projects") {
-    const rows = shown.map((p) => projectRow(p, accountPart(p), servicesLine(p), routesPart(p), state.opened.has(p.id), model));
+    const rows = shown.map((p) =>
+      projectRow(p, accountPart(p), servicesLine(p), routesPart(p), state.opened.has(p.id), model),
+    );
     return finish([section("projects", CONNECTION_TEXTS.projects, rows, { count: String(rows.length) })]);
   }
   if (state.pivot === "routes") {
@@ -325,8 +367,20 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
       .map((r, i) => ({ r, i }))
       .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
       .map(({ r }) => routeRow(r));
-    if (searching && rows.length === 0) return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noRouteMatch, hint: null } };
-    return { tiles, columns, notices, sections: [section("routes", CONNECTION_TEXTS.routes, rows, { count: String(rows.length), empty: rows.length === 0 ? CONNECTION_TEXTS.noRoutes : null })], empty: null };
+    if (searching && rows.length === 0)
+      return { tiles, columns, notices, sections: [], empty: { label: CONNECTION_TEXTS.noRouteMatch, hint: null } };
+    return {
+      tiles,
+      columns,
+      notices,
+      sections: [
+        section("routes", CONNECTION_TEXTS.routes, rows, {
+          count: String(rows.length),
+          empty: rows.length === 0 ? CONNECTION_TEXTS.noRoutes : null,
+        }),
+      ],
+      empty: null,
+    };
   }
   // By account and by service: the projects of each account's and each entry's section come from one index of the
   // projects shown, made once, never from a walk over them per account or entry (`projectIndex`).
@@ -352,14 +406,44 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     return finish(none.rows.length > 0 ? [...sections, none] : sections);
   }
   if (model.vault !== "ready" || model.entries === null) return unknown(model.vault);
-  const sections = model.entries.map(({ entry, label }) => section(`entry:${entry}`, label, projectsOf({ kind: "service", key: entry }).map((p) => pick(p, "services"))));
-  const none = section("no-services", CONNECTION_TEXTS.noServices, shown.filter((p) => p.entries?.length === 0).map((p) => pick(p, "services")));
+  const sections = model.entries.map(({ entry, label }) =>
+    section(
+      `entry:${entry}`,
+      label,
+      projectsOf({ kind: "service", key: entry }).map((p) => pick(p, "services")),
+    ),
+  );
+  const none = section(
+    "no-services",
+    CONNECTION_TEXTS.noServices,
+    shown.filter((p) => p.entries?.length === 0).map((p) => pick(p, "services")),
+  );
   return finish(none.rows.length > 0 ? [...sections, none] : sections);
 }
 
-function projectRow(p: ModelProject, account: AccountPart | null, services: string | null, routes: ProjectRow["routes"], open: boolean, model: ConnectionsModel): ProjectRow {
-  const toggle: ProjectRow["toggle"] = { label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more, accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title) };
-  const base = { kind: "project" as const, id: p.id, title: p.title, box: p.box, account, services, routes, open, toggle };
+function projectRow(
+  p: ModelProject,
+  account: AccountPart | null,
+  services: string | null,
+  routes: ProjectRow["routes"],
+  open: boolean,
+  model: ConnectionsModel,
+): ProjectRow {
+  const toggle: ProjectRow["toggle"] = {
+    label: open ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more,
+    accessibilityLabel: CONNECTION_TEXTS.moreLabel(p.title),
+  };
+  const base = {
+    kind: "project" as const,
+    id: p.id,
+    title: p.title,
+    box: p.box,
+    account,
+    services,
+    routes,
+    open,
+    toggle,
+  };
   return { ...base, more: open ? moreView(p, model) : null };
 }
 
@@ -385,7 +469,14 @@ function routeRow(r: ModelRoute): RouteRow {
  * document is not known, both directions say that instead.
  */
 function routeLines(p: ModelProject, messages: Known): RouteLine[] {
-  const plain = (key: string, label: string, text: string): RouteLine => ({ key, label, partner: null, text, pill: null, reason: null });
+  const plain = (key: string, label: string, text: string): RouteLine => ({
+    key,
+    label,
+    partner: null,
+    text,
+    pill: null,
+    reason: null,
+  });
   if (p.routes === null) {
     const text = messages === "unreadable" ? CONNECTION_TEXTS.cantRead : CONNECTION_TEXTS.checking;
     return [plain("to", CONNECTION_TEXTS.routesTo, text), plain("from", CONNECTION_TEXTS.routesFrom, text)];
@@ -401,7 +492,17 @@ function routeLines(p: ModelProject, messages: Known): RouteLine[] {
   return [
     ...direction("to", CONNECTION_TEXTS.routesTo, p.routes.out),
     ...direction("from", CONNECTION_TEXTS.routesFrom, p.routes.in),
-    ...(within === null ? [] : [{ key: "within", label: CONNECTION_TEXTS.within, partner: null, text: CONNECTION_TEXTS.ownAgents, ...pillOf(within) }]),
+    ...(within === null
+      ? []
+      : [
+          {
+            key: "within",
+            label: CONNECTION_TEXTS.within,
+            partner: null,
+            text: CONNECTION_TEXTS.ownAgents,
+            ...pillOf(within),
+          },
+        ]),
   ];
 }
 
@@ -429,7 +530,13 @@ export function moreView(p: ModelProject, model: Pick<ConnectionsModel, "vault" 
       jump: JUMPS.claude,
     },
     // As the screen shows them: the chips, then what it says without them.
-    services: { label: CONNECTION_TEXTS.services, chips, none, spoken: [...chips, ...(none === null ? [] : [none])].join(", "), jump: JUMPS.vault },
+    services: {
+      label: CONNECTION_TEXTS.services,
+      chips,
+      none,
+      spoken: [...chips, ...(none === null ? [] : [none])].join(", "),
+      jump: JUMPS.vault,
+    },
     routes: routeLines(p, model.messages),
   };
 }

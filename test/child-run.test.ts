@@ -43,7 +43,12 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "secret-value",
     };
-    const result = await new BoxCommand({ daemonEnv }).run(BOX_LIST_ARGV, { timeoutMs: 10_000, maxBytes: 1 << 20, whenOver: "fail", stderr: false });
+    const result = await new BoxCommand({ daemonEnv }).run(BOX_LIST_ARGV, {
+      timeoutMs: 10_000,
+      maxBytes: 1 << 20,
+      whenOver: "fail",
+      stderr: false,
+    });
     assert.deepEqual(result, { ok: true, code: 0, stdout: "[]", stderr: "" });
     const seen = JSON.parse(readFileSync(join(dir, "seen-ls.json"), "utf8")) as { env: Record<string, string> };
     assert.deepEqual(seen.env, boxCommandEnv(daemonEnv));
@@ -60,8 +65,17 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
     mkdirSync(home);
     symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
     writeFileSync(join(home, "behavior"), "echo");
-    const env: NodeJS.ProcessEnv = { PATH: `${bin}:${NODE_PATH}`, HOME: dir, PASEO_HOME: home, NODE_V8_COVERAGE: coverage, MY_SECRET: "s" };
-    const result = await new PaseoCli({ stop: new PluginStop(), env }).run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: 10_000 });
+    const env: NodeJS.ProcessEnv = {
+      PATH: `${bin}:${NODE_PATH}`,
+      HOME: dir,
+      PASEO_HOME: home,
+      NODE_V8_COVERAGE: coverage,
+      MY_SECRET: "s",
+    };
+    const result = await new PaseoCli({ stop: new PluginStop(), env }).run(scheduleListArgv(), {
+      ...CLI_LIMITS,
+      cliMs: 10_000,
+    });
     assert.deepEqual(result, { ok: true, output: { id: "a0000001", status: "deleted" } });
     const seen = JSON.parse(readFileSync(join(home, "seen.json"), "utf8")) as { env: Record<string, string> };
     assert.deepEqual(seen.env, paseoCliEnv(env));
@@ -106,12 +120,21 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       programWithHelper(program, pidFile);
       try {
         const box = new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" } });
-        const run = box.run(BOX_LIST_ARGV, { timeoutMs: limitMs(end), maxBytes: 1 << 20, whenOver: "fail", stderr: true });
+        const run = box.run(BOX_LIST_ARGV, {
+          timeoutMs: limitMs(end),
+          maxBytes: 1 << 20,
+          whenOver: "fail",
+          stderr: true,
+        });
         await until(() => existsSync(pidFile), "the helper started");
         if (end === "stop") box.stop();
         const result: RunResult = await run;
         assert.equal(result.ok ? "ok" : result.kind, end === "stop" ? "stopped" : "timeout");
-        await until(() => openPipes() === before, `box command, ${end}: the run's pipes are released while the helper holds them`, { timeoutMs: 5000 });
+        await until(
+          () => openPipes() === before,
+          `box command, ${end}: the run's pipes are released while the helper holds them`,
+          { timeoutMs: 5000 },
+        );
       } finally {
         endHelper(pidFile);
       }
@@ -130,8 +153,15 @@ test("after a stop or the time limit the run's pipes are released, also when a s
         await until(() => existsSync(pidFile), "the helper started");
         if (end === "stop") stop.begin();
         const result: CliResult = await run;
-        assert.deepEqual(result, { ok: false, why: end === "stop" ? { kind: "stopped" } : { kind: "timed-out", ms: limitMs(end) } });
-        await until(() => openPipes() === before, `Paseo's CLI, ${end}: the run's pipes are released while the helper holds them`, { timeoutMs: 5000 });
+        assert.deepEqual(result, {
+          ok: false,
+          why: end === "stop" ? { kind: "stopped" } : { kind: "timed-out", ms: limitMs(end) },
+        });
+        await until(
+          () => openPipes() === before,
+          `Paseo's CLI, ${end}: the run's pipes are released while the helper holds them`,
+          { timeoutMs: 5000 },
+        );
       } finally {
         endHelper(pidFile);
       }

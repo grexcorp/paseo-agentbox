@@ -96,7 +96,8 @@ export const ADD_ACCOUNT = "Add an account";
 
 export const NOT_CHECKED = `Not checked yet. The plugin checks every account every ${CHECK_EVERY}.`;
 
-export const NO_GATEWAY = "Set the gateway address under Settings, Claude accounts, Advanced, so the plugin can check this account.";
+export const NO_GATEWAY =
+  "Set the gateway address under Settings, Claude accounts, Advanced, so the plugin can check this account.";
 
 export function tokenText(expiresAt: number, daysLeft: number, now: number): string {
   if (expiresAt <= now) return `ended on ${day(expiresAt)}: run claude setup-token`;

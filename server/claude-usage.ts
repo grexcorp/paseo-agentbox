@@ -13,7 +13,15 @@ import {
   type WindowReading,
 } from "../shared/claude-model";
 import type { ClaudeAccount } from "../shared/claude-settings";
-import { checkErrorText, inTime, LIMIT_REACHED, limitNotice, NOT_CHECKED, tokenText, windowLabel } from "../shared/claude-texts";
+import {
+  checkErrorText,
+  inTime,
+  LIMIT_REACHED,
+  limitNotice,
+  NOT_CHECKED,
+  tokenText,
+  windowLabel,
+} from "../shared/claude-texts";
 
 /** A further window's length from its key (`7d_oi`: seven days). */
 function seconds(key: string): number {
@@ -66,7 +74,8 @@ export function usageReport(
   if (latest.kind === "error") {
     // A failed check after the limit: both are told, and Paseo asks again, so the card changes once a check answers.
     const failed = failedCheck(state);
-    if (state.kind === "limited" && failed) return { status: "error", error: limitNotice(inTime(state.until - now), failed) };
+    if (state.kind === "limited" && failed)
+      return { status: "error", error: limitNotice(inTime(state.until - now), failed) };
     if (state.kind === "limited") {
       return { status: "error", error: LIMIT_REACHED, retryAt: new Date(state.until).toISOString() };
     }
@@ -88,12 +97,18 @@ export function usageReport(
   } else {
     for (const model of Object.keys(modelChecks[account.name] ?? {}).sort()) {
       const own = stateFor({ [account.name]: history }, account.name, now, { model, checks: modelChecks });
-      if (own.kind === "limited") details.push({ id: `model_${model}`, label: model, value: LIMIT_REACHED, tone: "danger" });
+      if (own.kind === "limited")
+        details.push({ id: `model_${model}`, label: model, value: LIMIT_REACHED, tone: "danger" });
     }
   }
   const expiry = tokenExpiry(account.tokenCreated, now);
   if (expiry) {
-    details.push({ id: "token", label: "Token", value: tokenText(expiry.expiresAt, expiry.daysLeft, now), tone: expiry.tone });
+    details.push({
+      id: "token",
+      label: "Token",
+      value: tokenText(expiry.expiresAt, expiry.daysLeft, now),
+      tone: expiry.tone,
+    });
   }
   return {
     status: "available",

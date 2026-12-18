@@ -30,13 +30,24 @@ async function begin(t: TestContext, deps: PartOptions["deps"] = {}, options: Re
   const { host } = started;
   let n = 0;
   /** A run of `scheduleId` in `project`, created at `createdAt`, with `record` as its run record (none when null). */
-  const run = (scheduleId: string, project: typeof ALPHA, createdAt: string, record: Json | null, over: Record<string, unknown> = {}) =>
-    addAgent(host, `run-${++n}`, { id: project.projectId, name: project.name }, {
-      labels: { "paseo.schedule-id": scheduleId },
-      metadata: record === null ? {} : { "switchboard/handled": record },
-      createdAt,
-      ...over,
-    });
+  const run = (
+    scheduleId: string,
+    project: typeof ALPHA,
+    createdAt: string,
+    record: Json | null,
+    over: Record<string, unknown> = {},
+  ) =>
+    addAgent(
+      host,
+      `run-${++n}`,
+      { id: project.projectId, name: project.name },
+      {
+        labels: { "paseo.schedule-id": scheduleId },
+        metadata: record === null ? {} : { "switchboard/handled": record },
+        createdAt,
+        ...over,
+      },
+    );
   const read = async (): Promise<Answer> => (await host.rpc(RPC, {})) as Answer;
   return { ...started, run, read };
 }
@@ -86,7 +97,11 @@ test("a run's result: report, nothing new, running while running or starting, er
     // Skipped because it was already archived when Switchboard read it, as Paseo does with "Archive on finish" on.
     [{ outcome: "skipped", at: "2026-12-05T08:10:01.000Z" }, { archivedAt: "2026-12-05T08:10:00.000Z" }, "unchecked"],
     // Skipped for another reason and archived later, by hand: not archived before Switchboard read it.
-    [{ outcome: "skipped", at: "2026-12-05T08:10:00.000Z" }, { archivedAt: "2026-12-05T09:00:00.000Z", lifecycle: "error" }, "error"],
+    [
+      { outcome: "skipped", at: "2026-12-05T08:10:00.000Z" },
+      { archivedAt: "2026-12-05T09:00:00.000Z", lifecycle: "error" },
+      "error",
+    ],
     [null, {}, null],
   ];
   cases.forEach(([record, over], i) => {
@@ -120,7 +135,10 @@ test("without a run in the last 35 days: no project, and the last run only as Pa
   const { cli, run, read } = await begin(t);
   cli.add({ id: A, lastRunAt: "2026-10-31T07:00:00.000Z" });
   cli.add({ id: B });
-  run(A, ALPHA, new Date(Date.parse("2026-12-05T10:00:00.000Z") - 36 * DAY).toISOString(), { outcome: "reported", at: "x" });
+  run(A, ALPHA, new Date(Date.parse("2026-12-05T10:00:00.000Z") - 36 * DAY).toISOString(), {
+    outcome: "reported",
+    at: "x",
+  });
   const [a, b] = (await read()).schedules;
   assert.equal(a!.project, null);
   assert.deepEqual(a!.lastRun, { at: "2026-10-31T07:00:00.000Z", result: null });
@@ -132,9 +150,15 @@ test("background agents and subagents with the schedule's label are not its runs
   cli.add({ id: A });
   run(A, ALPHA, "2026-12-05T07:00:00.000Z", { outcome: "archived", at: "x" });
   run(A, BETA, "2026-12-05T08:00:00.000Z", { outcome: "reported", at: "x" }, { background: true });
-  run(A, BETA, "2026-12-05T09:00:00.000Z", { outcome: "reported", at: "x" }, {
-    labels: { "paseo.schedule-id": A, "paseo.parent-agent-id": "run-1" },
-  });
+  run(
+    A,
+    BETA,
+    "2026-12-05T09:00:00.000Z",
+    { outcome: "reported", at: "x" },
+    {
+      labels: { "paseo.schedule-id": A, "paseo.parent-agent-id": "run-1" },
+    },
+  );
   const [row] = (await read()).schedules;
   assert.deepEqual(row!.project, { id: ALPHA.projectId, name: "Alpha" });
   assert.deepEqual(row!.lastRun, { at: "2026-12-05T07:00:00.000Z", result: "nothing" });
@@ -174,7 +198,10 @@ test("one `ls`, the agent list newest first with archived runs; nothing written 
 });
 
 for (const [what, answer] of [
-  ["exits with an error", { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNAVAILABLE", message: "x" } }) }],
+  [
+    "exits with an error",
+    { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNAVAILABLE", message: "x" } }) },
+  ],
   ["runs over its time limit", { kind: "hang" }],
   ["prints no JSON", { kind: "exit", code: 0, stdout: "A0000001  Daily  active\n" }],
   ["prints JSON that is not a list", { kind: "exit", code: 0, stdout: JSON.stringify({ schedules: [] }) }],
@@ -222,23 +249,31 @@ test("a slow agent list and an `ls` that never answers together stay within the 
 test("A-N6: with the private folder refused, the list still answers, with no schedule told as an agent's, and one with a mark not told as the owner's either", async (t) => {
   const host = createHost();
   const cli = installFakePaseo(host.dir);
-  await start(t, {}, {}, {
-    host,
-    env: { PASEO_HOME: host.dir, PATH: cli.path },
-    seed: (data) => {
-      mkdirSync(data, { mode: 0o700 });
-      symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+  await start(
+    t,
+    {},
+    {},
+    {
+      host,
+      env: { PASEO_HOME: host.dir, PATH: cli.path },
+      seed: (data) => {
+        mkdirSync(data, { mode: 0o700 });
+        symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+      },
     },
-  });
+  );
   cli.add({ id: A, name: "Owner's check" });
   // A name with a mark of the right shape: without the secret it can't be checked, so it is neither.
   cli.add({ id: B, name: "Switchboard: nightly #p_alpha.0123456789abcdef.1767225600000.0123456789abcdef" });
   const answer = (await host.rpc(RPC, {})) as Answer;
   assert.equal(answer.listed, true);
-  assert.deepEqual(answer.schedules.map((row) => [row.id, row.name, row.agent]), [
-    [A, "Owner's check", "no"],
-    [B, "Switchboard: nightly", "unchecked"],
-  ]);
+  assert.deepEqual(
+    answer.schedules.map((row) => [row.id, row.name, row.agent]),
+    [
+      [A, "Owner's check", "no"],
+      [B, "Switchboard: nightly", "unchecked"],
+    ],
+  );
 });
 
 test("the results of a schedule's last five runs, newest first, for the hint about silent", async (t) => {

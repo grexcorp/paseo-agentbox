@@ -6,7 +6,10 @@ import { join } from "node:path";
 import type { PluginNotificationSendResult, PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
-import { settingsDefinition as messagesDefinition, settingsSchema as messagesSchema } from "../shared/switchboard/settings";
+import {
+  settingsDefinition as messagesDefinition,
+  settingsSchema as messagesSchema,
+} from "../shared/switchboard/settings";
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { BOUND_PASSED } from "../server/stop";
@@ -127,7 +130,11 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       snapshot: async () => ({ requestId: "r", entries: [] }),
     },
     agents: {
-      list: async () => ({ requestId: "r", entries: [], pageInfo: { nextCursor: null, prevCursor: null, hasMore: false } }),
+      list: async () => ({
+        requestId: "r",
+        entries: [],
+        pageInfo: { nextCursor: null, prevCursor: null, hasMore: false },
+      }),
       create: async () => {
         changes.push("agents.create");
         return paseo.agents.ref("created-1");
@@ -135,7 +142,14 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       ref: (id: string) => ({
         id,
         timeline: {
-          refetch: async () => ({ requestId: "r", agentId: id, entries: [], hasOlder: false, hasNewer: false, error: null }),
+          refetch: async () => ({
+            requestId: "r",
+            agentId: id,
+            entries: [],
+            hasOlder: false,
+            hasNewer: false,
+            error: null,
+          }),
         },
         setMetadata: async () => {
           changes.push(`agent.setMetadata ${id}`);
@@ -237,7 +251,11 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     settings: () => state.values as Settings,
     setSettings(patch: Partial<Settings>) {
       revision++;
-      state = { status: "ready", values: settingsSchema.parse({ ...state.values, ...patch }), revision: String(revision) };
+      state = {
+        status: "ready",
+        values: settingsSchema.parse({ ...state.values, ...patch }),
+        revision: String(revision),
+      };
       for (const l of listeners) l(state);
     },
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
@@ -352,7 +370,11 @@ export async function until(
  * Fails the test when `promise` has not settled within `deadlineMs`; a rejection counts as settled. For a
  * claim that something ends by itself (a time limit, a hang cut off), not to wait for background work (`until`).
  */
-export async function settlesWithin<T>(promise: Promise<T>, what: string, deadlineMs: number): Promise<{ value: T } | { error: unknown }> {
+export async function settlesWithin<T>(
+  promise: Promise<T>,
+  what: string,
+  deadlineMs: number,
+): Promise<{ value: T } | { error: unknown }> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), deadlineMs);
@@ -371,7 +393,10 @@ export async function settlesWithin<T>(promise: Promise<T>, what: string, deadli
  * Waits `times` as long as `tookMs`, the time the expected effect took in this run, and at least
  * `atLeastMs`: for asserting afterwards that nothing more happened (see `until`).
  */
-export function waitAsLongAgain(tookMs: number, { times = 1, atLeastMs = 0 }: { times?: number; atLeastMs?: number } = {}): Promise<unknown> {
+export function waitAsLongAgain(
+  tookMs: number,
+  { times = 1, atLeastMs = 0 }: { times?: number; atLeastMs?: number } = {},
+): Promise<unknown> {
   return settle(Math.max(times * tookMs, atLeastMs));
 }
 

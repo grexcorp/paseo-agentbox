@@ -53,7 +53,14 @@ const SPACE_CHARS = new Set([" ", "\t", "\n", "\r", "\v", "\f"]);
 /** The pattern `source` as alternatives of atoms. Throws on a pattern it cannot read, such as an unclosed group. */
 export function parsePattern(source: string): Atom[][] {
   let at = 0;
-  const atom = (kind: Atom["kind"], alternatives: Atom[][] = []): Atom => ({ kind, alternatives, unbounded: false, min: 1, source: "", look: false });
+  const atom = (kind: Atom["kind"], alternatives: Atom[][] = []): Atom => ({
+    kind,
+    alternatives,
+    unbounded: false,
+    min: 1,
+    source: "",
+    look: false,
+  });
 
   /** An escape after the backslash at `at - 1`: its length taken, whether it takes whitespace. */
   const escape = (): boolean => {
@@ -137,7 +144,10 @@ export function parsePattern(source: string): Atom[][] {
         let look = false;
         if (source[at] === "?") {
           at++;
-          look = source[at] === "=" || source[at] === "!" || (source[at] === "<" && (source[at + 1] === "=" || source[at + 1] === "!"));
+          look =
+            source[at] === "=" ||
+            source[at] === "!" ||
+            (source[at] === "<" && (source[at + 1] === "=" || source[at + 1] === "!"));
           if (source[at] === "<" && source[at + 1] !== "=" && source[at + 1] !== "!") at = source.indexOf(">", at) + 1;
           else at += source[at] === "<" ? 2 : 1;
         }
@@ -160,7 +170,10 @@ const unbounded = (atoms: readonly Atom[]): boolean => atoms.some((a) => a.unbou
 /** Whether an alternative starts at `^`: its first atom is one, or a group each of whose alternatives starts so. */
 function startsAtStart(alt: readonly Atom[]): boolean {
   const first = alt[0];
-  return first !== undefined && (first.kind === "start" || (first.kind === "group" && first.alternatives.every(startsAtStart)));
+  return (
+    first !== undefined &&
+    (first.kind === "start" || (first.kind === "group" && first.alternatives.every(startsAtStart)))
+  );
 }
 
 /** Whether an alternative can end at `$`: its last atom is one, or a group one of whose alternatives ends so. */
@@ -232,7 +245,17 @@ const RUN_SIZES: ReadonlyArray<[number, number]> = [
 const RUN_ENDS = ["", "\u0000", "\n"];
 
 /** The characters a sample of an atom is chosen from, in this order: printable ASCII, whitespace and two beyond ASCII. */
-const SAMPLE_CHARS = ["a", "1", " ", ...Array.from({ length: 0x7f - 0x21 }, (_, i) => String.fromCharCode(0x21 + i)), "\t", "\n", "\r", "\u00e9", "\u4e00"];
+const SAMPLE_CHARS = [
+  "a",
+  "1",
+  " ",
+  ...Array.from({ length: 0x7f - 0x21 }, (_, i) => String.fromCharCode(0x21 + i)),
+  "\t",
+  "\n",
+  "\r",
+  "\u00e9",
+  "\u4e00",
+];
 
 /**
  * Each text the cost check runs `source` on, as what comes before the run, the piece the run repeats, and what ends it:
@@ -260,8 +283,15 @@ function runsOf(source: string, flags: string): Array<{ before: string; piece: s
     }
     return SAMPLE_CHARS.find((c) => takes(a, c)) ?? null;
   };
-  const leaves = (alts: readonly Atom[][]): Atom[] => alts.flatMap((alt) => alt.flatMap((a) => (a.kind === "group" ? leaves(a.alternatives) : [a])));
-  const chars = [...new Set(leaves(parsed).map(sample).filter((c): c is string => c !== null && c !== ""))];
+  const leaves = (alts: readonly Atom[][]): Atom[] =>
+    alts.flatMap((alt) => alt.flatMap((a) => (a.kind === "group" ? leaves(a.alternatives) : [a])));
+  const chars = [
+    ...new Set(
+      leaves(parsed)
+        .map(sample)
+        .filter((c): c is string => c !== null && c !== ""),
+    ),
+  ];
   const runs: Array<{ before: string; piece: string }> = [];
   const walk = (alts: readonly Atom[][], prefix: string) => {
     for (const alt of alts) {
@@ -269,7 +299,9 @@ function runsOf(source: string, flags: string): Array<{ before: string; piece: s
       for (const a of alt) {
         const own = sample(a);
         if (a.unbounded) {
-          const pieces = new Set([own, ...chars.filter((c) => takes(a, c))].filter((p): p is string => p !== null && p !== ""));
+          const pieces = new Set(
+            [own, ...chars.filter((c) => takes(a, c))].filter((p): p is string => p !== null && p !== ""),
+          );
           for (const piece of pieces) runs.push({ before, piece });
         }
         if (a.kind === "group" && !a.look) walk(a.alternatives, before);
@@ -299,7 +331,9 @@ export function costProblems(source: string, flags = ""): string[] {
       const over = overBudget(RUN_SIZES, text, (t) => new RegExp(source, flags).test(t));
       if (over !== null) {
         const where = `a run of ${JSON.stringify(piece)} after ${JSON.stringify(before)} ending in ${JSON.stringify(end)}`;
-        return [`more than linear time on a run it repeats (${where}, ${over.n} characters, ${over.best.toFixed(0)} ms, budget ${over.budget} ms)`];
+        return [
+          `more than linear time on a run it repeats (${where}, ${over.n} characters, ${over.best.toFixed(0)} ms, budget ${over.budget} ms)`,
+        ];
       }
     }
   }
@@ -334,7 +368,11 @@ function declarations(source: ts.SourceFile): Map<string, ts.Node[]> {
  * `String.raw` (each substitution read as its value), a number, `+` and `-` of such values, or a name declared once
  * in the file, as a `const` whose value is one of these.
  */
-function constantValue(node: ts.Expression, declared: Map<string, ts.Node[]>, seen: ReadonlySet<string> = new Set()): string | number | null {
+function constantValue(
+  node: ts.Expression,
+  declared: Map<string, ts.Node[]>,
+  seen: ReadonlySet<string> = new Set(),
+): string | number | null {
   const value = (n: ts.Expression) => constantValue(n, declared, seen);
   /** A template's text, raw for `String.raw`, with each substitution's value; null when one has none. */
   const template = (t: ts.TemplateLiteral, raw: boolean): string | null => {
@@ -348,18 +386,21 @@ function constantValue(node: ts.Expression, declared: Map<string, ts.Node[]>, se
     }
     return out;
   };
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return value(node.expression);
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node))
+    return value(node.expression);
   if (ts.isStringLiteral(node)) return node.text;
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) return template(node, false);
-  if (ts.isTaggedTemplateExpression(node)) return node.tag.getText() === "String.raw" ? template(node.template, true) : null;
+  if (ts.isTaggedTemplateExpression(node))
+    return node.tag.getText() === "String.raw" ? template(node.template, true) : null;
   if (ts.isBinaryExpression(node)) {
     const operator = node.operatorToken.kind;
     if (operator !== ts.SyntaxKind.PlusToken && operator !== ts.SyntaxKind.MinusToken) return null;
     const left = value(node.left);
     const right = value(node.right);
     if (left === null || right === null) return null;
-    if (operator === ts.SyntaxKind.MinusToken) return typeof left === "number" && typeof right === "number" ? left - right : null;
+    if (operator === ts.SyntaxKind.MinusToken)
+      return typeof left === "number" && typeof right === "number" ? left - right : null;
     return typeof left === "number" && typeof right === "number" ? left + right : String(left) + String(right);
   }
   if (ts.isIdentifier(node)) {
@@ -367,20 +408,32 @@ function constantValue(node: ts.Expression, declared: Map<string, ts.Node[]>, se
     const only = found[0];
     if (found.length !== 1 || seen.has(node.text) || only === undefined || !ts.isVariableDeclaration(only)) return null;
     const list = only.parent;
-    if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0 || only.initializer === undefined) return null;
+    if (
+      !ts.isVariableDeclarationList(list) ||
+      (list.flags & ts.NodeFlags.Const) === 0 ||
+      only.initializer === undefined
+    )
+      return null;
     return constantValue(only.initializer, declared, new Set([...seen, node.text]));
   }
   return null;
 }
 
 /** Both checks of a pattern: the two shapes (`patternProblems`) and its cost on a run (`costProblems`). */
-const allProblems = (pattern: string, flags: string): string[] => [...patternProblems(pattern), ...costProblems(pattern, flags)];
+const allProblems = (pattern: string, flags: string): string[] => [
+  ...patternProblems(pattern),
+  ...costProblems(pattern, flags),
+];
 
 /**
  * Every problem `problems` finds in each regex in `code` (by default both checks), each with the file, its line and
  * the pattern.
  */
-export function regexFindings(file: string, code: string, problems: (pattern: string, flags: string) => string[] = allProblems): string[] {
+export function regexFindings(
+  file: string,
+  code: string,
+  problems: (pattern: string, flags: string) => string[] = allProblems,
+): string[] {
   const source = parseSource(file, code);
   const declared = declarations(source);
   const findings: string[] = [];
@@ -393,13 +446,18 @@ export function regexFindings(file: string, code: string, problems: (pattern: st
       const text = node.getText(source);
       const pattern = text.slice(1, text.lastIndexOf("/"));
       report(node, text, problems(pattern, text.slice(text.lastIndexOf("/") + 1)));
-    } else if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression) && node.expression.text === "RegExp") {
+    } else if (
+      (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "RegExp"
+    ) {
       const argument = node.arguments?.[0];
       const value = argument === undefined ? null : constantValue(argument, declared);
       const flagsArgument = node.arguments?.[1];
       const flags = flagsArgument === undefined ? "" : constantValue(flagsArgument, declared);
       const pattern = value === null ? null : String(value);
-      if (pattern === null || flags === null) report(node, node.getText(source), ["a RegExp built from a pattern the check cannot read"]);
+      if (pattern === null || flags === null)
+        report(node, node.getText(source), ["a RegExp built from a pattern the check cannot read"]);
       else report(node, pattern, problems(pattern, String(flags)));
     }
   }
@@ -410,7 +468,10 @@ test("no regex in the shipped code or the scripts has either backtracking shape 
   const files = [...shippedSources(), ...sourcesIn(["scripts"])];
   assert.ok(files.some(([file]) => file === "server/switchboard/answer.ts"));
   assert.ok(files.some(([file]) => file === "scripts/smoke.ts"));
-  assert.deepEqual(files.flatMap(([file, code]) => regexFindings(file, code)), []);
+  assert.deepEqual(
+    files.flatMap(([file, code]) => regexFindings(file, code)),
+    [],
+  );
 });
 
 test("the regex check finds each shape, inside a group, a string or a template too, and passes the linear ones", () => {
@@ -426,7 +487,12 @@ test("the regex check finds each shape, inside a group, a string or a template t
     String.raw`(?:\s+$)`,
     String.raw`(?:^a|b)c+$`,
   ];
-  for (const pattern of anchoredAtEnd) assert.deepEqual(patternProblems(pattern), ["an alternative anchored only at $ with a quantifier without an upper bound"], pattern);
+  for (const pattern of anchoredAtEnd)
+    assert.deepEqual(
+      patternProblems(pattern),
+      ["an alternative anchored only at $ with a quantifier without an upper bound"],
+      pattern,
+    );
   const anyBeforeWhitespace = [
     String.raw`^x:\s*(.+?)\s*$`,
     String.raw`^.*\s+x`,
@@ -438,7 +504,8 @@ test("the regex check finds each shape, inside a group, a string or a template t
     // A range spanning the space, between two plain characters that are none.
     "^.*[\u001f-!]+",
   ];
-  for (const pattern of anyBeforeWhitespace) assert.deepEqual(patternProblems(pattern), ["a run of . directly before a run of whitespace"], pattern);
+  for (const pattern of anyBeforeWhitespace)
+    assert.deepEqual(patternProblems(pattern), ["a run of . directly before a run of whitespace"], pattern);
   const linear = [
     String.raw`^[1-9][0-9]?$`,
     String.raw`\.$`,
@@ -460,7 +527,8 @@ test("the regex check finds each shape, inside a group, a string or a template t
     String.raw`^.*[^ ]+`,
   ];
   for (const pattern of linear) assert.deepEqual(patternProblems(pattern), [], pattern);
-  for (const pattern of ["(a", "a)", "[a", "a\\"]) assert.match(patternProblems(pattern)[0] ?? "", /cannot read/, pattern);
+  for (const pattern of ["(a", "a)", "[a", "a\\"])
+    assert.match(patternProblems(pattern)[0] ?? "", /cannot read/, pattern);
 
   const code = [
     'const name = "a";',
@@ -516,7 +584,8 @@ test("the cost check finds a regex that costs more than linear time on a run it 
     // Exponential in its run: found at a small size, without running for hours.
     [String.raw`^(a+)+b`, ""],
   ];
-  for (const [pattern, flags] of slow) assert.match(costProblems(pattern, flags).join("\n"), /^more than linear time on a run it repeats/, pattern);
+  for (const [pattern, flags] of slow)
+    assert.match(costProblems(pattern, flags).join("\n"), /^more than linear time on a run it repeats/, pattern);
   const linear: ReadonlyArray<[string, string]> = [
     [String.raw`(\d{1,7})([smhd])`, "g"],
     [" +y", "y"],
@@ -531,7 +600,13 @@ test("the cost check finds a regex that costs more than linear time on a run it 
   for (const [pattern, flags] of linear) assert.deepEqual(costProblems(pattern, flags), [], pattern);
   assert.match(costProblems("(a", "")[0] ?? "", /cannot read/);
 
-  const code = ['const literal = / +y/;', "const sticky = / +y/y;", 'const built = new RegExp(" +y");', 'const builtSticky = new RegExp(" +y", "y");', "const unread = new RegExp(\"a\", flags);"].join("\n");
+  const code = [
+    "const literal = / +y/;",
+    "const sticky = / +y/y;",
+    'const built = new RegExp(" +y");',
+    'const builtSticky = new RegExp(" +y", "y");',
+    'const unread = new RegExp("a", flags);',
+  ].join("\n");
   const found = regexFindings("x.ts", code, (pattern, flags) => costProblems(pattern, flags));
   assert.deepEqual(
     found.map((f) => f.slice(0, f.indexOf(" "))),

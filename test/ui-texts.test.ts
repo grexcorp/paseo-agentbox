@@ -59,7 +59,11 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
   const files = program.getSourceFiles().filter((f) => inScope(f.fileName));
   const objectProps: (ts.PropertyAssignment | ts.ShorthandPropertyAssignment)[] = [];
   const collect = (node: ts.Node): void => {
-    if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && ts.isObjectLiteralExpression(node.parent)) objectProps.push(node);
+    if (
+      (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+      ts.isObjectLiteralExpression(node.parent)
+    )
+      objectProps.push(node);
     ts.forEachChild(node, collect);
   };
   for (const file of files) collect(file);
@@ -69,7 +73,13 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
     if (checker.getContextualType(literal) !== undefined) return true;
     for (let node: ts.Node = literal.parent; ; node = node.parent) {
       if (ts.isSatisfiesExpression(node) || (ts.isAsExpression(node) && node.type.getText() === "const")) return true;
-      if (!(ts.isParenthesizedExpression(node) || ts.isPropertyAssignment(node) || ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node))) return false;
+      if (!(
+        ts.isParenthesizedExpression(node) ||
+        ts.isPropertyAssignment(node) ||
+        ts.isObjectLiteralExpression(node) ||
+        ts.isArrayLiteralExpression(node)
+      ))
+        return false;
     }
   };
   /** Whether an object literal without a type has a property named as `decl` and could stand for the type `decl` is in. */
@@ -77,7 +87,11 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
     const holder = checker.getTypeAtLocation(decl.parent);
     return objectProps.some((p) => {
       const literal = p.parent as ts.ObjectLiteralExpression;
-      return p.name.getText() === decl.name.getText() && !typed(literal) && checker.isTypeAssignableTo(checker.getTypeAtLocation(literal), holder);
+      return (
+        p.name.getText() === decl.name.getText() &&
+        !typed(literal) &&
+        checker.isTypeAssignableTo(checker.getTypeAtLocation(literal), holder)
+      );
     });
   };
 
@@ -90,11 +104,18 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
       return types.some((t) => t.getProperty(p.name.getText())?.declarations?.includes(decl));
     });
   /** The texts a property of an object literal is given: its value, or a shorthand's name followed to what it holds. */
-  const ofProperty = (p: ts.PropertyAssignment | ts.ShorthandPropertyAssignment, seen: Set<ts.Node>): (string | null)[] =>
-    ts.isPropertyAssignment(p) ? ofExpression(p.initializer, seen) : ofSymbol(checker.getShorthandAssignmentValueSymbol(p), seen);
+  const ofProperty = (
+    p: ts.PropertyAssignment | ts.ShorthandPropertyAssignment,
+    seen: Set<ts.Node>,
+  ): (string | null)[] =>
+    ts.isPropertyAssignment(p)
+      ? ofExpression(p.initializer, seen)
+      : ofSymbol(checker.getShorthandAssignmentValueSymbol(p), seen);
 
   const unwrap = (e: ts.Expression): ts.Expression =>
-    ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) ? unwrap(e.expression) : e;
+    ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)
+      ? unwrap(e.expression)
+      : e;
 
   const ofSymbol = (symbol: ts.Symbol | undefined, seen: Set<ts.Node>): (string | null)[] => {
     if (symbol === undefined) return [null];
@@ -104,12 +125,17 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
       // A `let` or `var` may be given another text later.
       if (ts.isVariableDeclaration(decl) && !(ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) out.push(null);
       else if (ts.isVariableDeclaration(decl) && decl.initializer) out.push(...ofExpression(decl.initializer, seen));
-      else if (ts.isPropertyAssignment(decl) && ts.isObjectLiteralExpression(decl.parent) && !typed(decl.parent)) out.push(null);
+      else if (ts.isPropertyAssignment(decl) && ts.isObjectLiteralExpression(decl.parent) && !typed(decl.parent))
+        out.push(null);
       else if (ts.isPropertyAssignment(decl)) out.push(...ofExpression(decl.initializer, seen));
-      else if (ts.isShorthandPropertyAssignment(decl)) out.push(...ofSymbol(checker.getShorthandAssignmentValueSymbol(decl), seen));
+      else if (ts.isShorthandPropertyAssignment(decl))
+        out.push(...ofSymbol(checker.getShorthandAssignmentValueSymbol(decl), seen));
       else if (ts.isPropertySignature(decl) || ts.isPropertyDeclaration(decl)) {
         const values = valuesOf(decl);
-        out.push(...(values.length === 0 || untypedFor(decl) ? [null] : []), ...values.flatMap((v) => ofProperty(v, seen)));
+        out.push(
+          ...(values.length === 0 || untypedFor(decl) ? [null] : []),
+          ...values.flatMap((v) => ofProperty(v, seen)),
+        );
       } else out.push(null);
     }
     return out.length === 0 ? [null] : out;
@@ -147,7 +173,10 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
     }
     if (e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === "undefined")) return [];
     if (ts.isConditionalExpression(e)) return [...ofExpression(e.whenTrue, seen), ...ofExpression(e.whenFalse, seen)];
-    if (ts.isBinaryExpression(e) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken].includes(e.operatorToken.kind)) {
+    if (
+      ts.isBinaryExpression(e) &&
+      [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken].includes(e.operatorToken.kind)
+    ) {
       return [...ofExpression(e.left, seen), ...ofExpression(e.right, seen)];
     }
     if (ts.isCallExpression(e)) {
@@ -157,23 +186,32 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
       // someone gave, never for the plugin's own words; titleCase is for texts made of others).
       if (ts.isIdentifier(callee) && (callee.text === "titleCase" || callee.text === "asWritten")) {
         const argument = e.arguments[0] === undefined ? undefined : unwrap(e.arguments[0]);
-        return argument !== undefined && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) ? [argument.text] : ["X"];
+        return argument !== undefined && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument))
+          ? [argument.text]
+          : ["X"];
       }
       const symbol = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
       const target = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-      const fns = (target?.declarations ?? []).map((d) => (ts.isPropertyAssignment(d) || ts.isVariableDeclaration(d) ? d.initializer : d));
+      const fns = (target?.declarations ?? []).map((d) =>
+        ts.isPropertyAssignment(d) || ts.isVariableDeclaration(d) ? d.initializer : d,
+      );
       return fns.length === 0 ? [null] : fns.flatMap((fn) => (fn === undefined ? [null] : returned(fn, seen)));
     }
     if (ts.isIdentifier(e) || ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
       // A name whose type is one or more texts already says them (a texts module's entry, `as const`).
       const type = checker.getTypeAtLocation(e);
-      const parts = (type.isUnion() ? type.types : [type]).filter((t) => !(t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
-      if (parts.length > 0 && parts.every((t) => t.isStringLiteral())) return parts.map((t) => (t as ts.StringLiteralType).value);
+      const parts = (type.isUnion() ? type.types : [type]).filter(
+        (t) => !(t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)),
+      );
+      if (parts.length > 0 && parts.every((t) => t.isStringLiteral()))
+        return parts.map((t) => (t as ts.StringLiteralType).value);
       if (ts.isElementAccessExpression(e)) {
         // An entry of a texts record picked by a key: every entry of the record.
         const holder = unwrap(e.expression);
         const symbol = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(holder) ? holder.name : holder);
-        const records = (symbol?.declarations ?? []).map((d) => (ts.isPropertyAssignment(d) || ts.isVariableDeclaration(d) ? d.initializer : undefined));
+        const records = (symbol?.declarations ?? []).map((d) =>
+          ts.isPropertyAssignment(d) || ts.isVariableDeclaration(d) ? d.initializer : undefined,
+        );
         const entries = records.flatMap((r) => {
           const record = r === undefined ? undefined : unwrap(r);
           return record !== undefined && ts.isObjectLiteralExpression(record) ? record.properties : [];
@@ -214,7 +252,8 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
     const condition = negated(choice.condition);
     const on = state === null ? { base: condition.base, odd: false } : negated(state);
     if (condition.base !== on.base) return add(node, [null], "open");
-    const [open, closed] = condition.odd === on.odd ? [choice.whenTrue, choice.whenFalse] : [choice.whenFalse, choice.whenTrue];
+    const [open, closed] =
+      condition.odd === on.odd ? [choice.whenTrue, choice.whenFalse] : [choice.whenFalse, choice.whenTrue];
     add(node, ofExpression(open, new Set()), "open");
     add(node, ofExpression(closed, new Set()), "closed");
   };
@@ -226,22 +265,33 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
     return sides.every((texts) => texts.length > 0 && texts.every((t) => t !== null && DISCLOSURE_WORDS.has(t)));
   };
   const valueOf = (attr: ts.JsxAttribute | undefined): ts.Expression | undefined =>
-    attr?.initializer === undefined ? undefined : ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : attr.initializer;
+    attr?.initializer === undefined
+      ? undefined
+      : ts.isJsxExpression(attr.initializer)
+        ? attr.initializer.expression
+        : attr.initializer;
   const visit = (node: ts.Node): void => {
     if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
       const piece = node.tagName.getText();
       const props = LABEL_PROPS[piece] ?? [];
-      const attrOf = (name: string) => node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
+      const attrOf = (name: string) =>
+        node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
       for (const prop of props) {
         const [name, inner] = prop.split(".") as [string, string | undefined];
         const attr = attrOf(name);
         const value = valueOf(attr);
         if (attr === undefined || value === undefined) continue;
         const word = TOGGLE_PROPS[piece]?.[prop] ?? null;
-        if (inner !== undefined) add(attr, ofSymbol(checker.getTypeAtLocation(value).getProperty(inner), new Set()), word);
+        if (inner !== undefined)
+          add(attr, ofSymbol(checker.getTypeAtLocation(value).getProperty(inner), new Set()), word);
         else if (word !== null) add(attr, ofExpression(value, new Set()), word);
-        else if (piece === "Button" && attrOf("expanded") !== undefined) addToggle(attr, value, valueOf(attrOf("expanded")) ?? null);
-        else if (piece === "SettingsAction" && ts.isConditionalExpression(unwrap(value)) && ofExpression(value, new Set()).some((t) => t !== null && DISCLOSURE_WORDS.has(t))) {
+        else if (piece === "Button" && attrOf("expanded") !== undefined)
+          addToggle(attr, value, valueOf(attrOf("expanded")) ?? null);
+        else if (
+          piece === "SettingsAction" &&
+          ts.isConditionalExpression(unwrap(value)) &&
+          ofExpression(value, new Set()).some((t) => t !== null && DISCLOSURE_WORDS.has(t))
+        ) {
           addToggle(attr, value, null);
         } else if (disclosurePair(value)) addToggle(attr, value, null);
         else add(attr, ofExpression(value, new Set()));
@@ -284,10 +334,17 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
 /** A program of one file held in memory, beside the real ones, for checking the check. */
 function programOf(source: string): { program: ts.Program; file: string } {
   const file = join(ROOT, "virtual", "screen.tsx");
-  const options: ts.CompilerOptions = { jsx: ts.JsxEmit.ReactJSX, strict: true, target: ts.ScriptTarget.ES2020, noLib: true, types: [] };
+  const options: ts.CompilerOptions = {
+    jsx: ts.JsxEmit.ReactJSX,
+    strict: true,
+    target: ts.ScriptTarget.ES2020,
+    noLib: true,
+    types: [],
+  };
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile;
-  host.getSourceFile = (name, version) => (name === file ? ts.createSourceFile(name, source, version, true, ts.ScriptKind.TSX) : getSourceFile(name, version));
+  host.getSourceFile = (name, version) =>
+    name === file ? ts.createSourceFile(name, source, version, true, ts.ScriptKind.TSX) : getSourceFile(name, version);
   host.fileExists = (name) => name === file || ts.sys.fileExists(name);
   return { program: ts.createProgram([file], options, host), file };
 }
@@ -319,7 +376,10 @@ test("L6: the label check follows a label to its text through a view model's int
     const d = <Button label={\`Open in \${TEXTS.tab}\`} />;
   `);
   const found = labelTexts(program, (name) => name === file);
-  assert.deepEqual(found.map((f) => f.text), ["Check again", "X", "Got It", null, "Open in Boxes"]);
+  assert.deepEqual(
+    found.map((f) => f.text),
+    ["Check again", "X", "Got It", null, "Open in Boxes"],
+  );
 });
 
 test("L6: the label check cannot be passed by a placeholder, a spread, a reassigned let or an untyped object: each is a label it cannot follow", () => {
@@ -342,15 +402,18 @@ test("L6: the label check cannot be passed by a placeholder, a spread, a reassig
   `);
   const found = labelTexts(program, (name) => name === file);
   // A placeholder of a parameter is not a text; a name kept as written (\`asWritten\`) stands as one word.
-  assert.deepEqual(found.map((f) => [f.where.replace(/^.*:/, ""), f.text]), [
-    ["5", null],
-    ["6", "Group: X…"],
-    ["7", null],
-    ["10", null],
-    ["15", null],
-    ["15", "Got It"],
-    ["16", null],
-  ]);
+  assert.deepEqual(
+    found.map((f) => [f.where.replace(/^.*:/, ""), f.text]),
+    [
+      ["5", null],
+      ["6", "Group: X…"],
+      ["7", null],
+      ["10", null],
+      ["15", null],
+      ["15", "Got It"],
+      ["16", null],
+    ],
+  );
 });
 
 test("L6: the label check reads a literal given to titleCase or asWritten as written, follows a shorthand, and follows a More line's jump", () => {
@@ -387,17 +450,39 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
   const texts = new Set(found.map((f) => f.text));
   // The check reaches the labels made in the view models and the texts modules, not only literals at the button.
   // "X" is a label made by `titleCase`, as the jumps that name their tab.
-  for (const text of ["Set Up Again…", "Move to Group…", "Group: X…", "X", "Less", "More", "Show All", "Learn More", "Details", "Check Again", "Copy the Sentence", "Hide Question", "Refresh"]) {
+  for (const text of [
+    "Set Up Again…",
+    "Move to Group…",
+    "Group: X…",
+    "X",
+    "Less",
+    "More",
+    "Show All",
+    "Learn More",
+    "Details",
+    "Check Again",
+    "Copy the Sentence",
+    "Hide Question",
+    "Refresh",
+  ]) {
     assert.ok(texts.has(text), text);
   }
-  assert.deepEqual(found.filter((f) => f.text === null).map((f) => f.where), [], "labels the check cannot follow to their text");
-  assert.deepEqual(found.filter((f) => f.text !== null && titleCase(f.text) !== f.text).map((f) => `${f.where}: ${f.text}`), []);
+  assert.deepEqual(
+    found.filter((f) => f.text === null).map((f) => f.where),
+    [],
+    "labels the check cannot follow to their text",
+  );
+  assert.deepEqual(
+    found.filter((f) => f.text !== null && titleCase(f.text) !== f.text).map((f) => `${f.where}: ${f.text}`),
+    [],
+  );
 });
 
 /** Each file's disclosure toggles and the words they show while open, from the label check's findings. */
 function openWords(found: readonly Found[]): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  const add = (where: string, words: string) => (out[where.replace(/:\d+$/, "")] ??= []).push(`${where.replace(/^.*:/, "")}: ${words}`);
+  const add = (where: string, words: string) =>
+    (out[where.replace(/:\d+$/, "")] ??= []).push(`${where.replace(/^.*:/, "")}: ${words}`);
   const either = new Map<string, Set<string | null>>();
   for (const f of found) {
     if (f.toggle === "open") add(f.where, String(f.text));
@@ -421,7 +506,9 @@ test("L6: the toggle check finds each toggle's open word: on its state, from Lea
     const d = <SettingsAction label="Run" actionLabel={open ? "Running..." : "Run"} />;
     const e = <LearnMore less="Show Less" />;
   `);
-  assert.deepEqual(openWords(labelTexts(program, (name) => name === file)), { "virtual/screen.tsx": ["7: Less", "8: More", "9: Hide", "11: Show Less"] });
+  assert.deepEqual(openWords(labelTexts(program, (name) => name === file)), {
+    "virtual/screen.tsx": ["7: Less", "8: More", "9: Hide", "11: Show Less"],
+  });
 });
 
 test("L6: the toggle check finds a toggle without expanded, an inverted one, one on another state, and RowNotice's open word", () => {
@@ -438,15 +525,22 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one, one
     const f = <Button label={open ? "Saving…" : "Save"} />;
   `);
   const found = labelTexts(program, (name) => name === file);
-  assert.deepEqual(openWords(found), { "virtual/screen.tsx": ["6: Hide", "7: More", "8: Less", "9: null", "10: Hide Details"] });
+  assert.deepEqual(openWords(found), {
+    "virtual/screen.tsx": ["6: Hide", "7: More", "8: Less", "9: null", "10: Hide Details"],
+  });
   // One on another state is a label the check cannot follow.
-  assert.deepEqual(found.filter((f) => f.text === null).map((f) => f.where.replace(/^.*:/, "")), ["9"]);
+  assert.deepEqual(
+    found.filter((f) => f.text === null).map((f) => f.where.replace(/^.*:/, "")),
+    ["9"],
+  );
 });
 
 test("L6: every disclosure toggle says Less while open, checked in each screen: Boxes' More and Advanced, Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details and its text too", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const words = openWords(found);
-  const lessOnly = Object.fromEntries(Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]));
+  const lessOnly = Object.fromEntries(
+    Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]),
+  );
   assert.deepEqual(lessOnly, {
     "client/boxes-screen.tsx": ["Less", "Less", "Less"],
     "client/bundle-picker.tsx": ["Less"],
@@ -459,5 +553,8 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
-  assert.deepEqual([...closed].filter((word) => !CLOSED_WORDS.has(word!)), []);
+  assert.deepEqual(
+    [...closed].filter((word) => !CLOSED_WORDS.has(word!)),
+    [],
+  );
 });

@@ -5,7 +5,15 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Loading, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { schedulesRpc } from "../shared/switchboard/rpc";
-import { confirmSilent, removeSchedule, setPush, setSchedule, settingsDefinition, type MessagesChange, type Settings } from "../shared/switchboard/settings";
+import {
+  confirmSilent,
+  removeSchedule,
+  setPush,
+  setSchedule,
+  settingsDefinition,
+  type MessagesChange,
+  type Settings,
+} from "../shared/switchboard/settings";
 import { strongerColors } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
@@ -13,7 +21,15 @@ import { SETTINGS_TABS, useNav } from "./nav";
 import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";
 import { known } from "./sb-route-reads";
-import { LOOK_WORDS, RUNS_TEXTS, runsView, TIDY_WORDS, type LookRow, type RunProject, type RunRow } from "./sb-runs-view";
+import {
+  LOOK_WORDS,
+  RUNS_TEXTS,
+  runsView,
+  TIDY_WORDS,
+  type LookRow,
+  type RunProject,
+  type RunRow,
+} from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { SMALL_RADIUS } from "./shapes";
@@ -87,7 +103,15 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
 
   const header = (
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: scale.title, lineHeight: scale.titleLine, fontWeight: "700" }}>
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: theme.colors.foreground,
+          fontSize: scale.title,
+          lineHeight: scale.titleLine,
+          fontWeight: "700",
+        }}
+      >
         {TITLE_TEXT}
       </Text>
       <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{RUNS_TEXTS.intro}</Text>
@@ -151,11 +175,23 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
         <AttentionCard theme={theme} lines="strong" tone="neutral">
           <SettingsRow label={view.phase}>
             {/* The Messages tab is the way on in every phase (`phaseView`). */}
-            <Button kind="plain" label={CONNECTION_TEXTS.openIn("messages")} icon="ChevronRight" onPress={() => nav.openTab("messages")} theme={theme} />
+            <Button
+              kind="plain"
+              label={CONNECTION_TEXTS.openIn("messages")}
+              icon="ChevronRight"
+              onPress={() => nav.openTab("messages")}
+              theme={theme}
+            />
           </SettingsRow>
         </AttentionCard>
       ) : null}
-      <SummaryLine counts={view.counts} updated={view.updated} refreshing={list.isFetching} onRefresh={() => void list.refetch()} theme={theme} />
+      <SummaryLine
+        counts={view.counts}
+        updated={view.updated}
+        refreshing={list.isFetching}
+        onRefresh={() => void list.refetch()}
+        theme={theme}
+      />
       {view.notices.map((notice) => (
         <AttentionCard key={notice.key} theme={theme} lines="strong" tone="warning">
           <Notice text={notice.text} theme={theme} />
@@ -190,22 +226,56 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
 }
 
 /** A section of the tab with its count after its title, folded on this page only. */
-function Section({ title, count, theme, children }: { title: string; count: number; theme: PluginTheme; children: ReactNode }) {
+function Section({
+  title,
+  count,
+  theme,
+  children,
+}: {
+  title: string;
+  count: number;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
   const [collapsed, setCollapsed] = useState(false);
   return (
-    <FoldingSection title={title} count={count} collapsed={collapsed} label={RUNS_TEXTS.sectionLabel(title, count)} onToggle={() => setCollapsed(!collapsed)} theme={theme}>
+    <FoldingSection
+      title={title}
+      count={count}
+      collapsed={collapsed}
+      label={RUNS_TEXTS.sectionLabel(title, count)}
+      onToggle={() => setCollapsed(!collapsed)}
+      theme={theme}
+    >
       {children}
     </FoldingSection>
   );
 }
 
 /** A row's second line: its project with its mark, then the rest of the hint. */
-function HintLine({ project, hint, refs, theme }: { project: RunProject | null; hint: string; refs: ProjectRefs; theme: PluginTheme }) {
+function HintLine({
+  project,
+  hint,
+  refs,
+  theme,
+}: {
+  project: RunProject | null;
+  hint: string;
+  refs: ProjectRefs;
+  theme: PluginTheme;
+}) {
   const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6 }}>
       {project !== null ? <ProjectName project={project} refs={refs} theme={theme} /> : null}
-      <Text style={{ flexShrink: 1, color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>
+      <Text
+        style={{
+          flexShrink: 1,
+          color: strongerColors(theme.colors).quietText,
+          fontSize: scale.small,
+          lineHeight: scale.smallLine,
+        }}
+      >
         {project !== null ? `· ${hint}` : hint}
       </Text>
     </View>
@@ -213,7 +283,19 @@ function HintLine({ project, hint, refs, theme }: { project: RunProject | null; 
 }
 
 /** The More toggle of a row: More while closed, Less while open; `disabled` only as a slot's sizer. */
-function MoreToggle({ open, name, theme, disabled = false, onPress }: { open: boolean; name: string; theme: PluginTheme; disabled?: boolean; onPress(): void }) {
+function MoreToggle({
+  open,
+  name,
+  theme,
+  disabled = false,
+  onPress,
+}: {
+  open: boolean;
+  name: string;
+  theme: PluginTheme;
+  disabled?: boolean;
+  onPress(): void;
+}) {
   return (
     <Button
       kind="plain"
@@ -229,8 +311,28 @@ function MoreToggle({ open, name, theme, disabled = false, onPress }: { open: bo
 }
 
 /** A switch in the theme's accent, locked while it cannot be changed. */
-function Toggle({ on, label, disabled, theme, onChange }: { on: boolean; label: string; disabled: boolean; theme: PluginTheme; onChange(on: boolean): void }) {
-  return <Switch value={on} disabled={disabled} accessibilityLabel={label} trackColor={{ true: theme.colors.accent }} onValueChange={onChange} />;
+function Toggle({
+  on,
+  label,
+  disabled,
+  theme,
+  onChange,
+}: {
+  on: boolean;
+  label: string;
+  disabled: boolean;
+  theme: PluginTheme;
+  onChange(on: boolean): void;
+}) {
+  return (
+    <Switch
+      value={on}
+      disabled={disabled}
+      accessibilityLabel={label}
+      trackColor={{ true: theme.colors.accent }}
+      onValueChange={onChange}
+    />
+  );
 }
 
 /**
@@ -245,15 +347,31 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
   const scale = typeScale(theme.fontSize);
   const quiet = strongerColors(theme.colors).quietText;
   const waitPill = <StatusPill tone="muted" label={RUNS_TEXTS.waitsFirstRun} theme={theme} />;
-  const wait = <WordSlot sizers={[waitPill]} shown={row.wait === "pill" ? waitPill : null} align={phone ? "flex-start" : "flex-end"} />;
-  const word = (text: string) => <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>;
+  const wait = (
+    <WordSlot
+      sizers={[waitPill]}
+      shown={row.wait === "pill" ? waitPill : null}
+      align={phone ? "flex-start" : "flex-end"}
+    />
+  );
+  const word = (text: string) => (
+    <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>
+  );
   const facts: Fact[] = [
     { label: RUNS_TEXTS.facts.nextRun, value: row.more.nextRun },
     row.more.project === null
       ? { label: RUNS_TEXTS.facts.project, value: RUNS_TEXTS.noProject }
-      : { label: RUNS_TEXTS.facts.project, value: <ProjectName project={row.more.project} refs={refs} theme={theme} value />, spoken: row.more.project.name },
+      : {
+          label: RUNS_TEXTS.facts.project,
+          value: <ProjectName project={row.more.project} refs={refs} theme={theme} value />,
+          spoken: row.more.project.name,
+        },
     row.more.setUpBy.jump
-      ? { label: RUNS_TEXTS.facts.setUpBy, value: row.more.setUpBy.text, jump: { label: CONNECTION_TEXTS.openIn("connections"), onPress: openConnections } }
+      ? {
+          label: RUNS_TEXTS.facts.setUpBy,
+          value: row.more.setUpBy.text,
+          jump: { label: CONNECTION_TEXTS.openIn("connections"), onPress: openConnections },
+        }
       : { label: RUNS_TEXTS.facts.setUpBy, value: row.more.setUpBy.text },
   ];
   if (row.more.firstRun !== null) facts.push({ label: RUNS_TEXTS.facts.firstRun, value: row.more.firstRun });
@@ -276,14 +394,36 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
   }
   return (
     <View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          columnGap: 12,
+          rowGap: 10,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          minHeight: 56,
+        }}
+      >
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(140), gap: 3 }}>
           <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
             {row.name}
           </Text>
           <HintLine project={row.project} hint={row.hint} refs={refs} theme={theme} />
         </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", columnGap: 8, rowGap: 8, marginLeft: "auto", ...(phone ? { width: "100%" } : {}) }}>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            columnGap: 8,
+            rowGap: 8,
+            marginLeft: "auto",
+            ...(phone ? { width: "100%" } : {}),
+          }}
+        >
           {phone ? row.wait === "none" ? null : <View style={{ width: "100%" }}>{wait}</View> : wait}
           <WordSlot sizers={TIDY_WORDS.map((w) => word(w))} shown={word(row.tidy.word)} align="flex-end" />
           <Toggle
@@ -309,25 +449,55 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
  * One row of Needs a look: its name, its project and last run, the question, and what to do about it (Copy the
  * Sentence, Remove); at the right its pill, in a slot as wide as the widest, and More where the question has more.
  */
-function LookLine({ look, listed, theme, refs, locked, write, copy }: Shared & { look: LookRow; listed: readonly string[] }) {
+function LookLine({
+  look,
+  listed,
+  theme,
+  refs,
+  locked,
+  write,
+  copy,
+}: Shared & { look: LookRow; listed: readonly string[] }) {
   const phone = usePhone();
   const [open, setOpen] = useState(false);
   const scale = typeScale(theme.fontSize);
   const pill = <StatusPill tone={look.pill.tone} label={look.pill.word} theme={theme} />;
   const sizers = LOOK_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   // The room of More on a row without one: its two words as sizers, which cannot be pressed or focused.
-  const room = (opened: boolean) => <MoreToggle disabled open={opened} name={look.title} theme={theme} onPress={() => undefined} />;
+  const room = (opened: boolean) => (
+    <MoreToggle disabled open={opened} name={look.title} theme={theme} onPress={() => undefined} />
+  );
   const silent = look.silent;
   const scheduleId = look.scheduleId;
   return (
     <View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", columnGap: 12, rowGap: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+          columnGap: 12,
+          rowGap: 10,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          minHeight: 56,
+        }}
+      >
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
           <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
             {look.title}
           </Text>
           {look.hint !== null ? <HintLine project={look.project} hint={look.hint} refs={refs} theme={theme} /> : null}
-          <Text style={{ marginTop: 4, color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.px(19) }}>{look.text}</Text>
+          <Text
+            style={{
+              marginTop: 4,
+              color: theme.colors.foreground,
+              fontSize: scale.smallPlus,
+              lineHeight: scale.px(19),
+            }}
+          >
+            {look.text}
+          </Text>
           {silent !== null ? (
             <View style={{ flexDirection: "row", marginTop: 8 }}>
               <Button label={RUNS_TEXTS.copy} icon="Copy" onPress={copy} theme={theme} />
@@ -335,11 +505,25 @@ function LookLine({ look, listed, theme, refs, locked, write, copy }: Shared & {
           ) : null}
           {look.kind === "gone" ? (
             <View style={{ flexDirection: "row", marginTop: 8, marginLeft: -QUIET_INSET }}>
-              <Button kind="redText" label={RUNS_TEXTS.look.remove} disabled={locked} onPress={() => write((doc) => removeSchedule(doc, scheduleId))} theme={theme} />
+              <Button
+                kind="redText"
+                label={RUNS_TEXTS.look.remove}
+                disabled={locked}
+                onPress={() => write((doc) => removeSchedule(doc, scheduleId))}
+                theme={theme}
+              />
             </View>
           ) : null}
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto", ...(phone ? { width: "100%" } : {}) }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            marginLeft: "auto",
+            ...(phone ? { width: "100%" } : {}),
+          }}
+        >
           <View style={phone ? { marginRight: "auto" } : {}}>
             <WordSlot sizers={sizers} shown={pill} align={phone ? "flex-start" : "flex-end"} />
           </View>
@@ -381,8 +565,24 @@ function LookLine({ look, listed, theme, refs, locked, write, copy }: Shared & {
 function Sentence({ theme }: { theme: PluginTheme }) {
   const scale = typeScale(theme.fontSize);
   return (
-    <View style={{ flexShrink: 1, borderRadius: SMALL_RADIUS.chip, backgroundColor: theme.colors.surface2, paddingHorizontal: 12, paddingVertical: 8 }}>
-      <Text selectable style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine, fontFamily: "monospace" }}>
+    <View
+      style={{
+        flexShrink: 1,
+        borderRadius: SMALL_RADIUS.chip,
+        backgroundColor: theme.colors.surface2,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+      }}
+    >
+      <Text
+        selectable
+        style={{
+          color: theme.colors.foreground,
+          fontSize: scale.small,
+          lineHeight: scale.smallLine,
+          fontFamily: "monospace",
+        }}
+      >
         {RUNS_TEXTS.sentence}
       </Text>
     </View>

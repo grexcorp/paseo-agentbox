@@ -12,7 +12,9 @@ export const MAX_COLLAPSED = 200;
 const HOST_ID_MAX = 256;
 const isSection = (section: string) => section === OTHER_SECTION || GROUP_ID_PATTERN.test(section);
 
-const sectionSchema = z.object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) }).strict();
+const sectionSchema = z
+  .object({ host: z.string().min(1).max(HOST_ID_MAX), section: z.string().refine(isSection) })
+  .strict();
 
 /**
  * The sections collapsed on this device, per host (group IDs are the host's own). An entry that is

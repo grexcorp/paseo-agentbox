@@ -26,10 +26,21 @@ const WITHIN = "Within this project";
  */
 
 export const CONNECTION_TEXTS = {
-  intro: "What each project uses and which projects may message each other. Routes and schedules set by agents change here, the rest in its own tab.",
+  intro:
+    "What each project uses and which projects may message each other. Routes and schedules set by agents change here, the rest in its own tab.",
   tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES, routes: ROUTES },
   /** A tile read aloud: the number before its label, a sentence (cannot be read) after it, and that one needs a look. */
-  tileLabel: ({ value, label, state, attention }: { value: string; label: string; state: string; attention: boolean }) =>
+  tileLabel: ({
+    value,
+    label,
+    state,
+    attention,
+  }: {
+    value: string;
+    label: string;
+    state: string;
+    attention: boolean;
+  }) =>
     `${state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`}${attention ? `, ${NEEDS_LOOK.toLowerCase()}` : ""}`,
   /** A tile's number while it is not known yet. */
   unknown: "…",
@@ -94,9 +105,11 @@ export const CONNECTION_TEXTS = {
   /** A route within a project, where a line names the other project. */
   ownAgents: "Between its own agents",
   /** A route read aloud and in a row: "web-shop to research-notes", "web-shop within this project". */
-  routeName: (from: string, to: string | null) => (to === null ? `${from} ${WITHIN.toLowerCase()}` : `${from} to ${to}`),
+  routeName: (from: string, to: string | null) =>
+    to === null ? `${from} ${WITHIN.toLowerCase()}` : `${from} to ${to}`,
   /** What a route allows, where it works or waits. */
-  routeAllows: (from: string, to: string | null) => (to === null ? `Agents in ${from} may message each other.` : `Agents in ${from} may message ${to}.`),
+  routeAllows: (from: string, to: string | null) =>
+    to === null ? `Agents in ${from} may message each other.` : `Agents in ${from} may message ${to}.`,
   /** A project's route within it, read aloud on the map: "within this project: Working". */
   withinState: (word: string) => `${WITHIN.toLowerCase()}: ${word}`,
   noRoutes: "No project may message another yet.",
@@ -165,7 +178,8 @@ export const CONNECTION_TEXTS = {
     noSchedules: "No schedule set up by agents.",
     schedulesReading: "Reading Paseo's schedules…",
     schedulesUnread: "Paseo's schedules can't be read right now.",
-    schedulesUnusable: "The plugin's private folder can't be used, so the agent schedules can't be shown; the plugin log says why.",
+    schedulesUnusable:
+      "The plugin's private folder can't be used, so the agent schedules can't be shown; the plugin log says why.",
     deleteHint: "Delete removes the schedule from Paseo. Turning the switch off stops new ones, not these.",
     delete: titleCase("Delete"),
     notDeleted: "The schedule couldn't be deleted.",
@@ -175,7 +189,8 @@ export const CONNECTION_TEXTS = {
     paused: "Paused",
     ends: (when: string) => `Ends ${when}`,
     told: "What agents here are told",
-    toldHint: "Added to the instructions of every agent here. It names the variables that hold the secrets, never their values.",
+    toldHint:
+      "Added to the instructions of every agent here. It names the variables that hold the secrets, never their values.",
     /** Why agents here are told nothing, by the server's reason. */
     toldNone: {
       "messages-off": "Nothing: messages between projects are off.",
@@ -185,7 +200,8 @@ export const CONNECTION_TEXTS = {
     } satisfies Record<InstructionsNone, string>,
     toldReading: "Reading the instructions…",
     toldUnread: "The instructions can't be read right now.",
-    lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
+    lacking: (project: string, service: string) =>
+      `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
     catalogReading: "Reading Agent Vault's catalog…",
     catalogUnread: "Agent Vault's catalog can't be read right now, so the service can't be added.",
     /**

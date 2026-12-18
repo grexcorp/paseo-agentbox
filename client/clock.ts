@@ -33,7 +33,10 @@ export function clock(at: number, now: number): string {
   const today = new Date(now);
   // What the locale's own formatting said: no day is the same as a valid one.
   if (!valid(date)) return valid(today) ? "Invalid Date Invalid Date" : "Invalid Date";
-  const sameDay = today.getFullYear() === date.getFullYear() && today.getMonth() === date.getMonth() && today.getDate() === date.getDate();
+  const sameDay =
+    today.getFullYear() === date.getFullYear() &&
+    today.getMonth() === date.getMonth() &&
+    today.getDate() === date.getDate();
   return sameDay ? timeOf(date) : `${WEEKDAYS[date.getDay()]} ${timeOf(date)}`;
 }
 

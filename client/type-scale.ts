@@ -12,7 +12,17 @@ export const TYPE_BASE = 14;
 export const UI_BASE = { min: 10, max: 21 } as const;
 
 /** The plugin's text sizes and line heights at `TYPE_BASE`. */
-const SIZES = { small: 12, smallLine: 18, smallPlus: 13, base: 14, baseLine: 20, title: 24, titleLine: 30, number: 28, numberLine: 32 } as const;
+const SIZES = {
+  small: 12,
+  smallLine: 18,
+  smallPlus: 13,
+  base: 14,
+  baseLine: 20,
+  title: 24,
+  titleLine: 30,
+  number: 28,
+  numberLine: 32,
+} as const;
 
 /** The plugin's sizes at one Interface size. */
 export interface TypeScale {
@@ -43,7 +53,10 @@ export interface TypeScale {
  */
 export function typeScale(fontSize: PluginFontSizes | undefined): TypeScale {
   const given = fontSize?.base;
-  const base = typeof given === "number" && Number.isFinite(given) && given > 0 ? Math.min(Math.max(given, UI_BASE.min), UI_BASE.max) : TYPE_BASE;
+  const base =
+    typeof given === "number" && Number.isFinite(given) && given > 0
+      ? Math.min(Math.max(given, UI_BASE.min), UI_BASE.max)
+      : TYPE_BASE;
   const px = (n: number) => Math.round((n * base) / TYPE_BASE);
   return {
     factor: base / TYPE_BASE,

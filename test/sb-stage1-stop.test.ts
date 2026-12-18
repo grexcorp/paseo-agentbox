@@ -12,7 +12,14 @@ import { active, addRun, NOW, turnAfter } from "./switchboard/runs";
 import { addAlphaRun, ready } from "./switchboard/stage3";
 
 /** The fake host's calls that only read; any other call, one the fake adds later too, counts as a change. */
-const READ_OPS = new Set(["agent.refresh", "agent.timeline", "agents.list", "workspace.refresh", "projects.list", "providers.snapshot"]);
+const READ_OPS = new Set([
+  "agent.refresh",
+  "agent.timeline",
+  "agents.list",
+  "workspace.refresh",
+  "projects.list",
+  "providers.snapshot",
+]);
 
 const STOP_WORDS = "the plugin's stop has begun";
 
@@ -50,7 +57,11 @@ function countSteps(host: Host, at: number, then: () => void) {
  * the begin, no Paseo call but reads and no push; the log never reads as a failure, and once the begin cut off a
  * change the flow would have made, it names the stop.
  */
-async function walk(t: TestContext, start: (t: TestContext, cli: { tick: () => void }) => Promise<Flow>, oneLine: boolean) {
+async function walk(
+  t: TestContext,
+  start: (t: TestContext, cli: { tick: () => void }) => Promise<Flow>,
+  oneLine: boolean,
+) {
   const dry = { steps: 0, ops: [] as string[], logs: [] as string[] };
   await t.test("without a stop", async (t) => {
     const cli = { tick: () => {} };
@@ -64,7 +75,10 @@ async function walk(t: TestContext, start: (t: TestContext, cli: { tick: () => v
     dry.ops = flow.host.calls.slice(from).map((c) => c.op);
     dry.logs = flow.host.logs.slice(logsFrom);
   });
-  assert.ok(dry.ops.some((op) => !READ_OPS.has(op)), "the flow makes a Paseo change without a stop");
+  assert.ok(
+    dry.ops.some((op) => !READ_OPS.has(op)),
+    "the flow makes a Paseo change without a stop",
+  );
   assert.ok(dry.steps > 0);
   for (let at = 1; at <= dry.steps; at++) {
     await t.test(`the stop begins at step ${at} of ${dry.steps}`, async (t) => {
@@ -83,10 +97,15 @@ async function walk(t: TestContext, start: (t: TestContext, cli: { tick: () => v
       assert.ok(atBegin !== null, "the stop began");
       const begun = atBegin as { calls: number; notifications: number };
       const after = host.calls.slice(begun.calls).map((c) => c.op);
-      assert.deepEqual(after.filter((op) => !READ_OPS.has(op)), [], "a Paseo change after the stop began");
+      assert.deepEqual(
+        after.filter((op) => !READ_OPS.has(op)),
+        [],
+        "a Paseo change after the stop began",
+      );
       assert.equal(host.notifications.length, begun.notifications, "a push after the stop began");
       const logs = host.logs.slice(logsFrom);
-      for (const line of logs) assert.doesNotMatch(line, /fail|error|could not/, "the stop's refusal logged as a failure");
+      for (const line of logs)
+        assert.doesNotMatch(line, /fail|error|could not/, "the stop's refusal logged as a failure");
       // The calls the flow made before the begin, the one under way included, are the dry run's first ones.
       const made = host.calls.slice(from, begun.calls).map((c) => c.op);
       assert.deepEqual(made, dry.ops.slice(0, made.length));
@@ -106,13 +125,15 @@ async function walk(t: TestContext, start: (t: TestContext, cli: { tick: () => v
  * `push` says otherwise, the run in a workspace of its own unless `placed` is false, or shared with another open agent
  * when `shared` is true.
  */
-const ownerRun = (says: string, over: { push?: boolean; placed?: boolean; shared?: boolean } = {}) => async (t: TestContext): Promise<Flow> => {
-  const settings = active({ schedules: [{ scheduleId: "sched-1", push: over.push ?? true }] });
-  const { host, stop } = await startPart(t, { settings, deps: { now: () => new Date(NOW) } });
-  const run = addRun(host, { says, ...(over.placed === false ? { workspaceId: undefined } : {}) });
-  if (over.shared === true) addRun(host, { id: "other-1", scheduleId: null, workspaceId: run.workspaceId });
-  return { host, begin: () => stop.begin(), fire: () => host.fire("agent.turn.after", turnAfter(run)) };
-};
+const ownerRun =
+  (says: string, over: { push?: boolean; placed?: boolean; shared?: boolean } = {}) =>
+  async (t: TestContext): Promise<Flow> => {
+    const settings = active({ schedules: [{ scheduleId: "sched-1", push: over.push ?? true }] });
+    const { host, stop } = await startPart(t, { settings, deps: { now: () => new Date(NOW) } });
+    const run = addRun(host, { says, ...(over.placed === false ? { workspaceId: undefined } : {}) });
+    if (over.shared === true) addRun(host, { id: "other-1", scheduleId: null, workspaceId: run.workspaceId });
+    return { host, begin: () => stop.begin(), fire: () => host.fire("agent.turn.after", turnAfter(run)) };
+  };
 
 test("SR11: a report run's push is not sent once the stop has begun, wherever in stage 1 it begins, and the log says so", async (t) => {
   await walk(t, ownerRun("2"), true);
@@ -138,26 +159,28 @@ test("SR11: a silent run whose workspace another open agent shares: a stop that 
  * A run of an agent schedule (stage 3), which each of stage 1's decisions finds in Paseo's schedule list: a CLI
  * call, which the stop ends as it begins. The run answers `says`.
  */
-const agentScheduleRun = (says: string) => async (t: TestContext, cli: { tick: () => void }): Promise<Flow> => {
-  let walking = false;
-  const paseo = inProcessPaseo({
-    now: () => NOW,
-    begin: async (call: InProcessCall) => {
-      if (walking && call.argv[1] === "ls") cli.tick();
-    },
-  });
-  const { host, part, create } = await ready(t, { schedules: [] }, {}, { exec: paseo.exec });
-  assert.equal((await create()).status, 202);
-  const run = addAlphaRun(host, { scheduleId: "a0000001", says });
-  return {
-    host,
-    begin: () => part.stop.begin(),
-    fire: async () => {
-      walking = true;
-      await host.fire("agent.turn.after", turnAfter(run));
-    },
+const agentScheduleRun =
+  (says: string) =>
+  async (t: TestContext, cli: { tick: () => void }): Promise<Flow> => {
+    let walking = false;
+    const paseo = inProcessPaseo({
+      now: () => NOW,
+      begin: async (call: InProcessCall) => {
+        if (walking && call.argv[1] === "ls") cli.tick();
+      },
+    });
+    const { host, part, create } = await ready(t, { schedules: [] }, {}, { exec: paseo.exec });
+    assert.equal((await create()).status, 202);
+    const run = addAlphaRun(host, { scheduleId: "a0000001", says });
+    return {
+      host,
+      begin: () => part.stop.begin(),
+      fire: async () => {
+        walking = true;
+        await host.fire("agent.turn.after", turnAfter(run));
+      },
+    };
   };
-};
 
 test("SR11: an agent schedule's report run sends no push once the stop has begun, also when it begins during a read of Paseo's schedule list", async (t) => {
   // A stop that ends the first decision's list read leaves the run as one of no enabled schedule: no line then.

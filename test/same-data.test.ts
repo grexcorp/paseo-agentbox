@@ -23,18 +23,42 @@ const PAIRS: ReadonlyArray<readonly [unknown, unknown]> = [
   // Arrays: by length and order.
   [[], []],
   [[], {}],
-  [[1, 2], [1, 2]],
-  [[1, 2], [2, 1]],
+  [
+    [1, 2],
+    [1, 2],
+  ],
+  [
+    [1, 2],
+    [2, 1],
+  ],
   [[1], [1, 2]],
   [[1, 2], [1]],
-  [[1, [2, { a: 3 }]], [1, [2, { a: 4 }]]],
+  [
+    [1, [2, { a: 3 }]],
+    [1, [2, { a: 4 }]],
+  ],
   [{ length: 0 }, []],
   [{ 0: "x" }, ["x"]],
   // Maps: by size and keys, in any order.
   [new Map(), new Map()],
   [new Map([["a", 1]]), new Map([["a", 1]])],
-  [new Map([["a", 1], ["b", 2]]), new Map([["b", 2], ["a", 1]])],
-  [new Map([["a", 1]]), new Map([["a", 1], ["b", 2]])],
+  [
+    new Map([
+      ["a", 1],
+      ["b", 2],
+    ]),
+    new Map([
+      ["b", 2],
+      ["a", 1],
+    ]),
+  ],
+  [
+    new Map([["a", 1]]),
+    new Map([
+      ["a", 1],
+      ["b", 2],
+    ]),
+  ],
   [new Map([["a", 1]]), new Map([["b", 1]])],
   [new Map([["a", undefined]]), new Map([["b", undefined]])],
   [new Map([["a", { rect: { x: 1 } }]]), new Map([["a", { rect: { x: 1 } }]])],
@@ -44,11 +68,17 @@ const PAIRS: ReadonlyArray<readonly [unknown, unknown]> = [
   [new Map(), []],
   // Objects: by all own keys, in any order.
   [{}, {}],
-  [{ a: 1, b: 2 }, { b: 2, a: 1 }],
+  [
+    { a: 1, b: 2 },
+    { b: 2, a: 1 },
+  ],
   [{ a: 1 }, { a: 1, b: 2 }],
   [{ a: 1, b: 2 }, { a: 1 }],
   [{ a: undefined }, {}],
-  [{ a: undefined, b: 1 }, { c: undefined, b: 1 }],
+  [
+    { a: undefined, b: 1 },
+    { c: undefined, b: 1 },
+  ],
   [{ a: null }, { a: undefined }],
   [{}, { a: undefined }],
   [{ a: undefined }, { a: undefined }],
@@ -58,9 +88,18 @@ const PAIRS: ReadonlyArray<readonly [unknown, unknown]> = [
   [true, true],
   [undefined, undefined],
   ["", ""],
-  [[1, [2, { a: 3 }]], [1, [2, { a: 3 }]]],
-  [{ edges: [{ from: "a", slot: null }], nodes: new Map([["a", { column: "accounts" }]]) }, { edges: [{ from: "a", slot: null }], nodes: new Map([["a", { column: "accounts" }]]) }],
-  [{ edges: [{ from: "a", slot: null }], nodes: new Map([["a", { column: "accounts" }]]) }, { edges: [{ from: "a", slot: 0 }], nodes: new Map([["a", { column: "accounts" }]]) }],
+  [
+    [1, [2, { a: 3 }]],
+    [1, [2, { a: 3 }]],
+  ],
+  [
+    { edges: [{ from: "a", slot: null }], nodes: new Map([["a", { column: "accounts" }]]) },
+    { edges: [{ from: "a", slot: null }], nodes: new Map([["a", { column: "accounts" }]]) },
+  ],
+  [
+    { edges: [{ from: "a", slot: null }], nodes: new Map([["a", { column: "accounts" }]]) },
+    { edges: [{ from: "a", slot: 0 }], nodes: new Map([["a", { column: "accounts" }]]) },
+  ],
 ];
 
 test("sameData: on plain data (arrays without holes, Maps with primitive keys, objects by their string keys) it decides as isDeepStrictEqual: arrays by length and order, Maps by size and keys, objects by all own keys, primitives by Object.is", () => {
@@ -128,8 +167,19 @@ const SIZES: ReadonlyArray<[number, number]> = [
 
 test("sameData: its work is linear in the size of the data: two equal lists and Maps of 100,000 entries each, twice a map's at the schema's limits", () => {
   const data = (n: number) => {
-    const edges = Array.from({ length: n }, (_, i) => ({ from: `a${i}`, to: `p${i}`, kind: "account", slot: i % 3, strong: false }));
-    const nodes = new Map(Array.from({ length: n }, (_, i): [string, unknown] => [`p${i}`, { column: "projects", rect: { x: 0, y: i, width: 200, height: 32 } }]));
+    const edges = Array.from({ length: n }, (_, i) => ({
+      from: `a${i}`,
+      to: `p${i}`,
+      kind: "account",
+      slot: i % 3,
+      strong: false,
+    }));
+    const nodes = new Map(
+      Array.from({ length: n }, (_, i): [string, unknown] => [
+        `p${i}`,
+        { column: "projects", rect: { x: 0, y: i, width: 200, height: 32 } },
+      ]),
+    );
     return [{ edges, nodes, ratio: 2 }, structuredClone({ edges, nodes, ratio: 2 })] as const;
   };
   underOnLongList("sameData", "entries in each list", SIZES, data, ([a, b]) => assert.ok(sameData(a, b)));

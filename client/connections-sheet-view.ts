@@ -155,7 +155,8 @@ interface Offered {
 const offered = (options: Option[]): Offered => ({ options, values: new Set(options.map((o) => o.value)) });
 
 /** The options, with `value` as its own option when they do not offer it (and it is not empty). */
-const keep = (from: Offered, value: string): Option[] => (value === "" || from.values.has(value) ? from.options : [...from.options, { value, label: value }]);
+const keep = (from: Offered, value: string): Option[] =>
+  value === "" || from.values.has(value) ? from.options : [...from.options, { value, label: value }];
 
 /** A provider of Paseo's lists with its models and modes by ID and its options, the first where an ID comes twice, as `find` gives it. */
 interface ProviderEntry {
@@ -191,7 +192,9 @@ function providerIndex(lists: Lists | null): ProviderIndex {
         provider,
         models: firstBy(provider.models, (m) => m.id),
         modes: firstBy(provider.modes, (m) => m.id),
-        modelOptions: offered(provider.models.map((m) => ({ value: m.id, label: m.isDefault ? `${m.label} (default)` : m.label }))),
+        modelOptions: offered(
+          provider.models.map((m) => ({ value: m.id, label: m.isDefault ? `${m.label} (default)` : m.label })),
+        ),
         modeOptions: offered(provider.modes.map((m) => ({ value: m.id, label: m.label }))),
       };
       entries.set(id, entry);
@@ -200,7 +203,10 @@ function providerIndex(lists: Lists | null): ProviderIndex {
   };
 }
 
-function optionsOf(index: ProviderIndex, agent: RouteAgent): { providers: Option[]; models: Option[]; modes: Option[] } {
+function optionsOf(
+  index: ProviderIndex,
+  agent: RouteAgent,
+): { providers: Option[]; models: Option[]; modes: Option[] } {
   const provider = index.get(agent.provider);
   const none = offered([]);
   return {
@@ -211,7 +217,10 @@ function optionsOf(index: ProviderIndex, agent: RouteAgent): { providers: Option
 }
 
 /** The provider's options, its models' and its modes', from Paseo's lists; a value not offered stays as its own option. */
-export function agentOptions(lists: Lists | null, agent: RouteAgent): { providers: Option[]; models: Option[]; modes: Option[] } {
+export function agentOptions(
+  lists: Lists | null,
+  agent: RouteAgent,
+): { providers: Option[]; models: Option[]; modes: Option[] } {
   return optionsOf(providerIndex(lists), agent);
 }
 
@@ -248,7 +257,11 @@ function firstAgent(lists: Lists): RouteAgent | null {
  * `useProjects`) hold, sorted; none while that list is not read or its last read failed, so a list still loading, not
  * readable or older than a project made since never makes a project look removed.
  */
-export function removedProjects(messages: MessagesSettings, lists: Known<Lists>, projects: readonly TabProject[]): string[] {
+export function removedProjects(
+  messages: MessagesSettings,
+  lists: Known<Lists>,
+  projects: readonly TabProject[],
+): string[] {
   if (lists.state !== "read") return [];
   const listed = new Set([...lists.value.projects.map((p) => p.projectId), ...projects.map((p) => p.id)]);
   // The empty ID a document may hold too, as Switchboard listed it, so its settings can be removed.
@@ -259,7 +272,11 @@ export function removedProjects(messages: MessagesSettings, lists: Known<Lists>,
  * Why Remove Its Settings waits: Paseo's project list is not read or still lists the project, or its agent schedules
  * are still listed or that list is not read; null when it need not (Switchboard's Remove of a removed project).
  */
-export function removeWaits(projectId: string, lists: Known<Lists>, schedules: Known<AgentSchedulesAnswer>): string | null {
+export function removeWaits(
+  projectId: string,
+  lists: Known<Lists>,
+  schedules: Known<AgentSchedulesAnswer>,
+): string | null {
   // Called with the settled reads (`SheetInputs.settled`), never with an answer shown while it is read again.
   if (lists.state !== "read") return T.removeWaitsProjects;
   if (lists.value.projects.some((p) => p.projectId === projectId)) return T.removeWaitsListed;
@@ -268,7 +285,10 @@ export function removeWaits(projectId: string, lists: Known<Lists>, schedules: K
 }
 
 /** A limit typed into its field: the number, or why it can't be kept (out of its range or not a whole number). */
-export function limitValue(field: keyof typeof AGENT_SCHEDULE_BOUNDS, text: string): { value: number } | { problem: string } {
+export function limitValue(
+  field: keyof typeof AGENT_SCHEDULE_BOUNDS,
+  text: string,
+): { value: number } | { problem: string } {
   const { min, max } = AGENT_SCHEDULE_BOUNDS[field];
   const value = Number(text.trim());
   return /^\d+$/.test(text.trim()) && value >= min && value <= max ? { value } : { problem: T.bounds(min, max) };
@@ -302,7 +322,10 @@ function endsWords(expiresAt: string): string | null {
   return Number.isNaN(at) ? null : T.ends(dayClock(at));
 }
 
-function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>): { lines: ScheduleLine[]; note: string | null } {
+function scheduleLines(
+  projectId: string,
+  schedules: Known<AgentSchedulesAnswer>,
+): { lines: ScheduleLine[]; note: string | null } {
   if (schedules.state === "reading") return { lines: [], note: T.schedulesReading };
   if (schedules.state === "failed") return { lines: [], note: T.schedulesUnread };
   if (!schedules.value.usable) return { lines: [], note: T.schedulesUnusable };
@@ -323,7 +346,9 @@ function scheduleLines(projectId: string, schedules: Known<AgentSchedulesAnswer>
  * Add the Service's change with its refusal in the sheet's words (`addRefused`): the one wording of its preview and of
  * its toast, which name no control the sheet does not have.
  */
-export function addServiceWorded(change: (doc: VaultSettings) => Changed<VaultSettings, AddServiceProblem>): (doc: VaultSettings) => Changed<VaultSettings> {
+export function addServiceWorded(
+  change: (doc: VaultSettings) => Changed<VaultSettings, AddServiceProblem>,
+): (doc: VaultSettings) => Changed<VaultSettings> {
   return (doc) => {
     const changed = change(doc);
     return { values: changed.values, problem: changed.problem === null ? null : T.addRefused(changed.problem) };
@@ -338,7 +363,11 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const title = project?.title ?? idLabel(id);
   const lists = inputs.lists.state === "read" ? inputs.lists.value : null;
   const index = providerIndex(lists);
-  const notice = !editable ? { text: lockedText(phase), jump: "messages" as const } : !messages.stage2Enabled ? { text: PHASE_TEXTS.messagesOff, jump: "messages" as const } : null;
+  const notice = !editable
+    ? { text: lockedText(phase), jump: "messages" as const }
+    : !messages.stage2Enabled
+      ? { text: PHASE_TEXTS.messagesOff, jump: "messages" as const }
+      : null;
 
   const own = Object.hasOwn(messages.agentSchedules, id) ? messages.agentSchedules[id]! : AGENT_SCHEDULE_DEFAULTS;
   const schedulesOn = agentScheduleRules(messages, id) !== null;
@@ -357,7 +386,10 @@ export function sheetView(inputs: SheetInputs): SheetView {
   // Why the service can't be added: the write itself, tried on the document as read, so the button says before it is
   // pressed every refusal the write would give.
   const lacking =
-    service !== null && project !== undefined && inputs.vault.state === "read" && lacksService(inputs.vault.value, id, service)
+    service !== null &&
+    project !== undefined &&
+    inputs.vault.state === "read" &&
+    lacksService(inputs.vault.value, id, service)
       ? {
           text: T.lacking(title, service),
           problem:
@@ -365,7 +397,8 @@ export function sheetView(inputs: SheetInputs): SheetView {
               ? T.catalogReading
               : catalog.state === "failed"
                 ? T.catalogUnread
-                : addServiceWorded((doc) => addSingleService(doc, id, service, catalog.value))(inputs.vault.value).problem,
+                : addServiceWorded((doc) => addSingleService(doc, id, service, catalog.value))(inputs.vault.value)
+                    .problem,
         }
       : null;
   // The project's rules for schedules set by agents are kept in a record by project, which has a cap.
@@ -382,7 +415,13 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const newAgent = lists === null ? null : firstAgent(lists);
   /** Why Paseo's providers offer no agent to start now; null while they offer one. */
   const providersProblem =
-    inputs.lists.state === "reading" ? T.listsReading : inputs.lists.state === "failed" ? T.listsUnread : newAgent === null ? T.noProvider : null;
+    inputs.lists.state === "reading"
+      ? T.listsReading
+      : inputs.lists.state === "failed"
+        ? T.listsUnread
+        : newAgent === null
+          ? T.noProvider
+          : null;
   const addProblem = !canAddRoute(messages) ? T.full : providersProblem;
 
   // The projects it may message: every other listed project with a root path, then those it has a route to that have
@@ -423,36 +462,46 @@ export function sheetView(inputs: SheetInputs): SheetView {
           : addProblem,
   };
   const approveProblem =
-    own.allowed.length >= MAX_APPROVED ? sentence(ROUTE_WRITE_TEXTS.approvedFull) : (rulesProblem ?? (lists === null ? providersProblem : null));
+    own.allowed.length >= MAX_APPROVED
+      ? sentence(ROUTE_WRITE_TEXTS.approvedFull)
+      : (rulesProblem ?? (lists === null ? providersProblem : null));
 
   // In the ticks' order, so Details names the routes as the list above does.
-  const routes: RouteDetail[] = ticks.flatMap((t) => outTo.get(t.id) ?? []).map((r) => {
-    const rules = rulesTo.get(r.to.id)!;
-    const rule = rules[0]!;
-    const agent = { provider: rule.provider, model: rule.model, mode: rule.mode };
-    return {
-      to: r.to.id,
-      title: r.to.title,
-      agent,
-      archive: rule.archiveWhenDone,
-      ...optionsOf(index, agent),
-      locked: rules.length > 1 ? T.twoRules : null,
-    };
-  });
+  const routes: RouteDetail[] = ticks
+    .flatMap((t) => outTo.get(t.id) ?? [])
+    .map((r) => {
+      const rules = rulesTo.get(r.to.id)!;
+      const rule = rules[0]!;
+      const agent = { provider: rule.provider, model: rule.model, mode: rule.mode };
+      return {
+        to: r.to.id,
+        title: r.to.title,
+        agent,
+        archive: rule.archiveWhenDone,
+        ...optionsOf(index, agent),
+        locked: rules.length > 1 ? T.twoRules : null,
+      };
+    });
 
   return {
     title,
     notice,
     editable,
     removed: removedProjects(messages, inputs.listsLatest, projects).includes(id)
-      ? { text: T.removedText, summary: leftOf(messages, id, projects, recorded(id, inputs.schedules)), waits: removeWaits(id, inputs.settled.lists, inputs.settled.schedules) }
+      ? {
+          text: T.removedText,
+          summary: leftOf(messages, id, projects, recorded(id, inputs.schedules)),
+          waits: removeWaits(id, inputs.settled.lists, inputs.settled.schedules),
+        }
       : null,
     lacking,
     ticks,
     addProblem,
     newAgent,
     schedulesOn,
-    schedulesHint: schedulesOn ? T.agentSchedulesOn(own.cap, own.minIntervalMinutes, own.maxExpiryDays) : T.agentSchedulesOff,
+    schedulesHint: schedulesOn
+      ? T.agentSchedulesOn(own.cap, own.minIntervalMinutes, own.maxExpiryDays)
+      : T.agentSchedulesOff,
     rulesProblem,
     routes,
     within,
@@ -488,7 +537,12 @@ function recorded(projectId: string, schedules: Known<AgentSchedulesAnswer>): nu
  * projects it may message and receives from (by their titles, itself left out), its switch within it, and its schedules
  * set by agents with how many Paseo lists of its cap (`recorded`, null while that list is not read).
  */
-export function leftOf(messages: MessagesSettings, projectId: string, projects: readonly TabProject[], recorded: number | null): string {
+export function leftOf(
+  messages: MessagesSettings,
+  projectId: string,
+  projects: readonly TabProject[],
+  recorded: number | null,
+): string {
   return leftLine(messages, leftIndex(messages, projects), projectId, recorded);
 }
 
@@ -516,7 +570,9 @@ function leftLine(messages: MessagesSettings, index: LeftIndex, projectId: strin
     const shown = [...new Set(ids.filter((id) => id !== projectId).map(name))].sort((a, b) => a.localeCompare(b));
     return shown.length === 0 ? T.left.none : shown.join(", ");
   };
-  const own = Object.hasOwn(messages.agentSchedules, projectId) ? messages.agentSchedules[projectId]! : AGENT_SCHEDULE_DEFAULTS;
+  const own = Object.hasOwn(messages.agentSchedules, projectId)
+    ? messages.agentSchedules[projectId]!
+    : AGENT_SCHEDULE_DEFAULTS;
   return [
     T.left.to(names(index.to.get(projectId) ?? [])),
     T.left.from(names(index.from.get(projectId) ?? [])),
@@ -526,7 +582,11 @@ function leftLine(messages: MessagesSettings, index: LeftIndex, projectId: strin
 }
 
 /** Each removed project (`removedProjects`) with what is left of it (`leftOf`, its schedules not counted), for the screen's card. */
-export function removedLines(messages: MessagesSettings, lists: Known<Lists>, projects: readonly TabProject[]): Array<{ id: string; left: string }> {
+export function removedLines(
+  messages: MessagesSettings,
+  lists: Known<Lists>,
+  projects: readonly TabProject[],
+): Array<{ id: string; left: string }> {
   const removed = removedProjects(messages, lists, projects);
   if (removed.length === 0) return [];
   // One index of the rules and the titles for all of them: not a walk over the rules and the projects per removed project.

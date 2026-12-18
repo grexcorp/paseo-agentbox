@@ -31,7 +31,10 @@ export function refusedAtKeyCost(name: string, value: object, refuse: () => bool
   };
   let [keys, ms] = [Infinity, Infinity];
   for (let i = 0; i < 5; i++) {
-    keys = Math.min(keys, timed(() => Object.keys(value).length));
+    keys = Math.min(
+      keys,
+      timed(() => Object.keys(value).length),
+    );
     ms = Math.min(ms, timed(refuse));
   }
   assert.ok(ms <= 2 * keys + 10, `${name}: ${ms.toFixed(0)} ms, listing its keys ${keys.toFixed(0)} ms`);

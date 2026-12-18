@@ -9,7 +9,10 @@ import { propertyOptions } from "./property";
 
 /** Text of the characters the helpers tell apart: ASCII whitespace, other whitespace, slashes, a surrogate pair. */
 const text = fc
-  .array(fc.constantFrom(" ", "\t", "\n", "\v", "\f", "\r", "\u00a0", "\u2028", "\ufeff", "/", "a", "Z", ".", "\u{1F600}"), { maxLength: 24 })
+  .array(
+    fc.constantFrom(" ", "\t", "\n", "\v", "\f", "\r", "\u00a0", "\u2028", "\ufeff", "/", "a", "Z", ".", "\u{1F600}"),
+    { maxLength: 24 },
+  )
   .map((parts) => parts.join(""));
 
 test("trimAscii takes exactly the ASCII whitespace `\\s` takes at both ends, and nothing else", () => {
@@ -51,6 +54,14 @@ test("boundText keeps text up to its bound as it is, and cuts longer text to its
 
 test("the helpers are linear: up to 1e6 characters of what each takes, between two words, under 100 ms each", () => {
   underOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii);
-  underOnLongText("withoutTrailing", (n) => `x${"/".repeat(n)}y/`, (t) => withoutTrailing(t, "/"));
-  underOnLongText("boundText", (n) => "x".repeat(n), (t) => boundText(t, 64 * 1024));
+  underOnLongText(
+    "withoutTrailing",
+    (n) => `x${"/".repeat(n)}y/`,
+    (t) => withoutTrailing(t, "/"),
+  );
+  underOnLongText(
+    "boundText",
+    (n) => "x".repeat(n),
+    (t) => boundText(t, 64 * 1024),
+  );
 });

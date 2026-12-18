@@ -41,7 +41,9 @@ async function readyWith(t: TestContext, rules: Record<string, unknown>, inProce
 test("a rate limit one past its bounds, 0 or 1001, makes the settings document invalid: nothing listens and stage 1 archives nothing", async (t) => {
   for (const rateLimitPerHour of [0, 1001]) {
     await t.test(String(rateLimitPerHour), async (t) => {
-      const { host, port, settle, create, cli } = await ready(t, { schedules: [{ scheduleId: "sched-1", push: true }] });
+      const { host, port, settle, create, cli } = await ready(t, {
+        schedules: [{ scheduleId: "sched-1", push: true }],
+      });
       assert.equal(await listening(port), true, "listening on the valid document");
       await settle({ rateLimitPerHour });
       assert.equal(await listening(port), false, "the listener is closed");
@@ -101,7 +103,13 @@ test("a minimum interval one past its bounds, 4 or 10081 minutes, does not parse
   for (const minIntervalMinutes of [4, 10081]) {
     await t.test(String(minIntervalMinutes), async (t) => {
       const { host, create, cli, port } = await readyWith(t, { minIntervalMinutes });
-      await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 9 * * 1", expiresIn: "30d" }), 404, `interval ${minIntervalMinutes}`, port);
+      await refusedWithoutCli(
+        cli,
+        await create({ ...VALID, cron: "0 9 * * 1", expiresIn: "30d" }),
+        404,
+        `interval ${minIntervalMinutes}`,
+        port,
+      );
       assert.equal(lastDecision(host).reason, "stage3-off", lastDecision(host).line);
     });
   }

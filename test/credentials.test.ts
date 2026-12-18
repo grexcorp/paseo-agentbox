@@ -61,7 +61,10 @@ function start(settings: Record<string, unknown> = {}) {
 test("stored credentials land in private files and only their paths come back", async () => {
   const { h, stop, dataDir, logs } = start();
   assert.equal((await h.rpc("agent-vault.credentials", {})).storedAt, null);
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: ` ${CLIENT_ID} `, clientSecret: CLIENT_SECRET + "\n" });
+  const stored = await h.rpc("agent-vault.credentials.save", {
+    clientId: ` ${CLIENT_ID} `,
+    clientSecret: CLIENT_SECRET + "\n",
+  });
   const dir = join(dataDir, "credentials");
   assert.deepEqual(Object.keys(stored).sort(), ["clientIdFile", "clientSecretFile", "storedAt", "unrevoked"]);
   assert.equal(stored.clientIdFile, join(dir, "client-id"));
@@ -137,7 +140,10 @@ test("malformed values are refused without repeating them", async () => {
     h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: "two words" }),
     (error: Error) => /client secret looks wrong/.test(error.message) && !error.message.includes("two words"),
   );
-  await assert.rejects(h.rpc("agent-vault.credentials.save", { clientId: "", clientSecret: CLIENT_SECRET }), /client ID/);
+  await assert.rejects(
+    h.rpc("agent-vault.credentials.save", { clientId: "", clientSecret: CLIENT_SECRET }),
+    /client ID/,
+  );
   await stop();
 });
 
@@ -234,12 +240,22 @@ test("a pair whose save was cut off between its two files is not used, and says 
     writeFileSync(join(dataDir, "credentials", replaced), newValue + "\n", { mode: 0o600 });
     mock.loginAttempts = 0;
     const logs: string[] = [];
-    const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked((m) => logs.push(m)), pruneIntervalMs: 60_000, dataDir });
+    const again = createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv: {},
+      log: boundChecked((m) => logs.push(m)),
+      pruneIntervalMs: 60_000,
+      dataDir,
+    });
     await settle(200);
 
     assert.equal((await open())?.AGENT_VAULT_PROXY, undefined, `${replaced}: no session from a mixed pair`);
     const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
-    assert.match(catalog.error ?? "", /The stored client ID and secret do not belong together; store them again/, replaced);
+    assert.match(
+      catalog.error ?? "",
+      /The stored client ID and secret do not belong together; store them again/,
+      replaced,
+    );
     const test = await h.rpc("agent-vault.test-connection", {});
     const step = test.steps.find((s: { id: string }) => s.id === "credentials");
     assert.equal(step.status, "failed", replaced);
@@ -247,9 +263,14 @@ test("a pair whose save was cut off between its two files is not used, and says 
     assert.equal(mock.loginAttempts, 0, `${replaced}: no login with a mixed pair`);
 
     const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
-    assert.match(status.lastError?.message ?? "", /do not belong together; store them again/, `${replaced}: the panel says so`);
+    assert.match(
+      status.lastError?.message ?? "",
+      /do not belong together; store them again/,
+      `${replaced}: the panel says so`,
+    );
     const text = JSON.stringify([catalog, test, status, await h.rpc("agent-vault.credentials", {})]) + logs.join("\n");
-    for (const secret of [CLIENT_SECRET, CLIENT_ID, newValue]) assert.ok(!text.includes(secret), `${replaced}: nothing secret shown`);
+    for (const secret of [CLIENT_SECRET, CLIENT_ID, newValue])
+      assert.ok(!text.includes(secret), `${replaced}: nothing secret shown`);
     await again();
   }
 });
@@ -265,7 +286,13 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   // The deletion removes the secret first; the plugin ended right after it.
   rmSync(stored.clientSecretFile);
   mock.loginAttempts = 0;
-  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir });
+  const again = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir,
+  });
   await settle(200);
   assert.equal((await open())?.AGENT_VAULT_PROXY, undefined);
   const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
@@ -281,7 +308,13 @@ test("a pair stored before there was a fingerprint is still used", async () => {
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await stop();
   rmSync(join(dataDir, "credentials", "fingerprint"));
-  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir });
+  const again = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir,
+  });
   await settle(200);
   assert.ok((await open())?.AGENT_VAULT_PROXY);
   await again();
@@ -305,7 +338,10 @@ test("a login never sends a client ID and secret that were not stored together, 
   try {
     const store = new CredentialStore(new DataFolder(dir, { land: (write) => write() }));
     const s = { clientIdFile: store.clientIdFile, clientSecretFile: store.clientSecretFile } as Settings;
-    const pairs = [JSON.stringify(["old-id-0123", "old-secret-0123"]), JSON.stringify(["new-id-4567", "new-secret-4567"])];
+    const pairs = [
+      JSON.stringify(["old-id-0123", "old-secret-0123"]),
+      JSON.stringify(["new-id-4567", "new-secret-4567"]),
+    ];
     // Every set of the login's first six reads of these files (a read of the pair takes three: the
     // two files and the fingerprint), so a login that read the pair twice would be caught too.
     for (let mask = 1; mask < 1 << 6; mask++) {

@@ -8,7 +8,15 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { Server } from "node:net";
 import { join } from "node:path";
-import { agentSchedulesRpc, instructionsRpc, listenerStatusRpc, listsRpc, pairNotesRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import {
+  agentSchedulesRpc,
+  instructionsRpc,
+  listenerStatusRpc,
+  listsRpc,
+  pairNotesRpc,
+  setTokenRpc,
+  tokenStatusRpc,
+} from "../shared/switchboard/rpc";
 import { createHost, type Host } from "./switchboard/harness";
 import { TOKEN, dataDir, freePort, start, type Started } from "./switchboard/stage2";
 
@@ -29,7 +37,10 @@ test("the token RPC when the hash cannot be stored: the log line gives the error
   await host.rpc(tokenStatusRpc.name, {});
   mkdirSync(join(dataDir(host), "token-sha256", "in-the-way"), { recursive: true });
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), /could not be stored/);
-  assert.match(lineWith(host, "agent-vault.sb.token.set failed"), /^switchboard: agent-vault\.sb\.token\.set failed: error \(E[A-Z]+\)$/);
+  assert.match(
+    lineWith(host, "agent-vault.sb.token.set failed"),
+    /^switchboard: agent-vault\.sb\.token\.set failed: error \(E[A-Z]+\)$/,
+  );
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
 });
 
@@ -46,7 +57,8 @@ async function settled(t: TestContext, host: Host = createHost()): Promise<Start
 }
 
 /** An error as Paseo or Node might raise it: the canary in its message, and a code when given. */
-const marked = (code?: string) => Object.assign(new Error(`something failed, ${CANARY}`), code === undefined ? {} : { code });
+const marked = (code?: string) =>
+  Object.assign(new Error(`something failed, ${CANARY}`), code === undefined ? {} : { code });
 
 test("settings that cannot be applied: the log line gives the error's code, not its message", async (t) => {
   const host = createHost();
@@ -65,7 +77,10 @@ test("settings that cannot be applied: the log line gives the error's code, not 
   await settled(t, host);
   broken.on = true;
   await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() });
-  assert.equal(lineWith(host, "the settings could not be applied"), "switchboard: the settings could not be applied, stage 2 is off: error (E_STATE)");
+  assert.equal(
+    lineWith(host, "the settings could not be applied"),
+    "switchboard: the settings could not be applied, stage 2 is off: error (E_STATE)",
+  );
   assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
   // The status the screen shows: the reason, no code.
   const { text: _text, ...status } = await host.rpc(listenerStatusRpc.name, {});
@@ -89,7 +104,10 @@ for (const [what, code, logged] of [
     });
     await host.setSettings(on(port));
     listen.mock.restore();
-    assert.equal(lineWith(host, "cannot listen"), `switchboard: cannot listen on 127.0.0.1:${port}, the listener stays off: ${logged}`);
+    assert.equal(
+      lineWith(host, "cannot listen"),
+      `switchboard: cannot listen on 127.0.0.1:${port}, the listener stays off: ${logged}`,
+    );
     assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
   });
 }
@@ -109,7 +127,10 @@ test("an error of the running listener: the log line gives the error's code, not
   assert.equal(servers.length, 1, "the part's listener");
   lineWith(host, `listening on 127.0.0.1:${port}`);
   servers[0]!.emit("error", marked("EMFILE"));
-  assert.equal(lineWith(host, `listener on 127.0.0.1:${port}`), `switchboard: listener on 127.0.0.1:${port}: error (EMFILE)`);
+  assert.equal(
+    lineWith(host, `listener on 127.0.0.1:${port}`),
+    `switchboard: listener on 127.0.0.1:${port}: error (EMFILE)`,
+  );
   assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
 });
 

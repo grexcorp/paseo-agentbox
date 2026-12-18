@@ -23,8 +23,25 @@ import {
 import { fakeReads, fakeRequestReads } from "./switchboard/fake-reads";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { answer, prompt, type FakeProject, type Host, type PartOptions } from "./switchboard/harness";
-import { active, addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./switchboard/runs";
-import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
+import {
+  active,
+  addRun,
+  archivedWorkspaces,
+  duringRunRecordWrite,
+  start as startStage1,
+  turnAfter,
+} from "./switchboard/runs";
+import {
+  TOKEN,
+  addAgent,
+  badgeOf,
+  duringCreate,
+  freePort,
+  listenOnFreePort,
+  send,
+  start,
+  waitFor,
+} from "./switchboard/stage2";
 import { ALPHA, ALPHA_ON, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
 
 // ---- stage 1 ----
@@ -40,7 +57,10 @@ test("a schedule disabled while a report run's run record is written: no push fo
 test("push turned off while a report run's run record is written: no push", async (t) => {
   const host = await startStage1(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringRunRecordWrite(host, () => void host.setSettings(active({ schedules: [{ scheduleId: "sched-1", push: false }] })));
+  duringRunRecordWrite(
+    host,
+    () => void host.setSettings(active({ schedules: [{ scheduleId: "sched-1", push: false }] })),
+  );
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, [], "pushed although the owner turned the push off");
 });
@@ -60,7 +80,10 @@ test("a schedule disabled while a silent run is archived: its workspace is not a
   };
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedWorkspaces(host), [], "workspace archived although the schedule was no longer enabled");
-  assert.ok(host.logs.some((line) => line.includes("workspace not archived") && line.includes("(schedule-not-enabled)")), host.logs.join("\n"));
+  assert.ok(
+    host.logs.some((line) => line.includes("workspace not archived") && line.includes("(schedule-not-enabled)")),
+    host.logs.join("\n"),
+  );
 });
 
 // Paseo reloads an archived agent in history mode for a timeline read and rebuilds its timeline from
@@ -68,7 +91,11 @@ test("a schedule disabled while a silent run is archived: its workspace is not a
 // timeline, read before its archive, stands for the decision before the workspace archive.
 test("a silent run whose timeline Paseo rebuilds after its archive: its workspace is still archived", async (t) => {
   const rebuilt: Array<[string, (host: Host) => void]> = [
-    ["with another turn ID", (host) => void (host.agents.get("run-1")!.timeline = [prompt("Write the status report.", "t9"), answer("silent", "t9")])],
+    [
+      "with another turn ID",
+      (host) =>
+        void (host.agents.get("run-1")!.timeline = [prompt("Write the status report.", "t9"), answer("silent", "t9")]),
+    ],
     ["not at all: the read fails", (host) => void (host.agents.get("run-1")!.timeline = "unreadable")],
   ];
   for (const [what, rebuild] of rebuilt) {
@@ -88,7 +115,11 @@ test("a silent run whose timeline Paseo rebuilds after its archive: its workspac
       };
       await host.fire("agent.turn.after", turnAfter(run));
       assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"], host.logs.join("\n"));
-      assert.equal(host.ops("agent.timeline").length, 2, "the timeline is read before the run record and before the run's archive only");
+      assert.equal(
+        host.ops("agent.timeline").length,
+        2,
+        "the timeline is read before the run record and before the run's archive only",
+      );
     });
   }
 });
@@ -96,11 +127,24 @@ test("a silent run whose timeline Paseo rebuilds after its archive: its workspac
 // ---- stage 2 ----
 
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 
 /** Stage 2 on and listening with A → B allowed, a token set, agent-1 in Alpha. */
 async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: PartOptions["deps"] = {}) {
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100, ...over };
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B],
+    rateLimitPerHour: 100,
+    ...over,
+  };
   const { host } = await start(t, initial, deps);
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
@@ -152,7 +196,10 @@ test("a replying agent archived while its reply waits in its project's queue: th
   await waitFor(() => host.ops("agent.send").some((c) => c.id === "agent-1"), "first reply send");
   const looked = host.ops("agent.refresh").filter((c) => c.id === holder).length;
   const second = post({ text: "second reply, holder archived" }, "/reply", holder);
-  await waitFor(() => host.ops("agent.refresh").filter((c) => c.id === holder).length > looked, "second reply identified");
+  await waitFor(
+    () => host.ops("agent.refresh").filter((c) => c.id === holder).length > looked,
+    "second reply identified",
+  );
   host.agents.get(holder)!.archivedAt = "2026-12-05T10:00:01.000Z";
   host.hang.send = false;
   await first;
@@ -199,21 +246,32 @@ test("stage 3 turned off during the ls before the delete of a DELETE /schedules/
   assert.equal(answer.status, 404);
   assert.equal(answer.body, (await identityRefusal(port)).body);
   assert.deepEqual(calls("delete"), [], "deleted although stage 3 was off");
-  assert.deepEqual(paseo.schedules.map((s) => s.id), ["a0000001"]);
+  assert.deepEqual(
+    paseo.schedules.map((s) => s.id),
+    ["a0000001"],
+  );
 });
 
 test("the sender archived during the ls before the delete of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
   const { host, paseo, calls, remove, duringList } = await withSlowList(t);
-  const answer = await duringList(remove("a0000001"), () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
+  const answer = await duringList(
+    remove("a0000001"),
+    () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"),
+  );
   assert.equal(answer.status, 404);
   assert.deepEqual(calls("delete"), [], "deleted for an archived sender");
-  assert.deepEqual(paseo.schedules.map((s) => s.id), ["a0000001"]);
+  assert.deepEqual(
+    paseo.schedules.map((s) => s.id),
+    ["a0000001"],
+  );
 });
 
 test("stage-3 rules changed during the cap's ls: the create, checked on the rules read before, is refused, no CLI create", async (t) => {
   const { host, calls, create, settle, duringList } = await withSlowList(t);
   // The owner raises the cap; the decision's last settings read no longer shows the rules it checked.
-  const answer = await duringList(create({ ...VALID, cron: "0 18 * * *" }), () => settle({ agentSchedules: alphaWith({ cap: 5 }) }));
+  const answer = await duringList(create({ ...VALID, cron: "0 18 * * *" }), () =>
+    settle({ agentSchedules: alphaWith({ cap: 5 }) }),
+  );
   assert.equal(answer.status, 404);
   assert.equal(calls("create").length, 1);
   assert.ok(host.logs.some((l) => l.includes(": 404 (rule-changed); refused before paseo schedule create")));
@@ -221,7 +279,10 @@ test("stage-3 rules changed during the cap's ls: the create, checked on the rule
 
 test("turned off while paseo schedule create runs: the schedule stays, the owner's push is not sent", async (t) => {
   let during: () => Promise<unknown> = async () => undefined;
-  const paseo = inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async (call) => void (call.argv[1] === "create" ? await during() : undefined) });
+  const paseo = inProcessPaseo({
+    now: () => "2026-12-05T10:00:00.000Z",
+    begin: async (call) => void (call.argv[1] === "create" ? await during() : undefined),
+  });
   const { host, create, settle } = await readyStage3(t, {}, {}, { exec: paseo.exec });
   // The owner moves the job back while the create is under way; the push is decided after it.
   during = () => settle({ activeIn: "not-here" });
@@ -237,11 +298,29 @@ test("turned off while paseo schedule create runs: the schedule stays, the owner
 const NOW_TIME = "2026-12-05T10:00:00.000Z";
 const SECRET = Buffer.alloc(32, 7);
 /** The rule from `from` to `to`. */
-const pair = (from: FakeProject, to: FakeProject) => ({ fromProject: from.projectId, toProject: to.projectId, provider: "claude", model: "opus", mode: "plan" });
+const pair = (from: FakeProject, to: FakeProject) => ({
+  fromProject: from.projectId,
+  toProject: to.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+});
 /** Messages and replies between Alpha and Beta, Alpha's agent schedules on, the job here. */
-const OPEN_SETTINGS = settingsSchema.parse({ activeIn: "agent-vault", stage2Enabled: true, pairs: [pair(ALPHA, BETA), pair(BETA, ALPHA)], agentSchedules: ALPHA_ON });
+const OPEN_SETTINGS = settingsSchema.parse({
+  activeIn: "agent-vault",
+  stage2Enabled: true,
+  pairs: [pair(ALPHA, BETA), pair(BETA, ALPHA)],
+  agentSchedules: ALPHA_ON,
+});
 /** The thread record agent-1 in Alpha holds: a message from agent-0 in Beta, replied to once. */
-const HELD = sealThread(SECRET, "agent-1", { v: 1, fromAgent: "agent-0", fromProject: BETA.projectId, toProject: ALPHA.projectId, created: NOW_TIME, replies: 1 });
+const HELD = sealThread(SECRET, "agent-1", {
+  v: 1,
+  fromAgent: "agent-0",
+  fromProject: BETA.projectId,
+  toProject: ALPHA.projectId,
+  created: NOW_TIME,
+  replies: 1,
+});
 
 /** A schedule of Alpha in Paseo's list, its mark signed with `secret`. */
 const markedRow = (id: string, secret: Buffer): ListedSchedule => ({
@@ -261,10 +340,24 @@ const markedRow = (id: string, secret: Buffer): ListedSchedule => ({
  */
 function tokenReplacedAt(flipAt: number) {
   let settingsReads = 0;
-  const open = (project: FakeProject) => ({ state: "open", project: { id: project.projectId, name: project.name }, metadata: { [THREAD_KEY]: HELD }, agent: {} }) as never;
+  const open = (project: FakeProject) =>
+    ({
+      state: "open",
+      project: { id: project.projectId, name: project.name },
+      metadata: { [THREAD_KEY]: HELD },
+      agent: {},
+    }) as never;
   const reads = fakeRequestReads({
-    projects: async () => ({ ok: true, value: [ALPHA, BETA].map((p) => ({ projectId: p.projectId, projectDisplayName: p.name, projectRootPath: p.rootPath })) as never }),
-    agent: async (id) => (id === "agent-1" ? open(ALPHA) : id === "agent-0" || id === "agent-new" ? open(BETA) : { state: "unknown" }),
+    projects: async () => ({
+      ok: true,
+      value: [ALPHA, BETA].map((p) => ({
+        projectId: p.projectId,
+        projectDisplayName: p.name,
+        projectRootPath: p.rootPath,
+      })) as never,
+    }),
+    agent: async (id) =>
+      id === "agent-1" ? open(ALPHA) : id === "agent-0" || id === "agent-new" ? open(BETA) : { state: "unknown" },
     scheduleList: async () => ({ ok: true, rows: new Map([["a0000001", markedRow("a0000001", SECRET)]]) }),
     settings: async () => {
       settingsReads++;
@@ -293,8 +386,24 @@ function tokenReplacedAt(flipAt: number) {
 const DECISIONS: Record<string, Record<string, (ctx: RequestContext) => Promise<{ ok: boolean; reason?: string }>>> = {
   decideMessage: {
     "a message's create": (ctx) => decideMessage(ctx, BETA.name, { write: "create-agent" }),
-    "a message's record": (ctx) => decideMessage(ctx, BETA.name, { write: "write-record", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
-    "a message's send": (ctx) => decideMessage(ctx, BETA.name, { write: "send-message", made: { agentId: "agent-new", targetProject: BETA.projectId, rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)! } }),
+    "a message's record": (ctx) =>
+      decideMessage(ctx, BETA.name, {
+        write: "write-record",
+        made: {
+          agentId: "agent-new",
+          targetProject: BETA.projectId,
+          rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)!,
+        },
+      }),
+    "a message's send": (ctx) =>
+      decideMessage(ctx, BETA.name, {
+        write: "send-message",
+        made: {
+          agentId: "agent-new",
+          targetProject: BETA.projectId,
+          rule: pairRule(OPEN_SETTINGS, ALPHA.projectId, BETA.projectId)!,
+        },
+      }),
   },
   decideReply: {
     "a reply's count": (ctx) => decideReply(ctx, null),

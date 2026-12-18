@@ -1,7 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc, type CatalogService } from "../shared/rpc";
-import { agentSchedulesRpc, deleteAgentScheduleRpc, instructionsRpc, listsRpc, type Lists } from "../shared/switchboard/rpc";
+import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
+  instructionsRpc,
+  listsRpc,
+  type Lists,
+} from "../shared/switchboard/rpc";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { CATALOG_KEY, SB_AGENT_SCHEDULES_KEY, SB_LISTS_KEY, sbInstructionsKey } from "./keys";
 import type { Known } from "./sb-phase";
@@ -21,9 +27,17 @@ import { known, latest, settled } from "./sb-route-reads";
  * sheet, each time it opens), so a project made since is listed and its sheet never counts it as removed. `lists`
  * for the choices; `latest` for what is gone (none after a read that failed); `settled` for Remove Its Settings.
  */
-export function useSbLists(on: boolean, again = false): { lists: Known<Lists>; latest: Known<Lists>; settled: Known<Lists> } {
+export function useSbLists(
+  on: boolean,
+  again = false,
+): { lists: Known<Lists>; latest: Known<Lists>; settled: Known<Lists> } {
   const getLists = useRpc(listsRpc);
-  const query = useQuery({ queryKey: SB_LISTS_KEY, queryFn: () => getLists({}), enabled: on, ...(again ? { refetchOnMount: "always" as const } : {}) });
+  const query = useQuery({
+    queryKey: SB_LISTS_KEY,
+    queryFn: () => getLists({}),
+    enabled: on,
+    ...(again ? { refetchOnMount: "always" as const } : {}),
+  });
   return { lists: known(query), latest: latest(query), settled: settled(query) };
 }
 
@@ -42,7 +56,8 @@ export function useSheetReads(projectId: string, revision: string | null) {
   });
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
   const listed = known(catalog);
-  const services: Known<readonly CatalogService[]> = listed.state === "read" ? { state: "read", value: listed.value.services } : listed;
+  const services: Known<readonly CatalogService[]> =
+    listed.state === "read" ? { state: "read", value: listed.value.services } : listed;
   return {
     schedules: known(schedules),
     /** The schedule list as Remove Its Settings needs it: never an answer from before shown while it is read again. */

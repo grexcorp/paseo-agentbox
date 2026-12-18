@@ -113,7 +113,17 @@ export function BundlePicker({
     );
   };
 
-  const card = ({ group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer, moreLeftOut }: PickerCard) => {
+  const card = ({
+    group,
+    whole,
+    on,
+    total,
+    segments,
+    leftOut: groupLeftOut,
+    preview,
+    prefer,
+    moreLeftOut,
+  }: PickerCard) => {
     const key = group.bundle ?? "";
 
     if (group.bundle === null) {
@@ -189,7 +199,9 @@ export function BundlePicker({
         ) : null}
         <SettingsAction
           label="Single services"
-          hint={isOpen ? undefined : whole ? "See what the bundle brings, or pick parts of it" : "Pick services one by one"}
+          hint={
+            isOpen ? undefined : whole ? "See what the bundle brings, or pick parts of it" : "Pick services one by one"
+          }
           actionLabel={isOpen ? "Less" : "Choose"}
           onPress={() => toggleOpen(key)}
         />

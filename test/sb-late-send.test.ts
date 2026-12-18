@@ -8,11 +8,27 @@ import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { PartOptions } from "./switchboard/harness";
 import type { FakeProject, Host } from "./switchboard/harness";
-import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
+import {
+  TOKEN,
+  addAgent,
+  badgeOf,
+  duringCreate,
+  freePort,
+  listenOnFreePort,
+  send,
+  start,
+  waitFor,
+} from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 const RECORD = "switchboard/thread";
 /** The time limit for Paseo calls in these tests. */
 const LIMIT_MS = 50;
@@ -22,8 +38,19 @@ const LIMIT_MS = 50;
  * an earlier part ran on, as after a restart of the plugin: same data folder, same keys.
  */
 async function ready(t: TestContext, deps: PartOptions["deps"] = {}, on?: Host) {
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100 };
-  const { host, part, stop } = await start(t, initial, { limits: { paseoCallMs: LIMIT_MS }, ...deps }, on === undefined ? {} : { host: on });
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B],
+    rateLimitPerHour: 100,
+  };
+  const { host, part, stop } = await start(
+    t,
+    initial,
+    { limits: { paseoCallMs: LIMIT_MS }, ...deps },
+    on === undefined ? {} : { host: on },
+  );
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
@@ -36,9 +63,14 @@ async function ready(t: TestContext, deps: PartOptions["deps"] = {}, on?: Host) 
     "x-switchboard-badge": badgeOf(host, agentId),
   });
   /** agent-1 messages Beta. */
-  const message = () => send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }) });
+  const message = () =>
+    send(port, {
+      headers: headers("agent-1"),
+      body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }),
+    });
   /** POST /reply as `agentId`. */
-  const reply = (agentId: string) => send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "The invoice is fine." }) });
+  const reply = (agentId: string) =>
+    send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "The invoice is fine." }) });
   return { host, part, stop, settings, message, reply };
 }
 
@@ -94,7 +126,10 @@ test("an agent create that completes after its time limit: the agent is archived
   await waitFor(() => host.logs.length > before, "the log line");
   const lines = host.logs.slice(before);
   assert.equal(lines.length, 1, lines.join("\n"));
-  assert.match(lines[0]!, /^switchboard: agent created-1 was created for a message after the time limit and was archived$/);
+  assert.match(
+    lines[0]!,
+    /^switchboard: agent created-1 was created for a message after the time limit and was archived$/,
+  );
   assert.deepEqual(host.ops("agent.send"), [], "nothing sent into it");
 });
 
@@ -129,7 +164,9 @@ test("once the stop has begun, an agent create that completes after its time lim
   // The listener's own line about closing comes too; this one is about the agent.
   const about = () => host.logs.slice(before).filter((line) => line.includes("created-1"));
   await waitFor(() => about().length > 0, "the log line");
-  assert.deepEqual(about(), ["switchboard: agent created-1 was created for a message after the time limit and is not archived, the plugin's stop has begun"]);
+  assert.deepEqual(about(), [
+    "switchboard: agent created-1 was created for a message after the time limit and is not archived, the plugin's stop has begun",
+  ]);
   assert.deepEqual(archives(host), []);
 });
 
@@ -152,7 +189,11 @@ test("SX7: an agent left open at the stop after its thread record was written ca
   await first.message().catch(() => undefined);
   await waitFor(() => host.logs.slice(before).some((line) => line.includes("created-1")), "the request's log line");
   assert.equal(host.agents.get("created-1")!.archivedAt, null, "left open");
-  assert.deepEqual(host.ops("agent.send").filter((c) => c.id === "created-1"), [], "it never got the message");
+  assert.deepEqual(
+    host.ops("agent.send").filter((c) => c.id === "created-1"),
+    [],
+    "it never got the message",
+  );
   await first.stop();
   host.paseo.agents.ref = ref;
   const again = await ready(t, {}, host);
@@ -174,12 +215,22 @@ test("SX7: an agent left open at the stop before its thread record was written c
   const again = await ready(t, {}, host);
   const logged = host.logs.length;
   assert.equal((await again.reply("created-1")).status, 404);
-  assert.ok(host.logs.slice(logged).some((line) => line.includes("(no-thread)")), host.logs.slice(logged).join("\n"));
-  assert.deepEqual(host.ops("agent.send").filter((c) => c.id === "agent-1"), []);
+  assert.ok(
+    host.logs.slice(logged).some((line) => line.includes("(no-thread)")),
+    host.logs.slice(logged).join("\n"),
+  );
+  assert.deepEqual(
+    host.ops("agent.send").filter((c) => c.id === "agent-1"),
+    [],
+  );
 });
 
 /** The ways a message is discarded after its thread record was written. */
-const DISCARDS: Array<{ how: string; arrange(host: Host, settings: Record<string, unknown>): void; settle(host: Host): Promise<void> }> = [
+const DISCARDS: Array<{
+  how: string;
+  arrange(host: Host, settings: Record<string, unknown>): void;
+  settle(host: Host): Promise<void>;
+}> = [
   {
     how: "its send fails",
     arrange: (host) => (host.fail.send = true),
@@ -226,7 +277,11 @@ for (const discard of DISCARDS) {
     host.late.send = false;
 
     assert.equal((await reply("created-1")).status, 404);
-    assert.deepEqual(host.ops("agent.send").filter((c) => c.id === "agent-1"), [], "nothing sent to the sender");
+    assert.deepEqual(
+      host.ops("agent.send").filter((c) => c.id === "agent-1"),
+      [],
+      "nothing sent to the sender",
+    );
   });
 }
 

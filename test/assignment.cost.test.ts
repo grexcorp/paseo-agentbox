@@ -4,7 +4,16 @@
 // CONTRIBUTING.md, "More than linear work on text or lists from outside".
 import { test } from "node:test";
 import { pickerView } from "../client/bundle-picker-view";
-import { bundleEntry, bundleGroups, CatalogIndex, describeAssignment, expandEntries, preferService, setSingleService, switchOnClash } from "../shared/assignment";
+import {
+  bundleEntry,
+  bundleGroups,
+  CatalogIndex,
+  describeAssignment,
+  expandEntries,
+  preferService,
+  setSingleService,
+  switchOnClash,
+} from "../shared/assignment";
 import { findConflicts } from "../shared/hosts";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import { assignedServices, MAX_ENTRIES, MAX_PROJECTS, settingsSchema } from "../shared/settings";
@@ -54,13 +63,21 @@ const rivals = (n: number) => [
 const both = [bundleEntry("first"), bundleEntry("second")];
 
 test("A9: the conflict check of a catalog at MAX_CATALOG is made in a fixed budget: a whole bundle of services apart, in pairs on one host, and two bundles on the same hosts, with single entries beside them", () => {
-  underOnLongList("a whole bundle, none sharing a host", "services", SIZES, apart, (catalog) => expandEntries([bundleEntry("all")], catalog));
-  underOnLongList("a whole bundle, each two sharing a host", "services", SIZES, pairs, (catalog) => expandEntries([bundleEntry("all")], catalog));
-  underOnLongList("two bundles on the same hosts", "services", SIZES, rivals, (catalog) => expandEntries(both, catalog));
+  underOnLongList("a whole bundle, none sharing a host", "services", SIZES, apart, (catalog) =>
+    expandEntries([bundleEntry("all")], catalog),
+  );
+  underOnLongList("a whole bundle, each two sharing a host", "services", SIZES, pairs, (catalog) =>
+    expandEntries([bundleEntry("all")], catalog),
+  );
+  underOnLongList("two bundles on the same hosts", "services", SIZES, rivals, (catalog) =>
+    expandEntries(both, catalog),
+  );
   underOnLongList("a whole bundle and 49 single entries", "services", SIZES, apart, (catalog) =>
     expandEntries([...range(49).map((i) => name("s", 2 * i)), bundleEntry("all")], catalog),
   );
-  underOnLongList("the summary of two bundles on the same hosts", "services", SIZES, rivals, (catalog) => describeAssignment(both, catalog));
+  underOnLongList("the summary of two bundles on the same hosts", "services", SIZES, rivals, (catalog) =>
+    describeAssignment(both, catalog),
+  );
 });
 
 test("A9: the switches on a catalog at MAX_CATALOG are made in a fixed budget: on, off with every other member waiting, and taking a left-out one", () => {
@@ -70,8 +87,12 @@ test("A9: the switches on a catalog at MAX_CATALOG are made in a fixed budget: o
   underOnLongList("switching off a member of the bundle that takes every host", "services", SIZES, rivals, (catalog) =>
     setSingleService(both, name("a", 0), false, catalog),
   );
-  underOnLongList("whether a left-out member can be switched on", "services", SIZES, rivals, (catalog) => switchOnClash(both, name("b", 0), catalog));
-  underOnLongList("taking a left-out member", "services", SIZES, rivals, (catalog) => preferService(both, name("b", 0), catalog));
+  underOnLongList("whether a left-out member can be switched on", "services", SIZES, rivals, (catalog) =>
+    switchOnClash(both, name("b", 0), catalog),
+  );
+  underOnLongList("taking a left-out member", "services", SIZES, rivals, (catalog) =>
+    preferService(both, name("b", 0), catalog),
+  );
 });
 
 test("A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget when there are none, and when each two share a host", () => {
@@ -80,7 +101,11 @@ test("A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget whe
 });
 
 /** A catalog at the cap, `perBundle` services in each bundle (1: each its own bundle), none sharing a host. */
-const bundled = (perBundle: number) => services(MAX_CATALOG, "s", "", (i) => `h${i}.example`).map((s, i) => ({ ...s, bundles: [`b-${String(Math.floor(i / perBundle)).padStart(5, "0")}`] }));
+const bundled = (perBundle: number) =>
+  services(MAX_CATALOG, "s", "", (i) => `h${i}.example`).map((s, i) => ({
+    ...s,
+    bundles: [`b-${String(Math.floor(i / perBundle)).padStart(5, "0")}`],
+  }));
 const IN_100_BUNDLES = bundled(MAX_CATALOG / 100);
 const EACH_ITS_OWN = bundled(1);
 
@@ -142,12 +167,39 @@ test("A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CAT
   const counted = (catalog: readonly CatalogService[]) => {
     for (let i = 0; i < COUNT_RUNS; i++) count(catalog);
   };
-  underOnLongList(`the bundle count, catalog in 100 bundles, ${COUNT_RUNS} times`, "services", AT_CAP, () => IN_100_BUNDLES, counted);
-  underOnLongList(`the bundle count, each service its own bundle, ${COUNT_RUNS} times`, "services", AT_CAP, () => EACH_ITS_OWN, counted);
-  for (const [shape, catalog] of [["in 100 bundles", IN_100_BUNDLES], ["each service its own bundle", EACH_ITS_OWN]] as const) {
+  underOnLongList(
+    `the bundle count, catalog in 100 bundles, ${COUNT_RUNS} times`,
+    "services",
+    AT_CAP,
+    () => IN_100_BUNDLES,
+    counted,
+  );
+  underOnLongList(
+    `the bundle count, each service its own bundle, ${COUNT_RUNS} times`,
+    "services",
+    AT_CAP,
+    () => EACH_ITS_OWN,
+    counted,
+  );
+  for (const [shape, catalog] of [
+    ["in 100 bundles", IN_100_BUNDLES],
+    ["each service its own bundle", EACH_ITS_OWN],
+  ] as const) {
     const { values } = vault(catalog)(1);
-    underOnLongList(`the picker, nothing assigned, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, []));
-    underOnLongList(`the picker, a list of its own, catalog ${shape}`, "services", PICKER_AT_CAP, () => catalog, (c) => pickerView(c, assignedServices(values, "p0")));
+    underOnLongList(
+      `the picker, nothing assigned, catalog ${shape}`,
+      "services",
+      PICKER_AT_CAP,
+      () => catalog,
+      (c) => pickerView(c, []),
+    );
+    underOnLongList(
+      `the picker, a list of its own, catalog ${shape}`,
+      "services",
+      PICKER_AT_CAP,
+      () => catalog,
+      (c) => pickerView(c, assignedServices(values, "p0")),
+    );
   }
 });
 
@@ -174,13 +226,37 @@ const ownInPairs = () => bundled(1).map((s, i) => ({ ...s, hostPattern: `h${Math
 const SHARED_HOSTS_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 80]];
 
 test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host", () => {
-  underOnLongList("the picker, bundle all beside a bundle of its own per service", "services", SHARED_HOSTS_AT_CAP, ownAndAll, (c) => pickerView(c, [bundleEntry("all")]));
-  underOnLongList("the picker, 50 single services, each service its own bundle in pairs on one host", "services", SHARED_HOSTS_AT_CAP, ownInPairs, (c) =>
-    pickerView(c, range(MAX_ENTRIES).map((i) => name("s", 2 * i))),
+  underOnLongList(
+    "the picker, bundle all beside a bundle of its own per service",
+    "services",
+    SHARED_HOSTS_AT_CAP,
+    ownAndAll,
+    (c) => pickerView(c, [bundleEntry("all")]),
   );
-  underOnLongList("the picker's hints, two whole bundles on the same hosts", "services", SHARED_HOSTS_AT_CAP, () => rivals(MAX_CATALOG), (c) => pickerView(c, both));
-  underOnLongList("the picker's hints, a whole bundle on one host", "services", SHARED_HOSTS_AT_CAP, () => services(MAX_CATALOG, "s", "all", () => "h.example"), (c) =>
-    pickerView(c, [bundleEntry("all")]),
+  underOnLongList(
+    "the picker, 50 single services, each service its own bundle in pairs on one host",
+    "services",
+    SHARED_HOSTS_AT_CAP,
+    ownInPairs,
+    (c) =>
+      pickerView(
+        c,
+        range(MAX_ENTRIES).map((i) => name("s", 2 * i)),
+      ),
+  );
+  underOnLongList(
+    "the picker's hints, two whole bundles on the same hosts",
+    "services",
+    SHARED_HOSTS_AT_CAP,
+    () => rivals(MAX_CATALOG),
+    (c) => pickerView(c, both),
+  );
+  underOnLongList(
+    "the picker's hints, a whole bundle on one host",
+    "services",
+    SHARED_HOSTS_AT_CAP,
+    () => services(MAX_CATALOG, "s", "all", () => "h.example"),
+    (c) => pickerView(c, [bundleEntry("all")]),
   );
   // One single service and a whole bundle that leaves out every other service: one "Use … instead" row each.
   const leftOutBy = (hosts: string, members: (n: number) => CatalogService[]) => (n: number) => [
@@ -211,7 +287,9 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundle
     `the picker's hints, a single service on one host and ${cards} whole bundles on that host`,
     "services",
     SHARED_HOSTS_AT_CAP,
-    leftOutBy("h.example", (n) => services(n, "m", "", () => "h.example").map((s, i) => ({ ...s, bundles: [bundleNames[i % cards]!] }))),
+    leftOutBy("h.example", (n) =>
+      services(n, "m", "", () => "h.example").map((s, i) => ({ ...s, bundles: [bundleNames[i % cards]!] })),
+    ),
     (c) => pickerView(c, ["r-00000", ...bundleNames.map(bundleEntry)]),
   );
 });
@@ -230,22 +308,38 @@ const CHAIN_FOLDED_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_CATALOG, 340]
 
 /** `n` services of bundle `a` in a chain, `i-…` on `k{i}` and `k{i+1}`, from `first` on. */
 const chain = (n: number, first = 0) =>
-  range(n).map((i) => ({ ...services(1, "i", "a", () => "")[0]!, name: name("i", first + i), hostPattern: `k${first + i}.example, k${first + i + 1}.example` }));
+  range(n).map((i) => ({
+    ...services(1, "i", "a", () => "")[0]!,
+    name: name("i", first + i),
+    hostPattern: `k${first + i}.example, k${first + i + 1}.example`,
+  }));
 
 test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole bundle is a chain of clashes is made in a fixed budget: ten hints each running the chain, and 49 single services each folding into a bundle of its own while its head clashes with the start of the chain", () => {
-  underOnLongList("the picker's hints, a whole bundle in a chain of clashes", "services", CHAIN_AT_CAP, chain, (c) => pickerView(c, [bundleEntry("a")]));
+  underOnLongList("the picker's hints, a whole bundle in a chain of clashes", "services", CHAIN_AT_CAP, chain, (c) =>
+    pickerView(c, [bundleEntry("a")]),
+  );
   // Single service `r-j` alone in bundle `f-j` on `x{j}`; bundle `a` first has a head `h-j` on `x{j}` and `y{j}`, then
   // the chain whose first member is on every `y{j}`, so each folded card's preview runs the chain again.
   const heads = MAX_ENTRIES - 1;
   const folded = (n: number): CatalogService[] => {
     return [
-      ...range(heads).map((j) => ({ ...services(1, "r", name("f", j), () => `x${j}.example`)[0]!, name: name("r", j) })),
-      ...range(heads).map((j) => ({ ...services(1, "h", "a", () => `x${j}.example, y${j}.example`)[0]!, name: name("h", j) })),
+      ...range(heads).map((j) => ({
+        ...services(1, "r", name("f", j), () => `x${j}.example`)[0]!,
+        name: name("r", j),
+      })),
+      ...range(heads).map((j) => ({
+        ...services(1, "h", "a", () => `x${j}.example, y${j}.example`)[0]!,
+        name: name("h", j),
+      })),
       { ...chain(1)[0]!, hostPattern: [...range(heads).map((j) => `y${j}.example`), "k1.example"].join(", ") },
       ...chain(n - 2 * heads - 1, 1),
     ];
   };
-  underOnLongList(`the picker, ${heads} single services each folding into a bundle of its own, a whole bundle in a chain of clashes`, "services", CHAIN_FOLDED_AT_CAP, folded, (c) =>
-    pickerView(c, [bundleEntry("a"), ...range(heads).map((j) => name("r", j))]),
+  underOnLongList(
+    `the picker, ${heads} single services each folding into a bundle of its own, a whole bundle in a chain of clashes`,
+    "services",
+    CHAIN_FOLDED_AT_CAP,
+    folded,
+    (c) => pickerView(c, [bundleEntry("a"), ...range(heads).map((j) => name("r", j))]),
   );
 });

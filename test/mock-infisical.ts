@@ -109,7 +109,11 @@ export class MockInfisical {
       if (this.loginStatus) return fail(this.loginStatus, "RateLimitExceeded", "Rate limit exceeded");
       if (this.loginEcho) return fail(400, "BadRequest", `Rejected body ${JSON.stringify(body)}`);
       if (this.lockedOut) {
-        return fail(401, "UnauthorizedError", "This identity auth method is temporarily locked, please try again later");
+        return fail(
+          401,
+          "UnauthorizedError",
+          "This identity auth method is temporarily locked, please try again later",
+        );
       }
       if (body.clientId !== CLIENT_ID || body.clientSecret !== CLIENT_SECRET) {
         return fail(401, "UnauthorizedError", "Invalid credentials");
@@ -126,7 +130,11 @@ export class MockInfisical {
     }
     const projectId = url.searchParams.get("projectId") ?? body.projectId;
 
-    if (url.pathname.startsWith("/api/v1/agent-vault/") && !url.pathname.includes("/revoke") && projectId !== PROJECT_ID) {
+    if (
+      url.pathname.startsWith("/api/v1/agent-vault/") &&
+      !url.pathname.includes("/revoke") &&
+      projectId !== PROJECT_ID
+    ) {
       return fail(403, "ProjectMembershipNotFound", `You are not a member of this project with ID ${projectId}.`);
     }
 
@@ -201,7 +209,14 @@ export class MockInfisical {
           expiresAt: session.expiresAt,
           createdAt: session.createdAt,
           accessBundle: null,
-          services: chosen.map((s) => ({ id: randomUUID(), name: s.name, type: "http", description: null, hostPattern: s.hostPattern, isInline: false })),
+          services: chosen.map((s) => ({
+            id: randomUUID(),
+            name: s.name,
+            type: "http",
+            description: null,
+            hostPattern: s.hostPattern,
+            isInline: false,
+          })),
           skills: [],
         },
       });

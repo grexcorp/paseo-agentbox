@@ -21,7 +21,11 @@ export function tabProjectsOf(ordered: readonly ProjectRef[], byFolder: Grouped,
   const folders = new Map(byFolder.flatMap((group) => group.items.map((ref) => [ref.id, group.key] as const)));
   const names = new Map(byName.flatMap((group) => group.items.map((ref) => [ref.id, group.key] as const)));
   return {
-    projects: ordered.map((ref) => ({ id: ref.id, rootPath: folders.get(ref.id) ?? "", title: names.get(ref.id) ?? ref.id })),
+    projects: ordered.map((ref) => ({
+      id: ref.id,
+      rootPath: folders.get(ref.id) ?? "",
+      title: names.get(ref.id) ?? ref.id,
+    })),
     refs: new Map(ordered.map((ref) => [ref.id, ref] as const)),
   };
 }

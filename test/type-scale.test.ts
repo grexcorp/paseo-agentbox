@@ -6,14 +6,34 @@ import type { PluginFontSizes } from "@getpaseo/plugin";
 import { typeScale, TYPE_BASE, UI_BASE, type TypeScale } from "../client/type-scale";
 
 /** The sizes the plugin drew before it followed Paseo's Interface size: what scale 1 must give, exactly. */
-const TODAY = { small: 12, smallLine: 18, smallPlus: 13, base: 14, baseLine: 20, title: 24, titleLine: 30, number: 28, numberLine: 32 } as const;
+const TODAY = {
+  small: 12,
+  smallLine: 18,
+  smallPlus: 13,
+  base: 14,
+  baseLine: 20,
+  title: 24,
+  titleLine: 30,
+  number: 28,
+  numberLine: 32,
+} as const;
 type Named = keyof typeof TODAY;
 const NAMES = Object.keys(TODAY) as Named[];
 
 /** Paseo's sizes at an Interface size: each of its defaults scaled by `Math.round(X * uiBase / 14)`. */
 function paseoSizes(uiBase: number): PluginFontSizes {
   const at = (x: number) => Math.round((x * uiBase) / 14);
-  return { sm: at(12), base: at(14), lg: at(16), xl: at(18), "2xl": at(20), "3xl": at(22), "4xl": at(26), content: at(14), code: at(13) };
+  return {
+    sm: at(12),
+    base: at(14),
+    lg: at(16),
+    xl: at(18),
+    "2xl": at(20),
+    "3xl": at(22),
+    "4xl": at(26),
+    content: at(14),
+    code: at(13),
+  };
 }
 
 const named = (scale: TypeScale) => Object.fromEntries(NAMES.map((name) => [name, scale[name]]));
@@ -56,13 +76,25 @@ test("L10: for every Interface size Paseo offers (base 10 to 21), every size is 
     assert.deepEqual([scale.small, scale.base], [sizes.sm, sizes.base], String(base));
   }
   // A phone's default (base 15) is a step larger than the web's.
-  assert.deepEqual(named(typeScale(paseoSizes(15))), { small: 13, smallLine: 19, smallPlus: 14, base: 15, baseLine: 21, title: 26, titleLine: 32, number: 30, numberLine: 34 });
+  assert.deepEqual(named(typeScale(paseoSizes(15))), {
+    small: 13,
+    smallLine: 19,
+    smallPlus: 14,
+    base: 15,
+    baseLine: 21,
+    title: 26,
+    titleLine: 32,
+    number: 30,
+    numberLine: 34,
+  });
 });
 
 test("L10: an Interface size outside Paseo's range clamps to its end", () => {
   const at = (base: number) => typeScale({ ...paseoSizes(14), base });
-  for (const base of [9, 5, 0.5]) assert.deepEqual([at(base).factor, named(at(base))], [10 / 14, named(at(10))], String(base));
-  for (const base of [22, 40, 1e6]) assert.deepEqual([at(base).factor, named(at(base))], [21 / 14, named(at(21))], String(base));
+  for (const base of [9, 5, 0.5])
+    assert.deepEqual([at(base).factor, named(at(base))], [10 / 14, named(at(10))], String(base));
+  for (const base of [22, 40, 1e6])
+    assert.deepEqual([at(base).factor, named(at(base))], [21 / 14, named(at(21))], String(base));
   // Only the base is read: Paseo's other sizes do not change the scale.
   assert.deepEqual(named(typeScale({ ...paseoSizes(21), base: 14 })), { ...TODAY });
 });

@@ -13,7 +13,17 @@ import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { PROJECT_MARK } from "../client/shapes";
 import { tabProjectsOf } from "../client/tab-projects";
 import { typeScale, UI_BASE } from "../client/type-scale";
-import { functionIn, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import {
+  functionIn,
+  initializers,
+  jsx,
+  jsxIn,
+  nodesIn,
+  objectOf,
+  parseSource,
+  printed,
+  returnedJsx,
+} from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 const UI = "@getpaseo/plugin/client/ui";
@@ -30,23 +40,42 @@ function iconOutsideMark(files: ReadonlyArray<readonly [string, string]>): strin
   const found: string[] = [];
   for (const [file, code] of files) {
     const source = parseSource(file, code);
-    const mark = source.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === "ProjectMark");
+    const mark = source.statements.find(
+      (s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === "ProjectMark",
+    );
     const inside = (n: ts.Node) => file === VISUALS && mark !== undefined && n.pos >= mark.pos && n.end <= mark.end;
     for (const n of nodesIn(source)) {
-      if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === UI && n.importClause?.namedBindings !== undefined && ts.isNamespaceImport(n.importClause.namedBindings)) {
+      if (
+        ts.isImportDeclaration(n) &&
+        ts.isStringLiteral(n.moduleSpecifier) &&
+        n.moduleSpecifier.text === UI &&
+        n.importClause?.namedBindings !== undefined &&
+        ts.isNamespaceImport(n.importClause.namedBindings)
+      ) {
         found.push(`${file}: ${printed(n)}`);
       }
-      const runTime = (call: ts.CallExpression) => call.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(call.expression) && call.expression.text === "require");
+      const runTime = (call: ts.CallExpression) =>
+        call.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(call.expression) && call.expression.text === "require");
       if (ts.isCallExpression(n) && runTime(n) && n.arguments.some((a) => ts.isStringLiteralLike(a) && a.text === UI)) {
         found.push(`${file}: ${printed(n)}`);
       }
       // `export * from` and `export * as ui from` hand the whole module on; a named re-export names ProjectIcon below.
-      if (ts.isExportDeclaration(n) && n.moduleSpecifier !== undefined && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === UI && (n.exportClause === undefined || ts.isNamespaceExport(n.exportClause))) {
+      if (
+        ts.isExportDeclaration(n) &&
+        n.moduleSpecifier !== undefined &&
+        ts.isStringLiteral(n.moduleSpecifier) &&
+        n.moduleSpecifier.text === UI &&
+        (n.exportClause === undefined || ts.isNamespaceExport(n.exportClause))
+      ) {
         found.push(`${file}: ${printed(n)}`);
       }
       if (!ts.isIdentifier(n) || n.text !== "ProjectIcon") continue;
       const imported = ts.isImportSpecifier(n.parent) && ts.isNamedImports(n.parent.parent);
-      const fromUi = imported && ts.isStringLiteral(n.parent.parent.parent.parent.moduleSpecifier) && n.parent.parent.parent.parent.moduleSpecifier.text === UI;
+      const fromUi =
+        imported &&
+        ts.isStringLiteral(n.parent.parent.parent.parent.moduleSpecifier) &&
+        n.parent.parent.parent.parent.moduleSpecifier.text === UI;
       const plainImport = fromUi && ts.isImportSpecifier(n.parent) && n.parent.propertyName === undefined;
       if (file === VISUALS && (inside(n) || plainImport)) continue;
       found.push(`${file}: ${printed(n.parent)}`);
@@ -69,8 +98,14 @@ test("L9: the icon check finds ProjectIcon however it is reached: another file, 
     ["client/boxes-screen.tsx", `const ui = require("${UI}");\n`],
     ["client/boxes-screen.tsx", `export * from "${UI}";\n`],
     ["client/boxes-screen.tsx", `export { ProjectIcon } from "${UI}";\n`],
-    [VISUALS, `${visuals}\nexport function Other({ project }: { project: ProjectRef }) { return <ProjectIcon project={project} />; }\n`],
-    [VISUALS, `${visuals.replace(`import { Icon, ProjectIcon } from "${UI}";`, `import { Icon, ProjectIcon as Face } from "${UI}";`)}\n`],
+    [
+      VISUALS,
+      `${visuals}\nexport function Other({ project }: { project: ProjectRef }) { return <ProjectIcon project={project} />; }\n`,
+    ],
+    [
+      VISUALS,
+      `${visuals.replace(`import { Icon, ProjectIcon } from "${UI}";`, `import { Icon, ProjectIcon as Face } from "${UI}";`)}\n`,
+    ],
   ];
   for (const [file, code] of shapes) assert.notDeepEqual(iconOutsideMark([[file, code]]), [], code.slice(-160));
 });
@@ -88,7 +123,9 @@ test("L9: ProjectMark is the project icon at its size, hidden from screen reader
   // Hidden on the web (aria-hidden), on iOS (accessibilityElementsHidden) and on Android (no-hide-descendants): the
   // name stands beside it, and the icon's fallback initial is a Text a reader would read.
   assert.deepEqual(
-    ["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((name) => slot.attributes.get(name)),
+    ["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((name) =>
+      slot.attributes.get(name),
+    ),
     ["true", '"no-hide-descendants"', "true"],
   );
   const style = objectOf(slot.values.get("style"));
@@ -127,7 +164,15 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
     const marks = jsxIn(fn, "ProjectMark");
     assert.equal(marks.length, 1, place.fn);
     const mark = marks[0]!;
-    assert.deepEqual([...mark.attributes], [["id", place.id], ["refs", "refs"], ["theme", "theme"]], place.fn);
+    assert.deepEqual(
+      [...mark.attributes],
+      [
+        ["id", place.id],
+        ["refs", "refs"],
+        ["theme", "theme"],
+      ],
+      place.fn,
+    );
     // Before the name, beside it in one row.
     const names = jsxIn(fn, "Text").filter((t) => t.children.includes(place.name));
     assert.equal(names.length, 1, place.fn);
@@ -141,11 +186,16 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
   const [mark] = jsxIn(node, "ProjectMark");
   const condition = mark!.node.parent;
-  assert.ok(ts.isConditionalExpression(condition) && printed(condition.condition) === 'node.kind === "project"', printed(condition));
+  assert.ok(
+    ts.isConditionalExpression(condition) && printed(condition.condition) === 'node.kind === "project"',
+    printed(condition),
+  );
   const dot = jsxIn(node, "StateDot")[0]!;
   assert.ok(dot.node.getStart() < mark!.node.getStart());
   // And nowhere else: these lists are every use.
-  const uses = sourcesIn(["client"]).flatMap(([file, code]) => jsxIn(parseSource(file, code), "ProjectMark").map(() => file));
+  const uses = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code), "ProjectMark").map(() => file),
+  );
   assert.equal(uses.length, PLACES.length, uses.join());
 });
 
@@ -154,17 +204,31 @@ const NAMED = [
   { file: "client/sb-runs-screen.tsx", fn: "HintLine", projects: ["project"] },
   { file: "client/sb-runs-screen.tsx", fn: "RunLine", projects: ["row.more.project"] },
   { file: "client/sb-threads-screen.tsx", fn: "Route", projects: ["line.from", "line.to"] },
-  { file: "client/connections-screen.tsx", fn: "RouteValue", projects: ["{ id: line.partner.id, name: line.partner.title }"] },
+  {
+    file: "client/connections-screen.tsx",
+    fn: "RouteValue",
+    projects: ["{ id: line.partner.id, name: line.partner.title }"],
+  },
 ] as const;
 
 /** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, and that these are every use. */
 function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
   for (const place of NAMED) {
     const fn = functionIn(place.file, place.fn, code.get(place.file));
-    assert.deepEqual(jsxIn(fn, "ProjectName").map((n) => n.attributes.get("project")), [...place.projects], place.fn);
+    assert.deepEqual(
+      jsxIn(fn, "ProjectName").map((n) => n.attributes.get("project")),
+      [...place.projects],
+      place.fn,
+    );
   }
-  const uses = sourcesIn(["client"]).flatMap(([file, text]) => jsxIn(parseSource(file, code.get(file) ?? text), "ProjectName").map(() => file));
-  assert.equal(uses.length, NAMED.reduce((sum, place) => sum + place.projects.length, 0), uses.join());
+  const uses = sourcesIn(["client"]).flatMap(([file, text]) =>
+    jsxIn(parseSource(file, code.get(file) ?? text), "ProjectName").map(() => file),
+  );
+  assert.equal(
+    uses.length,
+    NAMED.reduce((sum, place) => sum + place.projects.length, 0),
+    uses.join(),
+  );
 }
 
 test("L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its mark", () => {
@@ -174,7 +238,10 @@ test("L9: Scheduled runs' rows and More and the threads screen's routes name eac
   const screen = readFileSync(join(ROOT, file), "utf8");
   const line = "<ProjectName project={line.from} refs={refs} theme={theme} />";
   assert.ok(screen.includes(line));
-  assert.throws(() => namedCheck(new Map([[file, screen.replace(line, "<Text>{line.from.name}</Text>")]])), assert.AssertionError);
+  assert.throws(
+    () => namedCheck(new Map([[file, screen.replace(line, "<Text>{line.from.name}</Text>")]])),
+    assert.AssertionError,
+  );
 });
 
 /** The style a pressable returns from its style function (`({ pressed }) => ({ … })`). */
@@ -188,7 +255,11 @@ const group = (key: string, items: ProjectRef[]) => ({ key, title: null, color: 
 
 test("L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read", () => {
   const [a, b, c] = [ref("prj_a"), ref("prj_b"), ref("prj_c")];
-  const { projects, refs } = tabProjectsOf([b!, a!, c!], [group("/work/shop", [a!]), group("/work/blog", [b!])], [group("Shop", [a!]), group("Blog", [b!])]);
+  const { projects, refs } = tabProjectsOf(
+    [b!, a!, c!],
+    [group("/work/shop", [a!]), group("/work/blog", [b!])],
+    [group("Shop", [a!]), group("Blog", [b!])],
+  );
   // The projects as before: in the order given, folder and title from the groups, the ID where a title is missing.
   assert.deepEqual(projects, [
     { id: "prj_b", rootPath: "/work/blog", title: "Blog" },
@@ -202,7 +273,10 @@ test("L9: useTabProjects keeps each project's reference by its ID, outside the p
   // The hook is that function over Paseo's three lists.
   const hook = functionIn("client/tab-projects.ts", "useTabProjects");
   const returns = nodesIn(hook).filter(ts.isReturnStatement);
-  assert.deepEqual(returns.map((r) => printed(r.expression!)), ["tabProjectsOf(ordered, byFolder, byName)"]);
+  assert.deepEqual(
+    returns.map((r) => printed(r.expression!)),
+    ["tabProjectsOf(ordered, byFolder, byName)"],
+  );
 });
 
 /** How many characters of a project's name stay beside its mark before the name is cut, at the least width. */
@@ -211,7 +285,10 @@ const LEAST_NAME = 10;
 test("L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node and Boxes' title it and a name", () => {
   // Boxes: the title's least width (its flex basis), a size at scale 1 drawn at the Interface size.
   const row = functionIn("client/boxes-screen.tsx", "Row");
-  const bases = nodesIn(row).filter(ts.isObjectLiteralExpression).map((o) => objectOf(o).get("flexBasis")).filter((b) => b !== undefined);
+  const bases = nodesIn(row)
+    .filter(ts.isObjectLiteralExpression)
+    .map((o) => objectOf(o).get("flexBasis"))
+    .filter((b) => b !== undefined);
   assert.equal(bases.length, 1, bases.join());
   const basis = /^scale\.px\((\d+)\)$/.exec(bases[0]!);
   assert.ok(basis !== null, bases[0]);

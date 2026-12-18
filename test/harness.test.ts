@@ -15,7 +15,10 @@ test("until resolves once the condition holds, and fails with what it waited for
   await until(() => ++calls >= 3, "the third call");
   assert.equal(calls, 3);
   await until(async () => true, "an async condition");
-  await assert.rejects(until(() => false, "something that never happens", { timeoutMs: 50 }), /waited 50 ms, still not true: something that never happens/);
+  await assert.rejects(
+    until(() => false, "something that never happens", { timeoutMs: 50 }),
+    /waited 50 ms, still not true: something that never happens/,
+  );
 });
 
 /**
@@ -51,7 +54,12 @@ function fixedNumber(node: ts.Expression): boolean {
   if (ts.isParenthesizedExpression(node)) return fixedNumber(node.expression);
   if (ts.isPrefixUnaryExpression(node)) return fixedNumber(node.operand);
   if (ts.isBinaryExpression(node)) {
-    const arithmetic = [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken, ts.SyntaxKind.SlashToken];
+    const arithmetic = [
+      ts.SyntaxKind.PlusToken,
+      ts.SyntaxKind.MinusToken,
+      ts.SyntaxKind.AsteriskToken,
+      ts.SyntaxKind.SlashToken,
+    ];
     return arithmetic.includes(node.operatorToken.kind) && fixedNumber(node.left) && fixedNumber(node.right);
   }
   return false;
@@ -72,7 +80,13 @@ function isFixedSleep(node: ts.Node): boolean {
 /** The one wait loop the tests share: the loop of `until` in test/harness.ts, which waits by the time that passed. */
 function isUntilsOwnLoop(file: string, loop: ts.Node): boolean {
   const fn = ts.findAncestor(loop.parent, (n) => ts.isFunctionLike(n) || ts.isSourceFile(n));
-  return file === "test/harness.ts" && fn !== undefined && ts.isFunctionDeclaration(fn) && fn.name?.text === "until" && ts.isSourceFile(fn.parent);
+  return (
+    file === "test/harness.ts" &&
+    fn !== undefined &&
+    ts.isFunctionDeclaration(fn) &&
+    fn.name?.text === "until" &&
+    ts.isSourceFile(fn.parent)
+  );
 }
 
 /**
@@ -105,16 +119,27 @@ function fixedWaits(file: string, source: string): number {
 test("a fixed sleep is counted whatever the timer runs, one whose time is named or measured is not, and code in a string or a comment is no sleep", () => {
   const count = (source: string) => fixedWaits("probe.ts", source);
   assert.equal(count("await new Promise((r) => setTimeout(() => r(), 1_000));"), 1);
-  assert.equal(count("await new Promise((r) => setTimeout(r, 1_000)); await settle(2 * 500); await wait(400); await settle();"), 4);
+  assert.equal(
+    count("await new Promise((r) => setTimeout(r, 1_000)); await settle(2 * 500); await wait(400); await settle();"),
+    4,
+  );
   assert.equal(count("await new Promise((r) => timers.setTimeout(r, (20)));"), 1);
-  assert.equal(count("await new Promise((r) => setTimeout(r, ms)); await waitAsLongAgain(Date.now() - started); await settle(everyMs);"), 0);
+  assert.equal(
+    count(
+      "await new Promise((r) => setTimeout(r, ms)); await waitAsLongAgain(Date.now() - started); await settle(everyMs);",
+    ),
+    0,
+  );
   assert.equal(count("const text = 'await settle(100)'; // await wait(400)\n/* setTimeout(r, 20) */"), 0);
 });
 
 test("a polling loop is counted like a fixed sleep: any for, while or do with a call of setTimeout or a sleep helper inside, however it ends; until's own is not", () => {
   const count = (source: string, file = "probe.ts") => fixedWaits(file, source);
   // The shapes the box tests had, each a loop and a fixed sleep inside it.
-  assert.equal(count("for (let i = 0; i < 100 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));"), 2);
+  assert.equal(
+    count("for (let i = 0; i < 100 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));"),
+    2,
+  );
   assert.equal(count("for (let i = 0; i < 50 && alive(pid); i++) await wait(20);"), 2);
   // However the loop ends: by a count written or named, counted up or down, in its head or by a break, or by the clock.
   assert.equal(count("for (let i = 0; i < tries; i++) { if (done()) break; await settle(everyMs); }"), 1);
@@ -146,5 +171,9 @@ test("no new fixed waits in the tests: they wait until what they assert holds", 
       .filter(([, count]) => count > 0)
       .sort(([a], [b]) => a.localeCompare(b)),
   );
-  assert.deepEqual(found, FIXED_WAITS, "fixed waits per test file; wait with until() instead, and lower a number when a wait goes");
+  assert.deepEqual(
+    found,
+    FIXED_WAITS,
+    "fixed waits per test file; wait with until() instead, and lower a number when a wait goes",
+  );
 });

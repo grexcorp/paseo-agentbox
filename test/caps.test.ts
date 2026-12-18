@@ -35,10 +35,38 @@ import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261215, numRuns: 200 });
 
-const CAPPED: Array<{ name: string; schema: z.ZodType; max: number; item: (i: number) => unknown; as: "array" | "record"; doc: (value: unknown) => unknown }> = [
-  { name: "groups", schema: boxGroupsSchema, max: MAX_GROUPS, item: (i) => ({ id: `g${i}`, name: `Group ${i}` }), as: "array", doc: (groups) => ({ groups }) },
-  { name: "memberships", schema: boxGroupsSchema, max: MAX_MEMBERSHIPS, item: () => "ga", as: "record", doc: (memberOf) => ({ groups: [], memberOf }) },
-  { name: "collapsed sections", schema: collapsedSchema, max: MAX_COLLAPSED, item: (i) => ({ host: `h${i}`, section: "other" }), as: "array", doc: (list) => list },
+const CAPPED: Array<{
+  name: string;
+  schema: z.ZodType;
+  max: number;
+  item: (i: number) => unknown;
+  as: "array" | "record";
+  doc: (value: unknown) => unknown;
+}> = [
+  {
+    name: "groups",
+    schema: boxGroupsSchema,
+    max: MAX_GROUPS,
+    item: (i) => ({ id: `g${i}`, name: `Group ${i}` }),
+    as: "array",
+    doc: (groups) => ({ groups }),
+  },
+  {
+    name: "memberships",
+    schema: boxGroupsSchema,
+    max: MAX_MEMBERSHIPS,
+    item: () => "ga",
+    as: "record",
+    doc: (memberOf) => ({ groups: [], memberOf }),
+  },
+  {
+    name: "collapsed sections",
+    schema: collapsedSchema,
+    max: MAX_COLLAPSED,
+    item: (i) => ({ host: `h${i}`, section: "other" }),
+    as: "array",
+    doc: (list) => list,
+  },
   {
     name: "Claude accounts",
     schema: claudeSettingsSchema,
@@ -47,12 +75,54 @@ const CAPPED: Array<{ name: string; schema: z.ZodType; max: number; item: (i: nu
     as: "array",
     doc: (accounts) => ({ accounts }),
   },
-  { name: "providers", schema: claudeSettingsSchema, max: 20, item: () => " claude ", as: "array", doc: (providers) => ({ providers }) },
-  { name: "Git URLs", schema: settingsSchema, max: 50, item: () => " https://git.example/ ", as: "array", doc: (gitUrls) => ({ gitUrls }) },
-  { name: "default services", schema: settingsSchema, max: MAX_ENTRIES, item: () => "github", as: "array", doc: (defaultServices) => ({ defaultServices }) },
-  { name: "a project's services", schema: settingsSchema, max: MAX_ENTRIES, item: () => "github", as: "array", doc: (list) => ({ assignments: { p1: list } }) },
-  { name: "projects with own services", schema: settingsSchema, max: MAX_PROJECTS, item: () => ["github"], as: "record", doc: (assignments) => ({ assignments }) },
-  { name: "projects with own account", schema: claudeSettingsSchema, max: MAX_PROJECTS, item: () => "work", as: "record", doc: (projectAccounts) => ({ projectAccounts }) },
+  {
+    name: "providers",
+    schema: claudeSettingsSchema,
+    max: 20,
+    item: () => " claude ",
+    as: "array",
+    doc: (providers) => ({ providers }),
+  },
+  {
+    name: "Git URLs",
+    schema: settingsSchema,
+    max: 50,
+    item: () => " https://git.example/ ",
+    as: "array",
+    doc: (gitUrls) => ({ gitUrls }),
+  },
+  {
+    name: "default services",
+    schema: settingsSchema,
+    max: MAX_ENTRIES,
+    item: () => "github",
+    as: "array",
+    doc: (defaultServices) => ({ defaultServices }),
+  },
+  {
+    name: "a project's services",
+    schema: settingsSchema,
+    max: MAX_ENTRIES,
+    item: () => "github",
+    as: "array",
+    doc: (list) => ({ assignments: { p1: list } }),
+  },
+  {
+    name: "projects with own services",
+    schema: settingsSchema,
+    max: MAX_PROJECTS,
+    item: () => ["github"],
+    as: "record",
+    doc: (assignments) => ({ assignments }),
+  },
+  {
+    name: "projects with own account",
+    schema: claudeSettingsSchema,
+    max: MAX_PROJECTS,
+    item: () => "work",
+    as: "record",
+    doc: (projectAccounts) => ({ projectAccounts }),
+  },
 ];
 
 test("a settings document past a cap is refused before any item of it is read", () => {
@@ -82,7 +152,11 @@ test("a huge record of projects is refused at the cost of listing its keys: 200k
   const assignments = projects(["github"]);
   const projectAccounts = projects("work");
   refusedAtKeyCost("200k with own services", assignments, () => settingsSchema.safeParse({ assignments }).success);
-  refusedAtKeyCost("200k with own account", projectAccounts, () => claudeSettingsSchema.safeParse({ projectAccounts }).success);
+  refusedAtKeyCost(
+    "200k with own account",
+    projectAccounts,
+    () => claudeSettingsSchema.safeParse({ projectAccounts }).success,
+  );
 });
 
 test("the settings documents cap their lists and records only through shared/capped.ts, which checks the cap first", () => {
@@ -116,7 +190,8 @@ const HAND_CAPS = [
 ];
 
 test("the caps source check sees a list, record or cap written by hand in any of the usual forms", () => {
-  const caught = (code: string) => HAND_CAPS.some((pattern) => pattern.test(code)) || /\bz\s*\.(?:array|record|custom)\b/.test(code);
+  const caught = (code: string) =>
+    HAND_CAPS.some((pattern) => pattern.test(code)) || /\bz\s*\.(?:array|record|custom)\b/.test(code);
   for (const code of [
     "allowed: approvedSchema.array().max(MAX_APPROVED).default([]),",
     "pairs: z.map(z.string(), pairSchema),",
@@ -125,7 +200,7 @@ test("the caps source check sees a list, record or cap written by hand in any of
     "rules: z.preprocess((value) => value, rulesSchema),",
     "rules: rulesSchema.check(z.maxLength(50)),",
     "rules: z.unknown().refine((value) => (value as { allowed: unknown[] }).allowed.length <= MAX_APPROVED).pipe(rulesSchema),",
-    "rules: z.unknown().superRefine((value, ctx) => {\n  if (Object.keys(value as object).length > 1000) ctx.addIssue({ code: \"custom\" });\n}),",
+    'rules: z.unknown().superRefine((value, ctx) => {\n  if (Object.keys(value as object).length > 1000) ctx.addIssue({ code: "custom" });\n}),',
   ]) {
     assert.ok(caught(code), code);
   }
@@ -141,11 +216,16 @@ test("the caps source check sees a list, record or cap written by hand in any of
 
 const has = (record: object, key: string) => Object.prototype.hasOwnProperty.call(record, key);
 /** A record with `n` projects, `p0` to `p<n-1>`. */
-const projects = <T>(n: number, value: T): Record<string, T> => Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, value]));
+const projects = <T>(n: number, value: T): Record<string, T> =>
+  Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, value]));
 /** Mostly at or just below the cap, sometimes nearly empty. */
 const sizeArb = fc.oneof(fc.constant(MAX_PROJECTS), fc.constant(MAX_PROJECTS - 1), fc.nat(3));
 /** A project of the record, or a new one. */
-const projectArb = (n: number) => fc.oneof(fc.nat(Math.max(n - 1, 0)).map((i) => `p${i}`), fc.constantFrom("new", "other"));
+const projectArb = (n: number) =>
+  fc.oneof(
+    fc.nat(Math.max(n - 1, 0)).map((i) => `p${i}`),
+    fc.constantFrom("new", "other"),
+  );
 /** Short lists, and lists around `MAX_ENTRIES`; null: back to the defaults. */
 const listArb = fc.option(
   fc.oneof(
@@ -176,7 +256,8 @@ test("a change of a project's services keeps the settings valid: past a cap it c
         assert.equal(problem, null);
         assert.deepEqual(values.assignments[id], tidy ?? undefined);
         assert.equal(has(values.assignments, id), tidy !== null);
-        for (const key of Object.keys(before.assignments)) if (key !== id) assert.equal(values.assignments[key], before.assignments[key]);
+        for (const key of Object.keys(before.assignments))
+          if (key !== id) assert.equal(values.assignments[key], before.assignments[key]);
         assert.ok(Object.keys(values.assignments).length <= MAX_PROJECTS);
       },
     ),
@@ -219,7 +300,8 @@ test("a change of a project's account keeps the settings valid: past the cap it 
         assert.equal(problem, null);
         assert.equal(values.projectAccounts[id], account ?? undefined);
         assert.equal(has(values.projectAccounts, id), account !== null);
-        for (const key of Object.keys(before.projectAccounts)) if (key !== id) assert.equal(values.projectAccounts[key], before.projectAccounts[key]);
+        for (const key of Object.keys(before.projectAccounts))
+          if (key !== id) assert.equal(values.projectAccounts[key], before.projectAccounts[key]);
         assert.ok(Object.keys(values.projectAccounts).length <= MAX_PROJECTS);
       },
     ),
@@ -262,7 +344,10 @@ test("adding an account keeps the settings valid: past the cap, or a name in the
 test("at the cap, a project's own entry can still change or go, and then another project can take its place", () => {
   let settings: Settings = settingsSchema.parse({ assignments: projects(MAX_PROJECTS, ["github"]) });
   assert.deepEqual(setAssignment(settings, "new", ["npm"]).problem, { kind: "own-lists-full" });
-  assert.equal(OWN_LIST_TEXTS["own-lists-full"], `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`);
+  assert.equal(
+    OWN_LIST_TEXTS["own-lists-full"],
+    `At most ${MAX_PROJECTS} projects can have their own list; switch another project back to the defaults first`,
+  );
   settings = setAssignment(settings, "p0", ["npm"]).values;
   assert.deepEqual(settings.assignments.p0, ["npm"]);
   settings = setAssignment(settings, "p1", null).values;

@@ -12,7 +12,8 @@ const CREATE_MARGIN_MS = 60 * 60 * 1000;
 type Snapshot = { status: string; archivedAt?: string | null };
 
 /** Whether an agent works: running, or starting. */
-export const working = (agent: { status: string }): boolean => agent.status === "running" || agent.status === "initializing";
+export const working = (agent: { status: string }): boolean =>
+  agent.status === "running" || agent.status === "initializing";
 
 /**
  * The message agent's state: archived, working while running or starting, error, done, else waiting. A closed
@@ -53,7 +54,9 @@ export async function readThreads(reads: Reads, secret: Buffer, threads: ThreadS
     if (!origins.has(agentId)) {
       origins.set(
         agentId,
-        reads.agent(agentId).then((now) => (now.state === "unread" ? "unknown" : now.state === "unknown" ? "gone" : now.state)),
+        reads
+          .agent(agentId)
+          .then((now) => (now.state === "unread" ? "unknown" : now.state === "unknown" ? "gone" : now.state)),
       );
     }
     return origins.get(agentId)!;

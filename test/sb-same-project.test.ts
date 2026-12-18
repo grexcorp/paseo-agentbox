@@ -11,8 +11,20 @@ import { TOKEN, addAgent, badgeOf, freePort, listenOnFreePort, send, start } fro
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
 
-const A_TO_A = { fromProject: ALPHA.projectId, toProject: ALPHA.projectId, provider: "codex", model: "gpt-5", mode: "acceptEdits" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_A = {
+  fromProject: ALPHA.projectId,
+  toProject: ALPHA.projectId,
+  provider: "codex",
+  model: "gpt-5",
+  mode: "acceptEdits",
+};
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 const SWITCH_ON = { [ALPHA.projectId]: true };
 
 /**
@@ -40,10 +52,14 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}) {
   const message = (to: string, agentId = "agent-1") =>
     send(port, { headers: headers(agentId), body: JSON.stringify({ to, text: "Please look at the build." }) });
   /** POST /reply as `agentId`. */
-  const reply = (agentId: string) => send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "Build is green." }) });
+  const reply = (agentId: string) =>
+    send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "Build is green." }) });
   /** A request with a wrong service token: the body every identity refusal gets. */
   const refusal = () =>
-    send(port, { headers: { ...headers("agent-1"), authorization: "Bearer wrong" }, body: JSON.stringify({ to: "Alpha", text: "x" }) });
+    send(port, {
+      headers: { ...headers("agent-1"), authorization: "Bearer wrong" },
+      body: JSON.stringify({ to: "Alpha", text: "x" }),
+    });
   /** Replaces the whole settings document, keeping the listener where it is. */
   const settle = (next: Record<string, unknown>) => host.setSettings({ ...base, ...next });
   return { host, message, reply, refusal, settle };
@@ -88,7 +104,10 @@ test("A → A with the switch on but no A → A pair gets the same 404 as an ide
   assert.equal(answer.status, 404);
   assert.equal(answer.body, expected.body);
   assert.deepEqual(created(host), []);
-  assert.ok(host.logs.some((line) => line.includes("pair-not-allowed")), "the log names the missing pair");
+  assert.ok(
+    host.logs.some((line) => line.includes("pair-not-allowed")),
+    "the log names the missing pair",
+  );
 });
 
 test("A → A with the switch off gets the same 404 and no agent, even with an A → A pair", async (t) => {
@@ -107,7 +126,10 @@ test("A → A with the switch off gets the same 404 and no agent, even with an A
       assert.equal(answer.status, 404, what);
       assert.equal(answer.body, expected.body, what);
       assert.deepEqual(created(host), [], what);
-      assert.ok(host.logs.some((line) => line.includes("same-project")), "the log names the switch");
+      assert.ok(
+        host.logs.some((line) => line.includes("same-project")),
+        "the log names the switch",
+      );
     });
   }
 });
@@ -115,7 +137,10 @@ test("A → A with the switch off gets the same 404 and no agent, even with an A
 test("a value of the switch that is not a boolean turns it off without invalidating the settings", async (t) => {
   const { host } = await ready(t);
   const schema = host.settingsDefinition().schema;
-  const parsed = schema.safeParse({ stage2Enabled: true, allowSameProject: { [ALPHA.projectId]: "yes", [BETA.projectId]: true } });
+  const parsed = schema.safeParse({
+    stage2Enabled: true,
+    allowSameProject: { [ALPHA.projectId]: "yes", [BETA.projectId]: true },
+  });
   assert.ok(parsed.success);
   assert.deepEqual(parsed.data.allowSameProject, { [ALPHA.projectId]: false, [BETA.projectId]: true });
 });

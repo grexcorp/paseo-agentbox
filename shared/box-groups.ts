@@ -101,7 +101,11 @@ export const boxGroupsSchema = z
   .object({
     groups: cappedArray(groupSchema, MAX_GROUPS).superRefine(listedOnce).default([]),
     /** Row key → group ID. A membership to a group that is gone is ignored. */
-    memberOf: cappedRecord(z.string().refine(isGroupKey, "Not a group key"), z.string().regex(GROUP_ID_PATTERN), MAX_MEMBERSHIPS).default({}),
+    memberOf: cappedRecord(
+      z.string().refine(isGroupKey, "Not a group key"),
+      z.string().regex(GROUP_ID_PATTERN),
+      MAX_MEMBERSHIPS,
+    ).default({}),
   })
   .strict();
 export type BoxGroups = z.output<typeof boxGroupsSchema>;
@@ -115,7 +119,8 @@ export const boxGroupsDefinition = defineSettings({
 
 export const EMPTY_GROUPS: BoxGroups = Object.freeze({ groups: [], memberOf: {} }) as BoxGroups;
 
-const has = (memberOf: Readonly<Record<string, string>>, key: string) => Object.prototype.hasOwnProperty.call(memberOf, key);
+const has = (memberOf: Readonly<Record<string, string>>, key: string) =>
+  Object.prototype.hasOwnProperty.call(memberOf, key);
 
 /** The group `key` is in, when that group exists; else null. */
 export function groupOf(doc: BoxGroups, key: string | null): BoxGroup | null {
@@ -144,7 +149,10 @@ function usedIds(doc: BoxGroups): Set<string> {
 }
 
 /** An ID no group and no membership of `doc` uses. */
-export function newGroupId(doc: BoxGroups, random: () => string = () => `g${Math.random().toString(36).slice(2, 12)}`): string {
+export function newGroupId(
+  doc: BoxGroups,
+  random: () => string = () => `g${Math.random().toString(36).slice(2, 12)}`,
+): string {
   const used = usedIds(doc);
   for (;;) {
     const id = random();
@@ -167,7 +175,13 @@ export function canMoveKey(doc: BoxGroups, key: string): boolean {
 
 /** Adds a group at the end; not past `MAX_GROUPS`, not with a name in use or an ID in use. */
 export function addGroup(doc: BoxGroups, name: string, id: string): BoxGroups {
-  if (!canAddGroup(doc) || !GROUP_ID_PATTERN.test(id) || usedIds(doc).has(id) || groupNameProblem(name, doc.groups) !== null) return doc;
+  if (
+    !canAddGroup(doc) ||
+    !GROUP_ID_PATTERN.test(id) ||
+    usedIds(doc).has(id) ||
+    groupNameProblem(name, doc.groups) !== null
+  )
+    return doc;
   return { ...doc, groups: [...doc.groups, { id, name: name.trim() }] };
 }
 

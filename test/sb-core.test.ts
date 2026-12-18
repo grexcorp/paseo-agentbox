@@ -78,8 +78,16 @@ test("createPlugin starts the part once, after the vault's hooks, with the plugi
   });
   await stop();
   assert.equal(seen.length, 1, "started once");
-  const vaultHooks = ["agent.open.before", "terminal.create.before", "command.run.before", "workspace.create.after", "agent.close.after", "agent.archive.after"];
-  for (const name of vaultHooks) assert.ok(seen[0]?.hooks.includes(name), `the vault's ${name} is registered before the part starts`);
+  const vaultHooks = [
+    "agent.open.before",
+    "terminal.create.before",
+    "command.run.before",
+    "workspace.create.after",
+    "agent.close.after",
+    "agent.archive.after",
+  ];
+  for (const name of vaultHooks)
+    assert.ok(seen[0]?.hooks.includes(name), `the vault's ${name} is registered before the part starts`);
   assert.deepEqual([seen[0]?.begun, seen[0]?.dataDir], [false, dataDir]);
   assert.ok(logs.includes("part started"), "the part logs through the plugin's log");
 });
@@ -109,9 +117,14 @@ test("the plugin's part registers the messages document and opens its keys in th
   await stop();
   assert.ok(registered.includes(settingsDefinition.id), "the messages document is registered");
   assert.equal(settingsDefinition.id, "messages");
-  for (const name of ["secret", "fingerprint"]) assert.ok(existsSync(join(dataDir, "switchboard", name)), `${name} written before the stop returned`);
+  for (const name of ["secret", "fingerprint"])
+    assert.ok(existsSync(join(dataDir, "switchboard", name)), `${name} written before the stop returned`);
   assert.match(readFileSync(join(dataDir, "switchboard", "secret"), "utf8"), /^[0-9a-f]{64}$/);
-  assert.deepEqual(logs.filter((line) => line.includes("switchboard")), [], "nothing logged");
+  assert.deepEqual(
+    logs.filter((line) => line.includes("switchboard")),
+    [],
+    "nothing logged",
+  );
 });
 
 /**
@@ -124,12 +137,26 @@ const switchboardDoesTheJob = (listenPort: number) => ({
   listenAddress: "127.0.0.1",
   listenPort,
   schedules: [{ scheduleId: "sched-1", push: true }],
-  pairs: [{ fromProject: "prj_aaaaaaaaaaaaaaaa", toProject: "prj_bbbbbbbbbbbbbbbb", provider: "claude", model: "sonnet", mode: "plan" }],
+  pairs: [
+    {
+      fromProject: "prj_aaaaaaaaaaaaaaaa",
+      toProject: "prj_bbbbbbbbbbbbbbbb",
+      provider: "claude",
+      model: "sonnet",
+      mode: "plan",
+    },
+  ],
   agentSchedules: { prj_aaaaaaaaaaaaaaaa: { enabled: true } },
 });
 
 function seedRun(host: Host): void {
-  host.workspaces.set("ws-1", { id: "ws-1", projectId: "prj_aaaaaaaaaaaaaaaa", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
+  host.workspaces.set("ws-1", {
+    id: "ws-1",
+    projectId: "prj_aaaaaaaaaaaaaaaa",
+    projectName: "Alpha",
+    cwd: "/projects/alpha",
+    archivedAt: null,
+  });
   host.agents.set("run-1", {
     id: "run-1",
     workspaceId: "ws-1",
@@ -174,13 +201,31 @@ const HOOK_PAYLOADS: Record<string, unknown> = {
   // An agent opened in a project of the pair rule.
   "agent.open.before": {
     request: {
-      agentId: "agent-3", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", reason: "create", purpose: "interactive",
-      title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: [],
+      agentId: "agent-3",
+      workspaceId: "ws-1",
+      provider: "claude",
+      cwd: "/projects/alpha",
+      reason: "create",
+      purpose: "interactive",
+      title: null,
+      background: false,
+      labels: {},
+      metadata: {},
+      tools: [],
+      env: {},
+      mcpServers: [],
     },
   },
   // A scheduled run's turn ended.
   "agent.turn.after": {
-    agent: { id: "run-1", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", title: null, labels: { "paseo.schedule-id": "sched-1" } },
+    agent: {
+      id: "run-1",
+      workspaceId: "ws-1",
+      provider: "claude",
+      cwd: "/projects/alpha",
+      title: null,
+      labels: { "paseo.schedule-id": "sched-1" },
+    },
     turnId: "t1",
     outcome: { kind: "completed" },
   },
@@ -231,15 +276,26 @@ const TOKEN_HASH = join("switchboard", "token-sha256");
  * provider list; no notification; the agent's start as it was; nothing in the data folder changed after the keys
  * landed, not even a mode; the secret and fingerprint stored belong together. Returns the data folder's path and what `seed` left there.
  */
-async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): Promise<{ dir: string; seeded: Record<string, Entry> }> {
+async function inactiveStart(
+  t: TestContext,
+  seed: (dataDir: string) => void,
+): Promise<{ dir: string; seeded: Record<string, Entry> }> {
   // Counted before the free port is found: the probe that finds it is still listed a moment after it closed.
   const before = listeners();
   const settings = switchboardDoesTheJob(await freePort());
   assert.ok(settingsDefinition.schema.safeParse(settings).success, "a valid document");
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
   fake.schedules.push({
-    id: "a0000001", name: "Status", cadence: "cron:0 9 * * *", target: "new-agent:claude", status: "active",
-    nextRunAt: "2026-12-06T09:00:00.000Z", lastRunAt: null, prompt: "Write the status report.", cwd: "/projects/alpha", expiresAt: null,
+    id: "a0000001",
+    name: "Status",
+    cadence: "cron:0 9 * * *",
+    target: "new-agent:claude",
+    status: "active",
+    nextRunAt: "2026-12-06T09:00:00.000Z",
+    lastRunAt: null,
+    prompt: "Write the status report.",
+    cwd: "/projects/alpha",
+    expiresAt: null,
   });
   let seeded: Record<string, Entry> = {};
   const started = await startPart(t, {
@@ -267,7 +323,11 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   }, "the start's keys landed");
   const keys = entriesIn(dir);
   const others = Object.keys(seeded).filter((name) => !FIRST_START.includes(name) && name !== TOKEN_HASH);
-  assert.deepEqual(Object.keys(keys).sort(), [...FIRST_START, ...others].sort(), "the start added only its secret and fingerprint and removed only a token hash");
+  assert.deepEqual(
+    Object.keys(keys).sort(),
+    [...FIRST_START, ...others].sort(),
+    "the start added only its secret and fingerprint and removed only a token hash",
+  );
   for (const name of others) assert.deepEqual(keys[name], seeded[name], `the start left ${name} as it was`);
   assert.equal(keys["."]?.mode, 0o700, "the data folder is private");
   assert.equal(keys["switchboard"]?.mode, 0o700, "the part's folder is private");
@@ -277,7 +337,8 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
   for (const name of names) {
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
     const called = host.rpc(name, RPC_INPUTS[name]);
-    if (CHANGING_RPCS.has(name)) await assert.rejects(called, /^Error: Agent Vault doesn't do this job now/, `${name} refuses`);
+    if (CHANGING_RPCS.has(name))
+      await assert.rejects(called, /^Error: Agent Vault doesn't do this job now/, `${name} refuses`);
     else await called;
   }
   const hooks = host.hookNames();
@@ -287,8 +348,19 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     await host.fire(name, HOOK_PAYLOADS[name]);
   }
   const opened = await host.open({
-    agentId: "agent-2", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", reason: "create", purpose: "interactive",
-    title: null, background: false, labels: {}, metadata: {}, tools: [], env: { KEPT: "1" }, mcpServers: [],
+    agentId: "agent-2",
+    workspaceId: "ws-1",
+    provider: "claude",
+    cwd: "/projects/alpha",
+    reason: "create",
+    purpose: "interactive",
+    title: null,
+    background: false,
+    labels: {},
+    metadata: {},
+    tools: [],
+    env: { KEPT: "1" },
+    mcpServers: [],
   });
   assert.deepEqual(opened.env, { KEPT: "1" }, "an agent's start is left as it is");
   assert.equal(listeners(), before, "no listener while the part runs");
@@ -300,12 +372,20 @@ async function inactiveStart(t: TestContext, seed: (dataDir: string) => void): P
     names.filter((name) => LISTING_RPCS.has(name)).map(() => ["schedule", "ls", "--json"]),
     "the CLI ran only the schedule list, once per RPC that lists the schedules",
   );
-  assert.deepEqual(host.calls.filter((call) => !INACTIVE_READS.has(call.op)), [], "Paseo only read through the agent, project and provider list");
+  assert.deepEqual(
+    host.calls.filter((call) => !INACTIVE_READS.has(call.op)),
+    [],
+    "Paseo only read through the agent, project and provider list",
+  );
   assert.deepEqual(host.notifications, [], "no notification");
   assert.deepEqual(entriesIn(dir), keys, "nothing in the data folder changed after the keys landed");
   // A next start opens the keys only when the fingerprint belongs to the secret; opening them writes nothing.
   const reopened = await SwitchboardKeys.open(KeyFolder.in(new DataFolder(dir, new PluginStop())));
-  assert.equal(reopened.secret.toString("hex"), readFileSync(join(dir, "switchboard", "secret"), "utf8"), "the secret and fingerprint belong together");
+  assert.equal(
+    reopened.secret.toString("hex"),
+    readFileSync(join(dir, "switchboard", "secret"), "utf8"),
+    "the secret and fingerprint belong together",
+  );
   return { dir, seeded };
 }
 
@@ -317,7 +397,11 @@ test("SC2: while the job is turned off, a start with only a token hash stored re
   const { dir } = await inactiveStart(t, (dataDir) => {
     mkdirSync(join(dataDir, "switchboard"), { recursive: true, mode: 0o700 });
     writeFileSync(join(dataDir, TOKEN_HASH), sha256("service-token-1").toString("hex"), { mode: 0o600 });
-    assert.deepEqual(Object.keys(entriesIn(dataDir)).sort(), [".", "switchboard", TOKEN_HASH].sort(), "only the token hash is stored");
+    assert.deepEqual(
+      Object.keys(entriesIn(dataDir)).sort(),
+      [".", "switchboard", TOKEN_HASH].sort(),
+      "only the token hash is stored",
+    );
   });
   assert.ok(!existsSync(join(dir, TOKEN_HASH)), "the token hash is gone");
   assert.match(readFileSync(join(dir, "switchboard", "secret"), "utf8"), /^[0-9a-f]{64}$/, "a new secret");
@@ -328,9 +412,17 @@ test("SC2: while the job is turned off, a start with only a fingerprint stored r
   const { dir, seeded } = await inactiveStart(t, (dataDir) => {
     mkdirSync(join(dataDir, "switchboard"), { recursive: true, mode: 0o700 });
     writeFileSync(join(dataDir, fingerprint), "a".repeat(64), { mode: 0o600 });
-    assert.deepEqual(Object.keys(entriesIn(dataDir)).sort(), [".", "switchboard", fingerprint].sort(), "only a fingerprint is stored");
+    assert.deepEqual(
+      Object.keys(entriesIn(dataDir)).sort(),
+      [".", "switchboard", fingerprint].sort(),
+      "only a fingerprint is stored",
+    );
   });
-  assert.notEqual(readFileSync(join(dir, fingerprint), "utf8"), seeded[fingerprint]?.content, "the fingerprint left without its secret is replaced");
+  assert.notEqual(
+    readFileSync(join(dir, fingerprint), "utf8"),
+    seeded[fingerprint]?.content,
+    "the fingerprint left without its secret is replaced",
+  );
 });
 
 test("SC2: while the job is turned off, a first start in a data folder others can open makes it private and leaves the vault's files there as they are", async (t: TestContext) => {
@@ -373,7 +465,10 @@ test("a key folder the part cannot use is logged once, without a path, and chang
   await host.fire("agent.turn.after", turnAfter(run));
   await part.close();
   assert.equal(host.logs.filter((line) => line.includes("private folder")).length, 1, host.logs.join("\n"));
-  assert.match(host.logs[0] ?? "", /^switchboard: the private folder cannot be used, so messages and schedules set by agents stay off until the next start: error \(STORE_NOT_A_FOLDER\)$/);
+  assert.match(
+    host.logs[0] ?? "",
+    /^switchboard: the private folder cannot be used, so messages and schedules set by agents stay off until the next start: error \(STORE_NOT_A_FOLDER\)$/,
+  );
   assert.ok(!host.logs.some((line) => line.includes(host.dir)), "no line names a path");
   assert.equal(readFileSync(join(dir, "switchboard"), "utf8"), "not a folder", "nothing changed");
   assert.deepEqual(archivedAgents(host), [run.id], "stage 1 archived the silent run");
@@ -390,8 +485,13 @@ test("keys that do not belong together are logged as such, holding neither value
   const original = cut.writeTogether.bind(cut);
   cut.writeTogether = (files) => original(files.slice(0, 1));
   await (await SwitchboardKeys.open(KeyFolder.in(cut))).setTokenHash(sha256("service-token-2"), allowed);
-  const values = [keys.secret.toString("hex"), sha256("service-token-1").toString("hex"), sha256("service-token-2").toString("hex")];
-  const files = () => ["secret", "token-sha256", "fingerprint"].map((name) => readFileSync(join(dir, "switchboard", name), "utf8"));
+  const values = [
+    keys.secret.toString("hex"),
+    sha256("service-token-1").toString("hex"),
+    sha256("service-token-2").toString("hex"),
+  ];
+  const files = () =>
+    ["secret", "token-sha256", "fingerprint"].map((name) => readFileSync(join(dir, "switchboard", name), "utf8"));
   const before = files();
   for (const start of ["first", "second"]) {
     const logs: string[] = [];
@@ -408,7 +508,9 @@ test("keys that do not belong together are logged as such, holding neither value
     // Fail closed, as SK3 decides: the next start refuses them again, so the line promises no start.
     assert.deepEqual(
       logs,
-      ["switchboard: the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: error (STORE_MISMATCH)"],
+      [
+        "switchboard: the stored keys do not belong together, so messages and schedules set by agents stay off until they are stored again: error (STORE_MISMATCH)",
+      ],
       `${start} start`,
     );
     for (const value of values) assert.ok(!logs[0]?.includes(value), `${start} start: the line holds no value`);
@@ -435,7 +537,11 @@ test("a run's first answer is read no further than ANSWER_MAX code units, never 
   t.after(() => stop.end());
   const reads = createReads({
     settings: stop.host(host.server).registerSettings(settingsDefinition),
-    cli: new PaseoCli({ stop, env: {}, exec: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).exec }),
+    cli: new PaseoCli({
+      stop,
+      env: {},
+      exec: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).exec,
+    }),
     limits: DEFAULT_LIMITS,
   }).on(await wrapped(host, stop));
   seedRun(host);
@@ -460,36 +566,52 @@ test("a run's first answer is read no further than ANSWER_MAX code units, never 
   await readsAs("z".repeat(ANSWER_MAX - 1) + "\u{1F600}" + "z", "z".repeat(ANSWER_MAX - 1));
 });
 
-test("a read over its time limit fails closed: Paseo or the CLI that never answers counts as not read", { timeout: 20_000 }, async (t: TestContext) => {
-  const host = createHost();
-  const stop = new PluginStop();
-  t.after(() => stop.end());
-  const paseo = await wrapped(host, stop);
-  const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: () => new Promise<void>(() => undefined) });
-  const reads = createReads({
-    settings: stop.host(host.server).registerSettings(settingsDefinition),
-    cli: new PaseoCli({ stop, env: {}, exec: fake.exec }),
-    limits: { ...DEFAULT_LIMITS, paseoCallMs: 50, cliMs: 50, cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes },
-  }).on(paseo);
-  seedRun(host);
-  for (const name of ["refresh", "listAgents", "listProjects", "providers", "timeline", "workspace", "settingsRead"] as const) host.hang[name] = true;
+test(
+  "a read over its time limit fails closed: Paseo or the CLI that never answers counts as not read",
+  { timeout: 20_000 },
+  async (t: TestContext) => {
+    const host = createHost();
+    const stop = new PluginStop();
+    t.after(() => stop.end());
+    const paseo = await wrapped(host, stop);
+    const fake = inProcessPaseo({
+      now: () => new Date().toISOString(),
+      begin: () => new Promise<void>(() => undefined),
+    });
+    const reads = createReads({
+      settings: stop.host(host.server).registerSettings(settingsDefinition),
+      cli: new PaseoCli({ stop, env: {}, exec: fake.exec }),
+      limits: { ...DEFAULT_LIMITS, paseoCallMs: 50, cliMs: 50, cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes },
+    }).on(paseo);
+    seedRun(host);
+    for (const name of [
+      "refresh",
+      "listAgents",
+      "listProjects",
+      "providers",
+      "timeline",
+      "workspace",
+      "settingsRead",
+    ] as const)
+      host.hang[name] = true;
 
-  const agent = await reads.agent("run-1");
-  assert.equal(agent.state, "unread");
-  assert.equal((agent as { error: { code?: unknown } }).error.code, "TIME_LIMIT");
-  const failed = <T>(read: { ok: boolean; error?: unknown }) => {
-    assert.equal(read.ok, false);
-    assert.equal((read.error as { code?: unknown }).code, "TIME_LIMIT");
-  };
-  failed(await reads.openAgents(true));
-  failed(await reads.recentAgents(new Date(0)));
-  failed(await reads.projects());
-  failed(await reads.workspaceProject("ws-1"));
-  failed(await reads.lists());
-  assert.deepEqual(await reads.firstTurn("run-1", "t1"), { kind: "unreadable" });
-  const settings = await reads.settings();
-  assert.equal(settings.state, "unread");
-  assert.deepEqual(await reads.scheduleList(), { ok: false, why: { kind: "timed-out", ms: 50 } });
-  assert.equal(fake.calls[0]?.killed, true, "the CLI call was killed at its time limit");
-  host.releaseSettingsReads();
-});
+    const agent = await reads.agent("run-1");
+    assert.equal(agent.state, "unread");
+    assert.equal((agent as { error: { code?: unknown } }).error.code, "TIME_LIMIT");
+    const failed = <T>(read: { ok: boolean; error?: unknown }) => {
+      assert.equal(read.ok, false);
+      assert.equal((read.error as { code?: unknown }).code, "TIME_LIMIT");
+    };
+    failed(await reads.openAgents(true));
+    failed(await reads.recentAgents(new Date(0)));
+    failed(await reads.projects());
+    failed(await reads.workspaceProject("ws-1"));
+    failed(await reads.lists());
+    assert.deepEqual(await reads.firstTurn("run-1", "t1"), { kind: "unreadable" });
+    const settings = await reads.settings();
+    assert.equal(settings.state, "unread");
+    assert.deepEqual(await reads.scheduleList(), { ok: false, why: { kind: "timed-out", ms: 50 } });
+    assert.equal(fake.calls[0]?.killed, true, "the CLI call was killed at its time limit");
+    host.releaseSettingsReads();
+  },
+);

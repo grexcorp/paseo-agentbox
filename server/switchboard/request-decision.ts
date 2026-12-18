@@ -27,8 +27,22 @@ import {
 import type { Deadline } from "../deadline";
 import type { CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
-import { agentSchedulesOf, everyAgentSchedule, type AgentSchedule, type CliDeps, type UnclearCreates } from "./agent-schedules";
-import { THREAD_KEY, THREAD_LIFETIME_MS, agentScheduleOf, canMark, verifyThread, type BadgeKey, type ThreadRecord } from "./keys";
+import {
+  agentSchedulesOf,
+  everyAgentSchedule,
+  type AgentSchedule,
+  type CliDeps,
+  type UnclearCreates,
+} from "./agent-schedules";
+import {
+  THREAD_KEY,
+  THREAD_LIFETIME_MS,
+  agentScheduleOf,
+  canMark,
+  verifyThread,
+  type BadgeKey,
+  type ThreadRecord,
+} from "./keys";
 import type { Limits } from "./limits";
 import type { Counted } from "./rate";
 import type { AgentNow, Reads, ReadsModule } from "./reads";
@@ -67,7 +81,8 @@ export const requestReads =
   (paseo: PaseoCalls): RequestReads => ({ [READS]: module.on(paseo) });
 
 /** What identifies a request's sender as Paseo has it, or why it does not. */
-export type SenderFound = { sender: Sender } | { refused: "lookup-failed" | "unknown-agent" | "archived-agent" | "no-project" };
+export type SenderFound =
+  { sender: Sender } | { refused: "lookup-failed" | "unknown-agent" | "archived-agent" | "no-project" };
 
 /**
  * The agent `agentId` a request's badge was made for, as Paseo has it: it exists, is not archived and has a project.
@@ -151,7 +166,8 @@ export const refuse = (reason: DecisionReason, detail: string | null = null): Re
   detail,
 });
 
-export const isRefusal = (value: unknown): value is Refusal => typeof value === "object" && value !== null && (value as Refusal).ok === false;
+export const isRefusal = (value: unknown): value is Refusal =>
+  typeof value === "object" && value !== null && (value as Refusal).ok === false;
 
 /**
  * The settings as saved, while the part does the job; checked for the plugin's stop after the read, so a read that
@@ -202,7 +218,10 @@ export function admitStage3(settings: Settings, projectId: string, counted: Coun
 /** A decision's refusal before `write`: the log also says which write it did not reach (not for a refused body). */
 const before =
   (write: WriteKind) =>
-  (refusal: Refusal): Refusal => ({ ...refusal, detail: detailText.joined([refusal.detail, detailText.refusedAt(write)]) });
+  (refusal: Refusal): Refusal => ({
+    ...refusal,
+    detail: detailText.joined([refusal.detail, detailText.refusedAt(write)]),
+  });
 
 /** Switchboard's GLOSSARY "Sender": it must still exist, not be archived and be placed in the project it was identified in. */
 async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state: "open" }> | Refusal> {
@@ -329,7 +348,8 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   const refusedOn = (refusal: Refusal): ReplyDecision => ({ ...no(refusal), thread });
   if (counted !== null && !sameData(record, counted)) return refusedOn(refuse("thread-changed"));
   if (record.toProject !== ctx.sender.projectId) return refusedOn(refuse("thread-elsewhere"));
-  if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return refusedOn(refuse("thread-used-up"));
+  if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT)
+    return refusedOn(refuse("thread-used-up"));
 
   const origin = await ctx[READS].agent(record.fromAgent);
   if (origin.state === "unread") return refusedOn(refuse("lookup-failed", detailText.error(origin.error)));
@@ -412,7 +432,8 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
     const marked = agentScheduleOf(ctx.secret, row);
     if (marked?.projectId === projectId) shown.add(marked.random);
   }
-  const count = agentSchedulesOf(ctx.secret, listed.rows, projectId).length + ctx.unclear.count(projectId, decisionTime, shown);
+  const count =
+    agentSchedulesOf(ctx.secret, listed.rows, projectId).length + ctx.unclear.count(projectId, decisionTime, shown);
   if (count >= rules.cap) return refused(refuse("over-cap"));
   return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, decisionTime };
 }
@@ -436,7 +457,10 @@ export async function decidePush(ctx: RequestContext): Promise<{ ok: true; langu
  * out or deletes goes only to an agent still placed in the project it lists, while the owner still lets it (SS1, SS9).
  * `no` names, for a refusal after the list was read, the write it did not reach.
  */
-async function ownSchedulesNow(ctx: RequestContext, no: (refusal: Refusal) => Refusal): Promise<AgentSchedule[] | Refusal> {
+async function ownSchedulesNow(
+  ctx: RequestContext,
+  no: (refusal: Refusal) => Refusal,
+): Promise<AgentSchedule[] | Refusal> {
   if (ctx.stopped()) return no(refuse("plugin-stopped"));
   const listed = await ctx[READS].scheduleList();
   if (!listed.ok) return refuse("cli-failed", detailText.cli("ls", listed.why));

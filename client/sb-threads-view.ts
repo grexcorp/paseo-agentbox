@@ -43,7 +43,8 @@ export const THREADS_TEXTS = {
     archived: "The agent is archived; it can still be opened.",
   },
   /** What a screen reader reads for a row, which opens the thread's agent. */
-  spoken: (title: string, from: string, to: string, word: string, hint: string) => `Open the chat of ${title}: ${from} to ${to}, ${word}, ${hint}`,
+  spoken: (title: string, from: string, to: string, word: string, hint: string) =>
+    `Open the chat of ${title}: ${from} to ${to}, ${word}, ${hint}`,
   /** The route's words for a screen reader, where the arrow between the two names is not read. */
   route: (from: string, to: string) => `${from} to ${to}`,
   about: {
@@ -69,14 +70,24 @@ export const THREADS_TEXTS = {
   },
 } as const;
 
-const TONES: Record<ThreadRow["state"], Tone> = { working: "active", waiting: "warning", done: "success", error: "danger", archived: "muted" };
+const TONES: Record<ThreadRow["state"], Tone> = {
+  working: "active",
+  waiting: "warning",
+  done: "success",
+  error: "danger",
+  archived: "muted",
+};
 
 /** Every state's word, in the order of a thread's life: the sizers of a row's pill slot. */
 export const THREAD_WORDS: readonly string[] = THREAD_STATES.map((state) => THREADS_TEXTS.states[state]);
 
 /** The legend of the thread states, in the order of a thread's life: each state's pill and what it means. */
 export function threadLegend(): { tone: Tone; word: string; meaning: string }[] {
-  return THREAD_STATES.map((state) => ({ tone: TONES[state], word: THREADS_TEXTS.states[state], meaning: THREADS_TEXTS.meaning[state] }));
+  return THREAD_STATES.map((state) => ({
+    tone: TONES[state],
+    word: THREADS_TEXTS.states[state],
+    meaning: THREADS_TEXTS.meaning[state],
+  }));
 }
 
 /** A thread is finished once its message agent is archived, or at rest with its record done; else it is open. */
@@ -110,14 +121,20 @@ export interface ThreadLine {
   spoken: string;
 }
 
-const projectOf = (project: ThreadRow["fromProject"]): ThreadProject => ({ id: project.id, name: project.name ?? project.id });
+const projectOf = (project: ThreadRow["fromProject"]): ThreadProject => ({
+  id: project.id,
+  name: project.name ?? project.id,
+});
 
 /**
  * One thread: its title, its two projects (by name, else by ID), the pill of its message agent's state, and a hint
  * with its age, the replies left, done unless the pill says it, and the origin agent unless open.
  */
 export function threadLine(row: ThreadRow, now: Date): ThreadLine {
-  const hint = [agoText(Date.parse(row.created), now), row.repliesLeft > 0 ? THREADS_TEXTS.repliesLeft(row.repliesLeft) : THREADS_TEXTS.noReplies];
+  const hint = [
+    agoText(Date.parse(row.created), now),
+    row.repliesLeft > 0 ? THREADS_TEXTS.repliesLeft(row.repliesLeft) : THREADS_TEXTS.noReplies,
+  ];
   if (row.done && row.state !== "done") hint.push(THREADS_TEXTS.markedDone);
   if (row.origin !== "open") hint.push(THREADS_TEXTS.sender[row.origin]);
   const title = row.title ?? THREADS_TEXTS.untitled;
@@ -136,7 +153,10 @@ export function threadLine(row: ThreadRow, now: Date): ThreadLine {
 }
 
 /** What a read of the threads gives: the list and when it was read, or why there is none. */
-export type ThreadsRead = { state: "reading" } | { state: "failed"; error: string } | { state: "read"; value: readonly ThreadRow[]; at: number };
+export type ThreadsRead =
+  | { state: "reading" }
+  | { state: "failed"; error: string }
+  | { state: "read"; value: readonly ThreadRow[]; at: number };
 
 /** A query of the threads RPC, as TanStack Query answers it. */
 export interface ThreadsQuery {
@@ -151,7 +171,11 @@ export interface ThreadsQuery {
  * read it whole, and a list kept from before a failed read again would be shown as if it were current.
  */
 export function threadsRead(query: ThreadsQuery): ThreadsRead {
-  if (query.isError) return { state: "failed", error: query.error instanceof Error && query.error.message !== "" ? query.error.message : THREADS_TEXTS.unread };
+  if (query.isError)
+    return {
+      state: "failed",
+      error: query.error instanceof Error && query.error.message !== "" ? query.error.message : THREADS_TEXTS.unread,
+    };
   if (query.data === undefined) return { state: "reading" };
   return { state: "read", value: query.data.threads, at: query.dataUpdatedAt };
 }

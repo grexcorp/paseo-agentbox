@@ -34,7 +34,13 @@ export function underOnLongText(name: string, text: (n: number) => string, read:
  * each size is made first, then `work` on it is timed up to three times and counts at its best, so a pause of the
  * machine (a garbage collection, a busy neighbour) does not fail it.
  */
-export function underOnLongList<T>(name: string, unit: string, sizes: ReadonlyArray<[number, number]>, list: (n: number) => T, work: (list: T) => unknown): void {
+export function underOnLongList<T>(
+  name: string,
+  unit: string,
+  sizes: ReadonlyArray<[number, number]>,
+  list: (n: number) => T,
+  work: (list: T) => unknown,
+): void {
   const over = overBudget(sizes, list, work);
   if (over !== null) assert.fail(`${name} on ${over.n} ${unit}: ${over.best.toFixed(0)} ms, over ${over.budget} ms`);
 }
@@ -44,7 +50,11 @@ export function underOnLongList<T>(name: string, unit: string, sizes: ReadonlyAr
  * stays under at each. Timed as `underOnLongList` says, which asserts on it; it stops at the first size over, so code
  * that is slower than quadratic fails at a small size rather than running for hours at a large one.
  */
-export function overBudget<T>(sizes: ReadonlyArray<[number, number]>, list: (n: number) => T, work: (list: T) => unknown): { n: number; best: number; budget: number } | null {
+export function overBudget<T>(
+  sizes: ReadonlyArray<[number, number]>,
+  list: (n: number) => T,
+  work: (list: T) => unknown,
+): { n: number; best: number; budget: number } | null {
   for (const [n, budget] of sizes) {
     const made = list(n);
     let best = Infinity;
@@ -63,7 +73,10 @@ export function overBudget<T>(sizes: ReadonlyArray<[number, number]>, list: (n: 
  * item), plus twice `pass` (one pass over the long list) and 20 ms. A walk of the list per item costs that pass once
  * per item. The three are timed in turn and at their best of five, so a busy machine slows them alike.
  */
-export async function costsOnePassMore(name: string, work: { short: () => unknown; long: () => unknown; pass: () => unknown }): Promise<void> {
+export async function costsOnePassMore(
+  name: string,
+  work: { short: () => unknown; long: () => unknown; pass: () => unknown },
+): Promise<void> {
   let [short, long, pass] = [Infinity, Infinity, Infinity];
   for (let i = 0; i < 5; i++) {
     pass = Math.min(pass, await timed(work.pass));
@@ -72,5 +85,8 @@ export async function costsOnePassMore(name: string, work: { short: () => unknow
     if (long > 10 * (short + pass) + 1000) break;
   }
   const budget = 2 * short + 2 * pass + 20;
-  assert.ok(long <= budget, `${name}: ${long.toFixed(0)} ms with the long list, over ${budget.toFixed(0)} ms (one item ${short.toFixed(0)} ms, one pass ${pass.toFixed(0)} ms)`);
+  assert.ok(
+    long <= budget,
+    `${name}: ${long.toFixed(0)} ms with the long list, over ${budget.toFixed(0)} ms (one item ${short.toFixed(0)} ms, one pass ${pass.toFixed(0)} ms)`,
+  );
 }

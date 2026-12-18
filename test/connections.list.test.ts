@@ -20,13 +20,41 @@ import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { answer, anyHost, bigModel, component, inputs, params, read, ROUTES, stringsIn, JOB_ACTIVE, withRoutes } from "./connections.fixtures";
+import {
+  answer,
+  anyHost,
+  bigModel,
+  component,
+  inputs,
+  params,
+  read,
+  ROUTES,
+  stringsIn,
+  JOB_ACTIVE,
+  withRoutes,
+} from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { sourcesIn } from "./sources";
-import { childrenOf, commentedOut, functionIn, importGraph, initializers, jsx, jsxIn, nodesIn, objectOf, parseSource, printed, propertyName, returnedJsx, writesIn } from "./source-code";
+import {
+  childrenOf,
+  commentedOut,
+  functionIn,
+  importGraph,
+  initializers,
+  jsx,
+  jsxIn,
+  nodesIn,
+  objectOf,
+  parseSource,
+  printed,
+  propertyName,
+  returnedJsx,
+  writesIn,
+} from "./source-code";
 
 const state = (patch: Partial<TabState> = {}): TabState => ({ ...START, ...patch });
-const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) => connectionsView(connectionsModel(inputs(patch)), state(tab));
+const view = (patch: Partial<Inputs> = {}, tab: Partial<TabState> = {}) =>
+  connectionsView(connectionsModel(inputs(patch)), state(tab));
 
 const projectRows = (v: ListView): ProjectRow[] =>
   v.sections.flatMap((s) => s.rows).filter((r): r is ProjectRow => r.kind === "project");
@@ -56,7 +84,10 @@ test("three tiles count the projects, the Claude accounts and the services; Proj
   assert.equal(START.pivot, "projects");
   assert.equal(START.search, "");
   assert.equal(START.opened.size, 0);
-  assert.deepEqual(view({}, { pivot: "services" }).tiles.map((t) => t.chosen), [false, false, true, false]);
+  assert.deepEqual(
+    view({}, { pivot: "services" }).tiles.map((t) => t.chosen),
+    [false, false, true, false],
+  );
 });
 
 test("by projects: one section with its count, a row per project sorted by title, box, account and services on one line", () => {
@@ -67,12 +98,28 @@ test("by projects: one section with its count, a row per project sorted by title
     const r = row(v, title);
     return [r.box, r.account, r.services];
   };
-  assert.deepEqual(line("web-shop"), [{ word: "Running", dot: "on" }, { mark: { initial: "W", slot: 0 }, name: "Work" }, "3 services"]);
-  assert.deepEqual(line("billing-api"), [{ word: "Stopped", dot: "off" }, { mark: null, name: "No account" }, "1 service"]);
+  assert.deepEqual(line("web-shop"), [
+    { word: "Running", dot: "on" },
+    { mark: { initial: "W", slot: 0 }, name: "Work" },
+    "3 services",
+  ]);
+  assert.deepEqual(line("billing-api"), [
+    { word: "Stopped", dot: "off" },
+    { mark: null, name: "No account" },
+    "1 service",
+  ]);
   // An account without a label is called by its name.
-  assert.deepEqual(line("research-notes"), [{ word: "Not working", dot: "bad" }, { mark: { initial: "P", slot: 1 }, name: "personal" }, "No services"]);
+  assert.deepEqual(line("research-notes"), [
+    { word: "Not working", dot: "bad" },
+    { mark: { initial: "P", slot: 1 }, name: "personal" },
+    "No services",
+  ]);
   // Without a box: the Boxes tab's words, without a dot. Without an own list: the defaults.
-  assert.deepEqual(line("blog"), [{ word: "No box yet", dot: null }, { mark: { initial: "W", slot: 0 }, name: "Work" }, "1 service"]);
+  assert.deepEqual(line("blog"), [
+    { word: "No box yet", dot: null },
+    { mark: { initial: "W", slot: 0 }, name: "Work" },
+    "1 service",
+  ]);
 });
 
 test("More opens a row in place: the box, the Claude account and the services, each with a jump to the tab where it is changed", () => {
@@ -86,7 +133,12 @@ test("More opens a row in place: the box, the Claude account and the services, e
   assert.equal(shop.open, true);
   assert.deepEqual(shop.toggle, { label: "Less", accessibilityLabel: "More about web-shop" });
   assert.deepEqual(shop.more, {
-    box: { label: "Box", value: { word: "Running", dot: "on" }, spoken: "Running", jump: { label: "Open in Boxes", tab: "boxes" } },
+    box: {
+      label: "Box",
+      value: { word: "Running", dot: "on" },
+      spoken: "Running",
+      jump: { label: "Open in Boxes", tab: "boxes" },
+    },
     account: {
       label: "Claude account",
       value: { mark: { initial: "W", slot: 0 }, name: "Work" },
@@ -131,7 +183,12 @@ test("the box line while the list loads, without a box overview, and when the ca
   // both, like a call that failed, get the Boxes tab's sentence, as the Boxes tab does.
   for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
     assert.deepEqual(view({ boxes }).notices, [
-      { key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: { label: "Open in Boxes", tab: "boxes" } },
+      {
+        key: "boxes",
+        text: BOX_TEXTS.noOverview,
+        hint: BOX_TEXTS.noOverviewHint,
+        jump: { label: "Open in Boxes", tab: "boxes" },
+      },
     ]);
   }
 });
@@ -171,11 +228,15 @@ test("Claude account settings that cannot be read: one sentence with where to lo
     assert.deepEqual([v.tiles[1]!.count, v.tiles[1]!.state, v.tiles[1]!.value], [null, "unreadable", "Can't be read"]);
     assert.equal(v.columns.account, null);
     const all = stringsIn(v);
-    for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.includes(none), `${pivot}: ${none}`);
+    for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount])
+      assert.ok(!all.includes(none), `${pivot}: ${none}`);
   }
   const v = view({ claude: "unreadable" }, { opened: new Set(["p-shop"]) });
   for (const r of projectRows(v)) assert.equal(r.account, null, r.title);
-  assert.deepEqual([row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how], [null, "Can't be read right now"]);
+  assert.deepEqual(
+    [row(v, "web-shop").more!.account.value, row(v, "web-shop").more!.account.how],
+    [null, "Can't be read right now"],
+  );
   // By account there is nothing to list but the sentence.
   const accounts = view({ claude: "unreadable" }, { pivot: "accounts" });
   assert.deepEqual([accounts.sections, accounts.empty], [[], null]);
@@ -210,13 +271,19 @@ test("Agent Vault settings that cannot be read: one sentence with where to look,
   }
   const v = view({ vault: "unreadable" }, { opened: new Set(["p-shop"]) });
   for (const r of projectRows(v)) assert.equal(r.services, null, r.title);
-  assert.deepEqual([row(v, "web-shop").more!.services.chips, row(v, "web-shop").more!.services.none], [[], "Can't be read right now"]);
+  assert.deepEqual(
+    [row(v, "web-shop").more!.services.chips, row(v, "web-shop").more!.services.none],
+    [[], "Can't be read right now"],
+  );
   const services = view({ vault: "unreadable" }, { pivot: "services" });
   assert.deepEqual([services.sections, services.empty], [[], null]);
 });
 
 test("several documents not readable at once: one sentence each, boxes first", () => {
-  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).notices.map((n) => n.key), ["boxes", "claude", "vault"]);
+  assert.deepEqual(
+    view({ boxes: "failed", claude: "unreadable", vault: "unreadable" }).notices.map((n) => n.key),
+    ["boxes", "claude", "vault"],
+  );
 });
 
 // ---- By Claude accounts and by services ----------------------------------------------------------
@@ -229,7 +296,10 @@ test("by Claude accounts: a section per account in the settings' order, the acti
     ["Studio", "0 projects", null, []],
     ["No account", "1 project", null, ["billing-api"]],
   ]);
-  assert.deepEqual(v.sections.map((s) => s.mark), [{ initial: "W", slot: 0 }, { initial: "P", slot: 1 }, { initial: "S", slot: 2 }, null]);
+  assert.deepEqual(
+    v.sections.map((s) => s.mark),
+    [{ initial: "W", slot: 0 }, { initial: "P", slot: 1 }, { initial: "S", slot: 2 }, null],
+  );
   assert.equal(v.sections[2]!.empty, "No project uses this account.");
   assert.deepEqual(
     v.sections[0]!.rows.map((r) => (r.kind === "pick" ? [r.id, r.title, r.services, r.account] : null)),
@@ -242,9 +312,17 @@ test("by Claude accounts: a section per account in the settings' order, the acti
 
 test("by Claude accounts without any account: one section with every project that says so, with the jump to add one", () => {
   const v = view({ claude: claudeSettingsSchema.parse({}) }, { pivot: "accounts" });
-  assert.deepEqual(sectionsOf(v), [["No account", "4 projects", null, ["billing-api", "blog", "research-notes", "web-shop"]]]);
-  assert.deepEqual(v.sections[0]!.notice, { text: "No Claude accounts are listed yet.", jump: { label: "Add an Account", tab: "claude" } });
-  assert.equal(view({}, { pivot: "accounts" }).sections.every((s) => s.notice === null), true);
+  assert.deepEqual(sectionsOf(v), [
+    ["No account", "4 projects", null, ["billing-api", "blog", "research-notes", "web-shop"]],
+  ]);
+  assert.deepEqual(v.sections[0]!.notice, {
+    text: "No Claude accounts are listed yet.",
+    jump: { label: "Add an Account", tab: "claude" },
+  });
+  assert.equal(
+    view({}, { pivot: "accounts" }).sections.every((s) => s.notice === null),
+    true,
+  );
 });
 
 test("by services: a section per entry sorted by its label, bundles worded as the picker does, then No services", () => {
@@ -292,8 +370,14 @@ test("the search filters every list by project title, ignoring case and spaces a
     ["stripe", "1 project", null, ["web-shop"]],
   ]);
   // The tiles count the host, not the hits.
-  assert.deepEqual(view({}, { search: "shop" }).tiles.map((t) => t.count), [4, 3, 3, 0]);
-  assert.deepEqual(view(ROUTES, { search: "blog" }).tiles.map((t) => t.count), [4, 3, 4, 6]);
+  assert.deepEqual(
+    view({}, { search: "shop" }).tiles.map((t) => t.count),
+    [4, 3, 3, 0],
+  );
+  assert.deepEqual(
+    view(ROUTES, { search: "blog" }).tiles.map((t) => t.count),
+    [4, 3, 4, 6],
+  );
   assert.equal(view({}, { search: "   " }).sections[0]!.rows.length, 4);
 });
 
@@ -317,7 +401,9 @@ const anyState = (ids: string[]) =>
     search: fc.constantFrom("", " ", "web", "B", "zz"),
     opened: fc.subarray([...ids, "gone"]).map((list) => new Set(list)),
   });
-const anyCase = anyHost.chain(({ s, inputs: given }) => anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })));
+const anyCase = anyHost.chain(({ s, inputs: given }) =>
+  anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })),
+);
 const list = (given: Inputs, tab: TabState) => connectionsView(connectionsModel(given), tab);
 
 const ids = (v: ListView) => v.sections.flatMap((s) => s.rows.map((r) => r.id));
@@ -352,7 +438,8 @@ test("N4: with a search, every list shows exactly the projects whose title holds
       const v = list(given, tab);
       const needle = tab.search.trim().toLowerCase();
       const hits = given.projects.filter((p) => p.title.toLowerCase().includes(needle)).map((p) => p.id);
-      const known = tab.pivot === "projects" || typeof (tab.pivot === "services" ? given.vault : given.claude) !== "string";
+      const known =
+        tab.pivot === "projects" || typeof (tab.pivot === "services" ? given.vault : given.claude) !== "string";
       assert.deepEqual(new Set(ids(v)), new Set(known ? hits : []));
       // An empty list always says why: in one sentence, or in the notice of the document that cannot be read.
       if (ids(v).length === 0) assert.ok(v.empty !== null || v.notices.length > 0);
@@ -376,10 +463,16 @@ function sectionsByWalk(model: ConnectionsModel, tab: TabState): [string, string
     if (model.claude !== "ready") return null;
     const none: [string, string[]] = ["no-account", idsOf((p) => p.account === null)];
     if (model.accounts.length === 0) return kept([none], ["", []]);
-    return kept(model.accounts.map((a) => [`account:${a.name}`, idsOf((p) => p.account?.name === a.name)]), none);
+    return kept(
+      model.accounts.map((a) => [`account:${a.name}`, idsOf((p) => p.account?.name === a.name)]),
+      none,
+    );
   }
   if (model.vault !== "ready" || model.entries === null) return null;
-  return kept(model.entries.map(({ entry }) => [`entry:${entry}`, idsOf((p) => p.entries!.some((e) => e.entry === entry))]), ["no-services", idsOf((p) => p.entries!.length === 0)]);
+  return kept(
+    model.entries.map(({ entry }) => [`entry:${entry}`, idsOf((p) => p.entries!.some((e) => e.entry === entry))]),
+    ["no-services", idsOf((p) => p.entries!.length === 0)],
+  );
 }
 
 test("N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for it, in the list's order, for any host and search", () => {
@@ -395,7 +488,10 @@ test("N4: by Claude accounts and by services every section holds exactly the pro
   );
   // A project that names a service twice stands once in that service's section.
   const m = connectionsModel(inputs());
-  const twice = { ...m, projects: m.projects.map((p) => (p.entries === null ? p : { ...p, entries: [...p.entries, ...p.entries] })) };
+  const twice = {
+    ...m,
+    projects: m.projects.map((p) => (p.entries === null ? p : { ...p, entries: [...p.entries, ...p.entries] })),
+  };
   for (const search of ["", "b"]) {
     const at = state({ pivot: "services", search });
     assert.deepEqual(rowsOf(connectionsView(twice, at)), sectionsByWalk(twice, at));
@@ -420,10 +516,17 @@ test("N4: the list of a model at the schema's limits is made in a fixed budget: 
     const model = withRoutes(bigModel(n), MAX_LIST, 40);
     return { model, opened: new Set(model.projects.map((p) => p.id)) };
   };
-  underOnLongList("connectionsView", `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`, LIST_BUDGETS, host, ({ model, opened }) => {
-    for (const pivot of ["projects", "accounts", "services", "routes"] as const) for (const search of ["", "p1"]) connectionsView(model, state({ pivot, search }));
-    connectionsView(model, state({ opened }));
-  });
+  underOnLongList(
+    "connectionsView",
+    `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
+    LIST_BUDGETS,
+    host,
+    ({ model, opened }) => {
+      for (const pivot of ["projects", "accounts", "services", "routes"] as const)
+        for (const search of ["", "p1"]) connectionsView(model, state({ pivot, search }));
+      connectionsView(model, state({ opened }));
+    },
+  );
 });
 
 test("N5: the counts in the tiles are the model's and equal what the lists show", () => {
@@ -431,7 +534,10 @@ test("N5: the counts in the tiles are the model's and equal what the lists show"
     fc.property(anyCase, ({ input: given }) => {
       const [projects, accounts, services, routes] = list(given, state()).tiles;
       const { counts } = connectionsModel(given);
-      assert.deepEqual([projects!.count, accounts!.count, services!.count, routes!.count], [counts.projects, counts.accounts, counts.services, counts.routes]);
+      assert.deepEqual(
+        [projects!.count, accounts!.count, services!.count, routes!.count],
+        [counts.projects, counts.accounts, counts.services, counts.routes],
+      );
       if (given.projects.length === 0) return;
       // The routes listed by route are as many as the tile says.
       const byRoutes = list(given, state({ pivot: "routes" })).sections.flatMap((s) => s.rows);
@@ -440,7 +546,9 @@ test("N5: the counts in the tiles are the model's and equal what the lists show"
       const accountSections = list(given, state({ pivot: "accounts" })).sections.filter((s) => s.mark !== null);
       assert.equal(accountSections.length, accounts!.count ?? 0);
       if (typeof given.vault === "string") return assert.equal(services!.count, null);
-      const entrySections = list(given, state({ pivot: "services" })).sections.filter((s) => s.key.startsWith("entry:"));
+      const entrySections = list(given, state({ pivot: "services" })).sections.filter((s) =>
+        s.key.startsWith("entry:"),
+      );
       assert.equal(entrySections.length, services!.count);
       for (const pivot of ["projects", "accounts", "services"] as Pivot[]) {
         for (const s of list(given, state({ pivot })).sections) {
@@ -459,7 +567,13 @@ test("N2: names only: no string of the list holds an address, a token-like value
       const opened = { ...tab, opened: new Set(given.projects.map((p) => p.id)) };
       for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) {
         const all = stringsIn(list(given, { ...opened, pivot }));
-        for (const secret of [...Object.values(s), s.path.slice(0, s.path.lastIndexOf("/")), "{account}", "https://", "http://"]) {
+        for (const secret of [
+          ...Object.values(s),
+          s.path.slice(0, s.path.lastIndexOf("/")),
+          "{account}",
+          "https://",
+          "http://",
+        ]) {
           const found = all.find((text) => text.includes(secret));
           assert.equal(found, undefined, `${pivot} shows ${secret}`);
         }
@@ -487,16 +601,31 @@ test("N8: by projects every row has the same columns: a box, an account and a se
 
 test("the columns' names: each left out without its data (no box overview, no accounts, a document that cannot be read), kept while loading", () => {
   assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services", routes: "Routes" });
-  assert.deepEqual(view({ boxes: "loading", claude: "loading", vault: "loading", messages: "loading" }).columns, { box: "Box", account: "Claude account", services: "Services", routes: "Routes" });
-  assert.deepEqual(view({ boxes: "failed", claude: "unreadable", vault: "unreadable", messages: "unreadable" }).columns, { box: null, account: null, services: null, routes: null });
-  assert.deepEqual(view({ boxes: answer([], { available: false }), claude: claudeSettingsSchema.parse({}) }).columns, { box: null, account: null, services: "Services", routes: "Routes" });
+  assert.deepEqual(view({ boxes: "loading", claude: "loading", vault: "loading", messages: "loading" }).columns, {
+    box: "Box",
+    account: "Claude account",
+    services: "Services",
+    routes: "Routes",
+  });
+  assert.deepEqual(
+    view({ boxes: "failed", claude: "unreadable", vault: "unreadable", messages: "unreadable" }).columns,
+    { box: null, account: null, services: null, routes: null },
+  );
+  assert.deepEqual(view({ boxes: answer([], { available: false }), claude: claudeSettingsSchema.parse({}) }).columns, {
+    box: null,
+    account: null,
+    services: "Services",
+    routes: "Routes",
+  });
 });
 
 test("N9: an unknown state never reads as none: while a document loads or cannot be read, nothing says there are no accounts or no services", () => {
   fc.assert(
     fc.property(anyCase, ({ input: given, tab }) => {
       const all = new Set(stringsIn(list(given, { ...tab, opened: new Set(given.projects.map((p) => p.id)) })));
-      if (typeof given.claude === "string") for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount]) assert.ok(!all.has(none), none);
+      if (typeof given.claude === "string")
+        for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount])
+          assert.ok(!all.has(none), none);
       if (typeof given.vault === "string") for (const none of ["No services", "None"]) assert.ok(!all.has(none), none);
       if (given.boxes === "failed") assert.ok(all.has(BOX_TEXTS.noOverview));
     }),
@@ -510,7 +639,10 @@ const ROOT = join(import.meta.dirname, "..");
  * What writes a settings document (`writesIn` in test/source-code.ts): the updater's hook and function, the
  * reset and the screens' reset that says a failure, and a document's own writes.
  */
-const SETTINGS_WRITERS = { functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"], methods: ["save", "reset", "reload"] };
+const SETTINGS_WRITERS = {
+  functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"],
+  methods: ["save", "reset", "reload"],
+};
 
 /** The one home of the two reads a route's state needs (`usePairNotes`, `useListenerStatus`), shared with the Messages tab. */
 const ROUTE_READS = "client/sb-route-reads.ts";
@@ -530,18 +662,35 @@ const SHEET = "client/connections-sheet.tsx";
 /** A settings write, or a reload of a query (however the query client or the query's answer is reached). */
 const WRITES_OR_RELOADS =
   /\.save\(|\.reset\(|\.reload\(|useSettingsUpdater|updateDocument|\bact\(|invalidateQueries|refetchQueries|resetQueries|removeQueries|fetchQuery|prefetchQuery|setQueryData|ensureQueryData|\.refetch\b/g;
-const RELOADS = ["invalidateQueries", "refetchQueries", "resetQueries", "removeQueries", "fetchQuery", "prefetchQuery", "setQueryData", "ensureQueryData", "refetch"];
+const RELOADS = [
+  "invalidateQueries",
+  "refetchQueries",
+  "resetQueries",
+  "removeQueries",
+  "fetchQuery",
+  "prefetchQuery",
+  "setQueryData",
+  "ensureQueryData",
+  "refetch",
+];
 
 /** Whether the code's one reload, read from its parsed code, is `….invalidateQueries({ queryKey: SB_AGENT_SCHEDULES_KEY })`. */
 function onlySchedulesReload(code: string): boolean {
-  const reloads = nodesIn(parseSource(SHEET_READS, code)).filter((n): n is ts.PropertyAccessExpression => ts.isPropertyAccessExpression(n) && RELOADS.includes(n.name.text));
+  const reloads = nodesIn(parseSource(SHEET_READS, code)).filter(
+    (n): n is ts.PropertyAccessExpression => ts.isPropertyAccessExpression(n) && RELOADS.includes(n.name.text),
+  );
   if (reloads.length !== 1 || reloads[0]!.name.text !== "invalidateQueries") return false;
   const call = reloads[0]!.parent;
   if (!ts.isCallExpression(call) || call.expression !== reloads[0] || call.arguments.length !== 1) return false;
   const argument = call.arguments[0]!;
   if (!ts.isObjectLiteralExpression(argument) || argument.properties.length !== 1) return false;
   const key = argument.properties[0]!;
-  return ts.isPropertyAssignment(key) && propertyName(key.name) === "queryKey" && ts.isIdentifier(key.initializer) && key.initializer.text === "SB_AGENT_SCHEDULES_KEY";
+  return (
+    ts.isPropertyAssignment(key) &&
+    propertyName(key.name) === "queryKey" &&
+    ts.isIdentifier(key.initializer) &&
+    key.initializer.text === "SB_AGENT_SCHEDULES_KEY"
+  );
 }
 
 /**
@@ -555,7 +704,8 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
   const problems: string[] = [];
   const graph = importGraph("client/connections-screen.tsx", override);
   for (const [file, code] of graph) {
-    if (!file.startsWith("client/") && !file.startsWith("shared/")) problems.push(`${file} is not client or shared code`);
+    if (!file.startsWith("client/") && !file.startsWith("shared/"))
+      problems.push(`${file} is not client or shared code`);
     for (const [call, arg] of [...code.matchAll(/\buseRpc\((\w*)/g)].map((m) => [m[0], m[1]])) {
       const allowed =
         (file === "client/box-list.ts" && arg === "boxesRpc") ||
@@ -564,23 +714,43 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
         (file === SHEET_READS && SHEET_RPCS.includes(arg!));
       if (!allowed) problems.push(`${file}: ${call}`);
     }
-    if (/\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) && file !== "client/box-list.ts" && file !== ROUTE_READS && file !== JOB_STATUS_READS && file !== SHEET_READS) {
+    if (
+      /\buse(Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(code) &&
+      file !== "client/box-list.ts" &&
+      file !== ROUTE_READS &&
+      file !== JOB_STATUS_READS &&
+      file !== SHEET_READS
+    ) {
       problems.push(`${file} runs a query`);
     }
-    for (const pattern of [/\buseMutation\(/, /\bfetch\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/, /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/, /Linking\./, /child_process/]) {
+    for (const pattern of [
+      /\buseMutation\(/,
+      /\bfetch\(/,
+      /XMLHttpRequest/,
+      /WebSocket/,
+      /EventSource/,
+      /sendBeacon/,
+      /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/,
+      /Linking\./,
+      /child_process/,
+    ]) {
       if (pattern.test(code)) problems.push(`${file}: ${pattern.source}`);
     }
     for (const [, definition] of code.matchAll(/\buseSettings\((\w+)\)/g)) {
       const allowed =
-        (file === "client/settings-store.ts" && (definition === "settingsDefinition" || definition === "deviceSettings")) ||
-        (file === "client/connections-screen.tsx" && (definition === "claudeSettingsDefinition" || definition === "messagesDefinition")) ||
+        (file === "client/settings-store.ts" &&
+          (definition === "settingsDefinition" || definition === "deviceSettings")) ||
+        (file === "client/connections-screen.tsx" &&
+          (definition === "claudeSettingsDefinition" || definition === "messagesDefinition")) ||
         (file === SHEET && definition === "messagesDefinition");
       if (!allowed) problems.push(`${file} reads the settings ${definition}`);
     }
     if (/^client\/connections-/.test(file) || file === ROUTE_READS) {
       for (const [found] of code.matchAll(WRITES_OR_RELOADS)) {
         // The sheet reads' one reload: the agent schedules' key, after a delete.
-        const allowed = (file === SHEET && found === "useSettingsUpdater") || (file === SHEET_READS && found === "invalidateQueries" && onlySchedulesReload(code));
+        const allowed =
+          (file === SHEET && found === "useSettingsUpdater") ||
+          (file === SHEET_READS && found === "invalidateQueries" && onlySchedulesReload(code));
         if (!allowed) problems.push(`${file} writes or reloads: ${found}`);
       }
     }
@@ -594,11 +764,23 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS)) {
     const allowed =
       (file === "client/settings-store.ts" && (inside === "useSettingsUpdater" || inside === "useDeviceSetting")) ||
-      (file === "client/settings-update.ts" && (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay")) ||
+      (file === "client/settings-update.ts" &&
+        (inside === "updateDocument" || inside === "resetDocument" || inside === "resetAndSay")) ||
       (file === SHEET && inside === "useSheetWrites");
     if (!allowed) problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   }
-  for (const file of ["client/connections-model.ts", "client/connections-list.ts", "client/connections-texts.ts", "client/connections-map.ts", "client/connections-choice.ts", "client/sb-routes.ts", ROUTE_READS, SHEET, SHEET_READS, "client/connections-sheet-view.ts"]) {
+  for (const file of [
+    "client/connections-model.ts",
+    "client/connections-list.ts",
+    "client/connections-texts.ts",
+    "client/connections-map.ts",
+    "client/connections-choice.ts",
+    "client/sb-routes.ts",
+    ROUTE_READS,
+    SHEET,
+    SHEET_READS,
+    "client/connections-sheet-view.ts",
+  ]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);
   }
   return problems;
@@ -612,40 +794,106 @@ test("N7: the read-only check fails on a screen that adds a request through anot
   const file = "client/connections-screen.tsx";
   const real = readFileSync(join(ROOT, file), "utf8");
   const mutated = real
-    .replace('import { useTabProjects, type ProjectRefs } from "./tab-projects";', 'import { useTabProjects, type ProjectRefs } from "./tab-projects";\nimport { useCredentialStatus } from "./credentials";\nimport { useProxyCaRows } from "./proxy-ca";')
-    .replace("const { projects, refs } = useTabProjects(host.id);", "const { projects, refs } = useTabProjects(host.id);\n  useCredentialStatus(null);\n  useProxyCaRows(\"\", \"\");");
+    .replace(
+      'import { useTabProjects, type ProjectRefs } from "./tab-projects";',
+      'import { useTabProjects, type ProjectRefs } from "./tab-projects";\nimport { useCredentialStatus } from "./credentials";\nimport { useProxyCaRows } from "./proxy-ca";',
+    )
+    .replace(
+      "const { projects, refs } = useTabProjects(host.id);",
+      'const { projects, refs } = useTabProjects(host.id);\n  useCredentialStatus(null);\n  useProxyCaRows("", "");',
+    );
   assert.notEqual(mutated, real);
   const problems = readOnlyProblems(new Map([[file, mutated]]));
-  assert.ok(problems.some((p) => p.startsWith("client/credentials.tsx")), problems.join("\n"));
-  assert.ok(problems.some((p) => p.startsWith("client/proxy-ca.tsx")), problems.join("\n"));
+  assert.ok(
+    problems.some((p) => p.startsWith("client/credentials.tsx")),
+    problems.join("\n"),
+  );
+  assert.ok(
+    problems.some((p) => p.startsWith("client/proxy-ca.tsx")),
+    problems.join("\n"),
+  );
   // An import in single quotes, and one at run time, are followed too.
   for (const line of ["import { useCredentialStatus } from './credentials';", 'void import("./credentials");']) {
     const found = readOnlyProblems(new Map([[file, `${real}\n${line}\n`]]));
-    assert.ok(found.some((p) => p.startsWith("client/credentials.tsx")), `${line}\n${found.join("\n")}`);
+    assert.ok(
+      found.some((p) => p.startsWith("client/credentials.tsx")),
+      `${line}\n${found.join("\n")}`,
+    );
   }
   // A write in the screen itself, too.
-  assert.notDeepEqual(readOnlyProblems(new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]])), []);
+  assert.notDeepEqual(
+    readOnlyProblems(
+      new Map([[file, `${real}\nvoid useVaultSettings().save;\nconst x = (s: { save(): void }) => s.save();`]]),
+    ),
+    [],
+  );
   // The sheet's allowances stay where they are: another request in its reads, a reload or a save in the sheet, the
   // updater outside its one writer, the updater or a reload in the screen.
   const sheet = readFileSync(join(ROOT, SHEET), "utf8");
   const reads = readFileSync(join(ROOT, SHEET_READS), "utf8");
   const planted: Array<[string, string, string]> = [
-    [SHEET_READS, `${reads}\nimport { setTokenRpc } from "../shared/switchboard/rpc";\nexport const useSet = () => useRpc(setTokenRpc);\n`, `${SHEET_READS}: useRpc(setTokenRpc`],
-    [SHEET, `${sheet}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`, `${SHEET} writes or reloads: invalidateQueries`],
-    [SHEET_READS, `${reads}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`, `${SHEET_READS} writes or reloads: invalidateQueries`],
+    [
+      SHEET_READS,
+      `${reads}\nimport { setTokenRpc } from "../shared/switchboard/rpc";\nexport const useSet = () => useRpc(setTokenRpc);\n`,
+      `${SHEET_READS}: useRpc(setTokenRpc`,
+    ],
+    [
+      SHEET,
+      `${sheet}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`,
+      `${SHEET} writes or reloads: invalidateQueries`,
+    ],
+    [
+      SHEET_READS,
+      `${reads}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`,
+      `${SHEET_READS} writes or reloads: invalidateQueries`,
+    ],
     [SHEET, `${sheet}\nexport const put = (d: { save(): void }) => d.save();\n`, `${SHEET} writes or reloads: .save(`],
-    [SHEET, `${sheet}\nexport function useOther() { return useSettingsUpdater(useVaultSettings()); }\n`, `${SHEET} writes settings in useOther`],
-    [file, `${real}\nimport { useSettingsUpdater } from "./settings-store";\nexport const useW = () => useSettingsUpdater(useVaultSettings());\n`, `${file} writes or reloads: useSettingsUpdater`],
-    [file, `${real}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`, `${file} writes or reloads: invalidateQueries`],
+    [
+      SHEET,
+      `${sheet}\nexport function useOther() { return useSettingsUpdater(useVaultSettings()); }\n`,
+      `${SHEET} writes settings in useOther`,
+    ],
+    [
+      file,
+      `${real}\nimport { useSettingsUpdater } from "./settings-store";\nexport const useW = () => useSettingsUpdater(useVaultSettings());\n`,
+      `${file} writes or reloads: useSettingsUpdater`,
+    ],
+    [
+      file,
+      `${real}\nexport const again = (c: { invalidateQueries(): void }) => c.invalidateQueries();\n`,
+      `${file} writes or reloads: invalidateQueries`,
+    ],
     // The sheet reads' reload of another key, a second reload beside it, and reloads under other names.
-    [SHEET_READS, reads.replace("invalidateQueries({ queryKey: SB_AGENT_SCHEDULES_KEY })", "invalidateQueries({ queryKey: SB_LISTS_KEY })"), `${SHEET_READS} writes or reloads: invalidateQueries`],
-    [SHEET_READS, `${reads}\nexport const again = (c: { resetQueries(): void }) => c.resetQueries();\n`, `${SHEET_READS} writes or reloads: resetQueries`],
-    [file, `${real}\nexport const again = (q: { refetch(): void }) => { const r = q.refetch; r(); };\n`, `${file} writes or reloads: .refetch`],
-    [ROUTE_READS, `${readFileSync(join(ROOT, ROUTE_READS), "utf8")}\nexport const again = (c: { removeQueries(): void }) => c.removeQueries();\n`, `${ROUTE_READS} writes or reloads: removeQueries`],
+    [
+      SHEET_READS,
+      reads.replace(
+        "invalidateQueries({ queryKey: SB_AGENT_SCHEDULES_KEY })",
+        "invalidateQueries({ queryKey: SB_LISTS_KEY })",
+      ),
+      `${SHEET_READS} writes or reloads: invalidateQueries`,
+    ],
+    [
+      SHEET_READS,
+      `${reads}\nexport const again = (c: { resetQueries(): void }) => c.resetQueries();\n`,
+      `${SHEET_READS} writes or reloads: resetQueries`,
+    ],
+    [
+      file,
+      `${real}\nexport const again = (q: { refetch(): void }) => { const r = q.refetch; r(); };\n`,
+      `${file} writes or reloads: .refetch`,
+    ],
+    [
+      ROUTE_READS,
+      `${readFileSync(join(ROOT, ROUTE_READS), "utf8")}\nexport const again = (c: { removeQueries(): void }) => c.removeQueries();\n`,
+      `${ROUTE_READS} writes or reloads: removeQueries`,
+    ],
   ];
   for (const [where, code, expected] of planted) {
     const problems = readOnlyProblems(new Map([[where, code]]));
-    assert.ok(problems.some((p) => p.startsWith(expected)), `${expected}\n${problems.join("\n")}`);
+    assert.ok(
+      problems.some((p) => p.startsWith(expected)),
+      `${expected}\n${problems.join("\n")}`,
+    );
   }
 });
 
@@ -665,13 +913,26 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     'import type { TabProject } from "./boxes-view";',
     'import type { TabProject } from "./boxes-view";\nimport { useSettingsUpdater, useVaultSettings } from "./settings-store";\nexport function useStamp() { const up = useSettingsUpdater(useVaultSettings()); return () => void up((v) => ({ ...v, defaultServices: [] })); }',
   );
-  const caller = edit(screen, "const views = useViewChoice();", "const views = useViewChoice();\n  const stamp = useStamp(); void stamp;").replace(
+  const caller = edit(
+    screen,
+    "const views = useViewChoice();",
+    "const views = useViewChoice();\n  const stamp = useStamp(); void stamp;",
+  ).replace(
     'import { useBoxList } from "./box-list";',
     'import { useBoxList } from "./box-list";\nimport { useStamp } from "./tab-projects";',
   );
-  for (const override of [new Map([[projects, stamp]]), new Map([[projects, stamp], [screen, caller]])]) {
+  for (const override of [
+    new Map([[projects, stamp]]),
+    new Map([
+      [projects, stamp],
+      [screen, caller],
+    ]),
+  ]) {
     const problems = readOnlyProblems(override);
-    assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings`)), problems.join("\n"));
+    assert.ok(
+      problems.some((p) => p.startsWith(`${projects} writes settings`)),
+      problems.join("\n"),
+    );
   }
   // The same through the updater's write itself, without the hook.
   const direct = edit(
@@ -679,20 +940,32 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     'import type { TabProject } from "./boxes-view";',
     'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { updateDocument } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void updateDocument(() => s, (v) => ({ ...v, defaultServices: [] })); }',
   );
-  assert.ok(readOnlyProblems(new Map([[projects, direct]])).some((p) => p.startsWith(`${projects} writes settings in useStamp: updateDocument(`)));
+  assert.ok(
+    readOnlyProblems(new Map([[projects, direct]])).some((p) =>
+      p.startsWith(`${projects} writes settings in useStamp: updateDocument(`),
+    ),
+  );
   // And through the reset.
   const reset = edit(
     projects,
     'import type { TabProject } from "./boxes-view";',
     'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetDocument } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetDocument(s); }',
   );
-  assert.ok(readOnlyProblems(new Map([[projects, reset]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetDocument(`)));
+  assert.ok(
+    readOnlyProblems(new Map([[projects, reset]])).some((p) =>
+      p.startsWith(`${projects} writes settings in useClear: resetDocument(`),
+    ),
+  );
   const resetAndSay = edit(
     projects,
     'import type { TabProject } from "./boxes-view";',
     'import type { TabProject } from "./boxes-view";\nimport { useVaultSettings } from "./settings-store";\nimport { resetAndSay } from "./settings-update";\nexport function useClear() { const s = useVaultSettings(); return () => void resetAndSay(s, { error() {} }); }',
   );
-  assert.ok(readOnlyProblems(new Map([[projects, resetAndSay]])).some((p) => p.startsWith(`${projects} writes settings in useClear: resetAndSay(`)));
+  assert.ok(
+    readOnlyProblems(new Map([[projects, resetAndSay]])).some((p) =>
+      p.startsWith(`${projects} writes settings in useClear: resetAndSay(`),
+    ),
+  );
   // A write helper beside updateDocument, as an arrow or a function, and a save named by a string: each is a
   // write of its own, not the updater's.
   const update = "client/settings-update.ts";
@@ -706,30 +979,67 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     "export function stampDefaults(doc: Updatable<{ defaultServices: string[] }>) { return doc.save({ defaultServices: [] }, doc.revision!); }",
     'export const stampDefaults = (doc: Updatable<{ defaultServices: string[] }>) => doc["save"]({ defaultServices: [] }, doc.revision!);',
   ]) {
-    const problems = readOnlyProblems(new Map([[update, `${read(update)}\n${helper}\n`], [projects, helperCaller]]));
-    assert.ok(problems.some((p) => p.startsWith(`${update} writes settings in stampDefaults`)), `${helper}\n${problems.join("\n")}`);
+    const problems = readOnlyProblems(
+      new Map([
+        [update, `${read(update)}\n${helper}\n`],
+        [projects, helperCaller],
+      ]),
+    );
+    assert.ok(
+      problems.some((p) => p.startsWith(`${update} writes settings in stampDefaults`)),
+      `${helper}\n${problems.join("\n")}`,
+    );
   }
   // A writer imported under another name, and one exported under another name and imported by that one.
   for (const added of [
     'import { useVaultSettings } from "./settings-store";\nimport { updateDocument as stamp } from "./settings-update";\nexport function useStamp() { const s = useVaultSettings(); return () => void stamp(() => s as never, (v: { defaultServices: string[] }) => ({ ...v, defaultServices: [] })); }',
     'import { useVaultSettings, useSettingsUpdater as useWriter } from "./settings-store";\nexport function useStamp() { const w = useWriter(useVaultSettings()); return () => void w((v) => ({ ...v, defaultServices: [] })); }',
   ]) {
-    const problems = readOnlyProblems(new Map([[projects, edit(projects, 'import type { TabProject } from "./boxes-view";', `import type { TabProject } from "./boxes-view";\n${added}`)]]));
-    assert.ok(problems.some((p) => p.startsWith(`${projects} writes settings in useStamp`)), `${added}\n${problems.join("\n")}`);
+    const problems = readOnlyProblems(
+      new Map([
+        [
+          projects,
+          edit(
+            projects,
+            'import type { TabProject } from "./boxes-view";',
+            `import type { TabProject } from "./boxes-view";\n${added}`,
+          ),
+        ],
+      ]),
+    );
+    assert.ok(
+      problems.some((p) => p.startsWith(`${projects} writes settings in useStamp`)),
+      `${added}\n${problems.join("\n")}`,
+    );
   }
   const reexported = new Map([
-    [projects, edit(projects, 'import type { TabProject } from "./boxes-view";', 'import type { TabProject } from "./boxes-view";\nexport { updateDocument as stamp } from "./settings-update";')],
+    [
+      projects,
+      edit(
+        projects,
+        'import type { TabProject } from "./boxes-view";',
+        'import type { TabProject } from "./boxes-view";\nexport { updateDocument as stamp } from "./settings-update";',
+      ),
+    ],
     [store, `${read(store)}\nexport { useSettingsUpdater as useWriter };\n`],
     [
       screen,
-      edit(screen, "const views = useViewChoice();", "const views = useViewChoice();\n  void put; void useWriter;").replace(
+      edit(
+        screen,
+        "const views = useViewChoice();",
+        "const views = useViewChoice();\n  void put; void useWriter;",
+      ).replace(
         'import { useBoxList } from "./box-list";',
         'import { useBoxList } from "./box-list";\nimport { stamp as put } from "./tab-projects";\nimport { useWriter } from "./settings-store";',
       ),
     ],
   ]);
   const passedOn = readOnlyProblems(reexported);
-  for (const name of ["put", "useWriter"]) assert.ok(passedOn.some((p) => p.startsWith(`${screen} writes settings`) && p.endsWith(`: ${name}`)), `${name}\n${passedOn.join("\n")}`);
+  for (const name of ["put", "useWriter"])
+    assert.ok(
+      passedOn.some((p) => p.startsWith(`${screen} writes settings`) && p.endsWith(`: ${name}`)),
+      `${name}\n${passedOn.join("\n")}`,
+    );
   // A second write of the device settings in the settings store, beside the one helper.
   const second = edit(
     store,
@@ -737,7 +1047,10 @@ test("N7: the read-only check fails on a settings write anywhere in the tab's gr
     "export function useIntroReset() { const d = useSettingsUpdater<DeviceDocument>(useSettings(deviceSettings)); return () => void d((v) => ({ ...v, introDone: false })); }\n\nexport function useViewChoice(",
   );
   const problems = readOnlyProblems(new Map([[store, second]]));
-  assert.ok(problems.some((p) => p.startsWith(`${store} writes settings in useIntroReset`)), problems.join("\n"));
+  assert.ok(
+    problems.some((p) => p.startsWith(`${store} writes settings in useIntroReset`)),
+    problems.join("\n"),
+  );
   // And the one helper taken for another value of the device settings.
   const other = edit(store, 'useDeviceSetting("connectionsView")', 'useDeviceSetting("introDone")');
   assert.ok(readOnlyProblems(new Map([[store, other]])).some((p) => p.includes("introDone")));
@@ -756,7 +1069,12 @@ test("N7, N12: the tab's one write is which view it shows, on this device: one h
   const graph = importGraph("client/connections-screen.tsx");
   for (const [file, code] of graph) {
     if (file !== "client/settings-store.ts") assert.doesNotMatch(code, /useSettings\(deviceSettings\)/, file);
-    if (/^client\/connections-/.test(file)) assert.equal(code.match(/\buseViewChoice\(\)/g)?.length ?? 0, file === "client/connections-screen.tsx" ? 1 : 0, file);
+    if (/^client\/connections-/.test(file))
+      assert.equal(
+        code.match(/\buseViewChoice\(\)/g)?.length ?? 0,
+        file === "client/connections-screen.tsx" ? 1 : 0,
+        file,
+      );
   }
 });
 
@@ -768,7 +1086,9 @@ test("N6: an account's mark is placed by its position in the settings, the same 
         const v = list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) }));
         const parts = [
           ...v.sections.flatMap((s) => (s.mark === null ? [] : [{ mark: s.mark, name: s.title }])),
-          ...v.sections.flatMap((s) => s.rows.flatMap((r) => (r.kind === "route" || r.account === null ? [] : [r.account]))),
+          ...v.sections.flatMap((s) =>
+            s.rows.flatMap((r) => (r.kind === "route" || r.account === null ? [] : [r.account])),
+          ),
           ...projectRows(v).flatMap((r) => (r.more?.account.value ? [r.more.account.value] : [])),
         ];
         for (const part of parts) {
@@ -787,9 +1107,22 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 
 test("the Connections tab's texts write an ellipsis as one character", () => {
   const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["connections-texts.ts", "connections-model.ts", "connections-list.ts", "connections-state.ts", "connections-map.ts", "connections-choice.ts", "connections-screen.tsx", "connections-sheet.tsx", "connections-sheet-view.ts", "connections-sheet-reads.ts"]) {
+  for (const file of [
+    "connections-texts.ts",
+    "connections-model.ts",
+    "connections-list.ts",
+    "connections-state.ts",
+    "connections-map.ts",
+    "connections-choice.ts",
+    "connections-screen.tsx",
+    "connections-sheet.tsx",
+    "connections-sheet-view.ts",
+    "connections-sheet-reads.ts",
+  ]) {
     const source = readFileSync(join(dir, file), "utf8");
-    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]).filter((t) => t.includes("..."));
+    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)]
+      .map((m) => m[0])
+      .filter((t) => t.includes("..."));
     assert.deepEqual(dots, [], file);
   }
 });
@@ -814,93 +1147,199 @@ const SCREEN_FILE = "client/connections-screen.tsx";
 const SCREEN = () => readFileSync(join(ROOT, SCREEN_FILE), "utf8");
 const screenFunction = (screen: string, name: string) => functionIn(SCREEN_FILE, name, screen);
 /** A style written in place, or returned in place by a function of the press state. */
-const styleOf = (value: ts.Expression | undefined) => objectOf(value !== undefined && ts.isArrowFunction(value) ? value.body : value);
+const styleOf = (value: ts.Expression | undefined) =>
+  objectOf(value !== undefined && ts.isArrowFunction(value) ? value.body : value);
 /** The elements under `node` whose children, as `Jsx.children` reads them, are `children`. */
-const holding = (node: ts.Node, tag: string, children: readonly string[]) => jsxIn(node, tag).filter((e) => JSON.stringify(e.children) === JSON.stringify(children));
+const holding = (node: ts.Node, tag: string, children: readonly string[]) =>
+  jsxIn(node, tag).filter((e) => JSON.stringify(e.children) === JSON.stringify(children));
 
 /** The header line and every row take their column widths from `columns`, worked out once per drawing at the scale, the tab's width and the columns shown. */
 function headerCheck(screen: string): void {
   const source = parseSource(SCREEN_FILE, screen);
   // No widths of the screen's own.
   const declared = source.statements.flatMap((s) =>
-    ts.isVariableStatement(s) ? s.declarationList.declarations.map((d) => d.name.getText()) : ts.isFunctionDeclaration(s) && s.name !== undefined ? [s.name.text] : [],
+    ts.isVariableStatement(s)
+      ? s.declarationList.declarations.map((d) => d.name.getText())
+      : ts.isFunctionDeclaration(s) && s.name !== undefined
+        ? [s.name.text]
+        : [],
   );
-  assert.deepEqual(declared.filter((name) => ["COLUMNS", "GLYPH", "WIDE_MIN", "columns", "wideMin"].includes(name)), []);
+  assert.deepEqual(
+    declared.filter((name) => ["COLUMNS", "GLYPH", "WIDE_MIN", "columns", "wideMin"].includes(name)),
+    [],
+  );
   // Worked out once per drawing, at Paseo's Interface size, the tab's measured width and the columns the list shows, and handed down with the look.
   const tab = screenFunction(screen, "Connections");
-  const looks = nodesIn(tab).filter((n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.name.getText() === "look");
-  assert.deepEqual(
-    looks.map((d) => [d.type === undefined ? null : printed(d.type), d.initializer === undefined ? null : printed(d.initializer)]),
-    [["Look", "{ theme, quiet: strongerColors(theme.colors).quietText, scale, widths: columns(scale, width, columnsShown(view.columns)) }"]],
+  const looks = nodesIn(tab).filter(
+    (n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.name.getText() === "look",
   );
-  assert.deepEqual(returnedJsx(tab).map((root) => root.attributes.get("onLayout")), ["(event) => setWidth(event.nativeEvent.layout.width)"]);
+  assert.deepEqual(
+    looks.map((d) => [
+      d.type === undefined ? null : printed(d.type),
+      d.initializer === undefined ? null : printed(d.initializer),
+    ]),
+    [
+      [
+        "Look",
+        "{ theme, quiet: strongerColors(theme.colors).quietText, scale, widths: columns(scale, width, columnsShown(view.columns))}",
+      ],
+    ],
+  );
+  assert.deepEqual(
+    returnedJsx(tab).map((root) => root.attributes.get("onLayout")),
+    ["(event) => setWidth(event.nativeEvent.layout.width)"],
+  );
   assert.equal(nodesIn(source).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "columns").length, 1);
   // The header line is drawn only in the wide layout; a row takes the set of its layout.
   const widths = jsxIn(source, "Cell").map((cell) => cell.attributes.get("width"));
   assert.ok(widths.length >= 7, String(widths.length));
-  const named = ["wide", "cols"].flatMap((set) => ["box", "account", "services", "routes", "toggle"].map((column) => `${set}.${column}`));
-  assert.deepEqual(widths.filter((width) => width === undefined || !named.includes(width)), []);
+  const named = ["wide", "cols"].flatMap((set) =>
+    ["box", "account", "services", "routes", "toggle"].map((column) => `${set}.${column}`),
+  );
+  assert.deepEqual(
+    widths.filter((width) => width === undefined || !named.includes(width)),
+    [],
+  );
   const header = screenFunction(screen, "ColumnHeader");
   assert.deepEqual(initializers(header, "wide").map(printed), ["look.widths.wide"]);
   const line = screenFunction(screen, "ProjectLine");
   assert.deepEqual(initializers(line, "cols").map(printed), ['look.widths[compact ? "compact" : "wide"]']);
   // Compact, the services column (the last) takes the rest of its line, from the same start in every row.
-  assert.deepEqual(jsxIn(line, "Cell").filter((c) => c.attributes.get("width") === "cols.services").map((c) => c.attributes.get("grow")), ["compact"]);
+  assert.deepEqual(
+    jsxIn(line, "Cell")
+      .filter((c) => c.attributes.get("width") === "cols.services")
+      .map((c) => c.attributes.get("grow")),
+    ["compact"],
+  );
   // So do the routes, on a line of their own compact: their count after the slot of the mark of a route needing a look,
   // the header's name after an empty slot of the same width.
-  assert.deepEqual(jsxIn(line, "Cell").filter((c) => c.attributes.get("width") === "cols.routes").map((c) => c.attributes.get("grow")), ["compact"]);
-  const markSlots = (node: ts.Node) => jsxIn(node, "View").filter((v) => v.values.has("style") && objectOf(v.values.get("style")).get("width") === "ROUTE_MARK");
+  assert.deepEqual(
+    jsxIn(line, "Cell")
+      .filter((c) => c.attributes.get("width") === "cols.routes")
+      .map((c) => c.attributes.get("grow")),
+    ["compact"],
+  );
+  const markSlots = (node: ts.Node) =>
+    jsxIn(node, "View").filter(
+      (v) => v.values.has("style") && objectOf(v.values.get("style")).get("width") === "ROUTE_MARK",
+    );
   assert.equal(markSlots(line).length, 1);
-  assert.deepEqual(holding(header, "Cell", ["<View>", "{label(columns.routes)}"]).map((c) => [c.attributes.get("width"), markSlots(c.node).length]), [["wide.routes", 1]]);
+  assert.deepEqual(
+    holding(header, "Cell", ["<View>", "{label(columns.routes)}"]).map((c) => [
+      c.attributes.get("width"),
+      markSlots(c.node).length,
+    ]),
+    [["wide.routes", 1]],
+  );
   // The More / Less button sits in a slot of the toggle column's width, as the header's empty slot does.
-  const slots = jsxIn(line, "View").filter((v) => v.values.has("style") && styleOf(v.values.get("style")).get("width") === "cols.toggle");
-  assert.deepEqual(slots.map((v) => [...styleOf(v.values.get("style"))]), [[["width", "cols.toggle"], ["alignItems", '"flex-end"']]]);
-  assert.deepEqual(holding(header, "Cell", []).map((c) => [...c.attributes]), [[["width", "wide.toggle"]]]);
+  const slots = jsxIn(line, "View").filter(
+    (v) => v.values.has("style") && styleOf(v.values.get("style")).get("width") === "cols.toggle",
+  );
+  assert.deepEqual(
+    slots.map((v) => [...styleOf(v.values.get("style"))]),
+    [
+      [
+        ["width", "cols.toggle"],
+        ["alignItems", '"flex-end"'],
+      ],
+    ],
+  );
+  assert.deepEqual(
+    holding(header, "Cell", []).map((c) => [...c.attributes]),
+    [[["width", "wide.toggle"]]],
+  );
 }
 
 /** N8: a compact row's services take a third line exactly where the layout says so, and only below a box or an account. */
 function thirdLineCheck(screen: string): void {
   const line = screenFunction(screen, "ProjectLine");
   // The layout's rule, read once; the services stay on the second line without a box or an account to stand under.
-  assert.deepEqual(initializers(line, "below").map(printed), ["cols.servicesBelow && (row.box !== null || row.account !== null)"]);
+  assert.deepEqual(initializers(line, "below").map(printed), [
+    "cols.servicesBelow && (row.box !== null || row.account !== null)",
+  ]);
   // On the second line without it, on a line of their own under it with it.
   const cells = initializers(line, "cells");
   assert.equal(cells.length, 1);
   assert.equal(childrenOf(cells[0]!).children.at(-1), "{below ? null : services}");
-  const third = '{below && services !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View> : null}';
-  const routes = '{routesCell !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{routesCell}</View> : null}';
+  const third =
+    '{below && services !== null ? (<View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View>) : null}';
+  const routes =
+    '{routesCell !== null ? (<View style={{ flexDirection: "row", alignItems: "center" }}>{routesCell}</View>) : null}';
   const stacked = holding(line, "View", ["<View>", "<View>", third, routes]);
-  assert.deepEqual(stacked.map((v) => v.elements[1]!.children), [["{cells}"]]);
+  assert.deepEqual(
+    stacked.map((v) => v.elements[1]!.children),
+    [["{cells}"]],
+  );
   // Drawn there and nowhere else.
-  const reads = nodesIn(line).filter((n) => ts.isIdentifier(n) && n.text === "services" && !(ts.isPropertyAccessExpression(n.parent) || ts.isVariableDeclaration(n.parent)));
-  assert.deepEqual(reads.map((n) => printed(n.parent)), ["below ? null : services", "services !== null", "{services}"]);
+  const reads = nodesIn(line).filter(
+    (n) =>
+      ts.isIdentifier(n) &&
+      n.text === "services" &&
+      !(ts.isPropertyAccessExpression(n.parent) || ts.isVariableDeclaration(n.parent)),
+  );
+  assert.deepEqual(
+    reads.map((n) => printed(n.parent)),
+    ["below ? null : services", "services !== null", "{services}"],
+  );
 }
 
 /** On a phone: tile labels are never cut, the search spans the width, a title may take two lines. */
 function phoneCheck(screen: string): void {
-  assert.deepEqual(jsxIn(screenFunction(screen, "TileButton")).filter((e) => e.attributes.has("numberOfLines")).map((e) => e.tag), []);
+  assert.deepEqual(
+    jsxIn(screenFunction(screen, "TileButton"))
+      .filter((e) => e.attributes.has("numberOfLines"))
+      .map((e) => e.tag),
+    [],
+  );
   const search = returnedJsx(screenFunction(screen, "Search"));
-  assert.deepEqual(search.map((root) => styleOf(root.values.get("style")).get("width")), ['compact ? "100%" : scale.px(SEARCH_WIDTH)']);
-  assert.deepEqual(holding(screenFunction(screen, "ProjectLine"), "Text", ["{row.title}"]).map((t) => t.attributes.get("numberOfLines")), ["compact ? 2 : 1"]);
+  assert.deepEqual(
+    search.map((root) => styleOf(root.values.get("style")).get("width")),
+    ['compact ? "100%" : scale.px(SEARCH_WIDTH)'],
+  );
+  assert.deepEqual(
+    holding(screenFunction(screen, "ProjectLine"), "Text", ["{row.title}"]).map((t) =>
+      t.attributes.get("numberOfLines"),
+    ),
+    ["compact ? 2 : 1"],
+  );
 }
 
 /** A tile whose settings cannot be read says so in small muted words where the number stands. */
 function unreadableTileCheck(screen: string): void {
   const tile = screenFunction(screen, "TileButton");
   assert.deepEqual(initializers(tile, "unreadable").map(printed), ['tile.state === "unreadable"']);
-  assert.deepEqual(returnedJsx(tile).map((root) => root.attributes.get("accessibilityLabel")), ["CONNECTION_TEXTS.tileLabel(tile)"]);
+  assert.deepEqual(
+    returnedJsx(tile).map((root) => root.attributes.get("accessibilityLabel")),
+    ["CONNECTION_TEXTS.tileLabel(tile)"],
+  );
   const value = holding(tile, "Text", ["{tile.value}"]).map((t) => styleOf(t.values.get("style")));
   assert.deepEqual(
     value.map((style) => ["color", "fontSize", "lineHeight"].map((key) => style.get(key))),
-    [["tile.chosen ? surface0 : unreadable ? quiet : foreground", "unreadable ? scale.smallPlus : scale.number", "scale.numberLine"]],
+    [
+      [
+        "tile.chosen ? surface0 : unreadable ? quiet : foreground",
+        "unreadable ? scale.smallPlus : scale.number",
+        "scale.numberLine",
+      ],
+    ],
   );
 }
 
 test("the Connections screen's layout checks read code, not text: a rule kept only in a comment and replaced fails each", () => {
   const screen = SCREEN();
   const cases: [string, (code: string) => void, string, string][] = [
-    ["header", headerCheck, 'const cols = look.widths[compact ? "compact" : "wide"];', "const cols = look.widths.wide;"],
-    ["third line", thirdLineCheck, "const below = cols.servicesBelow && (row.box !== null || row.account !== null);", "const below = false;"],
+    [
+      "header",
+      headerCheck,
+      'const cols = look.widths[compact ? "compact" : "wide"];',
+      "const cols = look.widths.wide;",
+    ],
+    [
+      "third line",
+      thirdLineCheck,
+      "const below = cols.servicesBelow && (row.box !== null || row.account !== null);",
+      "const below = false;",
+    ],
     ["phone", phoneCheck, 'width: compact ? "100%" : scale.px(SEARCH_WIDTH),', "width: scale.px(SEARCH_WIDTH),"],
     ["tile", unreadableTileCheck, 'const unreadable = tile.state === "unreadable";', "const unreadable = false;"],
   ];
@@ -914,7 +1353,10 @@ test("the Connections screen's layout checks read code, not text: a rule kept on
       return false;
     }
   });
-  assert.deepEqual(missed.map(([name]) => name), []);
+  assert.deepEqual(
+    missed.map(([name]) => name),
+    [],
+  );
 });
 
 test("by projects, the header line and every row take their column widths from one function of the type scale, More and Less too", () => {
@@ -928,7 +1370,11 @@ test("N8: on a phone with large text, a row's services take a third line where t
 test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
   const dir = join(import.meta.dirname, "..", "client");
   const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
-  const where = (pattern: RegExp) => files.filter(([, code]) => pattern.test(code)).map(([f]) => f).sort();
+  const where = (pattern: RegExp) =>
+    files
+      .filter(([, code]) => pattern.test(code))
+      .map(([f]) => f)
+      .sort();
   assert.deepEqual(where(/useRpc\(boxesRpc\)/), ["box-list.ts"]);
   assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
   assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
@@ -963,32 +1409,59 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
     [['"strong"', "card.paddingX", "lined", "compact"]],
   );
   const lined = initializers(details, "lined");
-  assert.ok(lined.length === 1 && ts.isCallExpression(lined[0]!) && printed(lined[0].expression) === "moreColumns", lined.map(printed).join());
+  assert.ok(
+    lined.length === 1 && ts.isCallExpression(lined[0]!) && printed(lined[0].expression) === "moreColumns",
+    lined.map(printed).join(),
+  );
   // At the tab's type scale, as the rows' columns.
   assert.equal(printed((lined[0] as ts.CallExpression).arguments[1]!), "scale");
   // Every line of More, the box's too, leads to its tab as a whole line, whose jump names the tab ("Open in Boxes");
   // none has a jump button with words beside its value.
-  assert.deepEqual(initializers(details, "open").map(printed), ["(target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) })"]);
-  const lineObjects = nodesIn(details).filter(ts.isObjectLiteralExpression).map(objectOf).filter((p) => p.has("jump"));
-  assert.deepEqual(lineObjects.map((p) => p.get("jump")).sort(), ["open(more.account.jump)", "open(more.box.jump)", "open(more.services.jump)"]);
+  assert.deepEqual(initializers(details, "open").map(printed), [
+    "(target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) })",
+  ]);
+  const lineObjects = nodesIn(details)
+    .filter(ts.isObjectLiteralExpression)
+    .map(objectOf)
+    .filter((p) => p.has("jump"));
+  assert.deepEqual(lineObjects.map((p) => p.get("jump")).sort(), [
+    "open(more.account.jump)",
+    "open(more.box.jump)",
+    "open(more.services.jump)",
+  ]);
   // No line of More, with a jump or without, has an action of its own.
   const actions = nodesIn(details).filter(
     (n) =>
-      (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n) || ts.isPropertySignature(n) || ts.isJsxAttribute(n)) &&
+      (ts.isPropertyAssignment(n) ||
+        ts.isShorthandPropertyAssignment(n) ||
+        ts.isPropertySignature(n) ||
+        ts.isJsxAttribute(n)) &&
       propertyName(n.name) === "action",
   );
   assert.deepEqual(actions.map(printed), []);
-  assert.deepEqual([...jsxIn(details, "JumpButton"), ...jsxIn(details, "Button")].map((b) => b.tag), []);
-  const screen = parseSource("connections-screen.tsx", readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"));
+  assert.deepEqual(
+    [...jsxIn(details, "JumpButton"), ...jsxIn(details, "Button")].map((b) => b.tag),
+    [],
+  );
+  const screen = parseSource(
+    "connections-screen.tsx",
+    readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"),
+  );
   const drawsOwn = nodesIn(screen).filter(
-    (n) => (ts.isIdentifier(n) && (n.text === "MORE_LABEL" || n.text === "moreLabel")) || ((ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name?.getText() === "MoreLine"),
+    (n) =>
+      (ts.isIdentifier(n) && (n.text === "MORE_LABEL" || n.text === "moreLabel")) ||
+      ((ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name?.getText() === "MoreLine"),
   );
   assert.deepEqual(drawsOwn.map(printed), []);
   // The list's More and the map's card of a project draw the same component.
-  for (const name of ["ProjectLine", "MapCardView"]) assert.equal(jsxIn(functionIn("client/connections-screen.tsx", name), "MoreDetails").length, 1, name);
+  for (const name of ["ProjectLine", "MapCardView"])
+    assert.equal(jsxIn(functionIn("client/connections-screen.tsx", name), "MoreDetails").length, 1, name);
   // Each jump's label names its tab in Title Case, through openIn.
   const { more } = row(view({}, { opened: new Set(["p-shop"]) }), "web-shop");
-  assert.deepEqual([more!.box!.jump.label, more!.account.jump.label, more!.services.jump.label], ["Open in Boxes", "Open in Claude Accounts", "Open in Agent Vault"]);
+  assert.deepEqual(
+    [more!.box!.jump.label, more!.account.jump.label, more!.services.jump.label],
+    ["Open in Boxes", "Open in Claude Accounts", "Open in Agent Vault"],
+  );
 
   // The line, in Facts: one component draws every line, a button as a whole where it leads to a tab, with the raised
   // surface while pressed; the chevron, in its own column at the line's right end, is an icon with no words.
@@ -1001,19 +1474,30 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
       ["fact.jump", "theme", true],
     ],
   );
-  assert.deepEqual(initializers(facts, "chevron").map(printed), ["fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale}/> : null"]);
+  assert.deepEqual(initializers(facts, "chevron").map(printed), [
+    "fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale}/> : null",
+  ]);
   const jumpLabel = nodesIn(facts).filter(
     (n) =>
       (ts.isPropertyAccessExpression(n) && n.name.text === "label" && /\bjump$/.test(printed(n.expression))) ||
-      (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "label" && /\bjump$/.test(printed(n.expression))),
+      (ts.isElementAccessExpression(n) &&
+        ts.isStringLiteralLike(n.argumentExpression) &&
+        n.argumentExpression.text === "label" &&
+        /\bjump$/.test(printed(n.expression))),
   );
   assert.deepEqual([...jumpLabel.map(printed), ...jsxIn(facts, "Pressable").map((p) => p.tag)], []);
   const line = functionIn("client/visuals.tsx", "FactLine");
   const plain = nodesIn(line).filter(ts.isIfStatement);
-  assert.deepEqual(plain.map((i) => printed(i.expression)), ["jump === undefined"]);
+  assert.deepEqual(
+    plain.map((i) => printed(i.expression)),
+    ["jump === undefined"],
+  );
   const [own, pressed] = returnedJsx(line);
   assert.deepEqual([own?.tag, own?.attributes, own?.children], ["View", new Map([["style", "frame"]]), ["{children}"]]);
-  assert.ok(own !== undefined && nodesIn(plain[0]!.thenStatement).includes(own.node), "the line without a jump is the if's");
+  assert.ok(
+    own !== undefined && nodesIn(plain[0]!.thenStatement).includes(own.node),
+    "the line without a jump is the if's",
+  );
   assert.deepEqual(
     [pressed?.tag, pressed?.attributes],
     [
@@ -1030,14 +1514,35 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   const column = returnedJsx(chevron);
   assert.deepEqual(
     column.map((c) => [c.tag, objectOf(c.values.get("style")), c.elements.map((e) => [e.tag, e.attributes])]),
-    [["View", new Map([["width", "scale.px(MORE_CHEVRON)"], ["alignItems", '"flex-end"']]), [["Icon", new Map([["name", '"ChevronRight"'], ["size", "scale.base"], ["color", "color"]])]]]],
+    [
+      [
+        "View",
+        new Map([
+          ["width", "scale.px(MORE_CHEVRON)"],
+          ["alignItems", '"flex-end"'],
+        ]),
+        [
+          [
+            "Icon",
+            new Map([
+              ["name", '"ChevronRight"'],
+              ["size", "scale.base"],
+              ["color", "color"],
+            ]),
+          ],
+        ],
+      ],
+    ],
   );
   assert.equal(column[0]!.children.length, 1);
   assert.deepEqual(jsxIn(chevron, "Text").length, 0);
 
   // In Facts the value wraps inside its own box, which grows; a wide line itself never wraps: the value, its pill,
   // an action that does something here, then the chevron, at the line's right end.
-  const flexWraps = (node: ts.Node) => nodesIn(node).filter((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "flexWrap").map(printed);
+  const flexWraps = (node: ts.Node) =>
+    nodesIn(node)
+      .filter((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "flexWrap")
+      .map(printed);
   const values = initializers(facts, "value");
   assert.equal(values.length, 1);
   const valueBox = objectOf(jsx(values[0]).values.get("style"));
@@ -1047,7 +1552,9 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   );
   assert.deepEqual(flexWraps(values[0]!), ['flexWrap: "wrap"']);
   // The wide line is what each fact's line returns after the stacked one, at the end of the map's function.
-  const stackedIf = nodesIn(facts).filter((n): n is ts.IfStatement => ts.isIfStatement(n) && printed(n.expression) === "stacked");
+  const stackedIf = nodesIn(facts).filter(
+    (n): n is ts.IfStatement => ts.isIfStatement(n) && printed(n.expression) === "stacked",
+  );
   assert.equal(stackedIf.length, 1);
   const block = stackedIf[0]!.parent;
   assert.ok(ts.isBlock(block));
@@ -1061,10 +1568,13 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   const [labelText, valuesBox] = wideLine.elements;
   assert.deepEqual(valuesBox!.children, ["{value}", "{fact.pill}", "{fact.action}", "{chevron}"]);
   // The values take the width from the row's column they line up with to the right end; the label the rest.
-  assert.equal(labelText!.attributes.get("style"), "{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }");
+  assert.equal(
+    labelText!.attributes.get("style"),
+    "{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }",
+  );
   assert.equal(
     valuesBox!.attributes.get("style"),
-    '{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }',
+    '{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP}',
   );
   // On a phone the chevron stays at the line's right end, after the label, the value and the pill's line.
   const stacked = nodesIn(stackedIf[0]!.thenStatement).filter(ts.isReturnStatement);
@@ -1082,7 +1592,12 @@ test("L1: a More line that leads to another tab says its label, its value and th
   // Each line as the screen hands it to Facts: its label, its value drawn as a piece, the spoken value, the jump.
   const piece = {} as ReactElement;
   const said = (part: { label: string; spoken: string; jump: Jump }) =>
-    spokenLine({ label: part.label, value: piece, spoken: part.spoken, jump: { label: part.jump.label, onPress() {} } });
+    spokenLine({
+      label: part.label,
+      value: piece,
+      spoken: part.spoken,
+      jump: { label: part.jump.label, onPress() {} },
+    });
   const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
   let lines = 0;
   const check = (text: string, label: string, values: readonly string[], target: string) => {
@@ -1090,33 +1605,55 @@ test("L1: a More line that leads to another tab says its label, its value and th
     assert.ok(text.startsWith(`${label}: `), text);
     for (const value of values) assert.ok(text.includes(value), `${text}: no ${value}`);
     assert.ok(text.endsWith(target), text);
-    assert.ok(text.indexOf(label) < text.indexOf(values[0]!) && text.lastIndexOf(values.at(-1)!) < text.lastIndexOf(target), text);
+    assert.ok(
+      text.indexOf(label) < text.indexOf(values[0]!) && text.lastIndexOf(values.at(-1)!) < text.lastIndexOf(target),
+      text,
+    );
   };
   for (const r of projectRows(opened)) {
     const more = r.more!;
     if (more.box !== null) check(said(more.box), "Box", [more.box.value.word], "Open in Boxes");
     // An account: its name, then how it is used; without one, how it gets none.
-    const account = more.account.value === null ? [more.account.how] : [more.account.value.name, lower(more.account.how)];
+    const account =
+      more.account.value === null ? [more.account.how] : [more.account.value.name, lower(more.account.how)];
     check(said(more.account), "Claude account", account, "Open in Claude Accounts");
-    check(said(more.services), "Services", more.services.chips.length > 0 ? more.services.chips : [more.services.none!], "Open in Agent Vault");
+    check(
+      said(more.services),
+      "Services",
+      more.services.chips.length > 0 ? more.services.chips : [more.services.none!],
+      "Open in Agent Vault",
+    );
   }
   assert.equal(lines, 12, "every jump line of the four projects' More");
   const shop = row(opened, "web-shop").more!;
   assert.deepEqual(
     [said(shop.box!), said(shop.account), said(shop.services)],
-    ["Box: Running. Open in Boxes", "Claude account: Work, the active account. Open in Claude Accounts", "Services: bundle observability, github, stripe. Open in Agent Vault"],
+    [
+      "Box: Running. Open in Boxes",
+      "Claude account: Work, the active account. Open in Claude Accounts",
+      "Services: bundle observability, github, stripe. Open in Agent Vault",
+    ],
   );
   assert.equal(said(row(opened, "research-notes").more!.services), "Services: None. Open in Agent Vault");
-  assert.equal(said(row(opened, "billing-api").more!.account), `Claude account: ${BOX_TEXTS.noAccount}. Open in Claude Accounts`);
+  assert.equal(
+    said(row(opened, "billing-api").more!.account),
+    `Claude account: ${BOX_TEXTS.noAccount}. Open in Claude Accounts`,
+  );
   // A value that ends a sentence by itself gets no second stop.
   const loading = row(view({ vault: "loading" }, { opened: new Set(["p-shop"]) }), "web-shop").more!;
   assert.equal(said(loading.services), "Services: Checking… Open in Agent Vault");
   // A text value says itself.
-  assert.equal(spokenLine({ label: "Box", value: "Running", jump: { label: "Open in Boxes", onPress() {} } }), "Box: Running. Open in Boxes");
+  assert.equal(
+    spokenLine({ label: "Box", value: "Running", jump: { label: "Open in Boxes", onPress() {} } }),
+    "Box: Running. Open in Boxes",
+  );
 
   // The screen passes the view model's spoken values on: every line of More with a jump says the same part's spoken value.
   const details = functionIn("client/connections-screen.tsx", "MoreDetails");
-  const lineObjects = nodesIn(details).filter(ts.isObjectLiteralExpression).map(objectOf).filter((p) => p.has("jump"));
+  const lineObjects = nodesIn(details)
+    .filter(ts.isObjectLiteralExpression)
+    .map(objectOf)
+    .filter((p) => p.has("jump"));
   assert.equal(lineObjects.length, 3);
   for (const p of lineObjects) {
     const part = p.get("jump")!.match(/^open\(more\.(box|account|services)\.jump\)$/)?.[1];
@@ -1128,7 +1665,8 @@ test("L1: a More line that leads to another tab says its label, its value and th
   assert.deepEqual(initializers(facts, "spoken").map(printed), ["spokenLine(fact)"]);
   const factLines = jsxIn(facts, "FactLine");
   assert.equal(factLines.length, 2);
-  for (const line of factLines) assert.deepEqual([line.attributes.get("jump"), line.attributes.get("spoken")], ["fact.jump", "spoken"]);
+  for (const line of factLines)
+    assert.deepEqual([line.attributes.get("jump"), line.attributes.get("spoken")], ["fact.jump", "spoken"]);
   // The pressed line is read as that text, and nothing else in it is read apart from it.
   const pressables = jsxIn(functionIn("client/visuals.tsx", "FactLine"), "Pressable");
   assert.equal(pressables.length, 1);
@@ -1167,12 +1705,16 @@ test("the search field shows focus on its round edge, not as a square outline in
 });
 
 test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
-  const literals = (file: string) => [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
+  const literals = (file: string) =>
+    [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
   const files = sourcesIn(["client", "shared"]).map(([file]) => file);
   const writing = (pattern: RegExp) => files.filter((f) => literals(f).some((t) => pattern.test(t)));
   assert.deepEqual(writing(/^"Add an account"$/i), ["shared/claude-texts.ts"]);
   // The tile takes the tab's title from its one home, SETTINGS_TABS.
-  assert.deepEqual(writing(/^"Claude accounts"$/).filter((f) => f.startsWith("client/connections-")), []);
+  assert.deepEqual(
+    writing(/^"Claude accounts"$/).filter((f) => f.startsWith("client/connections-")),
+    [],
+  );
   assert.equal(literals("client/connections-texts.ts").filter((t) => t === '"Services"').length, 1);
   assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
   assert.equal(view().tiles[1]!.label, "Claude accounts");
@@ -1192,7 +1734,10 @@ test("by projects each project is its own pill card: the opened one with a stron
   const line = component("ProjectLine");
   assert.match(line, /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
   assert.match(line, /borderRadius: card\.radius/);
-  assert.match(line, /borderColor: row\.open \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors, "strong"\)/);
+  assert.match(
+    line,
+    /borderColor: row\.open \? openCardEdge\(theme\.colors\) : cardLineColor\(theme\.colors, "strong"\)/,
+  );
   assert.match(line, /minHeight: card\.minHeight/);
   assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
@@ -1231,8 +1776,14 @@ test("routes: a fourth tile counts them and marks that one needs a look; each ro
   );
   // Without a route: no number to look at, said in words.
   assert.deepEqual(row(view(), "web-shop").routes, { word: "No routes", attention: false });
-  const working = view({ ...ROUTES, messages: { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), pairs: [ROUTE_SHOP_NOTES] } });
-  assert.deepEqual([row(working, "web-shop").routes, working.tiles[3]!.attention], [{ word: "1 route", attention: false }, false]);
+  const working = view({
+    ...ROUTES,
+    messages: { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), pairs: [ROUTE_SHOP_NOTES] },
+  });
+  assert.deepEqual(
+    [row(working, "web-shop").routes, working.tiles[3]!.attention],
+    [{ word: "1 route", attention: false }, false],
+  );
 });
 
 test("More shows a project's routes: out and in, each with the other project and its pill, why one does not work, and the one within it", () => {
@@ -1240,8 +1791,22 @@ test("More shows a project's routes: out and in, each with the other project and
   const working = { tone: "success", word: "Working" };
   const broken = { tone: "warning", word: "Not working" };
   assert.deepEqual(row(v, "web-shop").more!.routes, [
-    { key: "to:p-gone", label: "Routes to", partner: { id: "p-gone", title: "p-gone", listed: false }, text: null, pill: broken, reason: "Paseo no longer lists the receiving project." },
-    { key: "to:p-notes", label: "", partner: { id: "p-notes", title: "research-notes", listed: true }, text: null, pill: working, reason: null },
+    {
+      key: "to:p-gone",
+      label: "Routes to",
+      partner: { id: "p-gone", title: "p-gone", listed: false },
+      text: null,
+      pill: broken,
+      reason: "Paseo no longer lists the receiving project.",
+    },
+    {
+      key: "to:p-notes",
+      label: "",
+      partner: { id: "p-notes", title: "research-notes", listed: true },
+      text: null,
+      pill: working,
+      reason: null,
+    },
     {
       key: "from:p-blog",
       label: "Routes from",
@@ -1250,11 +1815,30 @@ test("More shows a project's routes: out and in, each with the other project and
       pill: broken,
       reason: "blog doesn't have the messages service, so its agents can't send or answer messages.",
     },
-    { key: "from:p-notes", label: "", partner: { id: "p-notes", title: "research-notes", listed: true }, text: null, pill: working, reason: null },
-    { key: "within", label: "Within this project", partner: null, text: "Between its own agents", pill: working, reason: null },
+    {
+      key: "from:p-notes",
+      label: "",
+      partner: { id: "p-notes", title: "research-notes", listed: true },
+      text: null,
+      pill: working,
+      reason: null,
+    },
+    {
+      key: "within",
+      label: "Within this project",
+      partner: null,
+      text: "Between its own agents",
+      pill: working,
+      reason: null,
+    },
   ]);
   assert.deepEqual(
-    row(v, "research-notes").more!.routes.map((line) => [line.key, line.label, line.partner?.title ?? line.text, line.pill?.word ?? null]),
+    row(v, "research-notes").more!.routes.map((line) => [
+      line.key,
+      line.label,
+      line.partner?.title ?? line.text,
+      line.pill?.word ?? null,
+    ]),
     [
       ["to:p-shop", "Routes to", "web-shop", "Working"],
       ["from:p-billing", "Routes from", "billing-api", "Not working"],
@@ -1267,30 +1851,56 @@ test("while messages are off or the job is turned off: every route's pill says s
   const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
   const off = view({ ...ROUTES, messages: { ...values, stage2Enabled: false } }, { opened: new Set(["p-shop"]) });
   assert.deepEqual(off.notices, [
-    { key: "messages", text: "Messages between projects are off.", hint: "Turn them on in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
+    {
+      key: "messages",
+      text: "Messages between projects are off.",
+      hint: "Turn them on in the Messages tab.",
+      jump: { label: "Open in Messages", tab: "messages" },
+    },
   ]);
   // The pill says it; the reason is not repeated on every line.
-  for (const line of row(off, "web-shop").more!.routes.filter((l) => l.pill !== null)) assert.deepEqual([line.pill, line.reason], [{ tone: "muted", word: "Off" }, null], line.key);
+  for (const line of row(off, "web-shop").more!.routes.filter((l) => l.pill !== null))
+    assert.deepEqual([line.pill, line.reason], [{ tone: "muted", word: "Off" }, null], line.key);
   assert.equal(off.tiles[3]!.attention, false);
   // Turned off: the phase's sentence, which names no Switchboard (MT1).
   const turnedOff = view({ ...ROUTES, messages: { ...values, activeIn: "not-here" } });
   assert.deepEqual(turnedOff.notices, [
-    { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump: { label: "Open in Messages", tab: "messages" } },
+    {
+      key: "messages",
+      text: "This job is off.",
+      hint: "Turn it on in the Messages tab.",
+      jump: { label: "Open in Messages", tab: "messages" },
+    },
   ]);
   // The routes could not be checked: said once, with where to look.
   const unchecked = view({ ...ROUTES, notes: { state: "failed" } });
   assert.deepEqual(unchecked.notices, [
-    { key: "messages", text: "The routes can't be checked right now.", hint: "The Messages tab says what is wrong.", jump: { label: "Open in Messages", tab: "messages" } },
+    {
+      key: "messages",
+      text: "The routes can't be checked right now.",
+      hint: "The Messages tab says what is wrong.",
+      jump: { label: "Open in Messages", tab: "messages" },
+    },
   ]);
   // The Agent Vault settings can't be read, so no route can be checked: one sentence per source, the Agent Vault
   // tab's, never a second one that sends the reader to the Messages tab, which cannot say it.
-  const vaultNotice = { key: "vault", text: "The Agent Vault settings can't be read.", hint: "The Agent Vault tab says what is wrong.", jump: { label: "Open in Agent Vault", tab: "vault" } };
+  const vaultNotice = {
+    key: "vault",
+    text: "The Agent Vault settings can't be read.",
+    hint: "The Agent Vault tab says what is wrong.",
+    jump: { label: "Open in Agent Vault", tab: "vault" },
+  };
   const noVault = view({ ...ROUTES, vault: "unreadable" });
   assert.ok(noVault.sections.flatMap((s) => s.rows).length > 0);
-  assert.ok(connectionsModel(inputs({ ...ROUTES, vault: "unreadable" })).routes!.some((r) => r.state.word === "Unknown"));
+  assert.ok(
+    connectionsModel(inputs({ ...ROUTES, vault: "unreadable" })).routes!.some((r) => r.state.word === "Unknown"),
+  );
   assert.deepEqual(noVault.notices, [vaultNotice]);
   // A read of the Messages tab that fails too still has its own sentence.
-  assert.deepEqual(view({ ...ROUTES, vault: "unreadable", listener: { state: "failed" } }).notices, [vaultNotice, unchecked.notices[0]]);
+  assert.deepEqual(view({ ...ROUTES, vault: "unreadable", listener: { state: "failed" } }).notices, [
+    vaultNotice,
+    unchecked.notices[0],
+  ]);
   // Without a route, nothing to say: off holds up no route.
   assert.deepEqual(view({ messages: { ...values, pairs: [], stage2Enabled: false } }).notices, []);
   assert.deepEqual(view(ROUTES).notices, []);
@@ -1300,16 +1910,28 @@ test("inactive-safe: while the job is not here, one sentence of its phase says s
   const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
   const jump = { label: "Open in Messages", tab: "messages" };
   // Turned off.
-  const phases = [{ jobStatus: JOB_ACTIVE, notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump }, pill: "Off" }];
+  const phases = [
+    {
+      jobStatus: JOB_ACTIVE,
+      notice: { key: "messages", text: "This job is off.", hint: "Turn it on in the Messages tab.", jump },
+      pill: "Off",
+    },
+  ];
   for (const { jobStatus, notice, pill } of phases) {
     for (const stage2Enabled of [true, false]) {
       for (const pairs of [values.pairs, []]) {
-        const given = { ...ROUTES, jobStatus, messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs } };
+        const given = {
+          ...ROUTES,
+          jobStatus,
+          messages: { ...values, activeIn: "not-here" as const, stage2Enabled, pairs },
+        };
         const what = `${pill}: messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
-        for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) assert.deepEqual(view(given, { pivot }).notices, [notice], `${what}, ${pivot}`);
+        for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[])
+          assert.deepEqual(view(given, { pivot }).notices, [notice], `${what}, ${pivot}`);
         const model = connectionsModel(inputs(given));
         assert.deepEqual(mapView(model, null).notices, [notice], what);
-        for (const route of model.routes!) assert.deepEqual([route.state.word, route.state.tone], [pill, "muted"], `${what}: ${route.key}`);
+        for (const route of model.routes!)
+          assert.deepEqual([route.state.word, route.state.tone], [pill, "muted"], `${what}: ${route.key}`);
       }
     }
   }
@@ -1320,46 +1942,126 @@ test("the messages document still loading or not readable: its tile, its column 
   assert.deepEqual([loading.tiles[3]!.count, loading.tiles[3]!.state, loading.tiles[3]!.value], [null, "loading", "…"]);
   assert.equal(loading.columns.routes, "Routes");
   assert.deepEqual(row(loading, "web-shop").routes, { word: "Checking…", attention: false });
-  assert.deepEqual(row(loading, "web-shop").more!.routes.map((l) => [l.label, l.text]), [["Routes to", "Checking…"], ["Routes from", "Checking…"]]);
+  assert.deepEqual(
+    row(loading, "web-shop").more!.routes.map((l) => [l.label, l.text]),
+    [
+      ["Routes to", "Checking…"],
+      ["Routes from", "Checking…"],
+    ],
+  );
   assert.deepEqual(loading.notices, []);
-  assert.deepEqual(view({ ...ROUTES, messages: "loading" }, { pivot: "routes" }).empty, { label: "Checking…", hint: null });
+  assert.deepEqual(view({ ...ROUTES, messages: "loading" }, { pivot: "routes" }).empty, {
+    label: "Checking…",
+    hint: null,
+  });
   const unreadable = view({ ...ROUTES, messages: "unreadable" }, { opened: new Set(["p-shop"]) });
   assert.deepEqual([unreadable.tiles[3]!.state, unreadable.tiles[3]!.value], ["unreadable", "Can't be read"]);
   assert.equal(unreadable.columns.routes, null);
   for (const r of projectRows(unreadable)) assert.equal(r.routes, null, r.title);
-  assert.deepEqual(row(unreadable, "web-shop").more!.routes.map((l) => [l.label, l.text]), [["Routes to", "Can't be read right now"], ["Routes from", "Can't be read right now"]]);
+  assert.deepEqual(
+    row(unreadable, "web-shop").more!.routes.map((l) => [l.label, l.text]),
+    [
+      ["Routes to", "Can't be read right now"],
+      ["Routes from", "Can't be read right now"],
+    ],
+  );
   assert.deepEqual(unreadable.notices, [
-    { key: "messages", text: "The messages settings can't be read.", hint: "The Messages tab says what is wrong.", jump: { label: "Open in Messages", tab: "messages" } },
+    {
+      key: "messages",
+      text: "The messages settings can't be read.",
+      hint: "The Messages tab says what is wrong.",
+      jump: { label: "Open in Messages", tab: "messages" },
+    },
   ]);
   const byRoutes = view({ ...ROUTES, messages: "unreadable" }, { pivot: "routes" });
   assert.deepEqual([byRoutes.sections, byRoutes.empty], [[], null]);
-  for (const v of [loading, unreadable]) for (const none of ["No routes", "No project"]) assert.ok(!stringsIn(v).includes(none), none);
+  for (const v of [loading, unreadable])
+    for (const none of ["No routes", "No project"]) assert.ok(!stringsIn(v).includes(none), none);
 });
 
 test("by routes: every route once, those that need a look first, each with its two projects, why it does not work or what it allows, and its pill", () => {
   const v = view(ROUTES, { pivot: "routes" });
-  assert.deepEqual(v.tiles.map((t) => t.chosen), [false, false, false, true]);
-  assert.deepEqual(v.sections.map((s) => [s.key, s.title, s.count, s.empty]), [["routes", "Routes", "6", null]]);
   assert.deepEqual(
-    v.sections[0]!.rows.map((r) => (r.kind === "route" ? [r.title, r.from.title, r.to.title, r.within, r.hint, r.pill.word] : r.kind)),
+    v.tiles.map((t) => t.chosen),
+    [false, false, false, true],
+  );
+  assert.deepEqual(
+    v.sections.map((s) => [s.key, s.title, s.count, s.empty]),
+    [["routes", "Routes", "6", null]],
+  );
+  assert.deepEqual(
+    v.sections[0]!.rows.map((r) =>
+      r.kind === "route" ? [r.title, r.from.title, r.to.title, r.within, r.hint, r.pill.word] : r.kind,
+    ),
     [
-      ["billing-api to research-notes", "billing-api", "research-notes", false, "This route has more than one rule, so none applies; remove one.", "Not working"],
-      ["blog to web-shop", "blog", "web-shop", false, "blog doesn't have the messages service, so its agents can't send or answer messages.", "Not working"],
-      ["web-shop to p-gone", "web-shop", "p-gone", false, "Paseo no longer lists the receiving project.", "Not working"],
-      ["research-notes to web-shop", "research-notes", "web-shop", false, "Agents in research-notes may message web-shop.", "Working"],
-      ["web-shop to research-notes", "web-shop", "research-notes", false, "Agents in web-shop may message research-notes.", "Working"],
-      ["web-shop within this project", "web-shop", "web-shop", true, "Agents in web-shop may message each other.", "Working"],
+      [
+        "billing-api to research-notes",
+        "billing-api",
+        "research-notes",
+        false,
+        "This route has more than one rule, so none applies; remove one.",
+        "Not working",
+      ],
+      [
+        "blog to web-shop",
+        "blog",
+        "web-shop",
+        false,
+        "blog doesn't have the messages service, so its agents can't send or answer messages.",
+        "Not working",
+      ],
+      [
+        "web-shop to p-gone",
+        "web-shop",
+        "p-gone",
+        false,
+        "Paseo no longer lists the receiving project.",
+        "Not working",
+      ],
+      [
+        "research-notes to web-shop",
+        "research-notes",
+        "web-shop",
+        false,
+        "Agents in research-notes may message web-shop.",
+        "Working",
+      ],
+      [
+        "web-shop to research-notes",
+        "web-shop",
+        "research-notes",
+        false,
+        "Agents in web-shop may message research-notes.",
+        "Working",
+      ],
+      [
+        "web-shop within this project",
+        "web-shop",
+        "web-shop",
+        true,
+        "Agents in web-shop may message each other.",
+        "Working",
+      ],
     ],
   );
   // The search finds a route by either of its projects; nothing found is said in one sentence.
   const blog = view(ROUTES, { pivot: "routes", search: " BLOG " });
-  assert.deepEqual(blog.sections[0]!.rows.map((r) => r.title), ["blog to web-shop"]);
+  assert.deepEqual(
+    blog.sections[0]!.rows.map((r) => r.title),
+    ["blog to web-shop"],
+  );
   assert.deepEqual(view(ROUTES, { pivot: "routes", search: "zz" }).empty, { label: "No route matches.", hint: null });
   // No route yet: the section says so.
   const none = view({}, { pivot: "routes" });
-  assert.deepEqual(none.sections.map((s) => [s.count, s.rows.length, s.empty]), [["0", 0, "No project may message another yet."]]);
+  assert.deepEqual(
+    none.sections.map((s) => [s.count, s.rows.length, s.empty]),
+    [["0", 0, "No project may message another yet."]],
+  );
   // A host without projects says that, as every list does.
-  assert.deepEqual(view({ ...ROUTES, projects: [] }, { pivot: "routes" }).empty, { label: BOX_TEXTS.noProjects, hint: BOX_TEXTS.noProjectsHint });
+  assert.deepEqual(view({ ...ROUTES, projects: [] }, { pivot: "routes" }).empty, {
+    label: BOX_TEXTS.noProjects,
+    hint: BOX_TEXTS.noProjectsHint,
+  });
 });
 
 test("N2 for routes: no address, port or token of the messages document or the listener reaches the list, in any order with every row opened", () => {
@@ -1367,11 +2069,21 @@ test("N2 for routes: no address, port or token of the messages document or the l
   const given = inputs({
     ...ROUTES,
     messages: { ...values, agentAddress: "http://agents.example:18787" },
-    notes: read(values.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({ rule: { fromProject, toProject, provider, model, mode }, notes: [{ kind: "to-no-root" as const, text: pairNoteText["to-no-root"] }] }))),
+    notes: read(
+      values.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({
+        rule: { fromProject, toProject, provider, model, mode },
+        notes: [{ kind: "to-no-root" as const, text: pairNoteText["to-no-root"] }],
+      })),
+    ),
   });
   for (const pivot of ["projects", "accounts", "services", "routes"] as Pivot[]) {
     const all = stringsIn(list(given, state({ pivot, opened: new Set(given.projects.map((p) => p.id)) })));
-    for (const secret of ["192.0.2.10", "8787", "agents.example", "tok_secret"]) assert.equal(all.find((text) => text.includes(secret)), undefined, `${pivot}: ${secret}`);
+    for (const secret of ["192.0.2.10", "8787", "agents.example", "tok_secret"])
+      assert.equal(
+        all.find((text) => text.includes(secret)),
+        undefined,
+        `${pivot}: ${secret}`,
+      );
   }
 });
 
@@ -1384,24 +2096,52 @@ test("N2 for routes: no address, port or token of the messages document or the l
  */
 function routeReadsCheck(screen: string): void {
   const tab = screenFunction(screen, "Connections");
-  const declared = nodesIn(tab).filter((n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList()");
-  assert.deepEqual(declared.map((d) => printed(d.name)), ["{ answer, pace }"]);
-  const calls = (name: string) => nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
-  assert.deepEqual(calls("usePairNotes").map((c) => c.arguments.map(printed)), [["messagesValues", "pace"]], "usePairNotes");
-  assert.deepEqual(calls("useListenerStatus").map((c) => c.arguments.map(printed)), [["messagesValues", "jobStatus", "pace"]], "useListenerStatus");
-  assert.deepEqual(initializers(tab, "messagesValues").map(printed), ['typeof messages === "string" ? null : messages']);
+  const declared = nodesIn(tab).filter(
+    (n): n is ts.VariableDeclaration =>
+      ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList()",
+  );
+  assert.deepEqual(
+    declared.map((d) => printed(d.name)),
+    ["{ answer, pace }"],
+  );
+  const calls = (name: string) =>
+    nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
+  assert.deepEqual(
+    calls("usePairNotes").map((c) => c.arguments.map(printed)),
+    [["messagesValues", "pace"]],
+    "usePairNotes",
+  );
+  assert.deepEqual(
+    calls("useListenerStatus").map((c) => c.arguments.map(printed)),
+    [["messagesValues", "jobStatus", "pace"]],
+    "useListenerStatus",
+  );
+  assert.deepEqual(initializers(tab, "messagesValues").map(printed), [
+    'typeof messages === "string" ? null : messages',
+  ]);
   assert.deepEqual(initializers(tab, "messages").map(printed), ["loaded(messagesDocument)"]);
   assert.deepEqual(initializers(tab, "messagesDocument").map(printed), ["useSettings(messagesDefinition)"]);
   // Where the job is: the one read of the job's status, with the other tabs' key (the document's revision).
-  assert.deepEqual(initializers(tab, "jobStatus").map(printed), ['known(useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null))']);
+  assert.deepEqual(initializers(tab, "jobStatus").map(printed), [
+    'known(useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null))',
+  ]);
   const model = calls("connectionsModel");
   assert.equal(model.length, 1);
   const given = objectOf(model[0]!.arguments[0]);
-  assert.deepEqual(["messages", "notes", "listener", "jobStatus"].map((key) => given.get(key)), ["messages", "notesRead(notes)", "known(listener)", "jobStatus"]);
+  assert.deepEqual(
+    ["messages", "notes", "listener", "jobStatus"].map((key) => given.get(key)),
+    ["messages", "notesRead(notes)", "known(listener)", "jobStatus"],
+  );
   // The hooks come from their one home, the screen makes no query of its own.
   const source = parseSource(SCREEN_FILE, screen);
-  const from = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-route-reads"');
-  assert.ok(from !== undefined && printed(from.importClause!).includes("usePairNotes") && printed(from.importClause!).includes("useListenerStatus"));
+  const from = source.statements
+    .filter(ts.isImportDeclaration)
+    .find((d) => printed(d.moduleSpecifier) === '"./sb-route-reads"');
+  assert.ok(
+    from !== undefined &&
+      printed(from.importClause!).includes("usePairNotes") &&
+      printed(from.importClause!).includes("useListenerStatus"),
+  );
   assert.deepEqual(calls("useQuery").length + calls("useRpc").length, 0);
 }
 
@@ -1410,7 +2150,10 @@ test("the screen reads the messages document and a route's two reads with the Me
   routeReadsCheck(screen);
   for (const [line, instead] of [
     ["const notes = usePairNotes(messagesValues, pace);", "const notes = usePairNotes(messagesValues, 2000);"],
-    ["const listener = useListenerStatus(messagesValues, jobStatus, pace);", "const listener = useListenerStatus(messagesValues, jobStatus);"],
+    [
+      "const listener = useListenerStatus(messagesValues, jobStatus, pace);",
+      "const listener = useListenerStatus(messagesValues, jobStatus);",
+    ],
     ["const { answer, pace } = useBoxList();", "const { answer } = useBoxList();\n  const pace = 1000;"],
   ]) {
     assert.throws(() => routeReadsCheck(commentedOut(screen, line!, instead!)), assert.AssertionError, line);
@@ -1418,7 +2161,13 @@ test("the screen reads the messages document and a route's two reads with the Me
   // The box list's pace is the one its query reads at.
   const hook = functionIn("client/box-list.ts", "useBoxList");
   assert.deepEqual(initializers(hook, "pace").map(printed), ["paceOf(query.data)"]);
-  assert.equal(objectOf(nodesIn(hook).find((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery")!.arguments[0]).get("refetchInterval"), "(q) => paceOf(q.state.data)");
+  assert.equal(
+    objectOf(
+      nodesIn(hook).find((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery")!
+        .arguments[0],
+    ).get("refetchInterval"),
+    "(q) => paceOf(q.state.data)",
+  );
 });
 
 test("each kind of row is drawn by its own line, which takes that kind alone: a project's, a pick's and a route's", () => {
@@ -1426,19 +2175,33 @@ test("each kind of row is drawn by its own line, which takes that kind alone: a 
     const [props] = screenFunction(SCREEN(), name).parameters;
     const type = props?.type;
     assert.ok(type !== undefined && ts.isTypeLiteralNode(type), name);
-    const row = type.members.find((m): m is ts.PropertySignature => ts.isPropertySignature(m) && m.name.getText() === "row");
+    const row = type.members.find(
+      (m): m is ts.PropertySignature => ts.isPropertySignature(m) && m.name.getText() === "row",
+    );
     return row?.type === undefined ? null : printed(row.type);
   };
   assert.deepEqual(["ProjectLine", "PickLine", "RouteLine"].map(rowType), ["ProjectRow", "PickRow", "RouteRow"]);
   const tab = screenFunction(SCREEN(), "Connections");
-  for (const line of ["ProjectLine", "PickLine", "RouteLine"]) assert.deepEqual(jsxIn(tab, line).map((e) => e.attributes.get("row")), ["row"], line);
+  for (const line of ["ProjectLine", "PickLine", "RouteLine"])
+    assert.deepEqual(
+      jsxIn(tab, line).map((e) => e.attributes.get("row")),
+      ["row"],
+      line,
+    );
   // A route's line names both its projects in 14/600, each with its mark, and says what it is once, as its title.
   const route = screenFunction(SCREEN(), "RouteLine");
-  assert.deepEqual(jsxIn(route, "RouteEnd").map((e) => e.attributes.get("end")), ["row.from", "row.to"]);
+  assert.deepEqual(
+    jsxIn(route, "RouteEnd").map((e) => e.attributes.get("end")),
+    ["row.from", "row.to"],
+  );
   const end = screenFunction(SCREEN(), "RouteEnd");
   assert.deepEqual(jsxIn(end, "ProjectMark").length, 1);
   assert.deepEqual(
-    jsxIn(end, "Text").map((t) => [t.attributes.get("numberOfLines"), objectOf(t.values.get("style")).get("fontSize"), objectOf(t.values.get("style")).get("fontWeight")]),
+    jsxIn(end, "Text").map((t) => [
+      t.attributes.get("numberOfLines"),
+      objectOf(t.values.get("style")).get("fontSize"),
+      objectOf(t.values.get("style")).get("fontWeight"),
+    ]),
     [["1", "scale.base", '"600"']],
   );
   assert.ok(jsxIn(route).some((e) => e.attributes.get("accessibilityLabel") === "row.title"));
@@ -1450,33 +2213,64 @@ const SHEET_FILE = "client/connections-sheet.tsx";
 test("a route's pill stands in a slot as wide as the widest of the route words, wherever a route stands: More's lines, the list by routes and the sheet's ticks", () => {
   const code = readFileSync(join(ROOT, PILL_FILE), "utf8");
   const pill = functionIn(PILL_FILE, "RoutePill", code);
-  assert.deepEqual(initializers(pill, "sizers").map(printed), ['ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme}/>)']);
-  assert.deepEqual(returnedJsx(pill).map((e) => [e.tag, e.attributes.get("sizers"), e.attributes.get("align")]), [["WordSlot", "sizers", "align"]]);
+  assert.deepEqual(initializers(pill, "sizers").map(printed), [
+    'ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme}/>)',
+  ]);
+  assert.deepEqual(
+    returnedJsx(pill).map((e) => [e.tag, e.attributes.get("sizers"), e.attributes.get("align")]),
+    [["WordSlot", "sizers", "align"]],
+  );
   const source = parseSource(PILL_FILE, code);
-  const words = source.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./sb-routes"');
+  const words = source.statements
+    .filter(ts.isImportDeclaration)
+    .find((d) => printed(d.moduleSpecifier) === '"./sb-routes"');
   assert.ok(words !== undefined && printed(words.importClause!).includes("ROUTE_WORDS"));
   // No other slot or state pill on the screen or the sheet: every route's pill is this one, imported from its one home.
   for (const file of [SCREEN_FILE, SHEET_FILE]) {
     const own = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
-    assert.deepEqual([...jsxIn(own, "WordSlot"), ...jsxIn(own, "StatusPill")].map((e) => e.tag), [], file);
-    const from = own.statements.filter(ts.isImportDeclaration).find((d) => printed(d.moduleSpecifier) === '"./route-pill"');
+    assert.deepEqual(
+      [...jsxIn(own, "WordSlot"), ...jsxIn(own, "StatusPill")].map((e) => e.tag),
+      [],
+      file,
+    );
+    const from = own.statements
+      .filter(ts.isImportDeclaration)
+      .find((d) => printed(d.moduleSpecifier) === '"./route-pill"');
     assert.ok(from !== undefined && printed(from.importClause!).includes("RoutePill"), file);
     assert.ok(!nodesIn(own).some((n) => ts.isFunctionDeclaration(n) && n.name?.text === "RoutePill"), file);
   }
-  assert.ok(jsxIn(functionIn(SCREEN_FILE, "MoreDetails"), "RoutePill").length === 1 && jsxIn(functionIn(SCREEN_FILE, "RouteLine"), "RoutePill").length === 1);
-  assert.deepEqual(jsxIn(functionIn(SHEET_FILE, "TickRow"), "RoutePill").map((e) => e.attributes.get("pill")), ["tick.pill"]);
+  assert.ok(
+    jsxIn(functionIn(SCREEN_FILE, "MoreDetails"), "RoutePill").length === 1 &&
+      jsxIn(functionIn(SCREEN_FILE, "RouteLine"), "RoutePill").length === 1,
+  );
+  assert.deepEqual(
+    jsxIn(functionIn(SHEET_FILE, "TickRow"), "RoutePill").map((e) => e.attributes.get("pill")),
+    ["tick.pill"],
+  );
 });
 
 test("the tiles: the fourth counts the routes and marks in the warning colour that one needs a look; on a phone two by two", () => {
   const tile = screenFunction(SCREEN(), "TileButton");
-  assert.deepEqual(jsxIn(tile, "LookMark").map((e) => e.attributes.get("theme")), ["theme"]);
+  assert.deepEqual(
+    jsxIn(tile, "LookMark").map((e) => e.attributes.get("theme")),
+    ["theme"],
+  );
   assert.ok(nodesIn(tile).some((n) => ts.isConditionalExpression(n) && printed(n.condition) === "tile.attention"));
   const mark = screenFunction(SCREEN(), "LookMark");
   assert.deepEqual(initializers(mark, "warning").map(printed), ['pillColors("warning", theme.colors)']);
-  assert.deepEqual(returnedJsx(mark).map((e) => e.attributes.get("accessibilityLabel")), ["CONNECTION_TEXTS.needsLook"]);
+  assert.deepEqual(
+    returnedJsx(mark).map((e) => e.attributes.get("accessibilityLabel")),
+    ["CONNECTION_TEXTS.needsLook"],
+  );
   // On a phone the tiles wrap two to a line, so no label is cut.
   const tab = screenFunction(SCREEN(), "Connections");
   const row = jsxIn(tab, "View").filter((v) => v.attributes.get("accessibilityRole") === '"tablist"');
-  assert.deepEqual(row.map((v) => objectOf(v.values.get("style")).get("flexWrap")), ['"wrap"']);
-  assert.deepEqual(returnedJsx(tile).map((p) => objectOf((p.values.get("style") as ts.ArrowFunction).body).get("flexBasis")), ['phone ? "40%" : 0']);
+  assert.deepEqual(
+    row.map((v) => objectOf(v.values.get("style")).get("flexWrap")),
+    ['"wrap"'],
+  );
+  assert.deepEqual(
+    returnedJsx(tile).map((p) => objectOf((p.values.get("style") as ts.ArrowFunction).body).get("flexBasis")),
+    ['phone ? "40%" : 0'],
+  );
 });

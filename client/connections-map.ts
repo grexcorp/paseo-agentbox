@@ -2,8 +2,28 @@ import { sameData } from "../shared/same-data";
 import type { Dot } from "./boxes-view";
 import type { Tone } from "./colors";
 import { MAP, mapGaps, mapWidth } from "./connections-layout";
-import { accountFacts, JUMPS, markOf, moreView, NO_ACCOUNTS, noticesOf, projectNeedsLook, type Jump, type Mark, type MoreView, type Notice, type RoutePill } from "./connections-list";
-import { projectIndex, type ConnectionsModel, type ModelProject, type ModelRoute, type ProjectsKey, type ProjectsOf } from "./connections-model";
+import {
+  accountFacts,
+  JUMPS,
+  markOf,
+  moreView,
+  NO_ACCOUNTS,
+  noticesOf,
+  projectNeedsLook,
+  type Jump,
+  type Mark,
+  type MoreView,
+  type Notice,
+  type RoutePill,
+} from "./connections-list";
+import {
+  projectIndex,
+  type ConnectionsModel,
+  type ModelProject,
+  type ModelRoute,
+  type ProjectsKey,
+  type ProjectsOf,
+} from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TypeScale } from "./type-scale";
 
@@ -130,7 +150,11 @@ export interface MapView {
 const idOf = (kind: MapKind, key: string) => `${kind}:${key}`;
 
 /** What a node is, read aloud before its name; a project is said by its title alone. */
-const KIND_WORDS: Record<MapKind, string | null> = { account: CONNECTION_TEXTS.claude, project: null, service: CONNECTION_TEXTS.service };
+const KIND_WORDS: Record<MapKind, string | null> = {
+  account: CONNECTION_TEXTS.claude,
+  project: null,
+  service: CONNECTION_TEXTS.service,
+};
 
 const same = (a: Selection | null, b: Selection) => a !== null && a.kind === b.kind && a.key === b.key;
 
@@ -146,7 +170,8 @@ function relatedTo(projectsOf: ProjectsOf, sel: Selection): Set<string> {
     lit.add(idOf("project", p.id));
     if (sel.kind !== "account" && p.account !== null) lit.add(idOf("account", p.account.name));
     if (sel.kind !== "service") for (const e of p.entries ?? []) lit.add(idOf("service", e.entry));
-    if (sel.kind === "project") for (const r of drawnOf(p)) lit.add(idOf("project", r.from.id)).add(idOf("project", r.to.id));
+    if (sel.kind === "project")
+      for (const r of drawnOf(p)) lit.add(idOf("project", r.from.id)).add(idOf("project", r.to.id));
   }
   return lit;
 }
@@ -154,7 +179,8 @@ function relatedTo(projectsOf: ProjectsOf, sel: Selection): Set<string> {
 /** A route the map draws: between two projects it shows, not within one. */
 const isDrawn = (r: ModelRoute) => !r.within && r.from.listed && r.to.listed;
 /** A project's routes the map draws. */
-const drawnOf = (p: ModelProject): ModelRoute[] => (p.routes === null ? [] : [...p.routes.out, ...p.routes.in].filter(isDrawn));
+const drawnOf = (p: ModelProject): ModelRoute[] =>
+  p.routes === null ? [] : [...p.routes.out, ...p.routes.in].filter(isDrawn);
 
 /** The routes the map draws, in the model's order. */
 export function drawnRoutes(model: Pick<ConnectionsModel, "routes">): ModelRoute[] {
@@ -173,9 +199,14 @@ export function mapLeast(model: ConnectionsModel, s: TypeScale): number {
  * route's length in rows, the shortest nearest the projects. One pass and a sort per project and one sort of the
  * routes, so a project with 40 routes is planned as fast as one with 4.
  */
-function routePlans(model: ConnectionsModel, routes: readonly ModelRoute[]): { plans: Map<string, RoutePlan>; ports: number } {
+function routePlans(
+  model: ConnectionsModel,
+  routes: readonly ModelRoute[],
+): { plans: Map<string, RoutePlan>; ports: number } {
   const row = new Map(model.projects.map((p, i) => [p.id, i]));
-  const plans = new Map<string, RoutePlan>(routes.map((r) => [r.key, { exit: 0, entry: 0, lane: 0, tone: r.state.tone }]));
+  const plans = new Map<string, RoutePlan>(
+    routes.map((r) => [r.key, { exit: 0, entry: 0, lane: 0, tone: r.state.tone }]),
+  );
   let ports = 0;
   for (const [i, p] of model.projects.entries()) {
     if (p.routes === null) continue;
@@ -192,12 +223,18 @@ function routePlans(model: ConnectionsModel, routes: readonly ModelRoute[]): { p
   }
   const span = (r: ModelRoute) => Math.abs(row.get(r.from.id)! - row.get(r.to.id)!);
   const low = (r: ModelRoute) => Math.min(row.get(r.from.id)!, row.get(r.to.id)!);
-  [...routes].sort((a, b) => span(a) - span(b) || low(a) - low(b) || (a.key < b.key ? -1 : 1)).forEach((r, lane) => (plans.get(r.key)!.lane = lane));
+  [...routes]
+    .sort((a, b) => span(a) - span(b) || low(a) - low(b) || (a.key < b.key ? -1 : 1))
+    .forEach((r, lane) => (plans.get(r.key)!.lane = lane));
   return { plans, ports };
 }
 
 /** The map of `model` with `wanted` selected. `projectsOf` is the index of the model's projects (`projectIndex`), or a reference one in a test. */
-export function mapView(model: ConnectionsModel, wanted: Selection | null, projectsOf: ProjectsOf = projectIndex(model.projects)): MapView {
+export function mapView(
+  model: ConnectionsModel,
+  wanted: Selection | null,
+  projectsOf: ProjectsOf = projectIndex(model.projects),
+): MapView {
   const listed = model.accounts.length > 0;
   const dots = model.boxes === "ready" || model.boxes === "loading";
 
@@ -205,10 +242,30 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
   const { plans, ports } = routePlans(model, drawn);
   const edges: Omit<MapEdge, "strong">[] = [
     ...model.projects.flatMap((p) => [
-      ...(p.account === null ? [] : [{ from: idOf("account", p.account.name), to: idOf("project", p.id), kind: "account" as const, slot: p.account.slot }]),
-      ...(p.entries ?? []).map((e) => ({ from: idOf("project", p.id), to: idOf("service", e.entry), kind: "service" as const, slot: null })),
+      ...(p.account === null
+        ? []
+        : [
+            {
+              from: idOf("account", p.account.name),
+              to: idOf("project", p.id),
+              kind: "account" as const,
+              slot: p.account.slot,
+            },
+          ]),
+      ...(p.entries ?? []).map((e) => ({
+        from: idOf("project", p.id),
+        to: idOf("service", e.entry),
+        kind: "service" as const,
+        slot: null,
+      })),
     ]),
-    ...drawn.map((r) => ({ from: idOf("project", r.from.id), to: idOf("project", r.to.id), kind: "route" as const, slot: null, route: plans.get(r.key)! })),
+    ...drawn.map((r) => ({
+      from: idOf("project", r.from.id),
+      to: idOf("project", r.to.id),
+      kind: "route" as const,
+      slot: null,
+      route: plans.get(r.key)!,
+    })),
   ];
   const nodeIds = new Set([
     ...model.accounts.map((a) => idOf("account", a.name)),
@@ -224,7 +281,10 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
    */
   const selected = selection === null ? null : idOf(selection.kind, selection.key);
   const strongLine = (e: Omit<MapEdge, "strong">) =>
-    lit !== null && (selection!.kind === "project" ? selected === e.from || selected === e.to : e.kind !== "route" && lit.has(e.from) && lit.has(e.to));
+    lit !== null &&
+    (selection!.kind === "project"
+      ? selected === e.from || selected === e.to
+      : e.kind !== "route" && lit.has(e.from) && lit.has(e.to));
 
   const node = (kind: MapKind, key: string, label: string, patch: Partial<MapNode>, parts: string[]): MapNode => {
     const id = idOf(kind, key);
@@ -273,7 +333,8 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
     key: "projects",
     title: CONNECTION_TEXTS.tiles.projects,
     nodes: model.projects.map((p) => {
-      const routes = p.routes === null ? 0 : p.routes.out.length + p.routes.in.length + (p.routes.within === null ? 0 : 1);
+      const routes =
+        p.routes === null ? 0 : p.routes.out.length + p.routes.in.length + (p.routes.within === null ? 0 : 1);
       const within = p.routes?.within ?? null;
       const parts = [
         ...(model.claude === "ready" && listed ? [p.account?.label ?? CONNECTION_TEXTS.noAccount] : []),
@@ -318,7 +379,10 @@ export function mapView(model: ConnectionsModel, wanted: Selection | null, proje
     hint: selection === null ? CONNECTION_TEXTS.pick : null,
     clear: selection === null ? null : CONNECTION_TEXTS.showAll,
     notices: notices.filter((n) => n.key === "boxes" || n.key === "messages"),
-    empty: model.projects.length === 0 ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint } : null,
+    empty:
+      model.projects.length === 0
+        ? { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint }
+        : null,
     gaps: mapGaps(model.accounts.length, model.entries?.length ?? 0, drawn.length),
     card: selection === null ? null : cardOf(model, projectsOf, selection),
   };
@@ -426,11 +490,14 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
   const routeLanes = edges.reduce((n, e) => (e.route === undefined ? n : Math.max(n, e.route.lane + 1)), 0);
   const routeBand = routeLanes === 0 ? 0 : routeLanes * MAP.lanes.spacing + MAP.lanes.margin;
   const edgeOf = (column: ColumnKey, side: "left" | "right") => {
-    const xs = [...nodes.values()].filter((n) => n.column === column).map(({ rect: r }) => (side === "right" ? r.x + r.width : r.x));
+    const xs = [...nodes.values()]
+      .filter((n) => n.column === column)
+      .map(({ rect: r }) => (side === "right" ? r.x + r.width : r.x));
     return side === "right" ? Math.max(...xs) : Math.min(...xs);
   };
   const gapOf = (kind: MapEdge["kind"]): Gap => {
-    const [before, after] = kind === "account" ? (["accounts", "projects"] as const) : (["projects", "services"] as const);
+    const [before, after] =
+      kind === "account" ? (["accounts", "projects"] as const) : (["projects", "services"] as const);
     const left = edgeOf(before, "right");
     const right = edgeOf(after, "left");
     const from = left + MAP.lanes.margin + (kind === "service" ? MAP.lanes.lead : 0);
@@ -438,13 +505,18 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
   };
   const lanes = new Map<string, number>();
   const projectsLeft = measured.some((e) => e.kind === "route") ? edgeOf("projects", "left") : 0;
-  for (const e of measured) if (e.route !== undefined) lanes.set(ownerOf(e), projectsLeft - MAP.lanes.margin - (e.route.lane + 0.5) * MAP.lanes.spacing);
+  for (const e of measured)
+    if (e.route !== undefined)
+      lanes.set(ownerOf(e), projectsLeft - MAP.lanes.margin - (e.route.lane + 0.5) * MAP.lanes.spacing);
   for (const kind of ["account", "service"] as const) {
     const lines = measured.filter((e) => e.kind === kind);
     if (lines.length === 0) continue;
     const gap = gapOf(kind);
-    const owners = [...new Set(lines.map(ownerOf))].sort((a, b) => middle(rects.get(a)!) - middle(rects.get(b)!) || (a < b ? -1 : 1));
-    const place = (order: string[]) => new Map(order.map((o, i) => [o, gap.from + ((i + 0.5) * (gap.to - gap.from)) / order.length]));
+    const owners = [...new Set(lines.map(ownerOf))].sort(
+      (a, b) => middle(rects.get(a)!) - middle(rects.get(b)!) || (a < b ? -1 : 1),
+    );
+    const place = (order: string[]) =>
+      new Map(order.map((o, i) => [o, gap.from + ((i + 0.5) * (gap.to - gap.from)) / order.length]));
     const down = place(owners);
     const up = place([...owners].reverse());
     const chosen = crossings(lines, rects, gap, up) < crossings(lines, rects, gap, down) ? up : down;
@@ -453,12 +525,25 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
   return measured.map((e) => {
     const [from, to] = [rects.get(e.from)!, rects.get(e.to)!];
     // A route from and into a left edge, on its ports' rows; the other lines from a right edge into a left one.
-    const start = e.route === undefined ? { x: from.x + from.width, y: exitAt(from) } : { x: from.x, y: entryAt(from) + e.route.exit * ROW };
+    const start =
+      e.route === undefined
+        ? { x: from.x + from.width, y: exitAt(from) }
+        : { x: from.x, y: entryAt(from) + e.route.exit * ROW };
     const end = { x: to.x, y: entryAt(to) + (e.route?.entry ?? 0) * ROW };
     const lane = lanes.get(ownerOf(e))!;
     const thickness = e.strong ? MAP.line.strong : MAP.line.faint;
-    const drawn = e.route === undefined ? pieces(start, end, lane, thickness, ratio) : leftPieces(start, end, lane, thickness, ratio);
-    return { ...e, points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end], lane, thickness, stroke: strokeOf(thickness, ratio), pieces: drawn };
+    const drawn =
+      e.route === undefined
+        ? pieces(start, end, lane, thickness, ratio)
+        : leftPieces(start, end, lane, thickness, ratio);
+    return {
+      ...e,
+      points: [start, { x: lane, y: start.y }, { x: lane, y: end.y }, end],
+      lane,
+      thickness,
+      stroke: strokeOf(thickness, ratio),
+      pieces: drawn,
+    };
   });
 }
 
@@ -469,7 +554,9 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
  * Unchanged, it gives the very lines of the drawing before. The compare is linear, `routes` is not (CONTRIBUTING.md,
  * "Known classes"). `work` is `routes`, or one that counts in a test.
  */
-export function routesOnce(work: typeof routes = routes): (edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>, ratio: number) => Route[] {
+export function routesOnce(
+  work: typeof routes = routes,
+): (edges: readonly MapEdge[], nodes: ReadonlyMap<string, Placed>, ratio: number) => Route[] {
   let last: { input: [readonly MapEdge[], ReadonlyMap<string, Placed>, number]; lines: Route[] } | null = null;
   return (...input) => {
     if (last === null || !sameData(last.input, input)) last = { input, lines: work(...input) };
@@ -484,7 +571,12 @@ export function routesOnce(work: typeof routes = routes): (edges: readonly MapEd
  * strictly between its ends by binary search, and the pieces are taken down the map in turn, each counting those of
  * its lanes that run past its row, so the work is about (lines + lanes) x log(lanes).
  */
-export function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, Rect>, gap: Gap, lanes: ReadonlyMap<string, number>): number {
+export function crossings(
+  lines: readonly MapEdge[],
+  rects: ReadonlyMap<string, Rect>,
+  gap: Gap,
+  lanes: ReadonlyMap<string, number>,
+): number {
   // Each owner's lane: where it lies, the rows it runs between, and the rows of its pieces across, each once (the
   // lines of one owner share the piece at their owner's node).
   const owned = new Map<string, { at: number; lo: number; hi: number; left: Set<number>; right: Set<number> }>();
@@ -492,14 +584,17 @@ export function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, 
     const [exit, entry] = [exitAt(rects.get(e.from)!), entryAt(rects.get(e.to)!)];
     const own = ownerOf(e);
     let lane = owned.get(own);
-    if (lane === undefined) owned.set(own, (lane = { at: lanes.get(own)!, lo: Infinity, hi: -Infinity, left: new Set(), right: new Set() }));
+    if (lane === undefined)
+      owned.set(own, (lane = { at: lanes.get(own)!, lo: Infinity, hi: -Infinity, left: new Set(), right: new Set() }));
     lane.lo = Math.min(lane.lo, exit, entry);
     lane.hi = Math.max(lane.hi, exit, entry);
     lane.left.add(exit);
     lane.right.add(entry);
   }
   // The lanes that run past any row, sorted across.
-  const sorted = [...owned.values()].filter(({ at, lo, hi }) => !Number.isNaN(at) && lo < hi).sort((a, b) => order(a.at, b.at));
+  const sorted = [...owned.values()]
+    .filter(({ at, lo, hi }) => !Number.isNaN(at) && lo < hi)
+    .sort((a, b) => order(a.at, b.at));
   /** How many lanes lie left of `x` (`strict`), or at or left of it. */
   const before = (x: number, strict: boolean) => {
     let [lo, hi] = [0, sorted.length];
@@ -514,7 +609,10 @@ export function crossings(lines: readonly MapEdge[], rects: ReadonlyMap<string, 
   // lane to the other edge, so never its own lane.
   const pieces: { y: number; from: number; to: number }[] = [];
   for (const { at, left, right } of owned.values()) {
-    for (const [a, b, rows] of [[gap.left, at, left], [at, gap.right, right]] as const) {
+    for (const [a, b, rows] of [
+      [gap.left, at, left],
+      [at, gap.right, right],
+    ] as const) {
       if (!(a < b)) continue;
       const [from, to] = [before(a, false), before(b, true)];
       if (from < to) for (const y of rows) if (!Number.isNaN(y)) pieces.push({ y, from, to });
@@ -565,8 +663,20 @@ function pieces(start: Point, end: Point, lane: number, thickness: number, ratio
   // The stroke's edges: the top of each row's stroke and the left of the lane's.
   const [top1, top2] = [snap(start.y - thickness / 2), snap(end.y - thickness / 2)];
   const left = snap(lane - thickness / 2);
-  const across = (x1: number, x2: number, top: number): Piece => ({ kind: "bar", left: Math.min(x1, x2), top, width: Math.abs(x2 - x1), height: t });
-  const along = (y1: number, y2: number): Piece => ({ kind: "bar", left, top: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) });
+  const across = (x1: number, x2: number, top: number): Piece => ({
+    kind: "bar",
+    left: Math.min(x1, x2),
+    top,
+    width: Math.abs(x2 - x1),
+    height: t,
+  });
+  const along = (y1: number, y2: number): Piece => ({
+    kind: "bar",
+    left,
+    top: Math.min(y1, y2),
+    width: t,
+    height: Math.abs(y2 - y1),
+  });
   if (top1 === top2) return [across(sx, ex, top1)];
   const size = Math.max(t, floor(Math.min(MAP.lanes.radius + t / 2, (Math.abs(top2 - top1) + t) / 2)));
   const turn = left + t - size;
@@ -600,8 +710,20 @@ function leftPieces(start: Point, end: Point, lane: number, thickness: number, r
   const [sx, ex] = [snap(start.x), snap(end.x)];
   const [top1, top2] = [snap(start.y - thickness / 2), snap(end.y - thickness / 2)];
   const left = snap(lane - thickness / 2);
-  const across = (x1: number, x2: number, top: number): Piece => ({ kind: "bar", left: Math.min(x1, x2), top, width: Math.abs(x2 - x1), height: t });
-  const along = (y1: number, y2: number): Piece => ({ kind: "bar", left, top: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) });
+  const across = (x1: number, x2: number, top: number): Piece => ({
+    kind: "bar",
+    left: Math.min(x1, x2),
+    top,
+    width: Math.abs(x2 - x1),
+    height: t,
+  });
+  const along = (y1: number, y2: number): Piece => ({
+    kind: "bar",
+    left,
+    top: Math.min(y1, y2),
+    width: t,
+    height: Math.abs(y2 - y1),
+  });
   if (top1 === top2) return [across(left, Math.max(sx, ex), top1)];
   const size = Math.max(t, floor(Math.min(MAP.lanes.radius + t / 2, (Math.abs(top2 - top1) + t) / 2)));
   if (top2 > top1) {
@@ -638,7 +760,9 @@ export function placed(
       if (origin === undefined) return [];
       return nodes.flatMap(({ id }) => {
         const rect = measured[id];
-        return rect === undefined ? [] : [[id, { column: key, rect: { ...rect, x: rect.x + origin.x, y: rect.y + origin.y } }] as const];
+        return rect === undefined
+          ? []
+          : [[id, { column: key, rect: { ...rect, x: rect.x + origin.x, y: rect.y + origin.y } }] as const];
       });
     }),
   );

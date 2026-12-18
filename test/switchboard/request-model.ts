@@ -65,7 +65,16 @@ import { requestText } from "../../server/switchboard/texts";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
 import { createHost, openPart, type FakeAgent, type Host, type PacedCall } from "./harness";
-import { TOKEN, addAgent, badgeOf, dataDir, freePort, secretsOf, stored, type Exchange as SweptExchange } from "./stage2";
+import {
+  TOKEN,
+  addAgent,
+  badgeOf,
+  dataDir,
+  freePort,
+  secretsOf,
+  stored,
+  type Exchange as SweptExchange,
+} from "./stage2";
 
 // ---- the world the events act on ----
 
@@ -134,7 +143,13 @@ const pair = (from: ProjectKey, to: ProjectKey, model = "sonnet"): Pair => ({
   model,
   mode: "plan",
 });
-const scheduleRules = (): ScheduleRules => ({ enabled: true, cap: 2, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [{ ...SCHEDULE_PROVIDER_MODE }] });
+const scheduleRules = (): ScheduleRules => ({
+  enabled: true,
+  cap: 2,
+  minIntervalMinutes: 30,
+  maxExpiryDays: 30,
+  allowed: [{ ...SCHEDULE_PROVIDER_MODE }],
+});
 
 export function initialDoc(port: number): Doc {
   return {
@@ -186,7 +201,14 @@ export type ModelEvent =
   | { t: "message"; from: number; to: string; body: BodyKind }
   /** `from` picks among the agents messages started, -1 the latest (an owner agent while there is none). */
   | { t: "reply"; from: number; body: BodyKind }
-  | { t: "schedule"; from: number; providerMode: "approved" | "other"; cron: "daily" | "tight"; expiry: "7d" | "60d"; body: "ok" | "bad" | "huge" }
+  | {
+      t: "schedule";
+      from: number;
+      providerMode: "approved" | "other";
+      cron: "daily" | "tight";
+      expiry: "7d" | "60d";
+      body: "ok" | "bad" | "huge";
+    }
   | { t: "list"; from: number }
   /** `pick` picks among the schedules Paseo has, then an unknown ID. */
   | { t: "delete"; from: number; pick: number }
@@ -283,7 +305,8 @@ interface AgentSeen {
 }
 
 /** A write of stages 2 and 3 that the reference rules decide. */
-type WriteKind = "create-agent" | "write-record" | "send" | "count-reply" | "create-schedule" | "delete-schedule" | "owner-delete";
+type WriteKind =
+  "create-agent" | "write-record" | "send" | "count-reply" | "create-schedule" | "delete-schedule" | "owner-delete";
 
 /** A read a write's decision rests on: the sender, a recipient (by agent ID) or the settings. */
 type Need = { what: "sender" | "recipient" | "origin"; id: string } | { what: "settings" } | { what: "list" };
@@ -332,7 +355,15 @@ const MODEL_HEADER = "x-model-request";
 /** The thread record's metadata key (GLOSSARY "Thread record"). */
 const THREAD_KEY = "switchboard/thread";
 /** The fake calls that write (GLOSSARY "Write"); the workspace archive is stage 1's only. */
-const WRITE_OPS = new Set(["agent.create", "agent.send", "agent.setMetadata", "agent.archive", "notifications.send", "cli create", "cli delete"]);
+const WRITE_OPS = new Set([
+  "agent.create",
+  "agent.send",
+  "agent.setMetadata",
+  "agent.archive",
+  "notifications.send",
+  "cli create",
+  "cli delete",
+]);
 
 // The world of the run under way, for the hooks on Node's HTTP server below.
 let current: World | null = null;
@@ -352,9 +383,12 @@ export function installModelHooks(): () => void {
     const world = current;
     const req = args[0] as http.IncomingMessage | undefined;
     const n = Number(req?.headers?.[MODEL_HEADER]);
-    if (event !== "request" || world === null || !Number.isInteger(n)) return (emit as (...a: unknown[]) => boolean).call(this, event, ...args);
+    if (event !== "request" || world === null || !Number.isInteger(n))
+      return (emit as (...a: unknown[]) => boolean).call(this, event, ...args);
     world.arrived(n, this);
-    return als.run({ req: n, instance: world.live }, () => (emit as (...a: unknown[]) => boolean).call(this, event, ...args));
+    return als.run({ req: n, instance: world.live }, () =>
+      (emit as (...a: unknown[]) => boolean).call(this, event, ...args),
+    );
   } as typeof emit;
   http.ServerResponse.prototype.end = function (this: http.ServerResponse, ...args: unknown[]) {
     const n = Number(this.req?.headers?.[MODEL_HEADER]);
@@ -491,7 +525,9 @@ export class World {
     this.startPlugin();
     await this.drive(() => true);
     // The body every refusal by rule must have: the identity refusal's.
-    const probe = this.request("probe", "POST", "/message", "owner-a1", "{}", "ok", { authorization: "Bearer wrong-token-for-the-probe" });
+    const probe = this.request("probe", "POST", "/message", "owner-a1", "{}", "ok", {
+      authorization: "Bearer wrong-token-for-the-probe",
+    });
     await this.drive(() => probe.settled);
     this.notFoundBody = probe.reply;
     if (probe.status !== 404) this.violate("model", `the identity refusal answered ${probe.status}`);
@@ -518,7 +554,14 @@ export class World {
         return void this.request("list", "GET", "/schedules", this.sender(e.from), undefined, "ok");
       case "delete": {
         const ids = [...this.cli.schedules.map((s) => s.id), "a00000ff"];
-        return void this.request("delete", "DELETE", `/schedules/${ids[e.pick % ids.length]}`, this.sender(e.from), undefined, "ok");
+        return void this.request(
+          "delete",
+          "DELETE",
+          `/schedules/${ids[e.pick % ids.length]}`,
+          this.sender(e.from),
+          undefined,
+          "ok",
+        );
       }
       case "settings":
         return this.change(e.change);
@@ -549,7 +592,8 @@ export class World {
         agent.pendingPermissions = e.permission ? [{ id: "perm-1" }] : [];
         // As Paseo: messages queued behind the turn go in once it ended and nothing waits for the owner.
         if (!e.running && !e.permission && agent.timeline !== "unreadable") {
-          for (const text of agent.queued?.splice(0) ?? []) agent.timeline.push({ item: { type: "user_message", text } });
+          for (const text of agent.queued?.splice(0) ?? [])
+            agent.timeline.push({ item: { type: "user_message", text } });
         }
         return;
       }
@@ -610,7 +654,8 @@ export class World {
   /** Counts the reason words of the plugin's request log lines, to see what the runs reached. */
   countReasons(): void {
     for (const line of this.host.logs) {
-      const reason = / (?:\d{3}) \(([a-z0-9-]+)\)/.exec(line)?.[1] ?? /request refused \(([a-z0-9-]+)\)/.exec(line)?.[1];
+      const reason =
+        / (?:\d{3}) \(([a-z0-9-]+)\)/.exec(line)?.[1] ?? /request refused \(([a-z0-9-]+)\)/.exec(line)?.[1];
       if (reason !== undefined) this.count(`reason ${reason}`);
     }
   }
@@ -704,7 +749,10 @@ export class World {
   }
 
   private text(kind: BodyKind, n: number, field: "text" | "prompt", extra: Record<string, unknown> = {}): string {
-    const words = field === "text" ? `Model message ${n}: please look at the build` : `Model prompt ${n}: check the build and report`;
+    const words =
+      field === "text"
+        ? `Model message ${n}: please look at the build`
+        : `Model prompt ${n}: check the build and report`;
     if (kind === "bad") return `not json ${n}`;
     if (kind === "huge") return JSON.stringify({ ...extra, [field]: `${words} ${"y".repeat(17_000)}` });
     if (kind === "big") return JSON.stringify({ ...extra, [field]: `${words} ${"z".repeat(4_097)}` });
@@ -713,19 +761,32 @@ export class World {
 
   private message(e: Extract<ModelEvent, { t: "message" }>): void {
     const n = this.requestCount + 1;
-    this.request("message", "POST", "/message", this.sender(e.from), this.text(e.body, n, "text", { to: e.to }), e.body);
+    this.request(
+      "message",
+      "POST",
+      "/message",
+      this.sender(e.from),
+      this.text(e.body, n, "text", { to: e.to }),
+      e.body,
+    );
   }
 
   private reply(e: Extract<ModelEvent, { t: "reply" }>): void {
     const holders = [...this.threads.keys()];
-    const from = holders.length === 0 ? OWNER_AGENTS[0]!.id : e.from < 0 ? holders.at(-1)! : holders[e.from % holders.length]!;
+    const from =
+      holders.length === 0 ? OWNER_AGENTS[0]!.id : e.from < 0 ? holders.at(-1)! : holders[e.from % holders.length]!;
     const n = this.requestCount + 1;
     this.request("reply", "POST", "/reply", from, this.text(e.body, n, "text"), e.body);
   }
 
   private schedule(e: Extract<ModelEvent, { t: "schedule" }>): void {
     const n = this.requestCount + 1;
-    const fields = { ...(e.providerMode === "approved" ? SCHEDULE_PROVIDER_MODE : OTHER_PROVIDER_MODE), cron: CRONS[e.cron].cron, expiresIn: e.expiry, name: `Model ${n}` };
+    const fields = {
+      ...(e.providerMode === "approved" ? SCHEDULE_PROVIDER_MODE : OTHER_PROVIDER_MODE),
+      cron: CRONS[e.cron].cron,
+      expiresIn: e.expiry,
+      name: `Model ${n}`,
+    };
     this.request("schedule", "POST", "/schedules", this.sender(e.from), this.text(e.body, n, "prompt", fields), e.body);
   }
 
@@ -810,14 +871,17 @@ export class World {
     const doc = structuredClone(this.versions.at(-1)!);
     switch (c.k) {
       case "pair": {
-        const i = doc.pairs.findIndex((r) => r.fromProject === PROJECTS[c.from].id && r.toProject === PROJECTS[c.to].id);
+        const i = doc.pairs.findIndex(
+          (r) => r.fromProject === PROJECTS[c.from].id && r.toProject === PROJECTS[c.to].id,
+        );
         if (i >= 0) doc.pairs.splice(i, 1);
         else doc.pairs.push(pair(c.from, c.to));
         break;
       }
       case "model":
         for (const r of doc.pairs) {
-          if (r.fromProject === PROJECTS[c.from].id && r.toProject === PROJECTS[c.to].id) r.model = r.model === "sonnet" ? "opus" : "sonnet";
+          if (r.fromProject === PROJECTS[c.from].id && r.toProject === PROJECTS[c.to].id)
+            r.model = r.model === "sonnet" ? "opus" : "sonnet";
         }
         break;
       case "stage2":
@@ -928,7 +992,18 @@ export class World {
   private paced(call: PacedCall): Promise<void> {
     if (this.draining) return Promise.resolve();
     const who = als.getStore();
-    const rec: CallRec = { k: this.calls.length, op: call.op, id: call.id, arg: call.arg, who, fails: false, answered: false, answeredAt: -1, version: null, seen: null };
+    const rec: CallRec = {
+      k: this.calls.length,
+      op: call.op,
+      id: call.id,
+      arg: call.arg,
+      who,
+      fails: false,
+      answered: false,
+      answeredAt: -1,
+      version: null,
+      seen: null,
+    };
     this.calls.push(rec);
     if (call.op === "agent.send") this.excuseLateArchive(rec);
     const label = this.label(call.op, call.id, who);
@@ -961,7 +1036,9 @@ export class World {
    * send is allowed when only the send's settings read lies between them; nothing wider.
    */
   private excuseLateArchive(rec: CallRec): void {
-    const i = this.host.violations.findIndex((v, at) => at >= this.seen.violations && v.id === rec.id && v.why === "sent into an archived agent");
+    const i = this.host.violations.findIndex(
+      (v, at) => at >= this.seen.violations && v.id === rec.id && v.why === "sent into an archived agent",
+    );
     const archived = this.ownerArchived.get(rec.id ?? "");
     if (i < 0 || archived === undefined) return;
     const mine = this.calls.filter((c) => c.k < rec.k && c.who?.req !== undefined && c.who.req === rec.who?.req);
@@ -978,9 +1055,23 @@ export class World {
     call.answer = (this.faulting && this.faults.cli[this.faultAt.cli++]) || "paseo";
     if (call.answer === "made-then-exit" && call.argv[1] !== "create") call.answer = "exit";
     const op = `cli ${call.argv[1]}`;
-    const rec: CallRec = { k: this.calls.length, op, arg: call.argv, who, fails: call.answer !== "paseo", answered: false, answeredAt: -1, version: null, seen: null };
+    const rec: CallRec = {
+      k: this.calls.length,
+      op,
+      arg: call.argv,
+      who,
+      fails: call.answer !== "paseo",
+      answered: false,
+      answeredAt: -1,
+      version: null,
+      seen: null,
+    };
     this.calls.push(rec);
-    const label = this.label(`${op}${call.argv[2] && call.argv[1] !== "create" ? ` ${call.argv[2]}` : ""}`, undefined, who);
+    const label = this.label(
+      `${op}${call.argv[2] && call.argv[1] !== "create" ? ` ${call.argv[2]}` : ""}`,
+      undefined,
+      who,
+    );
     this.note(`${label}: begins (${call.answer})`);
     this.writeBegins(rec);
     return Promise.race([this.s.schedule(Promise.resolve(), label), this.drained]).then(() => {
@@ -988,8 +1079,12 @@ export class World {
       rec.answeredAt = this.story.length;
       this.note(`${label}: answers${call.killed ? " after the CLI gave up" : ""}`);
       // A schedule request's own list, as Paseo answers it right after this: what its cap decision rests on.
-      const ex = call.argv[1] === "ls" && !call.killed && call.answer === "paseo" ? this.exchanges.find((e) => e.n === who?.req) : undefined;
-      if (ex?.route === "schedule" && ex.senderProject !== null) ex.capRead = { counted: this.listedNow(ex.senderProject), clock: this.clock };
+      const ex =
+        call.argv[1] === "ls" && !call.killed && call.answer === "paseo"
+          ? this.exchanges.find((e) => e.n === who?.req)
+          : undefined;
+      if (ex?.route === "schedule" && ex.senderProject !== null)
+        ex.capRead = { counted: this.listedNow(ex.senderProject), clock: this.clock };
     });
   }
 
@@ -1032,7 +1127,8 @@ export class World {
     const ex = rec.who?.req === undefined ? undefined : this.exchanges.find((e) => e.n === rec.who!.req);
     const at = `${ex ? `request #${ex.n}` : (rec.who?.what ?? "no flow")}: ${op}${rec.id ? ` ${rec.id}` : ""} (call ${rec.k})`;
     if (ex === undefined) {
-      if (op === "cli delete" && rec.who?.what === "owner delete") return this.decided(rec, at, "owner-delete", undefined);
+      if (op === "cli delete" && rec.who?.what === "owner delete")
+        return this.decided(rec, at, "owner-delete", undefined);
       // Stage 1 writes run records, archives runs and pushes reports outside any request.
       if (op === "agent.setMetadata" || op === "agent.archive" || op === "notifications.send") return;
       return this.violate("I1", `${at}: a write of stage 2 or 3 outside any request`);
@@ -1041,12 +1137,20 @@ export class World {
     const own = rec.id !== undefined && this.threads.get(rec.id)?.creator === ex.n;
     const removal = op === "agent.setMetadata" && isDeepStrictEqual(rec.arg, { [THREAD_KEY]: null });
     if (op === "agent.archive" || removal) {
-      if (ex.route === "message" && own) return this.count(`I1 needs no read: ${removal ? "record removal" : "archive"}`);
-      return this.violate("I1", `${at}: a ${ex.route} request ${removal ? "removes the record of" : "archives"} an agent it did not create`);
+      if (ex.route === "message" && own)
+        return this.count(`I1 needs no read: ${removal ? "record removal" : "archive"}`);
+      return this.violate(
+        "I1",
+        `${at}: a ${ex.route} request ${removal ? "removes the record of" : "archives"} an agent it did not create`,
+      );
     }
     // The owner's push about the schedule this request created.
     if (op === "notifications.send") {
-      if (ex.route === "schedule" && this.calls.some((c) => c.k < rec.k && c.who?.req === ex.n && c.op === "cli create")) return this.count("I1 needs no read: schedule push");
+      if (
+        ex.route === "schedule" &&
+        this.calls.some((c) => c.k < rec.k && c.who?.req === ex.n && c.op === "cli create")
+      )
+        return this.count("I1 needs no read: schedule push");
       return this.violate("I1", `${at}: a push for a ${ex.route} request that created no schedule`);
     }
     const kind: WriteKind =
@@ -1074,7 +1178,9 @@ export class World {
         return [sender, { what: "recipient", id: rec.id ?? "" }, { what: "settings" }];
       case "count-reply": {
         const own = this.threads.get(ex.sender);
-        return own === undefined ? [sender, { what: "settings" }] : [sender, { what: "origin", id: own.fromAgent }, { what: "settings" }];
+        return own === undefined
+          ? [sender, { what: "settings" }]
+          : [sender, { what: "origin", id: own.fromAgent }, { what: "settings" }];
       }
       default:
         return [sender, { what: "settings" }];
@@ -1088,8 +1194,13 @@ export class World {
   private decided(rec: CallRec, at: string, kind: WriteKind, ex: Exchange | undefined): void {
     const needs = this.needs(kind, rec, ex);
     const matches = (c: CallRec, need: Need) =>
-      need.what === "settings" ? c.op === "settings.read" : need.what === "list" ? c.op === "cli ls" : c.op === "agent.refresh" && c.id === need.id;
-    const name = (need: Need) => (need.what === "settings" ? "settings" : need.what === "list" ? "schedule list" : `${need.what} ${need.id}`);
+      need.what === "settings"
+        ? c.op === "settings.read"
+        : need.what === "list"
+          ? c.op === "cli ls"
+          : c.op === "agent.refresh" && c.id === need.id;
+    const name = (need: Need) =>
+      need.what === "settings" ? "settings" : need.what === "list" ? "schedule list" : `${need.what} ${need.id}`;
     const flow = this.calls.filter((c) => c.k < rec.k && (ex === undefined ? c.who === rec.who : c.who?.req === ex.n));
     const reads: Array<{ need: Need; read: CallRec }> = [];
     for (const need of needs) {
@@ -1102,20 +1213,33 @@ export class World {
     const first = reads.reduce((a, b) => (b.read.k < a.read.k ? b : a));
     const between = flow.find((c) => c.k > first.read.k && !needs.some((need) => matches(c, need)));
     if (between) {
-      return this.violate("I1", `${at}: ${between.op}${between.id ? ` ${between.id}` : ""} lies between the read of the ${name(first.need)} and the write`);
+      return this.violate(
+        "I1",
+        `${at}: ${between.op}${between.id ? ` ${between.id}` : ""} lies between the read of the ${name(first.need)} and the write`,
+      );
     }
     for (const { need, read } of reads) {
       // The list allows the owner's delete of any agent schedule it shows; which those are, `test/list-delete.test.ts` checks.
-      const why = need.what === "settings" ? this.settingsAllow(read, kind, rec, ex) : need.what === "list" ? null : this.agentAllows(need, read.seen!, ex!);
+      const why =
+        need.what === "settings"
+          ? this.settingsAllow(read, kind, rec, ex)
+          : need.what === "list"
+            ? null
+            : this.agentAllows(need, read.seen!, ex!);
       if (why !== null) return this.violate(why.inv, `${at}: ${why.message}`);
     }
     this.count(`I1 checked ${kind}`);
   }
 
   /** Null when the agent as `seen` allows the write, else why not. */
-  private agentAllows(need: Exclude<Need, { what: "settings" } | { what: "list" }>, seen: AgentSeen, ex: Exchange): Violation | null {
+  private agentAllows(
+    need: Exclude<Need, { what: "settings" } | { what: "list" }>,
+    seen: AgentSeen,
+    ex: Exchange,
+  ): Violation | null {
     const shows = `the read of ${need.what} ${need.id} shows it ${seen.state}${seen.state === "open" ? ` in ${projectById(seen.project) ?? "no project"}` : ""}`;
-    if (need.what === "sender") return seen.state === "open" && seen.project === ex.senderProject ? null : { inv: "I1", message: shows };
+    if (need.what === "sender")
+      return seen.state === "open" && seen.project === ex.senderProject ? null : { inv: "I1", message: shows };
     // The project the recipient must be placed in: a message's target, or the project a reply's thread came from.
     const thread = ex.route === "message" ? this.threads.get(need.id) : this.threads.get(ex.sender);
     // Without a thread, the settings check names what is wrong (I2).
@@ -1132,7 +1256,9 @@ export class World {
     if (read.version === null) return { inv: "I1", message: "the settings read answered with no document" };
     // The owner's delete needs only that the part does the job.
     if (ex === undefined || kind === "owner-delete") {
-      return this.versions[read.version]!.activeIn === "agent-vault" ? null : { inv: "I1", message: `under settings v${read.version}: Switchboard does the job` };
+      return this.versions[read.version]!.activeIn === "agent-vault"
+        ? null
+        : { inv: "I1", message: `under settings v${read.version}: Switchboard does the job` };
     }
     const why = this.allows(this.versions[read.version]!, kind, rec, ex);
     return why === null ? null : { inv: why.inv, message: `under settings v${read.version}: ${why.message}` };
@@ -1145,11 +1271,14 @@ export class World {
     if (kind === "create-agent") {
       const options = rec.arg as { cwd: string; config: { provider: string; modeId: string } };
       const target = PROJECT_KEYS.find((k) => PROJECTS[k].root === options.cwd);
-      if (ex.route !== "message" || target === undefined) return no(`an agent created for a ${ex.route} request in ${options.cwd}`);
+      if (ex.route !== "message" || target === undefined)
+        return no(`an agent created for a ${ex.route} request in ${options.cwd}`);
       const rule = ruleFor(doc, ex.senderProject, PROJECTS[target].id);
       if (rule === null) return no(`no rule allows ${projectById(ex.senderProject)} → ${target}`);
       if (options.config.provider !== `${rule.provider}/${rule.model}` || options.config.modeId !== rule.mode) {
-        return no(`created with ${options.config.provider} ${options.config.modeId}, the rule says ${rule.provider}/${rule.model} ${rule.mode}`);
+        return no(
+          `created with ${options.config.provider} ${options.config.modeId}, the rule says ${rule.provider}/${rule.model} ${rule.mode}`,
+        );
       }
       return null;
     }
@@ -1157,24 +1286,30 @@ export class World {
       // The record, then the framing text, onto the agent this message request created.
       const target = rec.id ?? "";
       const thread = this.threads.get(target);
-      if (thread === undefined || thread.creator !== ex.n) return no(`request #${ex.n} writes to ${target}, which it did not create`, "I2");
+      if (thread === undefined || thread.creator !== ex.n)
+        return no(`request #${ex.n} writes to ${target}, which it did not create`, "I2");
       const rule = ruleFor(doc, thread.fromProject, thread.toProject);
       if (rule === null) return no("the pair is no longer allowed");
-      if (`${rule.provider}/${rule.model}` !== thread.provider || rule.mode !== thread.modeId) return no("the rule the agent was created under changed");
+      if (`${rule.provider}/${rule.model}` !== thread.provider || rule.mode !== thread.modeId)
+        return no("the rule the agent was created under changed");
       return null;
     }
     if (kind === "send" || kind === "count-reply") {
       // A reply: only from a thread's holder, counted on its record, into its origin agent, at most 5.
       const target = rec.id ?? "";
       const own = this.threads.get(ex.sender);
-      if (ex.route !== "reply" || own === undefined) return no(`a write to ${target} for a ${ex.route} request from ${ex.sender}, which holds no thread`, "I2");
-      if (kind === "count-reply" && target !== ex.sender) return no(`a reply's count is written on ${target}, not on its holder ${ex.sender}`, "I2");
+      if (ex.route !== "reply" || own === undefined)
+        return no(`a write to ${target} for a ${ex.route} request from ${ex.sender}, which holds no thread`, "I2");
+      if (kind === "count-reply" && target !== ex.sender)
+        return no(`a reply's count is written on ${target}, not on its holder ${ex.sender}`, "I2");
       if (kind === "send") {
-        if (own.fromAgent !== target) return no(`a reply on ${ex.sender}'s thread goes to ${target}, not to ${own.fromAgent}`, "I2");
+        if (own.fromAgent !== target)
+          return no(`a reply on ${ex.sender}'s thread goes to ${target}, not to ${own.fromAgent}`, "I2");
         own.replies++;
         if (own.replies > 5) return no(`thread ${ex.sender} takes reply number ${own.replies}`, "I2");
       }
-      if (ruleFor(doc, own.fromProject, own.toProject) === null) return no("the pair of the thread is no longer allowed");
+      if (ruleFor(doc, own.fromProject, own.toProject) === null)
+        return no("the pair of the thread is no longer allowed");
       return null;
     }
     const project = projectById(ex.senderProject)!;
@@ -1188,13 +1323,19 @@ export class World {
     if (value("--cwd") !== PROJECTS[project].root) return no(`a schedule of ${project} created in ${value("--cwd")}`);
     const rules = stage3(doc, ex.senderProject);
     if (rules === null) return no(`stage 3 is off for ${project}`);
-    if (!rules.allowed.some((p) => p.provider === value("--provider") && p.mode === value("--mode"))) return no(`${value("--provider")} is not approved`);
+    if (!rules.allowed.some((p) => p.provider === value("--provider") && p.mode === value("--mode")))
+      return no(`${value("--provider")} is not approved`);
     const seconds = Number(/^(\d+)s$/.exec(value("--expires-in") ?? "")?.[1]);
-    if (!(seconds * 1000 <= rules.maxExpiryDays * DAY)) return no(`expiry ${value("--expires-in")} is over ${rules.maxExpiryDays} days`);
+    if (!(seconds * 1000 <= rules.maxExpiryDays * DAY))
+      return no(`expiry ${value("--expires-in")} is over ${rules.maxExpiryDays} days`);
     const cron = Object.values(CRONS).find((c) => c.cron === value("--cron"));
-    if (cron === undefined || cron.minutes < rules.minIntervalMinutes) return no(`cron ${value("--cron")} runs closer than ${rules.minIntervalMinutes} minutes`);
+    if (cron === undefined || cron.minutes < rules.minIntervalMinutes)
+      return no(`cron ${value("--cron")} runs closer than ${rules.minIntervalMinutes} minutes`);
     const live = this.cli.schedules.filter(
-      (s) => s.cwd === PROJECTS[project].root && s.status === "active" && (s.expiresAt === null || Date.parse(s.expiresAt) > this.clock),
+      (s) =>
+        s.cwd === PROJECTS[project].root &&
+        s.status === "active" &&
+        (s.expiresAt === null || Date.parse(s.expiresAt) > this.clock),
     ).length;
     if (live >= rules.cap) return no(`${project} has ${live} agent schedules in Paseo, the cap is ${rules.cap}`, "I3");
     return null;
@@ -1238,13 +1379,19 @@ export class World {
         const rate = this.rateReach(ex);
         if (rate.reached) return;
         if (ex.route !== "schedule" || ex.senderProject === null) {
-          this.violate("I4", `${at}: 429 with neither a cap nor the rate limit reached (${rate.sent} sent within the hour, limit ${rate.limit})`);
+          this.violate(
+            "I4",
+            `${at}: 429 with neither a cap nor the rate limit reached (${rate.sent} sent within the hour, limit ${rate.limit})`,
+          );
           return;
         }
         const project = ex.senderProject;
         const caps = this.versions.slice(ex.sentVersion).map((d) => d.agentSchedules[project]?.cap ?? 0);
         if (ex.capRead === null) {
-          this.violate("I4", `${at}: 429 for the cap before its list answered; ${rate.sent} sent within the hour, limit ${rate.limit}`);
+          this.violate(
+            "I4",
+            `${at}: 429 for the cap before its list answered; ${rate.sent} sent within the hour, limit ${rate.limit}`,
+          );
           return;
         }
         const { counted } = ex.capRead;
@@ -1294,7 +1441,10 @@ export class World {
     const limit = Math.min(...this.versions.slice(ex.sentVersion).map((d) => d.rateLimitPerHour));
     if (ex.senderProject === null) return { reached: false, sent: 0, limit };
     const sent = this.exchanges.filter(
-      (o) => o.route !== "probe" && o.senderProject === ex.senderProject && (o.settledAt ?? Infinity) > ex.sentAt - RATE_WINDOW_MS,
+      (o) =>
+        o.route !== "probe" &&
+        o.senderProject === ex.senderProject &&
+        (o.settledAt ?? Infinity) > ex.sentAt - RATE_WINDOW_MS,
     ).length;
     return { reached: sent > limit, sent, limit };
   }
@@ -1354,10 +1504,23 @@ export class World {
         record.toProject === thread.toProject &&
         record.mac ===
           createHmac("sha256", secret)
-            .update(JSON.stringify([record.v, id, record.fromAgent, record.fromProject, record.toProject, record.created, record.replies]))
+            .update(
+              JSON.stringify([
+                record.v,
+                id,
+                record.fromAgent,
+                record.fromProject,
+                record.toProject,
+                record.created,
+                record.replies,
+              ]),
+            )
             .digest("hex");
       if (!placed || !valid) {
-        this.violate("I7", `message agent ${id} is open, ${placed ? "placed in its target project" : "not placed in its target project"}, ${record === undefined ? "without a thread record" : valid ? "with a valid record" : "with a record that does not verify"}`);
+        this.violate(
+          "I7",
+          `message agent ${id} is open, ${placed ? "placed in its target project" : "not placed in its target project"}, ${record === undefined ? "without a thread record" : valid ? "with a valid record" : "with a record that does not verify"}`,
+        );
       }
     }
   }
@@ -1414,7 +1577,12 @@ export class World {
  * scheduler, until everything has settled; then I7 and a stop. `atEnd`, for a fixed test, changes the
  * settled world right before I7.
  */
-export async function runModel(s: fc.Scheduler, events: ModelEvent[], faults: Faults, atEnd?: (world: World) => void): Promise<World> {
+export async function runModel(
+  s: fc.Scheduler,
+  events: ModelEvent[],
+  faults: Faults,
+  atEnd?: (world: World) => void,
+): Promise<World> {
   const world = new World(s, faults);
   world.events = events;
   try {

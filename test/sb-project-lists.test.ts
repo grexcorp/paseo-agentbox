@@ -20,7 +20,15 @@ import { fakeReads } from "./switchboard/fake-reads";
 
 /** Paseo's project list grown to `n` projects; none of them is one a test looks up, so a walk reads to its end. */
 const listed = (n: number): PaseoProject[] =>
-  Array.from({ length: n }, (_, i) => ({ projectId: `prj_listed_${i}`, projectDisplayName: `Listed ${i}`, projectRootPath: `/projects/listed-${i}` }) as unknown as PaseoProject);
+  Array.from(
+    { length: n },
+    (_, i) =>
+      ({
+        projectId: `prj_listed_${i}`,
+        projectDisplayName: `Listed ${i}`,
+        projectRootPath: `/projects/listed-${i}`,
+      }) as unknown as PaseoProject,
+  );
 
 const LONG = 50_000;
 const SECRET = Buffer.alloc(32, 7);
@@ -34,8 +42,23 @@ test("the threads screen looks each thread's two projects up through one map: th
   const threads = await ThreadState.open(data);
   const agents = Array.from({ length: MAX_THREADS }, (_, i) => {
     const id = `agent-${i}`;
-    const fields = { v: 1 as const, fromAgent: "origin", fromProject: `prj_from_${i}`, toProject: `prj_to_${i}`, created: NOW.toISOString(), replies: 0 };
-    return { agent: { id, title: null, status: "idle", archivedAt: null, metadata: { [THREAD_KEY]: sealThread(SECRET, id, fields) } } };
+    const fields = {
+      v: 1 as const,
+      fromAgent: "origin",
+      fromProject: `prj_from_${i}`,
+      toProject: `prj_to_${i}`,
+      created: NOW.toISOString(),
+      replies: 0,
+    };
+    return {
+      agent: {
+        id,
+        title: null,
+        status: "idle",
+        archivedAt: null,
+        metadata: { [THREAD_KEY]: sealThread(SECRET, id, fields) },
+      },
+    };
   });
   const reads = (projects: PaseoProject[]): Reads =>
     fakeReads({
@@ -58,12 +81,21 @@ test("the agent instructions look each rule's target up through one map: the cap
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
     listenPort: 8787,
-    pairs: Array.from({ length: MAX_LIST }, (_, i) => ({ fromProject: from, toProject: `prj_to_${i}`, provider: "claude", model: "opus" })),
+    pairs: Array.from({ length: MAX_LIST }, (_, i) => ({
+      fromProject: from,
+      toProject: `prj_to_${i}`,
+      provider: "claude",
+      model: "opus",
+    })),
   });
   const [short, long] = [listed(1), listed(LONG)];
   // A rule into a project a message reaches counts, so its reply text is there even though Paseo lists none of the
   // other targets.
-  const to0 = { projectId: "prj_to_0", projectDisplayName: "To 0", projectRootPath: "/projects/to-0" } as unknown as PaseoProject;
+  const to0 = {
+    projectId: "prj_to_0",
+    projectDisplayName: "To 0",
+    projectRootPath: "/projects/to-0",
+  } as unknown as PaseoProject;
   assert.notEqual(instructionsFor(values, `prj_to_0`, [...long, to0]), null);
   await costsOnePassMore("instructionsFor", {
     short: () => instructionsFor(values, from, short),
@@ -78,7 +110,19 @@ test("the schedule list looks each row's project up through one map: 10,000 agen
     Array.from({ length: 10_000 }, (_, i) => {
       const id = `s${String(i).padStart(7, "0")}`;
       const name = `Report #${newMark(SECRET, `prj_gone_${i}`, new Date(NOW.getTime() + 86_400_000)).mark}`;
-      return [id, { id, name, cron: "0 9 * * *", timezone: null, everyMs: null, status: "active", nextRunAt: null, lastRunAt: null }] as const;
+      return [
+        id,
+        {
+          id,
+          name,
+          cron: "0 9 * * *",
+          timezone: null,
+          everyMs: null,
+          status: "active",
+          nextRunAt: null,
+          lastRunAt: null,
+        },
+      ] as const;
     }),
   );
   const reads = (projects: PaseoProject[]): Reads =>

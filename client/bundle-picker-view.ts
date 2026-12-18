@@ -64,10 +64,17 @@ export interface PickerView {
  * What "Use … instead" changes: single entries it removes and services then left out that the list as it is leaves
  * out nowhere (`before`), one run of the changed list.
  */
-function preferHint(entries: readonly string[], name: string, index: CatalogIndex, before: ReadonlySet<string>): string {
+function preferHint(
+  entries: readonly string[],
+  name: string,
+  index: CatalogIndex,
+  before: ReadonlySet<string>,
+): string {
   const after = new Set(preferService(entries, name, index));
   const removed = entries.filter((e) => !isBundleEntry(e) && !after.has(e));
-  const nowOut = [...new Set(expandEntries([...after], index).leftOut.map((x) => x.service))].filter((n) => !before.has(n));
+  const nowOut = [...new Set(expandEntries([...after], index).leftOut.map((x) => x.service))].filter(
+    (n) => !before.has(n),
+  );
   return [
     `Takes ${name} as a single service`,
     removed.length > 0 ? `removes ${names(removed)} from this list` : "",
@@ -98,7 +105,8 @@ export function pickerView(catalog: Catalog, entries: readonly string[]): Picker
   const folding = new Set<string>();
   for (const entry of entries) {
     if (isBundleEntry(entry)) continue;
-    for (const s of index.all(entry)) if (s.bundles.length > 0 && s.bundles.every((b) => b === s.bundles[0])) folding.add(s.bundles[0]!);
+    for (const s of index.all(entry))
+      if (s.bundles.length > 0 && s.bundles.every((b) => b === s.bundles[0])) folding.add(s.bundles[0]!);
   }
   const before = new Set(leftOut.map((l) => l.service));
   const hints = new Map<string, string>();
@@ -115,7 +123,9 @@ export function pickerView(catalog: Catalog, entries: readonly string[]): Picker
     const { whole, on, total } = bundleState(group, entries, reached);
     const groupLeftOut = group.bundle === null ? [] : (leftOutOf.get(group.bundle) ?? []);
     const outNames = new Set(groupLeftOut.map((l) => l.service));
-    const segments: Segment[] = group.services.map((s) => (reached.has(s.name) ? "on" : outNames.has(s.name) ? "left-out" : "off"));
+    const segments: Segment[] = group.services.map((s) =>
+      reached.has(s.name) ? "on" : outNames.has(s.name) ? "left-out" : "off",
+    );
     const bundle = group.bundle;
     const preview =
       bundle === null || whole
@@ -124,7 +134,17 @@ export function pickerView(catalog: Catalog, entries: readonly string[]): Picker
     const shown = bundle === null ? [] : groupLeftOut.slice(0, rowsLeft);
     rowsLeft -= shown.length;
     const prefer = shown.map((l) => ({ leftOut: l, hint: hint(l.service) }));
-    return { group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer, moreLeftOut: groupLeftOut.length - shown.length };
+    return {
+      group,
+      whole,
+      on,
+      total,
+      segments,
+      leftOut: groupLeftOut,
+      preview,
+      prefer,
+      moreLeftOut: groupLeftOut.length - shown.length,
+    };
   });
   return { cards, reached, dropped, chosenHosts };
 }

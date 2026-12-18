@@ -12,7 +12,8 @@ const LIMIT_MS = 40;
 
 const on = (port: number) => ({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
 
-const badge = async (host: Host): Promise<string | undefined> => (await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE];
+const badge = async (host: Host): Promise<string | undefined> =>
+  (await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE];
 
 /** Starts the part with stage 2 on and waits until the badge is handed out and the listener answers. */
 async function startOn(t: TestContext, port: number): Promise<Host> {
@@ -26,7 +27,11 @@ async function startOn(t: TestContext, port: number): Promise<Host> {
  * Makes the settings read hang, stores a settings change and waits until stage 2 is off: no badge and nothing
  * listening. Returns the settings log lines written meanwhile and how long it took.
  */
-async function changeWhileReadHangs(host: Host, port: number, settings: unknown): Promise<{ lines: string[]; tookMs: number }> {
+async function changeWhileReadHangs(
+  host: Host,
+  port: number,
+  settings: unknown,
+): Promise<{ lines: string[]; tookMs: number }> {
   const from = host.logs.length;
   const started = Date.now();
   host.hang.settingsRead = true;

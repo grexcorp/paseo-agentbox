@@ -27,7 +27,10 @@ test("L11: under Reduce Motion every move takes 0 ms and stands at its target at
   fc.assert(
     fc.property(fc.double({ min: 0, max: 1, noNaN: true }), fc.constantFrom<0 | 1>(0, 1), (now, target) => {
       const move = glideFrom(now, target, true);
-      assert.ok(move === null || (move.toValue === target && move.duration === 0), `${now} to ${target}: ${JSON.stringify(move)}`);
+      assert.ok(
+        move === null || (move.toValue === target && move.duration === 0),
+        `${now} to ${target}: ${JSON.stringify(move)}`,
+      );
     }),
     OPTIONS,
   );
@@ -65,7 +68,10 @@ test("L11: a second click during a move turns it back from where it stands, at t
       assert.equal(move.toValue, target);
       // The same speed: the way left over the whole way, of the whole length.
       assert.ok(move.duration > 0 && move.duration <= MOTION_MS, `duration ${move.duration}`);
-      assert.ok(Math.abs(move.duration - MOTION_MS * Math.abs(target - now)) < 1e-9, `duration ${move.duration} for ${Math.abs(target - now)}`);
+      assert.ok(
+        Math.abs(move.duration - MOTION_MS * Math.abs(target - now)) < 1e-9,
+        `duration ${move.duration} for ${Math.abs(target - now)}`,
+      );
     }),
     OPTIONS,
   );

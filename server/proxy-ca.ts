@@ -85,7 +85,9 @@ export async function fetchProxyCa(
     throw new ProxyError(`The certificate from ${base}/_agent-vault/ca cannot be read`);
   }
   if (!cert.ca) {
-    throw new ProxyError(`The certificate from ${base}/_agent-vault/ca is not a CA certificate; is this the Agent Vault proxy?`);
+    throw new ProxyError(
+      `The certificate from ${base}/_agent-vault/ca is not a CA certificate; is this the Agent Vault proxy?`,
+    );
   }
   return {
     pem: cert.toString().trim() + "\n",
@@ -287,7 +289,16 @@ export class ProxyCaStore {
     const url = normalize(proxyUrl);
     const plainHttp = url.startsWith("http://");
     if (caFile) {
-      return { mode: "configured", path: caFile, fingerprint: null, validTo: null, fetchedAt: null, changed: null, error: null, plainHttp };
+      return {
+        mode: "configured",
+        path: caFile,
+        fingerprint: null,
+        validTo: null,
+        fetchedAt: null,
+        changed: null,
+        error: null,
+        plainHttp,
+      };
     }
     const own = this.state && this.state.proxyUrl === url ? this.state : null;
     return {

@@ -2,7 +2,13 @@
 // last run. It only reads: one `paseo schedule ls --json`, the agent list back to 35 days, and the project list. No
 // prompt reaches the answer: the plugin reads none.
 import { paseoTime } from "../../shared/paseo-values";
-import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleAgent, type ScheduleListRow, type ScheduleRun } from "../../shared/switchboard/rpc";
+import {
+  RECENT_RUNS,
+  RUNS_BACK_MS,
+  type ScheduleAgent,
+  type ScheduleListRow,
+  type ScheduleRun,
+} from "../../shared/switchboard/rpc";
 import type { CliFailure } from "../paseo-cli";
 import { withoutMark } from "./agent-schedules";
 import { firstBy } from "../../shared/first-by";
@@ -44,7 +50,13 @@ export async function readScheduleList(
   reads: Reads,
   secret: Buffer | null,
   now: Date,
-): Promise<{ listed: boolean; runsRead: boolean; schedules: ScheduleListRow[]; lsFailed: CliFailure | null; runsError: unknown }> {
+): Promise<{
+  listed: boolean;
+  runsRead: boolean;
+  schedules: ScheduleListRow[];
+  lsFailed: CliFailure | null;
+  runsError: unknown;
+}> {
   const [listed, agents, projects] = await Promise.all([
     reads.scheduleList(),
     reads.recentAgents(new Date(now.getTime() - RUNS_BACK_MS)),
@@ -68,7 +80,8 @@ export async function readScheduleList(
   const schedules = [...listed.rows.values()].map((row): ScheduleListRow => {
     const marked = secret === null ? null : agentScheduleOf(secret, row);
     // Without the secret a mark can't be checked: a name that carries one is neither an agent schedule nor the owner's.
-    const agent: ScheduleAgent = marked !== null ? "yes" : secret === null && MARK_IN_NAME.test(row.name ?? "") ? "unchecked" : "no";
+    const agent: ScheduleAgent =
+      marked !== null ? "yes" : secret === null && MARK_IN_NAME.test(row.name ?? "") ? "unchecked" : "no";
     const recent = runs.get(row.id) ?? [];
     const run = recent[0];
     const projectId = marked?.projectId ?? run?.project?.projectKey ?? null;

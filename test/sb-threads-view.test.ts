@@ -51,11 +51,31 @@ const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", sta
 const DONE: JobStatus = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): ThreadsRead => ({ state: "read", value: rows, at: READ_AT });
-const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({ values: ON, loading: false, status: read(DONE), read: listed([ROW]), now: NOW, ...patch });
+const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({
+  values: ON,
+  loading: false,
+  status: read(DONE),
+  read: listed([ROW]),
+  now: NOW,
+  ...patch,
+});
 
 /** A route, and the Messages tab's reads with everything working, for the Overview's tile. */
-const RULE: PairRule = { fromProject: "prj_web", toProject: "prj_docs", provider: "claude", model: "opus", mode: "plan", archiveWhenDone: false };
-const SET_UP: Settings = { ...ON, listenAddress: "127.0.0.1", listenPort: 8787, pairs: [RULE], messagesService: "messages" };
+const RULE: PairRule = {
+  fromProject: "prj_web",
+  toProject: "prj_docs",
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+  archiveWhenDone: false,
+};
+const SET_UP: Settings = {
+  ...ON,
+  listenAddress: "127.0.0.1",
+  listenPort: 8787,
+  pairs: [RULE],
+  messagesService: "messages",
+};
 const TILE_READS: MessagesReads = {
   status: read(DONE),
   listener: read({ state: "listening" as const, address: "127.0.0.1", port: 8787, text: "Listening" }),
@@ -78,16 +98,28 @@ test("open threads first, those in error first and then newest first; archived o
     { ...ROW, agentId: "done-but-error", state: "error" as const, done: true, created: "2026-12-05T11:30:00.000Z" },
   ];
   const groups = threadGroups(rows);
-  assert.deepEqual(groups.open.map((r) => r.agentId), ["done-but-error", "old-error", "new-working", "done-but-running", "old-waiting"]);
-  assert.deepEqual(groups.finished.map((r) => r.agentId), ["archived", "done"]);
+  assert.deepEqual(
+    groups.open.map((r) => r.agentId),
+    ["done-but-error", "old-error", "new-working", "done-but-running", "old-waiting"],
+  );
+  assert.deepEqual(
+    groups.finished.map((r) => r.agentId),
+    ["archived", "done"],
+  );
 });
 
 test("a row: the title, both projects by name or ID, and the pill per state", () => {
   const line = threadLine(ROW, NOW);
   assert.equal(line.title, "Alpha: Invoice check");
-  assert.deepEqual([line.from, line.to], [ROW.fromProject, ROW.toProject].map((p) => ({ id: p.id, name: p.name })));
+  assert.deepEqual(
+    [line.from, line.to],
+    [ROW.fromProject, ROW.toProject].map((p) => ({ id: p.id, name: p.name })),
+  );
   assert.equal(threadLine({ ...ROW, title: null }, NOW).title, "(no title)");
-  assert.deepEqual(threadLine({ ...ROW, toProject: { id: "prj_bbbbbbbbbbbbbbbb", name: null } }, NOW).to, { id: "prj_bbbbbbbbbbbbbbbb", name: "prj_bbbbbbbbbbbbbbbb" });
+  assert.deepEqual(threadLine({ ...ROW, toProject: { id: "prj_bbbbbbbbbbbbbbbb", name: null } }, NOW).to, {
+    id: "prj_bbbbbbbbbbbbbbbb",
+    name: "prj_bbbbbbbbbbbbbbbb",
+  });
   // The words of the chosen look; the tone repeats them.
   const pills = {
     working: { tone: "active", word: "Busy" },
@@ -100,9 +132,15 @@ test("a row: the title, both projects by name or ID, and the pill per state", ()
     assert.deepEqual(threadLine({ ...ROW, state: state as keyof typeof pills }, NOW).pill, pill, state);
   }
   // The pill stands in one slot as wide as the widest word, so a changing state moves nothing beside it.
-  assert.deepEqual(THREAD_WORDS, THREAD_STATES.map((state) => pills[state].word));
+  assert.deepEqual(
+    THREAD_WORDS,
+    THREAD_STATES.map((state) => pills[state].word),
+  );
   // A screen reader reads the whole row and what pressing it does.
-  assert.equal(threadLine(ROW, NOW).spoken, "Open the chat of Alpha: Invoice check: Alpha to Beta, Needs a look, 3 h ago · 4 replies left");
+  assert.equal(
+    threadLine(ROW, NOW).spoken,
+    "Open the chat of Alpha: Invoice check: Alpha to Beta, Needs a look, 3 h ago · 4 replies left",
+  );
 });
 
 test("the hint: age, replies left, done when the pill does not say it, and the origin agent unless it is open", () => {
@@ -111,7 +149,10 @@ test("the hint: age, replies left, done when the pill does not say it, and the o
   assert.equal(hint({ created: "2026-12-05T13:29:00.000Z", repliesLeft: 1 }), "1 min ago · 1 reply left");
   assert.equal(hint({ created: "2026-12-04T13:00:00.000Z", repliesLeft: 0 }), "1 day ago · takes no more replies");
   assert.equal(hint({ created: "2026-12-03T10:00:00.000Z" }), "2 days ago · 4 replies left");
-  assert.equal(hint({ state: "archived", done: true, origin: "archived" }), "3 h ago · 4 replies left · marked done · sender archived");
+  assert.equal(
+    hint({ state: "archived", done: true, origin: "archived" }),
+    "3 h ago · 4 replies left · marked done · sender archived",
+  );
   assert.equal(hint({ state: "done", done: true, origin: "gone" }), "3 h ago · 4 replies left · sender gone");
   assert.equal(hint({ origin: "unknown" }), "3 h ago · 4 replies left · sender unknown");
 });
@@ -119,7 +160,11 @@ test("the hint: age, replies left, done when the pill does not say it, and the o
 test("the legend: each state's word and what it means, in the order of a thread's life", () => {
   assert.deepEqual(threadLegend(), [
     { tone: "active", word: "Busy", meaning: "The agent is working on the message or a reply." },
-    { tone: "warning", word: "Needs a look", meaning: "The agent stopped and has not marked the thread done. Open it to see where it stands." },
+    {
+      tone: "warning",
+      word: "Needs a look",
+      meaning: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
+    },
     { tone: "success", word: "Done", meaning: "The agent marked its last reply as done." },
     { tone: "danger", word: "Failed", meaning: "The agent's last turn failed. Open it to see why." },
     { tone: "muted", word: "Archived", meaning: "The agent is archived; it can still be opened." },
@@ -129,11 +174,25 @@ test("the legend: each state's word and what it means, in the order of a thread'
 test("TH1: a thread list read only in part shows the error, never a part of the list: a failed read wins over the list read before it", () => {
   const before = { threads: [ROW, { ...ROW, agentId: "t2", state: "archived" as const }] };
   // The part refuses a list it could not read whole; a read again that failed keeps no list read before it.
-  const failed = threadsRead({ data: before, isError: true, error: new Error("The agents could not be listed"), dataUpdatedAt: READ_AT });
+  const failed = threadsRead({
+    data: before,
+    isError: true,
+    error: new Error("The agents could not be listed"),
+    dataUpdatedAt: READ_AT,
+  });
   assert.deepEqual(failed, { state: "failed", error: "The agents could not be listed" });
-  assert.deepEqual(threadsRead({ data: undefined, isError: true, error: "not an error", dataUpdatedAt: 0 }), { state: "failed", error: THREADS_TEXTS.unread });
-  assert.deepEqual(threadsRead({ data: undefined, isError: false, error: null, dataUpdatedAt: 0 }), { state: "reading" });
-  assert.deepEqual(threadsRead({ data: before, isError: false, error: null, dataUpdatedAt: READ_AT }), { state: "read", value: before.threads, at: READ_AT });
+  assert.deepEqual(threadsRead({ data: undefined, isError: true, error: "not an error", dataUpdatedAt: 0 }), {
+    state: "failed",
+    error: THREADS_TEXTS.unread,
+  });
+  assert.deepEqual(threadsRead({ data: undefined, isError: false, error: null, dataUpdatedAt: 0 }), {
+    state: "reading",
+  });
+  assert.deepEqual(threadsRead({ data: before, isError: false, error: null, dataUpdatedAt: READ_AT }), {
+    state: "read",
+    value: before.threads,
+    at: READ_AT,
+  });
   const view = threadsView(input({ read: failed }));
   assert.deepEqual([view.open, view.finished, view.noneOpen, view.empty, view.updated], [[], [], null, null, null]);
   assert.equal(view.notice, "The agents could not be listed");
@@ -144,20 +203,39 @@ test("TH1: a thread list read only in part shows the error, never a part of the 
 });
 
 test("the summary line: the open and finished threads, then when they were read; while read, that it is read", () => {
-  const rows = [ROW, { ...ROW, agentId: "t2", state: "error" as const }, { ...ROW, agentId: "t3", state: "archived" as const }];
+  const rows = [
+    ROW,
+    { ...ROW, agentId: "t2", state: "error" as const },
+    { ...ROW, agentId: "t3", state: "archived" as const },
+  ];
   const view = threadsView(input({ read: listed(rows) }));
   assert.equal(view.counts, "2 open · 1 finished");
   assert.equal(view.updated, `Updated ${clock(READ_AT, NOW.getTime())}`);
-  assert.deepEqual(view.open.map((l) => l.agentId), ["t2", "created-1"]);
-  assert.deepEqual(view.finished.map((l) => l.agentId), ["t3"]);
+  assert.deepEqual(
+    view.open.map((l) => l.agentId),
+    ["t2", "created-1"],
+  );
+  assert.deepEqual(
+    view.finished.map((l) => l.agentId),
+    ["t3"],
+  );
   assert.deepEqual([view.notice, view.empty, view.noneOpen], [null, null, null]);
   const reading = threadsView(input({ read: { state: "reading" } }));
-  assert.deepEqual([reading.counts, reading.updated, reading.open, reading.finished, reading.empty], ["Reading the threads…", null, [], [], null]);
+  assert.deepEqual(
+    [reading.counts, reading.updated, reading.open, reading.finished, reading.empty],
+    ["Reading the threads…", null, [], [], null],
+  );
   // None in the last 7 days: one sentence; only finished ones: the open section says there are none open.
   const none = threadsView(input({ read: listed([]) }));
-  assert.deepEqual([none.counts, none.empty, none.noneOpen], ["0 open · 0 finished", "No threads in the last 7 days. One appears when an agent messages another project.", null]);
+  assert.deepEqual(
+    [none.counts, none.empty, none.noneOpen],
+    ["0 open · 0 finished", "No threads in the last 7 days. One appears when an agent messages another project.", null],
+  );
   const finishedOnly = threadsView(input({ read: listed([{ ...ROW, state: "done", done: true }]) }));
-  assert.deepEqual([finishedOnly.empty, finishedOnly.noneOpen, finishedOnly.open.length], [null, "No open threads in the last 7 days.", 0]);
+  assert.deepEqual(
+    [finishedOnly.empty, finishedOnly.noneOpen, finishedOnly.open.length],
+    [null, "No open threads in the last 7 days.", 0],
+  );
 });
 
 test("the screen's one sentence: the job phase's while this plugin does not do the job, messages off once it does, none while on", () => {
@@ -175,9 +253,14 @@ test("the screen's one sentence: the job phase's while this plugin does not do t
     }
   }
   assert.equal(threadsView(input()).note, null);
-  assert.deepEqual(threadsView(input({ values: { ...ON, stage2Enabled: false } })).note, "Messages are off. Turn them on in the Messages tab.");
+  assert.deepEqual(
+    threadsView(input({ values: { ...ON, stage2Enabled: false } })).note,
+    "Messages are off. Turn them on in the Messages tab.",
+  );
   // Turned off, the phase's sentence, as in every tab; the list still shows what was read.
-  const turnedOff = threadsView(input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }));
+  const turnedOff = threadsView(
+    input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }),
+  );
   assert.deepEqual(turnedOff.note, PHASE_TEXTS.fresh);
   assert.equal(turnedOff.open.length, 1);
   // The document not read (yet): no claim where the job is.
@@ -186,7 +269,11 @@ test("the screen's one sentence: the job phase's while this plugin does not do t
 });
 
 test("the Messages tab's Threads card counts as the screen does, from the same view model, and the Overview's tile counts the same open threads", () => {
-  const rows = [ROW, { ...ROW, agentId: "t2", state: "done" as const, done: true }, { ...ROW, agentId: "t3", state: "archived" as const }];
+  const rows = [
+    ROW,
+    { ...ROW, agentId: "t2", state: "done" as const, done: true },
+    { ...ROW, agentId: "t3", state: "archived" as const },
+  ];
   assert.equal(threadsCard(listed(rows)), "1 open · 2 finished in the last 7 days");
   assert.equal(threadsCard(listed([])), "No threads in the last 7 days");
   assert.equal(threadsCard({ state: "reading" }), "Reading the threads…");
@@ -196,7 +283,18 @@ test("the Messages tab's Threads card counts as the screen does, from the same v
 
 test("TH2: the screen never holds a message or reply text: a thread row carries none, only a title, project names and states", () => {
   const fields = Object.keys(threadsRpc.output.shape.threads.element.shape).sort();
-  assert.deepEqual(fields, ["agentId", "created", "done", "fromAgent", "fromProject", "origin", "repliesLeft", "state", "title", "toProject"]);
+  assert.deepEqual(fields, [
+    "agentId",
+    "created",
+    "done",
+    "fromAgent",
+    "fromProject",
+    "origin",
+    "repliesLeft",
+    "state",
+    "title",
+    "toProject",
+  ]);
   assert.deepEqual(Object.keys(threadsRpc.output.shape.threads.element.shape.fromProject.shape).sort(), ["id", "name"]);
 });
 
@@ -212,7 +310,13 @@ function registrationCheck(entry: string): void {
   const contribute = functionIn(ENTRY, "contribute", entry);
   const calls = (method: string) =>
     nodesIn(contribute)
-      .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && printed(n.expression.expression) === "client" && n.expression.name.text === method)
+      .filter(
+        (n): n is ts.CallExpression =>
+          ts.isCallExpression(n) &&
+          ts.isPropertyAccessExpression(n.expression) &&
+          printed(n.expression.expression) === "client" &&
+          n.expression.name.text === method,
+      )
       .filter((call) => call.arguments.length === 1 && objectOf(call.arguments[0]).get("id") === "THREADS_SCREEN");
   const [screen, ...moreScreens] = calls("addScreen");
   assert.ok(screen !== undefined && moreScreens.length === 0, "one addScreen of THREADS_SCREEN");
@@ -224,32 +328,58 @@ function registrationCheck(entry: string): void {
   const command = calls("addCommandCenterItem").map((call) => objectOf(call.arguments[0]));
   assert.deepEqual(
     command.map((o) => ["context", "title", "icon", "onSelect"].map((key) => o.get(key))),
-    [['"global"', "THREADS_TEXTS.entry", "THREADS_ICON", "({ openScreen }) => openScreen({ screenId: THREADS_SCREEN })"]],
+    [
+      [
+        '"global"',
+        "THREADS_TEXTS.entry",
+        "THREADS_ICON",
+        "({ openScreen }) => openScreen({ screenId: THREADS_SCREEN })",
+      ],
+    ],
   );
   // The tabs' navigation (the Messages tab's card) opens the same screen.
-  assert.deepEqual(initializers(contribute, "nav").map((o) => objectOf(o).get("openThreads")), ["() => client.openScreen({ screenId: THREADS_SCREEN })"]);
+  assert.deepEqual(
+    initializers(contribute, "nav").map((o) => objectOf(o).get("openThreads")),
+    ["() => client.openScreen({ screenId: THREADS_SCREEN })"],
+  );
 }
 
 test("TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it, and one written in another key order passes", () => {
   const entry = readFileSync(join(ROOT, ENTRY), "utf8");
   registrationCheck(entry);
   const gone: Array<[string, string]> = [
-    ["client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),", ""],
+    [
+      "client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),",
+      "",
+    ],
     ["onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),", "onSelect: () => undefined,"],
     ["openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),", "openThreads: () => undefined,"],
     ["title: THREADS_TEXTS.title,", "title: THREADS_TEXTS.entry,"],
   ];
-  for (const [line, instead] of gone) assert.throws(() => registrationCheck(commentedOut(entry, line, instead)), assert.AssertionError, line);
+  for (const [line, instead] of gone)
+    assert.throws(() => registrationCheck(commentedOut(entry, line, instead)), assert.AssertionError, line);
   // The whole block in a block comment: nothing registered.
   const start = entry.indexOf("    client.addScreen({");
   const end = entry.indexOf("  );", start);
   assert.ok(start > 0 && end > start);
-  assert.throws(() => registrationCheck(`${entry.slice(0, start)}/*${entry.slice(start, end)}*/${entry.slice(end)}`), assert.AssertionError);
+  assert.throws(
+    () => registrationCheck(`${entry.slice(0, start)}/*${entry.slice(start, end)}*/${entry.slice(end)}`),
+    assert.AssertionError,
+  );
   // The order of the keys and their spacing do not count.
   const reordered = entry
-    .replace("id: THREADS_SCREEN,\n      title: THREADS_TEXTS.title,", "title: THREADS_TEXTS.title,\n      id: THREADS_SCREEN,")
-    .replace("client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow })", "client.addSidebarFooterItem({\n      Component: ThreadsSidebarRow,\n      title: THREADS_TEXTS.entry,\n      id: THREADS_SCREEN,\n    })")
-    .replace('context: "global",\n      title: THREADS_TEXTS.entry,', 'title: THREADS_TEXTS.entry,\n      context: "global",');
+    .replace(
+      "id: THREADS_SCREEN,\n      title: THREADS_TEXTS.title,",
+      "title: THREADS_TEXTS.title,\n      id: THREADS_SCREEN,",
+    )
+    .replace(
+      "client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow })",
+      "client.addSidebarFooterItem({\n      Component: ThreadsSidebarRow,\n      title: THREADS_TEXTS.entry,\n      id: THREADS_SCREEN,\n    })",
+    )
+    .replace(
+      'context: "global",\n      title: THREADS_TEXTS.entry,',
+      'title: THREADS_TEXTS.entry,\n      context: "global",',
+    );
   assert.notEqual(reordered, entry);
   assert.equal(reordered.split("title: THREADS_TEXTS.title,\n      id: THREADS_SCREEN,").length, 2);
   registrationCheck(reordered);
@@ -264,8 +394,13 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
   assert.equal(pressed.length, 1);
   assert.equal(pressed[0]!.attributes.get("onPress"), "() => navigation.openAgent({ agentId: line.agentId })");
   // The Messages tab's card opens the screen.
-  const card = jsxIn(functionIn("client/sb-messages-screen.tsx", "Messages"), "Button").filter((b) => b.attributes.get("label") === "THREADS_TEXTS.card.open");
-  assert.deepEqual(card.map((b) => b.attributes.get("onPress")), ["nav.openThreads"]);
+  const card = jsxIn(functionIn("client/sb-messages-screen.tsx", "Messages"), "Button").filter(
+    (b) => b.attributes.get("label") === "THREADS_TEXTS.card.open",
+  );
+  assert.deepEqual(
+    card.map((b) => b.attributes.get("onPress")),
+    ["nav.openThreads"],
+  );
 });
 
 /**
@@ -285,7 +420,11 @@ test("TH4: the screen and the Messages tab's card at the schema's limits are mad
   const values: Settings = {
     ...ON,
     schedules: Array.from({ length: MAX_LIST }, (_, i) => ({ scheduleId: `own-${i}`, push: i % 2 === 0 })),
-    pairs: Array.from({ length: MAX_LIST }, (_, i) => ({ ...RULE, fromProject: `prj_from_${i}`, toProject: `prj_to_${i}` })),
+    pairs: Array.from({ length: MAX_LIST }, (_, i) => ({
+      ...RULE,
+      fromProject: `prj_from_${i}`,
+      toProject: `prj_to_${i}`,
+    })),
   };
   const start = Date.parse(ROW.created);
   const rows = (n: number): ThreadRow[] =>
@@ -300,8 +439,14 @@ test("TH4: the screen and the Messages tab's card at the schema's limits are mad
       origin: ORIGIN_STATES[i % ORIGIN_STATES.length]!,
       repliesLeft: i % 5,
     }));
-  underOnLongList("threadsView and threadsCard", `threads with ${MAX_LIST} schedules and routes in the document`, THREADS_BUDGETS, rows, (list) => {
-    threadsView(input({ values, read: listed(list) }));
-    threadsCard(read(list));
-  });
+  underOnLongList(
+    "threadsView and threadsCard",
+    `threads with ${MAX_LIST} schedules and routes in the document`,
+    THREADS_BUDGETS,
+    rows,
+    (list) => {
+      threadsView(input({ values, read: listed(list) }));
+      threadsCard(read(list));
+    },
+  );
 });

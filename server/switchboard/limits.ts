@@ -72,9 +72,10 @@ export const DEFAULT_LIMITS: Limits = {
  * a start without the instructions) decides before its share runs out. A limit that does not fit the request budget
  * beside the plugin's other handlers of the hook fails the part's registration.
  */
-export function hookShares(
-  limits: Pick<Limits, "turnAfterMs" | "paseoCallMs" | "instructionsMs">,
-): { turnAfter: HookShare; openBefore: HookShare } {
+export function hookShares(limits: Pick<Limits, "turnAfterMs" | "paseoCallMs" | "instructionsMs">): {
+  turnAfter: HookShare;
+  openBefore: HookShare;
+} {
   const share = (boundMs: number): HookShare => ({ budgetMs: boundMs + HOOK_MARGIN_MS, boundMs });
   return {
     turnAfter: share(limits.turnAfterMs + limits.paseoCallMs),

@@ -50,7 +50,12 @@ export const claudeStatusSchema = z.object({
   models: z.record(z.string(), z.record(z.string(), z.array(readingSchema))),
   /** Agents opened since the plugin started that got an account: the one they run with, and the one they would get now. */
   agents: z.array(
-    z.object({ id: z.string(), account: z.string(), expected: z.string().nullable(), projectName: z.string().nullable() }),
+    z.object({
+      id: z.string(),
+      account: z.string(),
+      expected: z.string().nullable(),
+      projectName: z.string().nullable(),
+    }),
   ),
   switches: z.array(switchEventSchema),
   /** Agents that stopped at a limit with no account free; they go on once one has room. */

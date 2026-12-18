@@ -5,7 +5,8 @@ import { DeadlineError, type Deadline } from "../deadline";
 import { requestError } from "./texts";
 
 /** The fixed time-limit error for a deadline's error, any other as it is. */
-const asTimeLimit = (error: unknown): unknown => (error instanceof DeadlineError ? requestError.timeLimit(error.ms) : error);
+const asTimeLimit = (error: unknown): unknown =>
+  error instanceof DeadlineError ? requestError.timeLimit(error.ms) : error;
 
 /**
  * `call()`, begun only while `deadline` has not passed, raced against the smaller of `ms` and what is left of it: its
