@@ -131,14 +131,31 @@ test("a cost check stopped at its deadline only by a busy machine says so, not t
 });
 
 test("a cost check passes linear and n log n work and fails quadratic work with a busy neighbour on every core", async () => {
+  // Each neighbour ends itself once its parent is gone (killed, even by SIGKILL), as its busy loop blocks its own
+  // events: every ten million turns it checks that its parent is still the one it started with.
+  const spin =
+    "const parent = process.ppid; for (let i = 1; ; i++) if (i % 1e7 === 0 && process.ppid !== parent) break;";
   const neighbours = Array.from({ length: availableParallelism() }, () =>
-    spawn(process.execPath, ["-e", "for (;;);"], { stdio: "ignore" }),
+    spawn(process.execPath, ["-e", spin], { stdio: "ignore" }),
   );
+  const killAll = (): void => {
+    for (const n of neighbours) n.kill();
+  };
+  process.once("exit", killAll);
   try {
-    await Promise.all(neighbours.map((n) => new Promise((resolve) => n.once("spawn", resolve))));
+    await Promise.all(
+      neighbours.map(
+        (n) =>
+          new Promise((resolve, reject) => {
+            n.once("spawn", resolve);
+            n.once("error", reject);
+          }),
+      ),
+    );
     offCore(100);
     checkWorks();
   } finally {
-    for (const n of neighbours) n.kill();
+    process.off("exit", killAll);
+    killAll();
   }
 });
