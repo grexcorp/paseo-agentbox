@@ -169,7 +169,8 @@ No clock time is made on the daemon: notifications and usage cards say how long;
 
 **Test:**
 
-- "C9: no clock time is made on the daemon: server/ and shared/ never format one"
+- the lint rule `invariant/c9-clock-time` ([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), run by
+  `npm run lint`: server/ and shared/ never format a clock time
 - "C9: no clock time is written on the daemon: usage cards and notifications say how long, the app says when"
 
 ### C10
@@ -239,7 +240,8 @@ files (the move is taken off once that read is over, which would otherwise put i
 A decision about an agent (moving it after a failed turn, leaving it waiting, letting a waiting one go on, the account
 and move at its open) is made by `decidedNow` in `server/claude-accounts.ts` after the last await before it (a
 `Decided`: a class of that file, not exported, with a private field, so an object literal or a copy spread from an older
-decision is a type error, a source check keeps `new Decided` in `decidedNow` and any assertion to `Decided` out, and
+decision is a type error, the lint rule `invariant/c12-decision` keeps `new Decided` in `decidedNow` and any assertion
+to `Decided` out, and
 `staleBecause` refuses any other copy, by `Object.assign` or `structuredClone`, at run time, as it lacks the field), on
 one read of the settings: it records the settings object it read (a change replaces it, never changes it), what happened
 to the agent from outside (`AgentChanges`: a message, a close and an archive each count one on; nothing resets or
@@ -287,12 +289,11 @@ The stop's begin does not undo a record already decided (P2).
 - "C12: the turn a moved agent's message to go on starts is its own, not someone writing to it: a message that then
   fails is told as failed"
 - "C12: the store replaces an agent's wait only while the record there is the one expected, and keeps what it wrote"
-- "C12: only decidedNow makes a decision about an agent, only goOn opens it again and tells it to go on, a move or a
-  wait is recorded only with a decision that still holds, and every await of a decision goes through step" (source
-  check, `test/claude.model.test.ts`), with the check's own test "C12: the decision rule's source check finds a decision
-  made elsewhere, a reload or move outside its function and an await not through step", and "C12: a decision about an
-  agent made outside decidedNow, by spreading an older one or as an object literal, is no Decided to the typecheck"
-  (`test/claude.model.test.ts`)
+- the lint rule `invariant/c12-decision` ([lint-rules/c12-decision.mjs](../../lint-rules/c12-decision.mjs)), run by
+  `npm run lint`: only decidedNow makes a decision about an agent, only goOn opens it again and tells it to go on, a
+  move or a wait is recorded only with a decision that still holds, and every await of a decision goes through step;
+  and "C12: a decision about an agent made outside decidedNow, by spreading an older one or as an object literal, is
+  no Decided to the typecheck" (`test/claude.model.test.ts`)
 - "C12: a decision about an agent copied from one decidedNow made, by Object.assign, is refused at run time: the waiting
   agent is not opened again or told to go on" and "C12: a decision about an agent copied from one decidedNow made, by
   structuredClone, is refused at run time: the waiting agent is not opened again or told to go on"

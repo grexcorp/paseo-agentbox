@@ -2,14 +2,25 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
-import { forgetRefusedLogins } from "../server/infisical";
+import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
+import { logLine, outside } from "../server/log-text";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
-import { PASEO_CALLS, PluginStop, type PaseoCalls } from "../server/stop";
+import { DeadlineError } from "../server/deadline";
+import { LeaseEndedError, LockWaitAbortedError } from "../server/host-lock";
+import {
+  errorText,
+  PASEO_CALLS,
+  PluginStop,
+  RPC_FAILED,
+  RpcError,
+  type PaseoCalls,
+  type RpcHandle,
+} from "../server/stop";
 import {
   CLI_LIMITS,
   scheduleCreateArgv,
@@ -18,12 +29,12 @@ import {
   type PaseoCli,
 } from "../server/paseo-cli";
 import { createSwitchboard } from "../server/switchboard/index";
-import { statusRpc } from "../shared/rpc";
+import { catalogRpc, proxyCaRpc, statusRpc, testConnectionRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
-import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
   createHarness,
   mockClient,
@@ -207,6 +218,133 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
+});
+
+test("S6: an RPC whose handler throws an Infisical error carrying a secret answers its text without the secret", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  // A gateway that repeats the login, secret and client ID in it: `toError` takes them out of the error's text.
+  host.handle(statusRpc, async () => {
+    mock.loginEcho = true;
+    try {
+      await new InfisicalClient({
+        baseUrl: mock.url,
+        projectId: PROJECT_ID,
+        readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+      }).checkLogin();
+    } finally {
+      mock.loginEcho = false;
+    }
+    assert.fail("the echoed login is refused");
+  });
+  await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => {
+    assert.ok(error.message.startsWith("Login to Infisical failed"), error.message);
+    assert.ok(!error.message.includes(CLIENT_SECRET), error.message);
+    assert.ok(!error.message.includes(CLIENT_ID), error.message);
+    return true;
+  });
+  assert.deepEqual(lines, [], "Infisical's answer is no failure of the plugin");
+});
+
+test("S6: an RPC whose handler throws another error carrying a secret answers a fixed text and logs its class", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.handle(statusRpc, () => {
+    throw Object.assign(new Error(`read ${CLIENT_SECRET}`), { code: "ENOENT" });
+  });
+  await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => {
+    assert.equal(error.message, RPC_FAILED);
+    return true;
+  });
+  assert.deepEqual(lines, ["agent-vault.status failed: error (ENOENT)"]);
+});
+
+test("an RPC whose handler throws a DeadlineError answers that the time limit ran out", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.handle(statusRpc, () => {
+    throw new DeadlineError(0);
+  });
+  await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => error.message === "The time limit ran out");
+  assert.deepEqual(lines, [], "a time limit that ran out is no failure of the plugin");
+});
+
+test("an RPC that fails with an RpcError answers its text, made by the builders of server/log-text.ts", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.handle(statusRpc, () => {
+    throw new RpcError(logLine`The settings are not loaded yet`);
+  });
+  await assert.rejects(
+    h.rpc(statusRpc.name, {}),
+    (error: Error) => error.message === "The settings are not loaded yet",
+  );
+  assert.deepEqual(lines, [], "an RPC's failure on purpose is no failure of the plugin");
+  // @ts-expect-error an RPC's error text is a LogText, not a string.
+  void new RpcError("The settings are not loaded yet");
+});
+
+test("an error field of an answer takes only a LogText: a string fails the typecheck, the app reads the same text", () => {
+  // Never called: the handlers below are checked by the typecheck alone.
+  const handle: RpcHandle = () => {};
+  const made = logLine`The proxy is not reachable at ${outside("https://proxy.example.com")}`;
+  const plain = String(made);
+  const status = {
+    projectId: "p",
+    assigned: [],
+    usable: [],
+    dropped: [],
+    conflicts: [],
+    session: null,
+    liveSessions: 0,
+    restartNeeded: null,
+    untrusted: false,
+  };
+  handle(statusRpc, () => ({ ...status, lastError: { message: made, at: "now" } }));
+  // @ts-expect-error a session's last error is a LogText, not a string.
+  handle(statusRpc, () => ({ ...status, lastError: { message: plain, at: "now" } }));
+  const catalog = { services: [], fetchedAt: null, configProblems: [], hostId: "h" };
+  handle(catalogRpc, () => ({ ...catalog, error: made }));
+  // @ts-expect-error the catalog's error is a LogText, not a string.
+  handle(catalogRpc, () => ({ ...catalog, error: plain }));
+  const ca = {
+    mode: "missing" as const,
+    path: null,
+    fingerprint: null,
+    validTo: null,
+    fetchedAt: null,
+    changed: null,
+    plainHttp: false,
+  };
+  handle(proxyCaRpc, () => ({ ...ca, error: made }));
+  // @ts-expect-error the proxy CA's error is a LogText, not a string.
+  handle(proxyCaRpc, () => ({ ...ca, error: plain }));
+  const step = { id: "proxy", label: "Proxy", status: "failed" as const };
+  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: made }], ranAt: "now" }));
+  // @ts-expect-error a test step's detail is a LogText, not a string.
+  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: plain }], ranAt: "now" }));
+  // The app parses the answer into the same text, as a string.
+  const read: string | null = proxyCaRpc.output.parse({ ...ca, error: made }).error;
+  assert.equal(read, plain);
+  assert.throws(() => proxyCaRpc.output.parse({ ...ca, error: 5 }));
+});
+
+test("an answer's error field shows the fixed text of the plugin's own errors: data folder, time limit, host lock", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "av-errtext-"));
+  symlinkSync(tmpdir(), join(dir, "linked"));
+  const folder = new DataFolder(dir, new PluginStop());
+  const refused = await folder.write(join(dir, "linked", "file"), "x", 0o600).then(
+    () => assert.fail("a symlinked folder is refused"),
+    (error: unknown) => error,
+  );
+  assert.equal(errorText(refused), `${join(dir, "linked")} is not a folder`);
+  assert.equal(errorText(new DeadlineError(0)), "The time limit ran out");
+  assert.equal(errorText(new LockWaitAbortedError()), "Gave up waiting for the host lock");
+  assert.equal(errorText(new LeaseEndedError()), "The start ran out of time");
 });
 
 test("P2: an RPC under way when the stop begins ends before the stop does", async () => {

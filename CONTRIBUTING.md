@@ -173,8 +173,8 @@ one class meet in a line only when they change the same sentence.
 - [stale-async-read](docs/classes/stale-async-read.md): state read at one point of an async flow and used at a later
   one; enforced by the immutable connection (`server/connection.ts`), `server/host-lock.ts`, `server/shared-read.ts`,
   `readCredentials` of `server/infisical.ts`, the `Decided` type of `server/claude-accounts.ts`,
-  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, and source checks in `test/sb-rules.test.ts` and
-  `test/claude.model.test.ts`.
+  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
+  `test/claude.model.test.ts`, and the lint rule `invariant/c12-decision`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
   enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
   check in `test/sb-rules.test.ts`.
@@ -200,8 +200,8 @@ one class meet in a line only when they change the same sentence.
 - [label-casing-drift](docs/classes/label-casing-drift.md): a label's casing drifting per screen; enforced by
   `titleCase` and `asWritten` in `client/ui-texts.ts`, checked by `test/ui-texts.test.ts` (L6).
 - [secrets-in-messages](docs/classes/secrets-in-messages.md): secrets in errors, logs or RPC answers; enforced by
-  `toError` in `server/infisical.ts`, the `LogText` type of `server/log-text.ts`, `failureOf` in
-  `server/switchboard/texts.ts`.
+  `toError` in `server/infisical.ts`, the `LogText` type of `server/log-text.ts`, `RpcError` and `errorText` of
+  `server/stop.ts`, the answers' error fields in `shared/rpc.ts`, `failureOf` in `server/switchboard/texts.ts`.
 - [outside-text-in-log](docs/classes/outside-text-in-log.md): text from outside in a log line; enforced by `logSink` in
   `server/plugin.ts`, `oneLine` in `shared/one-line.ts`, the `LogText` type of `server/log-text.ts` (LG1 to LG3).
 - [child-process-contract](docs/classes/child-process-contract.md): the contract of a child process built in each

@@ -22,6 +22,7 @@ import {
 } from "../../shared/switchboard/settings";
 import { errorCode, failure as failureOf, logLine, outside, type LogText } from "../log-text";
 import type { CliFailure } from "../paseo-cli";
+import { RPC_FAILED, RpcError } from "../stop";
 import type { ReportLine, ReportTag } from "./answer";
 import type { DoneReason } from "./done-decision";
 import type { KeptReason } from "./run-decision";
@@ -284,37 +285,40 @@ export const listenerError = {
   notBound: () => new PluginError("LISTEN_FAILED", "the listener could not be bound"),
 };
 
-/** The code of every error an RPC fails with on purpose; its message is the settings screen's text. */
-const SCREEN_CODE = "SCREEN_TEXT";
+/**
+ * The errors an RPC of the part fails with on purpose: an `RpcError` (server/stop.ts), whose text the settings screen
+ * shows. Their own class, so the part's `rpc` tells them from an `RpcError` met on the way (the stop's), which it
+ * logs and answers with the RPC's fixed text, as any other error.
+ */
+class ScreenError extends RpcError {}
 
-const screen = (text: string) => () => new PluginError(SCREEN_CODE, text);
+const screen = (text: LogText) => () => new ScreenError(text);
 
 /** The errors an RPC fails with, one per fixed text the settings screen shows. */
 export const rpcError = {
-  agentsUnlisted: screen("The agents could not be listed"),
-  listsUnread: screen("Paseo's projects and providers could not be read"),
-  settingsUnread: screen("The settings could not be read; see the plugin log"),
+  agentsUnlisted: screen(logLine`The agents could not be listed`),
+  listsUnread: screen(logLine`Paseo's projects and providers could not be read`),
+  settingsUnread: screen(logLine`The settings could not be read; see the plugin log`),
   rulesUnchecked: screen(
-    "The pair rules could not be checked: the settings or Paseo's projects and providers could not be read",
+    logLine`The pair rules could not be checked: the settings or Paseo's projects and providers could not be read`,
   ),
-  storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
-  tokenNotStored: screen("The service token could not be stored; see the plugin log"),
+  storeUnusable: screen(logLine`The plugin's private folder cannot be used; see the plugin log`),
+  tokenNotStored: screen(logLine`The service token could not be stored; see the plugin log`),
   // The part refuses while it does not do the job, whatever the cause (turned off, the port is not free yet, or the
   // keys are refused): these say no cause and the app shows its phase (MT1).
-  tokenWithoutJob: screen("Agent Vault doesn't do this job now, so the service token can't be stored"),
-  deleteWithoutJob: screen("Agent Vault doesn't do this job now, so agent schedules can't be deleted here"),
+  tokenWithoutJob: screen(logLine`Agent Vault doesn't do this job now, so the service token can't be stored`),
+  deleteWithoutJob: screen(logLine`Agent Vault doesn't do this job now, so agent schedules can't be deleted here`),
   // A schedule gone, completed or without a mark that verifies: one answer for all (L4).
-  notAnAgentSchedule: screen("This is not an agent schedule that Paseo lists now"),
-  scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
-  notAnswered: screen("The plugin could not answer; see the plugin log"),
+  notAnAgentSchedule: screen(logLine`This is not an agent schedule that Paseo lists now`),
+  scheduleNotDeleted: screen(logLine`The schedule could not be deleted; see the plugin log`),
+  notAnswered: screen(RPC_FAILED),
 };
 
 /** One of the fixed texts the settings screen gets from a failed RPC. */
 export type ScreenText = keyof typeof rpcError;
 
 /** Whether `error` is one of `rpcError`'s, which an RPC fails with on purpose. */
-export const carriesScreenText = (error: unknown): boolean =>
-  error instanceof PluginError && error.code === SCREEN_CODE;
+export const carriesScreenText = (error: unknown): boolean => error instanceof ScreenError;
 
 /** RPC log lines. */
 export const rpcText = {

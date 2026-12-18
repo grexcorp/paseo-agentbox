@@ -44,8 +44,9 @@ the agent from outside, `AgentChanges`, whose counts of messages, closes and arc
 the plugin runs, and its wait, the record itself); `move`, `wait` and `goOn` in `server/claude-accounts.ts` take it
 and do nothing once the settings changed, someone wrote to, closed or archived the agent, or its wait is another
 record, and `goOn` checks right before opening the agent again and right before telling it to go on, then also the
-stop's begin; a source check holds the rule, and every await of these decisions goes through one seam (`step`), so a
-test changes things after each of them (C12).
+stop's begin; the lint rule `invariant/c12-decision`
+([lint-rules/c12-decision.mjs](../../lint-rules/c12-decision.mjs)) holds the rule, and every await of these decisions
+goes through one seam (`step`), so a test changes things after each of them (C12).
 The waiting record is written only by compare and set, `ClaudeStore.replaceWaiting`: a wait is replaced or taken off
 only while the record there is the one the writer's decision saw (`wait`, `leave`), or, for a message or an archive,
 the one there now (`endWait`, which waits for the store's first read of its file, as a close's or an archive's taking
@@ -65,7 +66,8 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
 - SX1 (the request model, `test/sb-decided-before-write.test.ts`, "turned off while paseo schedule create runs: the
   schedule stays, the owner's push is not sent" in `test/sb-fresh-decision.test.ts`), SL1 ("turned off while the
   instructions are read: the agent's start is left as it is, without a badge" in `test/sb-instructions.test.ts`)
-- C12 (`test/claude.plugin.test.ts`; its two source checks and the store's compare in `test/claude.model.test.ts`),
+- C12 (`test/claude.plugin.test.ts`; its source check and the store's compare in `test/claude.model.test.ts`, the
+  lint rule `invariant/c12-decision`),
   with C7 and C10 for automatic switching turned off during a resume's check and for the account a resumed agent opens
   on, C7 and P2 (`test/stop.test.ts`) for a wait written while the agent is told to go on and for a message that fails
   or answers after the stop is over

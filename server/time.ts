@@ -16,7 +16,8 @@ export interface Clock {
 
 /**
  * `performance.now()`, `new Date()`, and a timer that does not keep the process alive. Node counts its timers in whole
- * ms of the event loop's clock, so a timer may fire up to 1 ms before `performance.now()` has moved on by its time;
+ * ms of the event loop's clock, which may read the system's coarse clock (up to 1 ms behind where it ticks every ms),
+ * so a timer may fire up to 2 ms before `performance.now()` has moved on by its time;
  * a `Deadline` counts its timer firing as its end all the same (`fired`), and tests that replace `setTimeout`
  * (`mock.timers`) fire it by their own clock.
  */
