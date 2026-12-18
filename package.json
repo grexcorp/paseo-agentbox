@@ -38,7 +38,8 @@
     "test": "node scripts/test.mjs",
     "smoke": "node --import tsx scripts/smoke.ts",
     "smoke:live": "node --import tsx scripts/smoke-live.ts",
-    "build:check": "node scripts/compile-check.mjs"
+    "build:check": "node scripts/compile-check.mjs",
+    "tickets": "node --import tsx scripts/open-tickets.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.21.6",
