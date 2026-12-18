@@ -9,12 +9,11 @@ import { logSink } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { LOG_LINE_MAX, LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
+import { BREAKS_A_LINE } from "./breaks-a-line";
 import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261218, numRuns: 400 });
 
-/** What must not be on one line, spelled out as in `test/one-line.test.ts`. */
-const BREAKS_A_LINE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const MARKER = "...";
 
 const awkward = fc.constantFrom("\n", "\r", "\u0000", "\t", "\u0085", "\u2028", "\u2029", "\u202E", " ", "a", "😀");
