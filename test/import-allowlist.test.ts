@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { CLIENT, clientProgram } from "./client-program";
-import { nodesIn } from "./source-code";
+import { loadsAtRunTime, nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 type Group = "blocks" | "state" | "screens";
@@ -24,8 +24,47 @@ interface Use {
 /** Intrinsic JSX elements (`<svg>`, `<div>`): a module of their own, each tag a name of it. */
 const INTRINSIC = "intrinsic JSX";
 
-/** A repo file's key: its path from the repo's root; a package's file by the package's name. */
-function fileKey(fileName: string): string {
+/**
+ * The specifier that names a module in `node` (an import, a re-export, `import x = require()`, `require()`,
+ * `import()`, `import("m")` as a type), or null.
+ */
+function moduleNamed(node: ts.Node): ts.Expression | null {
+  if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined)
+    return node.moduleSpecifier;
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference))
+    return node.moduleReference.expression;
+  // A call with no argument names no module by a literal: its callee stands for it, so it counts as computed.
+  if (ts.isCallExpression(node) && loadsAtRunTime(node)) return node.arguments[0] ?? node.expression;
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
+  return null;
+}
+
+const specifiersByProgram = new WeakMap<ts.Program, Map<string, string>>();
+
+/** Each package file a repo file of `program` names by a specifier (`@getpaseo/plugin/client/ui`), to that specifier. */
+function packageSpecifiers(program: ts.Program): Map<string, string> {
+  const known = specifiersByProgram.get(program);
+  if (known !== undefined) return known;
+  const specifiers = new Map<string, string>();
+  for (const file of program.getSourceFiles().filter((f) => !f.fileName.includes("/node_modules/")))
+    for (const node of nodesIn(file)) {
+      const named = moduleNamed(node);
+      if (named === null || !ts.isStringLiteralLike(named) || named.text.startsWith(".")) continue;
+      const resolved = ts.resolveModuleName(named.text, file.fileName, program.getCompilerOptions(), ts.sys)
+        .resolvedModule?.resolvedFileName;
+      if (resolved !== undefined && !specifiers.has(resolved)) specifiers.set(resolved, named.text);
+    }
+  specifiersByProgram.set(program, specifiers);
+  return specifiers;
+}
+
+/**
+ * A file's key: a repo file by its path from the repo's root; a package's file by the specifier a repo file names it
+ * by (a subpath too, as an import does), else by the package's name.
+ */
+function fileKey(program: ts.Program, fileName: string): string {
+  const named = packageSpecifiers(program).get(fileName);
+  if (named !== undefined) return named;
   const packages = [...fileName.matchAll(/\/node_modules\/((?:@[^/]+\/)?[^/]+)/g)];
   if (packages.length > 0) return packages[packages.length - 1]![1]!.replace(/^@types\//, "");
   return relative(ROOT, fileName);
@@ -83,8 +122,8 @@ function originOf(program: ts.Program, checker: ts.TypeChecker, symbol: ts.Symbo
   }
   const declaration = current.declarations?.[0];
   if (declaration === undefined) return { module: "(unknown)", name: current.name };
-  if (ts.isSourceFile(declaration)) return { module: fileKey(declaration.fileName), name: "*" };
-  return { module: fileKey(declaration.getSourceFile().fileName), name: current.name };
+  if (ts.isSourceFile(declaration)) return { module: fileKey(program, declaration.fileName), name: "*" };
+  return { module: fileKey(program, declaration.getSourceFile().fileName), name: current.name };
 }
 
 /** The member `name` of the module `module` (a key), followed to where it comes from as `originOf` does. */
@@ -95,39 +134,104 @@ function memberOf(program: ts.Program, checker: ts.TypeChecker, module: string, 
   return member === undefined ? { module, name } : originOf(program, checker, member);
 }
 
+/** The module the promise `expression` loads: `import("m")` in place, by its key; or null. */
+function moduleLoaded(program: ts.Program, expression: ts.Expression): string | null {
+  let loaded = expression;
+  while (ts.isParenthesizedExpression(loaded)) loaded = loaded.expression;
+  return ts.isCallExpression(loaded) &&
+    loaded.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    loaded.arguments[0] !== undefined &&
+    ts.isStringLiteralLike(loaded.arguments[0])
+    ? specifierKey(program, expression.getSourceFile(), loaded.arguments[0].text)
+    : null;
+}
+
+/** The module `parameter` is handed as the first parameter of `import("m").then(...)`'s callback; or null. */
+function moduleThen(program: ts.Program, parameter: ts.ParameterDeclaration): string | null {
+  const callback = parameter.parent;
+  const call = callback.parent;
+  return (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
+    callback.parameters[0] === parameter &&
+    ts.isCallExpression(call) &&
+    call.arguments[0] === callback &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    call.expression.name.text === "then"
+    ? moduleLoaded(program, call.expression.expression)
+    : null;
+}
+
 /**
- * The module `expression` holds as a whole (a namespace import, `await import("m")` in place, a value typed as a
- * module of the repo), by its key; or null.
+ * The module `expression` holds as a whole, by its key; or null: a namespace import, `require("m")`, `await
+ * import("m")`, a variable set from one of these (followed to it by syntax, as what `require()` returns is untyped and
+ * an `export =` module's type names no module), the parameter of `import("m").then(...)`, a value typed as a module.
  */
-function moduleHeld(program: ts.Program, checker: ts.TypeChecker, expression: ts.Expression): string | null {
+function moduleHeld(
+  program: ts.Program,
+  checker: ts.TypeChecker,
+  expression: ts.Expression,
+  seen: Set<ts.Node> = new Set(),
+): string | null {
   const symbol = checker.getSymbolAtLocation(expression);
   if (symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias) {
     const origin = originOf(program, checker, symbol);
     return origin.name === "*" ? origin.module : null;
   }
   let loaded: ts.Expression = expression;
-  while (ts.isParenthesizedExpression(loaded) || ts.isAwaitExpression(loaded)) loaded = loaded.expression;
+  let awaited = false;
+  while (ts.isParenthesizedExpression(loaded) || ts.isAwaitExpression(loaded)) {
+    awaited ||= ts.isAwaitExpression(loaded);
+    loaded = loaded.expression;
+  }
+  const imported = awaited ? moduleLoaded(program, loaded) : null;
+  if (imported !== null) return imported;
   if (
     ts.isCallExpression(loaded) &&
-    loaded.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    ts.isIdentifier(loaded.expression) &&
+    loaded.expression.text === "require" &&
     loaded.arguments[0] !== undefined &&
     ts.isStringLiteralLike(loaded.arguments[0])
   )
     return specifierKey(program, expression.getSourceFile(), loaded.arguments[0].text);
+  const declaration = ts.isIdentifier(loaded) ? checker.getSymbolAtLocation(loaded)?.valueDeclaration : undefined;
+  if (declaration !== undefined && !seen.has(declaration)) {
+    seen.add(declaration);
+    const bound =
+      ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name) && declaration.initializer
+        ? moduleHeld(program, checker, declaration.initializer, seen)
+        : ts.isParameter(declaration) && ts.isIdentifier(declaration.name)
+          ? moduleThen(program, declaration)
+          : null;
+    if (bound !== null) return bound;
+  }
   const typeSymbol = checker.getTypeAtLocation(expression).getSymbol();
-  const declaration = typeSymbol?.declarations?.[0];
+  const typeDeclaration = typeSymbol?.declarations?.[0];
   return typeSymbol !== undefined &&
     typeSymbol.flags & ts.SymbolFlags.ValueModule &&
-    declaration !== undefined &&
-    ts.isSourceFile(declaration)
-    ? fileKey(declaration.fileName)
+    typeDeclaration !== undefined &&
+    ts.isSourceFile(typeDeclaration)
+    ? fileKey(program, typeDeclaration.fileName)
     : null;
 }
 
-/** A call that loads a module at run time: `require(...)` or `import(...)`. */
-const loadsAtRunTime = (call: ts.CallExpression) =>
-  call.expression.kind === ts.SyntaxKind.ImportKeyword ||
-  (ts.isIdentifier(call.expression) && call.expression.text === "require");
+/** The module an object binding pattern takes its names from: one `moduleHeld` holds, or a `then` parameter's. */
+function moduleDestructured(
+  program: ts.Program,
+  checker: ts.TypeChecker,
+  pattern: ts.ObjectBindingPattern,
+): string | null {
+  const bound = pattern.parent;
+  if (ts.isVariableDeclaration(bound) && bound.initializer !== undefined)
+    return moduleHeld(program, checker, bound.initializer);
+  return ts.isParameter(bound) ? moduleThen(program, bound) : null;
+}
+
+/** The name a binding element takes from what it destructures; `*` for a rest element or a key that is no literal. */
+function boundName(element: ts.BindingElement): string {
+  if (element.dotDotDotToken !== undefined) return "*";
+  const key = element.propertyName ?? element.name;
+  if (ts.isIdentifier(key) || ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)) return key.text;
+  return ts.isComputedPropertyName(key) && ts.isStringLiteralLike(key.expression) ? key.expression.text : "*";
+}
 
 /**
  * What `file` uses of other modules, each with the node it stands at: every module it names (an import, a re-export,
@@ -150,13 +254,8 @@ function usesIn(
     });
   const nameAt = (node: ts.Node, use: Use) => uses.push({ node, ...use });
   for (const node of nodesIn(file)) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined)
-      moduleAt(node, node.moduleSpecifier);
-    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference))
-      moduleAt(node, node.moduleReference.expression);
-    if (ts.isCallExpression(node) && loadsAtRunTime(node))
-      moduleAt(node, node.arguments[0] ?? ts.factory.createIdentifier("missing"));
-    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) moduleAt(node, node.argument.literal);
+    const named = moduleNamed(node);
+    if (named !== null) moduleAt(node, named);
     if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier !== undefined &&
@@ -182,6 +281,14 @@ function usesIn(
             : "*";
         nameAt(node, key === "*" ? { module, name: "*" } : memberOf(program, checker, module, key));
       }
+    }
+    if (ts.isObjectBindingPattern(node)) {
+      const module = moduleDestructured(program, checker, node);
+      if (module !== null)
+        for (const element of node.elements) {
+          const name = boundName(element);
+          nameAt(element, name === "*" ? { module, name } : memberOf(program, checker, module, name));
+        }
     }
     if (
       ts.isIdentifier(node) &&
@@ -1091,6 +1198,34 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
       `export const a = async () => (await import("react-native")).AccessibilityInfo;\n`,
       "react-native: AccessibilityInfo",
     ],
+    // A name taken from what `require()` or `import()` returns: in place, through a const, destructured, in `then`.
+    ["require-member.tsx", `export const a = require("./shapes").MORE_LINE;\n`, "client/shapes.ts: MORE_LINE"],
+    [
+      "require-const.tsx",
+      `const shapes = require("./shapes");\nexport const a = shapes["MORE_LINE"];\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    [
+      "require-destructured.tsx",
+      `const { MORE_LINE: Line } = require("./shapes");\nexport const a = Line;\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    ["require-ui.tsx", `export const a = require("${UI}").ProjectIcon;\n`, `${UI}: ProjectIcon`],
+    [
+      "import-destructured.tsx",
+      `export const a = async () => {\n  const { MORE_LINE } = await import("./shapes");\n  return MORE_LINE;\n};\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    [
+      "import-then.tsx",
+      `export const a = import("./shapes").then(({ MORE_LINE }) => MORE_LINE);\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    [
+      "import-const.tsx",
+      `export const a = async () => {\n  const r = await import("react");\n  return r.useInsertionEffect;\n};\n`,
+      "react: useInsertionEffect",
+    ],
     ["loaded-by-name.tsx", `const name = "./motion";\nexport const motion = import(name);\n`, "(computed)"],
     // Through another client file: a re-export, and an import the file exports again under its own name.
     ["chain-a.tsx", `export { ProjectIcon as Face } from "${UI}";\n`, `${UI}: ProjectIcon`],
@@ -1109,9 +1244,6 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
     ],
     ["chain-g.tsx", `import * as ui from "./chain-a";\nexport const a = ui.Face;\n`, `${UI}: ProjectIcon`],
   ];
-  const found = refusedIn(cases.map(([name, code]) => [name, code]));
-  for (const [i, [, code, refused]] of cases.entries())
-    assert.ok(found[i]!.includes(refused), `${code}: ${found[i]!.join(", ")}`);
   // What a screen may use passes, however it is written.
   assert.deepEqual(
     refusedIn([
@@ -1119,8 +1251,21 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
         "allowed.tsx",
         `import { View as Box } from "react-native";\nimport * as ui from "${UI}";\nexport const a = [Box, ui.Icon, ui["Modal"]];\n`,
       ],
+      [
+        "allowed-loaded.tsx",
+        `export const a = async () => {\n  const ui = await import("${UI}");\n  return ui.Icon;\n};\n` +
+          `export const b = (ui: typeof import("${UI}")) => ui.Icon;\n` +
+          `export const c = import("${UI}").then((ui) => ui.Icon);\n` +
+          `export const d = import("${UI}").then(({ Icon }) => Icon);\n` +
+          `export const e = require("${UI}").Icon;\n`,
+      ],
     ]),
-    [[]],
+    [[], []],
+  );
+  const found = refusedIn(cases.map(([name, code]) => [name, code]));
+  assert.deepEqual(
+    cases.flatMap(([name, , refused], i) => (found[i]!.includes(refused) ? [] : [`${name}: ${found[i]!.join(", ")}`])),
+    [],
   );
 });
 
@@ -1143,8 +1288,10 @@ test("L12: the import allowlist refuses SVG in every form: react-native-svg impo
     ["svg-path.tsx", `export const A = () => <path d="M0 0" />;\n`, "intrinsic JSX: path"],
   ];
   const found = refusedIn(cases.map(([name, code]) => [name, code]));
-  for (const [i, [, code, refused]] of cases.entries())
-    assert.ok(found[i]!.includes(refused), `${code}: ${found[i]!.join(", ")}`);
+  assert.deepEqual(
+    cases.flatMap(([name, , refused], i) => (found[i]!.includes(refused) ? [] : [`${name}: ${found[i]!.join(", ")}`])),
+    [],
+  );
   for (const group of Object.keys(ALLOWED) as Group[])
     assert.ok(!Object.hasOwn(ALLOWED[group], "react-native-svg") && !Object.hasOwn(ALLOWED[group], INTRINSIC), group);
 });
