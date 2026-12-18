@@ -12,7 +12,8 @@ import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
 import { Deadline, MONOTONIC, type Clock } from "./deadline";
-import { failure, logLine, outside, type LogText } from "./log-text";
+import { InfisicalError } from "./infisical";
+import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -27,9 +28,10 @@ export const PASEO_REQUEST_BUDGET_MS = 25_000;
 type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 
 /**
- * The one error an RPC fails with on purpose: its message is its `text`, a `LogText` made by the builders of
- * server/log-text.ts, so no request, answer or secret reaches it unless a builder put it there. An RPC handler
- * that throws anything else answers `RPC_FAILED` and the failure is logged as `failure` gives it (`PluginHost.handle`).
+ * An error whose text the client may get: its message is its `text`, a `LogText` made by the builders of
+ * server/log-text.ts, so no request, answer or secret reaches it unless a builder put it there. The error an RPC fails
+ * with on purpose, and the base of the plugin's own errors whose text an answer shows (`errorText`). An RPC handler
+ * that throws anything else answers as `PluginHost.handle` says.
  */
 export class RpcError extends Error {
   constructor(readonly text: LogText) {
@@ -37,6 +39,14 @@ export class RpcError extends Error {
     this.name = "RpcError";
   }
 }
+
+/**
+ * An error as an answer to the client shows it: an `RpcError` by its text, an error from Infisical as
+ * `infisicalFailure` gives it (the text `toError` left, without the secrets of its request), anything else by its
+ * code or class name (`failure`), never its message.
+ */
+export const errorText = (error: unknown): LogText =>
+  error instanceof RpcError ? error.text : infisicalFailure(error);
 
 /** What an RPC answers when its handler throws anything but an `RpcError`; the log line says what failed. */
 export const RPC_FAILED = logLine`The plugin could not answer; see the plugin log`;
@@ -130,7 +140,8 @@ export interface HookContext {
 
 /**
  * Registers an RPC handler, as `PluginServerContext.handle` does for RPCs. The client gets an error's text only from
- * an `RpcError`; anything else the handler throws answers `RPC_FAILED`, with a log line (`rpcFailedText`).
+ * an `RpcError`, or from an error of Infisical as `infisicalFailure` gives it; anything else the handler throws
+ * answers `RPC_FAILED`, with a log line (`rpcFailedText`).
  */
 export type RpcHandle = <I extends ZodType, O extends ZodType>(
   contract: PluginRpcContract<I, O>,
@@ -501,14 +512,16 @@ export class PluginStop implements Landing, StopState {
   }
 
   /**
-   * What the RPC `name`'s handler `work` answers, or the `RpcError` it fails with; anything else it throws is logged
-   * (`rpcFailedText`) and becomes `RPC_FAILED`, so the client gets no text a builder of server/log-text.ts did not make.
+   * What the RPC `name`'s handler `work` answers, or the `RpcError` it fails with; an error of Infisical becomes an
+   * `RpcError` of `infisicalFailure`'s text, and anything else it throws is logged (`rpcFailedText`) and becomes
+   * `RPC_FAILED`, so the client gets no text a builder of server/log-text.ts did not make.
    */
   private async answered<T>(name: string, work: () => T | Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (error) {
       if (error instanceof RpcError) throw error;
+      if (error instanceof InfisicalError) throw new RpcError(infisicalFailure(error));
       this.log(rpcFailedText(name, error));
       throw new RpcError(RPC_FAILED);
     }

@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
-import { forgetRefusedLogins, InfisicalError } from "../server/infisical";
+import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import { logLine } from "../server/log-text";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
@@ -24,7 +24,7 @@ import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
 import type { ClaudeSettings } from "../shared/claude-settings";
-import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
   createHarness,
   mockClient,
@@ -210,19 +210,45 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.equal(boxStarts(boxDir), 0, "no box command started");
 });
 
-test("S6: an RPC whose handler throws an Infisical error carrying a secret answers a fixed text without it", async () => {
+test("S6: an RPC whose handler throws an Infisical error carrying a secret answers its text without the secret", async () => {
   const h = createHarness({});
   const lines: string[] = [];
   const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
-  // Not built by `toError`, so nothing took the secret out: the path to the client must not pass its message on.
+  // A gateway that repeats the login, secret and client ID in it: `toError` takes them out of the error's text.
+  host.handle(statusRpc, async () => {
+    mock.loginEcho = true;
+    try {
+      await new InfisicalClient({
+        baseUrl: mock.url,
+        projectId: PROJECT_ID,
+        readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+      }).checkLogin();
+    } finally {
+      mock.loginEcho = false;
+    }
+    throw new Error("the login was refused");
+  });
+  await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => {
+    assert.ok(error.message.startsWith("Login to Infisical failed"), error.message);
+    assert.ok(!error.message.includes(CLIENT_SECRET), error.message);
+    assert.ok(!error.message.includes(CLIENT_ID), error.message);
+    return true;
+  });
+  assert.deepEqual(lines, [], "Infisical's answer is no failure of the plugin");
+});
+
+test("S6: an RPC whose handler throws another error carrying a secret answers a fixed text and logs its class", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
   host.handle(statusRpc, () => {
-    throw new InfisicalError(`login refused for ${CLIENT_ID} with ${CLIENT_SECRET}`, 401, "Unauthorized");
+    throw Object.assign(new Error(`read ${CLIENT_SECRET}`), { code: "ENOENT" });
   });
   await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => {
     assert.equal(error.message, RPC_FAILED);
     return true;
   });
-  assert.deepEqual(lines, ["agent-vault.status failed: error (Unauthorized)"]);
+  assert.deepEqual(lines, ["agent-vault.status failed: error (ENOENT)"]);
 });
 
 test("an RPC that fails with an RpcError answers its text, made by the builders of server/log-text.ts", async () => {
