@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DeadlineError } from "../server/deadline";
-import { Lifetime } from "../server/lifetime";
+import { anySignal, Lifetime } from "../server/lifetime";
 import { boundPassedText, BOUND_SLACK_MS, PluginStoppedError, type PaseoCalls } from "../server/stop";
 import { statusRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
@@ -282,4 +282,27 @@ test("lifetime: a hook handler that hands its work on answers at its bound on th
   assert.equal(idle, false, "the stop waits for the work handed on");
   finish();
   await idled;
+});
+
+test("lifetime: a time limit as a signal aborts once its time has passed on the lifetime's clock", () => {
+  const { clock, advance } = manualClock();
+  const signal = new Lifetime({ clock }).timeoutSignal(100);
+  advance(99);
+  assert.equal(signal.aborted, false);
+  advance(1);
+  assert.equal(signal.aborted, true);
+});
+
+test("lifetime: a signal of several aborts once any of them does, at once when one already has, and lets go of them when released", () => {
+  const first = new AbortController();
+  const second = new AbortController();
+  const either = anySignal([first.signal, undefined, second.signal]);
+  assert.equal(either.signal.aborted, false);
+  second.abort();
+  assert.equal(either.signal.aborted, true);
+  assert.equal(anySignal([second.signal]).signal.aborted, true, "aborted at once");
+  const released = anySignal([first.signal]);
+  released.release();
+  first.abort();
+  assert.equal(released.signal.aborted, false, "released, it no longer listens");
 });

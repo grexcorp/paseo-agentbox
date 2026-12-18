@@ -1,4 +1,4 @@
-import { anySignal, timeoutSignal } from "./signal";
+import { anySignal, timeoutSignal } from "./lifetime";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";

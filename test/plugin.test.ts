@@ -7,7 +7,7 @@ import { createPlugin, logSink } from "../server/plugin";
 import type { LogText } from "../server/log-text";
 import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { settingsDefinition, type Settings } from "../shared/settings";
-import { timeoutSignal } from "../server/signal";
+import { timeoutSignal } from "../server/lifetime";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {

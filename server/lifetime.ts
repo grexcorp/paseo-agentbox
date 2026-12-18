@@ -8,6 +8,37 @@ import { answerWithin, PluginStop, type Timer } from "./stop";
 import { REAL_CLOCK, type Clock } from "./time";
 import type { LogText } from "./log-text";
 
+/**
+ * An abort signal that fires after `ms` on `clock` (the real one by default, whose timer does not keep the process
+ * alive): for parts that have no lifetime of their own yet; `Lifetime.timeoutSignal` gives one on the lifetime's clock.
+ */
+export function timeoutSignal(ms: number, clock: Clock = REAL_CLOCK): AbortSignal {
+  const controller = new AbortController();
+  clock.timer(ms, () => controller.abort());
+  return controller.signal;
+}
+
+/**
+ * A signal that fires when any of `signals` does, and `release` to take its listeners off them
+ * again. Call `release` when the work is done: a signal that lives as long as the plugin would
+ * otherwise collect one listener per call.
+ */
+export function anySignal(signals: readonly (AbortSignal | undefined)[]): { signal: AbortSignal; release(): void } {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const sources = signals.filter((s): s is AbortSignal => s !== undefined);
+  for (const s of sources) {
+    if (s.aborted) controller.abort();
+    else s.addEventListener("abort", abort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    release: () => {
+      for (const s of sources) s.removeEventListener("abort", abort);
+    },
+  };
+}
+
 /** What a bounded wait does once its deadline has passed: reject with what `reject` gives, or resolve with `resolve`. */
 export type Late<L> = { reject: () => unknown } | { resolve: L };
 
@@ -59,6 +90,11 @@ export class Lifetime extends PluginStop {
         if ("reject" in late) throw late.reject();
         return late.resolve;
       });
+  }
+
+  /** A signal aborted once `ms` have passed on the lifetime's clock. */
+  timeoutSignal(ms: number): AbortSignal {
+    return timeoutSignal(ms, this.clock);
   }
 
   /**

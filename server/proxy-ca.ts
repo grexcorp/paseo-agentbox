@@ -7,7 +7,7 @@ import type { ProxyCaStatus } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
-import { timeoutSignal } from "./signal";
+import { timeoutSignal } from "./lifetime";
 
 /** The proxy's CA as `GET <proxy>/_agent-vault/ca` hands it out, checked and described. */
 export interface FetchedCa {
