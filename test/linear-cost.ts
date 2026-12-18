@@ -17,7 +17,7 @@ const collectGarbage = (() => {
  * still while the thread waits for a core (another test file running beside this one, `node --test` runs several at
  * once), so a cost check counts only the work it times.
  */
-function threadMs(): number {
+export function threadMs(): number {
   const { user, system } = process.threadCpuUsage();
   return (user + system) / 1000;
 }

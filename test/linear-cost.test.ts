@@ -2,7 +2,7 @@
 // another process (a test file running beside this one) has the core.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { overBudget } from "./linear-cost";
+import { overBudget, threadMs } from "./linear-cost";
 
 const SIZES: ReadonlyArray<[number, number]> = [[1, 10]];
 
@@ -13,12 +13,8 @@ function offCore(ms: number): void {
 
 /** Keeps the thread working until it has done `ms` of work (CPU time), however long it waits for a core meanwhile. */
 function busy(ms: number): void {
-  const cpu = () => {
-    const { user, system } = process.threadCpuUsage();
-    return (user + system) / 1000;
-  };
-  const end = cpu() + ms;
-  while (cpu() < end);
+  const end = threadMs() + ms;
+  while (threadMs() < end);
 }
 
 test("a cost check does not count the time its thread is off the core", () => {
