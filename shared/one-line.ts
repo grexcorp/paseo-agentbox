@@ -1,7 +1,8 @@
 // Text kept on one line: the one rule for every log line of the plugin and for a name shown inside a fixed
 // text. A value from outside (a workspace ID, a name, an error's message) with a line break in it could
 // otherwise start a log line of its own that looks like the plugin's. The Switchboard part uses the same
-// rule (through `server/switchboard/texts.ts`) for the names it compares and shows and for its log lines.
+// rule (through `server/switchboard/texts.ts`) for the names it compares and shows; its log lines are built with
+// `server/log-text.ts`, which uses this rule too.
 
 /** Control characters, line and paragraph separators, and bidi controls. */
 const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;

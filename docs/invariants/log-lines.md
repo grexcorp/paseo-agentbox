@@ -9,10 +9,10 @@ plugin's fixed words with values each made there, `outside` for a value from out
 error as its code or class name, never its message, and `infisicalFailure` for an error from Infisical as the text
 `toError` left of it, without the request's secrets (S6). The sink takes a `LogText`, and a string until every part
 builds its lines there. The Switchboard part's `failureOf` is `failure`.
-Tests of the builders in `test/log-text.test.ts`. The Switchboard part uses the same rule:
-`server/switchboard/texts.ts` re-exports this `oneLine` for the names the part compares and shows and for its log
-lines, which then reach the sink like every other (SR7, SM3). Unit and property tests in `test/one-line.test.ts`;
-the sink and the source check in `test/plugin.test.ts`.
+Tests of the builders in `test/log-text.test.ts`. The Switchboard part builds every log line in
+`server/switchboard/texts.ts` with these builders and hands its `log` only `LogText`; the lines reach the sink like
+every other (SR7, SM3); `texts.ts` re-exports this `oneLine` only for the names the part compares and shows.
+Unit and property tests in `test/one-line.test.ts`; the sink and the source check in `test/plugin.test.ts`.
 
 ### LG1
 
@@ -48,7 +48,8 @@ session counts as one line, cut only at the line's cap, after the project it nam
 - "LG2: the log line names every service Infisical left out of a session"
 - "LG2: the line of services Infisical left out names the project when the list runs past the line's cap"
 - "LG2: an error text from Infisical is logged as whole as the plugin keeps it"
-- "LG2: the sink gives the same line for a LogText as for a string of the same content" (`test/log-text.test.ts`)
+- "LG2: the sink gives the same line for a LogText as for a string of the same content" and "LogText: the Switchboard
+  part's log takes only LogText, so a string handed to it fails the typecheck" (`test/log-text.test.ts`)
 
 ### LG3
 
