@@ -10,31 +10,22 @@ export interface Clock {
   now(): number;
   /** The wall clock: for what is shown to a reader and for expiries other systems state as a date. */
   wall(): Date;
-  /** Runs `fire` once, after `ms` have passed on `now` and not before, and returns what cancels it. */
+  /** Runs `fire` once, after `ms` have passed on `now` (to the real clock's whole ms), and returns what cancels it. */
   timer(ms: number, fire: () => void): () => void;
 }
 
 /**
- * `performance.now()`, `new Date()`, and a timer that does not keep the process alive. A Node timer may fire up to
- * a millisecond before `performance.now()` has moved on by its time (it counts in the event loop's whole ms), so the
- * timer waits out what is left once more rather than fire early.
+ * `performance.now()`, `new Date()`, and a timer that does not keep the process alive. Node counts its timers in whole
+ * ms of the event loop's clock, so a timer may fire up to 1 ms before `performance.now()` has moved on by its time;
+ * a `Deadline` counts its timer firing as its end all the same (`fired`), and tests that replace `setTimeout`
+ * (`mock.timers`) fire it by their own clock.
  */
 export const REAL_CLOCK: Clock = {
   now: () => performance.now(),
   wall: () => new Date(),
   timer: (ms, fire) => {
-    const due = performance.now() + ms;
-    let handle: ReturnType<typeof setTimeout>;
-    const arm = (wait: number) => {
-      handle = setTimeout(check, wait);
-      handle.unref?.();
-    };
-    const check = () => {
-      const left = due - performance.now();
-      if (left > 0) arm(Math.ceil(left));
-      else fire();
-    };
-    arm(ms);
+    const handle = setTimeout(fire, ms);
+    handle.unref?.();
     return () => clearTimeout(handle);
   },
 };

@@ -1,21 +1,27 @@
 // The time adapter (`server/time.ts`): one contract, run with the same cases against the real clock and the manual
 // one of the tests (`test/manual-clock.ts`), so a test on the manual clock holds for the real one. The real run waits
 // only for its own timers of a few tens of ms, by the promise each case hands back; it sleeps no fixed time.
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { REAL_CLOCK, type Clock } from "../server/time";
 import { manualClock } from "./manual-clock";
 
-/** A clock under the contract, and how a case lets `ms` pass on it before it awaits what it waits for. */
+/**
+ * A clock under the contract, and how a case lets `ms` pass on it before it awaits what it waits for. `earlyMs` is how
+ * much before its time, by `now`, a timer may fire: 0 for the manual clock; 1 ms for the real one, as Node counts its
+ * timers in whole ms of the event loop's clock while `performance.now()` counts fractions.
+ */
 interface Subject {
   name: string;
+  earlyMs: number;
   make(): { clock: Clock; pass(ms: number, until: Promise<unknown>): Promise<unknown> };
 }
 
 const SUBJECTS: Subject[] = [
-  { name: "the real clock", make: () => ({ clock: REAL_CLOCK, pass: (_ms, until) => until }) },
+  { name: "the real clock", earlyMs: 1, make: () => ({ clock: REAL_CLOCK, pass: (_ms, until) => until }) },
   {
     name: "the manual clock",
+    earlyMs: 0,
     make: () => {
       const manual = manualClock();
       return {
@@ -48,7 +54,7 @@ for (const subject of SUBJECTS) {
     const timer = firedAt(clock, 20);
     assert.equal(timer.count(), 0, "not at once");
     const at = (await pass(20, timer.at)) as number;
-    assert.ok(at - started >= 20, `fired ${at - started} ms after it was set, its time is 20 ms`);
+    assert.ok(at - started >= 20 - subject.earlyMs, `fired ${at - started} ms after it was set, its time is 20 ms`);
     const later = firedAt(clock, 10);
     await pass(10, later.at);
     assert.equal(timer.count(), 1, "once");
@@ -97,7 +103,8 @@ for (const subject of SUBJECTS) {
     for (let i = 1; i < readings.length; i++) {
       assert.ok(readings[i]! >= readings[i - 1]!, `reading ${i} went back: ${readings.join(", ")}`);
     }
-    assert.ok(readings.at(-1)! - readings[0]! >= 20, `moved on ${readings.at(-1)! - readings[0]!} ms, at least 20`);
+    const moved = readings.at(-1)! - readings[0]!;
+    assert.ok(moved >= 20 - subject.earlyMs, `moved on ${moved} ms, at least 20`);
   });
 
   test(`time contract, ${subject.name}: the wall clock is a valid date`, () => {
@@ -107,6 +114,17 @@ for (const subject of SUBJECTS) {
     assert.ok(Number.isFinite(wall.getTime()));
   });
 }
+
+test("real clock: its timer fires when Node's timer fires, as tests that replace setTimeout (mock.timers) rely on", (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  let fired = 0;
+  REAL_CLOCK.timer(30_000, () => fired++);
+  mock.timers.tick(29_999);
+  assert.equal(fired, 0);
+  mock.timers.tick(1);
+  assert.equal(fired, 1, "fired with Node's timer, though performance.now() has not moved on 30 s");
+});
 
 test("manual clock: it moves only when the test advances it, also its wall clock, and a timer it never passes never fires", async () => {
   const manual = manualClock({ now: 1_000, wall: Date.parse("2026-01-01T00:00:00.000Z") });
