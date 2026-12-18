@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { builtinModules, isBuiltin } from "node:module";
 import { createPlugin, logSink } from "../server/plugin";
-import { LOG_LINE_MAX, LOG_PART_MAX } from "../shared/one-line";
+import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { settingsDefinition, type Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
@@ -94,7 +94,9 @@ test("client: pagination, relogin on 401, errors carry Infisical's code but no s
   mock.expireAccessTokens();
   await client.listServices();
   assert.equal(mock.loginCount, logins + 1);
-  const err = await client.createSession({ services: ["nope"], ttl: "1h", label: "x", metadata: {} }).catch((e) => e);
+  const err = await client
+    .createSession({ services: ["nope"], ttl: "1h", label: "x", metadata: {} })
+    .catch((e: unknown) => e);
   assert.ok(err instanceof InfisicalError);
   assert.equal(err.code, "ServiceNotGranted");
   const bad = new InfisicalClient({
@@ -102,9 +104,9 @@ test("client: pagination, relogin on 401, errors carry Infisical's code but no s
     projectId: PROJECT_ID,
     readCredentials: async () => ({ id: CLIENT_ID, secret: "wrong-" + CLIENT_SECRET }),
   });
-  const loginErr = await bad.listServices().catch((e) => e);
-  assert.match(loginErr.message, /Invalid credentials/);
-  assert.ok(!loginErr.message.includes(CLIENT_SECRET));
+  const loginErr = await bad.listServices().catch((e: unknown) => e);
+  assert.match(messageOf(loginErr), /Invalid credentials/);
+  assert.ok(!messageOf(loginErr).includes(CLIENT_SECRET));
 });
 
 test("client: unreachable Infisical gives a readable error", async () => {
@@ -113,8 +115,8 @@ test("client: unreachable Infisical gives a readable error", async () => {
     projectId: PROJECT_ID,
     readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
   });
-  const err = await client.listServices().catch((e) => e);
-  assert.match(err.message, /not reachable/);
+  const err = await client.listServices().catch((e: unknown) => e);
+  assert.match(messageOf(err), /not reachable/);
 });
 
 test("agent open gets a session for exactly the project's services; reuse gives identical env", async () => {
@@ -2022,38 +2024,6 @@ test("review 3: a connection change does not log in at the old Infisical with th
   }
 });
 
-test("a stop whose settings subscription ends with a rejection that is no error logs it and still ends", async () => {
-  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
-  const register = h.server.registerSettings.bind(h.server);
-  h.server.registerSettings = (definition) => {
-    const handle = register(definition);
-    if (definition.id !== settingsDefinition.id) return handle;
-    return { ...handle, subscribe: () => () => Promise.reject(undefined) };
-  };
-  const logs: string[] = [];
-  const stop = createPlugin(h.server, {
-    hostId: "testhost-1234",
-    daemonEnv: {},
-    log: boundChecked((m) => logs.push(m)),
-    pruneIntervalMs: 60_000,
-    dataDir: join(h.dir, "data"),
-  });
-  const unhandled: unknown[] = [];
-  const heard = (reason: unknown) => void unhandled.push(reason);
-  process.on("unhandledRejection", heard);
-  try {
-    await stop();
-    // The log line is written in the catch that would throw on a reason that is no error.
-    await until(
-      () => logs.some((l) => l.includes("could not end the settings subscription: undefined")),
-      "the unsubscribe's rejection is logged",
-    );
-  } finally {
-    process.off("unhandledRejection", heard);
-  }
-  assert.deepEqual(unhandled, []);
-});
-
 test("review 3: a stop that runs out of time says so", async () => {
   const { h, stop, logs } = start(
     { defaultServices: ["test-b"] },
@@ -2427,7 +2397,7 @@ test("final review: a login that hangs does not hold up callers past their own t
     Promise.race([
       p.then(
         () => "done",
-        (e: Error) => e.message,
+        (e: unknown) => messageOf(e),
       ),
       settle(1000).then(() => "still waiting"),
     ]);

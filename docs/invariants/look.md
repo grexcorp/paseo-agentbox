@@ -268,9 +268,10 @@ More at Connection settings in the Agent Vault tab, and on the Connections map a
 others and each line's strength. Dialogs, the sheet, the folding sections of Scheduled runs and the threads screen
 change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
-0 and 1) hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as
-`Easing.out(Easing.cubic)`, only height and opacity, never on the native driver. Under the system's
-Reduce Motion every move takes 0 ms (`AccessibilityInfo`, read once for every user and followed on a change).
+0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
+hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
+only height and opacity, never on the native driver. Under the system's Reduce Motion every move takes 0 ms
+(`AccessibilityInfo`, read once for every user and followed on a change).
 The open or closed state flips at once; only the drawing follows. A move ends exactly at its target, and at rest a part
 is drawn as without a move: open with no height or opacity set, closed not drawn at all. A second click during a move
 turns it back from where it stands, at the same speed. The opened height is the content's own, measured, so it follows
@@ -284,9 +285,9 @@ closing ends without a jump and nothing above the part moves.
   Easing.out(Easing.cubic)", "L11: under Reduce Motion every move takes 0 ms and stands at its target at once", "L11: a
   move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", "L11: a
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
-- in `test/look.test.ts`: "L11: the soft transitions have one home: only client/soft.tsx moves a value, with
-  client/motion.ts's length and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open
-  and close as a SoftPart, not at once", "L11: an own group of the Boxes tab opens and closes softly, the folding
+- in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
+  and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", "L11: an
+  own group of the Boxes tab opens and closes softly, the folding
   sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
   close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
   strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
@@ -304,9 +305,11 @@ module), however a name is taken: renamed, by default, as a namespace or its mem
 client file, or from what `require()` or `import()` returns, as a member or destructured (in place, through a variable
 set from it, or in the callback of `import().then`). A value handed on under a name of its own (`const P = Path`) is
 counted at the file that imports it. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
-`<path>`): the client draws with plain views. The lists hold today's imports; narrowing them is how a screen loses a raw
-value. Screens reach no radius and no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`,
-`MAP_NODE_RADIUS`, `cardLineColor`, `openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`.
+`<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
+`client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
+no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
+no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
+`openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`.
 
 **Test:**
 
@@ -315,5 +318,7 @@ value. Screens reach no radius and no card line (L3, L7): not `CARD_RADIUS`, `SM
   group's allowlist names, and none draws with SVG", "L12: the import allowlist finds a name or module a screen may
   not use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by
   require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported (for an
-  element too), renamed, required or loaded, an intrinsic svg element", "L12: a screen reaches no radius and no card
-  line: the raw radii and the line colours are refused in every form, the edges block passes"
+  element too), renamed, required or loaded, an intrinsic svg element", "L12: the import allowlist keeps Animated to
+  client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is refused in a screen and
+  in another building block", "L12: a screen reaches no radius and no card line: the raw radii and the line colours
+  are refused in every form, the edges block passes"

@@ -38,3 +38,25 @@ export function logPart(value: string | number, max: number = LOG_PART_MAX): str
   const end = code >= 0xd800 && code <= 0xdbff ? max - 1 : max;
   return `${text.slice(0, end)}${CUT}`;
 }
+
+/**
+ * The text of a rejection or a thrown value, which can be any value, not only an Error: an Error's message, or the
+ * `message` of an object that holds one as text (an Error from another realm, a plain object a call rejects with), else
+ * the value as text (`undefined`, a string), and a fixed phrase when even that throws. Never throws, so a handler
+ * that logs or shows it cannot fail on the reason itself. Not on one line: a log line still passes it through
+ * `logPart`.
+ */
+export function messageOf(error: unknown): string {
+  try {
+    if (error instanceof Error) return error.message;
+    if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string")
+      return error.message;
+  } catch {
+    // A proxy that refuses its prototype or a message getter that throws: the value as text below.
+  }
+  try {
+    return String(error);
+  } catch {
+    return "a value that is no Error";
+  }
+}

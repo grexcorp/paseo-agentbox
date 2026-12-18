@@ -1591,7 +1591,7 @@ function nodeCheck(screen: string): void {
   const [root, ...others] = returnedJsx(node);
   assert.ok(root !== undefined && others.length === 0);
   // The radio in an outer view that is placed (measured where the column puts it) and fades the dimming.
-  assert.equal(root.tag, "Animated.View");
+  assert.equal(root.tag, "GlideView");
   assert.equal(root.attributes.get("onLayout"), "(event) => onPlaced(event.nativeEvent.layout)");
   assert.deepEqual(
     root.elements.map((e) => e.tag),
@@ -1628,9 +1628,9 @@ function nodeCheck(screen: string): void {
   );
   // A dimmed node at MAP.dimmed, the others whole, faded by the outer view.
   assert.deepEqual(initializers(node, "dim").map(printed), ["useGlide(node.dimmed ? 1 : 0)"]);
-  assert.equal(
-    objectOf(root.values.get("style")).get("opacity"),
-    "dim.value.interpolate({ inputRange: [0, 1], outputRange: [1, MAP.dimmed] })",
+  assert.deepEqual(
+    ["glide", "fade", "style"].map((name) => root.attributes.get(name)),
+    ["dim", "[1, MAP.dimmed]", undefined],
   );
   // A selected node's edge in the opened card's colour: a ring over the pill's own edge, the same radius, while it is
   // selected or fading out; never pressed and not read.
@@ -1644,11 +1644,12 @@ function nodeCheck(screen: string): void {
   assert.deepEqual(
     [
       ring.tag,
-      ...["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((name) =>
+      ...["glide", "fade", "accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((name) =>
         ring.attributes.get(name),
       ),
     ],
-    ["Animated.View", "true", '"no-hide-descendants"', "true"],
+    // No fade: the ring's opacity is the glide's own, 0 at rest unselected, 1 selected.
+    ["GlideView", "ring", undefined, "true", '"no-hide-descendants"', "true"],
   );
   assert.deepEqual(
     [...objectOf(ring.values.get("style"))],
@@ -1659,7 +1660,6 @@ function nodeCheck(screen: string): void {
       ["right", "-1"],
       ["bottom", "-1"],
       ['...openEdge(theme, "node")', ""],
-      ["opacity", "ring.value"],
       ["pointerEvents", '"none"'],
     ],
   );

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Animated, PixelRatio, Pressable, Text, View } from "react-native";
+import { PixelRatio, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
@@ -61,7 +61,7 @@ import { useSbLists } from "./connections-sheet-reads";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
-import { useGlide } from "./soft";
+import { GlideView, useGlide } from "./soft";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
 import { RoutePill } from "./route-pill";
@@ -1316,14 +1316,12 @@ function MapLine({ line, color, other }: { line: Route; color: string; other: { 
   const layer = { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" } as const;
   return (
     <>
-      <Animated.View
-        style={{ ...layer, opacity: strength.value.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }}
-      >
+      <GlideView glide={strength} fade={[1, 0]} style={layer}>
         <LinePieces line={faint.line} color={faint.color} />
-      </Animated.View>
-      <Animated.View style={{ ...layer, opacity: strength.value }}>
+      </GlideView>
+      <GlideView glide={strength} style={layer}>
         <LinePieces line={strong.line} color={strong.color} />
-      </Animated.View>
+      </GlideView>
     </>
   );
 }
@@ -1402,10 +1400,7 @@ function MapNodeButton({
   const dim = useGlide(node.dimmed ? 1 : 0);
   const ring = useGlide(node.selected ? 1 : 0);
   return (
-    <Animated.View
-      onLayout={(event) => onPlaced(event.nativeEvent.layout)}
-      style={{ opacity: dim.value.interpolate({ inputRange: [0, 1], outputRange: [1, MAP.dimmed] }) }}
-    >
+    <GlideView glide={dim} fade={[1, MAP.dimmed]} onLayout={(event) => onPlaced(event.nativeEvent.layout)}>
       <Pressable
         role="radio"
         accessibilityLabel={node.accessibilityLabel}
@@ -1453,7 +1448,8 @@ function MapNodeButton({
         ) : null}
         {/* The selected node's edge, over its own: an opaque colour, so at rest it is the edge alone. */}
         {node.selected || ring.moving ? (
-          <Animated.View
+          <GlideView
+            glide={ring}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             aria-hidden
@@ -1464,13 +1460,12 @@ function MapNodeButton({
               right: -1,
               bottom: -1,
               ...openEdge(theme, "node"),
-              opacity: ring.value,
               pointerEvents: "none",
             }}
           />
         ) : null}
       </Pressable>
-    </Animated.View>
+    </GlideView>
   );
 }
 

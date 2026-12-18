@@ -91,6 +91,7 @@ import {
   StatusPill,
   SummaryLine,
 } from "./visuals";
+import { messageOf } from "../shared/one-line";
 
 /**
  * The Boxes tab: each project of this host with its box (found by the project's folder name) and
@@ -663,7 +664,7 @@ function ProjectFacts({
     queryFn: () => getStatus({ projectId }),
     refetchInterval: 60_000,
   });
-  const vault = vaultView(status.data, status.isError ? (status.error as Error) : null);
+  const vault = vaultView(status.data, status.isError ? messageOf(status.error) : null);
   const claude = claudeProjectView(settings, usage, projectId, now);
   const all: Fact[] = [...facts, { label: BOX_TEXTS.facts.services, value: vault.line }];
   if (claude?.kind === "none") all.push({ label: BOX_TEXTS.facts.claude, value: claude.text });

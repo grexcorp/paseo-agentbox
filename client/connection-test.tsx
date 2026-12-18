@@ -4,6 +4,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { testConnectionRpc, type ConnectionTestResult } from "../shared/rpc";
 import { CATALOG_KEY } from "./keys";
+import { messageOf } from "../shared/one-line";
 
 const TEST_KEY = ["agent-vault", "connection-test"];
 
@@ -31,7 +32,7 @@ export function useConnectionTest() {
       const failed: ConnectionTestResult = {
         ok: false,
         ranAt: new Date().toISOString(),
-        steps: [{ id: "run", label: "Test", status: "failed", detail: (error as Error).message }],
+        steps: [{ id: "run", label: "Test", status: "failed", detail: messageOf(error) }],
       };
       queryClient.setQueryData(TEST_KEY, failed);
       return failed;

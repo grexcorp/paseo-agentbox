@@ -5,6 +5,7 @@ import type { CredentialPair } from "./credentials";
 import { Deadline, DeadlineError, MONOTONIC, type Clock } from "./deadline";
 import { InfisicalClient, InfisicalError } from "./infisical";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
+import { messageOf } from "../shared/one-line";
 
 export const TEST_STEPS = [
   ["settings", "Required settings"],
@@ -188,7 +189,7 @@ async function probeSession(
     const failed = results.find((r) => r.status === "rejected");
     if (!createError && failed) {
       throw new Error(
-        `The test session was fetched but could not be revoked (${((failed as PromiseRejectedResult).reason as Error).message}). It expires within a minute.`,
+        `The test session was fetched but could not be revoked (${messageOf((failed as PromiseRejectedResult).reason)}). It expires within a minute.`,
       );
     }
   }
@@ -206,7 +207,7 @@ function defaultApi(settings: Settings, clientId: string, clientSecret: string):
 
 /** A failure message plus what to do about it. Never holds a token or file content. */
 function explain(id: StepId, error: unknown): string {
-  const message = (error as Error).message ?? String(error);
+  const message = messageOf(error);
   if (!(error instanceof InfisicalError)) return message;
   if (id === "login") {
     if (/temporarily locked/i.test(message)) {

@@ -107,7 +107,7 @@ function watched<T>(promise: Promise<T>) {
   const state: { done: boolean; value?: T; error?: Error } = { done: false };
   promise.then(
     (value) => Object.assign(state, { done: true, value }),
-    (error: Error) => Object.assign(state, { done: true, error }),
+    (error: unknown) => Object.assign(state, { done: true, error }),
   );
   return state;
 }
