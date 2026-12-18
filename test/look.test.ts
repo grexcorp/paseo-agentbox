@@ -1048,7 +1048,10 @@ test("L10: every text size and line height in client/ comes from the type scale 
     "sb-messages-screen.tsx",
     "sb-threads-screen.tsx",
   ])
-    assert.ok(readFileSync(join(CLIENT, file), "utf8").includes("<Words theme={theme}"), file);
+    assert.ok(
+      jsxIn(clientFile(program, file), "Words").some((text) => text.attributes.get("theme") === "theme"),
+      file,
+    );
 });
 
 /**
