@@ -1,6 +1,6 @@
 # Look
 
-Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/motion.ts`, `client/soft.tsx`
+Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`
 
 One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` draw it, the numbers they share live
 in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
@@ -241,6 +241,14 @@ Every `fontSize` and `lineHeight` in `client/` comes from the scale, never a num
 (`SMALL`, `BASE`, `TITLE`, `NUMBER` and their line heights, gone from `client/visuals.tsx`); a number stands only as the
 one argument of the scale's `px`.
 The pieces and screens read the scale from the theme they are given, so they redraw at a new size.
+Screens never reach the scale (the import allowlist, L12, refuses `client/type-scale.ts`, react-native's `Text` and
+Paseo's `TextInput` to them): they draw text and text fields through the blocks in `client/words.tsx`. `Words` names a
+size and a line of the scale (`size="small" line="small"`; a row's quiet line under its title is `smallPlus`, 19 at
+scale 1; without `line` no line height, as before), `Field` and `SearchField` take their text size and height from the
+scale, and `grow` hands a screen and its layouts only the sizes that grow with text (`px` and the factor), not the text
+sizes. Their style types refuse a `fontSize`, a `lineHeight` and a field's `height` or `minHeight`, so the type checker
+refuses a size written by hand in a screen in every form. The two pattern checks stay: a screen can still write
+`Animated.Text` (it uses `Animated.View`) and hold a field in a view of its own height, and a block is not refused.
 What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
 dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
 fields), the search field's width, the width from which a notice's jump wraps under its sentence, Boxes' title and a
@@ -252,7 +260,11 @@ hairlines and card radii stay.
 - In `test/type-scale.test.ts`: "L10: without Paseo's sizes, or with sizes it cannot read, every size is today's", "L10:
   at Paseo's default Interface size on the web (base 14) every size is today's", "L10: for every Interface size Paseo
   offers (base 10 to 21), every size is Paseo's own rounding of today's", "L10: an Interface size outside Paseo's range
-  clamps to its end"
+  clamps to its end", "L10: at every Interface size Paseo offers, a text's named size and line are the scale's, and a
+  text without a line has no line height", "L10: at every Interface size Paseo offers, a text field's height and the
+  search field's grow with its text, at the scale's base size"
+- in `test/import-allowlist.test.ts`: "L10: a screen cannot write a text size, a line height or a field's height: each
+  form of the L10 checks' self-tests, put into a screen, is refused by the allowlist or the type checker"
 - in `test/look.test.ts`: "L10: the type size check finds a text size or line height written by hand, however it is
   written", "L10: every text size and line height in client/ comes from the type scale of Paseo's Interface size, and
   the old fixed sizes are gone", "L10: the field height check finds a text field whose height does not grow with its
