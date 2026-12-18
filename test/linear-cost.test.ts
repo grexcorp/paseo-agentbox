@@ -116,20 +116,6 @@ test("a cost check stops a size at its deadline, so code slower than quadratic f
   );
 });
 
-/** Linear work, but on more than 1,000 items its thread is held off the core for seconds: a machine too busy to time. */
-const crowded = (list: Float64Array): number => {
-  const sum = linear(list);
-  for (let ms = 0; list.length > 1_000 && ms < 5_000; ms++) offCore(1);
-  return sum;
-};
-
-test("a cost check stopped at its deadline only by a busy machine says so, not that the work grew", () => {
-  assert.throws(
-    () => linearOnLongList("a crowded walk", "items", [1_000, 10_000], numbers, crowded),
-    /^AssertionError.*the machine was too busy to time the size 10000: /,
-  );
-});
-
 test("a cost check passes linear and n log n work and fails quadratic work with a busy neighbour on every core", async () => {
   // Each neighbour ends itself once its parent is gone (killed, even by SIGKILL), as its busy loop blocks its own
   // events: every ten million turns it checks that its parent is still the one it started with.

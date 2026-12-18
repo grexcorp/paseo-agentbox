@@ -124,16 +124,6 @@ function deadlineOver(bound: number): number {
   return 2 * (bound + PRECISION_MS) + CPU_GRAIN_MS;
 }
 
-/**
- * Whether a call stopped at its deadline after `cpuMs` of the thread's CPU time is over `bound`: only when it used more
- * CPU time than a run within the bound can (the bound, and the precision stretch and its last reading's grain for a
- * timed stretch), read with a grain more. A call stopped with less waited for a core: the machine was too busy to
- * time it, which says nothing about its cost.
- */
-function stoppedOver(cpuMs: number, bound: number): boolean {
-  return cpuMs > bound + PRECISION_MS + 2 * CPU_GRAIN_MS;
-}
-
 /** The milliseconds of work one run of `run` does, repeated until the stretch is `precise`. */
 export function msPerRun(run: () => unknown, clocks: Clocks = machineClocks): number {
   let runs = 0;
@@ -206,43 +196,20 @@ export function overGrowth<T>(
   assert.ok(largest >= 10 * small, `sizes ${sizes.join(", ")}: the largest at least ten times the smallest`);
   const first = list(small);
   /**
-   * The time of one try on `made`, or why it was stopped: on a larger size, the untimed run and the timed stretch each
-   * stop at the bound's deadline (`deadlineOver`), and a stopped one is `Infinity` when its CPU time shows it over the
-   * bound (`stoppedOver`), else `busy`.
+   * The best of up to `tries` timings on `made`, stopping at the first within `bound`. On a larger size, the untimed
+   * run and the timed stretch each stop at the bound's deadline (`deadlineOver`); a stopped try counts as `Infinity`,
+   * over any bound, and is tried again as a time over the bound is. The smallest size runs to its end (`Infinity`).
    */
-  const tryAt = (made: T, bound: number, deadline: number): number | "busy" => {
-    beforeTry();
-    let cpu = threadMs();
-    if (withinDeadline(deadline, () => (work(made), true)) === undefined) {
-      return stoppedOver(threadMs() - cpu, bound) ? Infinity : "busy";
-    }
-    cpu = threadMs();
-    const ms = withinDeadline(deadline, () => msPerRun(() => work(made)));
-    if (ms !== undefined) return ms;
-    return stoppedOver(threadMs() - cpu, bound) ? Infinity : "busy";
-  };
-  /**
-   * The best of up to `tries` timings of `n` items (`made`), stopping at the first within `bound`. A try stopped over
-   * the bound counts as `Infinity` and is tried again as a time over the bound is; when every try was stopped as
-   * `busy`, the machine was too busy to time the size, and the check fails saying so. The smallest size runs to its end
-   * (`Infinity`).
-   */
-  const timedAt = (n: number, made: T, bound: number, tries = 3, deadline = deadlineOver(bound)): number => {
+  const timedAt = (made: T, bound: number, tries = 3, deadline = deadlineOver(bound)): number => {
     let ms = Infinity;
-    let busy = 0;
     for (let i = 0; i < tries && ms > bound; i++) {
-      const timed = tryAt(made, bound, deadline);
-      if (timed === "busy") busy++;
-      else ms = Math.min(ms, timed);
-    }
-    if (busy === tries) {
-      assert.fail(
-        `the machine was too busy to time the size ${n}: each of ${tries} tries was stopped after ${Math.ceil(deadline)} ms on the clock with too little CPU time to tell its cost`,
-      );
+      beforeTry();
+      if (withinDeadline(deadline, () => (work(made), true)) === undefined) continue;
+      ms = Math.min(ms, withinDeadline(deadline, () => msPerRun(() => work(made))) ?? Infinity);
     }
     return ms;
   };
-  let smallMs = timedAt(small, first, 0, 1, Infinity);
+  let smallMs = timedAt(first, 0, 1, Infinity);
   const over = (large: number, largeMs: number, bound: number): Overgrowth => ({
     small,
     smallMs,
@@ -255,16 +222,16 @@ export function overGrowth<T>(
   for (const large of larger) {
     const made = list(large);
     const bound = smallMs * growthBound(large / small);
-    const largeMs = timedAt(large, made, bound);
+    const largeMs = timedAt(made, bound);
     if (largeMs > bound) return over(large, largeMs, bound);
     timed.push({ large, made, largeMs });
     // Once more at the smallest size, now that the larger one has run the work long enough to compile it at its best;
     // then each size timed so far against the bound from the smallest size's best.
-    smallMs = Math.min(smallMs, timedAt(small, first, 0, 2, Infinity));
+    smallMs = Math.min(smallMs, timedAt(first, 0, 2, Infinity));
     for (const at of timed) {
       const bound = smallMs * growthBound(at.large / small);
       if (at.largeMs <= bound) continue;
-      at.largeMs = Math.min(at.largeMs, timedAt(at.large, at.made, bound));
+      at.largeMs = Math.min(at.largeMs, timedAt(at.made, bound));
       if (at.largeMs > bound) return over(at.large, at.largeMs, bound);
     }
   }
