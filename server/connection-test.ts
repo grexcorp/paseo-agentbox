@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { ConnectionTestAnswer, TestStepAnswer } from "../shared/rpc";
 import { infisicalUrlProblem, missingConnectionSettings, proxyUrlProblem, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
-import { Deadline, DeadlineError, MONOTONIC, type Clock } from "./deadline";
+import { Deadline, DeadlineError } from "./deadline";
+import { REAL_CLOCK, type Clock } from "./time";
 import { InfisicalClient, InfisicalError } from "./infisical";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
@@ -43,7 +44,7 @@ export interface ConnectionTestDeps {
   readCredentials: (settings: Settings) => Promise<CredentialPair>;
   /** The wall clock, for the time the result names (`ranAt`); `Date.now` by default. */
   now?: () => number;
-  /** The clock of the total and the steps; the monotonic one unless replaced for tests. */
+  /** The clock of the total and the steps; the real one unless replaced for tests. */
   clock?: Clock;
   stepTimeoutMs?: number;
   totalBudgetMs?: number;
@@ -61,7 +62,7 @@ class StepFailure extends Error {}
 export async function runConnectionTest(settings: Settings, deps: ConnectionTestDeps): Promise<ConnectionTestAnswer> {
   const now = deps.now ?? Date.now;
   const total = deps.totalBudgetMs ?? CONNECTION_TEST_MS;
-  const deadline = Deadline.start(total, deps.clock ?? MONOTONIC);
+  const deadline = Deadline.start(total, deps.clock ?? REAL_CLOCK);
   const stepTimeout = deps.stepTimeoutMs ?? TEST_STEP_MS;
   const steps: TestStepAnswer[] = TEST_STEPS.map(([id, label]) => ({ id, label, status: "skipped", detail: null }));
   /** The signal of a step's call; throws instead once the total has passed, so the call does not begin. */

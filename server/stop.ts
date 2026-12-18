@@ -11,9 +11,10 @@ import type {
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
-import { Deadline, DeadlineError, MONOTONIC, TIME_RAN_OUT, type Clock } from "./deadline";
+import { Deadline, DeadlineError, TIME_RAN_OUT } from "./deadline";
 import { InfisicalError } from "./infisical";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
+import { REAL_CLOCK, type Clock } from "./time";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -234,7 +235,7 @@ export interface HookShare {
 }
 
 /** A clock on the monotonic clock's time whose timers are `later`'s: what a handler that ends through `later` keeps its bound on. */
-export const laterClock = (later: Timer): Clock => ({ now: MONOTONIC.now, timer: later });
+export const laterClock = (later: Timer): Clock => ({ now: REAL_CLOCK.now, wall: REAL_CLOCK.wall, timer: later });
 
 /**
  * Registers a hook handler, as `PluginServerContext.addHook` does, with its share of the request
@@ -352,7 +353,7 @@ export class PluginStop implements Landing, StopState {
    */
   constructor(options: { timer?: Timer; clock?: Clock; log?: (line: LogText) => void } = {}) {
     this.timer = options.timer ?? timer;
-    this.clock = options.clock ?? MONOTONIC;
+    this.clock = options.clock ?? REAL_CLOCK;
     this.log = options.log ?? (() => undefined);
   }
 

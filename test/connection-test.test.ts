@@ -4,12 +4,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
-import type { Clock } from "../server/deadline";
 import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, nth, settle, boundChecked } from "./harness";
+import { manualClock } from "./manual-clock";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -326,30 +326,6 @@ test("connection test: no step begins after the test's total, while each call an
   assert.ok(took <= TOTAL + 100, `the test took ${Math.round(took)} ms, its total is ${TOTAL} ms`);
 });
 
-/** A clock the test moves: each outside call moves it on by the ms `durations` names and answers at once. */
-function movedClock() {
-  let at = 0;
-  let timers: Array<{ due: number; fire: () => void }> = [];
-  const clock: Clock = {
-    now: () => at,
-    timer: (ms, fire) => {
-      const entry = { due: at + ms, fire };
-      timers.push(entry);
-      return () => {
-        timers = timers.filter((t) => t !== entry);
-      };
-    },
-  };
-  const advance = (ms: number) => {
-    at += ms;
-    for (const entry of timers.filter((t) => t.due <= at)) {
-      timers = timers.filter((t) => t !== entry);
-      entry.fire();
-    }
-  };
-  return { clock, advance, at: () => at };
-}
-
 for (const { name, credentialsMs, durations } of [
   {
     name: "the credential read takes longer than the total",
@@ -363,7 +339,8 @@ for (const { name, credentialsMs, durations } of [
   },
 ]) {
   test(`connection test with the default limits on a clock the test moves: no step begins after the total (${name})`, async () => {
-    const { clock, advance, at } = movedClock();
+    const { clock, advance } = manualClock();
+    const at = clock.now;
     const calls: string[] = [];
     const result = await runConnectionTest(TEST_SETTINGS, {
       hostId: "host-a",

@@ -1,17 +1,17 @@
 // The source check of remaining times (docs/classes/request-without-deadline.md): every remaining time lives in
-// `server/deadline.ts`. Read as the compiler parses the code, it catches these
-// shapes, and only these: a read of `performance.now` and a call `Date.now()` anywhere in `server/` and `shared/` but
-// that module (a reference to `Date.now` as a wall clock handed on, `now = Date.now`, stays allowed), and a
-// `Math.max(<number literal>, …)` whose other argument subtracts with a clock reading in it (a call of `now()`,
-// `Date.now()` or `performance.now()`): a remaining time with a floor. A floor on a difference of values read earlier
-// (`Math.max(0, end - started)`) is not caught by this check.
+// `server/deadline.ts`, and every clock reading in the real time adapter, `server/time.ts`. Read as the compiler parses
+// the code, it catches these shapes, and only these: a read of `performance.now` and a call `Date.now()` anywhere in
+// `server/` and `shared/` but the time adapter (a reference to `Date.now` as a wall clock handed on,
+// `now = Date.now`, stays allowed), and a `Math.max(<number literal>, …)` whose other argument subtracts with a clock
+// reading in it (a call of `now()`, `Date.now()` or `performance.now()`): a remaining time with a floor. A floor on a
+// difference of values read earlier (`Math.max(0, end - started)`) is not caught by this check.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
 import { nodesIn, parseSource } from "./source-code";
 import { sourcesIn } from "./sources";
 
-const DEADLINE = "server/deadline.ts";
+const TIME = "server/time.ts";
 
 /** Whether `node` reads `object.name` (`performance.now`, `Date.now`). */
 const isAccessOf = (node: ts.Node, object: string, name: string): node is ts.PropertyAccessExpression =>
@@ -40,10 +40,10 @@ function breaks(file: string, code: string): string[] {
   const at = (node: ts.Node, why: string) =>
     found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${why}`);
   for (const node of nodesIn(source)) {
-    if (file !== DEADLINE && isAccessOf(node, "performance", "now"))
-      at(node, "reads performance.now; a remaining time comes from server/deadline.ts");
-    if (file !== DEADLINE && ts.isCallExpression(node) && isAccessOf(node.expression, "Date", "now")) {
-      at(node, "calls Date.now(); a remaining time comes from server/deadline.ts, a wall clock is handed in");
+    if (file !== TIME && isAccessOf(node, "performance", "now"))
+      at(node, "reads performance.now; time is read through a Clock of server/time.ts");
+    if (file !== TIME && ts.isCallExpression(node) && isAccessOf(node.expression, "Date", "now")) {
+      at(node, "calls Date.now(); time is read through a Clock of server/time.ts, a wall clock is handed in");
     }
     if (
       ts.isCallExpression(node) &&
@@ -57,7 +57,7 @@ function breaks(file: string, code: string): string[] {
   return found;
 }
 
-test("deadline source check: outside server/deadline.ts, nothing in server/ or shared/ reads performance.now or calls Date.now(), and nothing raises a difference with a clock reading to a floor with Math.max(<number literal>, ...)", () => {
+test("deadline source check: outside server/time.ts, nothing in server/ or shared/ reads performance.now or calls Date.now(), and nothing raises a difference with a clock reading to a floor with Math.max(<number literal>, ...)", () => {
   const found = sourcesIn(["server", "shared"]).flatMap(([file, code]) => breaks(file, code));
   assert.deepEqual(found, []);
 });
@@ -83,7 +83,7 @@ test("deadline source check: it finds the floors and clock readings that once le
   );
   assert.equal(breaks("server/a.ts", "const left = Math.max(0, deps.clock.now() - started);\n").length, 1);
   assert.equal(breaks("shared/a.ts", "const at = Date.now();\n").length, 1);
-  // A wall clock handed on, a floor of a count, and the module itself are allowed.
+  // A wall clock handed on, a floor of a count, and the time adapter itself are allowed.
   assert.deepEqual(
     breaks(
       "server/a.ts",
@@ -91,5 +91,5 @@ test("deadline source check: it finds the floors and clock readings that once le
     ),
     [],
   );
-  assert.deepEqual(breaks(DEADLINE, "const at = performance.now();\nconst wall = Date.now();\n"), []);
+  assert.deepEqual(breaks(TIME, "const at = performance.now();\nconst wall = Date.now();\n"), []);
 });

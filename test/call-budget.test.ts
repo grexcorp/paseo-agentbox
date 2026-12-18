@@ -27,6 +27,7 @@ import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
 import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
+import { manualClock } from "./manual-clock";
 import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
@@ -528,25 +529,7 @@ test("RB2: a hook handler whose share would take its hook's shares past the requ
 
 test("RB2: a hook handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a handler that keeps it", async () => {
   // A clock the test moves, with its timers.
-  let at = 0;
-  let timers: Array<{ due: number; fire: () => void }> = [];
-  const clock = {
-    now: () => at,
-    timer: (ms: number, fire: () => void) => {
-      const entry = { due: at + ms, fire };
-      timers.push(entry);
-      return () => {
-        timers = timers.filter((t) => t !== entry);
-      };
-    },
-  };
-  const advance = (ms: number) => {
-    at += ms;
-    for (const entry of timers.filter((t) => t.due <= at)) {
-      timers = timers.filter((t) => t !== entry);
-      entry.fire();
-    }
-  };
+  const { clock, advance } = manualClock();
   const lines: string[] = [];
   const h = createHarness({});
   const host = new PluginStop({ clock, log: (line) => lines.push(line), timer: () => () => undefined }).host(h.server);
@@ -591,33 +574,16 @@ test("RB2: a hook handler still running past its own bound is measured: the stop
 
 test("RB2: a hook handler is measured on the clock its registration names (HookShare.clock), and on the stop's clock otherwise", async () => {
   // Two clocks the test moves by hand: the stop's and the one a registration names.
-  const moved = () => {
-    let at = 0;
-    let timers: Array<{ due: number; fire: () => void }> = [];
-    return {
-      now: () => at,
-      timer: (ms: number, fire: () => void) => {
-        const entry = { due: at + ms, fire };
-        timers.push(entry);
-        return () => void (timers = timers.filter((x) => x !== entry));
-      },
-      advance(ms: number) {
-        at += ms;
-        for (const entry of timers.filter((x) => x.due <= at)) {
-          timers = timers.filter((x) => x !== entry);
-          entry.fire();
-        }
-      },
-    };
-  };
-  const stopClock = moved();
-  const named = moved();
+  const stopClock = manualClock();
+  const named = manualClock();
   const lines: string[] = [];
   const h = createHarness({});
-  const host = new PluginStop({ clock: stopClock, log: (line) => lines.push(line), timer: () => () => undefined }).host(
-    h.server,
-  );
-  host.addHook("agent.turn.after", () => never(), { budgetMs: 5_000, boundMs: 1_000, clock: named });
+  const host = new PluginStop({
+    clock: stopClock.clock,
+    log: (line) => lines.push(line),
+    timer: () => () => undefined,
+  }).host(h.server);
+  host.addHook("agent.turn.after", () => never(), { budgetMs: 5_000, boundMs: 1_000, clock: named.clock });
   host.addHook("agent.turn.before", () => never(), { budgetMs: 5_000, boundMs: 1_000 });
   const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
   // Both handlers run on and never answer; their requests' budgets never run out.

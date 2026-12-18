@@ -1,5 +1,5 @@
-// Seed and number of runs for every random test, the one module that reads `FC_SEED` and `FC_RUNS` (a source check in
-// test/property-seed.test.ts holds every other file to it). Each file names its default seed and runs, fixed so that
+// Seed and number of runs for every random test, the one module that reads `FC_SEED` and `FC_RUNS` (the lint rule
+// invariant/seed-range, lint-rules/seed-range.mjs, holds every other file to it). Each file names its default seed and runs, fixed so that
 // `npm test` repeats exactly; `FC_SEED` and `FC_RUNS` set seed and runs for one call, for example
 // `FC_SEED=7 FC_RUNS=1000 npm test`, and a value out of range fails the test.
 import { randomInt } from "node:crypto";
