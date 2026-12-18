@@ -1,6 +1,7 @@
 import { timeoutSignal } from "./signal";
 import type { CatalogService } from "../shared/rpc";
 import { SharedRead } from "./shared-read";
+import { messageOf } from "../shared/one-line";
 
 export interface CatalogSnapshot {
   services: CatalogService[];
@@ -37,7 +38,7 @@ export class Catalog {
           return services;
         },
         (error: unknown) => {
-          this.error = (error as Error).message;
+          this.error = messageOf(error);
           throw error;
         },
       ),

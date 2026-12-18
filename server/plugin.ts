@@ -29,7 +29,7 @@ import {
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
-import { LOG_LINE_MAX, logPart } from "../shared/one-line";
+import { LOG_LINE_MAX, logPart, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
@@ -300,7 +300,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!s || s.caFile || !s.proxyUrl || proxyUrlProblem(s.proxyUrl) || !proxyCa.due(s.proxyUrl)) return;
     void proxyCa
       .refresh(s.proxyUrl)
-      .catch((error: Error) => log(`could not fetch the proxy's CA: ${logPart(error.message)}`));
+      .catch((error: unknown) => log(`could not fetch the proxy's CA: ${logPart(messageOf(error))}`));
   }
 
   /**
@@ -339,7 +339,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         for (const r of list)
           log(`assignment of project ${logPart(r.projectId)} changed; revoked ${logPart(r.revoked)} session(s)`);
       })
-      .catch((error: Error) => log(`could not revoke after an assignment change: ${logPart(error.message)}`));
+      .catch((error: unknown) => log(`could not revoke after an assignment change: ${logPart(messageOf(error))}`));
   }
 
   /** The settings as saved, or `fallback` while the document is invalid. */
@@ -450,7 +450,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           }
           await apply(state.values as Settings);
         })
-        .catch((error: Error) => log(`could not apply settings: ${logPart(error.message)}`));
+        .catch((error: unknown) => log(`could not apply settings: ${logPart(messageOf(error))}`));
       applyQueued = queued;
     }
     return applyQueued;
@@ -586,7 +586,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (built.warning) manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {
-      const message = (error as Error).message;
+      const message = messageOf(error);
       if (projectId) manager.recordError(projectId, message);
       log(`no session for workspace ${logPart(workspaceId)}: ${logPart(message)}`);
       if (entry?.settings.onFailure === "block") throw new Error(`Agent Vault: ${message}`);
@@ -602,8 +602,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (request.purpose === "history") return undefined;
       // The Claude account and the session are decided side by side; neither waits for the other.
       const [account, granted] = await Promise.all([
-        claude.accountForOpen(paseo, request).catch((error: Error) => {
-          log(`no Claude account for agent ${logPart(request.agentId)}: ${logPart(error.message)}`);
+        claude.accountForOpen(paseo, request).catch((error: unknown) => {
+          log(`no Claude account for agent ${logPart(request.agentId)}: ${logPart(messageOf(error))}`);
           return null;
         }),
         grant(paseo, request.workspaceId, request.env),
@@ -653,7 +653,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         if (file.status === "rejected" && metadata.status === "rejected") {
           log(
             `could not record workspace ${logPart(workspace.id)} as untrusted; it gets no session until the plugin restarts: ` +
-              `${logPart((file.reason as Error).message)}`,
+              `${logPart(messageOf(file.reason))}`,
           );
         }
       });
@@ -749,7 +749,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (!f) continue;
       failed++;
       // Keep agents that failed for a passing reason, so the card stays.
-      if (/not found|unknown agent|archived/i.test((f.reason as Error)?.message ?? "")) manager.untrackAgent(f.id);
+      if (/not found|unknown agent|archived/i.test(messageOf(f.reason))) manager.untrackAgent(f.id);
     }
     manager.clearStaleTerminals(projectId);
     return { reloaded: agents.length - failed, failed };
@@ -956,9 +956,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stopUpkeep();
     // Not awaited: the stop's revocations do not wait for it.
     Promise.resolve(unsubscribe()).catch((error: unknown) =>
-      log(
-        `could not end the settings subscription: ${logPart(error instanceof Error ? error.message : String(error))}`,
-      ),
+      log(`could not end the settings subscription: ${logPart(messageOf(error))}`),
     );
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke

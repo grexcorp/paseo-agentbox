@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { Settings } from "../shared/settings";
+import { messageOf } from "../shared/one-line";
 
 /**
  * Expands `~`, `$CREDENTIALS_DIRECTORY` and `${CREDENTIALS_DIRECTORY}` (systemd `LoadCredential`)
@@ -24,7 +25,7 @@ export async function readSecretFile(label: string, path: string): Promise<strin
   try {
     file = expandPath(path);
   } catch (error) {
-    throw new Error(`Cannot read the ${label} file: ${(error as Error).message}`);
+    throw new Error(`Cannot read the ${label} file: ${messageOf(error)}`);
   }
   let text: string;
   try {

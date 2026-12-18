@@ -29,6 +29,7 @@ import {
 import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
 import { freePort, openRequest, sha256 } from "./switchboard/stage2";
+import { messageOf } from "../shared/one-line";
 
 const NOW = "2026-12-05T10:00:00.000Z";
 
@@ -465,7 +466,7 @@ test("SL5: a Turn Off saved while token.set waits in the keys' queue behind anot
   await until(() => keys.held, "the first token's write is held");
   const token = host.rpc(setTokenRpc.name, { token: "the-owner-token" }).then(
     () => null,
-    (error: Error) => error.message,
+    (error: unknown) => messageOf(error),
   );
   await until(() => keys.queued.setTokenHash === 2, "the second token's write waits in the queue");
   doc = turnOff(doc);

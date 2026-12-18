@@ -7,6 +7,7 @@ import { credentialsRpc, deleteCredentialsRpc, saveCredentialsRpc } from "../sha
 import { credentialsUsedWith, type Settings } from "../shared/settings";
 import { StatusPill } from "./visuals";
 import { SETTINGS_TEXTS } from "./settings-update";
+import { messageOf } from "../shared/one-line";
 
 const CREDENTIALS_KEY = ["agent-vault", "credentials"];
 
@@ -101,7 +102,7 @@ export function CredentialsCard({
       toast.show("Credentials stored", { variant: "success" });
       afterStore();
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(messageOf(error));
     } finally {
       setBusy(false);
       void refresh();
@@ -117,7 +118,7 @@ export function CredentialsCard({
       if (await setPaths(null)) toast.show("Credentials deleted", { variant: "success" });
       else toast.error("Deleted, but the settings could not be updated; clear the paths under Advanced.");
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(messageOf(error));
     } finally {
       setBusy(false);
       void refresh();

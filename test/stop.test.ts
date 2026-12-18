@@ -39,6 +39,7 @@ import {
 } from "./harness";
 import { isRunnableFunction, nodesIn, parseSource } from "./source-code";
 import { installFakePaseo } from "./switchboard/fake-paseo";
+import { messageOf } from "../shared/one-line";
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work, and nothing, also
@@ -252,7 +253,7 @@ test("P2: a credential change whose turn comes after the stop's revocations chan
   await stop();
   const answer = await saving.then(
     () => "saved",
-    (error: Error) => error.message,
+    (error: unknown) => messageOf(error),
   );
   await settle(300);
   assert.equal(answer, STOPPED);
@@ -311,7 +312,7 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
   release();
   const answer = await trusting.then(
     () => "allowed",
-    (error: Error) => error.message,
+    (error: unknown) => messageOf(error),
   );
   await settle(300);
   assert.equal(answer, STOPPED);
@@ -495,7 +496,7 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   mock.delays = { "/api/v1/agent-vault/sessions/": 1000 };
   const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
     () => "saved",
-    (error: Error) => error.message,
+    (error: unknown) => messageOf(error),
   );
   await settle(50);
   const stopping = stop();
@@ -970,7 +971,7 @@ test("P1: once the stop has begun, every Paseo call that changes something and e
   const writes = folderWrites(folder, path);
   assertEveryWrite(writes);
   for (const [name, write] of Object.entries(writes))
-    await write().catch((error: Error) => assert.fail(`${name} refused: ${error.message}`));
+    await write().catch((error: unknown) => assert.fail(`${name} refused: ${messageOf(error)}`));
   assert.throws(() => readFileSync(path), "the last write, the removal, landed");
 });
 

@@ -6,7 +6,7 @@ npm run setup         # installs the locked dependencies (npm ci)
 npm run format        # Prettier writes the formatting of the code, JSON and YAML (.prettierrc.json, .prettierignore)
 npm run format:check  # checks the formatting without writing
 npm run typecheck
-npm run lint          # ESLint with no-floating-promises over every file the typecheck sees (eslint.config.mjs)
+npm run lint          # ESLint with its typed rules (eslint.config.mjs) over every file the typecheck sees
 npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
@@ -1234,6 +1234,31 @@ The instances fixed when the rule came: a settings unsubscribe left unhandled in
 **Covered by:**
 
 - the lint rule in `eslint.config.mjs`, run by `npm run check`
+
+### A rejection handler that reads `error.message` of a value that need not be an Error
+
+So a promise that rejects with `undefined`, `null` or a string makes the handler throw itself, and the promise the
+handler returns rejects unhandled
+
+**How it is handled:**
+
+The lint rule `@typescript-eslint/use-unknown-in-catch-callback-variable` stands on error in `eslint.config.mjs`, so
+the parameter of every `.catch` callback and every rejection callback of `.then` is typed `unknown`, and the typecheck
+refuses reading `.message` of it.
+A handler takes the text through one function, `messageOf` in `shared/one-line.ts`: an Error's message, else the value
+as text, and it never throws; a log line still passes it through `logPart`.
+A `catch` block's variable is `unknown` already (`strict`); it is never cast to `Error` to read `.message`, also not
+when it is kept for later (a failed revoke in `server/sessions.ts`, a failed go-on in `server/claude-accounts.ts`).
+The rule does not see such a cast: it is read in review.
+The instances fixed when the rule came: the handlers of `server/plugin.ts`, `server/claude-accounts.ts`,
+`server/claude-store.ts`, `server/leftovers.ts` and `server/proxy-ca.ts`, the reopen toast of `client/claude-screen.tsx`,
+and every `(error as Error).message` in `server/`, `client/` and `scripts/smoke-live.ts`.
+
+**Covered by:**
+
+- the lint rule in `eslint.config.mjs`, run by `npm run check`
+- "messageOf: an Error gives its message; any other rejection reason gives its text, and none throws"
+  (`test/one-line.test.ts`)
 
 ### A settings write whose failure nobody sees
 

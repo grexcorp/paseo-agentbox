@@ -38,3 +38,18 @@ export function logPart(value: string | number, max: number = LOG_PART_MAX): str
   const end = code >= 0xd800 && code <= 0xdbff ? max - 1 : max;
   return `${text.slice(0, end)}${CUT}`;
 }
+
+/**
+ * The text of a rejection or a thrown value, which can be any value, not only an Error: an Error's message, else
+ * the value as text (`undefined`, a string), and a fixed phrase when even that throws. Never throws, so a handler
+ * that logs or shows it cannot fail on the reason itself. Not on one line: a log line still passes it through
+ * `logPart`.
+ */
+export function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  try {
+    return String(error);
+  } catch {
+    return "a value that is no Error";
+  }
+}

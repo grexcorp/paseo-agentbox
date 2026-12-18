@@ -26,6 +26,9 @@ export default defineConfig(
         "error",
         { allowForKnownSafeCalls: [{ from: "package", name: "test", package: "node:test" }] },
       ],
+      // A promise can reject with any value, not only an Error: a rejection handler takes `unknown` and derives its
+      // text through messageOf in server/log.ts.
+      "@typescript-eslint/use-unknown-in-catch-callback-variable": "error",
     },
   },
 );

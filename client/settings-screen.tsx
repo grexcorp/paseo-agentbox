@@ -48,6 +48,7 @@ import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 import { SoftPart } from "./soft";
+import { messageOf } from "../shared/one-line";
 
 const GUIDE = "https://github.com/mygrexit/paseo-infisical-agent-vault#set-up";
 
@@ -243,7 +244,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
       const next = await getCatalog({ refresh: true });
       if (latest()) queryClient.setQueryData(CATALOG_KEY, next);
     } catch (error) {
-      if (latest()) toast.error((error as Error).message);
+      if (latest()) toast.error(messageOf(error));
     } finally {
       setRefreshing((n) => n - 1);
     }
@@ -422,7 +423,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                 hint="Projects get their bundles here once Status says Connected"
               />
             ) : catalog.isError ? (
-              <SettingsRow label="Cannot ask the plugin" error={(catalog.error as Error).message} />
+              <SettingsRow label="Cannot ask the plugin" error={messageOf(catalog.error)} />
             ) : (
               <SettingsRow label="Loading..." />
             )}

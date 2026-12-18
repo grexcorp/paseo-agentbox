@@ -11,7 +11,7 @@ import {
 } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
-import { logPart } from "../shared/one-line";
+import { logPart, messageOf } from "../shared/one-line";
 import type { DataFolder } from "./data-dir";
 
 export type { SwitchEvent };
@@ -253,7 +253,9 @@ export class ClaudeStore {
   /** Writes `content()` as it is when the write's turn comes; writes run one after another. */
   private write(path: string, content: () => unknown): Promise<void> {
     const next = this.chain.then(() => this.folder.write(path, JSON.stringify(content()) + "\n", 0o600));
-    this.chain = next.catch((error: Error) => this.log(`could not write ${logPart(path)}: ${logPart(error.message)}`));
+    this.chain = next.catch((error: unknown) =>
+      this.log(`could not write ${logPart(path)}: ${logPart(messageOf(error))}`),
+    );
     return this.chain as Promise<void>;
   }
 }
