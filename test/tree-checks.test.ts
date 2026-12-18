@@ -21,13 +21,16 @@ function withRepo(files: Record<string, string>, fn: (root: string) => void): vo
   }
 }
 
+const RELAY = 'import { filesIn } from "./walker";\nexport function namesIn(dir: string) { return filesIn(dir); }';
+const SCRIPT_WALKER = 'import { readdirSync } from "node:fs";\nexport const listed = (dir) => readdirSync(dir);';
+
 const WALKER = [
   'import { readdirSync } from "node:fs";',
   'export const BASE = "/";',
   "export function filesIn(dir: string) { return readdirSync(dir); }",
 ].join("\n");
 
-test("a new test file that uses a function of a helper listing folders, or lists a repo folder itself, is a tree check with no list to change", () => {
+test("a new test file that uses a function of a helper listing folders (in test/ or scripts/, directly or through another), or lists a repo folder itself (by its place, a relative path or the working folder, also through a parameter), is a tree check with no list to change", () => {
   withRepo(
     {
       "test/walker.ts": WALKER,
@@ -41,16 +44,41 @@ test("a new test file that uses a function of a helper listing folders, or lists
       "test/temp-folder.test.ts":
         'import { mkdtempSync, readdirSync } from "node:fs";\nconst dir = mkdtempSync("x");\nreaddirSync(dir);',
       "test/plain-helper.test.ts": 'import { twice } from "./plain";\ntwice(2);',
+      "test/relay.ts": RELAY,
+      "scripts/lister.mjs": SCRIPT_WALKER,
+      "test/by-relay.test.ts": 'import { namesIn } from "./relay";\nnamesIn("docs");',
+      "test/by-script.test.ts": 'import { listed } from "../scripts/lister.mjs";\nlisted("docs");',
+      "test/by-literal.test.ts": 'import { readdirSync } from "node:fs";\nreaddirSync("server");',
+      "test/by-cwd.test.ts":
+        'import { readdirSync } from "node:fs";\nreaddirSync(join(process.cwd(), "docs"), { recursive: true });',
+      "test/by-parameter.test.ts":
+        'import { readdirSync } from "node:fs";\nfunction names(folder: string) { return readdirSync(folder); }\nnames(`client`);',
+      "test/temp-join.test.ts":
+        'import { readdirSync } from "node:fs";\nfunction names(folder: string) { return readdirSync(folder); }\nnames(join(tmpdir(), "x"));',
     },
     (root) => {
-      assert.deepEqual(treeChecks(root), ["test/by-base.test.ts", "test/by-meta.test.ts", "test/new-rule.test.ts"]);
+      assert.deepEqual(treeChecks(root), [
+        "test/by-base.test.ts",
+        "test/by-cwd.test.ts",
+        "test/by-literal.test.ts",
+        "test/by-meta.test.ts",
+        "test/by-parameter.test.ts",
+        "test/by-relay.test.ts",
+        "test/by-script.test.ts",
+        "test/new-rule.test.ts",
+      ]);
     },
   );
 });
 
-test("the tree checks of this repo include the fixed waits, the test names in the docs and the import allowlist", () => {
+test("the tree checks of this repo include the fixed waits, the test names in the docs, the import allowlist and this file", () => {
   const found = treeChecks();
-  for (const file of ["test/harness.test.ts", "test/doc-test-names.test.ts", "test/import-allowlist.test.ts"])
+  for (const file of [
+    "test/harness.test.ts",
+    "test/doc-test-names.test.ts",
+    "test/import-allowlist.test.ts",
+    "test/tree-checks.test.ts",
+  ])
     assert.ok(found.includes(file), `${file} in ${found.join(", ")}`);
   assert.ok(!found.includes("test/credentials.test.ts"), "a test listing only its temporary folder is none");
 });
