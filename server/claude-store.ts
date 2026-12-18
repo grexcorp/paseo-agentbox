@@ -100,20 +100,19 @@ export class ClaudeStore {
   }
 
   async load(): Promise<void> {
-    this.record = (await this.read(this.path, recordSchema, logLine`earlier Claude account checks`)) ?? this.record;
+    this.record = (await this.read(this.path, recordSchema, "earlier Claude account checks")) ?? this.record;
     this.waitingAgents =
-      (await this.read(this.waitingPath, waitingSchema, logLine`agents waiting for a Claude account`)) ?? {};
+      (await this.read(this.waitingPath, waitingSchema, "agents waiting for a Claude account")) ?? {};
     this.modelReadings =
-      (await this.read(this.modelChecksPath, modelChecksSchema, logLine`earlier checks with agents' models`))
-        ?.readings ?? {};
+      (await this.read(this.modelChecksPath, modelChecksSchema, "earlier checks with agents' models"))?.readings ?? {};
   }
 
-  private async read<T>(path: string, schema: z.ZodType<T>, what: LogText): Promise<T | null> {
+  private async read<T>(path: string, schema: z.ZodType<T>, what: string): Promise<T | null> {
     try {
       return schema.parse(JSON.parse(await readFile(path, "utf8")));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        this.log(logLine`could not read ${outside(path)}; starting without ${what}`);
+        this.log(logLine`could not read ${outside(path)}; starting without ${outside(what)}`);
       return null;
     }
   }

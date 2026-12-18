@@ -547,20 +547,20 @@ function insideFunction(node: ts.Node, name: string): boolean {
   return false;
 }
 
-/** The builders of shared/one-line.ts and server/log-text.ts that place a value in a log text. */
+/** The builders of server/log-text.ts that make a log text or a value in one. */
 const LOG_TEXT_BUILDERS = new Set(["logPart", "outside", "failure", "infisicalFailure"]);
 
 /**
  * Whether a log text only places values through `logPart` or a builder of server/log-text.ts: a string, a
- * template whose every value is such a call or such a text itself, a choice between two such texts, or two joined
- * with `+`; or a `logLine` template of server/log-text.ts, whose values the typecheck holds to its builders (`LogText`),
- * so a part made by a helper of its own passes there.
+ * template (or one tagged `logLine`) whose every value is such a call or such a text itself, a choice between two
+ * such texts, or two joined with `+`.
  */
 function placesValuesThroughLogPart(node: ts.Expression): boolean {
   if (ts.isStringLiteralLike(node)) return true;
   if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
   if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && LOG_TEXT_BUILDERS.has(node.expression.text);
-  if (ts.isTaggedTemplateExpression(node)) return ts.isIdentifier(node.tag) && node.tag.text === "logLine";
+  if (ts.isTaggedTemplateExpression(node))
+    return ts.isIdentifier(node.tag) && node.tag.text === "logLine" && placesValuesThroughLogPart(node.template);
   if (ts.isTemplateExpression(node))
     return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
   if (ts.isConditionalExpression(node))
@@ -1023,15 +1023,14 @@ test("source check of the log lines: it finds each way to the console or process
     0,
   );
   assert.equal(breaks("log(`a ${x}`);"), 1);
-  // The builders of server/log-text.ts count as logPart does; a logLine template passes whole, its values held by the
-  // typecheck; a template tagged otherwise does not.
+  // The builders of server/log-text.ts count as logPart does.
   assert.equal(
     breaks(
       "log(logLine`a ${outside(x)}: ${failure(e)}`); this.log(y ? logLine`b ${infisicalFailure(e)}` : logLine`c`);",
     ),
     0,
   );
-  assert.equal(breaks("log(logLine`a ${x}`);"), 0);
+  assert.equal(breaks("log(logLine`a ${x}`);"), 1);
   assert.equal(breaks("log(other`a ${outside(x)}`);"), 1);
   assert.equal(breaks("this.options.log(`a ${n}`);"), 1);
   assert.equal(breaks('this.log(`a ${y ? ` c ${y}` : ""}`);'), 1);
@@ -1046,7 +1045,7 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks('import { oneLine as logPart } from "../shared/one-line";'), 1);
   assert.equal(breaks("export function logPart(x) { return x; }", "shared/one-line.ts"), 0);
   // A logLine of its own, or one taken from elsewhere, does not count either.
-  assert.equal(breaks("function logLine(s, ...v) { return s; } log(logLine`a ${x}`);"), 1);
+  assert.equal(breaks("function logLine(s, ...v) { return s; } log(logLine`a ${outside(x)}`);"), 1);
   assert.equal(breaks('import { logLine } from "./other";'), 1);
   assert.equal(breaks('import { oneLine as logLine } from "../shared/one-line";'), 1);
   assert.equal(breaks("export function logLine(s) { return s; }", "server/log-text.ts"), 0);

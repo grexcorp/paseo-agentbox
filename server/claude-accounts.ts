@@ -42,13 +42,6 @@ import { Deadline, DeadlineError } from "./deadline";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { answerWithin, laterClock, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
-/**
- * An account as a log line names it, with the model of its check when there is one. Built whole: a part made
- * by `logLine` that starts with a space would lose it, as `logLine` trims its ends (`oneLine`).
- */
-const accountWith = (account: string, model: string | null): LogText =>
-  model ? logLine`${outside(account)} with ${outside(model)}` : outside(account);
-
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
   projectId: string;
@@ -279,16 +272,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * archived, closed or written to, or its wait is no longer `waiting` (by default the one the decision
    * saw); for a change to Paseo (`paseo`), also once the stop has begun.
    */
-  function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): LogText | null {
-    if (!Decided.made(decision)) return logLine`the decision was not made by decidedNow`;
-    if (decision.settings !== settings) return logLine`the Claude accounts settings changed`;
+  function staleBecause(decision: Decided, paseo = false, waiting = decision.waiting): string | null {
+    if (!Decided.made(decision)) return "the decision was not made by decidedNow";
+    if (decision.settings !== settings) return "the Claude accounts settings changed";
     const now = changesOf(decision.agentId);
-    if (now.archives !== decision.changes.archives) return logLine`it was archived`;
-    if (now.closes !== decision.changes.closes) return logLine`it was closed`;
-    if (now.messages !== decision.changes.messages) return logLine`it got a message`;
+    if (now.archives !== decision.changes.archives) return "it was archived";
+    if (now.closes !== decision.changes.closes) return "it was closed";
+    if (now.messages !== decision.changes.messages) return "it got a message";
     if (store.waitingOf(decision.agentId) !== waiting)
-      return waiting ? logLine`it no longer waits as it did` : logLine`it was left waiting meanwhile`;
-    if (paseo && deps.stop.begun) return logLine`the plugin is stopping`;
+      return waiting ? "it no longer waits as it did" : "it was left waiting meanwhile";
+    if (paseo && deps.stop.begun) return "the plugin is stopping";
     return null;
   }
 
@@ -458,7 +451,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             if (deps.stop.begun) break;
             // A limit that ended since the last check: its numbers are from before the reset.
             await check(account.name, roundAge(account.name, model, maxAgeMs), model).catch((error: unknown) =>
-              log(logLine`could not check Claude account ${accountWith(account.name, model)}: ${failure(error)}`),
+              log(
+                model
+                  ? logLine`could not check Claude account ${outside(account.name)} with ${outside(model)}: ${failure(error)}`
+                  : logLine`could not check Claude account ${outside(account.name)}: ${failure(error)}`,
+              ),
             );
           }
         }
@@ -560,7 +557,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   async function goOn(
     paseo: PaseoCalls,
     decision: Decided,
-  ): Promise<{ kind: "done" } | { kind: "failed"; error: unknown } | { kind: "stale"; why: LogText }> {
+  ): Promise<{ kind: "done" } | { kind: "failed"; error: unknown } | { kind: "stale"; why: string }> {
     const agentId = decision.agentId;
     try {
       // Once the stop has begun, Paseo refuses the reload (P1), and the refusal is this call's error.
@@ -679,8 +676,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             const still = store.waitingOf(agentId) === waiting;
             log(
               still
-                ? logLine`agent ${outside(agentId)} keeps waiting for a Claude account: ${stale}`
-                : logLine`agent ${outside(agentId)} is not told to go on: ${stale}`,
+                ? logLine`agent ${outside(agentId)} keeps waiting for a Claude account: ${outside(stale)}`
+                : logLine`agent ${outside(agentId)} is not told to go on: ${outside(stale)}`,
             );
             continue;
           }
@@ -808,7 +805,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                 fresh.map(([name, maxAge, m]) =>
                   check(name, maxAge, m).catch((error: unknown) =>
                     log(
-                      logLine`could not check Claude account ${accountWith(name, m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
+                      m
+                        ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`
+                        : logLine`could not check Claude account ${outside(name)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
                     ),
                   ),
                 ),
@@ -1008,7 +1007,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           }
           if (outcome.kind === "stale") {
             log(
-              logLine`agent ${outside(agentId)} moved to Claude account ${outside(decision.to)}; not opened again and told to go on, as ${outcome.why}`,
+              logLine`agent ${outside(agentId)} moved to Claude account ${outside(decision.to)}; not opened again and told to go on, as ${outside(outcome.why)}`,
             );
           }
           const continued = outcome.kind === "done";
