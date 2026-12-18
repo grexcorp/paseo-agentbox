@@ -26,7 +26,7 @@ import {
 } from "../client/sb-threads-view";
 import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import { settingsSchema as vaultSchema } from "../shared/settings";
-import { MAX_LIST, settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
+import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
 import { linearOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
@@ -405,16 +405,17 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
 
 /**
  * The screen and the Messages tab's card on `n` threads Paseo lists (its list has no cap, so the sizes go far past any
- * real host), in every state, created in no order, with as many of the document's schedules and routes up to their cap
- * (`MAX_LIST`): all three grow from 50 to 500, so a walk over one per entry of another grows with their product.
+ * real host), in every state, created in no order, with as many of the document's schedules and routes, grown past
+ * their cap (`MAX_LIST`): the views read the document as given, so a walk over one list per entry of another grows
+ * with the square of `n`.
  */
-const THREADS_SIZES = [50, MAX_LIST, 10_000];
+const THREADS_SIZES = [1_000, 10_000];
 
-test("TH4: the screen and the Messages tab's card at the schema's limits are made in linear time: 50, 500 and 10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes up to their cap", () => {
+test("TH4: the screen and the Messages tab's card are made in linear time: 1000 and 10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past their cap", () => {
   const valuesOf = (n: number): Settings => ({
     ...ON,
-    schedules: Array.from({ length: Math.min(n, MAX_LIST) }, (_, i) => ({ scheduleId: `own-${i}`, push: i % 2 === 0 })),
-    pairs: Array.from({ length: Math.min(n, MAX_LIST) }, (_, i) => ({
+    schedules: Array.from({ length: n }, (_, i) => ({ scheduleId: `own-${i}`, push: i % 2 === 0 })),
+    pairs: Array.from({ length: n }, (_, i) => ({
       ...RULE,
       fromProject: `prj_from_${i}`,
       toProject: `prj_to_${i}`,

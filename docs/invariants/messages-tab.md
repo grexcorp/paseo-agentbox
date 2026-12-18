@@ -251,19 +251,19 @@ with too, so both decide by one rule (fail closed: two rules for a pair, an inco
 without its switch), and the server's notes per rule through `notesIndex` (`client/sb-routes.ts`, which `notesOf`
 reads, the first entry of a rule's fields counting). `routeState` stays the one source of a route's words; its callers
 that show every route (`routeStates`, which the checklist and the overview's tile read, and the Connections model's
-routes) make both maps once and hand them to it, so each stays within a fixed budget at `MAX_LIST` rules and with the
-server's notes, a list the RPC does not cap, far past them.
+routes) make both maps once and hand them to it, so each grows linearly with the rules, grown past `MAX_LIST` in the
+test, and with the server's notes, a list the RPC does not cap, far past them.
 
 **Test:**
 
-- "MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules up to
+- "MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules grown past
   MAX_LIST, each incomplete"
-- "MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules up to
+- "MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules grown past
   MAX_LIST, each incomplete"
 - "MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the
-  rules up to MAX_LIST, each incomplete"
+  rules grown past MAX_LIST, each incomplete"
 - "MT7: the Connections model's routes are made in linear time with the server's notes far past the rules, and with the
-  rules up to MAX_LIST, each incomplete"
+  rules grown past MAX_LIST, each incomplete"
 - "MT7: the rules per pair from one index decide exactly as the walk over all rules: for any rules, doubled, incomplete
   or within one project, and every pair"
 - "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds, and every route's state

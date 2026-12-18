@@ -12,7 +12,6 @@ import { settingsSchema as vaultSchema } from "../shared/settings";
 import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { fitsAsProvider } from "../shared/paseo-values";
 import {
-  MAX_LIST,
   PairIndex,
   pairRule,
   sameProjectAllowed,
@@ -25,35 +24,33 @@ import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /**
- * The two loads of each surface, both growing from 50 to `MAX_LIST` rules so that a walk over the rules per rule, or
- * over the server's notes per route, grows with their product: the server's notes, a list the RPC's schema does not
- * cap, grown on far past the rules, every route working; and the rules alone, each incomplete, so each route's rule is
- * looked for twice (whether it allows its route, and whether it is one of two).
+ * The two loads of each surface, each growing tenfold, with the rules grown past their cap (`MAX_LIST`): the views read
+ * the document as given, so a walk over the rules per rule, or over the server's notes per route, grows with the square
+ * of the size. The server's notes, a list the RPC's schema does not cap, ten times as many as the rules, every route
+ * working; and the rules alone, each incomplete, so each route's rule is looked for twice (whether it allows its route,
+ * and whether it is one of two).
  */
-const NOTES_SIZES = [50, MAX_LIST, 50_000];
-const RULES_SIZES = [50, MAX_LIST];
+const NOTES_SIZES = [5_000, 50_000];
+const RULES_SIZES = [1_000, 10_000];
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 /**
- * A messages document of `rules` rules (`MAX_LIST` at most), each from one project to the next: every route working,
- * or with `incomplete` each rule without its model, so none allows its route.
+ * A messages document of `rules` rules, each from one project to the next, past `MAX_LIST` too (the document is parsed
+ * with one, then given them all): every route working, or with `incomplete` each rule without its model, so none
+ * allows its route.
  */
 function messages(incomplete: boolean, rules: number): Settings {
-  return messagesSchema.parse({
+  const doc = messagesSchema.parse({
     activeIn: "agent-vault",
     stage2Enabled: true,
     listenAddress: LISTENING.state === "listening" ? LISTENING.address : "",
     listenPort: LISTENING.state === "listening" ? LISTENING.port : null,
     messagesService: "messages",
-    pairs: range(Math.min(rules, MAX_LIST)).map((i) => ({
-      fromProject: `p${i}`,
-      toProject: `p${i + 1}`,
-      provider: "claude",
-      model: incomplete ? "" : "fable",
-      mode: "plan",
-    })),
+    pairs: [{ fromProject: "p0", toProject: "p1", provider: "claude", model: incomplete ? "" : "fable", mode: "plan" }],
   });
+  const [rule] = doc.pairs;
+  return { ...doc, pairs: range(rules).map((i) => ({ ...rule!, fromProject: `p${i}`, toProject: `p${i + 1}` })) };
 }
 
 /**
@@ -107,29 +104,29 @@ function connectionsInputs(values: Settings, notes = 0) {
 function linearInBoth<T>(name: string, make: (values: Settings, notes: number) => T, work: (made: T) => unknown): void {
   linearOnLongList(
     `${name}, every route working`,
-    "notes from the server and up to as many rules",
+    "notes from the server and a tenth as many rules",
     NOTES_SIZES,
-    (n) => make(messages(false, n), n),
+    (n) => make(messages(false, n / 10), n),
     work,
   );
   linearOnLongList(`${name}, every rule incomplete`, "rules", RULES_SIZES, (n) => make(messages(true, n), 0), work);
 }
 
-test("MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules up to MAX_LIST, each incomplete", () => {
+test("MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
   linearInBoth("routeStates", messagesInputs, ({ values, reads }) => routeStates(values, reads));
 });
 
-test("MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules up to MAX_LIST, each incomplete", () => {
+test("MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
   linearInBoth("checklist", messagesInputs, ({ values, reads }) => checklist(values, reads));
 });
 
-test("MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the rules up to MAX_LIST, each incomplete", () => {
+test("MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
   linearInBoth("messagesTile", messagesInputs, ({ values, reads }) =>
     messagesTile(values, { ...reads, threads: read([]) }),
   );
 });
 
-test("MT7: the Connections model's routes are made in linear time with the server's notes far past the rules, and with the rules up to MAX_LIST, each incomplete", () => {
+test("MT7: the Connections model's routes are made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
   linearInBoth("connectionsModel", connectionsInputs, connectionsModel);
 });
 

@@ -158,17 +158,17 @@ entry to another):
   its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any
   list, entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a
   drawing, in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
-- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile at the schema's limits are made in linear time: 50, 500
-  and 10000 schedules Paseo lists, with as many of the document's schedules up to their cap" (`underOnLongList`), with
-  "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the first
-  of an ID, and no push entry for a blank one"
-- TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card at the schema's limits are made in
-  linear time: 50, 500 and 10000 threads Paseo lists, in every state and no order, with as many of the document's
-  schedules and routes up to their cap" (`underOnLongList`)
+- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo
+  lists, with as many of the document's schedules grown past their cap" (`underOnLongList`), with "RT7: the document's
+  schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no
+  push entry for a blank one"
+- TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card are made in linear time: 1000 and
+  10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past
+  their cap" (`underOnLongList`)
 - MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in linear time with the server's notes far past the
-  rules, and with the rules up to MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
-  Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the
-  walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
+  rules, and with the rules grown past MAX_LIST, each incomplete" and the same for the checklist, the overview's tile
+  and the Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as
+  the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
   fields it reads, no list, and answers as for the whole document"
 - N14 in `test/connections.sheet.test.ts`: "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000

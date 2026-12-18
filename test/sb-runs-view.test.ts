@@ -893,16 +893,17 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
 
 /**
  * The tab and its tile on `n` schedules Paseo lists (its list has no cap, so the sizes go far past any real host), each
- * with five reports, with as many of the document's schedules up to their cap (`MAX_LIST`), none of them listed: both
- * lists grow from 50 to 500, so a walk over the document's schedules per schedule listed grows with their product.
+ * with five reports, and as many of the document's schedules, none of them listed, grown past their cap (`MAX_LIST`):
+ * the views read the document as given, so a walk over the document's schedules per schedule listed grows with the
+ * square of `n`.
  */
-const RUNS_SIZES = [50, MAX_LIST, 10_000];
+const RUNS_SIZES = [1_000, 10_000];
 
-test("RT7: the tab and its tile at the schema's limits are made in linear time: 50, 500 and 10000 schedules Paseo lists, with as many of the document's schedules up to their cap", () => {
+test("RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo lists, with as many of the document's schedules grown past their cap", () => {
   const list = (n: number) => ({
     values: {
       ...VALUES,
-      schedules: Array.from({ length: Math.min(n, MAX_LIST) }, (_, i) => ({
+      schedules: Array.from({ length: n }, (_, i) => ({
         scheduleId: `own-${i}`,
         push: i % 2 === 0,
       })),
