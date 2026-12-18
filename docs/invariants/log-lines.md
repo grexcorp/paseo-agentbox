@@ -47,9 +47,10 @@ session counts as one line, cut only at the line's cap, after the project it nam
 - "a workspace ID with a line break in it gives one log line, not two"
 - "LG2: the log line names every service Infisical left out of a session"
 - "LG2: the line of services Infisical left out names the project when the list runs past the line's cap"
-- "LG2: an error text from Infisical is logged as whole as the plugin keeps it"
-- "LG2: the sink gives the same line for a LogText as for a string of the same content" and "LogText: the Switchboard
-  part's log takes only LogText, so a string handed to it fails the typecheck" (`test/log-text.test.ts`)
+- "LG2: a session Infisical refused keeps its whole error text in the status, and its log line names the error's class"
+- "LG2: the sink gives the same line for a LogText as for a string of the same content", "LogText: the Switchboard
+  part's log takes only LogText, so a string handed to it fails the typecheck" and "a part's log takes only a LogText:
+  a string handed to it fails the typecheck" (`test/log-text.test.ts`)
 
 ### LG3
 
@@ -77,7 +78,8 @@ never the process; so no starter of children is within reach outside `server/chi
 (`eval`, `Function`, `process.getBuiltinModule`).
 Outside `server/switchboard/` (which builds its lines in `server/switchboard/texts.ts`), every value a `log` call in
 `server/` places in its text goes through `logPart`, the one from `shared/one-line.ts` (no other declaration or import
-of that name passes): a template's every value is a `logPart(...)` call, or a choice between two such texts.
+of that name passes), or a builder of `server/log-text.ts` (`outside`, `failure`, `infisicalFailure`): a template's
+every value, also in a template tagged `logLine`, is such a call, or a choice between two such texts.
 A message handed to `log` whole, by its name, is put on one line by the sink.
 *Narrowed:* the check reads names and literals, not values or types, and guards against the usual ways to write the
 thing by mistake, not against hostile code (CONTRIBUTING.md, "Known classes"), so a way to the output known only at run

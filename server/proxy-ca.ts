@@ -1,10 +1,11 @@
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { logPart, messageOf } from "../shared/one-line";
+import { messageOf } from "../shared/one-line";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaStatus } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
+import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal } from "./signal";
 
@@ -154,7 +155,7 @@ export class ProxyCaStore {
     private readonly folder: DataFolder,
     private readonly fetchCa: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa> = fetchProxyCa,
     private readonly now: () => number = Date.now,
-    private readonly log: (message: string) => void = () => {},
+    private readonly log: (text: LogText) => void = () => {},
     /** The proxy URL launches use now; a fetch that ends after a change is dropped. */
     private readonly currentProxy: () => string | null = () => null,
   ) {
@@ -242,7 +243,7 @@ export class ProxyCaStore {
       // Written every time, so a file deleted in the meantime comes back.
       await this.folder.write(this.pemPath, ca.pem, 0o644);
       let record: StoredCa;
-      let message: string | null = null;
+      let message: LogText | null = null;
       if (previous && previous.proxyUrl === url && previous.fingerprint === ca.fingerprint) {
         record = { ...previous, validTo: ca.validTo, fetchedAt };
       } else {
@@ -256,8 +257,8 @@ export class ProxyCaStore {
           previousFingerprint: changed ? previous!.fingerprint : null,
         };
         message = changed
-          ? `the proxy's CA changed from ${logPart(previous!.fingerprint)} to ${logPart(ca.fingerprint)}`
-          : `stored the CA of the proxy at ${logPart(url)} (${logPart(ca.fingerprint)})`;
+          ? logLine`the proxy's CA changed from ${outside(previous!.fingerprint)} to ${outside(ca.fingerprint)}`
+          : logLine`stored the CA of the proxy at ${outside(url)} (${outside(ca.fingerprint)})`;
       }
       // Launches get the path only once the record is written, so a restart finds what they use.
       await this.save(record);

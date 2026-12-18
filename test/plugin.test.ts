@@ -526,7 +526,7 @@ test("LG2: the line of services Infisical left out names the project when the li
   assert.ok(line.includes("project prj-a"), line);
 });
 
-test("LG2: an error text from Infisical is logged as whole as the plugin keeps it", async () => {
+test("LG2: a session Infisical refused keeps its whole error text in the status, and its log line names the error's class", async () => {
   mock.sessionError = Array.from({ length: 60 }, (_, i) => `reason-${String(i).padStart(3, "0")}`).join(" ");
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
@@ -535,10 +535,8 @@ test("LG2: an error text from Infisical is logged as whole as the plugin keeps i
   await stop();
   const message: string = status.lastError.message;
   assert.ok(message.length > 400, message);
-  assert.ok(
-    logs.some((l) => l.includes(message)),
-    JSON.stringify(logs),
-  );
+  // A log line names an error by its code or class, never its message (server/log-text.ts).
+  assert.ok(logs.includes("no session for workspace ws-a: error (VaultUnavailableError)"), JSON.stringify(logs));
 });
 
 /** Whether `node` lies inside the function declaration `name` of its file. */
@@ -549,14 +547,20 @@ function insideFunction(node: ts.Node, name: string): boolean {
   return false;
 }
 
+/** The builders of server/log-text.ts that make a log text or a value in one. */
+const LOG_TEXT_BUILDERS = new Set(["logPart", "outside", "failure", "infisicalFailure"]);
+
 /**
- * Whether a log text only places values through `logPart`: a string, a template whose every value is a
- * `logPart(...)` call or such a text itself, a choice between two such texts, or two joined with `+`.
+ * Whether a log text only places values through `logPart` or a builder of server/log-text.ts: a string, a
+ * template (or one tagged `logLine`) whose every value is such a call or such a text itself, a choice between two
+ * such texts, or two joined with `+`.
  */
 function placesValuesThroughLogPart(node: ts.Expression): boolean {
   if (ts.isStringLiteralLike(node)) return true;
   if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
-  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "logPart";
+  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && LOG_TEXT_BUILDERS.has(node.expression.text);
+  if (ts.isTaggedTemplateExpression(node))
+    return ts.isIdentifier(node.tag) && node.tag.text === "logLine" && placesValuesThroughLogPart(node.template);
   if (ts.isTemplateExpression(node))
     return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
   if (ts.isConditionalExpression(node))
@@ -1008,6 +1012,15 @@ test("source check of the log lines: it finds each way to the console or process
     0,
   );
   assert.equal(breaks("log(`a ${x}`);"), 1);
+  // The builders of server/log-text.ts count as logPart does.
+  assert.equal(
+    breaks(
+      "log(logLine`a ${outside(x)}: ${failure(e)}`); this.log(y ? logLine`b ${infisicalFailure(e)}` : logLine`c`);",
+    ),
+    0,
+  );
+  assert.equal(breaks("log(logLine`a ${x}`);"), 1);
+  assert.equal(breaks("log(other`a ${outside(x)}`);"), 1);
   assert.equal(breaks("this.options.log(`a ${n}`);"), 1);
   assert.equal(breaks('this.log(`a ${y ? ` c ${y}` : ""}`);'), 1);
   assert.equal(breaks('log("a " + x);'), 1);
@@ -1886,7 +1899,7 @@ test("review 3: waiting for the first settings load counts toward the start's ti
   const t0 = Date.now();
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   assert.ok(Date.now() - t0 < 550, `took ${Date.now() - t0} ms`);
-  assert.ok(logs.some((l) => /did not answer within/.test(l)));
+  assert.ok(logs.includes("no session for workspace ws-a: error (VaultUnavailableError)"), JSON.stringify(logs));
   await settle(300);
   await stop();
 });

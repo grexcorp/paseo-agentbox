@@ -1,6 +1,5 @@
 import { parseProfiles, type BoxProfile } from "../shared/box-profiles";
 import { parseBoxList } from "../shared/boxes";
-import { logPart } from "../shared/one-line";
 import type { BoxesResult } from "../shared/rpc";
 import {
   BOX_LIST_ARGV,
@@ -10,6 +9,7 @@ import {
   type RunLimits,
   type RunResult,
 } from "./box-command";
+import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
 
 /** How long a run may take; then its process group is killed. After a normal end nothing is killed. */
@@ -20,7 +20,7 @@ export const MAX_BOX_OUTPUT_BYTES = 1 << 20;
 export interface BoxSourceOptions {
   /** The one runner of the box command, shared with the actions; it holds the stop check. */
   command: BoxCommand;
-  log: (message: string) => void;
+  log: (text: LogText) => void;
   now?: () => number;
   /** Replaces the 5 s limit of a run, for tests. */
   timeoutMs?: number;
@@ -59,7 +59,7 @@ export class BoxSource {
     // Not set: the overview is off, which is no fault worth a log line on every look.
     if (!program.ok && program.reason === "unset") return none;
     if (!program.ok) {
-      log(`box command: ${logPart(NOT_ABSOLUTE)}`);
+      log(logLine`box command: ${outside(NOT_ABSOLUTE)}`);
       return none;
     }
     const limits: RunLimits = {
@@ -74,16 +74,16 @@ export class BoxSource {
       command.run(PROFILES_ARGV, limits),
     ]);
     if (!outcome.ok) {
-      log(`box command: ${logPart(outcome.reason)}`);
+      log(logLine`box command: ${outside(outcome.reason)}`);
       return none;
     }
     if (outcome.code !== 0) {
-      log(`box command: exit ${logPart(outcome.code)}`);
+      log(logLine`box command: exit ${outside(outcome.code)}`);
       return none;
     }
     const list = parseBoxList(outcome.stdout);
     if (!list.ok) {
-      log(`box command: ${logPart(list.reason)}`);
+      log(logLine`box command: ${outside(list.reason)}`);
       return none;
     }
     return {
@@ -106,7 +106,7 @@ export class BoxSource {
       this.profilesFailure = null;
       return list.profiles;
     }
-    if (list.reason !== this.profilesFailure) this.options.log(`box command: profiles: ${logPart(list.reason)}`);
+    if (list.reason !== this.profilesFailure) this.options.log(logLine`box command: profiles: ${outside(list.reason)}`);
     this.profilesFailure = list.reason;
     return null;
   }

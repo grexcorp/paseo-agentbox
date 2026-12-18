@@ -29,7 +29,7 @@ import {
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
-import { LOG_LINE_MAX, logPart, messageOf } from "../shared/one-line";
+import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
@@ -39,7 +39,7 @@ import { DataFolder, defaultDataDir } from "./data-dir";
 import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
-import type { LogText } from "./log-text";
+import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { HostLock, SerialQueue } from "./host-lock";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
@@ -217,12 +217,13 @@ const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: 
  * The plugin's one log sink: every line the plugin and its modules log goes through it, on one line
  * (`oneLine`) and cut to `LOG_LINE_MAX`, before it reaches `write` or the console. A value with a line
  * break in it (a workspace ID, a name, an error's message) so cannot start a line of its own. The sink is
- * the guarantee; `logPart` around each value in a log text keeps the values short and the line readable.
+ * the guarantee; a builder of server/log-text.ts around each value in a log text keeps the values short and the line
+ * readable.
  * It takes a `LogText` (server/log-text.ts), and a string until every part builds its lines there.
  */
 export function logSink(write: ((message: string) => void) | undefined): (message: LogText | string) => void {
   const out = write ?? ((line: string) => console.log(`[agent-vault] ${line}`));
-  return (message) => out(logPart(message, LOG_LINE_MAX));
+  return (message) => out(outside(message, LOG_LINE_MAX));
 }
 
 interface WorkspaceInfo {
@@ -234,7 +235,10 @@ interface WorkspaceInfo {
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
   const now = deps.now ?? Date.now;
-  const log = logSink(deps.log);
+  /** The sink, for the parts that still hand it a string (the Claude accounts, the Switchboard part). */
+  const sink = logSink(deps.log);
+  /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
+  const log: (text: LogText) => void = sink;
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   const timeLimit = deps.timeLimit ?? budget;
@@ -271,7 +275,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const claude = createClaudeAccounts(host, {
     stop,
     now,
-    log,
+    log: sink,
     data,
     every: deps.every ?? every,
     later: onLater.timer,
@@ -302,7 +306,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (!s || s.caFile || !s.proxyUrl || proxyUrlProblem(s.proxyUrl) || !proxyCa.due(s.proxyUrl)) return;
     void proxyCa
       .refresh(s.proxyUrl)
-      .catch((error: unknown) => log(`could not fetch the proxy's CA: ${logPart(messageOf(error))}`));
+      .catch((error: unknown) => log(logLine`could not fetch the proxy's CA: ${failure(error)}`));
   }
 
   /**
@@ -339,9 +343,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       .revokeChanged("the assigned services changed", touched)
       .then((list) => {
         for (const r of list)
-          log(`assignment of project ${logPart(r.projectId)} changed; revoked ${logPart(r.revoked)} session(s)`);
+          log(logLine`assignment of project ${outside(r.projectId)} changed; revoked ${outside(r.revoked)} session(s)`);
       })
-      .catch((error: unknown) => log(`could not revoke after an assignment change: ${logPart(messageOf(error))}`));
+      .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${infisicalFailure(error)}`));
   }
 
   /** The settings as saved, or `fallback` while the document is invalid. */
@@ -366,10 +370,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // Infisical. Revocations that fail are retried with it later.
       old.api.retire?.();
       const r = await manager.revokeAll("the Infisical connection changed");
-      if (r.revoked > 0) log(`revoked ${logPart(r.revoked)} session(s) after a connection change`);
+      if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) after a connection change`);
       if (r.failed > 0) {
         log(
-          `${logPart(r.failed)} session(s) of the previous connection could not be revoked; they stay valid until they expire unless a retry succeeds`,
+          logLine`${outside(r.failed)} session(s) of the previous connection could not be revoked; they stay valid until they expire unless a retry succeeds`,
         );
       }
     }
@@ -400,7 +404,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           void manager.revokeWider(vault).then((list) => {
             for (const r of list)
               log(
-                `a service left the assignment of project ${logPart(r.projectId)}; revoked ${logPart(r.revoked)} session(s)`,
+                logLine`a service left the assignment of project ${outside(r.projectId)}; revoked ${outside(r.revoked)} session(s)`,
               );
           });
         },
@@ -447,12 +451,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           if (stop.begun) return;
           const state = await settingsHandle.read();
           if (state.status !== "ready") {
-            log("the settings document is invalid; fix it in the plugin settings");
+            log(logLine`the settings document is invalid; fix it in the plugin settings`);
             return;
           }
           await apply(state.values as Settings);
         })
-        .catch((error: unknown) => log(`could not apply settings: ${logPart(messageOf(error))}`));
+        .catch((error: unknown) => log(logLine`could not apply settings: ${infisicalFailure(error)}`));
       applyQueued = queued;
     }
     return applyQueued;
@@ -590,7 +594,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     } catch (error) {
       const message = messageOf(error);
       if (projectId) manager.recordError(projectId, message);
-      log(`no session for workspace ${logPart(workspaceId)}: ${logPart(message)}`);
+      log(logLine`no session for workspace ${outside(workspaceId)}: ${infisicalFailure(error)}`);
       if (entry?.settings.onFailure === "block") throw new Error(`Agent Vault: ${message}`);
       return null;
     } finally {
@@ -605,7 +609,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // The Claude account and the session are decided side by side; neither waits for the other.
       const [account, granted] = await Promise.all([
         claude.accountForOpen(paseo, request).catch((error: unknown) => {
-          log(`no Claude account for agent ${logPart(request.agentId)}: ${logPart(messageOf(error))}`);
+          log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
           return null;
         }),
         grant(paseo, request.workspaceId, request.env),
@@ -654,8 +658,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         ]);
         if (file.status === "rejected" && metadata.status === "rejected") {
           log(
-            `could not record workspace ${logPart(workspace.id)} as untrusted; it gets no session until the plugin restarts: ` +
-              `${logPart(messageOf(file.reason))}`,
+            logLine`could not record workspace ${outside(workspace.id)} as untrusted; it gets no session until the plugin restarts: ${failure(file.reason)}`,
           );
         }
       });
@@ -687,7 +690,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stop,
     cli: new PaseoCli({ stop, env: daemonEnv }),
     now: () => new Date(now()),
-    log,
+    log: sink,
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {
@@ -730,7 +733,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // In the project's turn: sessions of the project being fetched now are revoked too, and
     // launches of other projects go on.
     const r = await manager.revokeProject(projectId, "revoked from the panel");
-    log(`revoked ${logPart(r.revoked)} session(s) of project ${logPart(projectId)} on request`);
+    log(logLine`revoked ${outside(r.revoked)} session(s) of project ${outside(projectId)} on request`);
     return r;
   });
 
@@ -761,7 +764,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
     await untrusted.delete(workspaceId);
     workspaces.delete(workspaceId);
-    log(`workspace ${logPart(workspaceId)} allowed to get sessions`);
+    log(logLine`workspace ${outside(workspaceId)} allowed to get sessions`);
     return { ok: true };
   });
 
@@ -786,7 +789,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           ...deps.connectionTest,
         });
         const failed = result.steps.find((s) => s.status === "failed");
-        log(failed ? `connection test failed at: ${logPart(failed.label)}` : "connection test passed");
+        log(failed ? logLine`connection test failed at: ${outside(failed.label)}` : logLine`connection test passed`);
         return result;
       })().finally(() => {
         if (testRun?.promise === promise) testRun = null;
@@ -839,8 +842,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const current = connection;
     if (!current?.vault || !credentials.inUse(current.settings)) return { unrevoked: 0, setAside: false };
     const r = await manager.revokeAll("the credentials changed", timeoutSignal(10_000));
-    if (r.revoked > 0) log(`revoked ${logPart(r.revoked)} session(s) before changing the credentials`);
-    if (r.failed > 0) log(`${logPart(r.failed)} session(s) could not be revoked before changing the credentials`);
+    if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) before changing the credentials`);
+    if (r.failed > 0)
+      log(logLine`${outside(r.failed)} session(s) could not be revoked before changing the credentials`);
     current.vault.api.retire?.();
     return { unrevoked: r.failed, setAside: true };
   }
@@ -891,7 +895,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       try {
         const stored = await credentials.save(clientId, clientSecret);
         saved = true;
-        log(`stored new client credentials in ${logPart(credentials.dir)}`);
+        log(logLine`stored new client credentials in ${outside(credentials.dir)}`);
         return { ...stored, unrevoked };
       } finally {
         // Also after a failed write when the old client was set aside.
@@ -906,7 +910,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       let removed = false;
       try {
         removed = await credentials.remove();
-        if (removed) log(`deleted the stored client credentials in ${logPart(credentials.dir)}`);
+        if (removed) log(logLine`deleted the stored client credentials in ${outside(credentials.dir)}`);
         return { removed, unrevoked };
       } finally {
         if (removed || setAside) await reconnect();
@@ -958,7 +962,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stopUpkeep();
     // Not awaited: the stop's revocations do not wait for it.
     Promise.resolve(unsubscribe()).catch((error: unknown) =>
-      log(`could not end the settings subscription: ${logPart(messageOf(error))}`),
+      log(logLine`could not end the settings subscription: ${failure(error)}`),
     );
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
@@ -1007,12 +1011,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // nothing for the next start.
       const { next } = (reported ??= NOTHING_FOR_NEXT_START);
       log(
-        "the stop ran out of time before every session was revoked; starts under way may still get a session, " +
-          (next ? "which the next start's check for leftovers revokes" : "which may stay active until it expires"),
+        next
+          ? logLine`the stop ran out of time before every session was revoked; starts under way may still get a session, which the next start's check for leftovers revokes`
+          : logLine`the stop ran out of time before every session was revoked; starts under way may still get a session, which may stay active until it expires`,
       );
       leftovers.report(next, (last ?? connection)?.vault ?? null);
     } else if (r.revoked > 0) {
-      log(`revoked ${logPart(r.revoked)} session(s) on stop`);
+      log(logLine`revoked ${outside(r.revoked)} session(s) on stop`);
     }
   }
 

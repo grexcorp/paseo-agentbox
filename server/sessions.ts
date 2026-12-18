@@ -1,6 +1,7 @@
 import { timeoutSignal } from "./signal";
+import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
-import { LOG_LINE_MAX, logPart, messageOf } from "../shared/one-line";
+import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import type { ProjectStatus } from "../shared/rpc";
 import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
@@ -130,7 +131,7 @@ export class SessionManager {
     /** The connection in use now. */
     private readonly connection: () => Connection | null,
     private readonly now: () => number = Date.now,
-    private readonly log: (message: string) => void = () => {},
+    private readonly log: (text: LogText) => void = () => {},
   ) {}
 
   /** IDs of every session this process created and has not finished revoking. */
@@ -268,7 +269,7 @@ export class SessionManager {
         state.lastError = { message, at: this.now() };
         // Every name it left out, so the list is held only by the line's own cap; the project goes first,
         // so that cap never cuts it off.
-        this.log(`project ${logPart(projectId)}: ${logPart(message, LOG_LINE_MAX)}`);
+        this.log(logLine`project ${outside(projectId)}: ${outside(message, LOG_LINE_MAX)}`);
       }
       return session;
     } catch (error) {
@@ -359,7 +360,9 @@ export class SessionManager {
     // behind this turn and take it out of use if it no longer fits.
     state.sessions.set(session.id, session);
     state.current = session;
-    this.log(`fetched a session for project ${logPart(projectId)} (${logPart(session.services.length)} services)`);
+    this.log(
+      logLine`fetched a session for project ${outside(projectId)} (${outside(session.services.length)} services)`,
+    );
     return session;
   }
 
@@ -528,12 +531,10 @@ export class SessionManager {
         this.revokeQueue.delete(id);
         handedOver.add(session.api);
         this.log(
-          "could not revoke a session of a replaced Infisical connection: its client can no longer log in. The check " +
-            "for leftovers of the connection in use revokes it if that connection uses the same Infisical, project and " +
-            "identity; otherwise it may stay active until it expires",
+          logLine`could not revoke a session of a replaced Infisical connection: its client can no longer log in. The check for leftovers of the connection in use revokes it if that connection uses the same Infisical, project and identity; otherwise it may stay active until it expires`,
         );
       } else {
-        this.log(`could not revoke a session: ${logPart(messageOf(error))}`);
+        this.log(logLine`could not revoke a session: ${infisicalFailure(error)}`);
       }
     }
     for (const api of handedOver) this.onHandOver(api);
@@ -554,7 +555,7 @@ export class SessionManager {
     const stale = found.filter((s) => !own.has(s.id));
     const results = await Promise.allSettled(stale.map((s) => api.revokeSession(s.id, signal)));
     const failed = results.filter((r) => r.status === "rejected").length;
-    if (failed > 0) this.log(`could not revoke ${logPart(failed)} leftover session(s)`);
+    if (failed > 0) this.log(logLine`could not revoke ${outside(failed)} leftover session(s)`);
     // The list stops at its limit; more may be left, so the check counts as not done.
     const more = found.length >= LIST_LIMIT ? 1 : 0;
     return { revoked: stale.length - failed, failed: failed + more };
