@@ -1,8 +1,8 @@
-// The time adapter: the one place in `server/` and `shared/` that reads the machine's clocks or sets its timers
-// (`performance.now`, `Date.now`, `new Date()`, `setTimeout`), behind `Clock`. Code takes a `Clock` and runs on
-// `REAL_CLOCK` unless a test hands in the manual one (`test/manual-clock.ts`), which moves only when the test advances
-// it. `test/time.test.ts` runs one contract against both; `test/deadline-source.test.ts` keeps raw clock readings out
-// of every other module.
+// The time adapter: the one module in `server/` and `shared/` that reads `performance.now` or calls `Date.now()`
+// (`test/deadline-source.test.ts` checks it), behind `Clock`. Code takes a `Clock` and runs on `REAL_CLOCK` unless a
+// test hands in the manual one (`test/manual-clock.ts`), which moves only when the test advances it;
+// `test/time.test.ts` runs one contract against both. The remaining raw timers (`setTimeout` elsewhere in `server/`)
+// and `new Date()` move here in the later Lifetime tickets.
 
 /** A clock: a monotonic time in ms that never goes back, the wall clock, and a timer on the monotonic time. */
 export interface Clock {

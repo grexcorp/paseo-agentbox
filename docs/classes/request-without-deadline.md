@@ -32,17 +32,18 @@ The Switchboard part's RPCs keep to `rpcMs`; an open past its account's bound de
 of it runs later.
 Every remaining time lives in one module, `server/deadline.ts`, on the monotonic time of a `Clock` (`server/time.ts`),
 as the share's timers are (a wall clock set back during a turn once let the turn handler's reads run past
-`turnAfterMs` and its share): a `Deadline` started with its limit gives each call the smaller of its own limit and what is left, and once it has run
-out it fails closed with no floor (no limit is given, no call begins, a signal is already aborted; a floor of 1 ms
-once let fast reads after `turnAfterMs` decide and write on to twice the turn handler's bound, and the connection
-test's 500 ms let it fetch a session after its total); its one exception is `cleanup`, a fixed time for the revoke of
-the connection test's session after the total.
+`turnAfterMs` and its share): a `Deadline` started with its limit gives each call the smaller of its own limit and
+what is left, and once it has run out it fails closed with no floor (no limit is given, no call begins, a signal is
+already aborted; a floor of 1 ms once let fast reads after `turnAfterMs` decide and write on to twice the turn
+handler's bound, and the connection test's 500 ms let it fetch a session after its total); its one exception is
+`cleanup`, a fixed time for the revoke of the connection test's session after the total.
 The Switchboard part's turn handler, its RPCs (their reads, writes, CLI calls and the wait for the settings applies),
 its open's instructions, an open's Claude account decision and the connection test run on it; a source check
 (`test/deadline-source.test.ts`) fails on `performance.now` or a call `Date.now()` in `server/` or `shared/` outside
-the real time adapter (`REAL_CLOCK` in `server/time.ts`, the one module that reads the clocks; `test/time.test.ts`
-runs its contract against it and the tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with
-a clock reading.
+the real time adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the
+tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with a clock reading. The remaining raw
+timers (`setTimeout` in `server/plugin.ts`, `server/signal.ts`, `server/child-run.ts` and `server/stop.ts`) and
+`new Date()` move to the adapter in the later Lifetime tickets; the check does not see them yet.
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line

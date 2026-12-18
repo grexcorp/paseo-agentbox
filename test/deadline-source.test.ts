@@ -1,10 +1,10 @@
 // The source check of remaining times (docs/classes/request-without-deadline.md): every remaining time lives in
 // `server/deadline.ts`, and every clock reading in the real time adapter, `server/time.ts`. Read as the compiler parses
 // the code, it catches these shapes, and only these: a read of `performance.now` and a call `Date.now()` anywhere in
-// `server/` and `shared/` but the time adapter (a reference to `Date.now` as a wall clock handed on, `now = Date.now`, stays allowed), and a
-// `Math.max(<number literal>, …)` whose other argument subtracts with a clock reading in it (a call of `now()`,
-// `Date.now()` or `performance.now()`): a remaining time with a floor. A floor on a difference of values read earlier
-// (`Math.max(0, end - started)`) is not caught by this check.
+// `server/` and `shared/` but the time adapter (a reference to `Date.now` as a wall clock handed on,
+// `now = Date.now`, stays allowed), and a `Math.max(<number literal>, …)` whose other argument subtracts with a clock
+// reading in it (a call of `now()`, `Date.now()` or `performance.now()`): a remaining time with a floor. A floor on a
+// difference of values read earlier (`Math.max(0, end - started)`) is not caught by this check.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
