@@ -506,9 +506,9 @@ export class SessionManager {
           if (s.activeUntil === null || s.activeUntil > this.now()) {
             await s.api.revokeSession(s.id, signal ?? timeoutSignal(MINT_TIMEOUT_MS));
           }
-          return { id: s.id, error: null };
+          return { id: s.id, failed: false as const };
         } catch (error) {
-          return { id: s.id, error };
+          return { id: s.id, failed: true as const, error };
         }
       }),
     );
@@ -516,13 +516,15 @@ export class SessionManager {
     let revoked = 0;
     let failed = 0;
     const handedOver = new Set<VaultApi>();
-    for (const { id, error } of results) {
-      if (!error) {
+    for (const result of results) {
+      const { id } = result;
+      if (!result.failed) {
         this.revokeQueue.delete(id);
         if (counted.has(id)) revoked++;
         continue;
       }
       if (counted.has(id)) failed++;
+      const { error } = result;
       const session = queued.find((s) => s.id === id);
       if (session && error instanceof InfisicalError && error.code === CONNECTION_REPLACED) {
         // Its client was replaced and cannot log in again: trying again would fail until the
