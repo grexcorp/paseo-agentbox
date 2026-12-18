@@ -1,0 +1,9 @@
+# Prettier formats the code (.ts, .tsx, .mts, .mjs), JSON and YAML; it also skips what .gitignore lists.
+node_modules/
+tmp/
+.scratch/
+package-lock.json
+
+# Markdown stays as written: the docs are wrapped by hand at 120 characters, and Prettier would rewrite their tables
+# and lists.
+*.md
