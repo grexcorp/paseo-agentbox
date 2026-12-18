@@ -9,6 +9,7 @@ import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, must, nth, openRequest, replaceSettingsRead, boundChecked } from "./harness";
+import { messageOf } from "../shared/one-line";
 
 /*
  * A model of the session lifecycle, used by test/session.model.test.ts to check these invariants
@@ -748,9 +749,9 @@ export class World {
           this.h
             .rpc("agent-vault.revoke", { projectId: e.project })
             .then((r) => this.recordText(tag, r))
-            .catch((err: Error) => {
+            .catch((err: unknown) => {
               op.counts = false;
-              this.recordText(tag, err.message);
+              this.recordText(tag, messageOf(err));
             })
             .finally(() => (op.end = this.tick())),
         );
@@ -800,9 +801,9 @@ export class World {
               if (!save && r.removed === false) op.counts = false;
               this.recordText(tag, r);
             })
-            .catch((err: Error) => {
+            .catch((err: unknown) => {
               op.counts = false;
-              this.recordText(tag, err.message);
+              this.recordText(tag, messageOf(err));
             })
             .finally(() => (op.end = this.tick())),
         );
@@ -824,7 +825,7 @@ export class World {
               rec.returned = r.services.map((x) => ({ name: x.name, hostPattern: x.hostPattern, bundles: x.bundles }));
               this.recordText(tag, r);
             })
-            .catch((err: Error) => this.recordText(tag, err.message))
+            .catch((err: unknown) => this.recordText(tag, messageOf(err)))
             .finally(() => (rec.end = this.tick())),
         );
         return;
@@ -840,7 +841,7 @@ export class World {
             .runHook("workspace.create.after", {
               workspace: { id: e.ws, projectId, cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} },
             })
-            .catch((err: Error) => this.recordText(tag, err.message)),
+            .catch((err: unknown) => this.recordText(tag, messageOf(err))),
         );
         return;
       }
@@ -851,7 +852,7 @@ export class World {
           this.h
             .rpc("agent-vault.trust", { workspaceId: e.ws })
             .then((r) => this.recordText(tag, r))
-            .catch((err: Error) => this.recordText(tag, err.message)),
+            .catch((err: unknown) => this.recordText(tag, messageOf(err))),
         );
         return;
       }
@@ -867,7 +868,7 @@ export class World {
           this.h
             .rpc("agent-vault.status", { projectId: e.project, workspaceId: "wsU1" })
             .then((r) => this.recordText(tag, r))
-            .catch((err: Error) => this.recordText(tag, err.message)),
+            .catch((err: unknown) => this.recordText(tag, messageOf(err))),
         );
         return;
       case "stop": {
@@ -935,9 +936,9 @@ export class World {
         .then((out: { env?: Record<string, string> } | undefined) => {
           rec.env = out?.env ?? null;
         })
-        .catch((err: Error) => {
-          rec.error = err.message;
-          this.recordText(`launch #${n} error`, err.message);
+        .catch((err: unknown) => {
+          rec.error = messageOf(err);
+          this.recordText(`launch #${n} error`, messageOf(err));
         })
         .finally(() => (rec.end = this.tick())),
     );

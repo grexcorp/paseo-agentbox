@@ -49,6 +49,7 @@ import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { AccountPiece, AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill, usePhone } from "./visuals";
+import { messageOf } from "../shared/one-line";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
 export function useClaudeStatus() {
@@ -92,7 +93,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
       try {
         queryClient.setQueryData(CLAUDE_STATUS_KEY, await check(account ? { account } : {}));
       } catch (error) {
-        toast.error(`The check failed: ${(error as Error).message}`);
+        toast.error(`The check failed: ${messageOf(error)}`);
       } finally {
         setChecking(false);
       }
@@ -143,7 +144,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
       >
         {status.isError ? (
           <SettingsCard>
-            <SettingsRow label="Cannot ask the plugin for the usage" error={(status.error as Error).message} />
+            <SettingsRow label="Cannot ask the plugin for the usage" error={messageOf(status.error)} />
           </SettingsCard>
         ) : null}
         {views.map((view) => (
@@ -284,7 +285,7 @@ function AccountCard({
                 if (failed > 0) toast.error(`${failed} of ${reopened + failed} agents could not be opened again`);
                 void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
               })
-              .catch((error: Error) => toast.error(error.message))
+              .catch((error: unknown) => toast.error(messageOf(error)))
               .finally(() => setReopening(false));
           }}
         />

@@ -1026,6 +1026,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "shared/first-by.ts": ["firstBy"],
     "shared/hosts.ts": ["HostIndex"],
+    "shared/one-line.ts": ["messageOf"],
     "shared/outside-text.ts": ["withoutTrailing"],
     "shared/paseo-values.ts": ["modelRef", "paseoTime", "splitModelRef"],
     "shared/rpc.ts": [

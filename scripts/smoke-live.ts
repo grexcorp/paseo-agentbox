@@ -33,6 +33,7 @@ import { expandPath, readCredentialFiles, readSecretFile } from "../server/crede
 import { proxyWithToken } from "../server/env";
 import { InfisicalClient, InfisicalError, type CreatedSession } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
+import { messageOf } from "../shared/one-line";
 
 const env = process.env;
 const dir = env.SMOKE_CREDENTIALS_DIR || "~/.config/paseo-agent-vault";
@@ -180,7 +181,7 @@ async function main(): Promise<void> {
     await client.checkLogin();
     pass("login", infisicalUrl);
   } catch (error) {
-    fail("login", (error as Error).message);
+    fail("login", messageOf(error));
     return;
   }
 
@@ -191,7 +192,7 @@ async function main(): Promise<void> {
     const bundles = bundleGroups(catalog).filter((g) => g.bundle !== null);
     pass("service list", `${catalog.length} services in ${bundles.length} bundles`);
   } catch (error) {
-    fail("service list", (error as Error).message);
+    fail("service list", messageOf(error));
     return;
   }
 
@@ -205,7 +206,7 @@ async function main(): Promise<void> {
       await writeFile(caFile, ca.pem, { mode: 0o600 });
       pass("proxy CA", `${ca.fingerprint.slice(0, 26)}..., valid until ${ca.validTo}`);
     } catch (error) {
-      fail("proxy CA", (error as Error).message);
+      fail("proxy CA", messageOf(error));
       return;
     }
   }
@@ -239,7 +240,7 @@ async function main(): Promise<void> {
           `bundle ${bundle}: ${services.join(", ")}${leftOut.length ? ` (${leftOut.length} left out)` : ""}`,
         );
     } catch (error) {
-      fail("session", (error as Error).message);
+      fail("session", messageOf(error));
       return;
     }
 
@@ -287,7 +288,7 @@ async function main(): Promise<void> {
         const code = error instanceof InfisicalError ? error.code : null;
         if (code === "ServiceHostConflict")
           pass("host conflict", `${conflict.a} + ${conflict.b} refused (${conflict.keys.join(", ")})`);
-        else fail("host conflict", `expected ServiceHostConflict, got ${(error as Error).message}`);
+        else fail("host conflict", `expected ServiceHostConflict, got ${messageOf(error)}`);
       }
       // The plugin's answer to that: next to a single service, a bundle leaves the clashing member out.
       const bundle = catalog.find((s) => s.name === conflict.b)?.bundles[0];
@@ -313,7 +314,7 @@ async function main(): Promise<void> {
         fail("cleanup", `${left.length} session(s) were still active; revoked them again`);
       } else pass("cleanup", "no active sessions left from this run");
     } catch (error) {
-      fail("cleanup", (error as Error).message);
+      fail("cleanup", messageOf(error));
     }
     const first = created[0];
     if (!first) {
@@ -342,7 +343,7 @@ async function main(): Promise<void> {
 }
 
 main()
-  .catch((error) => fail("smoke test", (error as Error).message))
+  .catch((error: unknown) => fail("smoke test", messageOf(error)))
   .finally(async () => {
     if (tmp) await rm(tmp, { recursive: true, force: true });
     console.log(failures === 0 ? "\nAll checks passed" : `\n${failures} check(s) failed`);

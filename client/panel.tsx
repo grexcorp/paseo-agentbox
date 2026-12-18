@@ -18,6 +18,7 @@ import { ProjectServicesEditor } from "./project-services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetOffered } from "./settings-update";
 import { StatusPill, type Tone } from "./visuals";
+import { messageOf } from "../shared/one-line";
 
 function formatTime(iso: string | null): string {
   if (!iso) return "no expiry";
@@ -88,7 +89,7 @@ export function VaultPanel({
       await trust({ workspaceId });
       toast.show("This workspace can get sessions again", { variant: "success" });
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(messageOf(error));
     } finally {
       setBusy(false);
       void refreshStatus();
@@ -103,7 +104,7 @@ export function VaultPanel({
         variant: r.failed ? "warning" : "success",
       });
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(messageOf(error));
     } finally {
       setBusy(false);
       void refreshStatus();
@@ -118,7 +119,7 @@ export function VaultPanel({
         variant: r.failed ? "warning" : "success",
       });
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(messageOf(error));
     } finally {
       setBusy(false);
       void refreshStatus();
@@ -216,7 +217,7 @@ export function VaultPanel({
           catalogError={
             catalog.data?.error ??
             (catalog.isError
-              ? (catalog.error as Error).message
+              ? messageOf(catalog.error)
               : catalog.data && !catalog.data.fetchedAt
                 ? "The service list has not been read yet; refresh it below"
                 : null)

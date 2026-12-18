@@ -1,7 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { logPart } from "../shared/one-line";
+import { logPart, messageOf } from "../shared/one-line";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaStatus } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
@@ -210,8 +210,8 @@ export class ProxyCaStore {
       fetches = new SharedRead(() =>
         this.fetchCa(url, timeoutSignal(10_000))
           .then((ca) => this.store(url, ca, { onlyCurrent: true }))
-          .catch((error: Error) => {
-            this.error = { proxyUrl: url, message: error.message };
+          .catch((error: unknown) => {
+            this.error = { proxyUrl: url, message: messageOf(error) };
             this.failedAt.set(url, this.now());
             throw error;
           }),
