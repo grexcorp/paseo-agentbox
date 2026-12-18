@@ -13,9 +13,7 @@ const message =
 
 export default {
   files: ["server/**", "shared/**"],
-  selectors: [
-    `Identifier[name=/${CLOCK}/]`,
-    `Literal[value=/${CLOCK}/]`,
-    `TemplateElement[value.raw=/${CLOCK}/]`,
-  ].map((selector) => ({ selector, message })),
+  selectors: [`Identifier[name=/${CLOCK}/]`, `Literal[value=/${CLOCK}/]`, `TemplateElement[value.raw=/${CLOCK}/]`].map(
+    (selector) => ({ selector, message }),
+  ),
 };
