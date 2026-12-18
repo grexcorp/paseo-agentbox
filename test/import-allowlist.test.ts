@@ -505,7 +505,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "moreLabel",
     ],
     "client/soft.tsx": ["SoftPart"],
-    "client/type-scale.ts": ["TextLine", "TextSize", "TypeScale", "fieldOf", "textOf", "typeScale"],
+    "client/type-scale.ts": ["TextLine", "TextSize", "TypeScale", "fieldOf", "fieldStyleOf", "textOf", "typeScale"],
     "client/ui-texts.ts": ["SUMMARY_TEXTS", "spokenLine"],
     "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
     "client/words.tsx": ["Grow"],

@@ -4,7 +4,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { strongerColors } from "./colors";
 import { SMALL_RADIUS } from "./shapes";
-import { fieldOf, textOf, typeScale, type TextLine, type TextSize, type TypeScale } from "./type-scale";
+import { fieldOf, fieldStyleOf, textOf, typeScale, type TextLine, type TextSize, type TypeScale } from "./type-scale";
 
 /*
  * The one way a screen puts text and a text field on the screen: a text's size and line height, a field's text size and
@@ -57,23 +57,15 @@ export interface FieldProps extends Omit<TextInputProps, "style"> {
 
 /** A one-line text field of the dialogs and the Connections sheet; its text size and height grow with the Interface size. */
 export function Field({ theme, error, style, ...props }: FieldProps) {
-  const { height, fontSize } = fieldOf("field", typeScale(theme.fontSize));
-  return (
-    <TextInput
-      {...props}
-      style={{
-        height,
-        borderRadius: SMALL_RADIUS.field,
-        borderWidth: 1,
-        borderColor: error ? theme.colors.statusDanger : theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-        color: theme.colors.foreground,
-        paddingHorizontal: 12,
-        fontSize,
-        ...style,
-      }}
-    />
-  );
+  const frame = {
+    borderRadius: SMALL_RADIUS.field,
+    borderWidth: 1,
+    borderColor: error ? theme.colors.statusDanger : theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+    color: theme.colors.foreground,
+    paddingHorizontal: 12,
+  };
+  return <TextInput {...props} style={fieldStyleOf(style, frame, typeScale(theme.fontSize))} />;
 }
 
 export interface SearchFieldProps extends Omit<TextInputProps, "style" | "onFocus" | "onBlur"> {

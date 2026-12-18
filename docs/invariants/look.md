@@ -247,7 +247,8 @@ size and a line of the scale (`size="small" line="small"`; a row's quiet line un
 scale 1; without `line` no line height, as before), `Field` and `SearchField` take their text size and height from the
 scale, and `grow` hands a screen and its layouts only the sizes that grow with text (`px` and the factor), not the text
 sizes. Their style types refuse a `fontSize`, a `lineHeight` and a field's `height` or `minHeight`, so the type checker
-refuses a size written by hand in a screen in every form. The two pattern checks stay: a screen can still write
+refuses a size written by hand in a screen in every form; a key set to undefined, which these types let through,
+changes nothing, as the block's own keys stand over the caller's style. The two pattern checks stay: a screen can still write
 `Animated.Text` (it uses `Animated.View`) and hold a field in a view of its own height, and a block is not refused.
 What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
 dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
@@ -262,7 +263,8 @@ hairlines and card radii stay.
   offers (base 10 to 21), every size is Paseo's own rounding of today's", "L10: an Interface size outside Paseo's range
   clamps to its end", "L10: at every Interface size Paseo offers, a text's named size and line are the scale's, and a
   text without a line has no line height", "L10: at every Interface size Paseo offers, a text field's height and the
-  search field's grow with its text, at the scale's base size"
+  search field's grow with its text, at the scale's base size", "L10: a text field's style keeps the scale's text size
+  and height and the block's border over its caller's style, also where that style sets them to undefined"
 - in `test/import-allowlist.test.ts`: "L10: a screen cannot write a text size, a line height or a field's height: each
   form of the L10 checks' self-tests, put into a screen, is refused by the allowlist or the type checker"
 - in `test/look.test.ts`: "L10: the type size check finds a text size or line height written by hand, however it is

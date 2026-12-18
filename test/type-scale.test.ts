@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginFontSizes } from "@getpaseo/plugin";
-import { fieldOf, textOf, typeScale, TYPE_BASE, UI_BASE, type TypeScale } from "../client/type-scale";
+import { fieldOf, fieldStyleOf, textOf, typeScale, TYPE_BASE, UI_BASE, type TypeScale } from "../client/type-scale";
 
 /** The sizes the plugin drew before it followed Paseo's Interface size: what scale 1 must give, exactly. */
 const TODAY = {
@@ -135,4 +135,17 @@ test("L10: at every Interface size Paseo offers, a text field's height and the s
       { height: 34, fontSize: 14 },
     ],
   );
+});
+
+test("L10: a text field's style keeps the scale's text size and height and the block's border over its caller's style, also where that style sets them to undefined", () => {
+  for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
+    const scale = typeScale(paseoSizes(base));
+    // Undefined is what the style type lets through for a key it refuses (`height?: never`).
+    const style = { flex: 1, height: undefined, minHeight: undefined, fontSize: undefined, borderColor: undefined };
+    assert.deepEqual(
+      fieldStyleOf(style, { borderColor: "red" }, scale),
+      { flex: 1, minHeight: undefined, borderColor: "red", ...fieldOf("field", scale) },
+      String(base),
+    );
+  }
 });
