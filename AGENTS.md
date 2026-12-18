@@ -33,6 +33,15 @@ Paseo plugin "Agent Vault for Infisical".
 - An open point that needs a decision becomes a backlog ticket
   ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)). Weights of findings: [docs/review.md](docs/review.md).
 
+## Parallel sessions
+
+- Other sessions share this project folder, each on its own ticket. Start with `scripts/worktree.sh <branch>`: it
+  makes `tmp/wt-<branch>` on a new branch from `origin/main`, installs there, sets `origin/HEAD` (reviews diff
+  `origin/HEAD...HEAD`) and prints the path. Work and run every command only in that path, never in `../` paths.
+- The project folder itself stays on `main`: never switch its branch or commit in it. After your own merge it is
+  brought up to date with `git pull --ff-only`.
+- Notes and briefs for subagents go to `tmp/<ticket>/` in the project folder.
+
 ## Agent skills
 
 ### Issue tracker
