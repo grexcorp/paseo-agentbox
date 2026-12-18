@@ -17,6 +17,14 @@ export function parseSource(file: string, source: string): ts.SourceFile {
   );
 }
 
+/** Whether `call` loads a module at run time: `require(...)` or `import(...)`. */
+export function loadsAtRunTime(call: ts.CallExpression): boolean {
+  return (
+    call.expression.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(call.expression) && call.expression.text === "require")
+  );
+}
+
 /** Every node under `node`, itself included, in source order. */
 export function nodesIn(node: ts.Node): ts.Node[] {
   const found: ts.Node[] = [];
@@ -200,13 +208,7 @@ function moduleNames(file: string, code: string): string[] {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier)
       named(node.moduleSpecifier, node);
     if (ts.isExternalModuleReference(node)) named(node.expression, node);
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
-    ) {
-      named(node.arguments[0], node);
-    }
+    if (ts.isCallExpression(node) && loadsAtRunTime(node)) named(node.arguments[0], node);
   }
   return names;
 }
