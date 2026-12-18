@@ -8,8 +8,11 @@ import { manualClock } from "./manual-clock";
 
 /**
  * A clock under the contract, and how a case lets `ms` pass on it before it awaits what it waits for. `earlyMs` is how
- * much before its time, by `now`, a timer may fire: 0 for the manual clock; 1 ms for the real one, as Node counts its
- * timers in whole ms of the event loop's clock while `performance.now()` counts fractions.
+ * much before its time, by `now`, a timer may fire: 0 for the manual clock; 2 ms for the real one. Node sets and fires
+ * its timers by the event loop's clock (libuv), which `performance.now()` does not use: it counts in whole ms, cut off
+ * at setting, and where the system's coarse monotonic clock ticks every ms (as on CI) it reads that one, which lags the
+ * precise one by up to 1 ms. So the loop's clock may stand up to almost 2 ms behind `performance.now()` when a timer is
+ * set and need not when it fires (CI measured 18.41 ms for a 20 ms timer).
  */
 interface Subject {
   name: string;
@@ -18,7 +21,7 @@ interface Subject {
 }
 
 const SUBJECTS: Subject[] = [
-  { name: "the real clock", earlyMs: 1, make: () => ({ clock: REAL_CLOCK, pass: (_ms, until) => until }) },
+  { name: "the real clock", earlyMs: 2, make: () => ({ clock: REAL_CLOCK, pass: (_ms, until) => until }) },
   {
     name: "the manual clock",
     earlyMs: 0,
