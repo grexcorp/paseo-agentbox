@@ -39,6 +39,17 @@ export function anySignal(signals: readonly (AbortSignal | undefined)[]): { sign
   };
 }
 
+/** The longest delay a timer counts: a real timer runs a longer one after about 1 ms. */
+const TIMER_MAX_MS = 2 ** 31 - 1;
+
+/**
+ * `ms` as a timer can count it: a time before now runs at once, one past about 24.8 days waits that long (and runs
+ * then, early). Every task `Lifetime.later` and `Lifetime.every` set goes through it.
+ */
+export function timerDelay(ms: number): number {
+  return Math.min(Math.max(0, ms), TIMER_MAX_MS);
+}
+
 /** What a bounded wait does once its deadline has passed: reject with what `reject` gives, or resolve with `resolve`. */
 export type Late<L> = { reject: () => unknown } | { resolve: L };
 
@@ -111,7 +122,7 @@ export class Lifetime extends PluginStop {
    * it. Set once the stop has begun, it never runs.
    */
   later(ms: number, task: () => void): () => void {
-    return this.scheduled((ends) => this.clock.timer(ms, () => (ends(), task())));
+    return this.scheduled((ends) => this.clock.timer(timerDelay(ms), () => (ends(), task())));
   }
 
   /**
@@ -121,7 +132,7 @@ export class Lifetime extends PluginStop {
   every(ms: number, task: () => void): () => void {
     let cancel: () => void = NOTHING;
     const next = () => {
-      cancel = this.clock.timer(ms, () => {
+      cancel = this.clock.timer(timerDelay(ms), () => {
         next();
         task();
       });

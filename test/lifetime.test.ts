@@ -213,6 +213,17 @@ test("lifetime: a one-off task runs once at its time, a repeating one at each of
   assert.equal(pending(), 0, "no timer left");
 });
 
+test("lifetime: a task set further out than a timer can count waits the longest a timer can, and one set before now runs at once", () => {
+  const { clock } = manualClock();
+  const asked: number[] = [];
+  const lifetime = new Lifetime({ clock: { ...clock, timer: (ms, fire) => (asked.push(ms), clock.timer(ms, fire)) } });
+  lifetime.later(2 ** 31, () => undefined);
+  lifetime.every(Number.MAX_SAFE_INTEGER, () => undefined);
+  lifetime.later(-5, () => undefined);
+  lifetime.every(-5, () => undefined);
+  assert.deepEqual(asked, [2_147_483_647, 2_147_483_647, 0, 0]);
+});
+
 test("lifetime: once its stop has begun, every Paseo change and notification is refused, while reads still answer", async () => {
   const h = createHarness({});
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });

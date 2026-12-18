@@ -1,4 +1,4 @@
-import { anySignal, Lifetime, timeoutSignal } from "./lifetime";
+import { anySignal, Lifetime, timeoutSignal, timerDelay } from "./lifetime";
 import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -187,7 +187,7 @@ const laterOn =
   (clock: Clock): Timer =>
   (ms, run) =>
     // Timers longer than about 24.8 days overflow; a week's reset is within that.
-    clock.timer(Math.min(Math.max(0, ms), 2 ** 31 - 1), run);
+    clock.timer(timerDelay(ms), run);
 
 function every(ms: number, upkeep: () => void): () => void {
   const timer = setInterval(upkeep, ms);
