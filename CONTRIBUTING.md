@@ -7,7 +7,7 @@ npm run format        # Prettier writes the formatting of the code, JSON and YAM
 npm run format:check  # checks the formatting without writing
 npm run typecheck
 npm run lint          # ESLint with its typed rules (eslint.config.mjs) over every file the typecheck sees
-npm test
+npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check), as CI's check job runs them
@@ -855,6 +855,9 @@ service in `connectionsView` read; N10, N4).
 Every view over lists from outside stands in a cost test: one that makes it from lists at the schema's limits, a list
 without a cap far past any real host, within a fixed budget that a walk per item fails (`underOnLongList` in
 `test/linear-cost.ts`); a new view comes with its cost test.
+A cost test times the work in its thread's CPU time and runs with no other test file beside it: `npm test` runs every
+file that imports `test/linear-cost.ts` alone, after the others (`scripts/test.mjs`), as a neighbour that builds a
+whole TypeScript program slows the work it times even in CPU time (shared cache and memory).
 The Connections model, list and map stand in one (N1, N4, N10, N11); the model makes the accounts' cards once, not
 per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`

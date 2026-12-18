@@ -35,7 +35,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "node --import tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout test/*.test.ts",
+    "test": "node scripts/test.mjs",
     "smoke": "node --import tsx scripts/smoke.ts",
     "smoke:live": "node --import tsx scripts/smoke-live.ts",
     "build:check": "node scripts/compile-check.mjs"
