@@ -51,9 +51,9 @@ export class Deadline {
     return new Deadline(Infinity, clock);
   }
 
-  /** Whether it has run out. */
+  /** Whether it has run out: also at once for an end that is no number (started with `NaN`), so it fails closed. */
   get passed(): boolean {
-    return this.fired || this.clock.now() >= this.end;
+    return this.fired || !(this.clock.now() < this.end);
   }
 
   /** The ms left, 0 once it has run out; never raised to a least amount. */

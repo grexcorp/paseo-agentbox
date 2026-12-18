@@ -134,6 +134,20 @@ test("deadline: a deadline that never runs out leaves each call its own cap", as
   assert.ok("error" in capped && capped.error instanceof DeadlineError);
 });
 
+test("deadline: a time that is no number or minus infinity gives a deadline already run out, never one without end", async () => {
+  const { clock } = manualClock({ now: 1_000 });
+  for (const ms of [NaN, -Infinity]) {
+    const deadline = new Lifetime({ clock }).deadline(ms);
+    assert.equal(deadline.passed, true, `deadline(${ms}) has run out`);
+    assert.equal(deadline.left(), 0);
+    assert.throws(() => deadline.limit(30), DeadlineError);
+    let called = false;
+    const result = await settled(deadline.run(30, () => ((called = true), Promise.resolve("ran"))));
+    assert.ok("error" in result && result.error instanceof DeadlineError);
+    assert.equal(called, false, `deadline(${ms}) starts no call`);
+  }
+});
+
 test("deadline: released, its timer is let go, and a call under it still ends at the deadline", async () => {
   const { clock, advance, pending } = manualClock({ now: 1_000 });
   const deadline = new Lifetime({ clock }).deadline(100);

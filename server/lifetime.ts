@@ -73,9 +73,12 @@ export class Lifetime extends PluginStop {
     return this.clock;
   }
 
-  /** A deadline `ms` from now on the lifetime's clock; `Infinity` gives one that never runs out. */
+  /**
+   * A deadline `ms` from now on the lifetime's clock; only `Infinity` gives one that never runs out, any other time
+   * that is no finite number (`NaN`, `-Infinity`) one that has run out at once.
+   */
   deadline(ms: number): Deadline {
-    return Number.isFinite(ms) ? Deadline.start(ms, this.clock) : Deadline.none(this.clock);
+    return ms === Infinity ? Deadline.none(this.clock) : Deadline.start(ms, this.clock);
   }
 
   /**
