@@ -1,4 +1,4 @@
-import type { TypeScale } from "./type-scale";
+import type { Grow } from "./words";
 
 /*
  * The shapes every tab shares, so one thing looks one way in every tab: pure numbers, which the layout tests read
@@ -26,7 +26,7 @@ export const MAP_NODE_RADIUS = 18;
 export const MORE_LABEL = 150;
 
 /** That width at an Interface size: it grows with the labels it holds. */
-export function moreLabel(s: TypeScale): number {
+export function moreLabel(s: Grow): number {
   return s.px(MORE_LABEL);
 }
 
@@ -65,6 +65,6 @@ export const PROJECT_MARK = { size: 16, gap: 8 } as const;
 export const ACCOUNT_MARK = { size: 18, gap: 6 } as const;
 
 /** The room an account's mark takes before its name at an Interface size: the mark and the gap after it. */
-export function accountMarkRoom(s: TypeScale): number {
+export function accountMarkRoom(s: Grow): number {
   return s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap;
 }

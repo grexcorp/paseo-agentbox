@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Switch, Text, View } from "react-native";
+import { Switch, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Loading, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
@@ -34,7 +34,7 @@ import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CORNERS } from "./edges";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { typeScale } from "./type-scale";
+import { grow, Words } from "./words";
 import {
   AttentionCard,
   Button,
@@ -98,23 +98,22 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     queryFn: () => fetchSchedules({}),
     placeholderData: (previous) => previous,
   });
-  const scale = typeScale(theme.fontSize);
   const quiet = quietTextColor(theme.colors);
 
   const header = (
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Text
+      <Words
+        theme={theme}
+        size="title"
+        line="title"
         accessibilityRole="header"
-        style={{
-          color: theme.colors.foreground,
-          fontSize: scale.title,
-          lineHeight: scale.titleLine,
-          fontWeight: "700",
-        }}
+        style={{ color: theme.colors.foreground, fontWeight: "700" }}
       >
         {TITLE_TEXT}
-      </Text>
-      <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{RUNS_TEXTS.intro}</Text>
+      </Words>
+      <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
+        {RUNS_TEXTS.intro}
+      </Words>
     </View>
   );
   if (settings.status === "loading") return <Loading />;
@@ -264,20 +263,12 @@ function HintLine({
   refs: ProjectRefs;
   theme: PluginTheme;
 }) {
-  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6 }}>
       {project !== null ? <ProjectName project={project} refs={refs} theme={theme} /> : null}
-      <Text
-        style={{
-          flexShrink: 1,
-          color: quietTextColor(theme.colors),
-          fontSize: scale.small,
-          lineHeight: scale.smallLine,
-        }}
-      >
+      <Words theme={theme} size="small" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
         {project !== null ? `· ${hint}` : hint}
-      </Text>
+      </Words>
     </View>
   );
 }
@@ -344,7 +335,7 @@ function Toggle({
 function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & { row: RunRow }) {
   const phone = usePhone();
   const [open, setOpen] = useState(false);
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const quiet = quietTextColor(theme.colors);
   const waitPill = <StatusPill tone="muted" label={RUNS_TEXTS.waitsFirstRun} theme={theme} />;
   const wait = (
@@ -355,7 +346,9 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
     />
   );
   const word = (text: string) => (
-    <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>
+    <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+      {text}
+    </Words>
   );
   const facts: Fact[] = [
     { label: RUNS_TEXTS.facts.nextRun, value: row.more.nextRun },
@@ -407,9 +400,14 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
         }}
       >
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(140), gap: 3 }}>
-          <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+          <Words
+            theme={theme}
+            size="base"
+            numberOfLines={1}
+            style={{ color: theme.colors.foreground, fontWeight: "600" }}
+          >
             {row.name}
-          </Text>
+          </Words>
           <HintLine project={row.project} hint={row.hint} refs={refs} theme={theme} />
         </View>
         <View
@@ -460,7 +458,7 @@ function LookLine({
 }: Shared & { look: LookRow; listed: readonly string[] }) {
   const phone = usePhone();
   const [open, setOpen] = useState(false);
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const pill = <StatusPill tone={look.pill.tone} label={look.pill.word} theme={theme} />;
   const sizers = LOOK_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   // The room of More on a row without one: its two words as sizers, which cannot be pressed or focused.
@@ -484,20 +482,23 @@ function LookLine({
         }}
       >
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
-          <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+          <Words
+            theme={theme}
+            size="base"
+            numberOfLines={1}
+            style={{ color: theme.colors.foreground, fontWeight: "600" }}
+          >
             {look.title}
-          </Text>
+          </Words>
           {look.hint !== null ? <HintLine project={look.project} hint={look.hint} refs={refs} theme={theme} /> : null}
-          <Text
-            style={{
-              marginTop: 4,
-              color: theme.colors.foreground,
-              fontSize: scale.smallPlus,
-              lineHeight: scale.px(19),
-            }}
+          <Words
+            theme={theme}
+            size="smallPlus"
+            line="smallPlus"
+            style={{ marginTop: 4, color: theme.colors.foreground }}
           >
             {look.text}
-          </Text>
+          </Words>
           {silent !== null ? (
             <View style={{ flexDirection: "row", marginTop: 8 }}>
               <Button label={RUNS_TEXTS.copy} icon="Copy" onPress={copy} theme={theme} />
@@ -563,7 +564,6 @@ function LookLine({
 
 /** The sentence for silent runs, set apart as text to copy. */
 function Sentence({ theme }: { theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
     <View
       style={{
@@ -574,17 +574,15 @@ function Sentence({ theme }: { theme: PluginTheme }) {
         paddingVertical: 8,
       }}
     >
-      <Text
+      <Words
+        theme={theme}
+        size="small"
+        line="small"
         selectable
-        style={{
-          color: theme.colors.foreground,
-          fontSize: scale.small,
-          lineHeight: scale.smallLine,
-          fontFamily: "monospace",
-        }}
+        style={{ color: theme.colors.foreground, fontFamily: "monospace" }}
       >
         {RUNS_TEXTS.sentence}
-      </Text>
+      </Words>
     </View>
   );
 }

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginFontSizes } from "@getpaseo/plugin";
-import { typeScale, TYPE_BASE, UI_BASE, type TypeScale } from "../client/type-scale";
+import { fieldOf, fieldStyleOf, textOf, typeScale, TYPE_BASE, UI_BASE, type TypeScale } from "../client/type-scale";
 
 /** The sizes the plugin drew before it followed Paseo's Interface size: what scale 1 must give, exactly. */
 const TODAY = {
@@ -97,4 +97,55 @@ test("L10: an Interface size outside Paseo's range clamps to its end", () => {
     assert.deepEqual([at(base).factor, named(at(base))], [21 / 14, named(at(21))], String(base));
   // Only the base is read: Paseo's other sizes do not change the scale.
   assert.deepEqual(named(typeScale({ ...paseoSizes(21), base: 14 })), { ...TODAY });
+});
+
+test("L10: at every Interface size Paseo offers, a text's named size and line are the scale's, and a text without a line has no line height", () => {
+  for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
+    const scale = typeScale(paseoSizes(base));
+    for (const size of ["small", "smallPlus", "base", "title", "number"] as const) {
+      assert.deepEqual(textOf(size, undefined, scale), { fontSize: scale[size] }, `${base} ${size}`);
+      assert.deepEqual(
+        (["small", "base", "title", "number"] as const).map((line) => textOf(size, line, scale)),
+        [
+          { fontSize: scale[size], lineHeight: scale.smallLine },
+          { fontSize: scale[size], lineHeight: scale.baseLine },
+          { fontSize: scale[size], lineHeight: scale.titleLine },
+          { fontSize: scale[size], lineHeight: scale.numberLine },
+        ],
+        `${base} ${size}`,
+      );
+      // A row's quiet line under its title: 19 at scale 1, grown as every size is.
+      assert.deepEqual(textOf(size, "smallPlus", scale), { fontSize: scale[size], lineHeight: scale.px(19) });
+    }
+  }
+  assert.deepEqual(textOf("smallPlus", "smallPlus", typeScale(undefined)), { fontSize: 13, lineHeight: 19 });
+});
+
+test("L10: at every Interface size Paseo offers, a text field's height and the search field's grow with its text, at the scale's base size", () => {
+  for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
+    const scale = typeScale(paseoSizes(base));
+    const grown = (n: number) => Math.round((n * base) / TYPE_BASE);
+    assert.deepEqual(fieldOf("field", scale), { height: grown(36), fontSize: scale.base }, String(base));
+    assert.deepEqual(fieldOf("search", scale), { height: grown(34), fontSize: scale.base }, String(base));
+  }
+  assert.deepEqual(
+    [fieldOf("field", typeScale(undefined)), fieldOf("search", typeScale(undefined))],
+    [
+      { height: 36, fontSize: 14 },
+      { height: 34, fontSize: 14 },
+    ],
+  );
+});
+
+test("L10: a text field's style keeps the scale's text size and height and the block's border over its caller's style, also where that style sets them to undefined", () => {
+  for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
+    const scale = typeScale(paseoSizes(base));
+    // Undefined is what the style type lets through for a key it refuses (`height?: never`).
+    const style = { flex: 1, height: undefined, minHeight: undefined, fontSize: undefined, borderColor: undefined };
+    assert.deepEqual(
+      fieldStyleOf(style, { borderColor: "red" }, scale),
+      { flex: 1, minHeight: undefined, borderColor: "red", ...fieldOf("field", scale) },
+      String(base),
+    );
+  }
 });

@@ -173,8 +173,8 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
       ],
       place.fn,
     );
-    // Before the name, beside it in one row.
-    const names = jsxIn(fn, "Text").filter((t) => t.children.includes(place.name));
+    // Before the name, beside it in one row: a text of the block's (a screen's) or of its own (visuals.tsx).
+    const names = [...jsxIn(fn, "Words"), ...jsxIn(fn, "Text")].filter((t) => t.children.includes(place.name));
     assert.equal(names.length, 1, place.fn);
     const name = names[0]!;
     assert.ok(mark.node.getStart() < name.node.getStart(), place.fn);

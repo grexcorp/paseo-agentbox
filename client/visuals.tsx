@@ -30,7 +30,7 @@ import {
   SMALL_RADIUS,
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
-import { typeScale, type TypeScale } from "./type-scale";
+import { textOf, typeScale, type TypeScale } from "./type-scale";
 import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
 import { SoftPart } from "./soft";
 
@@ -329,7 +329,7 @@ export function RowNotice({
         <Icon name={colors.icon} size={scale.base} color={colors.text} />
       </View>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.text, fontSize: scale.smallPlus, lineHeight: scale.px(19) }}>{text}</Text>
+        <Text style={{ color: colors.text, ...textOf("smallPlus", "smallPlus", scale) }}>{text}</Text>
         {open && details !== null ? (
           <Text
             style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, fontFamily: "monospace" }}
@@ -1154,19 +1154,4 @@ export function AccountPiece({
       ) : null}
     </View>
   );
-}
-
-/** A one-line text field of the dialogs and the Connections sheet, outlined in the danger color while what it holds is refused. */
-export function fieldStyle(theme: PluginTheme, error: boolean) {
-  const scale = typeScale(theme.fontSize);
-  return {
-    height: scale.px(36),
-    borderRadius: SMALL_RADIUS.field,
-    borderWidth: 1,
-    borderColor: error ? theme.colors.statusDanger : theme.colors.border,
-    backgroundColor: theme.colors.surface1,
-    color: theme.colors.foreground,
-    paddingHorizontal: 12,
-    fontSize: scale.base,
-  };
 }

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { PixelRatio, Pressable, Text, View } from "react-native";
+import { PixelRatio, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { sameData } from "../shared/same-data";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
@@ -69,7 +69,7 @@ import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { CORNERS, cardEdge, openEdge } from "./edges";
 import { PROJECT_MARK } from "./shapes";
-import { typeScale, type TypeScale } from "./type-scale";
+import { grow, SearchField, Words, type Grow } from "./words";
 import {
   AccountMark,
   AccountPiece,
@@ -109,7 +109,7 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
 interface Look {
   theme: PluginTheme;
   quiet: string;
-  scale: TypeScale;
+  scale: Grow;
   widths: ColumnSets;
 }
 
@@ -167,7 +167,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     : [];
   const change = editable ? (id: string) => setSheet(id) : undefined;
   // Paseo's Interface size, worked out once per drawing: the text and every width that holds text follow it.
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const compact = layout.compact || (width !== null && width < wideMin(scale, view.columns.routes !== null));
   const fits = width === null || width >= mapLeast(model, scale);
   const shown = shownView(views.chosen, compact, fits);
@@ -196,20 +196,18 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingHorizontal: 4 }}>
         <View style={{ flex: 1, gap: 4 }}>
-          <Text
+          <Words
+            theme={theme}
+            size="title"
+            line="title"
             accessibilityRole="header"
-            style={{
-              color: theme.colors.foreground,
-              fontSize: scale.title,
-              lineHeight: scale.titleLine,
-              fontWeight: "700",
-            }}
+            style={{ color: theme.colors.foreground, fontWeight: "700" }}
           >
             {TITLE_TEXT}
-          </Text>
-          <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>
+          </Words>
+          <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
             {CONNECTION_TEXTS.intro}
-          </Text>
+          </Words>
         </View>
         {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
       </View>
@@ -346,7 +344,7 @@ function RemovedCard({
   look: Look;
   onChange(id: string): void;
 }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   return (
     <AttentionCard theme={theme} lines="strong" tone="neutral">
       <SettingsRow label={CONNECTION_TEXTS.removedTitle} hint={CONNECTION_TEXTS.removedHint} />
@@ -362,10 +360,12 @@ function RemovedCard({
           }}
         >
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scale.base }}>
+            <Words theme={theme} size="base" numberOfLines={1} style={{ color: theme.colors.foreground }}>
               {row.label}
-            </Text>
-            <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.left}</Text>
+            </Words>
+            <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+              {row.left}
+            </Words>
           </View>
           <ChangeButton title={row.label} theme={theme} onPress={() => onChange(row.id)} />
         </View>
@@ -426,21 +426,22 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text
+        <Words
+          theme={theme}
+          size={unreadable ? "smallPlus" : "number"}
+          line="number"
           style={{
             color: tile.chosen ? surface0 : unreadable ? quiet : foreground,
-            fontSize: unreadable ? scale.smallPlus : scale.number,
-            lineHeight: scale.numberLine,
             fontWeight: unreadable ? "400" : "700",
           }}
         >
           {tile.value}
-        </Text>
+        </Words>
         {tile.attention ? <LookMark size={scale.px(18)} theme={theme} /> : null}
       </View>
-      <Text style={{ color: tile.chosen ? surface0 : quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
+      <Words theme={theme} size="smallPlus" line="small" style={{ color: tile.chosen ? surface0 : quiet }}>
         {tile.label}
-      </Text>
+      </Words>
     </Pressable>
   );
 }
@@ -468,44 +469,18 @@ function Search({
   look: Look;
   onChange(text: string): void;
 }) {
-  const { theme, quiet, scale } = look;
-  const [focused, setFocused] = useState(false);
+  const { theme, scale } = look;
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        alignSelf: "flex-end",
-        width: compact ? "100%" : scale.px(SEARCH_WIDTH),
-        maxWidth: "100%",
-        height: scale.px(34),
-        paddingHorizontal: 12,
-        borderRadius: 9999,
-        borderWidth: 1,
-        borderColor: focused ? theme.colors.foreground : theme.colors.border,
-        // Focus shows on the round edge, a step stronger, without moving anything.
-        outlineWidth: focused ? 1 : 0,
-        outlineStyle: "solid",
-        outlineColor: theme.colors.foreground,
-        backgroundColor: theme.colors.surface1,
-      }}
-    >
-      <Icon name="Search" size={scale.px(14)} color={quiet} />
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder={CONNECTION_TEXTS.search}
-        placeholderTextColor={quiet}
-        accessibilityLabel={CONNECTION_TEXTS.search}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        // No square outline inside the round field on the web; the field shows the focus.
-        style={{ flex: 1, color: theme.colors.foreground, fontSize: scale.base, outlineWidth: 0 }}
-      />
-    </View>
+    <SearchField
+      theme={theme}
+      width={compact ? "100%" : scale.px(SEARCH_WIDTH)}
+      value={value}
+      onChangeText={onChange}
+      placeholder={CONNECTION_TEXTS.search}
+      accessibilityLabel={CONNECTION_TEXTS.search}
+      autoCapitalize="none"
+      autoCorrect={false}
+    />
   );
 }
 
@@ -516,15 +491,12 @@ function AccountTag({ part, look, strong = false }: { part: AccountPart; look: L
 
 /** A box's state word with its dot, as the Boxes tab draws it; without a dot, quiet words (cut to one line in a column). */
 function BoxTag({ box, look, oneLine = false }: { box: BoxPart; look: Look; oneLine?: boolean }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   if (box.dot !== null) return <StateLine word={box.word} dot={box.dot} theme={theme} />;
   return (
-    <Text
-      numberOfLines={oneLine ? 1 : undefined}
-      style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}
-    >
+    <Words theme={theme} size="smallPlus" line="small" numberOfLines={oneLine ? 1 : undefined} style={{ color: quiet }}>
       {box.word}
-    </Text>
+    </Words>
   );
 }
 
@@ -536,10 +508,12 @@ function Cell({ width, grow = false, children }: { width: number; grow?: boolean
 
 /** The quiet line naming the columns above the rows, wide layout only; a column left out is left out here too. */
 function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
-  const { quiet, scale } = look;
+  const { theme, quiet } = look;
   const wide = look.widths.wide;
   const label = (text: string) => (
-    <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{text}</Text>
+    <Words theme={theme} size="small" style={{ color: quiet, fontWeight: "600" }}>
+      {text}
+    </Words>
   );
   return (
     <View
@@ -581,7 +555,7 @@ function ListSection({
   onJump(jump: Jump): void;
   children: ReactNode;
 }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   return (
     <View style={{ gap: 10, marginTop: 6 }}>
       <View
@@ -598,13 +572,15 @@ function ListSection({
         {section.mark !== null ? (
           <AccountTag part={{ mark: section.mark, name: section.title }} look={look} strong />
         ) : (
-          <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+          <Words theme={theme} size="base" style={{ color: theme.colors.foreground, fontWeight: "600" }}>
             {section.title}
-          </Text>
+          </Words>
         )}
         <CountPill count={section.rows.length} accessibilityLabel={section.count} theme={theme} />
         {section.extra !== null ? (
-          <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{section.extra}</Text>
+          <Words theme={theme} size="smallPlus" style={{ color: quiet }}>
+            {section.extra}
+          </Words>
         ) : null}
       </View>
       {section.notice !== null ? (
@@ -618,9 +594,9 @@ function ListSection({
             paddingHorizontal: 4,
           }}
         >
-          <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine, flexShrink: 1 }}>
+          <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet, flexShrink: 1 }}>
             {section.notice.text}
-          </Text>
+          </Words>
           <View style={{ marginLeft: "auto" }}>
             <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
           </View>
@@ -677,7 +653,7 @@ function ProjectLine({
   /** Opens a project's sheet "Change"; absent while nothing can be changed here. */
   onChange?(id: string): void;
 }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   const more = row.more;
   const cols = look.widths[compact ? "compact" : "wide"];
   const shape = compact ? "compact" : "wide";
@@ -687,20 +663,22 @@ function ProjectLine({
   const title = (
     <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
       <ProjectMark id={row.id} refs={refs} theme={theme} />
-      <Text
+      <Words
+        theme={theme}
+        size="base"
         numberOfLines={compact ? 2 : 1}
-        style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}
+        style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontWeight: "600" }}
       >
         {row.title}
-      </Text>
+      </Words>
     </View>
   );
   const services =
     row.services !== null ? (
       <Cell width={cols.services} grow={compact}>
-        <Text numberOfLines={1} style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>
+        <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ color: quiet }}>
           {row.services}
-        </Text>
+        </Words>
       </Cell>
     ) : null;
   // The routes' count after the slot of the mark of a route that needs a look, kept empty without one.
@@ -708,12 +686,9 @@ function ProjectLine({
     row.routes !== null ? (
       <Cell width={cols.routes} grow={compact}>
         <View style={{ width: ROUTE_MARK }}>{row.routes.attention ? <LookMark size={12} theme={theme} /> : null}</View>
-        <Text
-          numberOfLines={1}
-          style={{ flexShrink: 1, color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}
-        >
+        <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ flexShrink: 1, color: quiet }}>
           {row.routes.word}
-        </Text>
+        </Words>
       </Cell>
     ) : null;
   const cells = (
@@ -885,7 +860,9 @@ function MoreDetails({
                 <Chip key={chip} text={chip} theme={theme} />
               ))}
               {more.services.none !== null ? (
-                <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{more.services.none}</Text>
+                <Words theme={theme} size="smallPlus" style={{ color: quiet }}>
+                  {more.services.none}
+                </Words>
               ) : null}
             </>
           ),
@@ -908,27 +885,25 @@ function MoreDetails({
 
 /** A route's line in More: the other project with its mark (or what the line says without one), and why the route does not work under it. */
 function RouteValue({ line, refs, look }: { line: MoreRoute; refs: ProjectRefs; look: Look }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   return (
     <>
       {line.partner !== null ? (
         <ProjectName project={{ id: line.partner.id, name: line.partner.title }} refs={refs} theme={theme} value />
       ) : (
-        <Text
-          style={{
-            flexShrink: 1,
-            color: line.pill === null ? quiet : theme.colors.foreground,
-            fontSize: scale.smallPlus,
-            lineHeight: scale.smallLine,
-          }}
+        <Words
+          theme={theme}
+          size="smallPlus"
+          line="small"
+          style={{ flexShrink: 1, color: line.pill === null ? quiet : theme.colors.foreground }}
         >
           {line.text}
-        </Text>
+        </Words>
       )}
       {line.reason !== null ? (
-        <Text style={{ flexBasis: "100%", color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>
+        <Words theme={theme} size="small" line="small" style={{ flexBasis: "100%", color: quiet }}>
           {line.reason}
-        </Text>
+        </Words>
       ) : null}
     </>
   );
@@ -936,7 +911,6 @@ function RouteValue({ line, refs, look }: { line: MoreRoute; refs: ProjectRefs; 
 
 /** A service or bundle name as a small tag, on one line: it never shrinks, so its words never wrap inside it. */
 function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
     <View
       style={{
@@ -949,7 +923,9 @@ function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
         paddingVertical: 2,
       }}
     >
-      <Text style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>
+      <Words theme={theme} size="small" line="small" style={{ color: theme.colors.foreground }}>
+        {text}
+      </Words>
     </View>
   );
 }
@@ -974,16 +950,18 @@ function PickLine({ row, refs, look, onPress }: { row: PickRow; refs: ProjectRef
       <View style={{ flex: 1, gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
           <ProjectMark id={row.id} refs={refs} theme={theme} />
-          <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+          <Words theme={theme} size="base" style={{ flexShrink: 1, color: theme.colors.foreground, fontWeight: "600" }}>
             {row.title}
-          </Text>
+          </Words>
         </View>
         {row.services !== null ? (
-          <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{row.services}</Text>
+          <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet }}>
+            {row.services}
+          </Words>
         ) : null}
         {row.account !== null ? <AccountTag part={row.account} look={look} /> : null}
       </View>
-      <Icon name="ChevronRight" size={scale.base} color={quiet} />
+      <Icon name="ChevronRight" size={scale.px(14)} color={quiet} />
     </Pressable>
   );
 }
@@ -1026,12 +1004,15 @@ function RouteLine({
         >
           <RouteEnd end={row.from} refs={refs} look={look} />
           {row.within ? (
-            <Text
+            <Words
+              theme={theme}
+              size="smallPlus"
+              line="small"
               numberOfLines={1}
-              style={{ flexShrink: 0, color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}
+              style={{ flexShrink: 0, color: quiet }}
             >
               {CONNECTION_TEXTS.within.toLowerCase()}
-            </Text>
+            </Words>
           ) : (
             <>
               <Icon name="ArrowRight" size={scale.px(14)} color={quiet} />
@@ -1039,7 +1020,9 @@ function RouteLine({
             </>
           )}
         </View>
-        <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.hint}</Text>
+        <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+          {row.hint}
+        </Words>
       </View>
       <View style={phone ? { marginRight: "auto" } : {}}>
         <RoutePill pill={row.pill} align={phone ? "flex-start" : "flex-end"} theme={theme} />
@@ -1053,16 +1036,18 @@ function RouteLine({
 
 /** One project of a route: its mark and its name in 14/600, cut to one line (a project Paseo no longer lists by its ID, its mark's slot empty). */
 function RouteEnd({ end, refs, look }: { end: End; refs: ProjectRefs; look: Look }) {
-  const { theme, scale } = look;
+  const { theme } = look;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
       <ProjectMark id={end.id} refs={refs} theme={theme} />
-      <Text
+      <Words
+        theme={theme}
+        size="base"
         numberOfLines={1}
-        style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}
+        style={{ flexShrink: 1, color: theme.colors.foreground, fontWeight: "600" }}
       >
         {end.title}
-      </Text>
+      </Words>
     </View>
   );
 }
@@ -1077,7 +1062,7 @@ function ViewSwitch({
   look: Look;
   onChoose(view: ConnectionsView): void;
 }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   const { foreground, surface0, surface1, border } = theme.colors;
   return (
     <View
@@ -1107,16 +1092,14 @@ function ViewSwitch({
             backgroundColor: chosen === view ? foreground : "transparent",
           }}
         >
-          <Text
-            style={{
-              color: chosen === view ? surface0 : quiet,
-              fontSize: scale.smallPlus,
-              lineHeight: scale.smallLine,
-              fontWeight: chosen === view ? "600" : "400",
-            }}
+          <Words
+            theme={theme}
+            size="smallPlus"
+            line="small"
+            style={{ color: chosen === view ? surface0 : quiet, fontWeight: chosen === view ? "600" : "400" }}
           >
             {CONNECTION_TEXTS.views[view]}
-          </Text>
+          </Words>
         </Pressable>
       ))}
     </View>
@@ -1167,22 +1150,23 @@ function MapPanel({
     >
       <View style={{ flexDirection: "row" }}>
         {map.columns.map((column) => (
-          <Text
+          <Words
+            theme={theme}
+            size="small"
+            line="small"
             key={column.key}
             accessibilityRole="header"
             style={{
               flex: MAP.share[column.key],
               marginLeft: gaps[column.key],
               color: quiet,
-              fontSize: scale.small,
-              lineHeight: scale.smallLine,
               fontWeight: "600",
               letterSpacing: 0.6,
               textTransform: "uppercase",
             }}
           >
             {column.title}
-          </Text>
+          </Words>
         ))}
       </View>
       <View>
@@ -1221,7 +1205,9 @@ function MapPanel({
         {map.legend.box !== null ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <StateDot dot="on" theme={theme} />
-            <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{map.legend.box}</Text>
+            <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+              {map.legend.box}
+            </Words>
           </View>
         ) : null}
         <LegendLine color={quiet} label={map.legend.uses} look={look} />
@@ -1231,7 +1217,9 @@ function MapPanel({
           {map.clear !== null ? (
             <Button kind="plain" label={map.clear} onPress={onClear} theme={theme} />
           ) : (
-            <Text style={{ color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine }}>{map.hint}</Text>
+            <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet }}>
+              {map.hint}
+            </Words>
           )}
         </View>
       </View>
@@ -1241,12 +1229,14 @@ function MapPanel({
 
 /** A line of the map's legend: a short stroke in a line's colour and what it means; nothing without words (no route drawn). */
 function LegendLine({ color, label, look }: { color: string; label: string | null; look: Look }) {
-  const { quiet, scale } = look;
+  const { theme, quiet } = look;
   if (label === null) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <View style={{ width: 18, height: MAP.line.strong, borderRadius: MAP.line.strong, backgroundColor: color }} />
-      <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{label}</Text>
+      <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+        {label}
+      </Words>
     </View>
   );
 }
@@ -1421,20 +1411,23 @@ function MapNodeButton({
         {node.mark !== null ? <AccountMark mark={node.mark} theme={theme} /> : null}
         {dots ? node.dot !== null ? <StateDot dot={node.dot} theme={theme} /> : <View style={{ width: 8 }} /> : null}
         {node.kind === "project" ? <ProjectMark id={node.key} refs={refs} theme={theme} /> : null}
-        <Text
+        <Words
+          theme={theme}
+          size="base"
           numberOfLines={1}
           style={{
             flex: 1,
             minWidth: 0,
             color: theme.colors.foreground,
-            fontSize: scale.base,
             fontWeight: node.kind === "service" ? "400" : "600",
           }}
         >
           {node.label}
-        </Text>
+        </Words>
         {node.count !== null ? (
-          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{node.count}</Text>
+          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+            {node.count}
+          </Words>
         ) : null}
         {node.within !== null ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -1471,21 +1464,22 @@ function MapNodeButton({
 
 /** What a column says instead of its nodes: still loading, the list's sentence with its jump, or that there is none. */
 function ColumnNote({ column, look, onJump }: { column: MapColumn; look: Look; onJump(jump: Jump): void }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   const note = column.note!;
   return (
     <View style={{ gap: 4, alignItems: "flex-start" }}>
-      <Text
-        style={{
-          color: note.jump === null ? quiet : theme.colors.foreground,
-          fontSize: scale.smallPlus,
-          lineHeight: scale.smallLine,
-        }}
+      <Words
+        theme={theme}
+        size="smallPlus"
+        line="small"
+        style={{ color: note.jump === null ? quiet : theme.colors.foreground }}
       >
         {note.text}
-      </Text>
+      </Words>
       {note.hint !== null ? (
-        <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{note.hint}</Text>
+        <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+          {note.hint}
+        </Words>
       ) : null}
       {note.jump !== null ? <JumpButton jump={note.jump} theme={theme} onJump={onJump} /> : null}
     </View>
@@ -1526,13 +1520,13 @@ function NoticeCard({
         }}
       >
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: look.scale.px(220), gap: 2 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: look.scale.base, lineHeight: look.scale.baseLine }}>
+          <Words theme={look.theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
             {text}
-          </Text>
+          </Words>
           {hint !== undefined ? (
-            <Text style={{ color: look.quiet, fontSize: look.scale.smallPlus, lineHeight: look.scale.smallLine }}>
+            <Words theme={look.theme} size="smallPlus" line="small" style={{ color: look.quiet }}>
               {hint}
-            </Text>
+            </Words>
           ) : null}
         </View>
         {jump !== undefined && onJump !== undefined ? (
@@ -1562,7 +1556,7 @@ function MapCardView({
   onJump(jump: Jump): void;
   onChange?(id: string): void;
 }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   const shape = PROJECT_CARD.wide;
   const head = (children: ReactNode) => (
     <View
@@ -1581,7 +1575,9 @@ function MapCardView({
     </View>
   );
   const title = (
-    <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{card.title}</Text>
+    <Words theme={theme} size="base" style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+      {card.title}
+    </Words>
   );
   const frame = {
     ...openEdge(theme),
@@ -1613,7 +1609,11 @@ function MapCardView({
         <>
           {card.mark !== null ? <AccountTag part={{ mark: card.mark, name: card.title }} look={look} strong /> : title}
           <CountPill count={card.chips.length} accessibilityLabel={card.count} theme={theme} />
-          {card.extra !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{card.extra}</Text> : null}
+          {card.extra !== null ? (
+            <Words theme={theme} size="smallPlus" style={{ color: quiet }}>
+              {card.extra}
+            </Words>
+          ) : null}
           <View style={{ marginLeft: "auto" }}>
             <JumpButton jump={card.jump} theme={theme} onJump={onJump} />
           </View>
@@ -1639,7 +1639,11 @@ function MapCardView({
             <Chip text={chip.title} theme={theme} />
           </Pressable>
         ))}
-        {card.empty !== null ? <Text style={{ color: quiet, fontSize: scale.smallPlus }}>{card.empty}</Text> : null}
+        {card.empty !== null ? (
+          <Words theme={theme} size="smallPlus" style={{ color: quiet }}>
+            {card.empty}
+          </Words>
+        ) : null}
       </View>
     </View>
   );

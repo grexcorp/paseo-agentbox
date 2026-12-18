@@ -1131,7 +1131,7 @@ test("a count and what follows it: the count pill, then what follows as its own 
   for (const name of ["ListSection", "MapCardView"]) {
     const holder = functionIn("client/connections-screen.tsx", name);
     assert.equal(jsxIn(holder, "CountPill").length, 1, name);
-    const extra = jsxIn(holder, "Text").filter((t) => t.children.some((c) => c.endsWith(".extra}")));
+    const extra = jsxIn(holder, "Words").filter((t) => t.children.some((c) => c.endsWith(".extra}")));
     assert.equal(extra.length, 1, name);
   }
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
@@ -1293,11 +1293,11 @@ function phoneCheck(screen: string): void {
   );
   const search = returnedJsx(screenFunction(screen, "Search"));
   assert.deepEqual(
-    search.map((root) => styleOf(root.values.get("style")).get("width")),
-    ['compact ? "100%" : scale.px(SEARCH_WIDTH)'],
+    search.map((root) => [root.tag, root.attributes.get("width")]),
+    [["SearchField", 'compact ? "100%" : scale.px(SEARCH_WIDTH)']],
   );
   assert.deepEqual(
-    holding(screenFunction(screen, "ProjectLine"), "Text", ["{row.title}"]).map((t) =>
+    holding(screenFunction(screen, "ProjectLine"), "Words", ["{row.title}"]).map((t) =>
       t.attributes.get("numberOfLines"),
     ),
     ["compact ? 2 : 1"],
@@ -1312,16 +1312,10 @@ function unreadableTileCheck(screen: string): void {
     returnedJsx(tile).map((root) => root.attributes.get("accessibilityLabel")),
     ["CONNECTION_TEXTS.tileLabel(tile)"],
   );
-  const value = holding(tile, "Text", ["{tile.value}"]).map((t) => styleOf(t.values.get("style")));
+  const value = holding(tile, "Words", ["{tile.value}"]);
   assert.deepEqual(
-    value.map((style) => ["color", "fontSize", "lineHeight"].map((key) => style.get(key))),
-    [
-      [
-        "tile.chosen ? surface0 : unreadable ? quiet : foreground",
-        "unreadable ? scale.smallPlus : scale.number",
-        "scale.numberLine",
-      ],
-    ],
+    value.map((t) => [styleOf(t.values.get("style")).get("color"), t.attributes.get("size"), t.attributes.get("line")]),
+    [["tile.chosen ? surface0 : unreadable ? quiet : foreground", 'unreadable ? "smallPlus" : "number"', '"number"']],
   );
 }
 
@@ -1340,7 +1334,7 @@ test("the Connections screen's layout checks read code, not text: a rule kept on
       "const below = cols.servicesBelow && (row.box !== null || row.account !== null);",
       "const below = false;",
     ],
-    ["phone", phoneCheck, 'width: compact ? "100%" : scale.px(SEARCH_WIDTH),', "width: scale.px(SEARCH_WIDTH),"],
+    ["phone", phoneCheck, 'width={compact ? "100%" : scale.px(SEARCH_WIDTH)}', "width={scale.px(SEARCH_WIDTH)}"],
     ["tile", unreadableTileCheck, 'const unreadable = tile.state === "unreadable";', "const unreadable = false;"],
   ];
   for (const [, check] of cases) check(screen);
@@ -1694,7 +1688,9 @@ test("the tab leaves room below its last card, so Paseo's own Details heading do
 });
 
 test("the search field shows focus on its round edge, not as a square outline inside it", () => {
-  const search = component("Search");
+  // The tab's search is the search field block.
+  assert.match(component("Search"), /<SearchField\b/);
+  const search = component("SearchField", "words.tsx");
   // The input itself draws no outline on the web ...
   assert.match(search, /<TextInput[^]*?style=\{\{[^}]*outlineWidth: 0[^}]*\}\}/);
   // ... the round field does, while the input has focus.
@@ -2212,12 +2208,13 @@ test("each kind of row is drawn by its own line, which takes that kind alone: a 
   const end = screenFunction(SCREEN(), "RouteEnd");
   assert.deepEqual(jsxIn(end, "ProjectMark").length, 1);
   assert.deepEqual(
-    jsxIn(end, "Text").map((t) => [
+    jsxIn(end, "Words").map((t) => [
       t.attributes.get("numberOfLines"),
-      objectOf(t.values.get("style")).get("fontSize"),
+      t.attributes.get("size"),
+      t.attributes.get("line"),
       objectOf(t.values.get("style")).get("fontWeight"),
     ]),
-    [["1", "scale.base", '"600"']],
+    [["1", '"base"', undefined, '"600"']],
   );
   assert.ok(jsxIn(route).some((e) => e.attributes.get("accessibilityLabel") === "row.title"));
 });

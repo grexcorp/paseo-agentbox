@@ -14,7 +14,7 @@ import {
   PROJECT_CARD_RADIUS,
   SMALL_RADIUS,
 } from "../client/shapes";
-import { typeScale } from "../client/type-scale";
+import { textOf, typeScale } from "../client/type-scale";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import {
@@ -759,19 +759,26 @@ test("L8: the map card's count and a list section's count are the count pill, an
   assert.doesNotMatch(card, />\s*\{card\.count\}\s*</);
   // A group's count after its title is the same pill.
   assert.match(component("FoldingSection", "visuals.tsx"), /<CountPill count=\{count\} theme=\{theme\} \/>/);
-  // The node's name: one fontSize (the scale's base, 14 at Paseo's default), weight 600 but for a service, and nothing
-  // spread in to change it.
+  // The node's name: one size (the scale's base, 14 at Paseo's default) and no line height of its own, weight 600 but
+  // for a service, and nothing spread in to change it.
   const screen = parseSource("connections-screen.tsx", component("MapNodeButton"));
   const named = nodesIn(screen).filter(
     (n): n is ts.JsxElement =>
       ts.isJsxElement(n) &&
-      n.openingElement.tagName.getText() === "Text" &&
+      n.openingElement.tagName.getText() === "Words" &&
       n.children.some((c) => c.getText() === "{node.label}"),
   );
   assert.equal(named.length, 1);
-  const style = named[0]!.openingElement.attributes.properties.find(
-    (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === "style",
+  const attributes = named[0]!.openingElement.attributes.properties;
+  const attribute = (name: string) =>
+    attributes.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
+  assert.equal(attribute("size")?.initializer?.getText(), '"base"');
+  assert.equal(attribute("line"), undefined);
+  assert.ok(
+    attributes.every((p) => ts.isJsxAttribute(p)),
+    "nothing spread into the name",
   );
+  const style = attribute("style");
   const value =
     style?.initializer !== undefined && ts.isJsxExpression(style.initializer)
       ? style.initializer.expression
@@ -782,9 +789,9 @@ test("L8: the map card's count and a list section's count are the count pill, an
   );
   assert.deepEqual(
     props.filter((p) => /^(fontSize|fontWeight|\.\.\.)/.test(p)),
-    ["fontSize: scale.base", 'fontWeight: node.kind === "service" ? "400" : "600"'],
+    ['fontWeight: node.kind === "service" ? "400" : "600"'],
   );
-  assert.equal(ONE.base, 14);
+  assert.deepEqual(textOf("base", undefined, ONE), { fontSize: 14 });
 });
 
 /** The text sizes `client/visuals.tsx` exported before the type scale; no client file declares or imports one again. */
@@ -931,31 +938,42 @@ test("L10: every text size and line height in client/ comes from the type scale 
     files.flatMap((file) => handTypeSizes(program, file)),
     [],
   );
-  // The pieces and screens that draw text read the scale from the theme they are given, so they redraw at a new size.
+  // The pieces that draw text read the scale from the theme they are given, so they redraw at a new size; the screens
+  // draw their text through the text block (`Words`), which does the same.
+  for (const file of ["visuals.tsx", "words.tsx"]) {
+    const code = readFileSync(join(CLIENT, file), "utf8");
+    assert.ok(code.includes("typeScale(theme.fontSize)"), file);
+    assert.ok(
+      nodesIn(parseSource(file, code)).some(
+        (n) =>
+          (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && propertyName(n.name) === "fontSize",
+      ),
+      file,
+    );
+  }
   for (const file of [
-    "visuals.tsx",
     "boxes-screen.tsx",
     "connections-screen.tsx",
     "sb-runs-screen.tsx",
     "sb-messages-screen.tsx",
     "sb-threads-screen.tsx",
-  ]) {
-    const code = readFileSync(join(CLIENT, file), "utf8");
-    assert.ok(code.includes("typeScale(theme.fontSize)"), file);
+  ])
     assert.ok(
-      nodesIn(parseSource(file, code)).some((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "fontSize"),
+      jsxIn(clientFile(program, file), "Words").some((text) => text.attributes.get("theme") === "theme"),
       file,
     );
-  }
 });
 
+/** The text field and the field blocks a screen draws instead. */
+const FIELDS = ["TextInput", "Field", "SearchField"];
+
 /**
- * Where a client file gives a text field a height that does not grow with its text: a `height` or `minHeight` of a
- * `TextInput`'s style or of the style of the element that holds it, that holds a number or a name of a fixed one
- * outside the type scale's `px` (`TypeScale.px`, by the declaration it stands for). A style is followed with the type
- * checker through spreads, both sides of a choice, a style returned by a function of the press state, a const and a
- * function that returns one (`fieldStyle`); a name of a number through the variables it names. Anything inside `px`
- * grows.
+ * Where a client file gives a text field a height that does not grow with its text: a `height`, `minHeight` or
+ * `maxHeight` of the style of a `TextInput` or of a field block (`Field`, `SearchField`, `client/words.tsx`) or of the
+ * element that holds it, that holds a number or a name of a fixed one outside the type scale's `px` (`TypeScale.px`,
+ * by the declaration it stands for). A style is followed with the type checker through spreads, both sides of a
+ * choice, a style returned by a function of the press state, a const and a function that returns one; a name of a
+ * number through the variables it names. Anything inside `px` grows.
  */
 function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
   const checker = program.getTypeChecker();
@@ -999,7 +1017,7 @@ function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
     return [];
   };
   const found: string[] = [];
-  for (const field of jsxIn(file, "TextInput")) {
+  for (const field of FIELDS.flatMap((tag) => jsxIn(file, tag))) {
     const holder = field.node.parent;
     const held = ts.isJsxElement(holder) ? jsx(holder).values.get("style") : undefined;
     for (const style of [...styles(field.values.get("style"), 0), ...styles(held, 0)]) {
@@ -1011,7 +1029,7 @@ function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
             ? p.name
             : undefined;
         if (
-          (key === "height" || key === "minHeight") &&
+          (key === "height" || key === "minHeight" || key === "maxHeight") &&
           value !== undefined &&
           fixed(value, 0) &&
           !found.includes(at(p))
@@ -1026,7 +1044,7 @@ function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
 /** Each source held as a file of its own beside the client's, in one program, and what the field height check finds in each. */
 function fieldHeightsIn(bodies: readonly string[]): string[][] {
   const imports =
-    'import { View } from "react-native";\nimport { TextInput } from "@getpaseo/plugin/client/ui";\nimport { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\n';
+    'import { View } from "react-native";\nimport { TextInput } from "@getpaseo/plugin/client/ui";\nimport { typeScale } from "./type-scale";\nimport { Field, SearchField } from "./words";\nconst scale = typeScale(undefined);\ndeclare const theme: import("@getpaseo/plugin").PluginTheme;\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l10-field-${i}.tsx`), imports + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) =>
@@ -1060,6 +1078,16 @@ test("L10: the field height check finds a text field whose height does not grow 
       "const fake = { px: (n: number) => n };\nconst a = <TextInput style={{ height: fake.px(36) }} />;",
       ["height: fake.px(36)"],
     ],
+    // A maximum height that does not grow clamps the field at a large Interface size.
+    [
+      'const a = <View style={{ maxHeight: 34 }}><TextInput style={{ "maxHeight": 36 }} /></View>;',
+      ['"maxHeight": 36', "maxHeight: 34"],
+    ],
+    // A field block held by a view of a fixed height.
+    [
+      'const a = <View style={{ height: 34 }}><Field theme={theme} error={false} /></View>;\nconst b = <View style={{ minHeight: 30 }}><SearchField theme={theme} width="100%" /></View>;',
+      ["height: 34", "minHeight: 30"],
+    ],
   ];
   assert.deepEqual(
     fieldHeightsIn(cases.map(([body]) => body)),
@@ -1074,8 +1102,10 @@ test("L10: every text field in client/ grows with its text: its height and its h
     files.flatMap((file) => fixedFieldHeights(program, file)),
     [],
   );
-  // The fields the check read (their parents set by the checker): the search and the Boxes dialogs'.
-  assert.ok(files.reduce((sum, file) => sum + jsxIn(file, "TextInput").length, 0) >= 5);
+  // The fields the check read (their parents set by the checker): the two text fields of the field blocks, and the
+  // search and the fields of the Boxes dialogs and the Connections sheet, drawn with them.
+  const count = (tag: string) => files.reduce((sum, file) => sum + jsxIn(file, tag).length, 0);
+  assert.deepEqual([count("TextInput"), count("Field") + count("SearchField") >= 6], [2, true]);
 });
 
 /** Pieces a person can press or focus. */
