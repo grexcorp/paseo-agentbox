@@ -1433,7 +1433,7 @@ test("L12: a screen reaches no radius and no card line: the raw radii and the li
  */
 function refusalsOf(forms: ReadonlyArray<{ body: string; at?: string }>): string[] {
   const head =
-    'import { Animated, View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\nimport { Field, SearchField, Words, grow } from "./words";\ndeclare const theme: PluginTheme;\ndeclare const odd: boolean;\n';
+    'import { View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\nimport { Field, SearchField, Words, grow } from "./words";\ndeclare const theme: PluginTheme;\ndeclare const odd: boolean;\n';
   const files = forms.map(({ body }, i) => [join(CLIENT, `l10-screen-${i}.tsx`), head + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path, code], i) => {
@@ -1459,7 +1459,7 @@ function refusalsOf(forms: ReadonlyArray<{ body: string; at?: string }>): string
   });
 }
 
-test("L10: in a screen, the allowlist or the type checker refuses each form of the L10 checks' self-tests but Animated.Text and a field in a view of a fixed height; a field's size or height set to undefined is let through", () => {
+test("L10: in a screen, the allowlist or the type checker refuses each form of the L10 checks' self-tests but a field held by a view or a Pressable of a fixed height; a field's size or height set to undefined is let through", () => {
   const words = (style: string) => `<Words theme={theme} size="small" style={${style}}>x</Words>`;
   const field = (style: string) => `<Field theme={theme} error={false} style={${style}} />`;
   const cases: Array<[string | { body: string; at?: string }, "allowlist" | "type" | "none"]> = [
@@ -1470,8 +1470,13 @@ test("L10: in a screen, the allowlist or the type checker refuses each form of t
       },
       "none",
     ],
-    // Text and text field of their own, and the type scale itself, also through a removed size of visuals.tsx.
+    // Text and text field of their own, also an animated text (Animated is soft.tsx's alone, L12), and the type scale
+    // itself, also through a removed size of visuals.tsx.
     ['import { Text } from "react-native";\nexport const a = <Text style={{ fontSize: 12 }}>x</Text>;', "allowlist"],
+    [
+      'import { Animated } from "react-native";\nexport const a = <Animated.Text style={{ fontSize: 12 }}>x</Animated.Text>;',
+      "allowlist",
+    ],
     [
       'import { TextInput } from "@getpaseo/plugin/client/ui";\nexport const a = <View style={{ height: 34 }}><TextInput style={{ fontSize: 12 }} /></View>;',
       "allowlist",
@@ -1488,6 +1493,7 @@ test("L10: in a screen, the allowlist or the type checker refuses each form of t
       `const scale = grow(theme);\nexport const a = ${words("{ fontSize: scale.small + 1, lineHeight: scale.px(19) + 1 }")};`,
       "type",
     ],
+    [`const scale = grow(theme);\nexport const a = ${words("{ fontSize: odd ? scale.small : 12 }")};`, "type"],
     [`export const a = ${words('odd ? { color: "red" } : { fontSize: 12 }')};`, "type"],
     [`const s = { color: "red", fontSize: 12 };\nexport const a = ${words("s")};`, "type"],
     [`const fontSize = 13;\nexport const a = ${words("{ fontSize }")};`, "type"],
@@ -1525,16 +1531,14 @@ test("L10: in a screen, the allowlist or the type checker refuses each form of t
     ],
     [`const fake = { px: (n: number) => n };\nexport const a = ${field("{ height: fake.px(36) }")};`, "type"],
     [`export const a = ${field("{ fontSize: 12 }")};`, "type"],
-    // A field held by a view whose style is a function of the press state, as a Pressable's is.
-    [
-      `export const a = <View style={({ pressed }: { pressed: boolean }) => ({ height: pressed ? 34 : 35 })}>${field("{ flex: 1 }")}</View>;`,
-      "type",
-    ],
     // Let through, but no size: the field's own text size and height stand over its caller's style (fieldStyleOf).
     [`export const a = ${field("{ height: undefined, fontSize: undefined, maxHeight: undefined }")};`, "none"],
-    // Not refused, so the L10 checks stay: an animated text of react-native's `Animated` (which screens use for
-    // `Animated.View`), and a view of a fixed height that holds a field.
-    ["export const a = <Animated.Text style={{ fontSize: 12 }}>x</Animated.Text>;", "none"],
+    // Not refused, so the L10 checks stay: a field held by a view of a fixed height, or by a Pressable whose style, a
+    // function of the press state, sets a fixed height.
+    [
+      `import { Pressable } from "react-native";\nexport const a = <Pressable style={({ pressed }: { pressed: boolean }) => ({ height: pressed ? 34 : 35 })}>${field("{ flex: 1 }")}</Pressable>;`,
+      "none",
+    ],
     [
       `export const a = <View><View style={{ height: 34 }}><Field theme={theme} error={false} /></View><View style={{ minHeight: 30 }}><SearchField theme={theme} width="100%" /></View><View style={{ maxHeight: 34 }}><Field theme={theme} error={false} /></View></View>;`,
       "none",

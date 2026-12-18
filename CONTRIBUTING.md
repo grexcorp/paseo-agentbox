@@ -1200,7 +1200,7 @@ way.
   keeps Animated to client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is
   refused in a screen and in another building block", "L12: a screen reaches no radius and no card line: the raw radii
   and the line colours are refused in every form, the edges block passes", "L10: in a screen, the allowlist or the
-  type checker refuses each form of the L10 checks' self-tests but Animated.Text and a field in a view of a fixed
+  type checker refuses each form of the L10 checks' self-tests but a field held by a view or a Pressable of a fixed
   height; a field's size or height set to undefined is let through" (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
