@@ -6,7 +6,7 @@ import { useRpc, useSettings, type PluginScreenProps, type PluginSidebarItemProp
 import { Icon, ScrollView, SettingsRow, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { threadsRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
-import { strongerColors } from "./colors";
+import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_THREADS_KEY } from "./keys";
 import { useNav } from "./nav";
@@ -89,7 +89,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   // Finished starts folded; each section folds on this page only.
   const [folded, setFolded] = useState({ open: false, finished: true });
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
   const view = threadsView({
     values,
     loading: settings.status === "loading",
@@ -220,7 +220,7 @@ function Route({ line, refs, theme }: { line: ThreadLine; refs: ProjectRefs; the
       style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}
     >
       <ProjectName project={line.from} refs={refs} theme={theme} />
-      <Icon name="ArrowRight" size={scale.px(13)} color={strongerColors(theme.colors).quietText} />
+      <Icon name="ArrowRight" size={scale.px(13)} color={quietTextColor(theme.colors)} />
       <ProjectName project={line.to} refs={refs} theme={theme} />
     </View>
   );
@@ -244,7 +244,7 @@ function ThreadItem({
 }) {
   const phone = usePhone();
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
   const sizers = THREAD_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   const row = {
     flexDirection: "row",

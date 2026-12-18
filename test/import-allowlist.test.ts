@@ -368,6 +368,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "clock.ts",
     "colors.ts",
     "count.ts",
+    "edges.ts",
     "motion.ts",
     "route-pill.tsx",
     "shapes.ts",
@@ -474,11 +475,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "dotColor",
       "markColors",
       "meterColor",
+      "openCardEdge",
       "pillColors",
       "stateWordColor",
       "strongerColors",
     ],
     "client/connections-list.ts": ["RoutePill"],
+    "client/edges.ts": ["cardDivider", "cardEdge"],
     "client/motion.ts": ["glideFrom", "motionEasing", "partLook"],
     "client/sb-routes.ts": ["ROUTE_WORDS"],
     "client/settings-store.ts": ["useVaultSettings"],
@@ -486,11 +489,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ACCOUNT_MARK",
       "BUTTON",
       "CARD_RADIUS",
+      "MAP_NODE_RADIUS",
       "MORE_BLEED",
       "MORE_CHEVRON",
       "MORE_GAP",
       "MORE_LINE",
       "PHONE_MAX",
+      "PROJECT_CARD_RADIUS",
       "PROJECT_MARK",
       "SMALL_RADIUS",
       "moreLabel",
@@ -673,13 +678,11 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/colors.ts": [
       "ButtonKind",
       "Tone",
-      "cardLineColor",
       "mapLineColors",
       "markColors",
-      "openCardEdge",
       "pillColors",
+      "quietTextColor",
       "routeLineColor",
-      "strongerColors",
     ],
     "client/connection-test.tsx": ["connectionTestRows", "useConnectionTest"],
     "client/connections-choice.ts": ["ConnectionsView", "VIEWS", "shownView"],
@@ -772,6 +775,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/count.ts": ["count"],
     "client/credentials.tsx": ["CredentialsCard", "useCredentialStatus"],
     "client/dialog-write.ts": ["useDialogWrite"],
+    "client/edges.ts": ["CORNERS", "cardDivider", "cardEdge", "openEdge"],
     "client/draft.ts": [
       "Draft",
       "DraftState",
@@ -897,7 +901,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "resetOffered",
       "updateChanged",
     ],
-    "client/shapes.ts": ["ACCOUNT_MARK", "CARD_RADIUS", "PROJECT_MARK", "SMALL_RADIUS"],
+    "client/shapes.ts": ["ACCOUNT_MARK", "PROJECT_MARK"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
     "client/type-scale.ts": ["TypeScale", "typeScale"],
@@ -1364,4 +1368,56 @@ test("L12: the import allowlist keeps Animated to client/soft.tsx, the one home 
       [],
     );
   }
+});
+
+test("L12: a screen reaches no radius and no card line: the raw radii and the line colours are refused in every form, the edges block passes", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "card-radius.tsx",
+      `import { CARD_RADIUS } from "./shapes";\nexport const a = CARD_RADIUS;\n`,
+      "client/shapes.ts: CARD_RADIUS",
+    ],
+    [
+      "small-radius.tsx",
+      `import { SMALL_RADIUS as R } from "./shapes";\nexport const a = R.chip;\n`,
+      "client/shapes.ts: SMALL_RADIUS",
+    ],
+    [
+      "project-radius.tsx",
+      `import * as shapes from "./shapes";\nexport const a = shapes["PROJECT_CARD_RADIUS"].wide;\n`,
+      "client/shapes.ts: PROJECT_CARD_RADIUS",
+    ],
+    ["node-radius.tsx", `export const a = require("./shapes").MAP_NODE_RADIUS;\n`, "client/shapes.ts: MAP_NODE_RADIUS"],
+    [
+      "card-line.tsx",
+      `import { cardLineColor as edge } from "./colors";\nexport const a = edge;\n`,
+      "client/colors.ts: cardLineColor",
+    ],
+    [
+      "open-edge.tsx",
+      `export const a = import("./colors").then(({ openCardEdge }) => openCardEdge);\n`,
+      "client/colors.ts: openCardEdge",
+    ],
+    [
+      "stronger.tsx",
+      `export const a = async () => (await import("./colors")).strongerColors;\n`,
+      "client/colors.ts: strongerColors",
+    ],
+    ["edge-again.tsx", `export { CARD_RADIUS as R } from "./shapes";\n`, "client/shapes.ts: CARD_RADIUS"],
+  ];
+  assert.deepEqual(
+    refusedIn([
+      [
+        "edges-allowed.tsx",
+        `import { CORNERS, cardDivider, cardEdge, openEdge } from "./edges";\nimport { quietTextColor } from "./colors";\n` +
+          `export const a = [CORNERS.chip, cardDivider, cardEdge, openEdge, quietTextColor];\n`,
+      ],
+    ]),
+    [[]],
+  );
+  const found = refusedIn(cases.map(([name, code]) => [name, code]));
+  assert.deepEqual(
+    cases.flatMap(([name, , refused], i) => (found[i]!.includes(refused) ? [] : [`${name}: ${found[i]!.join(", ")}`])),
+    [],
+  );
 });

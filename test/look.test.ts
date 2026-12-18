@@ -6,8 +6,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { MAP, PROJECT_CARD } from "../client/connections-layout";
-import { CARD_RADIUS, MORE_LABEL, MORE_LINE, SMALL_RADIUS } from "../client/shapes";
+import {
+  CARD_RADIUS,
+  MAP_NODE_RADIUS,
+  MORE_LABEL,
+  MORE_LINE,
+  PROJECT_CARD_RADIUS,
+  SMALL_RADIUS,
+} from "../client/shapes";
 import { typeScale } from "../client/type-scale";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
@@ -532,16 +538,15 @@ test("L2: the summary line of Boxes, Scheduled runs and the threads screen: the 
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, a map node's, a map line's (its thickness, and a corner piece's size), a project card's (`CardShape`'s
- * radius, read from `PROJECT_CARD`), and a pill's 9999.
+ * shapes, a map node's, a project card's, a map line's (its thickness, and a corner piece's size), and a pill's 9999.
  */
 const RADII = new Set([
   "shapes.ts:CARD_RADIUS",
-  "connections-layout.ts:MAP.node.radius",
+  "shapes.ts:MAP_NODE_RADIUS",
   "connections-layout.ts:MAP.line.strong",
   "connections-map.ts:Piece.size",
 ]);
-const NAMED_SMALL = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
+const NAMED_RADII = /^shapes\.ts:(SMALL_RADIUS|PROJECT_CARD_RADIUS)\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
 function isScalePx(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
@@ -582,28 +587,11 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
       : ts.isPropertyAssignment(d)
         ? d.initializer
         : undefined;
-  const rootIs = (e: ts.Expression, at: string, depth: number): boolean => {
-    const x = unwrap(e);
-    if (depth > 12) return false;
-    if (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) return rootIs(x.expression, at, depth + 1);
-    const d = ts.isIdentifier(x) ? symbolOf(x)?.declarations?.[0] : undefined;
-    if (d === undefined) return false;
-    if (declaredAt(d) === at) return true;
-    const value = valueOf(d);
-    return value !== undefined && rootIs(value, at, depth + 1);
-  };
-  const fromSymbol = (symbol: ts.Symbol | undefined, access: ts.Expression | null, depth: number): boolean => {
+  const fromSymbol = (symbol: ts.Symbol | undefined, depth: number): boolean => {
     const d = symbol?.declarations?.[0];
     if (d === undefined || depth > 12) return false;
     const at = declaredAt(d);
-    if (at !== null && (RADII.has(at) || NAMED_SMALL.test(at))) return true;
-    if (at === "connections-layout.ts:CardShape.radius") {
-      return (
-        access !== null &&
-        (ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) &&
-        rootIs(access.expression, "connections-layout.ts:PROJECT_CARD", 0)
-      );
-    }
+    if (at !== null && (RADII.has(at) || NAMED_RADII.test(at))) return true;
     const value = valueOf(d);
     return value !== undefined && named(value, depth + 1);
   };
@@ -613,7 +601,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
     if (ts.isConditionalExpression(x)) return named(x.whenTrue, depth) && named(x.whenFalse, depth);
     if (ts.isCallExpression(x)) return isScalePx(checker, x) && named(x.arguments[0]!, depth);
     if (ts.isIdentifier(x) || ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))
-      return fromSymbol(symbolOf(x), x, depth);
+      return fromSymbol(symbolOf(x), depth);
     return false;
   };
   return nodesIn(file).flatMap((node) => {
@@ -624,8 +612,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
       if (/Radius/.test(key)) ok = named(node.initializer, 0);
     } else if (ts.isShorthandPropertyAssignment(node)) {
       key = node.name.text;
-      if (/Radius/.test(key))
-        ok = fromSymbol(resolved(checker, checker.getShorthandAssignmentValueSymbol(node)), null, 0);
+      if (/Radius/.test(key)) ok = fromSymbol(resolved(checker, checker.getShorthandAssignmentValueSymbol(node)), 0);
     } else if (ts.isJsxAttribute(node)) {
       key = node.name.getText();
       const value =
@@ -646,7 +633,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
 /** Each source held as a file of its own beside the client's, in one program, and the radii the check finds in each. */
 function radiiIn(bodies: readonly string[]): number[] {
   const imports =
-    'import { CARD_RADIUS, SMALL_RADIUS } from "./shapes";\nimport { MAP, PROJECT_CARD, type CardShape } from "./connections-layout";\n';
+    'import { CARD_RADIUS, MAP_NODE_RADIUS, PROJECT_CARD_RADIUS, SMALL_RADIUS } from "./shapes";\nimport { MAP } from "./connections-layout";\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l3-case-${i}.tsx`), imports + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) => handRadii(program, program.getSourceFile(path)!).length);
@@ -655,11 +642,11 @@ function radiiIn(bodies: readonly string[]): number[] {
 test("L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written", () => {
   const cases: [string, number][] = [
     [
-      "const a = { borderRadius: CARD_RADIUS, b: { borderRadius: 9999 }, c: { borderRadius: SMALL_RADIUS.dot }, d: { borderRadius: MAP.node.radius } };",
+      "const a = { borderRadius: CARD_RADIUS, b: { borderRadius: 9999 }, c: { borderRadius: SMALL_RADIUS.dot }, d: { borderRadius: MAP_NODE_RADIUS } };",
       0,
     ],
     [
-      'const card = PROJECT_CARD[Math.random() > 0.5 ? "compact" : "wide"];\nconst a = { borderRadius: card.radius, b: { borderRadius: PROJECT_CARD.wide.radius } };',
+      'const a = { borderRadius: PROJECT_CARD_RADIUS.wide, b: { borderRadius: PROJECT_CARD_RADIUS["compact"] }, c: { borderRadius: MAP.line.strong } };',
       0,
     ],
     [
@@ -672,14 +659,11 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
     ['const a = { borderTopLeftRadius: 12, "borderBottomRightRadius": 3 };', 2],
     ["const a = { ...{ borderRadius: 10 } };", 1],
     ["declare const corner: string;\nconst a = { [`border${corner}Radius`]: 6 };", 1],
-    // A shorthand, a look-alike `card.radius` or `piece.size`, another object typed as a project card, and a prop.
+    // A shorthand, a look-alike `card.radius`, `piece.size` or project card radius, and a prop.
     ["const borderRadius = 12;\nconst a = { borderRadius };", 1],
     ["const card = { radius: 12 };\nconst a = { borderRadius: card.radius };", 1],
     ["const piece = { size: 40 };\nconst a = { borderRadius: piece.size };", 1],
-    [
-      "const fake: CardShape = { radius: 12, paddingX: 0, paddingY: 0, minHeight: 0 };\nconst a = { borderRadius: fake.radius };",
-      1,
-    ],
+    ["const fake: { wide: number } = { wide: 12 };\nconst a = { borderRadius: fake.wide };", 1],
     ["declare function Image(props: { borderRadius: number }): null;\nconst a = <Image borderRadius={12} />;", 1],
     [
       'import { CARD_RADIUS as R } from "./shapes";\nconst a = { borderRadius: R, b: { borderRadius: true ? R : 6 } };',
@@ -687,7 +671,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
     ],
     // A small shape that grows with the text: the type scale's px of a named radius, and nothing else through px.
     [
-      'import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(SMALL_RADIUS.mark), b: { borderRadius: typeScale(undefined).px(MAP.node.radius) } };',
+      'import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(SMALL_RADIUS.mark), b: { borderRadius: typeScale(undefined).px(MAP_NODE_RADIUS) } };',
       0,
     ],
     [
@@ -709,7 +693,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
 
 test("L3: every card, tile, notice and the map card has the one radius of 8; a project card, a pill and a map node keep their own, small shapes are named", () => {
   assert.equal(CARD_RADIUS, 8);
-  assert.deepEqual([PROJECT_CARD.wide.radius, PROJECT_CARD.compact.radius, MAP.node.radius], [22, 20, 18]);
+  assert.deepEqual([PROJECT_CARD_RADIUS.wide, PROJECT_CARD_RADIUS.compact, MAP_NODE_RADIUS], [22, 20, 18]);
   // A named small shape is small: a dot, a mark (half its 18 px), a radio, a meter's track, a chip, a text field.
   for (const [name, radius] of Object.entries(SMALL_RADIUS)) assert.ok(radius <= 9, name);
   const program = clientProgram();
@@ -719,15 +703,26 @@ test("L3: every card, tile, notice and the map card has the one radius of 8; a p
     files.flatMap((file) => handRadii(program, file)),
     [],
   );
-  // The cards, tiles and notices take CARD_RADIUS by name.
-  for (const [name, file] of [
-    ["AttentionCard", "visuals.tsx"],
-    ["Tile", "visuals.tsx"],
-    ["TileButton", "connections-screen.tsx"],
-    ["MapCardView", "connections-screen.tsx"],
-    ["MapPanel", "connections-screen.tsx"],
-  ]) {
-    assert.match(component(name!, file), /borderRadius: CARD_RADIUS/, name);
+  // The cards, tiles and notices take the card's edge from the edges block (CARD_RADIUS, `test/visuals.test.ts`) and
+  // write no radius of their own.
+  for (const [name, file, edge] of [
+    ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
+    ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
+    ["TileButton", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
+    ["MapPanel", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
+    ["MapCardView", "connections-screen.tsx", "openEdge(theme)"],
+  ] as const) {
+    const nodes = nodesIn(functionIn(`client/${file}`, name));
+    assert.ok(
+      nodes.some((n) => ts.isCallExpression(n) && printed(n) === edge),
+      `${name}: ${edge}`,
+    );
+    const radii = nodes.filter(
+      (n) =>
+        (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n) || ts.isJsxAttribute(n)) &&
+        /Radius/.test(propertyName(n.name) ?? printed(n.name)),
+    );
+    assert.deepEqual(radii.map(printed), [], name);
   }
 });
 

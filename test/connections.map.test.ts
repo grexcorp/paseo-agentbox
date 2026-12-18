@@ -29,6 +29,7 @@ import {
   type Selection,
 } from "../client/connections-map";
 import { connectionsModel, projectIndex, type ConnectionsModel, type Inputs } from "../client/connections-model";
+import { MAP_NODE_RADIUS, PROJECT_CARD_RADIUS } from "../client/shapes";
 import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
@@ -885,8 +886,8 @@ test("lines leave and reach a node on rows at least a strong line apart", () => 
 test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes, dimmed nodes still readable", () => {
   assert.deepEqual(MAP.line, { faint: 1.5, strong: 2.5 });
   // A pill: the radius is half the height, as round as a project card.
-  assert.equal(MAP.node.radius * 2, MAP.node.minHeight);
-  assert.ok(MAP.node.radius <= PROJECT_CARD.wide.radius);
+  assert.equal(MAP_NODE_RADIUS * 2, MAP.node.minHeight);
+  assert.ok(MAP_NODE_RADIUS <= PROJECT_CARD_RADIUS.wide);
   assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
   // A corner is rounded, but never wider than the margin a lane keeps from the nodes; lanes stand at least a
   // corner and a stroke apart, with room to spare.
@@ -1614,13 +1615,16 @@ function nodeCheck(screen: string): void {
     jsxIn(functionIn(file, "MapPanel", screen)).filter((e) => e.attributes.get("role") === '"radiogroup"').length,
     1,
   );
-  // A pill whose height and radius grow with its text.
+  // A pill whose height and radius grow with its text: its edge is the map node's from the edges block, in the strong
+  // line, and nothing after it changes its radius or its colour.
   const style = button.values.get("style");
   assert.ok(style !== undefined && ts.isArrowFunction(style), printed(style ?? button.node));
   const pill = objectOf(style.body);
   assert.deepEqual(
-    ["minHeight", "borderRadius", "opacity", "borderColor"].map((key) => pill.get(key)),
-    ["scale.px(MAP.node.minHeight)", "scale.px(MAP.node.radius)", undefined, 'cardLineColor(theme.colors, "strong")'],
+    ["minHeight", '...cardEdge(theme, "strong", "node")', "borderRadius", "opacity", "borderColor"].map((key) =>
+      pill.get(key),
+    ),
+    ["scale.px(MAP.node.minHeight)", "", undefined, undefined, undefined],
   );
   // A dimmed node at MAP.dimmed, the others whole, faded by the outer view.
   assert.deepEqual(initializers(node, "dim").map(printed), ["useGlide(node.dimmed ? 1 : 0)"]);
@@ -1655,9 +1659,7 @@ function nodeCheck(screen: string): void {
       ["top", "-1"],
       ["right", "-1"],
       ["bottom", "-1"],
-      ["borderWidth", "1"],
-      ["borderColor", "openCardEdge(theme.colors)"],
-      ["borderRadius", "scale.px(MAP.node.radius)"],
+      ['...openEdge(theme, "node")', ""],
       ["pointerEvents", '"none"'],
     ],
   );

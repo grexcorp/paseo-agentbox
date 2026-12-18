@@ -1094,8 +1094,9 @@ built with allOrNone: outside shared/box-groups.ts, no function in client/ or sh
 the groups" (`test/box-groups.test.ts`); the check of an opened card's edge against the theme's border, with the type
 checker through any name that holds the theme's colours (`themeBorders`, over every client file of the Boxes,
 Connections and Scheduled runs screens' import graph, `importGraph` in `test/source-code.ts`), and L7's card line
-check, which follows a piece or `cardLineColor` under any import name, a namespace import or a const, a name that
-holds the stronger colours, and refuses them handed on, with each file's line taken from the screens' import graphs
+check, which follows a piece, `cardLineColor` or the edges block's functions under any import name, a namespace import
+or a const, a name that holds the stronger colours, and refuses them handed on, with each file's line taken from the
+screens' import graphs
 (`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript checker, also
 through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
 declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker
@@ -1195,7 +1196,8 @@ way.
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,
   an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import allowlist
   keeps Animated to client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is
-  refused in a screen and in another building block"
+  refused in a screen and in another building block", "L12: a screen reaches no radius and no card line: the raw radii
+  and the line colours are refused in every form, the edges block passes"
   (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)

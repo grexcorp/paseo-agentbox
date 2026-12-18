@@ -14,7 +14,7 @@ import {
   type MessagesChange,
   type Settings,
 } from "../shared/switchboard/settings";
-import { strongerColors } from "./colors";
+import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -32,7 +32,7 @@ import {
 } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { SMALL_RADIUS } from "./shapes";
+import { CORNERS } from "./edges";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { typeScale } from "./type-scale";
 import {
@@ -99,7 +99,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     placeholderData: (previous) => previous,
   });
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
 
   const header = (
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
@@ -271,7 +271,7 @@ function HintLine({
       <Text
         style={{
           flexShrink: 1,
-          color: strongerColors(theme.colors).quietText,
+          color: quietTextColor(theme.colors),
           fontSize: scale.small,
           lineHeight: scale.smallLine,
         }}
@@ -345,7 +345,7 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
   const phone = usePhone();
   const [open, setOpen] = useState(false);
   const scale = typeScale(theme.fontSize);
-  const quiet = strongerColors(theme.colors).quietText;
+  const quiet = quietTextColor(theme.colors);
   const waitPill = <StatusPill tone="muted" label={RUNS_TEXTS.waitsFirstRun} theme={theme} />;
   const wait = (
     <WordSlot
@@ -568,7 +568,7 @@ function Sentence({ theme }: { theme: PluginTheme }) {
     <View
       style={{
         flexShrink: 1,
-        borderRadius: SMALL_RADIUS.chip,
+        ...CORNERS.chip,
         backgroundColor: theme.colors.surface2,
         paddingHorizontal: 12,
         paddingVertical: 8,

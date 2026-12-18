@@ -263,6 +263,11 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
   };
 }
 
+/** The quiet text a step stronger than the theme's (`strongerColors`), for screens, which never read the stronger line. */
+export function quietTextColor(colors: Colors): string {
+  return strongerColors(colors).quietText;
+}
+
 /**
  * Which line a tab's plugin cards take (invariant L7): `strong` in a tab made of plugin cards alone (Boxes,
  * Connections), `paseo` where plugin cards stand beside Paseo's own settings cards (Overview, Agent Vault, Claude
