@@ -134,7 +134,7 @@ entry to another):
   "N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for
   it, in the list's order, for any host and search"
 - N1 in `test/connections.model.test.ts`: "N1: the model is made in linear time: 5000 and 50000 projects, and 20
-  projects with 50 and 500 services each, grown past their caps, none shared, each project with an account of its own
+  projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own
   out of 20, each with a token date" (`underOnLongList` in `test/linear-cost.ts`)
 - `test/same-data.test.ts` (each kind of data, and "sameData: its work is linear in the size of the data: two equal
   lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `underOnLongList`)

@@ -24,14 +24,15 @@ import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /**
- * The two loads of each surface, each growing tenfold, with the rules grown past their cap (`MAX_LIST`): the views read
- * the document as given, so a walk over the rules per rule, or over the server's notes per route, grows with the square
- * of the size. The server's notes, a list the RPC's schema does not cap, ten times as many as the rules, every route
- * working; and the rules alone, each incomplete, so each route's rule is looked for twice (whether it allows its route,
- * and whether it is one of two).
+ * The two loads of each surface, with the rules grown past their cap (`MAX_LIST`): the views read the document as given,
+ * so a walk over the rules per rule, or over the server's notes per route, grows with the square of the size. The
+ * server's notes, a list the RPC's schema does not cap, ten times as many as the rules, every route working, growing
+ * tenfold; and the rules alone, each incomplete, so each route's rule is looked for twice (whether it allows its route,
+ * and whether it is one of two), growing twentyfold: a rule's own work is large enough that at tenfold a walk over the
+ * rules per rule stays within twice the bound.
  */
 const NOTES_SIZES = [5_000, 50_000];
-const RULES_SIZES = [1_000, 10_000];
+const RULES_SIZES = [1_000, 20_000];
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 

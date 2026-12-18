@@ -180,15 +180,17 @@ test("N1: the model has every project of the host once, sorted by title, and cou
 /**
  * The two loads of the model, each growing tenfold past the schema's caps, which the model does not enforce (it reads
  * the settings as given): 5000 to 50000 projects (`MAX_PROJECTS`) with a service each, so a walk over the projects per
- * project grows with the square of the size; and 20 projects with 50 to 500 services each (`MAX_ENTRIES`), so a walk
+ * project grows with the square of the size; and 20 projects with 50 to 2000 services each (`MAX_ENTRIES`), so a walk
  * over a project's services or every service per service does. A project's work is a few microseconds, a step of a
- * walk a nanosecond: only past thousands of projects does a walk per project outgrow it. The accounts stay at their cap
- * (`MAX_ACCOUNTS`): the cards of the accounts count each account's projects by a walk over every project's account.
+ * walk a nanosecond: only past thousands of projects does a walk per project outgrow it, and a service's work is large
+ * enough that at tenfold a walk over every service per service stays within twice the bound, so the services grow
+ * fortyfold. The accounts stay at their cap (`MAX_ACCOUNTS`) until B42: the cards of the accounts count each account's
+ * projects by a walk over every project's account.
  */
 const MODEL_SIZES = [5000, 50_000];
-const SERVICES_SIZES = [MAX_ENTRIES, 10 * MAX_ENTRIES];
+const SERVICES_SIZES = [MAX_ENTRIES, 40 * MAX_ENTRIES];
 
-test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 500 services each, grown past their caps, none shared, each project with an account of its own out of 20, each with a token date", () => {
+test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own out of 20, each with a token date", () => {
   linearOnLongList(
     "connectionsModel",
     `projects with a service each and ${MAX_ACCOUNTS} accounts`,
