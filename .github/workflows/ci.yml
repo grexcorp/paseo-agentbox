@@ -4,12 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Every night, for the stress job only: new seeds find failures without any change.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
 
 jobs:
   check:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,6 +30,7 @@ jobs:
   # The build again, without node_modules, as the daemon builds the installed package (it has no dependencies):
   # an import that only a devDependency resolves fails here and not first on the host.
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,9 +43,12 @@ jobs:
       - name: Build with Paseo's own compiler
         run: npm run build:check
 
-  # The whole suite three more times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
+  # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
   # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
+  # Not on pull requests: a red round there is rarely the pull request's fault, and every merge would wait for it.
+  # It runs on each push to main and every night; CONTRIBUTING.md says what a red run on main becomes.
   stress:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

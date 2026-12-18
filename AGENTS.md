@@ -40,19 +40,17 @@ Paseo plugin "Agent Vault for Infisical".
   `origin/HEAD...HEAD`) and prints the path. Work and run every command only in that path, never in `../` paths.
 - The project folder itself stays on `main`: never switch its branch or commit in it. After your own merge it is
   brought up to date with `git pull --ff-only`.
-- Notes and briefs for subagents go to `tmp/<ticket>/` in the project folder.
+- Notes, handovers and review briefs go to `tmp/<ticket>/` in the project folder.
 
-## Subagents
+## Ticket chats and subagents
 
-- A session with subagents coordinates: it writes the briefs, starts fresh agents, reads their reports and merges.
-  The building happens in the subagents, also for a quick fix.
-- At most five subagents run at once.
-- Subagents start through the Agent tool; the Workflow tool is not used.
-- Every build brief tells the agent:
-  - Do the work yourself, without forks or subagents of your own. If it needs splitting, stop and report the
-    split; the coordinator starts fresh agents for the parts.
-  - Commit at every green intermediate state.
-  - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh agent continues from it.
+- One orchestrator, the IT manager, starts up to five ticket chats at once; parallel work means these chats, nothing
+  else. No other chat coordinates building agents.
+- Each ticket chat builds its ticket itself, in its own fresh context (the way `/mattpocock-skills:implement` does).
+- Subagents run only for reviews in a fresh context, never to build. They start through the Agent tool; the Workflow
+  tool is not used.
+- Commit at every green intermediate state.
+- Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 
 ## Agent skills
 

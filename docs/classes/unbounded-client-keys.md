@@ -22,8 +22,9 @@ A cap must stop the work, not only the result: a schema checks it before any ite
 `cappedRecord`, and `cappedListIn` for a list inside an entry read leniently, all in `shared/capped.ts`), so a
 document past it costs no parsing, refinement or comparison per item, and checks across items (each name once) take
 one pass with a set.
-The settings documents cap their lists and records only this way, and a source test fails on a list, record or cap
-written there by hand in the usual forms (`z.array`, `.array()`, `z.record`, `z.custom`, `z.map`, `z.set`, `z.tuple`,
+The settings documents cap their lists and records only this way, and the lint rule `invariant/sb2-r1-caps`
+([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)) reports a list, record or cap written there by hand
+in the usual forms (`z.array`, `.array()`, `z.record`, `z.custom`, `z.map`, `z.set`, `z.tuple`,
 `z.preprocess`, `.check`, a refinement that counts); the box command's profile list (`parseProfiles` in
 `shared/box-profiles.ts`) is refused past `MAX_PROFILES` the same way, before any entry is checked.
 The bound before the work also holds for text and lists from Paseo and Infisical, which no schema caps: text through
@@ -38,3 +39,5 @@ lists looked up through a map made once; [more-than-linear-work.md](more-than-li
 - R1, R2 and "a huge groups document is refused at the cost of listing its keys: 20k groups, 100k memberships, 200k
   collapsed sections" in `test/caps.test.ts`
 - SB2 (`test/sb-settings.test.ts`)
+- the lint rule `invariant/sb2-r1-caps` ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)), run by
+  `npm run lint`

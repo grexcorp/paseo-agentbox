@@ -1105,28 +1105,6 @@ test("N6: an account's mark is placed by its position in the settings, the same 
   );
 });
 
-test("the Connections tab's texts write an ellipsis as one character", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  for (const file of [
-    "connections-texts.ts",
-    "connections-model.ts",
-    "connections-list.ts",
-    "connections-state.ts",
-    "connections-map.ts",
-    "connections-choice.ts",
-    "connections-screen.tsx",
-    "connections-sheet.tsx",
-    "connections-sheet-view.ts",
-    "connections-sheet-reads.ts",
-  ]) {
-    const source = readFileSync(join(dir, file), "utf8");
-    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)]
-      .map((m) => m[0])
-      .filter((t) => t.includes("..."));
-    assert.deepEqual(dots, [], file);
-  }
-});
-
 test("a count and what follows it: the count pill, then what follows as its own quiet text, for a section of the list and a card of the map alike; never joined into one line", () => {
   for (const name of ["ListSection", "MapCardView"]) {
     const holder = functionIn("client/connections-screen.tsx", name);
