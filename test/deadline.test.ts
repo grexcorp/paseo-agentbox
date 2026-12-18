@@ -2,35 +2,8 @@
 // `cleanup` gives time after it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Deadline, DeadlineError, type Clock } from "../server/deadline";
-
-/** A clock the test moves by hand, with timers that fire as it passes them. */
-function manualClock() {
-  let at = 1_000;
-  let timers: Array<{ due: number; fire: () => void }> = [];
-  const clock: Clock = {
-    now: () => at,
-    timer: (ms, fire) => {
-      const entry = { due: at + ms, fire };
-      timers.push(entry);
-      return () => {
-        timers = timers.filter((t) => t !== entry);
-      };
-    },
-  };
-  return {
-    clock,
-    /** Moves the clock on by `ms`, firing every timer it passes. */
-    advance(ms: number) {
-      at += ms;
-      for (const entry of timers.filter((t) => t.due <= at)) {
-        timers = timers.filter((t) => t !== entry);
-        entry.fire();
-      }
-    },
-    pending: () => timers.length,
-  };
-}
+import { Deadline, DeadlineError } from "../server/deadline";
+import { manualClock } from "./manual-clock";
 
 const settled = async <T>(promise: Promise<T>) =>
   promise.then(
@@ -39,7 +12,7 @@ const settled = async <T>(promise: Promise<T>) =>
   );
 
 test("deadline: what is left and each call's limit shrink with the clock, and the limit is never more than the cap", () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   assert.equal(deadline.left(), 100);
   assert.equal(deadline.limit(30), 30);
@@ -52,7 +25,7 @@ test("deadline: what is left and each call's limit shrink with the clock, and th
 });
 
 test("deadline: once it has run out, nothing is left: limit throws, no floor of 1 ms or more", () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   advance(100);
   assert.equal(deadline.passed, true);
@@ -64,7 +37,7 @@ test("deadline: once it has run out, nothing is left: limit throws, no floor of 
 });
 
 test("deadline: run starts no call after the deadline and rejects at once", async () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   advance(101);
   let called = false;
@@ -74,7 +47,7 @@ test("deadline: run starts no call after the deadline and rejects at once", asyn
 });
 
 test("deadline: run races a call started in time against the deadline's end and against its own cap", async () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   const never = () => new Promise<never>(() => undefined);
   advance(60);
@@ -95,7 +68,7 @@ test("deadline: run races a call started in time against the deadline's end and 
 });
 
 test("deadline: a call that answers in time gives its answer, and its own error stays its own", async () => {
-  const { clock } = manualClock();
+  const { clock } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   assert.equal(await deadline.run(50, async () => 7), 7);
   const failure = new Error("own");
@@ -104,7 +77,7 @@ test("deadline: a call that answers in time gives its answer, and its own error 
 });
 
 test("deadline: a signal is already aborted after the deadline, and aborts at the smaller of its cap and the deadline before it", () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   const capped = deadline.signal(30);
   const longer = deadline.signal(1_000);
@@ -117,7 +90,7 @@ test("deadline: a signal is already aborted after the deadline, and aborts at th
 });
 
 test("deadline: cleanup is the one time after the deadline, fixed whatever is left", () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   advance(150);
   const signal = deadline.cleanup(500);
@@ -130,7 +103,8 @@ test("deadline: cleanup is the one time after the deadline, fixed whatever is le
 
 test("deadline: its timer firing ends it even before its clock reaches the end, as a replaced timer may", async () => {
   let fire!: () => void;
-  const deadline = Deadline.start(100, { now: () => 0, timer: (_ms, f) => ((fire = f), () => undefined) });
+  const { clock } = manualClock();
+  const deadline = Deadline.start(100, { ...clock, timer: (_ms, f) => ((fire = f), () => undefined) });
   const waiting = settled(deadline.run(Infinity, () => new Promise<never>(() => undefined)));
   fire();
   assert.equal(deadline.passed, true);
@@ -139,7 +113,7 @@ test("deadline: its timer firing ends it even before its clock reaches the end, 
 });
 
 test("deadline: a deadline that never runs out leaves each call its own cap", async () => {
-  const { clock, advance } = manualClock();
+  const { clock, advance } = manualClock({ now: 1_000 });
   const deadline = Deadline.none(clock);
   advance(1e9);
   assert.equal(deadline.limit(30), 30);
@@ -150,7 +124,7 @@ test("deadline: a deadline that never runs out leaves each call its own cap", as
 });
 
 test("deadline: released, its timer is let go, and a call under it still ends at the deadline", async () => {
-  const { clock, advance, pending } = manualClock();
+  const { clock, advance, pending } = manualClock({ now: 1_000 });
   const deadline = Deadline.start(100, clock);
   deadline.release();
   assert.equal(pending(), 0);

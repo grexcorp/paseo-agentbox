@@ -1,8 +1,8 @@
 // The in-process fake `paseo`'s delay (`inProcess` in `test/switchboard/stage3.ts`) against the clock the RPC's one
-// time limit reads: `MONOTONIC` in `server/deadline.ts`.
+// time limit reads: `REAL_CLOCK` in `server/time.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MONOTONIC } from "../server/deadline";
+import { REAL_CLOCK } from "../server/time";
 import { monotonicDelay } from "./switchboard/stage3";
 
 test("the in-process fake's delay lasts its ms by the deadline's clock, even when Date.now() shows them passed sooner", async (t) => {
@@ -12,8 +12,8 @@ test("the in-process fake's delay lasts its ms by the deadline's clock, even whe
   const realNow = Date.now.bind(Date);
   let reads = 0;
   t.mock.method(Date, "now", () => realNow() + (reads++ === 0 ? 0 : ms));
-  const started = MONOTONIC.now();
+  const started = REAL_CLOCK.now();
   await monotonicDelay(ms);
-  const took = MONOTONIC.now() - started;
+  const took = REAL_CLOCK.now() - started;
   assert.ok(took >= ms, `the delay took ${took} ms by the deadline's clock, not at least ${ms}`);
 });

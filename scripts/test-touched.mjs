@@ -3,9 +3,10 @@
 // through scripts/locked.sh). Prints one line per file, then only the failing tests (scripts/file-lines.mjs), the
 // two runs' output joined into one list. Runs as many files at once as the free memory holds: the tree checks
 // gather the files that each build a TypeScript program, and too many of them side by side are killed for memory.
-import { existsSync, readFileSync } from "node:fs";
-import { availableParallelism, freemem } from "node:os";
+import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { posix } from "node:path";
+import { freeMemory } from "./free-memory.mjs";
 import { DIR, runSplit } from "./test-run.mjs";
 import { treeChecks } from "./tree-checks.mjs";
 
@@ -17,17 +18,6 @@ if (wrong.length > 0) {
 }
 /** What one test file may take at most: one that builds a whole TypeScript program takes about 1.2 GB. */
 const PER_FILE = 1.5 * 2 ** 30;
-
-/** The memory still free to this process: its cgroup's limit less its use, where the machine sets one, else the machine's. */
-function freeMemory() {
-  try {
-    const max = readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim();
-    if (max !== "max") return Number(max) - Number(readFileSync("/sys/fs/cgroup/memory.current", "utf8"));
-  } catch {
-    // No cgroup v2 here: the machine's free memory is all there is to go by.
-  }
-  return freemem();
-}
 
 /** As many files at once as the free memory holds, at least one and no more than Node's own default. */
 const concurrency = Math.max(1, Math.min(Math.floor(freeMemory() / PER_FILE), availableParallelism() - 1));

@@ -825,7 +825,7 @@ test("the settings screen's delete: the ls before it and the delete together sta
   const { plan, exec } = inProcess();
   const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 1500 } }, { exec });
   assert.equal((await create()).status, 202);
-  // The ls takes at least 900 ms by the clock of the RPC's deadline (`MONOTONIC`), however loaded the machine is.
+  // The ls takes at least 900 ms by the clock of the RPC's deadline (`REAL_CLOCK`), however loaded the machine is.
   plan.lsMs = 900;
   plan.delete = "hang";
   const started = Date.now();

@@ -14,21 +14,27 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 
 Every feature folder has a prefix. A reference to a ticket always names prefix and number (`B27`, `LT03`, `R08`),
 also inside its own folder, because the same number exists in many folders. A new folder gets its prefix here when it
-is made.
+is made. The third column holds the names older tickets use for a folder; `npm run tickets` reads both.
 
-| Prefix | Folder |
-| --- | --- |
-| B | `.scratch/backlog/` |
-| LT | `.scratch/log-text/` |
-| LF | `.scratch/lifetime/` |
-| PF | `.scratch/paseo-fake/` |
-| S5 | `.scratch/s5-rootless-box/` |
-| S6 | `.scratch/s6-hardening/` |
-| S7 | `.scratch/s7-network-per-box/` |
-| Ein-Zustand | `.scratch/one-state-per-thing/` |
-| FR | `.scratch/fix-review-2.0/` |
-| R16 | `.scratch/retro-2026-12-16/` |
-| R | `.scratch/retro-2026-12-18/` |
+`npm run tickets` answers "what is open": one table of every open ticket (prefix and number, title, status,
+`Blocked by`, `Parallel mit`, `Große Dateien`), marked `yes` when every ticket and pull request it is blocked by is
+resolved or merged; the next free number in each folder; and the open pull requests and those an open ticket names,
+in their state on GitHub (draft, open, merged). It runs in the project folder and in a worktree, and reads the
+project folder's `.scratch/` (scripts/open-tickets.ts).
+
+| Prefix | Folder | Also written (older tickets) |
+| --- | --- | --- |
+| B | `.scratch/backlog/` | Backlog |
+| LT | `.scratch/log-text/` | Log-Text |
+| LF | `.scratch/lifetime/` | Lifetime |
+| PF | `.scratch/paseo-fake/` | Paseo-Nachbau |
+| S5 | `.scratch/s5-rootless-box/` | |
+| S6 | `.scratch/s6-hardening/` | |
+| S7 | `.scratch/s7-network-per-box/` | |
+| Ein-Zustand | `.scratch/one-state-per-thing/` | |
+| FR | `.scratch/fix-review-2.0/` | |
+| R16 | `.scratch/retro-2026-12-16/` | |
+| R | `.scratch/retro-2026-12-18/` | |
 
 ## Order and parallel work
 
