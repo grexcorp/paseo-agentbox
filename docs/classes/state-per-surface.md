@@ -1,0 +1,53 @@
+# One state shown by several surfaces, each deciding from the raw status on its own, so they disagree
+
+And a surface that decides by its own copy of a rule the code that
+runs decides as well, so the screen and what runs disagree (display against the code that runs: a route shown working
+that no message reaches, a button offered that its write refuses)
+
+**How it is handled:**
+
+One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`) plus `reading` and `failed`, read through `phaseView` in
+`client/sb-phase.ts`: other tabs' sentence and jump, the Overview's tiles, the Messages tab's switch hint, Advanced's
+notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
+its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
+A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
+caller word it, by the phase (`phaseWorded`).
+The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
+listener's line say only that Agent Vault does not do the job now, since the part cannot tell another program holding
+the port from a port not bound yet or refused keys.
+A test over every phase collects every string of Connections, the job's card, the listener's line and the refused
+writes and fails on one naming Switchboard; a parsed source check fails on a literal naming Switchboard outside a short
+list of tables.
+A parsed source check fails when a client file but `client/sb-phase.ts` reads the job status's
+`state` or the document's `activeIn`, beyond a listed set of reads, each with what it decides.
+The document itself names no plugin for a job that is not here: `activeIn` is `agent-vault`, `not-here` or not set
+(SB1).
+What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
+`messageTargets` in `server/switchboard/targets.ts` (the name Paseo lists for that project alone, and a root path),
+which the request path, the agent instructions and the notes on pair rules take, so every surface that says Working
+(each route's pill, the checklist, the Overview's tile, Connections) goes by it through the notes; *Add the Service*
+says why it can't before it is pressed by trying its write (`addSingleService`) on the document as read, which refuses
+by a code the sheet words once for the button and its toast (`addServiceWorded`).
+A property test fails where the request path refuses a route's target but the route has no note, or the instructions
+name it; another where the write refuses but the button says nothing.
+
+**Covered by:**
+
+- MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
+  Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no client file
+  but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to decide a text or a lock;
+  the listed reads remain", "MT1: no surface speaks of Switchboard: Connections (list, map, pills,
+  sheet), the job card, the listener's line and every refused write, in every phase", "MT1: a text names
+  Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
+  Connections file never does" (`test/sb-messages-view.test.ts`)
+- "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
+  a rule without a project as none" (`test/sb-messages-view.test.ts`)
+- "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
+  (`test/sb-job.test.ts`)
+- "MT1, A-N1: a delete refused while another program holds the listen port names no
+  Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
+- "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches
+  it, none; the instructions name a target only where a message reaches it" (`test/sb-message-targets.test.ts`)
+- "N14: Add the Service before it is pressed says what its write does on the document as read: why it can't wherever
+  the write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the
+  service" (`test/connections.sheet.test.ts`)

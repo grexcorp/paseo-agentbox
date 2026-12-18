@@ -173,7 +173,7 @@ test("checking the rules reads Paseo's lists only: no settings write, no agent c
   assert.deepEqual(host.notifications, []);
 });
 
-// CONTRIBUTING.md, "Known classes": work on outside lists stays linear. Paseo's project and provider lists have no
+// docs/classes/more-than-linear-work.md: work on outside lists stays linear. Paseo's project and provider lists have no
 // cap, so the rules (at most `MAX_LIST`) must not each walk them.
 test("checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000 projects and 20,000 models", () => {
   const projects: Lists["projects"] = Array.from({ length: 20_000 }, (_, i) => ({

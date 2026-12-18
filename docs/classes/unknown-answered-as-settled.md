@@ -1,0 +1,27 @@
+# A state not known yet answered as a settled one
+
+**How it is handled:**
+
+The port counts as the part's only once a bind has been tried (`portFor` in `server/switchboard/stage2.ts`), so hooks
+and decisions fail closed until then; with keys or a count of thread replies this start refused no bind is ever tried,
+so while a listen target is set the port stays unknown (`refused`) and the part does none of the job (TK4).
+A change RPC that can answer with that refusal first waits, within its time limit, for the settings applies under way
+(`applied` of the RPC's time in `server/switchboard/index.ts`, `settled` in `stage2.ts`), then decides; a new change
+RPC that asks `doesTheJob` takes `applied` from the same place.
+The job status (`job.status`) and the listener status, which answer from the same state, wait for it too, so right
+after a start neither answers the port held by another program or off for a bind still to come.
+The client takes a listener answer as settled only by one comparison with the saved document (`listenerFit` in
+`client/sb-routes.ts`, MT2): listening counts only on the saved address and port, an answer that differs is read again
+as one from before the apply, and a lasting failure ends the reading again only once a second answer says the same.
+
+**Covered by:**
+
+- SC6: "right after a start with the job here and a listen target, setting the token waits for the first bind and
+  stores it", "right after a restart, the settings screen's delete waits for the first bind and deletes"
+- the request model (`test/sb-request.model.test.ts`), which sets the token right at each start
+- TK4: "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held
+  by another program)" in `test/sb-job.test.ts`
+- SL6: "A-N5, A-N7: right after a start the status waits for the first apply: listening, never off or not known yet"
+  (`test/sb-listener-status.test.ts`)
+- MT2: "MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved
+  document" (`test/sb-messages-view.test.ts`)

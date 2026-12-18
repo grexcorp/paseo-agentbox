@@ -1,4 +1,5 @@
-// What long text or a long list from outside costs the plugin: linear in its length (CONTRIBUTING.md, "Known classes").
+// What long text or a long list from outside costs the plugin: linear in its length
+// (docs/classes/more-than-linear-work.md).
 import assert from "node:assert/strict";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";

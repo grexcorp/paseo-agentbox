@@ -1,5 +1,5 @@
-// No regex shape that backtracks on long text (CONTRIBUTING.md, "Known classes": more than linear work on text from
-// outside). Over every file the plugin ships and its scripts, the check reads each regex literal and each pattern
+// No regex shape that backtracks on long text (docs/classes/more-than-linear-work.md).
+// Over every file the plugin ships and its scripts, the check reads each regex literal and each pattern
 // given to `RegExp` as a string or template (with its flags), and fails on two shapes that try every start position
 // or every split of a run of characters, so that text of n characters costs about n * n steps, and on a pattern whose
 // run of text costs more than linear time when it runs:

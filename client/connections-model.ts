@@ -308,8 +308,8 @@ export type ProjectsOf = (by: ProjectsKey) => readonly ModelProject[];
  * kind of key, at the first question of that kind, in one pass over the projects (and their entries, for the services),
  * never by a walk over the projects per account or service, which costs services times projects on every drawing (at
  * 300 projects with 50 services each about 1.5 s per drawing of the map and 1.8 s of the list by services;
- * CONTRIBUTING.md, "Known classes"). A project that names an entry twice counts once for it. The one way the tab finds
- * them: the map's nodes and the list's sections by account and by service each make their index with it.
+ * docs/classes/more-than-linear-work.md). A project that names an entry twice counts once for it. The one way the tab
+ * finds them: the map's nodes and the list's sections by account and by service each make their index with it.
  */
 export function projectIndex(projects: readonly ModelProject[]): ProjectsOf {
   const keysOf: Record<ProjectsKey["kind"], (p: ModelProject) => Iterable<string>> = {

@@ -1,6 +1,6 @@
 // A route's state at the cap of routes: its rule and notes found through maps made once per view, not a walk over all
 // rules and notes per route, in both tabs that show routes, and the maps deciding exactly as the walk did
-// (CONTRIBUTING.md, "More than linear work on text or lists from outside"; invariant MT7).
+// (docs/classes/more-than-linear-work.md; invariant MT7).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";

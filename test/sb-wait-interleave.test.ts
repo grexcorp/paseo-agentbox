@@ -1,5 +1,5 @@
-// The class rule of CONTRIBUTING.md "Known classes" (the section on state read at one point of an async flow and used at a
-// later one) for what stage 1's interleaving test (`sb-stage1-interleave.test.ts`) does not reach: the listener's
+// The class rule of docs/classes/stale-async-read.md for what stage 1's interleaving test
+// (`sb-stage1-interleave.test.ts`) does not reach: the listener's
 // routes, which wait in their sending project's queue, and the changes of the keys, which wait in the keys' queue
 // (`token.set`). One table drives it: a flow for every route (`Record<Route, RouteFlow>`, so a new
 // route without a flow is a type error) and one list of changes, each made right before the n-th call of the flow takes

@@ -325,8 +325,9 @@ const styleKeys = (node: ts.Node, key: string) =>
 
 /**
  * L2's check, on the code of the visuals and the screens that draw a summary line (Boxes, Scheduled runs, the threads
- * screen), or other code (the mutations), read as the compiler parses it (CONTRIBUTING.md, "Known classes"): a comment
- * or a string is no code to it, an attribute or a style key counts by its name and a value as the compiler prints it.
+ * screen), or other code (the mutations), read as the compiler parses it (docs/classes/pattern-source-checks.md): a
+ * comment or a string is no code to it, an attribute or a style key counts by its name and a value as the compiler
+ * prints it.
  */
 function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): void {
   const piece = functionIn("client/visuals.tsx", "SummaryLine", visuals);

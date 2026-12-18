@@ -1,5 +1,5 @@
 // The one module for trimming and bounding text from outside (`shared/outside-text.ts`): each helper does what the
-// regex it replaces did, at a cost linear in the text (CONTRIBUTING.md, "Known classes").
+// regex it replaces did, at a cost linear in the text (docs/classes/more-than-linear-work.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";

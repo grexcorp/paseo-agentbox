@@ -1,5 +1,5 @@
 // Paseo's project list has no cap, so the part's reads look a project up in it through a map made once, never by a
-// walk of the list per item (CONTRIBUTING.md, "Known classes": more than linear work on lists from outside). The pair
+// walk of the list per item (docs/classes/more-than-linear-work.md). The pair
 // notes have their own test (SN7 in `sb-pair-notes.test.ts`); these are the threads screen, the agent instructions
 // and the schedule list.
 import { test } from "node:test";

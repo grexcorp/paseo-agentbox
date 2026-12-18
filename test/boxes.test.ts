@@ -487,8 +487,8 @@ test("B6: examples of folder names", () => {
   });
 });
 
-// CONTRIBUTING.md, "Known classes": a project's folder comes from Paseo, so its trailing slashes are dropped at a cost
-// linear in it.
+// docs/classes/more-than-linear-work.md: a project's folder comes from Paseo, so its trailing slashes are dropped at a
+// cost linear in it.
 test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes under 100 ms", () => {
   underOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf);
   underOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf);

@@ -1,6 +1,6 @@
 // The pages that name tests quote them exactly (docs/invariants.md, its intro), so a renamed test leaves no stale name
 // behind. A quoted test name is every double-quoted text in an invariant's test list ("**Test:**" or "**Tests:**") of
-// docs/invariants/ or in a "Covered by" list of CONTRIBUTING.md's "Known classes", and every one in the prose of
+// docs/invariants/ or in the "Covered by" list of a known class's file in docs/classes/, and every one in the prose of
 // docs/invariants.md and docs/invariants/ but a section's name (a heading of those pages, or a quote right after a
 // link) and an invariant's own text. Each must be the name of a test in test/: the first argument of a call to `test`, `it` or `describe` (also
 // `t.test`) whose last argument is a function, read as the compiler parses the code; a name a template literal builds
@@ -13,10 +13,14 @@
 // A reference to an invariant names its ID alone, never an area's file of docs/invariants/ (but the index's list of
 // areas), so it cannot point at the wrong file; every ID written after the word "invariant" or "invariants" is a `###`
 // heading there.
+// A known class has its file in docs/classes/, which the list of known classes in CONTRIBUTING.md links; a reference to
+// a class names that file (`docs/classes/<name>.md`, or a relative link to it), which must exist, and never a quote
+// next to CONTRIBUTING.md (the list's heading, Known classes, or a class's heading), so the old form cannot come back.
+// CHANGELOG.md is history and is not read for class references.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import ts from "typescript";
 import { nodesIn, parseSource } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
@@ -182,24 +186,32 @@ function section(lines: string[], heading: string): { first: number; last: numbe
 /** A list item's text: its first line after the dash and its continued lines, joined with a space, and where it begins. */
 type Item = { where: string; text: string };
 
-/** The label line of an invariant's test list in docs/invariants/, and of a known class's in CONTRIBUTING.md. */
+/** The label line of an invariant's test list in docs/invariants/, and of a known class's in its file in docs/classes/. */
 const TESTS = /^\*\*Tests?:\*\*$/;
 const COVERED_BY = /^\*\*Covered by:\*\*$/;
 
 /**
- * The `###` sections of `lines` (a page called `page`) from index `from` up to `to`, each with its heading, the items of
- * the list under the line `label` matches (an item's continued, indented lines joined to it), and the indices it spans
- * from its heading up to the end of that list (`first`, `end`; without a list, the heading alone).
+ * The sections of `lines` (a page called `page`) from index `from` up to `to` whose heading starts with `mark` (`### `
+ * unless given), each with its heading, the items of the list under the line `label` matches (an item's continued,
+ * indented lines joined to it), and the indices it spans from its heading up to the end of that list (`first`, `end`;
+ * without a list, the heading alone).
  */
-function headedLists(lines: string[], page: string, label: RegExp, from = 0, to = lines.length): Listed[] {
+function headedLists(
+  lines: string[],
+  page: string,
+  label: RegExp,
+  from = 0,
+  to = lines.length,
+  mark = "### ",
+): Listed[] {
   const out: Listed[] = [];
   let current: Listed | undefined;
   let list: "none" | "before" | "in" | "done" = "none";
   for (let i = from; i < to; i++) {
     const line = lines[i]!;
     const where = `${page}:${i + 1}`;
-    if (line.startsWith("### ")) {
-      out.push((current = { where, heading: line.slice(4), items: [], first: i, end: i + 1 }));
+    if (line.startsWith(mark)) {
+      out.push((current = { where, heading: line.slice(mark.length), items: [], first: i, end: i + 1 }));
       list = "none";
     } else if (/^##? /.test(line)) current = undefined;
     else if (current === undefined || line.trim() === "") continue;
@@ -222,10 +234,19 @@ function headedLists(lines: string[], page: string, label: RegExp, from = 0, to 
 
 type Listed = { where: string; heading: string; items: Item[]; first: number; end: number };
 
-/** The classes of the "Known classes" section in `lines` (a page called `page`), each with its "**Covered by:**" list. */
-export function knownClasses(lines: string[], page: string): Array<{ where: string; items: Item[] }> {
-  const { first, last } = section(lines, "Known classes");
-  return headedLists(lines, page, COVERED_BY, first + 1, last).map(({ where, items }) => ({ where, items }));
+/**
+ * A known class's file of docs/classes/ in `lines` (a page called `page`): its `#` heading, the first line, and its
+ * "**Covered by:**" list.
+ */
+export function knownClass(lines: string[], page: string): { where: string; heading: string; items: Item[] } {
+  assert.match(lines[0] ?? "", /^# \S/, `${page}:1: a class's file starts with its name as a # heading`);
+  const [own, ...more] = headedLists(lines, page, COVERED_BY, 0, lines.length, "# ");
+  assert.deepEqual(
+    more.map((m) => m.where),
+    [],
+    `${page}: one # heading`,
+  );
+  return { where: own!.where, heading: own!.heading, items: own!.items };
 }
 
 /**
@@ -439,8 +460,79 @@ test("the check of docs/invariants/ reads each invariant's test list and the pro
   ]);
 });
 
-test("every test name a Covered by list of CONTRIBUTING.md's Known classes quotes is a test's name in test/", () => {
-  const classes = knownClasses(readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n"), "CONTRIBUTING.md");
+/** The folder of the known classes' files, one per class, and the page whose "Known classes" lists them. */
+const CLASSES = "docs/classes";
+const CLASS_LIST = "CONTRIBUTING.md";
+/** The known classes' files, each with its lines. */
+const CLASS_PAGES: Array<[string, string[]]> = readdirSync(join(ROOT, CLASSES))
+  .filter((name) => name.endsWith(".md"))
+  .sort()
+  .map((name) => `${CLASSES}/${name}`)
+  .map((page) => [page, readFileSync(join(ROOT, page), "utf8").split("\n")]);
+
+/** A path to a class's file as code and prose write it, from the repo's root. */
+const CLASS_PATH = /(?<![\w./-])docs\/classes\/[\w.-]*\.md/g;
+/** A markdown link's target, without its anchor. */
+const LINK_TARGET = /\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g;
+/** A quote right after CONTRIBUTING.md (its link, `'s`, a comma, a parenthesis or `its` between). */
+const QUOTE_AFTER = /CONTRIBUTING\.md(?:\]\([^)\n]*\))?(?:'s)?[\s,(/*#]*(?:its\s+)?(?:Known classes,\s*)?"([^"]+)"/g;
+/** A quote right before `in CONTRIBUTING.md` or `of CONTRIBUTING.md`. */
+const QUOTE_BEFORE = /"([^"]+)"[\s/*#]+(?:in|of)[\s/*#]+(?:the[\s/*#]+)?\[?CONTRIBUTING\.md/g;
+/** A quote's text as a reader takes it: one space for a line break with the comment marks after it, no italics. */
+const asRead = (quote: string) =>
+  quote
+    .replace(/\s*\n\s*(?:\/\/+|\*|#+)?\s*/g, " ")
+    .replaceAll("*", "")
+    .trim()
+    .toLowerCase();
+
+/**
+ * The classes' files `text` (a page called `page`) names, each with where: a path from the root (`docs/classes/…md`)
+ * anywhere, and in a markdown page a link whose target, taken from the page's folder, is in docs/classes/.
+ */
+export function classFilesNamed(text: string, page: string): Array<{ where: string; file: string }> {
+  const named = [...text.matchAll(CLASS_PATH)].map((m) => ({ where: lineOf(text, m.index, page), file: m[0] }));
+  const linked = page.endsWith(".md")
+    ? [...text.matchAll(LINK_TARGET)].flatMap((m) => {
+        const file = posix.normalize(posix.join(posix.dirname(page), m[1]!));
+        return file.startsWith(`${CLASSES}/`) && file.endsWith(".md")
+          ? [{ where: lineOf(text, m.index, page), file }]
+          : [];
+      })
+    : [];
+  // A link that spells the path from the root (as CONTRIBUTING.md's do) is read by both: once is enough.
+  const pathsAt = new Set(named.map((n) => `${n.where} ${n.file}`));
+  return [...named, ...linked.filter((n) => !pathsAt.has(`${n.where} ${n.file}`))];
+}
+
+/**
+ * What is wrong in `text` (a page called `page`): each class referred to in CONTRIBUTING.md, a quote after it (or
+ * before `in CONTRIBUTING.md`) that is the heading "Known classes" or one of `classes` (a class's heading, also the
+ * part before its first parenthesis, without italics), so a reference names the class's file instead.
+ */
+export function oldClassReferences(text: string, page: string, classes: readonly string[]): string[] {
+  const names = new Set(["known classes", ...classes.flatMap((c) => [asRead(c), asRead(c.split(" (")[0]!)])]);
+  return [...text.matchAll(QUOTE_AFTER), ...text.matchAll(QUOTE_BEFORE)]
+    .filter((m) => names.has(asRead(m[1]!)))
+    .sort((a, b) => a.index - b.index)
+    .map(
+      (m) =>
+        `${lineOf(text, m.index, page)}: refers to "${asRead(m[1]!)}" in CONTRIBUTING.md; name its file in ${CLASSES}/`,
+    );
+}
+
+/** The files the "Known classes" of the page `text` links, from the root. */
+function classesListed(text: string): string[] {
+  const lines = text.split("\n");
+  const { first, last } = section(lines, "Known classes");
+  return classFilesNamed(lines.slice(first, last).join("\n"), CLASS_LIST).map((n) => n.file);
+}
+
+/** The pages a class reference is checked in: every file `referringFiles` reads but CHANGELOG.md, history. */
+const classReferringFiles = () => referringFiles().filter(([file]) => file !== "CHANGELOG.md");
+
+test("every test name the Covered by list of a class's file in docs/classes/ quotes is a test's name in test/", () => {
+  const classes = CLASS_PAGES.map(([page, lines]) => knownClass(lines, page));
   assert.ok(classes.length > 30, `reads the classes (${classes.length})`);
   assert.deepEqual(
     classes.filter((c) => c.items.length === 0).map((c) => c.where),
@@ -452,22 +544,18 @@ test("every test name a Covered by list of CONTRIBUTING.md's Known classes quote
   assert.deepEqual(problems(quotes), []);
 });
 
-test("CONTRIBUTING.md's Known classes stand in lines of at most 400 characters, so two changes to one class merge line by line", () => {
-  const lines = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n");
-  const { first, last } = section(lines, "Known classes");
-  const long = lines
-    .slice(first, last)
-    .flatMap((l, i) => (l.length > 400 ? [`CONTRIBUTING.md:${first + i + 1}: ${l.length}`] : []));
+test("the classes' files in docs/classes/ stand in lines of at most 400 characters, so two changes to one class merge line by line", () => {
+  const long = CLASS_PAGES.flatMap(([page, lines]) =>
+    lines.flatMap((l, i) => (l.length > 400 ? [`${page}:${i + 1}: ${l.length}`] : [])),
+  );
   assert.deepEqual(long, []);
 });
 
-test("the check of Known classes reads each class's Covered by list, an item's continued lines too, and nothing past the section", () => {
+test("the check of a class's file reads its Covered by list, an item's continued lines too, and nothing past it", () => {
   const own =
     "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   const page = [
-    "## Known classes",
-    "",
-    "### A class",
+    "# A class",
     "",
     "How it is handled.",
     "",
@@ -477,41 +565,90 @@ test("the check of Known classes reads each class's Covered by list, an item's c
     '- in `test/sources.test.ts`: "the check',
     '  of nothing"',
     "",
-    "### A class without a list",
-    "",
-    "### Another class",
-    "",
-    "**Covered by:**",
-    "",
-    "- B1",
-    "",
     "## Next",
     "",
     "**Covered by:**",
     "",
     "- not read",
   ];
-  const classes = knownClasses(page, "P");
+  const found = knownClass(page, "P");
   assert.deepEqual(
-    classes.map((c) => [c.where, c.items.map((i) => [i.where, i.text])]),
+    [found.where, found.heading, found.items.map((i) => [i.where, i.text])],
     [
+      "P:1",
+      "A class",
       [
-        "P:3",
-        [
-          ["P:9", `"${own}" (\`test/doc-test-names.test.ts\`)`],
-          ["P:10", 'in `test/sources.test.ts`: "the check of nothing"'],
-        ],
+        ["P:7", `"${own}" (\`test/doc-test-names.test.ts\`)`],
+        ["P:8", 'in `test/sources.test.ts`: "the check of nothing"'],
       ],
-      ["P:13", []],
-      ["P:15", [["P:19", "B1"]]],
     ],
   );
-  const quotes = classes.flatMap((c) => c.items).flatMap((i) => quotesIn(i.text, i.where, isTestName, true));
+  const quotes = found.items.flatMap((i) => quotesIn(i.text, i.where, isTestName, true));
   assert.deepEqual(
     problems(quotes),
-    ['P:10: no test is named "the check of nothing"'],
+    ['P:8: no test is named "the check of nothing"'],
     "a name no test has, in a list item",
   );
+  assert.deepEqual(knownClass(["# A class without a list", "", "Text."], "P").items, []);
+  assert.throws(() => knownClass(["Text first.", "# A class"], "P"), /a class's file starts with its name/);
+  assert.throws(() => knownClass(["# A class", "# Another"], "P"), /one # heading/);
+});
+
+test("every docs/classes/ file a page names exists, and the Known classes of CONTRIBUTING.md link every one", () => {
+  const files = new Set(CLASS_PAGES.map(([page]) => page));
+  const named = classReferringFiles().flatMap(([file, text]) => classFilesNamed(text, file));
+  assert.ok(named.length > 60, `reads the names of classes' files (${named.length})`);
+  assert.deepEqual(
+    named.filter((n) => !files.has(n.file)).map((n) => `${n.where}: names ${n.file}, which is no file`),
+    [],
+  );
+  const listed = new Set(classesListed(readFileSync(join(ROOT, CLASS_LIST), "utf8")));
+  assert.deepEqual(
+    [...files].filter((f) => !listed.has(f)),
+    [],
+    `every file of ${CLASSES}/ is linked from ${CLASS_LIST}'s Known classes`,
+  );
+});
+
+test("no page refers to a class in CONTRIBUTING.md, by Known classes or by a class's heading", () => {
+  const classes = CLASS_PAGES.map(([page, lines]) => knownClass(lines, page).heading);
+  assert.deepEqual(
+    classReferringFiles().flatMap(([file, text]) => oldClassReferences(text, file, classes)),
+    [],
+  );
+});
+
+test("the class references' check finds paths, relative links and the old form, also across a comment's line break", () => {
+  // Written with stand-ins and filled in here, so the checks of the real pages do not read these cases.
+  const filled = (text: string) =>
+    text.replaceAll("CLS/", "docs/classes/").replaceAll("CONTRIB", "CONTRIBUTING.md").replaceAll("KC", "Known classes");
+  const named = (text: string, page: string) =>
+    classFilesNamed(filled(text), filled(page)).map((n) => filled(`${n.where} ${n.file}`));
+  const filledAll = (lines: string[]) => lines.map(filled);
+  assert.deepEqual(named("// see CLS/a-class.md and `CLS/*.md`.", "F.ts"), filledAll(["F.ts:1 CLS/a-class.md"]));
+  assert.deepEqual(
+    named("[a](../classes/a.md) and [b](b.md#x)\nCLS/c.md\n[c](CLS/c.md)", "CLS/x.md"),
+    filledAll([
+      "CLS/x.md:2 CLS/c.md",
+      "CLS/x.md:3 CLS/c.md",
+      "CLS/x.md:1 CLS/a.md",
+      "CLS/x.md:1 CLS/b.md",
+      "CLS/x.md:3 CLS/CLS/c.md",
+    ]),
+    "a link is taken from the page's folder",
+  );
+  assert.deepEqual(named("[a](../classes/a.md)", "F.ts"), [], "a link is read only in markdown");
+  const old = (text: string) =>
+    oldClassReferences(filled(text), "F", ["A class (with more)", "*Old name* (Switchboard's)"]);
+  const says = (line: number, name: string) =>
+    filled(`F:${line}: refers to "${name}" in CONTRIB; name its file in CLS/`);
+  assert.deepEqual(old('// (CONTRIB, "KC", the section on a class)'), [says(1, "known classes")]);
+  assert.deepEqual(old('// see CONTRIB, "A class\n// (with more)"; and (CONTRIB, KC, "Old name").'), [
+    says(1, "a class (with more)"),
+    says(2, "old name"),
+  ]);
+  assert.deepEqual(old('"KC" in [CONTRIB](../CONTRIB) and CONTRIB\'s "KC"').length, 2);
+  assert.deepEqual(old('CONTRIB, "UI texts"; "Releasing" in CONTRIB; CLS/a.md'), [], "other sections stay");
 });
 
 test("the check of quoted test names reads test calls, templates, quotes within names and the file a list item names", () => {

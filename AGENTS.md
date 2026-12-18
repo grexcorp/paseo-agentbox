@@ -5,8 +5,8 @@ Paseo plugin "Agent Vault for Infisical".
 ## Read first
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): the commands (top of the file), upstream watch, releasing, and the known bug
-  classes (a section per class). Before a bug fix, `grep -n '^### ' CONTRIBUTING.md` lists the classes; read the one
-  that matches.
+  classes (one line per class, linking its file in [docs/classes/](docs/classes/)). Before a bug fix,
+  `grep '^# ' docs/classes/*.md` lists the classes; read the one that matches.
 - [docs/invariants.md](docs/invariants.md): each invariant with its test; random tests with other seeds.
 - [docs/review.md](docs/review.md): before a release, the outside-review prompt with its counter-check and which
   findings are fixed.

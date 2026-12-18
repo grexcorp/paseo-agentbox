@@ -1,5 +1,5 @@
 // The answer protocol of a scheduled run read at a cost linear in the answer, which an agent writes and nothing else
-// bounds (CONTRIBUTING.md, "Known classes": more than linear work on text from outside). The protocol's readings are
+// bounds (docs/classes/more-than-linear-work.md). The protocol's readings are
 // checked through the runs in `sb-stage1.test.ts` and `sb-stage1-property.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";

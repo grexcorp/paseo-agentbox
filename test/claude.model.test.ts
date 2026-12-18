@@ -593,7 +593,8 @@ test("C10: the model an agent is checked with: its model as Paseo reports it, on
   assert.equal(modelOfAgent({ model: 'claude-x"; rm' }), null);
 });
 
-// CONTRIBUTING.md, "Known classes": the model name comes from Paseo, so its suffix is dropped at a cost linear in it.
+// docs/classes/more-than-linear-work.md: the model name comes from Paseo, so its suffix is dropped at a cost linear in
+// it.
 test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters, under 100 ms", () => {
   underOnLongText(
     "modelOfAgent on brackets",

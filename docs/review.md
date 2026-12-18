@@ -44,7 +44,7 @@ review by a reviewer who has not seen the first review's findings.
 Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
 to agents). Do not change any file; report only.
 
-Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages), CONTRIBUTING.md (its "Known classes"), docs/invariants/ (one file per area, listed in docs/invariants.md).
+Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages), CONTRIBUTING.md, docs/classes/ (one file per known class), docs/invariants/ (one file per area, listed in docs/invariants.md).
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
