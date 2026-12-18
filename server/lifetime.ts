@@ -4,7 +4,7 @@
 // Its parts: the stop with its two moments and the plugin's way to Paseo (`PluginStop` in `server/stop.ts`, the one
 // place every registration passes) and the remaining time of a deadline (`server/deadline.ts`).
 import { Deadline, DeadlineError } from "./deadline";
-import { PluginStop, type Timer } from "./stop";
+import { answerWithin, PluginStop, type Timer } from "./stop";
 import { REAL_CLOCK, type Clock } from "./time";
 import type { LogText } from "./log-text";
 
@@ -59,6 +59,15 @@ export class Lifetime extends PluginStop {
         if ("reject" in late) throw late.reject();
         return late.resolve;
       });
+  }
+
+  /**
+   * Runs `work` as background work the stop counts and resolves once it has ended or `boundMs` have passed on the
+   * lifetime's clock, whichever comes first: how a hook handler whose work may take longer than its share answers
+   * within its own bound (`HookShare.boundMs`), measured on the same clock. `work` catches its own errors.
+   */
+  answerWithin(boundMs: number, work: () => Promise<void>): Promise<void> {
+    return answerWithin(this, this.clock.timer, boundMs, work);
   }
 
   /**

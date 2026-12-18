@@ -5,6 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DeadlineError } from "../server/deadline";
 import { Lifetime } from "../server/lifetime";
+import { boundPassedText, BOUND_SLACK_MS, PluginStoppedError, type PaseoCalls } from "../server/stop";
+import { statusRpc } from "../shared/rpc";
+import { createHarness } from "./harness";
 import { manualClock } from "./manual-clock";
 
 const settled = async <T>(promise: Promise<T>) =>
@@ -12,6 +15,10 @@ const settled = async <T>(promise: Promise<T>) =>
     (value) => ({ value }),
     (error: unknown) => ({ error }),
   );
+
+/** Lets what is due run: the measuring of a hook's bound looks once the timers that fired with it have run. */
+const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
+const never = () => new Promise<never>(() => undefined);
 
 test("deadline: what is left and each call's limit shrink with the clock, and the limit is never more than the cap", () => {
   const { clock, advance } = manualClock({ now: 1_000 });
@@ -204,4 +211,75 @@ test("lifetime: a one-off task runs once at its time, a repeating one at each of
   advance(1_000);
   assert.deepEqual(ran, ["every at 40", "every at 80", "once at 100", "every at 120"]);
   assert.equal(pending(), 0, "no timer left");
+});
+
+test("lifetime: once its stop has begun, every Paseo change and notification is refused, while reads still answer", async () => {
+  const h = createHarness({});
+  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  const lifetime = new Lifetime({ clock: manualClock().clock });
+  const host = lifetime.host(h.server);
+  let paseo!: PaseoCalls;
+  host.handle(statusRpc, (_input, context) => {
+    paseo = context.paseo;
+    return null as never;
+  });
+  await h.rpc(statusRpc.name, {});
+  assert.equal(lifetime.begun, false);
+  lifetime.begin();
+  assert.equal(lifetime.begun, true);
+  await assert.rejects(paseo.workspaces.ref("ws-a").setMetadata({ a: "b" } as never), PluginStoppedError);
+  await assert.rejects(host.notify({ title: "t", body: "b" }), PluginStoppedError);
+  await paseo.workspaces.ref("ws-a").refresh();
+});
+
+test("lifetime: a hook handler's bound is measured on the lifetime's clock, the one its deadline ends it on", async () => {
+  const { clock, advance } = manualClock();
+  const lines: string[] = [];
+  const h = createHarness({});
+  const host = new Lifetime({ clock, log: (line) => lines.push(line) }).host(h.server);
+  host.addHook("agent.turn.after", () => never(), { budgetMs: 5_000, boundMs: 1_000 });
+  host.addHook(
+    "agent.turn.before",
+    async (_event, { deadline }) => void (await deadline.run(Infinity, never).catch(() => undefined)),
+    { budgetMs: 5_000, boundMs: 1_000 },
+  );
+  void h.runHook("agent.turn.after", {});
+  const endsAtBound = h.runHook("agent.turn.before", {});
+  advance(1_000);
+  await endsAtBound;
+  advance(BOUND_SLACK_MS - 1);
+  await looked();
+  assert.deepEqual(lines, [], "nothing before the bound and its slack have passed on the lifetime's clock");
+  advance(1);
+  await looked();
+  assert.deepEqual(lines, [boundPassedText("agent.turn.after", 1_000)], "only the handler that outlived its bound");
+});
+
+test("lifetime: a hook handler that hands its work on answers at its bound on the lifetime's clock, and the stop waits for the work", async () => {
+  const { clock, advance } = manualClock();
+  const lines: string[] = [];
+  const h = createHarness({});
+  const lifetime = new Lifetime({ clock, log: (line) => lines.push(line) });
+  let finish!: () => void;
+  const work = new Promise<void>((resolve) => (finish = resolve));
+  lifetime.host(h.server).addHook("agent.turn.after", () => lifetime.answerWithin(1_000, () => work), {
+    budgetMs: 5_000,
+    boundMs: 1_000,
+  });
+  let answered = false;
+  const handled = h.runHook("agent.turn.after", {}).then(() => (answered = true));
+  advance(999);
+  await looked();
+  assert.equal(answered, false, "the handler waits for its work while its bound has not passed");
+  advance(1);
+  await handled;
+  advance(10_000);
+  await looked();
+  assert.deepEqual(lines, [], "a handler that answers at its bound keeps it");
+  let idle = false;
+  const idled = lifetime.idle().then(() => (idle = true));
+  await looked();
+  assert.equal(idle, false, "the stop waits for the work handed on");
+  finish();
+  await idled;
 });
