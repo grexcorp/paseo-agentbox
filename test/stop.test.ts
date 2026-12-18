@@ -236,7 +236,7 @@ test("S6: an RPC whose handler throws an Infisical error carrying a secret answe
     } finally {
       mock.loginEcho = false;
     }
-    throw new Error("the login was refused");
+    assert.fail("the echoed login is refused");
   });
   await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => {
     assert.ok(error.message.startsWith("Login to Infisical failed"), error.message);
@@ -259,6 +259,17 @@ test("S6: an RPC whose handler throws another error carrying a secret answers a 
     return true;
   });
   assert.deepEqual(lines, ["agent-vault.status failed: error (ENOENT)"]);
+});
+
+test("an RPC whose handler throws a DeadlineError answers that the time limit ran out", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.handle(statusRpc, () => {
+    throw new DeadlineError(0);
+  });
+  await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => error.message === "The time limit ran out");
+  assert.deepEqual(lines, [], "a time limit that ran out is no failure of the plugin");
 });
 
 test("an RPC that fails with an RpcError answers its text, made by the builders of server/log-text.ts", async () => {

@@ -8,9 +8,9 @@ Every line the plugin logs goes through one sink, `logSink` in `server/plugin.ts
 plugin's fixed words with values each made there, `outside` for a value from outside, on one line and cut to its cap,
 `failure` for an error as its code or class name, never its message, and `infisicalFailure` for an error from Infisical
 as the text `toError` left of it, without the request's secrets (S6). The type is declared in `shared/log-text.ts`, so
-the answer schemas of `shared/rpc.ts` can name it for their error fields; no other module makes a value of it. The sink, `PluginDeps.log` and the `log` of every
-part take only a `LogText`, so a string handed to them fails the typecheck. The Switchboard part's `failureOf` is
-`failure`.
+the answer schemas of `shared/rpc.ts` can name it for their error fields; no other module makes a value of it. The
+sink, `PluginDeps.log` and the `log` of every part take only a `LogText`, so a string handed to them fails the
+typecheck. The Switchboard part's `failureOf` is `failure`.
 Tests of the builders in `test/log-text.test.ts`. The Switchboard part builds every log line in
 `server/switchboard/texts.ts` with these builders and hands its `log` only `LogText`; the lines reach the sink like
 every other (SR7, SM3); `texts.ts` re-exports this `oneLine` only for the names the part compares and shows.

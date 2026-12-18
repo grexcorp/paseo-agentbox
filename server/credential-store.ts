@@ -55,8 +55,8 @@ export class CredentialStore {
   }
 
   /**
-   * The values as they would be stored, trimmed; throws an `RpcError` that says so when one looks wrong. Run before anything
-   * is changed, so a refused save changes nothing.
+   * The values as they would be stored, trimmed; throws an `RpcError` that says so when one looks wrong. Run before
+   * anything is changed, so a refused save changes nothing.
    */
   check(clientId: string, clientSecret: string): CredentialPair {
     const id = clientId.trim();

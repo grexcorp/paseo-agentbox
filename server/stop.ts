@@ -41,18 +41,31 @@ export class RpcError extends Error {
 }
 
 /**
- * An error as an answer to the client shows it: an `RpcError` by its text, a `DeadlineError` by its fixed text (it
- * cannot be an `RpcError`: this module imports server/deadline.ts), an error from Infisical as
- * `infisicalFailure` gives it (the text `toError` left, without the secrets of its request), anything else by its
- * code or class name (`failure`), never its message.
+ * The text of an error the client may get: an `RpcError` by its text, a `DeadlineError` by its fixed text (it cannot
+ * be an `RpcError`: this module imports server/deadline.ts), an error from Infisical as `infisicalFailure` gives it
+ * (the text `toError` left, without the secrets of its request); `undefined` for anything else. The one place that
+ * decides it, for `errorText` and for what an RPC answers.
  */
-export const errorText = (error: unknown): LogText =>
-  error instanceof RpcError ? error.text : error instanceof DeadlineError ? TIME_RAN_OUT : infisicalFailure(error);
+const shownText = (error: unknown): LogText | undefined => {
+  if (error instanceof RpcError) return error.text;
+  if (error instanceof DeadlineError) return TIME_RAN_OUT;
+  if (error instanceof InfisicalError) return infisicalFailure(error);
+  return undefined;
+};
 
-/** What an RPC answers when its handler throws anything but an `RpcError`; the log line says what failed. */
+/**
+ * An error as an answer to the client shows it: as `shownText` gives it, anything else by its code or class name
+ * (`failure`), never its message.
+ */
+export const errorText = (error: unknown): LogText => shownText(error) ?? failure(error);
+
+/** What an RPC answers when its handler throws an error `shownText` gives no text of; the log line says what failed. */
 export const RPC_FAILED = logLine`The plugin could not answer; see the plugin log`;
 
-/** The line logged when an RPC's handler throws anything but an `RpcError`: its code or class name, never its message. */
+/**
+ * The line logged when an RPC's handler throws an error `shownText` gives no text of: its code or class name, never
+ * its message.
+ */
 export const rpcFailedText = (name: string, error: unknown): LogText =>
   logLine`${outside(name)} failed: ${failure(error)}`;
 
@@ -141,8 +154,8 @@ export interface HookContext {
 
 /**
  * Registers an RPC handler, as `PluginServerContext.handle` does for RPCs. The client gets an error's text only from
- * an `RpcError`, or from an error of Infisical as `infisicalFailure` gives it; anything else the handler throws
- * answers `RPC_FAILED`, with a log line (`rpcFailedText`).
+ * an error `shownText` gives a text of (an `RpcError`, a `DeadlineError`, an error of Infisical); anything else the
+ * handler throws answers `RPC_FAILED`, with a log line (`rpcFailedText`).
  */
 export type RpcHandle = <I extends ZodType, O extends ZodType>(
   contract: PluginRpcContract<I, O>,
@@ -513,16 +526,17 @@ export class PluginStop implements Landing, StopState {
   }
 
   /**
-   * What the RPC `name`'s handler `work` answers, or the `RpcError` it fails with; an error of Infisical becomes an
-   * `RpcError` of `infisicalFailure`'s text, and anything else it throws is logged (`rpcFailedText`) and becomes
-   * `RPC_FAILED`, so the client gets no text a builder of server/log-text.ts did not make.
+   * What the RPC `name`'s handler `work` answers, or the `RpcError` it fails with; another error `shownText` gives
+   * a text of becomes an `RpcError` of that text, and anything else it throws is logged (`rpcFailedText`) and
+   * becomes `RPC_FAILED`, so the client gets no text a builder of server/log-text.ts did not make.
    */
   private async answered<T>(name: string, work: () => T | Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (error) {
       if (error instanceof RpcError) throw error;
-      if (error instanceof InfisicalError) throw new RpcError(infisicalFailure(error));
+      const text = shownText(error);
+      if (text !== undefined) throw new RpcError(text);
       this.log(rpcFailedText(name, error));
       throw new RpcError(RPC_FAILED);
     }
