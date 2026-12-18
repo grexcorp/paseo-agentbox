@@ -403,7 +403,7 @@ test("P2: a hook under way when the stop begins ends before the stop does", asyn
   assert.deepEqual(h.reloaded, [], "the reload asked for after the stop began was refused");
   assert.equal(h.sent.length, 0, "no message sent after the stop began");
   assert.ok(
-    logs.some((line) => line.includes("could not be opened again and told to go on: The plugin stopped")),
+    logs.some((line) => line.includes("could not be opened again and told to go on: error (PluginStoppedError)")),
     "the hook got the refusal as the error of its call",
   );
   assert.deepEqual(files(h.dir), atStop, "nothing written after the stop ended");

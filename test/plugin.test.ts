@@ -662,14 +662,20 @@ function isGlobalObject(node: ts.Node): boolean {
   return ts.isIdentifier(node) && ["globalThis", "global"].includes(node.text);
 }
 
-/** Whether the identifier `logPart` here declares or imports something other than the one in shared/one-line.ts. */
-function isOtherLogPart(node: ts.Identifier): boolean {
+/** The builders a log text may place values through, each with the module that is its one home. */
+const LOG_BUILDERS: Readonly<Record<string, { file: string; module: RegExp }>> = {
+  logPart: { file: "shared/one-line.ts", module: /\/one-line$/ },
+  logLine: { file: "server/log-text.ts", module: /\/log-text$/ },
+};
+
+/** Whether the identifier `name`, a builder of `LOG_BUILDERS`, here declares or imports another than its home's. */
+function isOtherBuilder(node: ts.Identifier, name: string): boolean {
   const p = node.parent;
   if (ts.isImportSpecifier(p) && p.name === node) {
     const from = p.parent.parent.parent.moduleSpecifier;
     return (
-      !(ts.isStringLiteral(from) && /\/one-line$/.test(from.text)) ||
-      (p.propertyName !== undefined && p.propertyName.text !== "logPart")
+      !(ts.isStringLiteral(from) && LOG_BUILDERS[name]!.module.test(from.text)) ||
+      (p.propertyName !== undefined && p.propertyName.text !== name)
     );
   }
   return (
@@ -950,10 +956,10 @@ function shippedCodeBreaks(file: string, code: string): string[] {
  * output anywhere but in the sink `logSink` of server/plugin.ts (by name, through the global object, an
  * import of `console` or `process`, a member of `process` not in `PROCESS_SILENT`, a write to file
  * descriptor 1 or 2 or a path to them or a stream opened on them by its `fd`, and in server/plugin.ts a read of
- * the writer handed in, `deps.log`, other than as `logSink`'s argument; a child: `shippedCodeBreaks`), a `logPart`
- * other than the one in shared/one-line.ts, and, in server/ outside server/switchboard/, a call of `log`
- * whose text places a value without `logPart`. A message handed on whole, by its name, is allowed: the
- * sink puts it on one line.
+ * the writer handed in, `deps.log`, other than as `logSink`'s argument; a child: `shippedCodeBreaks`), a builder of
+ * `LOG_BUILDERS` other than the one in its home, and, in server/ outside server/switchboard/, a call of `log`
+ * whose text places a value without a builder (`placesValuesThroughLogPart`). A message handed on whole, by its
+ * name, is allowed: the sink puts it on one line.
  */
 function logRuleBreaks(file: string, code: string): string[] {
   const source = parseSource(file, code);
@@ -961,7 +967,12 @@ function logRuleBreaks(file: string, code: string): string[] {
   for (const node of nodesIn(source)) {
     const at = () => `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
     if (reachesOutput(file, node)) found.push(at());
-    if (ts.isIdentifier(node) && node.text === "logPart" && file !== "shared/one-line.ts" && isOtherLogPart(node))
+    if (
+      ts.isIdentifier(node) &&
+      Object.hasOwn(LOG_BUILDERS, node.text) &&
+      file !== LOG_BUILDERS[node.text]!.file &&
+      isOtherBuilder(node, node.text)
+    )
       found.push(at());
     if (!file.startsWith("server/") || file.startsWith("server/switchboard/") || !ts.isCallExpression(node)) continue;
     const callee = node.expression;
@@ -1033,6 +1044,11 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks('import { logPart } from "./other";'), 1);
   assert.equal(breaks('import { oneLine as logPart } from "../shared/one-line";'), 1);
   assert.equal(breaks("export function logPart(x) { return x; }", "shared/one-line.ts"), 0);
+  // A logLine of its own, or one taken from elsewhere, does not count either.
+  assert.equal(breaks("function logLine(s, ...v) { return s; } log(logLine`a ${outside(x)}`);"), 1);
+  assert.equal(breaks('import { logLine } from "./other";'), 1);
+  assert.equal(breaks('import { oneLine as logLine } from "../shared/one-line";'), 1);
+  assert.equal(breaks("export function logLine(s) { return s; }", "server/log-text.ts"), 0);
   // The console, by any way to it.
   assert.equal(breaks('console.error("a");'), 1);
   assert.equal(breaks("const { log: say } = console;"), 1);

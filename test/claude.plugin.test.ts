@@ -871,6 +871,26 @@ test("C11: a full account is checked in every round, and a move ends once the ac
   await stop();
 });
 
+test("a failed check with an agent's model names the account and the model, each whole, in its log line", async () => {
+  const { h, stop, logs } = start(
+    {},
+    {
+      plugin: (server, deps) =>
+        createPlugin(server, {
+          ...deps,
+          claudeProbe: () => Promise.reject(new Error("the gateway did not answer")),
+        }),
+    },
+  );
+  h.agentModels.set("agent-1", FABLE);
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  await stop();
+  assert.ok(
+    logs.includes(`could not check Claude account a with ${FABLE} before agent agent-1 opens: error (Error)`),
+    `the log names the account and the model: ${logs.join(" | ")}`,
+  );
+});
+
 test("C10: the usage card shows further windows, and a model at its own limit", async () => {
   const { h, stop } = start({ autoSwitch: true });
   h.agentModels.set("agent-1", FABLE);
@@ -1837,7 +1857,7 @@ test("C7: a waiting agent whose message to go on fails while nothing its resume 
   assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `no longer waiting: ${run.logs.join(" | ")}`);
   assert.ok(
     run.logs.includes(
-      "agent agent-1 could go on with Claude account b but could not be opened again and told to: the connection to Paseo closed",
+      "agent agent-1 could go on with Claude account b but could not be opened again and told to: error (Error)",
     ),
     `the log says it failed: ${run.logs.join(" | ")}`,
   );
@@ -1952,7 +1972,7 @@ test("C12: a reopening that fails once Paseo closed the agent is the resume's ow
   assert.ok(!recordOf(run.dataDir, "agent-1").waiting, `no longer waiting: ${run.logs.join(" | ")}`);
   assert.ok(
     run.logs.includes(
-      "agent agent-1 could go on with Claude account b but could not be opened again and told to: the provider did not start",
+      "agent agent-1 could go on with Claude account b but could not be opened again and told to: error (Error)",
     ),
     `the log says it failed: ${run.logs.join(" | ")}`,
   );
@@ -2042,7 +2062,7 @@ test("C12: the turn a moved agent's message to go on starts is its own, not some
   await stop();
   assert.ok(
     logs.includes(
-      "agent agent-1 moved to Claude account b but could not be opened again and told to go on: the connection to Paseo closed",
+      "agent agent-1 moved to Claude account b but could not be opened again and told to go on: error (Error)",
     ),
     `the log says the message failed: ${logs.join(" | ")}`,
   );
