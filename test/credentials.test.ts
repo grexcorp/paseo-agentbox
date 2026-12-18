@@ -11,7 +11,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, boundChecked } from "./harness";
+import { createHarness, openRequest, settle, boundChecked, mockClient } from "./harness";
 import { messageOf } from "../shared/one-line";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 
 /** A host where nothing is set up yet but the addresses: the credential paths are empty. */
-function start(settings: Record<string, unknown> = {}) {
+function start(settings: Record<string, unknown> = {}, deps: Parameters<typeof createPlugin>[1] = {}) {
   const h = createHarness({
     infisicalUrl: mock.url,
     proxyUrl: mock.url,
@@ -54,6 +54,7 @@ function start(settings: Record<string, unknown> = {}) {
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
+    ...deps,
   });
   const open = async () => (await h.runHook("agent.open.before", { request: openRequest() }))?.env;
   return { h, stop, logs, dataDir, open };
@@ -202,6 +203,34 @@ test("hardening: deleting while Infisical is down reports the sessions it could 
   mock.failAll = null;
   assert.deepEqual(r, { removed: true, unrevoked: 1 });
   await stop();
+});
+
+test("backlog 33: a revocation refused with undefined counts as failed, is logged and stays queued", async () => {
+  let revocations = 0;
+  const { h, stop, logs, open } = start(
+    {},
+    {
+      createApi: (s) =>
+        mockClient(s, () => ({
+          revokeSession: () => {
+            revocations++;
+            return Promise.reject(undefined);
+          },
+        })),
+    },
+  );
+  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+  await open();
+  const r = await h.rpc("agent-vault.credentials.delete", {});
+  assert.deepEqual(r, { removed: true, unrevoked: 1 });
+  assert.ok(
+    logs.some((l) => /could not revoke a session/.test(l)),
+    `the failure is logged: ${logs.join(" | ")}`,
+  );
+  const before = revocations;
+  await stop();
+  assert.ok(revocations > before, "the session stayed queued and the stop tried again");
 });
 
 test("final review: a refused save changes nothing, and revokes nothing", async () => {
