@@ -18,7 +18,7 @@ import { Deadline, MONOTONIC, type Clock } from "./deadline";
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
  * with all of the plugin's handlers of it, which Paseo calls one after another in one request. Paseo
  * gives up on a request after 30 s (`REQUEST_TIMEOUT_MS` in `packages/server/src/server/plugins/runtime.ts`
- * as of 0.21.2; the upstream watch follows it) and then calls no handler of that hook it has not called
+ * as of 0.21.6; the upstream watch follows it) and then calls no handler of that hook it has not called
  * yet; the 5 s left are for Paseo's own way there and back.
  */
 export const PASEO_REQUEST_BUDGET_MS = 25_000;

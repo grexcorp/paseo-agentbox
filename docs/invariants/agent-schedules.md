@@ -12,7 +12,7 @@ instead of a formatted clock time (C9). Tests in `test/sb-schedules.test.ts`, `t
 
 Not covered, a limit of Paseo ([upstream watch](../../.claude/skills/upstream-watch/SKILL.md), "Paseo, the schedule
 list"): Paseo sets a schedule's `lastRunAt` only when a run ends (`finishRun` in
-`packages/server/src/server/schedule/service.ts`, as of 0.20.3 and 0.21.2, premise `last-run-at-run-end`), never when it claims a run or creates
+`packages/server/src/server/schedule/service.ts`, as of 0.20.3 to 0.21.6, premise `last-run-at-run-end`), never when it claims a run or creates
 the run's agent, and also when the run failed before it had an agent (its working folder is gone, which also
 completes the schedule, or its workspace or agent could not be created). When a run's agent is deleted, Paseo
 removes it from the agent list and `lastRunAt` stays. The schedule list takes the last run from the schedule's
