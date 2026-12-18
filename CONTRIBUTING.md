@@ -170,8 +170,8 @@ one class meet in a line only when they change the same sentence.
 - [stale-async-read](docs/classes/stale-async-read.md): state read at one point of an async flow and used at a later
   one; enforced by the immutable connection (`server/connection.ts`), `server/host-lock.ts`, `server/shared-read.ts`,
   `readCredentials` of `server/infisical.ts`, the `Decided` type of `server/claude-accounts.ts`,
-  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, and source checks in `test/sb-rules.test.ts` and
-  `test/claude.model.test.ts`.
+  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
+  `test/claude.model.test.ts`, and the lint rule `invariant/c12-decision`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
   enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
   check in `test/sb-rules.test.ts`.
