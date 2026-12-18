@@ -100,8 +100,9 @@ four orders.
 - "N4: with a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it"
 - "N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for
   it, in the list's order, for any host and search"
-- "N4: the list of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services
-  each, none shared, in each of its four orders, with and without a search, and with every row opened"
+- "N4: the list of a model is made in linear time: 100 and 1000 projects with 50 services each, none shared, and 1000
+  and 10000 without services, with five routes per project grown past their cap, in each of its four orders, with and
+  without a search, and with every row opened"
 
 ### N5
 
@@ -319,8 +320,8 @@ list's notice of it (`noticesOf`), and an account card's active and unused words
 - "N10: the counts on the nodes and the cards are the lines they have"
 - "N10: the map's projects per node come from one index: the map with it is exactly the map with a walk over the
   projects per node, for any model and selection"
-- "N10: the map's view of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50
-  services each, none shared, with and without a selection"
+- "N10: the map's view of a model is made in linear time: 100, 300 and 1000 projects with 50 services each, none shared,
+  and with five routes per project grown past their cap, with and without a selection"
 - plus the examples "a project selected: its account and services lit, its own lines strong, the rest dimmed, and below
   the list's More of it"
 - "an account selected: its projects and their services lit, with their lines; below its name, count, projects and the
@@ -386,8 +387,7 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
   dimmed nodes still readable"
 - "N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any lines, rows and lanes,
   ties too"
-- "N11: the lines of a map at the schema's limits are worked out in a fixed budget: crossings and routes at 20, 300 and
-  1000 projects with 50 services each"
+- "N11: the lines of a map are worked out in linear time: crossings and routes at 20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap"
 - "N11: a drawing again with the same data does not work the lines out again, though the screen makes the map anew on
   every drawing"
 - "N11: the lines are worked out once per change of what they read: MapLines keeps its routesOnce across drawings and
@@ -497,11 +497,11 @@ A project with 40 routes out is laid out in the budget of one with 4.
   projects it shows, with its ports, its lane and its state", "N13: route lines on screen: each leaves its sender's left
   edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own
   between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with 40 routes out lays out
-  its ports in a fixed small budget, as one with 4 does" (4 and 40 routes, 15 ms each, the view and the lines), "the
-  gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a
-  margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the
-  others keep their least height; a route within a project shows by its mark in its state's colour", "a project with a
-  route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route"
+  its ports in linear time, against one with 4" (4 and 40 routes, 15 ms each, the view and the lines), "the gaps with
+  routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a margin between
+  them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the others keep their
+  least height; a route within a project shows by its mark in its state's colour", "a project with a route that does not
+  work: its map node has the Needs a look mark, and its label says so; none without such a route"
 - in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left,
   under the text and before the action, never at the right end"
 

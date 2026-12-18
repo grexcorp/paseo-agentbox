@@ -444,10 +444,12 @@ export function withRoutes(model: ConnectionsModel, n: number, out = 0): Connect
   }));
   const end = (i: number) => ({ id: ps[i]!.id, title: ps[i]!.title, listed: true });
   const routes: ModelRoute[] = [];
+  const keys = new Set<string>();
   for (let k = 0; k < n; k++) {
     const [a, b] =
       k < out && k + 1 < ps.length ? [0, 1 + k] : [(k * 7) % ps.length, (k * 7 + 1 + (k % 13)) % ps.length];
-    if (a === b || routes.some((r) => r.key === `${ps[a]!.id}>${ps[b]!.id}`)) continue;
+    if (a === b || keys.has(`${ps[a]!.id}>${ps[b]!.id}`)) continue;
+    keys.add(`${ps[a]!.id}>${ps[b]!.id}`);
     const route: ModelRoute = {
       key: `${ps[a]!.id}>${ps[b]!.id}`,
       from: end(a),

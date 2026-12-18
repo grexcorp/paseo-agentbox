@@ -118,21 +118,22 @@ entry to another):
 - SN7: "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
   projects and 20,000 models" in `test/sb-pair-notes.test.ts`
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` in `test/linear-cost.ts`)
-- N11 in `test/connections.map.test.ts`: "N11: the lines of a map at the schema's limits are worked out in a fixed
-  budget: crossings and routes at 20, 300 and 1000 projects with 50 services each" (`underOnLongList` in
-  `test/linear-cost.ts`), "N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any
-  lines, rows and lanes, ties too", "N11: a drawing again with the same data does not work the lines out again, though
-  the screen makes the map anew on every drawing" and "N11: the lines are worked out once per change of what they
-  read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and "N11: the lines
-  are worked out again exactly when anything they read changed: any field of a line or a node, a node or a line added,
-  removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a model at the
-  schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, with and
-  without a selection" and "N10: the map's projects per node come from one index: the map with it is exactly the map
-  with a walk over the projects per node, for any model and selection", and for N4 in `test/connections.list.test.ts`:
-  "N4: the list of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50
-  services each, none shared, in each of its four orders, with and without a search, and with every row opened" and
-  "N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for
-  it, in the list's order, for any host and search"
+- N11 in `test/connections.map.test.ts`: "N11: the lines of a map are worked out in linear time: crossings and routes at
+  20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap"
+  (`underOnLongList` in `test/linear-cost.ts`), "N11: the crossings counted by sorted lanes are exactly those counted
+  pair by pair, for any lines, rows and lanes, ties too", "N11: a drawing again with the same data does not work the
+  lines out again, though the screen makes the map anew on every drawing" and "N11: the lines are worked out once per
+  change of what they read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and
+  "N11: the lines are worked out again exactly when anything they read changed: any field of a line or a node, a node or
+  a line added, removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a
+  model is made in linear time: 100, 300 and 1000 projects with 50 services each, none shared, and with five routes per
+  project grown past their cap, with and without a selection" and "N10: the map's projects per node come from one index:
+  the map with it is exactly the map with a walk over the projects per node, for any model and selection", and for N4 in
+  `test/connections.list.test.ts`: "N4: the list of a model is made in linear time: 100 and 1000 projects with 50
+  services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in
+  each of its four orders, with and without a search, and with every row opened" and "N4: by Claude accounts and by
+  services every section holds exactly the projects a walk over the projects finds for it, in the list's order, for any
+  host and search"
 - N1 in `test/connections.model.test.ts`: "N1: the model is made in linear time: 5000 and 50000 projects, and 20
   projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own
   out of 20, each with a token date" (`underOnLongList` in `test/linear-cost.ts`)
