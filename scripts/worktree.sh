@@ -37,8 +37,9 @@ undo() {
   git branch -D "$name" >/dev/null 2>&1 || true
 }
 trap undo EXIT
-made=1
+# Marked as made only once the add succeeded: an add that fails (another session took the name meanwhile) undoes nothing.
 git worktree add --quiet --no-track -b "$name" "$path" origin/main
+made=1
 (cd "$path" && scripts/locked.sh npm run setup) >&2
 made=
 echo "$path"

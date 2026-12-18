@@ -100,6 +100,17 @@ test("a name whose branch exists without a worktree is refused with nothing chan
   rmSync(join(folder, ".."), { recursive: true, force: true });
 });
 
+test("when another session takes the same name during the fetch, its worktree and branch are left alone", () => {
+  const folder = project("touch installed");
+  // The fetch runs this upload-pack, which first makes the other session's worktree under the same name.
+  const racer = `git -C '${folder}' worktree add -q -b racer '${join(folder, "tmp", "wt-racer")}' main`;
+  git(folder, "config", "remote.origin.uploadpack", `${racer} && git-upload-pack`);
+  const result = worktree(folder, "racer");
+  assert.notEqual(result.status, 0);
+  assert.equal(git(join(folder, "tmp", "wt-racer"), "branch", "--show-current"), "racer");
+  rmSync(join(folder, ".."), { recursive: true, force: true });
+});
+
 test("a failed install takes the worktree and its branch back", () => {
   const folder = project("exit 7");
   const result = worktree(folder, "broken");
