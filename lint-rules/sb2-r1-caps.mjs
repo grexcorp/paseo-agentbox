@@ -23,10 +23,16 @@ export default {
   ],
   selectors: [
     { selector: "MemberExpression[object.name='z'][property.name=/^(array|record|custom)$/]", message: list },
-    { selector: "CallExpression[callee.object.name='z'][callee.property.name=/^(map|set|tuple|preprocess)$/]", message: list },
+    {
+      selector: "CallExpression[callee.object.name='z'][callee.property.name=/^(map|set|tuple|preprocess)$/]",
+      message: list,
+    },
     { selector: "CallExpression[callee.property.name='array'][arguments.length=0]", message: list },
     { selector: "CallExpression[callee.property.name='check']", message: cap },
     { selector: `${refinement} MemberExpression[property.name=/^(length|size)$/]`, message: cap },
-    { selector: `${refinement} MemberExpression[object.name='Object'][property.name=/^(keys|entries|values)$/]`, message: cap },
+    {
+      selector: `${refinement} MemberExpression[object.name='Object'][property.name=/^(keys|entries|values)$/]`,
+      message: cap,
+    },
   ],
 };
