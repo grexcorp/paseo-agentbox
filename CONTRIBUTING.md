@@ -133,6 +133,8 @@ A class is solved by the first of these that can close it:
 
 A class that is solved gets a test over the class, not the instance (an invariant over many generated inputs or
 event sequences), listed in its area's file in [docs/invariants/](docs/invariants.md), and its section below.
+A class closed by a linter rule has the rule as its test over the class: its section's "Covered by" names the rule in
+`eslint.config.mjs`, and docs/invariants/ gets no entry for it.
 The pull request that closes a class by structure or a linter rule also deletes what that makes redundant: the
 class's source checks, their own tests, the per-instance tests the class test covers, and the sentences in its
 section and in docs/invariants/ that describe them.
