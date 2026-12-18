@@ -1232,20 +1232,11 @@ test("a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on And
   );
 });
 
-// L11: the soft transitions. One home moves a value (client/soft.tsx, with client/motion.ts's length and curve);
-// the five places use it, and each part that opens keeps its spacing inside, so closing ends without a jump.
+// L11: the soft transitions. One home moves a value (client/soft.tsx, with client/motion.ts's length and curve; the
+// import allowlist keeps Animated to it, test/import-allowlist.test.ts); the five places use it, and each part that
+// opens keeps its spacing inside, so closing ends without a jump.
 
-const ANIMATED_MOVES = /^Animated\.(timing|spring|decay|parallel|sequence|stagger|loop|delay)$/;
 const readClient = (file: string) => readFileSync(join(ROOT, file), "utf8");
-
-/** Where `code` (the file `file`) starts an Animated move or names React Native's Easing, each as `file: code`. */
-function movesIn(file: string, code: string): string[] {
-  return nodesIn(parseSource(file, code)).flatMap((n) => {
-    if (ts.isPropertyAccessExpression(n) && ANIMATED_MOVES.test(printed(n))) return [`${file}: ${printed(n)}`];
-    if (ts.isIdentifier(n) && n.text === "Easing") return [`${file}: Easing`];
-    return [];
-  });
-}
 
 /** What opens each SoftPart under `node`, in source order. */
 const softParts = (node: ts.Node) => jsxIn(node, "SoftPart").map((p) => p.attributes.get("open"));
@@ -1285,11 +1276,7 @@ function softPartsInGaps(file: string, code: string): string[] {
   );
 }
 
-test("L11: the soft transitions have one home: only client/soft.tsx moves a value, with client/motion.ts's length and curve, and Reduce Motion turns it off", () => {
-  assert.deepEqual(
-    sourcesIn(["client"]).flatMap(([file, code]) => movesIn(file, code)),
-    ["client/soft.tsx: Animated.timing"],
-  );
+test("L11: client/soft.tsx moves a value with client/motion.ts's length and curve, and Reduce Motion turns it off", () => {
   const soft = parseSource("client/soft.tsx", readClient("client/soft.tsx"));
   const timing = nodesIn(soft).find(
     (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "Animated.timing",
