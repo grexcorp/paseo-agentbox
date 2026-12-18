@@ -60,4 +60,42 @@ export class Lifetime extends PluginStop {
         return late.resolve;
       });
   }
+
+  /**
+   * Runs `task` once `ms` have passed on the lifetime's clock, unless the stop has begun by then; answers what cancels
+   * it. Set once the stop has begun, it never runs.
+   */
+  later(ms: number, task: () => void): () => void {
+    return this.scheduled((ends) => this.clock.timer(ms, () => (ends(), task())));
+  }
+
+  /**
+   * Runs `task` every `ms` on the lifetime's clock, each time `ms` after the last, until it is cancelled or the stop
+   * has begun; answers what cancels it. Set once the stop has begun, it never runs.
+   */
+  every(ms: number, task: () => void): () => void {
+    let cancel: () => void = NOTHING;
+    const next = () => {
+      cancel = this.clock.timer(ms, () => {
+        next();
+        task();
+      });
+    };
+    return this.scheduled(() => (next(), () => cancel()));
+  }
+
+  /** A task `start` sets, cancelled once the stop begins; `start` gets what it calls once the task is over. */
+  private scheduled(start: (ends: () => void) => () => void): () => void {
+    if (this.begun) return NOTHING;
+    const ends = () => this.signal.removeEventListener("abort", cancel);
+    const stopTimer = start(ends);
+    const cancel = () => {
+      ends();
+      stopTimer();
+    };
+    this.signal.addEventListener("abort", cancel, { once: true });
+    return cancel;
+  }
 }
+
+const NOTHING = () => undefined;

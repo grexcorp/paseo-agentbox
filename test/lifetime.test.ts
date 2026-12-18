@@ -182,3 +182,26 @@ test("lifetime: a bounded wait gives the work's answer or own error in time, and
   assert.equal(await lifetime.wait(failsLater, deadline, { resolve: "passed" }), "passed");
   await new Promise<void>((resolve) => setImmediate(resolve));
 });
+
+test("lifetime: a one-off task runs once at its time, a repeating one at each of its times, each can be cancelled, and both end with the stop", () => {
+  const { clock, advance, pending } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const ran: string[] = [];
+  lifetime.later(100, () => ran.push(`once at ${clock.now()}`));
+  lifetime.every(40, () => ran.push(`every at ${clock.now()}`));
+  const cancel = lifetime.later(50, () => ran.push("cancelled"));
+  cancel();
+  advance(99);
+  assert.deepEqual(ran, ["every at 40", "every at 80"]);
+  advance(21);
+  assert.deepEqual(ran, ["every at 40", "every at 80", "once at 100", "every at 120"]);
+  const cancelEvery = lifetime.every(10, () => ran.push("cancelled every"));
+  cancelEvery();
+  lifetime.later(200, () => ran.push("after the stop began"));
+  lifetime.begin();
+  lifetime.later(1, () => ran.push("set after the stop began"));
+  lifetime.every(1, () => ran.push("set after the stop began"));
+  advance(1_000);
+  assert.deepEqual(ran, ["every at 40", "every at 80", "once at 100", "every at 120"]);
+  assert.equal(pending(), 0, "no timer left");
+});
