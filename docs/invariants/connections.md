@@ -378,6 +378,8 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
 - "a node gone from the map does not move the lanes: they stay inside the gap of the nodes shown"
 - "the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden
   from screen readers"
+- "L12: every client file uses only the modules and names its group's allowlist names, and none draws with SVG"
+  (`test/import-allowlist.test.ts`)
 - "every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's,
   a radio in a radio group"
 - "the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes,

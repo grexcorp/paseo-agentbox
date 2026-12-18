@@ -1,0 +1,1150 @@
+// The import allowlist (invariant L12): every client file belongs to one group (`GROUPS`), and each group may use only
+// the modules and names listed for it (`ALLOWED`), also from `react-native` and Paseo's UI module. It reads the client
+// as one program with the type checker (`clientProgram`) and follows each name to where it comes from: a renamed or
+// default import, a namespace and its members (`ns.X`, `ns["X"]`), `export { X } from` and `export *`, a name a
+// client file imports and exports again, `require()` and `import()` (the module; a member of `await import()` in
+// place too). It does not follow a value handed on under a name of its own (`const P = Path`, counted at the file
+// that imports it) or a member of what `require()` returns (untyped; its module is still checked).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dirname, join, relative } from "node:path";
+import ts from "typescript";
+import { CLIENT, clientProgram } from "./client-program";
+import { nodesIn } from "./source-code";
+import { ROOT, sourcesIn } from "./sources";
+
+type Group = "blocks" | "state" | "screens";
+
+/** A module (a repo file by its path, a package by its specifier) and a name of it (`*` for the module as a whole). */
+interface Use {
+  module: string;
+  name: string;
+}
+
+/** Intrinsic JSX elements (`<svg>`, `<div>`): a module of their own, each tag a name of it. */
+const INTRINSIC = "intrinsic JSX";
+
+/** A repo file's key: its path from the repo's root; a package's file by the package's name. */
+function fileKey(fileName: string): string {
+  const packages = [...fileName.matchAll(/\/node_modules\/((?:@[^/]+\/)?[^/]+)/g)];
+  if (packages.length > 0) return packages[packages.length - 1]![1]!.replace(/^@types\//, "");
+  return relative(ROOT, fileName);
+}
+
+/** The module `specifier` names in `from`: a relative one by the program's file it reaches, a package by its name. */
+function specifierKey(program: ts.Program, from: ts.SourceFile, specifier: string): string {
+  if (!specifier.startsWith(".")) return specifier;
+  const path = join(dirname(from.fileName), specifier).replace(/\.[cm]?js$/, "");
+  const found = [path, `${path}.ts`, `${path}.tsx`, join(path, "index.ts"), join(path, "index.tsx")].find(
+    (candidate) => program.getSourceFile(candidate) !== undefined,
+  );
+  return relative(ROOT, found ?? path);
+}
+
+/** One step of an import or re-export: the module it names and the name it takes there; null for a local export. */
+function hopOf(declaration: ts.Declaration): { specifier: ts.Expression; name: string } | null {
+  if (ts.isImportSpecifier(declaration))
+    return {
+      specifier: declaration.parent.parent.parent.moduleSpecifier,
+      name: (declaration.propertyName ?? declaration.name).text,
+    };
+  if (ts.isImportClause(declaration)) return { specifier: declaration.parent.moduleSpecifier, name: "default" };
+  if (ts.isNamespaceImport(declaration)) return { specifier: declaration.parent.parent.moduleSpecifier, name: "*" };
+  if (ts.isExportSpecifier(declaration) && declaration.parent.parent.moduleSpecifier !== undefined)
+    return {
+      specifier: declaration.parent.parent.moduleSpecifier,
+      name: (declaration.propertyName ?? declaration.name).text,
+    };
+  if (ts.isNamespaceExport(declaration) && declaration.parent.moduleSpecifier !== undefined)
+    return { specifier: declaration.parent.moduleSpecifier, name: "*" };
+  if (ts.isImportEqualsDeclaration(declaration) && ts.isExternalModuleReference(declaration.moduleReference))
+    return { specifier: declaration.moduleReference.expression, name: "*" };
+  return null;
+}
+
+/**
+ * Where the name `symbol` stands for comes from: followed through every import and re-export in the repo (renamed,
+ * default, namespace, `export { X } from`, an import a file exports again, `export *`) to the package it is taken from
+ * (by the specifier that crosses into it) or to the repo file that declares it.
+ */
+function originOf(program: ts.Program, checker: ts.TypeChecker, symbol: ts.Symbol): Use {
+  let current = symbol;
+  while (current.flags & ts.SymbolFlags.Alias) {
+    const declaration = current.declarations?.[0];
+    const hop = declaration === undefined ? null : hopOf(declaration);
+    const specifier = hop !== null && ts.isStringLiteralLike(hop.specifier) ? hop.specifier.text : null;
+    if (hop !== null && specifier !== null && !specifier.startsWith(".")) return { module: specifier, name: hop.name };
+    const next = checker.getImmediateAliasedSymbol(current);
+    if (next === undefined || next === current || next.declarations === undefined)
+      return hop !== null && specifier !== null
+        ? { module: specifierKey(program, declaration!.getSourceFile(), specifier), name: hop.name }
+        : { module: "(unknown)", name: current.name };
+    current = next;
+  }
+  const declaration = current.declarations?.[0];
+  if (declaration === undefined) return { module: "(unknown)", name: current.name };
+  if (ts.isSourceFile(declaration)) return { module: fileKey(declaration.fileName), name: "*" };
+  return { module: fileKey(declaration.getSourceFile().fileName), name: current.name };
+}
+
+/** The member `name` of the module `module` (a key), followed to where it comes from as `originOf` does. */
+function memberOf(program: ts.Program, checker: ts.TypeChecker, module: string, name: string): Use {
+  const file = program.getSourceFile(join(ROOT, module));
+  const moduleSymbol = file === undefined ? undefined : checker.getSymbolAtLocation(file);
+  const member = moduleSymbol === undefined ? undefined : checker.tryGetMemberInModuleExports(name, moduleSymbol);
+  return member === undefined ? { module, name } : originOf(program, checker, member);
+}
+
+/**
+ * The module `expression` holds as a whole (a namespace import, `await import("m")` in place, a value typed as a
+ * module of the repo), by its key; or null.
+ */
+function moduleHeld(program: ts.Program, checker: ts.TypeChecker, expression: ts.Expression): string | null {
+  const symbol = checker.getSymbolAtLocation(expression);
+  if (symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias) {
+    const origin = originOf(program, checker, symbol);
+    return origin.name === "*" ? origin.module : null;
+  }
+  let loaded: ts.Expression = expression;
+  while (ts.isParenthesizedExpression(loaded) || ts.isAwaitExpression(loaded)) loaded = loaded.expression;
+  if (
+    ts.isCallExpression(loaded) &&
+    loaded.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    loaded.arguments[0] !== undefined &&
+    ts.isStringLiteralLike(loaded.arguments[0])
+  )
+    return specifierKey(program, expression.getSourceFile(), loaded.arguments[0].text);
+  const typeSymbol = checker.getTypeAtLocation(expression).getSymbol();
+  const declaration = typeSymbol?.declarations?.[0];
+  return typeSymbol !== undefined &&
+    typeSymbol.flags & ts.SymbolFlags.ValueModule &&
+    declaration !== undefined &&
+    ts.isSourceFile(declaration)
+    ? fileKey(declaration.fileName)
+    : null;
+}
+
+/** A call that loads a module at run time: `require(...)` or `import(...)`. */
+const loadsAtRunTime = (call: ts.CallExpression) =>
+  call.expression.kind === ts.SyntaxKind.ImportKeyword ||
+  (ts.isIdentifier(call.expression) && call.expression.text === "require");
+
+/**
+ * What `file` uses of other modules, each with the node it stands at: every module it names (an import, a re-export,
+ * `import x = require()`, `require()`, `import()`, `import("m")` as a type; one named at run time by no literal is
+ * `(computed)`), and every name it takes, followed by `originOf`: an imported or re-exported name, `*` for `export *`,
+ * a member of a module held whole (`ns.X`, `ns["X"]`, a member of `await import()`; `*` for a key that is no
+ * literal), `*` for such a module used whole otherwise, and each intrinsic JSX element.
+ */
+function usesIn(
+  program: ts.Program,
+  file: ts.SourceFile,
+): Array<{ node: ts.Node; module: string; name: string | null }> {
+  const checker = program.getTypeChecker();
+  const uses: Array<{ node: ts.Node; module: string; name: string | null }> = [];
+  const moduleAt = (node: ts.Node, specifier: ts.Expression) =>
+    uses.push({
+      node,
+      module: ts.isStringLiteralLike(specifier) ? specifierKey(program, file, specifier.text) : "(computed)",
+      name: null,
+    });
+  const nameAt = (node: ts.Node, use: Use) => uses.push({ node, ...use });
+  for (const node of nodesIn(file)) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined)
+      moduleAt(node, node.moduleSpecifier);
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference))
+      moduleAt(node, node.moduleReference.expression);
+    if (ts.isCallExpression(node) && loadsAtRunTime(node))
+      moduleAt(node, node.arguments[0] ?? ts.factory.createIdentifier("missing"));
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) moduleAt(node, node.argument.literal);
+    if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier !== undefined &&
+      (node.exportClause === undefined || ts.isNamespaceExport(node.exportClause)) &&
+      ts.isStringLiteralLike(node.moduleSpecifier)
+    )
+      nameAt(node, { module: specifierKey(program, file, node.moduleSpecifier.text), name: "*" });
+    const declared =
+      ts.isImportSpecifier(node) ||
+      ts.isImportClause(node) ||
+      (ts.isExportSpecifier(node) && node.parent.parent.moduleSpecifier !== undefined);
+    if (declared && node.name !== undefined) {
+      const symbol = checker.getSymbolAtLocation(node.name);
+      if (symbol !== undefined) nameAt(node, originOf(program, checker, symbol));
+    }
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const module = moduleHeld(program, checker, node.expression);
+      if (module !== null) {
+        const key = ts.isPropertyAccessExpression(node)
+          ? node.name.text
+          : ts.isStringLiteralLike(node.argumentExpression)
+            ? node.argumentExpression.text
+            : "*";
+        nameAt(node, key === "*" ? { module, name: "*" } : memberOf(program, checker, module, key));
+      }
+    }
+    if (
+      ts.isIdentifier(node) &&
+      !ts.isImportSpecifier(node.parent) &&
+      !ts.isImportClause(node.parent) &&
+      !ts.isNamespaceImport(node.parent) &&
+      !ts.isExportSpecifier(node.parent) &&
+      !ts.isNamespaceExport(node.parent) &&
+      !ts.isImportEqualsDeclaration(node.parent)
+    ) {
+      const inAccess =
+        (ts.isPropertyAccessExpression(node.parent) || ts.isElementAccessExpression(node.parent)) &&
+        node.parent.expression === node;
+      const asName = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+      const symbol = inAccess || asName ? undefined : checker.getSymbolAtLocation(node);
+      if (symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias) {
+        const origin = originOf(program, checker, symbol);
+        if (origin.name === "*") nameAt(node, origin);
+      }
+    }
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      ts.isIdentifier(node.tagName) &&
+      // As the compiler tells an intrinsic element: a lowercase first letter or a dash.
+      /^[a-z]|-/.test(node.tagName.text)
+    )
+      nameAt(node, { module: INTRINSIC, name: node.tagName.text });
+  }
+  return uses;
+}
+
+/** What `file` uses that `group` may not, as `file:line: module` or `file:line: module: name`. */
+function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): string[] {
+  const allowed = ALLOWED[group];
+  return usesIn(program, file)
+    .filter(({ module, name }) =>
+      name === null ? !Object.hasOwn(allowed, module) : !(allowed[module]?.includes(name) ?? false),
+    )
+    .map(
+      ({ node, module, name }) =>
+        `${relative(ROOT, file.fileName)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${module}${name === null ? "" : `: ${name}`}`,
+    );
+}
+
+/**
+ * Each client file's group, by its name in `client/`: one table, so a new file has none until it is put here.
+ * - blocks: the display modules, the one way a value reaches the screen: the shared pieces (`visuals`, `soft`, the
+ *   route pill, the vault badge), the words made for display (`count`, `clock`, `ui-texts`) and the raw values only
+ *   they should reach (`shapes`, `type-scale`, `colors`, `motion`).
+ * - state: the modules that read or write the raw status and settings documents and hold what a tab keeps: the
+ *   settings store and its writes, the `*-reads` hooks and their query keys, the box list and Paseo's projects, the
+ *   phase of the job and a route's state, and the device settings (`nav`, `collapsed`, `connections-choice`).
+ * - screens: the screens and their view models, texts and layouts: the rest.
+ */
+const GROUPS: Readonly<Record<Group, readonly string[]>> = {
+  blocks: [
+    "badge.tsx",
+    "clock.ts",
+    "colors.ts",
+    "count.ts",
+    "motion.ts",
+    "route-pill.tsx",
+    "shapes.ts",
+    "soft.tsx",
+    "type-scale.ts",
+    "ui-texts.ts",
+    "visuals.tsx",
+  ],
+  state: [
+    "box-list.ts",
+    "collapsed.ts",
+    "connections-choice.ts",
+    "connections-sheet-reads.ts",
+    "connections-state.ts",
+    "dialog-write.ts",
+    "keys.ts",
+    "nav.tsx",
+    "sb-job-reads.ts",
+    "sb-messages-reads.ts",
+    "sb-phase.ts",
+    "sb-route-reads.ts",
+    "sb-routes.ts",
+    "settings-store.ts",
+    "settings-update.ts",
+    "tab-projects.ts",
+  ],
+  screens: [
+    "box-groups-dialogs.ts",
+    "boxes-screen.tsx",
+    "boxes-texts.ts",
+    "boxes-view.ts",
+    "bundle-picker-view.ts",
+    "bundle-picker.tsx",
+    "claude-screen.tsx",
+    "claude-view.ts",
+    "connection-test.tsx",
+    "connections-layout.ts",
+    "connections-list.ts",
+    "connections-map.ts",
+    "connections-model.ts",
+    "connections-screen.tsx",
+    "connections-sheet-view.ts",
+    "connections-sheet.tsx",
+    "connections-texts.ts",
+    "credentials.tsx",
+    "draft.ts",
+    "overview.tsx",
+    "panel.tsx",
+    "project-services.tsx",
+    "proxy-ca.tsx",
+    "sb-messages-edits.ts",
+    "sb-messages-screen.tsx",
+    "sb-messages-view.ts",
+    "sb-runs-screen.tsx",
+    "sb-runs-view.ts",
+    "sb-threads-screen.tsx",
+    "sb-threads-view.ts",
+    "settings-screen.tsx",
+  ],
+};
+
+/**
+ * What each group may use: per module (a repo file by its path, a package by its specifier) the names it may take
+ * there, wherever it takes them from (a name a client file imports and exports again counts as its own module's). A
+ * module listed may be imported or loaded; a name not listed is refused, and so is `*` (the module handed on whole:
+ * `export *`, or held as a namespace and used other than by a member). Today's imports, so it starts green; the
+ * tickets that narrow it take names out. Not listed for any group: `react-native-svg` and `intrinsic JSX` (`<svg>`,
+ * `<path>`, any lowercase element): the client draws with plain views.
+ */
+const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>>>> = {
+  blocks: {
+    "@getpaseo/plugin": ["PluginFontSizes", "PluginTheme"],
+    "@getpaseo/plugin/client": ["PluginWorkspaceRowBadgeItemProps", "ProjectRef", "useWorkspace"],
+    "@getpaseo/plugin/client/ui": ["Icon", "ProjectIcon", "WorkspaceRowBadge"],
+    react: [
+      "Children",
+      "ReactNode",
+      "createContext",
+      "isValidElement",
+      "useContext",
+      "useEffect",
+      "useLayoutEffect",
+      "useRef",
+      "useState",
+      "useSyncExternalStore",
+    ],
+    "react-native": ["AccessibilityInfo", "ActivityIndicator", "Animated", "Pressable", "Text", "View", "ViewStyle"],
+    "client/claude-view.ts": ["Mark"],
+    "client/colors.ts": [
+      "ButtonKind",
+      "CardLines",
+      "Tone",
+      "buttonColors",
+      "cardLineColor",
+      "dotColor",
+      "markColors",
+      "meterColor",
+      "pillColors",
+      "stateWordColor",
+      "strongerColors",
+    ],
+    "client/connections-list.ts": ["RoutePill"],
+    "client/motion.ts": ["glideFrom", "motionEasing", "partLook"],
+    "client/sb-routes.ts": ["ROUTE_WORDS"],
+    "client/settings-store.ts": ["useVaultSettings"],
+    "client/shapes.ts": [
+      "ACCOUNT_MARK",
+      "BUTTON",
+      "CARD_RADIUS",
+      "MORE_BLEED",
+      "MORE_CHEVRON",
+      "MORE_GAP",
+      "MORE_LINE",
+      "PHONE_MAX",
+      "PROJECT_MARK",
+      "SMALL_RADIUS",
+      "moreLabel",
+    ],
+    "client/soft.tsx": ["SoftPart"],
+    "client/type-scale.ts": ["TypeScale", "typeScale"],
+    "client/ui-texts.ts": ["SUMMARY_TEXTS", "spokenLine"],
+    "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
+    "shared/assignment.ts": ["entryLabel"],
+    "shared/settings.ts": ["Settings", "assignedServices"],
+  },
+  state: {
+    "@getpaseo/plugin": ["defineSettings"],
+    "@getpaseo/plugin/client": ["ProjectRef", "SettingsState", "useProjects", "useRpc", "useSettings"],
+    "@getpaseo/plugin/client/ui": ["useToast"],
+    "@tanstack/react-query": ["UseQueryResult", "useQuery", "useQueryClient"],
+    react: ["createContext", "useCallback", "useContext", "useEffect", "useRef", "useState"],
+    zod: ["z"],
+    "client/boxes-view.ts": ["BoxesAnswer", "NO_TAB_STATE", "TabProject", "TabState", "pollMs"],
+    "client/collapsed.ts": ["collapsedSchema"],
+    "client/colors.ts": ["Tone"],
+    "client/connections-choice.ts": ["ConnectionsView", "viewChoiceSchema"],
+    "client/connections-texts.ts": ["CONNECTION_TEXTS"],
+    "client/keys.ts": [
+      "BOXES_KEY",
+      "CATALOG_KEY",
+      "SB_AGENT_SCHEDULES_KEY",
+      "SB_JOB_KEY",
+      "SB_LISTENER_KEY",
+      "SB_LISTS_KEY",
+      "SB_PAIR_NOTES_KEY",
+      "SB_THREADS_KEY",
+      "SB_TOKEN_KEY",
+      "sbInstructionsKey",
+    ],
+    "client/nav.tsx": [
+      "DEVICE_TEXTS",
+      "DeviceDocument",
+      "DeviceKey",
+      "DeviceValue",
+      "deviceSettings",
+      "deviceValue",
+      "deviceWriteStep",
+      "heldChange",
+      "withDeviceValue",
+    ],
+    "client/sb-job-reads.ts": ["useJobStatus"],
+    "client/sb-messages-view.ts": ["MessagesReads", "listenerPollMs"],
+    "client/sb-phase.ts": ["Known", "PHASE_TEXTS", "PhaseRoute", "phaseView", "statusPollMs"],
+    "client/sb-route-reads.ts": ["known", "latest", "notesRead", "settled", "useListenerStatus", "usePairNotes"],
+    "client/sb-routes.ts": ["ListenerStatus"],
+    "client/sb-threads-view.ts": ["threadsRead"],
+    "client/settings-store.ts": ["useVaultSettings"],
+    "client/settings-update.ts": ["Updatable", "logFailure", "updateDocument"],
+    "shared/assignment.ts": ["isBundleEntry"],
+    "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
+    "shared/capped.ts": ["cappedArray", "cappedRecord"],
+    "shared/rpc.ts": ["BoxesResult", "CatalogService", "boxesRpc", "catalogRpc"],
+    "shared/settings.ts": ["Changed", "Settings", "assignedServices", "settingsDefinition"],
+    "shared/switchboard/rpc.ts": [
+      "JobStatus",
+      "Lists",
+      "PORT_RETRY_MS",
+      "PairNotes",
+      "SCHEDULE_PUSH_KIND",
+      "ThreadRow",
+      "agentSchedulesRpc",
+      "bindRetried",
+      "deleteAgentScheduleRpc",
+      "instructionsRpc",
+      "jobStatusRpc",
+      "listenerStatusRpc",
+      "listsRpc",
+      "pairNotesRpc",
+      "threadsRpc",
+      "tokenStatusRpc",
+    ],
+    "shared/switchboard/settings.ts": [
+      "MessagesChange",
+      "PairIndex",
+      "PairRule",
+      "Refusal",
+      "Settings",
+      "sameProjectAllowed",
+    ],
+  },
+  screens: {
+    "@getpaseo/plugin": ["PluginTheme"],
+    "@getpaseo/plugin/client": [
+      "PluginScreenProps",
+      "PluginSidebarItemProps",
+      "PluginSurfaceProps",
+      "PluginWorkspacePanelProps",
+      "ProjectRef",
+      "openExternalUrl",
+      "useProject",
+      "useProjects",
+      "useRpc",
+      "useSettings",
+      "useWorkspace",
+    ],
+    "@getpaseo/plugin/client/ui": [
+      "ExternalLink",
+      "Icon",
+      "Loading",
+      "Modal",
+      "ScrollView",
+      "SettingsAction",
+      "SettingsCard",
+      "SettingsInput",
+      "SettingsRow",
+      "SettingsSection",
+      "SettingsSelect",
+      "SettingsSwitch",
+      "SidebarRow",
+      "TextInput",
+      "copyText",
+      "useToast",
+    ],
+    "@tanstack/react-query": ["useQuery", "useQueryClient"],
+    react: ["ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
+    "react-native": ["Animated", "PixelRatio", "Pressable", "Switch", "Text", "View"],
+    zod: ["z"],
+    "client/box-groups-dialogs.ts": [
+      "MoveChoice",
+      "addCheck",
+      "clearGroupsDialog",
+      "doneCheck",
+      "editGroupsDialog",
+      "moveCheck",
+      "moveDialog",
+      "writeGroups",
+    ],
+    "client/box-list.ts": ["useBoxList"],
+    "client/boxes-texts.ts": ["BOX_TEXTS", "CallRefusalReason"],
+    "client/boxes-view.ts": [
+      "BoxRow",
+      "BoxesAnswer",
+      "BoxesView",
+      "CallRefusal",
+      "ChoiceView",
+      "ConfirmDialog",
+      "Dot",
+      "GroupsState",
+      "NO_TAB_STATE",
+      "Section",
+      "TabProject",
+      "TabRequest",
+      "TabState",
+      "boxesView",
+      "changeDialog",
+      "claudeProjectView",
+      "claudeProjectViews",
+      "deleteDialog",
+      "dialogShown",
+      "newBoxCheck",
+      "openPreview",
+      "refusalOf",
+      "setUpDialog",
+      "vaultView",
+    ],
+    "client/bundle-picker-view.ts": ["MAX_PREFER_ROWS", "PickerCard", "names", "pickerView"],
+    "client/bundle-picker.tsx": ["BundlePicker"],
+    "client/claude-screen.tsx": ["useClaudeStatus"],
+    "client/claude-view.ts": [
+      "AccountView",
+      "Mark",
+      "MeterView",
+      "OverviewTileView",
+      "accountMark",
+      "accountOptions",
+      "accountViews",
+      "claudeTiles",
+      "recommendationView",
+      "switchLine",
+      "waitingLine",
+    ],
+    "client/clock.ts": ["clock", "dayClock"],
+    "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
+    "client/colors.ts": [
+      "ButtonKind",
+      "Tone",
+      "cardLineColor",
+      "mapLineColors",
+      "markColors",
+      "openCardEdge",
+      "pillColors",
+      "routeLineColor",
+      "strongerColors",
+    ],
+    "client/connection-test.tsx": ["connectionTestRows", "useConnectionTest"],
+    "client/connections-choice.ts": ["ConnectionsView", "VIEWS", "shownView"],
+    "client/connections-layout.ts": [
+      "CardShape",
+      "ColumnSets",
+      "MAP",
+      "PROJECT_CARD",
+      "ROUTE_MARK",
+      "ROW_PADDING",
+      "columns",
+      "columnsShown",
+      "mapGaps",
+      "mapWidth",
+      "moreColumns",
+      "projectNodeHeight",
+      "wideMin",
+    ],
+    "client/connections-list.ts": [
+      "AccountPart",
+      "Columns",
+      "JUMPS",
+      "Jump",
+      "MoreView",
+      "NO_ACCOUNTS",
+      "Notice",
+      "PickRow",
+      "ProjectRow",
+      "RouteLine",
+      "RoutePill",
+      "RouteRow",
+      "Section",
+      "Tile",
+      "accountFacts",
+      "connectionsView",
+      "markOf",
+      "moreView",
+      "noticesOf",
+      "projectNeedsLook",
+    ],
+    "client/connections-map.ts": [
+      "ColumnKey",
+      "MapCard",
+      "MapColumn",
+      "MapEdge",
+      "MapNode",
+      "MapView",
+      "Placed",
+      "Point",
+      "Rect",
+      "Route",
+      "Selection",
+      "mapLeast",
+      "mapView",
+      "placed",
+      "routesOnce",
+      "select",
+    ],
+    "client/connections-model.ts": [
+      "BoxPart",
+      "ConnectionsModel",
+      "Known",
+      "ModelAccount",
+      "ModelProject",
+      "ModelRoute",
+      "ProjectsKey",
+      "ProjectsOf",
+      "RouteEnd",
+      "connectionsModel",
+      "loaded",
+      "projectIndex",
+      "readOf",
+    ],
+    "client/connections-sheet-reads.ts": ["useSbLists", "useSheetReads"],
+    "client/connections-sheet-view.ts": [
+      "RouteDetail",
+      "SheetView",
+      "Tick",
+      "addServiceWorded",
+      "agentOptions",
+      "defaultAgent",
+      "idLabel",
+      "limitValue",
+      "removedLines",
+      "sheetView",
+    ],
+    "client/connections-sheet.tsx": ["ConnectionsSheet"],
+    "client/connections-state.ts": ["Pivot", "START", "TabState", "showProject", "toggleProject"],
+    "client/connections-texts.ts": ["CONNECTION_TEXTS", "sentence"],
+    "client/count.ts": ["count"],
+    "client/credentials.tsx": ["CredentialsCard", "useCredentialStatus"],
+    "client/dialog-write.ts": ["useDialogWrite"],
+    "client/draft.ts": [
+      "Draft",
+      "DraftState",
+      "Field",
+      "KeptDraft",
+      "afterDiscard",
+      "afterSave",
+      "applyDraft",
+      "changedFields",
+      "keptOf",
+      "parseGitUrls",
+      "restoreDraft",
+      "toDraft",
+      "withEdit",
+    ],
+    "client/keys.ts": [
+      "BOXES_KEY",
+      "CATALOG_KEY",
+      "CLAUDE_STATUS_KEY",
+      "SB_SCHEDULES_KEY",
+      "SB_THREADS_KEY",
+      "STATUS_KEY",
+      "statusKey",
+    ],
+    "client/nav.tsx": ["SETTINGS_TABS", "TabId", "useNav"],
+    "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
+    "client/proxy-ca.tsx": ["useProxyCaRows"],
+    "client/route-pill.tsx": ["RoutePill"],
+    "client/sb-job-reads.ts": ["useJobStatus"],
+    "client/sb-messages-edits.ts": [
+      "Draft",
+      "LISTENER_FIELDS",
+      "advancedView",
+      "afterDiscard",
+      "afterSave",
+      "changedFields",
+      "problemOf",
+      "saveDraft",
+      "savedText",
+      "shownText",
+      "withEdit",
+    ],
+    "client/sb-messages-reads.ts": ["useMessagesReads"],
+    "client/sb-messages-view.ts": [
+      "CHECK_JUMPS",
+      "CHECK_PILLS",
+      "CHECK_WORDS",
+      "CheckItem",
+      "CheckJump",
+      "JOB_PILL_WORDS",
+      "JobAction",
+      "JobCardView",
+      "MESSAGES_TEXTS",
+      "SbTile",
+      "TokenStatus",
+      "checklist",
+      "jobCardView",
+      "messagesTile",
+      "runsTile",
+      "tokenView",
+      "unreadTiles",
+    ],
+    "client/sb-phase.ts": [
+      "Known",
+      "PHASE_TEXTS",
+      "Phase",
+      "PhaseKey",
+      "PhaseView",
+      "lockedText",
+      "phaseView",
+      "phaseWorded",
+    ],
+    "client/sb-route-reads.ts": ["known", "notesRead", "useListenerStatus", "usePairNotes"],
+    "client/sb-routes.ts": [
+      "ListenerStatus",
+      "ROUTE_TEXTS",
+      "RouteRead",
+      "RouteServices",
+      "RouteState",
+      "lacksService",
+      "listenerFit",
+      "notesIndex",
+      "notesOf",
+      "routeRules",
+      "routeState",
+      "uncheckedBy",
+    ],
+    "client/sb-runs-view.ts": [
+      "LOOK_WORDS",
+      "LookRow",
+      "RUNS_TEXTS",
+      "RunProject",
+      "RunRow",
+      "ScheduleList",
+      "TIDY_WORDS",
+      "agoText",
+      "doubtsFirst",
+      "runsDoc",
+      "runsView",
+      "scheduleDoubt",
+      "scheduleEnabled",
+      "scheduleWaiting",
+      "unlistedIds",
+    ],
+    "client/sb-threads-view.ts": [
+      "THREADS_TEXTS",
+      "THREAD_WORDS",
+      "ThreadLine",
+      "openThread",
+      "threadLegend",
+      "threadsCard",
+      "threadsRead",
+      "threadsView",
+    ],
+    "client/settings-screen.tsx": ["headline"],
+    "client/settings-store.ts": ["useDeviceSetting", "useSettingsUpdater", "useVaultSettings", "useViewChoice"],
+    "client/settings-update.ts": [
+      "ResetOffer",
+      "SETTINGS_TEXTS",
+      "Updatable",
+      "resetAndSay",
+      "resetDocument",
+      "resetOffered",
+      "updateChanged",
+    ],
+    "client/shapes.ts": ["ACCOUNT_MARK", "CARD_RADIUS", "PROJECT_MARK", "SMALL_RADIUS"],
+    "client/soft.tsx": ["SoftPart", "useGlide"],
+    "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
+    "client/type-scale.ts": ["TypeScale", "typeScale"],
+    "client/ui-texts.ts": ["SUMMARY_TEXTS", "asWritten", "titleCase"],
+    "client/visuals.tsx": [
+      "AccountMark",
+      "AccountPiece",
+      "AttentionCard",
+      "Button",
+      "Choice",
+      "CountPill",
+      "CoverageBand",
+      "Fact",
+      "FactJump",
+      "Facts",
+      "FoldingSection",
+      "LearnMore",
+      "Meter",
+      "Notice",
+      "Page",
+      "ProjectMark",
+      "ProjectName",
+      "Prose",
+      "QUIET_INSET",
+      "RowNotice",
+      "Segment",
+      "StateDot",
+      "StateLine",
+      "StatusPill",
+      "SummaryLine",
+      "Tile",
+      "WordSlot",
+      "fieldStyle",
+      "usePhone",
+    ],
+    "shared/assignment.ts": [
+      "AddServiceProblem",
+      "BundleGroup",
+      "Catalog",
+      "CatalogIndex",
+      "Expansion",
+      "LeftOut",
+      "NOT_GRANTED",
+      "SwitchOnClash",
+      "addSingleService",
+      "bundleGroups",
+      "bundleOf",
+      "bundleState",
+      "catalogIndex",
+      "changeProjectList",
+      "describeAssignment",
+      "describeLeftOut",
+      "describeSwitchOnClash",
+      "entryLabel",
+      "expandEntries",
+      "isBundleEntry",
+      "preferService",
+      "setSingleService",
+      "setWholeBundle",
+      "switchServiceOn",
+    ],
+    "shared/box-actions.ts": [
+      "BoxAction",
+      "BoxActionAnswer",
+      "BoxActionInput",
+      "BoxJob",
+      "NO_BOX",
+      "STANDARD_ARG",
+      "boxActionArgv",
+    ],
+    "shared/box-groups.ts": [
+      "BoxGroup",
+      "BoxGroups",
+      "EMPTY_GROUPS",
+      "GROUP_NAME_FIELD_MAX",
+      "GROUP_NAME_MAX",
+      "GroupNameProblem",
+      "GroupsChange",
+      "MAX_GROUPS",
+      "MAX_MEMBERSHIPS",
+      "OTHER_SECTION",
+      "addGroup",
+      "allOrNone",
+      "boxGroupsDefinition",
+      "boxKey",
+      "canAddGroup",
+      "canMoveKey",
+      "deleteGroup",
+      "groupNameProblem",
+      "groupNamed",
+      "groupOf",
+      "groupsOf",
+      "moveKey",
+      "newGroupId",
+      "projectKey",
+      "renameGroups",
+    ],
+    "shared/box-profiles.ts": ["BoxProfile"],
+    "shared/boxes.ts": [
+      "BOX_NAME_MAX",
+      "BOX_NAME_PATTERN",
+      "Box",
+      "MEMORY_SIZES",
+      "MemorySize",
+      "PROFILE_NAME_PATTERN",
+      "STANDARD_MEMORY",
+      "boxNameOf",
+      "boxesForProjects",
+      "safePreview",
+    ],
+    "shared/claude-model.ts": [
+      "AccountState",
+      "Histories",
+      "WindowReading",
+      "accountState",
+      "failedCheck",
+      "modelState",
+      "recommend",
+      "tokenExpiry",
+      "usedTone",
+    ],
+    "shared/claude-rpc.ts": ["ClaudeStatus", "SwitchEvent", "claudeCheckRpc", "claudeReopenRpc", "claudeStatusRpc"],
+    "shared/claude-settings.ts": [
+      "ACCOUNT_ENV",
+      "ClaudeAccount",
+      "ClaudeSettings",
+      "DEFAULT_CLAUDE_SETTINGS",
+      "accountLabel",
+      "addAccount",
+      "addAccountProblem",
+      "canAddAccount",
+      "chosenAccount",
+      "claudeAccountSchema",
+      "claudeSettingsDefinition",
+      "gatewayUrlProblem",
+      "setProjectAccount",
+    ],
+    "shared/claude-texts.ts": [
+      "ADD_ACCOUNT",
+      "CHECK_EVERY",
+      "GOES_ON_BY_ITSELF",
+      "MOVED_AT_MOST",
+      "NOT_CHECKED",
+      "NO_GATEWAY",
+      "checkErrorShort",
+      "checkErrorText",
+      "limitNotice",
+      "tokenText",
+      "windowLabel",
+    ],
+    "shared/first-by.ts": ["firstBy"],
+    "shared/hosts.ts": ["HostIndex"],
+    "shared/outside-text.ts": ["withoutTrailing"],
+    "shared/paseo-values.ts": ["modelRef", "paseoTime", "splitModelRef"],
+    "shared/rpc.ts": [
+      "BoxesResult",
+      "CatalogResult",
+      "CatalogService",
+      "ConnectionTestResult",
+      "ProjectStatus",
+      "ProxyCaStatus",
+      "boxActionRpc",
+      "catalogRpc",
+      "credentialsRpc",
+      "deleteCredentialsRpc",
+      "proxyCaRpc",
+      "restartRpc",
+      "revokeRpc",
+      "saveCredentialsRpc",
+      "statusRpc",
+      "testConnectionRpc",
+      "trustRpc",
+    ],
+    "shared/same-data.ts": ["sameData"],
+    "shared/settings.ts": [
+      "Changed",
+      "MAX_ENTRIES",
+      "MAX_PROJECTS",
+      "Settings",
+      "UNTRUSTED_KEY",
+      "assignedServices",
+      "assignmentEntrySchema",
+      "canAddProject",
+      "credentialsUsedWith",
+      "gitUrlProblem",
+      "infisicalUrlProblem",
+      "ownListWorded",
+      "proxyUrlProblem",
+      "sessionTtlProblem",
+      "setAssignment",
+      "setDefaultServices",
+    ],
+    "shared/switchboard/rpc.ts": [
+      "Instructions",
+      "InstructionsNone",
+      "JobStatus",
+      "Lists",
+      "PORT_RETRY_MS",
+      "PairNotes",
+      "RECENT_RUNS",
+      "REPLY_LIMIT",
+      "RUNS_BACK_DAYS",
+      "RUNS_BACK_MS",
+      "ScheduleAgent",
+      "ScheduleListRow",
+      "THREAD_DAYS",
+      "THREAD_STATES",
+      "ThreadRow",
+      "agentSchedulesRpc",
+      "schedulesRpc",
+      "setTokenRpc",
+      "threadsRpc",
+      "tokenStatusRpc",
+    ],
+    "shared/switchboard/settings.ts": [
+      "AGENT_SCHEDULE_BOUNDS",
+      "AGENT_SCHEDULE_DEFAULTS",
+      "AgentScheduleRules",
+      "ApprovedProviderMode",
+      "LISTEN_PORT_MAX",
+      "MAX_APPROVED",
+      "MAX_LIST",
+      "MessagesChange",
+      "NOT_HERE",
+      "PairIndex",
+      "PairRule",
+      "PushLanguage",
+      "RATE_LIMIT_DEFAULT",
+      "RATE_LIMIT_MAX",
+      "ROUTE_WRITE_TEXTS",
+      "Refusal",
+      "RouteAgent",
+      "ScheduleEntry",
+      "Settings",
+      "agentOrigin",
+      "agentScheduleRules",
+      "agentUrl",
+      "approvalKey",
+      "approving",
+      "canAddRoute",
+      "confirmSilent",
+      "enabledEntry",
+      "jobAssigned",
+      "projectsWithSettings",
+      "removeRoute",
+      "removeSchedule",
+      "sameProjectAllowed",
+      "scheduleEntries",
+      "setAgentScheduleRules",
+      "setMessagesOn",
+      "setMessagesService",
+      "setPush",
+      "setPushLanguage",
+      "setRoute",
+      "setRouteDetails",
+      "setSameProject",
+      "setSchedule",
+      "settingsDefinition",
+      "switchTo",
+      "turnOff",
+      "unapproving",
+      "withoutProject",
+    ],
+  },
+};
+
+/** The client's script files (any `sourcesIn` reads, not only those of the program) in no group or in more than one. */
+function ungrouped(files: readonly string[]): string[] {
+  const all = Object.values(GROUPS).flat();
+  return files.filter((file) => all.filter((f) => f === file).length !== 1);
+}
+
+/** Each source held as a file of its own beside the client's, in one program, and what screens may not use in each. */
+function refusedIn(bodies: ReadonlyArray<readonly [string, string]>): string[][] {
+  const files = bodies.map(([name, code]) => [join(CLIENT, name), code] as const);
+  const program = clientProgram(new Map(files));
+  return files.map(([path]) =>
+    usesOutside(program, program.getSourceFile(path)!, "screens").map((f) => f.replace(/^[^:]*:\d+: /, "")),
+  );
+}
+
+const UI = "@getpaseo/plugin/client/ui";
+
+test("L12: every client file is in exactly one group of the import allowlist", () => {
+  const files = sourcesIn(["client"]).map(([path]) => relative("client", path));
+  assert.deepEqual(ungrouped(files), []);
+  assert.deepEqual(
+    Object.values(GROUPS)
+      .flat()
+      .filter((file) => !files.includes(file)),
+    [],
+  );
+});
+
+test("L12: the import allowlist refuses a client file in no group", () => {
+  const files = sourcesIn(["client"]).map(([path]) => relative("client", path));
+  assert.deepEqual(ungrouped([...files, "new-screen.tsx", "loader.mjs"]), ["new-screen.tsx", "loader.mjs"]);
+});
+
+test("L12: every client file uses only the modules and names its group's allowlist names, and none draws with SVG", () => {
+  const program = clientProgram();
+  const found = (Object.entries(GROUPS) as Array<[Group, readonly string[]]>).flatMap(([group, files]) =>
+    files.map((file) => usesOutside(program, program.getSourceFile(join(CLIENT, file))!, group)),
+  );
+  assert.deepEqual(found.flat(), []);
+});
+
+test("L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by require or import()", () => {
+  const cases: Array<[string, string, string]> = [
+    ["renamed.tsx", `import { ProjectIcon as Face } from "${UI}";\nexport const a = Face;\n`, `${UI}: ProjectIcon`],
+    ["member.tsx", `import * as ui from "${UI}";\nexport const a = ui.ProjectIcon;\n`, `${UI}: ProjectIcon`],
+    ["element.tsx", `import * as ui from "${UI}";\nexport const a = ui["ProjectIcon"];\n`, `${UI}: ProjectIcon`],
+    [
+      "computed.tsx",
+      `import * as ui from "${UI}";\nconst key = "ProjectIcon";\nexport const a = ui[key];\n`,
+      `${UI}: *`,
+    ],
+    ["whole.tsx", `import * as ui from "${UI}";\nexport const a = ui;\n`, `${UI}: *`],
+    ["export-named.tsx", `export { MORE_LINE as Line } from "./shapes";\n`, "client/shapes.ts: MORE_LINE"],
+    ["export-all.tsx", `export * from "./shapes";\n`, "client/shapes.ts: *"],
+    ["export-as.tsx", `export * as shapes from "./shapes";\n`, "client/shapes.ts: *"],
+    ["require.tsx", `export const motion = require("./motion");\n`, "client/motion.ts"],
+    ["import.tsx", `export const motion = import("./motion");\n`, "client/motion.ts"],
+    [
+      "import-member.tsx",
+      `export const a = async () => (await import("react-native")).AccessibilityInfo;\n`,
+      "react-native: AccessibilityInfo",
+    ],
+    ["loaded-by-name.tsx", `const name = "./motion";\nexport const motion = import(name);\n`, "(computed)"],
+    // Through another client file: a re-export, and an import the file exports again under its own name.
+    ["chain-a.tsx", `export { ProjectIcon as Face } from "${UI}";\n`, `${UI}: ProjectIcon`],
+    ["chain-b.tsx", `import { Face } from "./chain-a";\nexport const a = Face;\n`, `${UI}: ProjectIcon`],
+    [
+      "chain-c.tsx",
+      `import { MORE_LINE } from "./shapes";\nexport { MORE_LINE as Line };\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    ["chain-d.tsx", `import { Line } from "./chain-c";\nexport const a = Line;\n`, "client/shapes.ts: MORE_LINE"],
+    ["chain-e.tsx", `export * from "./shapes";\n`, "client/shapes.ts: *"],
+    [
+      "chain-f.tsx",
+      `import { MORE_LINE } from "./chain-e";\nexport const a = MORE_LINE;\n`,
+      "client/shapes.ts: MORE_LINE",
+    ],
+    ["chain-g.tsx", `import * as ui from "./chain-a";\nexport const a = ui.Face;\n`, `${UI}: ProjectIcon`],
+  ];
+  const found = refusedIn(cases.map(([name, code]) => [name, code]));
+  for (const [i, [, code, refused]] of cases.entries())
+    assert.ok(found[i]!.includes(refused), `${code}: ${found[i]!.join(", ")}`);
+  // What a screen may use passes, however it is written.
+  assert.deepEqual(
+    refusedIn([
+      [
+        "allowed.tsx",
+        `import { View as Box } from "react-native";\nimport * as ui from "${UI}";\nexport const a = [Box, ui.Icon, ui["Modal"]];\n`,
+      ],
+    ]),
+    [[]],
+  );
+});
+
+test("L12: the import allowlist refuses SVG in every form: react-native-svg imported, renamed, required or loaded, its Svg element, an intrinsic svg element", () => {
+  const cases: Array<[string, string, string]> = [
+    ["svg-default.tsx", `import Svg from "react-native-svg";\nexport const a = Svg;\n`, "react-native-svg"],
+    [
+      "svg-renamed.tsx",
+      `import { Path as P } from "react-native-svg";\nexport const a = P;\n`,
+      "react-native-svg: Path",
+    ],
+    ["svg-require.tsx", `export const svg = require("react-native-svg");\n`, "react-native-svg"],
+    ["svg-import.tsx", `export const svg = import("react-native-svg");\n`, "react-native-svg"],
+    [
+      "svg-element.tsx",
+      `import Svg from "react-native-svg";\nexport const A = () => <Svg />;\n`,
+      "react-native-svg: default",
+    ],
+    ["svg-intrinsic.tsx", `export const A = () => <svg><path d="M0 0" /></svg>;\n`, "intrinsic JSX: svg"],
+    ["svg-path.tsx", `export const A = () => <path d="M0 0" />;\n`, "intrinsic JSX: path"],
+  ];
+  const found = refusedIn(cases.map(([name, code]) => [name, code]));
+  for (const [i, [, code, refused]] of cases.entries())
+    assert.ok(found[i]!.includes(refused), `${code}: ${found[i]!.join(", ")}`);
+  for (const group of Object.keys(ALLOWED) as Group[])
+    assert.ok(!Object.hasOwn(ALLOWED[group], "react-native-svg") && !Object.hasOwn(ALLOWED[group], INTRINSIC), group);
+});

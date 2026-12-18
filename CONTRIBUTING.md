@@ -1103,8 +1103,11 @@ panel and of a line; L4's account piece without a mark; L8's map node name; the 
 sizers and that none of them can be pressed or focused, following the consts its sizers name (`test/look.test.ts`);
 L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import name, through a namespace or run-time
 import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
-name a project through `ProjectName` (`test/project-mark.test.ts`); TH3's check of the threads screen's registration
-in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the tests (`test/harness.test.ts`,
+name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
+client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
+files, `require()` and `import()` to its module (`test/import-allowlist.test.ts`); TH3's check of the threads screen's
+registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the tests
+(`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's
 horizontal padding are the named constants the layout test reads, never a literal, and its check that a service chip
 does not shrink (`test/connections.layout.test.ts`); L1's shape of a jump line and its check that a More line is read
@@ -1135,8 +1138,9 @@ per text: Add an account, the Claude accounts title and Services are each writte
 checks that read the screen's code (`component` in `test/connections.fixtures.ts`; `test/connections.list.test.ts`,
 `test/connections.map.test.ts`, `test/connections.choice.test.ts`); the lines' ban on SVG anywhere in `client/`
 (`test/connections.map.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
-names SVG fails it too, and it stays so; B13 and "the fixed reasons also used as log text are each written once in the
-sources" (`test/box-actions.test.ts`); B9, B18, G7 and the texts and layout checks (`test/boxes.view.test.ts`); L4's
+names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
+and "the fixed reasons also used as log text are each written once in the sources" (`test/box-actions.test.ts`); B9,
+B18, G7 and the texts and layout checks (`test/boxes.view.test.ts`); L4's
 three named pieces, L5 (the Claude account head too) and the map card's count pill of L8 (`test/look.test.ts`); "one
 home for the limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
 (`test/box-groups.test.ts`); the one helper of the device settings (`test/device-settings.test.ts`); C9
@@ -1183,6 +1187,11 @@ way.
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
   namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More and the
   threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
+- "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
+  namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
+  allowlist refuses SVG in every form: react-native-svg imported, renamed, required or loaded, its Svg element, an
+  intrinsic svg element", "L12: the import allowlist refuses a client file in no group"
+  (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
 - "L6: the label check reads a literal given to titleCase or asWritten as written, follows a shorthand, and follows a

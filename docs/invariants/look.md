@@ -273,3 +273,24 @@ closing ends without a jump and nothing above the part moves.
   strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
   with a gap", "L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside
   the part"
+
+### L12
+
+Each file of `client/` is in exactly one group: building blocks (the display modules: the shared pieces, the words made
+for display and the raw values of shape, type size, colour and motion), state modules (the modules that read or write
+the raw status and settings documents and hold what a tab keeps) or screens and view models (the rest); a file in no
+group fails.
+Each group uses only the modules and, per module, the names listed for it (also from `react-native` and Paseo's UI
+module), however a name is taken: renamed, by default, as a namespace or its member, re-exported, through another
+client file, by `require()` or `import()`. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
+`<path>`): the client draws with plain views. The lists hold today's imports; narrowing them is how a screen loses a raw
+value.
+
+**Test:**
+
+- In `test/import-allowlist.test.ts`: "L12: every client file is in exactly one group of the import allowlist", "L12:
+  the import allowlist refuses a client file in no group", "L12: every client file uses only the modules and names its
+  group's allowlist names, and none draws with SVG", "L12: the import allowlist finds a name or module a screen may
+  not use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by
+  require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported, renamed,
+  required or loaded, its Svg element, an intrinsic svg element"
