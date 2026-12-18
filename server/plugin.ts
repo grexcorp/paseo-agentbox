@@ -85,7 +85,7 @@ export interface PluginDeps {
   now?: () => number;
   daemonEnv?: NodeJS.ProcessEnv;
   /** Where the log lines go, each already on one line (see `logSink`); the console by default. */
-  log?: (message: string) => void;
+  log?: (message: LogText) => void;
   pruneIntervalMs?: number;
   hookBudgetMs?: number;
   /** Replaces parts of the connection test, for tests. */
@@ -219,10 +219,10 @@ const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: 
  * break in it (a workspace ID, a name, an error's message) so cannot start a line of its own. The sink is
  * the guarantee; a builder of server/log-text.ts around each value in a log text keeps the values short and the line
  * readable.
- * It takes a `LogText` (server/log-text.ts), and a string until every part builds its lines there.
+ * It takes only a `LogText` (server/log-text.ts), so a string handed to it fails the typecheck.
  */
-export function logSink(write: ((message: string) => void) | undefined): (message: LogText | string) => void {
-  const out = write ?? ((line: string) => console.log(`[agent-vault] ${line}`));
+export function logSink(write: ((message: LogText) => void) | undefined): (message: LogText) => void {
+  const out = write ?? ((line: LogText) => console.log(`[agent-vault] ${line}`));
   return (message) => out(outside(message, LOG_LINE_MAX));
 }
 
@@ -235,13 +235,8 @@ interface WorkspaceInfo {
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
   const now = deps.now ?? Date.now;
-  /**
-   * The sink as it takes a string. The Claude accounts still hand it one, until ticket 03; the Switchboard part,
-   * wired to it too, hands it only LogText. Narrowed to LogText in ticket 05.
-   */
-  const sink = logSink(deps.log);
   /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
-  const log: (text: LogText) => void = sink;
+  const log = logSink(deps.log);
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   const timeLimit = deps.timeLimit ?? budget;
@@ -278,7 +273,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const claude = createClaudeAccounts(host, {
     stop,
     now,
-    log: sink,
+    log,
     data,
     every: deps.every ?? every,
     later: onLater.timer,
@@ -693,7 +688,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stop,
     cli: new PaseoCli({ stop, env: daemonEnv }),
     now: () => new Date(now()),
-    log: sink,
+    log,
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {

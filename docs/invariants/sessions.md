@@ -212,9 +212,8 @@ settings.
 **Tests:**
 
 - model
-- `test/plugin.test.ts`: "no token in logs, status or settings", "source never logs request or response objects whole",
-  "hardening: a login error that repeats the request does not carry the secret", "review 2: a long echoed secret does
-  not leak in part"
+- `test/plugin.test.ts`: "no token in logs, status or settings", "hardening: a login error that repeats the request
+  does not carry the secret", "review 2: a long echoed secret does not leak in part"
 - `test/log-text.test.ts`: "S6 against the builder: an Infisical error that repeats the login keeps neither the
   secret nor the client ID", "S6 against the builder: a long echoed secret does not reach the text in part"
 - `test/connection-test.test.ts`: "connection test: nothing secret in the result or the log"

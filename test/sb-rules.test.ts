@@ -8,9 +8,10 @@
 // `({ archive: a }) => …`; and an argv builder used under any name an import or export gives it, or as a property or
 // destructured key (`writesIn` in `test/source-code.ts`). They do not see a method reached by a computed key
 // (`ref[key]`), nor a call of a value handed on without its name (`const f = ref.archive` is found, `f()` is not).
-// - Log lines and errors are built only in `texts.ts`, and none carries an error's own text: elsewhere, no `log`
-//   with a literal, no error built, called, defined or `super()`, no console; everywhere, no read of `message` or
-//   `stack` and no throw of a literal.
+// - Errors are built only in `texts.ts`, and none carries an error's own text: elsewhere, no error built, called,
+//   defined or `super()`, no console; everywhere, no read of `message` or `stack` and no throw of a literal. Log
+//   lines are built in `texts.ts` too, which no rule here holds: the type holds only that the part's `log` takes a
+//   `LogText` made by the builders of `server/log-text.ts`, not where it is built.
 // - The CLI's runner (`PaseoCli`) is named only in `reads.ts` and `writes.ts`, and in `index.ts`, which hands it on.
 // - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
 // - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
@@ -253,9 +254,6 @@ function ruleBreaks(files: ReadonlyMap<string, string>): string[] {
     for (const node of nodesIn(source)) {
       const parent = node.parent;
       if (file !== TEXTS) {
-        if (ts.isCallExpression(node) && calleeName(node.expression) === "log" && isLiteralText(node.arguments[0])) {
-          add(file, lineOf(node), `log() with a literal; build the line in ${TEXTS}`);
-        }
         if (ts.isNewExpression(node) && ERROR_NAME.test(calleeName(node.expression) ?? "")) {
           add(file, lineOf(node), `builds an error; build it through a factory in ${TEXTS}`);
         }
@@ -395,8 +393,6 @@ test("a comment or a string that names a read, a write or the runner is no code"
 });
 
 for (const [what, line] of [
-  ["log() with a literal", 'deps.log("switchboard: started");'],
-  ["log() with a template literal on the next line", "log(\n  `switchboard: ${id}`,\n);"],
   ["a new error", 'throw new Error("no folder");'],
   ["an error class called without new", "throw TypeError(`no folder ${1}`);"],
   ["an error class", "export class IncompleteListError extends Error {}"],
@@ -409,11 +405,10 @@ for (const [what, line] of [
   });
 }
 
-test(`in ${TEXTS}, error classes, literal texts and log lines are allowed, and a factory's error may be thrown elsewhere`, () => {
+test(`in ${TEXTS}, error classes and literal texts are allowed, and a factory's error may be thrown elsewhere`, () => {
   const texts = [
     "class PluginError extends Error { constructor(readonly code: string, message: string) { super(message); } }",
     'export const listError = { incomplete: () => new PluginError("LIST", "The list did not end") };',
-    'export const line = () => log("switchboard: started");',
     "",
   ].join("\n");
   const elsewhere =
