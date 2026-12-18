@@ -1,15 +1,13 @@
 // One line per log entry (`shared/one-line.ts`): control characters, line and paragraph separators and
-// bidi controls become one space, and a value is cut to its cap with a plain marker.
+// bidi controls become one space. The cut of a value to its cap: `outside` in `test/log-text.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { LOG_LINE_MAX, LOG_PART_MAX, logPart, messageOf, oneLine } from "../shared/one-line";
+import { LOG_PART_MAX, messageOf, oneLine } from "../shared/one-line";
 import { BREAKS_A_LINE } from "./breaks-a-line";
 import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261217, numRuns: 400 });
-
-const MARKER = "...";
 
 test("oneLine: line breaks, carriage returns, NUL, line and paragraph separators and bidi controls become one space, trimmed", () => {
   const cases: Array<[string, string]> = [
@@ -32,23 +30,6 @@ test("oneLine: line breaks, carriage returns, NUL, line and paragraph separators
   for (const [input, expected] of cases) assert.equal(oneLine(input), expected, JSON.stringify(input));
 });
 
-test("logPart: a value within the cap is kept whole; past it, cut with a plain ... marker", () => {
-  assert.equal(LOG_PART_MAX, 600);
-  assert.equal(LOG_LINE_MAX, 1000);
-  assert.equal(logPart("a".repeat(LOG_PART_MAX)), "a".repeat(LOG_PART_MAX));
-  assert.equal(logPart("a".repeat(LOG_PART_MAX + 1)), `${"a".repeat(LOG_PART_MAX)}${MARKER}`);
-  assert.equal(logPart("abcdef", 3), `abc${MARKER}`);
-  assert.equal(logPart("abc", 3), "abc");
-  assert.equal(logPart(42), "42");
-  assert.equal(logPart(0), "0");
-  assert.equal(logPart("x\ny\u2028z"), "x y z");
-  // The cap counts what is left once the value is on one line.
-  assert.equal(logPart("\n\n\nabc\n\n\n", 3), "abc");
-  // A character of two UTF-16 units is never split in half.
-  assert.equal(logPart("a😀b", 2), `a${MARKER}`);
-  assert.equal(logPart("a😀b", 3), `a😀${MARKER}`);
-});
-
 const awkward = fc.constantFrom(
   "\n",
   "\r",
@@ -64,26 +45,18 @@ const awkward = fc.constantFrom(
   "a",
   "😀",
 );
-// Longer than the default cap, so the cut by default is reached too.
 const text = fc.oneof(
   fc.string({ unit: "binary", maxLength: LOG_PART_MAX + 200 }),
   fc.string({ unit: awkward, maxLength: LOG_PART_MAX + 200 }),
 );
 
-test("oneLine and logPart: the result never holds a character that breaks a line, and never runs past the cap plus the marker", () => {
+test("oneLine: the result never holds a character that breaks a line", () => {
   fc.assert(
-    fc.property(text, fc.integer({ min: 1, max: 300 }), (value, max) => {
+    fc.property(text, (value) => {
       const line = oneLine(value);
       assert.doesNotMatch(line, BREAKS_A_LINE);
       assert.equal(line, line.trim());
       assert.equal(oneLine(line), line);
-      const part = logPart(value, max);
-      assert.doesNotMatch(part, BREAKS_A_LINE);
-      assert.ok(part.length <= max + MARKER.length, `${part.length} > ${max} + marker`);
-      if (line.length <= max) assert.equal(part, line);
-      else assert.ok(part.endsWith(MARKER) && line.startsWith(part.slice(0, -MARKER.length)));
-      const byDefault = logPart(value);
-      assert.ok(byDefault.length <= LOG_PART_MAX + MARKER.length);
     }),
     params,
   );

@@ -15,9 +15,6 @@ export const LOG_PART_MAX = 600;
 /** The most characters a whole log line keeps; the log sink cuts every line to it. */
 export const LOG_LINE_MAX = 1000;
 
-/** What a cut value ends with. */
-const CUT = "...";
-
 /**
  * `text` with each run of control characters, line or paragraph separators or bidi controls as one space,
  * trimmed, so nothing in it can start a line of its own. Not cut: names are compared with it too (the
@@ -28,24 +25,11 @@ export function oneLine(text: string): string {
 }
 
 /**
- * A value as a log line places it: on one line (`oneLine`) and at most `max` UTF-16 units, else cut there
- * (never inside a character of two units) and ended with `...`.
- */
-export function logPart(value: string | number, max: number = LOG_PART_MAX): string {
-  const text = oneLine(String(value));
-  if (text.length <= max) return text;
-  const code = text.charCodeAt(max - 1);
-  // A high surrogate as the last unit kept would split its character in half.
-  const end = code >= 0xd800 && code <= 0xdbff ? max - 1 : max;
-  return `${text.slice(0, end)}${CUT}`;
-}
-
-/**
  * The text of a rejection or a thrown value, which can be any value, not only an Error: an Error's message, or the
  * `message` of an object that holds one as text (an Error from another realm, a plain object a call rejects with), else
  * the value as text (`undefined`, a string), and a fixed phrase when even that throws. Never throws, so a handler
  * that logs or shows it cannot fail on the reason itself. Not on one line: a log line still passes it through
- * `logPart`.
+ * `outside` in server/log-text.ts.
  */
 export function messageOf(error: unknown): string {
   try {

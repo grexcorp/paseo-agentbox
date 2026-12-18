@@ -79,9 +79,11 @@ line instead of a refusal with its reason word.
 
 In `server/switchboard/`, read as the compiler parses it: Paseo changes (the calls `PASEO_CALLS` marks `"change"`,
 notifications, the CLI's create and delete) only in `writes.ts`; Paseo reads (the calls marked `"read"`, a timeline, a
-settings read, the CLI's list) only in `reads.ts`; log lines and errors built only in `texts.ts`, and nowhere a read of
-an error's message or stack or a throw of a literal; the CLI's runner named only in `reads.ts`, `writes.ts` and
-`index.ts`; `within(` only in `reads.ts` and `timedWrite`.
+settings read, the CLI's list) only in `reads.ts`; errors built only in `texts.ts`, and nowhere a read of an error's
+message or stack or a throw of a literal; the CLI's runner named only in `reads.ts`, `writes.ts` and `index.ts`;
+`within(` only in `reads.ts` and `timedWrite`.
+Log lines are built only in `texts.ts` too, held by the type, not by this check: the part's `log` takes only a
+`LogText` (LG2).
 A rule about a file not there yet passes.
 Cases it closed: Switchboard's call sites of one CLI command counted different answers as success (*One command, two
 success criteria*: the schedule delete, and the create's ID read by its flow); stage 1 read its run with its own

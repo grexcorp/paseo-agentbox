@@ -617,7 +617,8 @@ Labels live in the texts modules or at the button.
 Errors are built in one place (`toError` in `server/infisical.ts`), which removes secrets before shortening.
 A log line describes an error through `server/log-text.ts`: `failure` gives its code or class name, never its
 message; `infisicalFailure` gives an error from Infisical as the text `toError` left of it.
-Never log request or response objects whole.
+The type holds it: the sink and the `log` of every part take only a `LogText`, which only `server/log-text.ts` makes,
+so a message, a request or a response object placed in a log line without one of its builders fails the typecheck.
 The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new
 error with any text.
@@ -626,7 +627,6 @@ Paseo's error code of a fixed shape, never its output (`outcome` in `server/pase
 Switchboard's *Error text outside texts.ts* is the same class for the part: its log lines and errors are built only in
 `server/switchboard/texts.ts`, every error it raises by a factory there, and nowhere in the part is an error's
 `message` or `stack` read or a literal thrown (SC5, a source check read as the compiler parses the code).
-A text that reaches `log` through a variable is not seen by it.
 
 **Covered by:**
 
@@ -641,17 +641,16 @@ A text that reaches `log` through a variable is not seen by it.
 
 One sink (`logSink` in `server/plugin.ts`) puts every line on one line with the one rule (`oneLine` in
 `shared/one-line.ts`) and cuts it to `LOG_LINE_MAX`, before it reaches the log.
-Each value in a log text goes through `logPart` or a builder of `server/log-text.ts`, which keep it on one line and
-short.
-`server/log-text.ts` is the one maker of `LogText`, the type of a log line's text; a value placed in a line by its
-builders (`logLine`, `outside`, `failure`, `infisicalFailure`) is a `LogText`, a string is not, so the typecheck finds a
-value without a builder once the parts and the sink take only `LogText` (invariants LG1 and LG2).
+The type holds the rest: `server/log-text.ts` is the one maker of `LogText`, the type of a log line's text, and the
+sink, `PluginDeps.log` and the `log` of every part take only a `LogText`. A value placed in a line by its builders
+(`logLine`, `outside`, `failure`, `infisicalFailure`) is a `LogText` and is on one line and short; a string is not, so
+the typecheck finds a value without a builder (invariants LG1 and LG2).
 The Switchboard part uses the same builders: its `log` (`SwitchboardDeps` in `server/switchboard/index.ts`) and the
 `log` of each of its modules take only a `LogText`, each line built in `server/switchboard/texts.ts` with `logLine` and
-each value through `outside` or `failureOf` (invariants LG1 to LG3), and hand it to the sink.
+each value through `outside` or `failureOf` (invariants LG1 and LG2), and hand it to the sink.
 A source check fails on any other way to the console or the process's output in the daemon's code (by name, through
-the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see)
-and on a value a `log` call outside `server/switchboard/` places without `logPart` or such a builder.
+the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see),
+which a type cannot stop.
 Children are an allowlist, not a list of bad forms: the shipped code imports only the Node built-ins and the packages
 it uses (Paseo's server SDK, whose helpers start programs, only for its types), so `child_process` only in
 `server/child-run.ts`, only as `spawn` with an explicit `stdio` of `"ignore"` and `"pipe"` (the child process contract
@@ -1147,9 +1146,8 @@ More line's spoken value read their functions by `functionIn` from the file as i
 (the card edge, L7's card line, L6's labels, L3's radius, L10's type size, L1's More check and L10's field height
 check, which reads every client file through the program) and the others read whole files or the program; where one is
 shown to fail on code of its own, that test is named in the last column.
-Still by pattern, each to move to the parser when it is next changed, except where said: "source never logs request or
-response objects whole" (`test/plugin.test.ts`); N7's searches for requests, links and settings documents, N12's check
-of the view hook, "both tabs read the box list through one hook: one query, one key, one pace, one answer", "one home
+Still by pattern, each to move to the parser when it is next changed, except where said: N7's searches for requests,
+links and settings documents, N12's check of the view hook, "both tabs read the box list through one hook: one query, one key, one pace, one answer", "one home
 per text: Add an account, the Claude accounts title and Services are each written once" and the other layout and texts
 checks that read the screen's code (`component` in `test/connections.fixtures.ts`; `test/connections.list.test.ts`,
 `test/connections.map.test.ts`, `test/connections.choice.test.ts`); the lines' ban on SVG anywhere in `client/`
@@ -1267,7 +1265,8 @@ The lint rule `@typescript-eslint/use-unknown-in-catch-callback-variable` stands
 the parameter of every `.catch` callback and every rejection callback of `.then` is typed `unknown`, and the typecheck
 refuses reading `.message` of it.
 A handler takes the text through one function, `messageOf` in `shared/one-line.ts`: an Error's message or an object's
-text `message`, else the value as text, and it never throws; a log line still passes it through `logPart`.
+text `message`, else the value as text, and it never throws; a log line still passes it through `outside` in
+`server/log-text.ts`.
 A function that shows a failure takes its text, not an Error (`headline` in `client/settings-screen.tsx`, `vaultView` in
 `client/boxes-view.ts`).
 A `catch` block's variable is `unknown` already (`strict`); it is never cast to `Error` to read `.message`, also not

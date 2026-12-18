@@ -4,7 +4,7 @@
 // in server/infisical.ts left of it, with the secrets of its request taken out (`infisicalFailure`). A string is no
 // `LogText`, so the typecheck finds a value placed in a line without a builder.
 
-import { LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
+import { LOG_PART_MAX, oneLine } from "../shared/one-line";
 import { InfisicalError } from "./infisical";
 
 declare const made: unique symbol;
@@ -22,9 +22,20 @@ export function logLine(words: TemplateStringsArray, ...values: readonly LogText
   return asLogText(oneLine(words.reduce((line, word, i) => `${line}${values[i - 1] ?? ""}${word}`)));
 }
 
-/** A value from outside (an ID, a name, a path, a count) on one line and cut to `max` (`logPart`). */
+/** What a cut value ends with. */
+const CUT = "...";
+
+/**
+ * A value from outside (an ID, a name, a path, a count) on one line (`oneLine`) and at most `max` UTF-16 units, else
+ * cut there (never inside a character of two units) and ended with `...`.
+ */
 export function outside(value: string | number, max: number = LOG_PART_MAX): LogText {
-  return asLogText(logPart(value, max));
+  const text = oneLine(String(value));
+  if (text.length <= max) return asLogText(text);
+  const code = text.charCodeAt(max - 1);
+  // A high surrogate as the last unit kept would split its character in half.
+  const end = code >= 0xd800 && code <= 0xdbff ? max - 1 : max;
+  return asLogText(`${text.slice(0, end)}${CUT}`);
 }
 
 /** An error code or class name a log line may carry. */

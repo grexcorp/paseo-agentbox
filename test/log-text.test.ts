@@ -13,7 +13,7 @@ import type { RequestContext } from "../server/switchboard/request-decision";
 import type { Stage1Deps } from "../server/switchboard/stage1";
 import type { Stage2Deps } from "../server/switchboard/stage2";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
-import { LOG_LINE_MAX, LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
+import { LOG_LINE_MAX, LOG_PART_MAX, oneLine } from "../shared/one-line";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { BREAKS_A_LINE } from "./breaks-a-line";
 import { propertyOptions } from "./property";
@@ -22,7 +22,22 @@ const params = propertyOptions({ seed: 20261218, numRuns: 400 });
 
 const MARKER = "...";
 
-const awkward = fc.constantFrom("\n", "\r", "\u0000", "\t", "\u0085", "\u2028", "\u2029", "\u202E", " ", "a", "😀");
+const awkward = fc.constantFrom(
+  "\n",
+  "\r",
+  "\u0000",
+  "\t",
+  "\u0085",
+  "\u2028",
+  "\u2029",
+  "\u202E",
+  "\u2066",
+  "\u200F",
+  " ",
+  "a",
+  "😀",
+);
+// Longer than the default cap, so the cut by default is reached too.
 const text = fc.oneof(
   fc.string({ unit: "binary", maxLength: LOG_PART_MAX + 200 }),
   fc.string({ unit: awkward, maxLength: LOG_PART_MAX + 200 }),
@@ -60,11 +75,25 @@ test("LogText: the Switchboard part's log takes only LogText, so a string handed
   assert.equal(lines.length, 6);
 });
 
-test("LG1 for the builders: outside keeps a value on one line and cut to its cap, as logPart does", () => {
-  assert.equal(outside("a\nb"), "a b");
-  assert.equal(outside(42), "42");
+test("LG1 for the builders: outside keeps a value within the cap whole; past it, cut with a plain ... marker", () => {
+  assert.equal(LOG_PART_MAX, 600);
+  assert.equal(LOG_LINE_MAX, 1000);
+  assert.equal(outside("a".repeat(LOG_PART_MAX)), "a".repeat(LOG_PART_MAX));
   assert.equal(outside("a".repeat(LOG_PART_MAX + 1)), `${"a".repeat(LOG_PART_MAX)}${MARKER}`);
   assert.equal(outside("abcdef", 3), `abc${MARKER}`);
+  assert.equal(outside("abc", 3), "abc");
+  assert.equal(outside(42), "42");
+  assert.equal(outside(0), "0");
+  assert.equal(outside("a\nb"), "a b");
+  assert.equal(outside("x\ny\u2028z"), "x y z");
+  // The cap counts what is left once the value is on one line.
+  assert.equal(outside("\n\n\nabc\n\n\n", 3), "abc");
+  // A character of two UTF-16 units is never split in half.
+  assert.equal(outside("a😀b", 2), `a${MARKER}`);
+  assert.equal(outside("a😀b", 3), `a😀${MARKER}`);
+});
+
+test("LG1 for the builders: outside keeps a value on one line, never past its cap plus the marker", () => {
   fc.assert(
     fc.property(text, fc.integer({ min: 1, max: 300 }), (value, max) => {
       for (const [made, cap] of [
@@ -73,9 +102,10 @@ test("LG1 for the builders: outside keeps a value on one line and cut to its cap
       ] as const) {
         assert.ok(!BREAKS_A_LINE.test(made), JSON.stringify(made));
         assert.ok(made.length <= cap + MARKER.length, JSON.stringify(made));
+        const line = oneLine(value);
+        if (line.length <= cap) assert.equal(made, line);
+        else assert.ok(made.endsWith(MARKER) && line.startsWith(made.slice(0, -MARKER.length)), JSON.stringify(made));
       }
-      assert.equal(outside(value), logPart(value));
-      assert.equal(outside(value, max), logPart(value, max));
     }),
     params,
   );
@@ -89,7 +119,7 @@ test("LG1 for the builders: a log line of fixed words and values is one line, it
     fc.property(text, text, (a, b) => {
       const line = logLine`first ${outside(a)}, then ${outside(b)}: ${failure(new Error(b))}`;
       assert.ok(!BREAKS_A_LINE.test(line), JSON.stringify(line));
-      assert.equal(line, oneLine(`first ${logPart(a)}, then ${logPart(b)}: error (Error)`));
+      assert.equal(line, oneLine(`first ${String(outside(a))}, then ${String(outside(b))}: error (Error)`));
     }),
     params,
   );
@@ -178,14 +208,16 @@ test("infisicalFailure: another error than Infisical's is its code or class name
   );
 });
 
-test("LG2: the sink gives the same line for a LogText as for a string of the same content", () => {
+test("LG2: the sink takes only a LogText: a string handed to it fails the typecheck, and would give the same line", () => {
   const lines: string[] = [];
   const log = logSink((line) => lines.push(line));
   const value = `ws\n${"x".repeat(LOG_LINE_MAX)}`;
   const made = logLine`agent ${outside(value, LOG_LINE_MAX + 10)} started`;
   log(made);
+  // @ts-expect-error a string is no LogText; only the builders of server/log-text.ts make one.
   log(String(made));
   log(logLine`plain words`);
+  // @ts-expect-error a string is no LogText, also when it holds fixed words.
   log("plain words");
   assert.equal(lines[0], lines[1]);
   assert.equal(lines[2], lines[3]);
