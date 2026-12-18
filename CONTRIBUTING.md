@@ -148,6 +148,9 @@ and no check is built to check a check.
 
 Each class has a file of its own in [docs/classes/](docs/classes/); the list below names each with the class in a few
 words and what enforces it.
+A reference to a class names its file (`docs/classes/<name>.md`); `test/doc-test-names.test.ts` checks that each such
+file exists, that the list below links every file of the folder, and that no reference quotes a class after
+CONTRIBUTING.md.
 Invariant IDs refer to the files in `docs/invariants/`, listed in [docs/invariants.md](docs/invariants.md).
 The Switchboard part brought its ten classes along (Switchboard's `CODING_STANDARDS.md`, "Classes"): each is a
 class's file here or part of one, named there by its old name in italics, so a reference to it still finds its file.
