@@ -32,12 +32,12 @@ type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
  * An error whose text the client may get: its message is its `text`, a `LogText` made by the builders of
  * server/log-text.ts, so no request, answer or secret reaches it unless a builder put it there. The error an RPC fails
  * with on purpose, and the base of the plugin's own errors whose text an answer shows (`errorText`). An RPC handler
- * that throws anything else answers as `PluginHost.handle` says.
+ * that throws anything else answers as `PluginHost.handle` says. It keeps the name `Error`, as the plain errors it
+ * replaced had; a subclass with a name of its own sets it.
  */
 export class RpcError extends Error {
   constructor(readonly text: LogText) {
     super(text);
-    this.name = "RpcError";
   }
 }
 
