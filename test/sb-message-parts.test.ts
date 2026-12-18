@@ -142,18 +142,73 @@ for (const [what, route, body, expected] of [
   ["JSON null", "reply", "null", { ok: false, reason: "bad-body", textBytes: null }],
   ["no text", "message", { to: "Beta" }, { ok: false, reason: "bad-body", textBytes: null }],
   ["a text that is not a string", "reply", { text: 7 }, { ok: false, reason: "bad-body", textBytes: null }],
-  ["a message's subject that is not a string", "message", { to: "Beta", text: "hi", subject: 3 }, { ok: false, reason: "bad-body", textBytes: null }],
-  ["a message's subject of null", "message", { to: "Beta", text: "hi", subject: null }, { ok: false, reason: "bad-body", textBytes: null }],
-  ["a reply's done that is not true or false", "reply", { text: "hi", done: "yes" }, { ok: false, reason: "bad-body", textBytes: null }],
+  [
+    "a message's subject that is not a string",
+    "message",
+    { to: "Beta", text: "hi", subject: 3 },
+    { ok: false, reason: "bad-body", textBytes: null },
+  ],
+  [
+    "a message's subject of null",
+    "message",
+    { to: "Beta", text: "hi", subject: null },
+    { ok: false, reason: "bad-body", textBytes: null },
+  ],
+  [
+    "a reply's done that is not true or false",
+    "reply",
+    { text: "hi", done: "yes" },
+    { ok: false, reason: "bad-body", textBytes: null },
+  ],
   ["a reply's done of null", "reply", { text: "hi", done: null }, { ok: false, reason: "bad-body", textBytes: null }],
-  ["a message", "message", { to: "Beta", text: "hi", subject: "Status" }, { ok: true, to: "Beta", text: "hi", textBytes: 2, subject: "Status", done: false }],
-  ["a message without a subject", "message", { to: "Beta", text: "" }, { ok: true, to: "Beta", text: "", textBytes: 0, subject: null, done: false }],
-  ["a message's done, which counts for nothing", "message", { to: "Beta", text: "hi", done: "yes" }, { ok: true, to: "Beta", text: "hi", textBytes: 2, subject: null, done: false }],
-  ["a message whose to is not a string, left to the route", "message", { to: 5, text: "hi" }, { ok: true, to: 5, text: "hi", textBytes: 2, subject: null, done: false }],
-  ["a reply", "reply", { text: "hi" }, { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: false }],
-  ["a reply that is done", "reply", { text: "hi", done: true }, { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: true }],
-  ["a reply that is not done", "reply", { text: "hi", done: false }, { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: false }],
-  ["a reply's subject, which counts for nothing", "reply", { text: "hi", subject: 3 }, { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: false }],
+  [
+    "a message",
+    "message",
+    { to: "Beta", text: "hi", subject: "Status" },
+    { ok: true, to: "Beta", text: "hi", textBytes: 2, subject: "Status", done: false },
+  ],
+  [
+    "a message without a subject",
+    "message",
+    { to: "Beta", text: "" },
+    { ok: true, to: "Beta", text: "", textBytes: 0, subject: null, done: false },
+  ],
+  [
+    "a message's done, which counts for nothing",
+    "message",
+    { to: "Beta", text: "hi", done: "yes" },
+    { ok: true, to: "Beta", text: "hi", textBytes: 2, subject: null, done: false },
+  ],
+  [
+    "a message whose to is not a string, left to the route",
+    "message",
+    { to: 5, text: "hi" },
+    { ok: true, to: 5, text: "hi", textBytes: 2, subject: null, done: false },
+  ],
+  [
+    "a reply",
+    "reply",
+    { text: "hi" },
+    { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: false },
+  ],
+  [
+    "a reply that is done",
+    "reply",
+    { text: "hi", done: true },
+    { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: true },
+  ],
+  [
+    "a reply that is not done",
+    "reply",
+    { text: "hi", done: false },
+    { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: false },
+  ],
+  [
+    "a reply's subject, which counts for nothing",
+    "reply",
+    { text: "hi", subject: 3 },
+    { ok: true, to: undefined, text: "hi", textBytes: 2, subject: null, done: false },
+  ],
 ] as const) {
   test(`body fields: ${what}`, () => {
     assert.deepEqual(bodyFields(route, json(body)), expected);
@@ -265,7 +320,13 @@ const rule = (from: { projectId: string }, to: { projectId: string }, over: Reco
 });
 
 const settings = (over: Record<string, unknown> = {}): Settings =>
-  settingsSchema.parse({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: 8787, pairs: [rule(ALPHA, BETA), rule(GAMMA, ALPHA)], ...over });
+  settingsSchema.parse({
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: 8787,
+    pairs: [rule(ALPHA, BETA), rule(GAMMA, ALPHA)],
+    ...over,
+  });
 
 test("a sending project's agent learns the projects of its allowed rules in name order, the address, the headers and the answers", () => {
   const text = instructionsFor(settings({ pairs: [rule(ALPHA, GAMMA), rule(ALPHA, BETA)] }), ALPHA.projectId, PROJECTS);
@@ -292,7 +353,12 @@ test("a target project's agent learns how to reply and to say done; a project of
 
 test("only allowed rules count: doubled, incomplete and own-project rules with the switch off name nothing", () => {
   const values = settings({
-    pairs: [rule(ALPHA, BETA), rule(ALPHA, BETA, { model: "sonnet" }), rule(ALPHA, GAMMA, { model: "" }), rule(ALPHA, ALPHA)],
+    pairs: [
+      rule(ALPHA, BETA),
+      rule(ALPHA, BETA, { model: "sonnet" }),
+      rule(ALPHA, GAMMA, { model: "" }),
+      rule(ALPHA, ALPHA),
+    ],
   });
   assert.equal(instructionsFor(values, ALPHA.projectId, PROJECTS), null);
   const own = settings({ pairs: [rule(ALPHA, ALPHA)], allowSameProject: { [ALPHA.projectId]: true } });
@@ -317,10 +383,17 @@ test("a name Paseo lists twice, a name not on one line, a blank one, one over 10
   const text = instructionsFor(settings({ pairs: targets.map((to) => rule(ALPHA, to)) }), ALPHA.projectId, projects);
   assert.ok(text !== null);
   assert.ok(text.includes(`Projects: Beta, ${"E".repeat(100)}.`), text);
-  assert.ok(!text.includes("Twin") && !text.includes("Lines") && !text.includes("Evil") && !text.includes("L".repeat(101)), text);
+  assert.ok(
+    !text.includes("Twin") && !text.includes("Lines") && !text.includes("Evil") && !text.includes("L".repeat(101)),
+    text,
+  );
 
   // When no target can be named, a sending project that is no target gets no text.
-  const none = instructionsFor(settings({ pairs: [...twins, { projectId: "prj_unlisted" }].map((to) => rule(ALPHA, to)) }), ALPHA.projectId, projects);
+  const none = instructionsFor(
+    settings({ pairs: [...twins, { projectId: "prj_unlisted" }].map((to) => rule(ALPHA, to)) }),
+    ALPHA.projectId,
+    projects,
+  );
   assert.equal(none, null);
 });
 
@@ -336,7 +409,11 @@ test("no text while stage 2 is off or while the address does not count", () => {
   ]) {
     assert.equal(instructionsFor(settings(over), ALPHA.projectId, PROJECTS), null, JSON.stringify(over));
   }
-  const text = instructionsFor(settings({ agentAddress: "https://agent-vault.example.com:8443" }), ALPHA.projectId, PROJECTS);
+  const text = instructionsFor(
+    settings({ agentAddress: "https://agent-vault.example.com:8443" }),
+    ALPHA.projectId,
+    PROJECTS,
+  );
   assert.ok(text?.includes("POST https://agent-vault.example.com:8443/message"), String(text));
 });
 
@@ -344,7 +421,16 @@ test("a project that allows schedules set by agents learns how to set one up, wi
   const values = settings({
     pairs: [],
     agentSchedules: {
-      [DELTA.projectId]: { enabled: true, cap: 2, minIntervalMinutes: 60, maxExpiryDays: 7, allowed: [{ provider: "claude/opus", mode: "plan" }, { provider: "bad", mode: "" }] },
+      [DELTA.projectId]: {
+        enabled: true,
+        cap: 2,
+        minIntervalMinutes: 60,
+        maxExpiryDays: 7,
+        allowed: [
+          { provider: "claude/opus", mode: "plan" },
+          { provider: "bad", mode: "" },
+        ],
+      },
     },
   });
   const text = instructionsFor(values, DELTA.projectId, PROJECTS);
@@ -369,7 +455,9 @@ test("property: the text names the header variables, never a badge, the token or
       (project, sending, schedules) => {
         const values = settings({
           pairs: sending ? [rule(ALPHA, BETA), rule(GAMMA, DELTA)] : [rule(BETA, ALPHA)],
-          agentSchedules: schedules ? { [project.projectId]: { enabled: true, allowed: [{ provider: "claude/opus", mode: "plan" }] } } : {},
+          agentSchedules: schedules
+            ? { [project.projectId]: { enabled: true, allowed: [{ provider: "claude/opus", mode: "plan" }] } }
+            : {},
         });
         const text = instructionsFor(values, project.projectId, PROJECTS);
         if (text === null) return;
@@ -391,7 +479,10 @@ test("readInstructions reads the settings, the workspace's project and Paseo's p
   };
   assert.equal(await readInstructions(fakeReads(good), "ws-alpha"), instructionsFor(values, ALPHA.projectId, PROJECTS));
   const failing = new Error("canary");
-  for (const over of [{ settings: async () => ({ state: "invalid" as const }) }, { workspaceProject: async () => ({ ok: true as const, value: null }) }]) {
+  for (const over of [
+    { settings: async () => ({ state: "invalid" as const }) },
+    { workspaceProject: async () => ({ ok: true as const, value: null }) },
+  ]) {
     assert.equal(await readInstructions(fakeReads({ ...good, ...over }), "ws-alpha"), null);
   }
   for (const over of [
@@ -471,14 +562,23 @@ function* product<T extends Record<string, readonly unknown[]>>(dims: T): Genera
 }
 
 const SETTINGS_VALUES = new Map<string, Settings>();
-for (const { active, stage2, rule: hasRule, archiveWhenDone } of product({ active: BOOLS, stage2: BOOLS, rule: BOOLS, archiveWhenDone: BOOLS })) {
+for (const { active, stage2, rule: hasRule, archiveWhenDone } of product({
+  active: BOOLS,
+  stage2: BOOLS,
+  rule: BOOLS,
+  archiveWhenDone: BOOLS,
+})) {
   SETTINGS_VALUES.set(
     `${active}/${stage2}/${hasRule}/${archiveWhenDone}`,
     settingsSchema.parse({
       activeIn: active ? "agent-vault" : "not-here",
       stage2Enabled: stage2,
       // Without the rule, only the pair the other way round is allowed.
-      pairs: [hasRule ? rule({ projectId: FROM }, { projectId: TO }, { archiveWhenDone }) : rule({ projectId: TO }, { projectId: FROM }, { archiveWhenDone })],
+      pairs: [
+        hasRule
+          ? rule({ projectId: FROM }, { projectId: TO }, { archiveWhenDone })
+          : rule({ projectId: TO }, { projectId: FROM }, { archiveWhenDone }),
+      ],
     }),
   );
 }
@@ -513,12 +613,23 @@ function expectedDone(c: DoneCase): { reason: string; agentRead: boolean; settin
 }
 
 /** Every agent's normal case: no log line. */
-const QUIET = new Set(["outcome-not-completed", "no-store", "agent-gone", "archived", "no-thread", "not-done", "switch-off", "inactive"]);
+const QUIET = new Set([
+  "outcome-not-completed",
+  "no-store",
+  "agent-gone",
+  "archived",
+  "no-thread",
+  "not-done",
+  "switch-off",
+  "inactive",
+]);
 
 const PASEO = {} as PaseoCalls;
 
 /** The part's count of replies with nothing counted yet: every case's record counts as it stands. */
-const NO_COUNTS = ThreadState.open(new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-done-")), "data"), { land: (write) => write() }));
+const NO_COUNTS = ThreadState.open(
+  new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-done-")), "data"), { land: (write) => write() }),
+);
 
 async function runDone(c: DoneCase): Promise<{ decision: DoneDecision; agentRead: boolean; settingsRead: boolean }> {
   let stopped = c.stopped === "from-start";
@@ -592,11 +703,13 @@ test("decideDone on every combination of its inputs: one reason each, the agent 
     const label = JSON.stringify(c);
     const got = decision.archive ? "archive" : decision.reason;
     if (got !== expected.reason) assert.fail(`${label}: ${got}, expected ${expected.reason}`);
-    if (!decision.archive && decision.quiet !== QUIET.has(decision.reason)) assert.fail(`${label}: quiet ${decision.quiet}`);
+    if (!decision.archive && decision.quiet !== QUIET.has(decision.reason))
+      assert.fail(`${label}: quiet ${decision.quiet}`);
     if (agentRead !== expected.agentRead || settingsRead !== expected.settingsRead) {
       assert.fail(`${label}: agent read ${agentRead}, settings read ${settingsRead}`);
     }
-    if (!decision.archive && (decision.reason === "agent-unreadable" || decision.reason === "settings-unreadable")) assert.equal((decision.error as Error).message, "canary-unread");
+    if (!decision.archive && (decision.reason === "agent-unreadable" || decision.reason === "settings-unreadable"))
+      assert.equal((decision.error as Error).message, "canary-unread");
     reasons.add(got);
   }
   assert.equal(cases, 3 * 2 * 3 * 3 * 4 * 2 * 4 * 3 * 3 * 2 * 2 * 2 * 2);
@@ -618,5 +731,8 @@ test("archive when done's log lines carry the agent's ID and fixed words, nothin
     assert.ok(line.includes(AGENT), line);
     assert.ok(!line.includes("canary"), line);
   }
-  assert.equal(doneText.kept(AGENT, "pair-not-allowed"), `switchboard: message agent ${AGENT}: not archived when done (pair-not-allowed)`);
+  assert.equal(
+    doneText.kept(AGENT, "pair-not-allowed"),
+    `switchboard: message agent ${AGENT}: not archived when done (pair-not-allowed)`,
+  );
 });

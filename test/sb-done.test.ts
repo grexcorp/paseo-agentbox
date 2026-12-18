@@ -13,11 +13,21 @@ const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", r
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
 const GAMMA: FakeProject = { projectId: "prj_cccccccccccccccc", name: "Gamma", rootPath: "/projects/gamma" };
 
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 const RECORD = "switchboard/thread";
 
 /** Stage 2 on with A → B allowed under `rule`, a token set, agent-1 in Alpha and agent-2 in Beta. */
-async function ready(t: TestContext, rule: Record<string, unknown> = { archiveWhenDone: true }, over: Record<string, unknown> = {}) {
+async function ready(
+  t: TestContext,
+  rule: Record<string, unknown> = { archiveWhenDone: true },
+  over: Record<string, unknown> = {},
+) {
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
@@ -41,7 +51,10 @@ async function ready(t: TestContext, rule: Record<string, unknown> = { archiveWh
   });
   /** agent-1 (Alpha) messages Beta; resolves to the ID of the message agent started in Beta. */
   const thread = async (): Promise<string> => {
-    const answer = await send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }) });
+    const answer = await send(port, {
+      headers: headers("agent-1"),
+      body: JSON.stringify({ to: "Beta", text: "Can you check the invoice?" }),
+    });
     assert.equal(answer.status, 202);
     return JSON.parse(answer.body).thread;
   };
@@ -112,14 +125,21 @@ test("a reply whose done is not true or false gets 400 and uses up nothing", asy
   const { host, port, headers, thread } = await ready(t);
   const holder = await thread();
   for (const done of ["yes", 1, null, {}]) {
-    const answer = await send(port, { path: "/reply", headers: headers(holder), body: JSON.stringify({ text: "Fine.", done }) });
+    const answer = await send(port, {
+      path: "/reply",
+      headers: headers(holder),
+      body: JSON.stringify({ text: "Fine.", done }),
+    });
     assert.equal(answer.status, 400, JSON.stringify(done));
   }
   assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).replies, 0);
 });
 
 test("the message tells the started agent about done only while its pair's switch is on", async (t) => {
-  for (const [rule, mentioned] of [[{ archiveWhenDone: true }, true], [{}, false]] as const) {
+  for (const [rule, mentioned] of [
+    [{ archiveWhenDone: true }, true],
+    [{}, false],
+  ] as const) {
     const { host, thread } = await ready(t, rule);
     await thread();
     const prompt = (host.ops("agent.send").at(-1)!.arg as { text: string }).text;

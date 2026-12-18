@@ -40,7 +40,11 @@ const inPaseo = (cli: FakePaseo) => cli.schedules().map((s) => s.id);
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);
   assert.equal((await create()).status, 202);
-  assert.equal((await create({ ...VALID, name: "Evening check", cron: "30 18 * * 1-5", timezone: "Etc/GMT-1", expiresIn: "3d" })).status, 202);
+  assert.equal(
+    (await create({ ...VALID, name: "Evening check", cron: "30 18 * * 1-5", timezone: "Etc/GMT-1", expiresIn: "3d" }))
+      .status,
+    202,
+  );
   cli.change("a0000002", { nextRunAt: "2026-12-07T17:30:00.000Z" });
   const answer = await list();
   assert.equal(answer.status, 200);
@@ -133,7 +137,8 @@ async function heldLists(t: TestContext) {
     held: () => held.length,
     release: () => held.shift()!(),
     lookups: (id: string) => part.host.ops("agent.refresh").filter((c) => c.id === id).length,
-    moveToBeta: (id: string) => Object.assign(part.host.workspaces.get(`ws-${id}`)!, { projectId: BETA.projectId, projectName: BETA.name }),
+    moveToBeta: (id: string) =>
+      Object.assign(part.host.workspaces.get(`ws-${id}`)!, { projectId: BETA.projectId, projectName: BETA.name }),
   };
 }
 
@@ -157,7 +162,12 @@ test("blocker: an agent moved to another project while its GET /schedules waited
   part.release();
   const answer = await second;
   assert.deepEqual([answer.status, answer.body], [404, (await identityRefusal(part.port)).body]);
-  assert.ok(part.host.logs.some((l) => l.includes("agent-3") && l.includes("list of schedules") && l.includes("(sender-moved)")), part.host.logs.join("\n"));
+  assert.ok(
+    part.host.logs.some(
+      (l) => l.includes("agent-3") && l.includes("list of schedules") && l.includes("(sender-moved)"),
+    ),
+    part.host.logs.join("\n"),
+  );
 });
 
 test("blocker: an agent moved to another project while its own GET /schedules lists gets the identity refusal's 404", async (t) => {
@@ -212,7 +222,12 @@ test("fail closed: when Paseo's list cannot be read, GET /schedules gets the ide
       // A short CLI time limit only where a call is to meet it; there the create before it runs in
       // the test process, so it does not depend on how fast a process starts.
       const hang = answer.kind === "hang" ? inProcess() : null;
-      const { host, create, list, cli, port } = await ready(t, {}, hang ? { limits: { cliMs: 400 } } : {}, hang ? { exec: hang.exec } : {});
+      const { host, create, list, cli, port } = await ready(
+        t,
+        {},
+        hang ? { limits: { cliMs: 400 } } : {},
+        hang ? { exec: hang.exec } : {},
+      );
       assert.equal((await create()).status, 202);
       if (hang) hang.plan.ls = "hang";
       else cli.answer("ls", answer);
@@ -233,14 +248,31 @@ test("rows Paseo lists in an unexpected shape are no agent schedules, or show nu
     kind: "exit",
     code: 0,
     stdout: JSON.stringify([
-      { id: one!.id, name: one!.name, cadence: "every:60000ms", status: "active", nextRunAt: 7, prompt: PROMPT, cwd: "/etc" },
+      {
+        id: one!.id,
+        name: one!.name,
+        cadence: "every:60000ms",
+        status: "active",
+        nextRunAt: 7,
+        prompt: PROMPT,
+        cwd: "/etc",
+      },
       { id: [two!.id], name: two!.name, status: "active" },
       { id: three!.id, name: 7, status: "active" },
     ]),
   });
   const answer = await list();
   assert.deepEqual(JSON.parse(answer.body), {
-    schedules: [{ id: "a0000001", name: "Switchboard: Daily build check", cron: null, timezone: null, nextRunAt: null, expiresAt: "2026-12-12T10:00:00.000Z" }],
+    schedules: [
+      {
+        id: "a0000001",
+        name: "Switchboard: Daily build check",
+        cron: null,
+        timezone: null,
+        nextRunAt: null,
+        expiresAt: "2026-12-12T10:00:00.000Z",
+      },
+    ],
   });
 });
 
@@ -261,7 +293,13 @@ test("DELETE /schedules/<id> deletes through `paseo schedule delete <id> --json`
   assert.equal(deletes[0]!.env.PASEO_AGENT_ID, undefined);
   assert.deepEqual(inPaseo(cli), ["a0000002"]);
   assert.deepEqual(ids(await list()), ["a0000002"]);
-  assert.ok(host.logs.some((l) => l.includes(`request from agent agent-1 of project ${ALPHA.projectId}: delete of schedule a0000001, text none: 202`)));
+  assert.ok(
+    host.logs.some((l) =>
+      l.includes(
+        `request from agent agent-1 of project ${ALPHA.projectId}: delete of schedule a0000001, text none: 202`,
+      ),
+    ),
+  );
 });
 
 test("an agent schedule, once deleted, frees its place under the cap", async (t) => {
@@ -308,7 +346,12 @@ test("when Paseo's delete fails or answers in another shape, the answer is 404",
     await t.test(what, async (t) => {
       // As above: the short limit only for the call that hangs, the calls before it in the test process.
       const hang = answer.kind === "hang" ? inProcess() : null;
-      const { host, create, remove, cli, port } = await ready(t, {}, hang ? { limits: { cliMs: 400 } } : {}, hang ? { exec: hang.exec } : {});
+      const { host, create, remove, cli, port } = await ready(
+        t,
+        {},
+        hang ? { limits: { cliMs: 400 } } : {},
+        hang ? { exec: hang.exec } : {},
+      );
       assert.equal((await create()).status, 202);
       if (hang) hang.plan.delete = "hang";
       else cli.answer("delete", answer);
@@ -434,7 +477,12 @@ test("a GET or DELETE body over 16 KB gets 413 and no CLI call; a smaller body i
     ["GET", "/schedules"],
     ["DELETE", "/schedules/a0000001"],
   ] as const) {
-    const answer = await send(port, { method, path, headers: { ...headers("agent-1"), "content-length": String(big.length) }, body: big });
+    const answer = await send(port, {
+      method,
+      path,
+      headers: { ...headers("agent-1"), "content-length": String(big.length) },
+      body: big,
+    });
     assert.equal(answer.status, 413, method);
   }
   assert.equal(cli.calls().length, before);
@@ -582,8 +630,14 @@ test("when the settings cannot be read, the settings screen's list and delete bo
   const { host, create, cli } = await ready(t);
   assert.equal((await create()).status, 202);
   host.fail.settingsRead = true;
-  await assert.rejects(host.rpc(LIST_RPC, {}), (error: Error) => error.message === "The settings could not be read; see the plugin log");
-  await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The settings could not be read; see the plugin log");
+  await assert.rejects(
+    host.rpc(LIST_RPC, {}),
+    (error: Error) => error.message === "The settings could not be read; see the plugin log",
+  );
+  await assert.rejects(
+    host.rpc(DELETE_RPC, { id: "a0000001" }),
+    (error: Error) => error.message === "The settings could not be read; see the plugin log",
+  );
   assert.deepEqual(callsOf(cli, "delete"), []);
   assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
@@ -628,10 +682,19 @@ test("right after a restart, the settings screen's delete waits for the first bi
   const first = await ready(t, {}, {}, { exec });
   assert.equal((await first.create()).status, 202);
   await first.stop();
-  const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: first.port, rateLimitPerHour: 100, agentSchedules: ALPHA_ON };
+  const settings = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: first.port,
+    rateLimitPerHour: 100,
+    agentSchedules: ALPHA_ON,
+  };
   await start(t, settings, { now: first.time.now }, { host: first.host, env: first.env, exec });
   assert.deepEqual(await first.host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
-  assert.deepEqual(paseo.schedules.map((s) => s.id), []);
+  assert.deepEqual(
+    paseo.schedules.map((s) => s.id),
+    [],
+  );
 });
 
 /**
@@ -674,14 +737,19 @@ test("when Paseo's list cannot be read, the settings screen lists nothing and sa
 test("with the private folder refused, the RPCs list nothing, delete nothing and say so", async (t) => {
   const host = createHost();
   const cli = installFakePaseo(host.dir);
-  await start(t, {}, {}, {
-    host,
-    env: { PASEO_HOME: host.dir, PATH: cli.path },
-    seed: (data) => {
-      mkdirSync(data, { mode: 0o700 });
-      symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+  await start(
+    t,
+    {},
+    {},
+    {
+      host,
+      env: { PASEO_HOME: host.dir, PATH: cli.path },
+      seed: (data) => {
+        mkdirSync(data, { mode: 0o700 });
+        symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+      },
     },
-  });
+  );
   assert.deepEqual(await host.rpc(LIST_RPC, {}), { schedules: [], usable: false, listed: false });
   await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), /private folder cannot be used/);
   assert.deepEqual(cli.calls(), []);
@@ -714,14 +782,19 @@ test("blocker: the delete RPC refuses any ID that is not an agent schedule with 
 });
 
 /** The log lines of `rpc` saying it failed. */
-const failures = (logs: readonly string[], rpc: string) => logs.filter((l) => l.startsWith(`switchboard: ${rpc} failed: `));
+const failures = (logs: readonly string[], rpc: string) =>
+  logs.filter((l) => l.startsWith(`switchboard: ${rpc} failed: `));
 
 test("when Paseo's delete fails from the settings screen, the RPC fails within its one time limit and logs why", async (t) => {
   const RPC_MS = 1000;
   const cases: Array<[string, InProcessAnswer | "hang", string | null]> = [
     ["no answer", "hang", null],
     ["exit 1", "exit", "paseo schedule delete failed (exit 1, SCHEDULE_FAILED)"],
-    ["exit 0 with JSON of another shape", "other-json", "paseo schedule delete answered with output of an unexpected shape"],
+    [
+      "exit 0 with JSON of another shape",
+      "other-json",
+      "paseo schedule delete answered with output of an unexpected shape",
+    ],
   ];
   for (const [what, answer, detail] of cases) {
     await t.test(what, async (t) => {
@@ -732,7 +805,10 @@ test("when Paseo's delete fails from the settings screen, the RPC fails within i
       assert.equal((await create()).status, 202);
       plan.delete = answer;
       const started = Date.now();
-      await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The schedule could not be deleted; see the plugin log");
+      await assert.rejects(
+        host.rpc(DELETE_RPC, { id: "a0000001" }),
+        (error: Error) => error.message === "The schedule could not be deleted; see the plugin log",
+      );
       assert.ok(Date.now() - started < FAR_BELOW_CLI_MS, "the RPC's limit applies, not the CLI's");
       if (detail === null) assertStoppedWithin(host.logs, DELETE_RPC, "delete", RPC_MS);
       else assert.deepEqual(failures(host.logs, DELETE_RPC), [`switchboard: ${DELETE_RPC} failed: ${detail}`]);

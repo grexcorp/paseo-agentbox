@@ -63,7 +63,11 @@ test("SL8: the page's table gives every refusal its status as the code does, eac
 test("SL8: each status has one body, the page's, so all refusals of a status are byte-identical", () => {
   for (const row of documented()) {
     for (const reason of REASONS.filter((r) => REFUSAL_STATUS[r] === row.status)) {
-      assert.deepEqual({ status: refusalFor(reason).status, body: refusalFor(reason).body }, { status: row.status, body: row.body }, reason);
+      assert.deepEqual(
+        { status: refusalFor(reason).status, body: refusalFor(reason).body },
+        { status: row.status, body: row.body },
+        reason,
+      );
     }
   }
 });

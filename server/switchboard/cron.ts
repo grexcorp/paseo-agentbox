@@ -115,7 +115,13 @@ const QUARTER = 15 * 60_000;
 /** The wall clock UTC shows at `ms`. */
 function utcFields(ms: number): WallClock {
   const d = new Date(ms);
-  return { minute: d.getUTCMinutes(), hour: d.getUTCHours(), dayOfMonth: d.getUTCDate(), month: d.getUTCMonth() + 1, dayOfWeek: d.getUTCDay() };
+  return {
+    minute: d.getUTCMinutes(),
+    hour: d.getUTCHours(),
+    dayOfMonth: d.getUTCDate(),
+    month: d.getUTCMonth() + 1,
+    dayOfWeek: d.getUTCDay(),
+  };
 }
 
 /** `GMT`, `GMT+05:45` or `GMT-03:30:00`: the zone's offset from UTC as `Intl` names it with `longOffset`. */
@@ -188,7 +194,12 @@ export interface RunWindow {
  * before. The walk is bounded by the window, which the caller bounds by the longest expiry; the runs
  * counted are bounded by the window over the minimum.
  */
-export function spacing(cron: Cron, timeZone: string | undefined, { from, expires, until }: RunWindow, minGapMs: number): Spacing {
+export function spacing(
+  cron: Cron,
+  timeZone: string | undefined,
+  { from, expires, until }: RunWindow,
+  minGapMs: number,
+): Spacing {
   const wallClock = wallClockReader(timeZone);
   let previous: number | null = null;
   // Paseo's first run is the first matching minute after the creation.

@@ -31,7 +31,9 @@ function directReads(file: string, code: string): string[] {
             : ts.isIdentifier(node.name)
               ? node.name.text
               : null
-          : ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword && ts.isStringLiteralLike(node.left)
+          : ts.isBinaryExpression(node) &&
+              node.operatorToken.kind === ts.SyntaxKind.InKeyword &&
+              ts.isStringLiteralLike(node.left)
             ? node.left.text
             : null;
     if (name === null || !NAMES.has(name)) return [];
@@ -45,17 +47,31 @@ test("seed source check: outside test/property.ts, nothing in test/ or scripts/ 
 });
 
 test("seed source check: it finds a direct read of FC_SEED or FC_RUNS in each shape, and leaves comments, texts and an object that sets them alone", () => {
-  assert.deepEqual(directReads("test/a.test.ts", "const params = { seed: Number(process.env.FC_SEED ?? 1), numRuns: Number(process.env.FC_RUNS ?? 2) };\n"), [
-    "test/a.test.ts:1: FC_SEED",
-    "test/a.test.ts:1: FC_RUNS",
-  ]);
-  assert.deepEqual(directReads("test/a.test.ts", 'const seed = process.env["FC_SEED"];\n'), ["test/a.test.ts:1: FC_SEED"]);
-  assert.deepEqual(directReads("test/a.test.ts", "const { FC_RUNS } = process.env;\n"), ["test/a.test.ts:1: FC_RUNS"]);
-  assert.deepEqual(directReads("test/a.test.ts", 'const { "FC_SEED": seed } = process.env;\n'), ["test/a.test.ts:1: FC_SEED"]);
-  assert.deepEqual(directReads("test/a.test.ts", 'const { ["FC_SEED"]: seed } = process.env;\n'), ["test/a.test.ts:1: FC_SEED"]);
-  assert.deepEqual(directReads("scripts/a.mjs", 'const set = "FC_RUNS" in process.env;\n'), ["scripts/a.mjs:1: FC_RUNS"]);
   assert.deepEqual(
-    directReads("test/a.test.ts", '// set FC_SEED and FC_RUNS to explore further\nconst text = "FC_SEED=7";\npropertyOptions({ seed: 1, numRuns: 2 }, { FC_SEED: "7", "FC_RUNS": "3" });\n'),
+    directReads(
+      "test/a.test.ts",
+      "const params = { seed: Number(process.env.FC_SEED ?? 1), numRuns: Number(process.env.FC_RUNS ?? 2) };\n",
+    ),
+    ["test/a.test.ts:1: FC_SEED", "test/a.test.ts:1: FC_RUNS"],
+  );
+  assert.deepEqual(directReads("test/a.test.ts", 'const seed = process.env["FC_SEED"];\n'), [
+    "test/a.test.ts:1: FC_SEED",
+  ]);
+  assert.deepEqual(directReads("test/a.test.ts", "const { FC_RUNS } = process.env;\n"), ["test/a.test.ts:1: FC_RUNS"]);
+  assert.deepEqual(directReads("test/a.test.ts", 'const { "FC_SEED": seed } = process.env;\n'), [
+    "test/a.test.ts:1: FC_SEED",
+  ]);
+  assert.deepEqual(directReads("test/a.test.ts", 'const { ["FC_SEED"]: seed } = process.env;\n'), [
+    "test/a.test.ts:1: FC_SEED",
+  ]);
+  assert.deepEqual(directReads("scripts/a.mjs", 'const set = "FC_RUNS" in process.env;\n'), [
+    "scripts/a.mjs:1: FC_RUNS",
+  ]);
+  assert.deepEqual(
+    directReads(
+      "test/a.test.ts",
+      '// set FC_SEED and FC_RUNS to explore further\nconst text = "FC_SEED=7";\npropertyOptions({ seed: 1, numRuns: 2 }, { FC_SEED: "7", "FC_RUNS": "3" });\n',
+    ),
     [],
   );
   assert.deepEqual(directReads(READER, "const seed = process.env.FC_SEED;\n"), []);
@@ -67,7 +83,14 @@ test("FC_SEED and FC_RUNS set seed and runs; unset or empty they keep the defaul
   assert.deepEqual(propertyOptions({ seed: 20261215, numRuns: 200 }, {}), { seed: 20261215, numRuns: 200 });
   assert.deepEqual(propertyOptions(defaults, { FC_SEED: "", FC_RUNS: " " }), { seed: 45, numRuns: 100 });
   assert.deepEqual(propertyOptions(defaults, { FC_SEED: "-7", FC_RUNS: "1000" }), { seed: -7, numRuns: 1000 });
-  for (const env of [{ FC_SEED: "1.5" }, { FC_SEED: "x" }, { FC_SEED: "abc" }, { FC_SEED: "4294967296" }, { FC_RUNS: "0" }, { FC_RUNS: "1e3" }]) {
+  for (const env of [
+    { FC_SEED: "1.5" },
+    { FC_SEED: "x" },
+    { FC_SEED: "abc" },
+    { FC_SEED: "4294967296" },
+    { FC_RUNS: "0" },
+    { FC_RUNS: "1e3" },
+  ]) {
     assert.throws(() => propertyOptions(defaults, env), /must be a whole number/, JSON.stringify(env));
   }
 });
@@ -77,7 +100,10 @@ test("FC_SEED is taken at each end of the seed range and refused one past it", (
   assert.deepEqual([SEED_MIN, SEED_MAX], [-(2 ** 31), 2 ** 31 - 1]);
   for (const seed of [SEED_MIN, SEED_MAX]) {
     assert.equal(propertyOptions(defaults, { FC_SEED: String(seed) }).seed, seed);
-    fc.assert(fc.property(fc.integer(), (n) => Number.isInteger(n)), { seed, numRuns: 10 });
+    fc.assert(
+      fc.property(fc.integer(), (n) => Number.isInteger(n)),
+      { seed, numRuns: 10 },
+    );
   }
   for (const seed of [SEED_MIN - 1, SEED_MAX + 1, 3_000_000_000]) {
     assert.throws(() => propertyOptions(defaults, { FC_SEED: String(seed) }), /must be a whole number/, String(seed));

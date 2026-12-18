@@ -15,7 +15,14 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
 import { bundleGroups, entryLabel } from "../shared/assignment";
-import { gitUrlProblem, infisicalUrlProblem, proxyUrlProblem, sessionTtlProblem, setAssignment, type Settings } from "../shared/settings";
+import {
+  gitUrlProblem,
+  infisicalUrlProblem,
+  proxyUrlProblem,
+  sessionTtlProblem,
+  setAssignment,
+  type Settings,
+} from "../shared/settings";
 import {
   afterDiscard,
   afterSave,
@@ -468,159 +475,159 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
       ) : null}
 
       <SoftPart open={setupOpen}>
-          <SettingsSection title="Infisical" info="Where the Agent Vault project lives">
-            <SettingsCard key={`infisical-${formKey}`}>
-              <SettingsInput
-                label="Infisical URL"
-                hint="app.infisical.com, eu.infisical.com or your own instance"
-                initialValue={current.infisicalUrl}
-                placeholder="https://app.infisical.com"
-                onChangeText={edit("infisicalUrl")}
-                disabled={saving}
-                error={problems.infisicalUrl}
-              />
-              <SettingsInput
-                label="Agent Vault project ID"
-                hint="Project settings in Infisical"
-                initialValue={current.projectId}
-                placeholder="00000000-0000-0000-0000-000000000000"
-                onChangeText={edit("projectId")}
-                disabled={saving}
-              />
-            </SettingsCard>
-            {sectionSave("infisical")}
-          </SettingsSection>
-
-          <SettingsSection
-            title="Machine identity"
-            info="An Infisical machine identity with Universal Auth, added to the Agent Vault project as Member, with the bundles this host may hand out granted to it"
-          >
-            <CredentialsCard
-              theme={theme}
-              values={values}
-              update={update}
-              afterStore={() => {
-                setShowSetup(true);
-                void connectionTest.run();
-              }}
+        <SettingsSection title="Infisical" info="Where the Agent Vault project lives">
+          <SettingsCard key={`infisical-${formKey}`}>
+            <SettingsInput
+              label="Infisical URL"
+              hint="app.infisical.com, eu.infisical.com or your own instance"
+              initialValue={current.infisicalUrl}
+              placeholder="https://app.infisical.com"
+              onChangeText={edit("infisicalUrl")}
+              disabled={saving}
+              error={problems.infisicalUrl}
             />
-            <SettingsCard>
-              <SettingsRow label="Setup guide" hint="Where to click in Infisical, step by step">
-                <ExternalLink href={GUIDE}>README</ExternalLink>
-              </SettingsRow>
-            </SettingsCard>
-          </SettingsSection>
+            <SettingsInput
+              label="Agent Vault project ID"
+              hint="Project settings in Infisical"
+              initialValue={current.projectId}
+              placeholder="00000000-0000-0000-0000-000000000000"
+              onChangeText={edit("projectId")}
+              disabled={saving}
+            />
+          </SettingsCard>
+          {sectionSave("infisical")}
+        </SettingsSection>
 
-          <SettingsSection title="Proxy">
-            <SettingsCard key={`proxy-${formKey}`}>
-              <SettingsInput
-                label="Proxy URL"
-                hint={
-                  proxyIsPlain
-                    ? "Without TLS the session token crosses the network in clear text. Use this only in a private network."
-                    : "Scheme, host and port"
-                }
-                initialValue={current.proxyUrl}
-                placeholder="http://agent-vault.internal:17323"
-                onChangeText={edit("proxyUrl")}
-                disabled={saving}
-                error={problems.proxyUrl}
-              />
-              {caRows}
-              <SettingsInput
-                label="Git addresses through the proxy"
-                hint="Separate several with commas, such as https://github.com/acme/, https://git.example.com/. Other addresses connect directly. Needs Git 2.31 or later."
-                initialValue={current.gitUrls}
-                onChangeText={edit("gitUrls")}
-                disabled={saving}
-                error={problems.gitUrls}
-              />
-              <SettingsInput
-                label="Session lifetime in hours"
-                hint="A session is reused until less than half of it is left"
-                initialValue={current.sessionTtlHours}
-                onChangeText={edit("sessionTtlHours")}
-                disabled={saving}
-                error={problems.sessionTtlHours}
-              />
-            </SettingsCard>
-            {sectionSave("proxy")}
-          </SettingsSection>
+        <SettingsSection
+          title="Machine identity"
+          info="An Infisical machine identity with Universal Auth, added to the Agent Vault project as Member, with the bundles this host may hand out granted to it"
+        >
+          <CredentialsCard
+            theme={theme}
+            values={values}
+            update={update}
+            afterStore={() => {
+              setShowSetup(true);
+              void connectionTest.run();
+            }}
+          />
+          <SettingsCard>
+            <SettingsRow label="Setup guide" hint="Where to click in Infisical, step by step">
+              <ExternalLink href={GUIDE}>README</ExternalLink>
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
 
-          <SettingsSection title="Behavior">
-            <SettingsCard>
-              <SettingsSelect
-                label="When no session can be fetched"
-                value={values.onFailure}
-                options={[
-                  { label: "Start without services", value: "start-without" },
-                  { label: "Refuse the start", value: "block" },
-                ]}
-                onValueChange={(onFailure) => set({ onFailure })}
-                disabled={saving}
-                hint="Starting without services is the safe default: no access, and the panel shows the error"
-              />
-              <SettingsSwitch
-                label="Also set as general proxy"
-                hint="Adds HTTPS_PROXY, HTTP_PROXY and CA variables. If the proxy only lets service hosts through, agents can no longer reach their own model."
-                value={values.generalProxy}
-                onValueChange={(generalProxy) => set({ generalProxy })}
-                disabled={saving}
-              />
-              <SettingsSwitch
-                label="Project name in Infisical"
-                hint="Writes the Paseo project name into the session label and metadata, which stay in Infisical's logs"
-                value={values.includeProjectName}
-                onValueChange={(includeProjectName) => set({ includeProjectName })}
-                disabled={saving}
-              />
-            </SettingsCard>
-          </SettingsSection>
+        <SettingsSection title="Proxy">
+          <SettingsCard key={`proxy-${formKey}`}>
+            <SettingsInput
+              label="Proxy URL"
+              hint={
+                proxyIsPlain
+                  ? "Without TLS the session token crosses the network in clear text. Use this only in a private network."
+                  : "Scheme, host and port"
+              }
+              initialValue={current.proxyUrl}
+              placeholder="http://agent-vault.internal:17323"
+              onChangeText={edit("proxyUrl")}
+              disabled={saving}
+              error={problems.proxyUrl}
+            />
+            {caRows}
+            <SettingsInput
+              label="Git addresses through the proxy"
+              hint="Separate several with commas, such as https://github.com/acme/, https://git.example.com/. Other addresses connect directly. Needs Git 2.31 or later."
+              initialValue={current.gitUrls}
+              onChangeText={edit("gitUrls")}
+              disabled={saving}
+              error={problems.gitUrls}
+            />
+            <SettingsInput
+              label="Session lifetime in hours"
+              hint="A session is reused until less than half of it is left"
+              initialValue={current.sessionTtlHours}
+              onChangeText={edit("sessionTtlHours")}
+              disabled={saving}
+              error={problems.sessionTtlHours}
+            />
+          </SettingsCard>
+          {sectionSave("proxy")}
+        </SettingsSection>
 
-          <SettingsSection
-            title="Advanced"
-            info="Only needed when you manage the credential files yourself, or agents see the CA at another path"
-          >
-            <SettingsCard key={`advanced-${formKey}`}>
-              <SettingsInput
-                label="Client ID file"
-                hint={
-                  formPaths
-                    ? "Written by the Machine identity form; delete the credentials there to set your own file"
-                    : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
-                }
-                initialValue={current.clientIdFile}
-                placeholder="$CREDENTIALS_DIRECTORY/agent-vault-client-id"
-                onChangeText={edit("clientIdFile")}
-                disabled={saving}
-              />
-              <SettingsInput
-                label="Client secret file"
-                hint={
-                  formPaths
-                    ? "Written by the Machine identity form. The settings hold the path only, never the secret."
-                    : "The settings hold the path only, never the secret"
-                }
-                initialValue={current.clientSecretFile}
-                placeholder="$CREDENTIALS_DIRECTORY/agent-vault-client-secret"
-                onChangeText={edit("clientSecretFile")}
-                disabled={saving}
-              />
-              <SettingsInput
-                label="Proxy CA file, as agents see it"
-                hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
-                initialValue={current.caFile}
-                placeholder="Fetched from the proxy"
-                onChangeText={edit("caFile")}
-                disabled={saving}
-              />
-              <SettingsRow
-                label="Host ID"
-                hint={`${cat?.hostId ?? "..."}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
-              />
-            </SettingsCard>
-            {sectionSave("advanced")}
-          </SettingsSection>
+        <SettingsSection title="Behavior">
+          <SettingsCard>
+            <SettingsSelect
+              label="When no session can be fetched"
+              value={values.onFailure}
+              options={[
+                { label: "Start without services", value: "start-without" },
+                { label: "Refuse the start", value: "block" },
+              ]}
+              onValueChange={(onFailure) => set({ onFailure })}
+              disabled={saving}
+              hint="Starting without services is the safe default: no access, and the panel shows the error"
+            />
+            <SettingsSwitch
+              label="Also set as general proxy"
+              hint="Adds HTTPS_PROXY, HTTP_PROXY and CA variables. If the proxy only lets service hosts through, agents can no longer reach their own model."
+              value={values.generalProxy}
+              onValueChange={(generalProxy) => set({ generalProxy })}
+              disabled={saving}
+            />
+            <SettingsSwitch
+              label="Project name in Infisical"
+              hint="Writes the Paseo project name into the session label and metadata, which stay in Infisical's logs"
+              value={values.includeProjectName}
+              onValueChange={(includeProjectName) => set({ includeProjectName })}
+              disabled={saving}
+            />
+          </SettingsCard>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Advanced"
+          info="Only needed when you manage the credential files yourself, or agents see the CA at another path"
+        >
+          <SettingsCard key={`advanced-${formKey}`}>
+            <SettingsInput
+              label="Client ID file"
+              hint={
+                formPaths
+                  ? "Written by the Machine identity form; delete the credentials there to set your own file"
+                  : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
+              }
+              initialValue={current.clientIdFile}
+              placeholder="$CREDENTIALS_DIRECTORY/agent-vault-client-id"
+              onChangeText={edit("clientIdFile")}
+              disabled={saving}
+            />
+            <SettingsInput
+              label="Client secret file"
+              hint={
+                formPaths
+                  ? "Written by the Machine identity form. The settings hold the path only, never the secret."
+                  : "The settings hold the path only, never the secret"
+              }
+              initialValue={current.clientSecretFile}
+              placeholder="$CREDENTIALS_DIRECTORY/agent-vault-client-secret"
+              onChangeText={edit("clientSecretFile")}
+              disabled={saving}
+            />
+            <SettingsInput
+              label="Proxy CA file, as agents see it"
+              hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
+              initialValue={current.caFile}
+              placeholder="Fetched from the proxy"
+              onChangeText={edit("caFile")}
+              disabled={saving}
+            />
+            <SettingsRow
+              label="Host ID"
+              hint={`${cat?.hostId ?? "..."}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
+            />
+          </SettingsCard>
+          {sectionSave("advanced")}
+        </SettingsSection>
       </SoftPart>
     </>
   );

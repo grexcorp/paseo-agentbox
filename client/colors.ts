@@ -34,8 +34,14 @@ const TONE_ICONS: Record<Tone, string> = {
 const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const NUMBER = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
 // `rgb(1, 2, 3)`, `rgba(1, 2, 3, 0.5)` and `rgb(1 2 3 / 50%)`; channels as numbers, alpha as a number or a percentage.
-const COMMAS = new RegExp(String.raw`^rgba?\(\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*(?:,\s*${NUMBER}(%?)\s*)?\)$`, "i");
-const SPACES = new RegExp(String.raw`^rgba?\(\s*${NUMBER}\s+${NUMBER}\s+${NUMBER}\s*(?:\/\s*${NUMBER}(%?)\s*)?\)$`, "i");
+const COMMAS = new RegExp(
+  String.raw`^rgba?\(\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*(?:,\s*${NUMBER}(%?)\s*)?\)$`,
+  "i",
+);
+const SPACES = new RegExp(
+  String.raw`^rgba?\(\s*${NUMBER}\s+${NUMBER}\s+${NUMBER}\s*(?:\/\s*${NUMBER}(%?)\s*)?\)$`,
+  "i",
+);
 
 /**
  * A colour's red, green and blue (0 to 255) and its alpha (0 to 1); null when it is in no form read here,
@@ -149,7 +155,8 @@ export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
 export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
   const none = "transparent";
   if (kind === "primary") return filled(colors.accentForeground, colors.accent, colors);
-  if (kind === "default") return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
+  if (kind === "default")
+    return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
   if (kind === "plain") return { text: strongerColors(colors).quietText, fill: none, border: none };
   if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
   // The danger colour is light in a dark theme, so the label takes the base surface there.

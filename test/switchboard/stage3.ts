@@ -31,9 +31,13 @@ export const VALID = {
   name: "Daily build check",
 };
 /** Stage 3 on for Alpha with Switchboard's defaults and one approved provider and mode. */
-export const ALPHA_ON = { [ALPHA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
+export const ALPHA_ON = {
+  [ALPHA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] },
+};
 /** Stage 3 on for Beta as for Alpha. */
-export const BETA_ON = { [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
+export const BETA_ON = {
+  [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] },
+};
 
 /** How `ready` starts the part beside the settings and its deps. */
 export interface ReadyOptions {
@@ -54,7 +58,12 @@ export interface ReadyOptions {
  * the part's CLI runner and an agent ID in the daemon's environment, as when the daemon was started from an agent. The
  * rate limit is raised unless the test sets it. The part does the job (`start` in `stage2.ts`).
  */
-export async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: PartOptions["deps"] = {}, options: ReadyOptions = {}) {
+export async function ready(
+  t: TestContext,
+  over: Record<string, unknown> = {},
+  deps: PartOptions["deps"] = {},
+  options: ReadyOptions = {},
+) {
   const host = options.host ?? createHost();
   const time = clock();
   const cli = options.cli ?? installFakePaseo(host.dir);
@@ -67,12 +76,17 @@ export async function ready(t: TestContext, over: Record<string, unknown> = {}, 
     ...over,
   };
   const env = options.env ?? { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = await start(t, initial, { now: time.now, ...deps }, {
-    host,
-    env,
-    ...(options.exec ? { exec: options.exec } : {}),
-    ...(options.seed ? { seed: options.seed } : {}),
-  });
+  const started = await start(
+    t,
+    initial,
+    { now: time.now, ...deps },
+    {
+      host,
+      env,
+      ...(options.exec ? { exec: options.exec } : {}),
+      ...(options.seed ? { seed: options.seed } : {}),
+    },
+  );
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
@@ -87,11 +101,16 @@ export async function ready(t: TestContext, over: Record<string, unknown> = {}, 
   });
   /** POST /schedules as `agentId` (agent-1 in Alpha by default). */
   const create = (body: unknown = VALID, agentId = "agent-1") =>
-    send(port, { path: "/schedules", headers: headers(agentId), body: typeof body === "string" ? body : JSON.stringify(body) });
+    send(port, {
+      path: "/schedules",
+      headers: headers(agentId),
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
   /** GET /schedules as `agentId`, without a body. */
   const list = (agentId = "agent-1") => send(port, { method: "GET", path: "/schedules", headers: headers(agentId) });
   /** DELETE /schedules/<id> as `agentId`, without a body. */
-  const remove = (id: string, agentId = "agent-1") => send(port, { method: "DELETE", path: `/schedules/${id}`, headers: headers(agentId) });
+  const remove = (id: string, agentId = "agent-1") =>
+    send(port, { method: "DELETE", path: `/schedules/${id}`, headers: headers(agentId) });
   /** Replaces the whole settings document, keeping the listener where it is. */
   const settle = (next: Record<string, unknown>) => host.setSettings({ ...settings, ...next });
   return { ...started, port, time, cli, env, headers, create, list, remove, settle };
@@ -145,7 +164,8 @@ export function monotonicDelay(ms: number): Promise<void> {
 }
 
 /** The `schedule <sub>` calls the fake `paseo` saw. */
-export const callsOf = (cli: FakePaseo, sub: "create" | "ls" | "delete") => cli.calls().filter((c) => c.argv[0] === "schedule" && c.argv[1] === sub);
+export const callsOf = (cli: FakePaseo, sub: "create" | "ls" | "delete") =>
+  cli.calls().filter((c) => c.argv[0] === "schedule" && c.argv[1] === sub);
 
 /** The `schedule create` calls the fake `paseo` saw. */
 export const creates = (cli: FakePaseo) => callsOf(cli, "create");
@@ -194,7 +214,9 @@ export async function refusedWithoutCli(
 }
 
 /** Alpha's rules with some values changed. */
-export const alphaWith = (over: Record<string, unknown>) => ({ [ALPHA.projectId]: { ...ALPHA_ON[ALPHA.projectId], ...over } });
+export const alphaWith = (over: Record<string, unknown>) => ({
+  [ALPHA.projectId]: { ...ALPHA_ON[ALPHA.projectId], ...over },
+});
 
 /**
  * A run of `scheduleId` placed in `project` (Paseo's `projectKey` is its project ID), as a run of an agent schedule of
@@ -202,7 +224,13 @@ export const alphaWith = (over: Record<string, unknown>) => ({ [ALPHA.projectId]
  */
 export function addRunIn(host: Host, project: FakeProject, options: Parameters<typeof addRun>[1] = {}) {
   const id = options.id ?? "run-1";
-  host.workspaces.set(`ws-${id}`, { id: `ws-${id}`, projectId: project.projectId, projectName: project.name, cwd: project.rootPath, archivedAt: null });
+  host.workspaces.set(`ws-${id}`, {
+    id: `ws-${id}`,
+    projectId: project.projectId,
+    projectName: project.name,
+    cwd: project.rootPath,
+    archivedAt: null,
+  });
   return addRun(host, options);
 }
 

@@ -76,7 +76,9 @@ export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, u
           <SettingsRow
             key={`step-${step.id}`}
             label={`${step.status === "ok" ? "✓" : step.status === "failed" ? "✗" : "–"}  ${step.label}`}
-            hint={step.status === "skipped" ? "Not checked" : step.status === "ok" ? (step.detail ?? undefined) : undefined}
+            hint={
+              step.status === "skipped" ? "Not checked" : step.status === "ok" ? (step.detail ?? undefined) : undefined
+            }
             error={step.status === "failed" ? step.detail : null}
           />
         ))

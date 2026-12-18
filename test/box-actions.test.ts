@@ -7,7 +7,16 @@ import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, type RunResult } from "../server/box-command";
 import { createPlugin } from "../server/plugin";
-import { BAD_ARGUMENTS, BOX_ACTIONS, BOX_JOB_FAILURES, boxActionArgv, NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxJob } from "../shared/box-actions";
+import {
+  BAD_ARGUMENTS,
+  BOX_ACTIONS,
+  BOX_JOB_FAILURES,
+  boxActionArgv,
+  NO_BOX,
+  STOPPED_WITH_PLUGIN,
+  type BoxAction,
+  type BoxJob,
+} from "../shared/box-actions";
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
@@ -29,12 +38,32 @@ const nameArb = fc.oneof(
   fc.constantFrom(NO_BOX, "web-shop", "research-notes", "", "Web", "-x", "a b", "a;rm -rf /", "--data", "a".repeat(64)),
   fc.string(),
 );
-const actionArb = fc.oneof(fc.constantFrom(...BOX_ACTIONS), fc.constantFrom("ls", "profiles", "rm --data", "RM", "", "exec", "Profile"), fc.string());
+const actionArb = fc.oneof(
+  fc.constantFrom(...BOX_ACTIONS),
+  fc.constantFrom("ls", "profiles", "rm --data", "RM", "", "exec", "Profile"),
+  fc.string(),
+);
 const dataArb = fc.oneof(fc.boolean(), fc.constant(undefined), fc.constantFrom("--data", 1, 0, null, "true"));
 const profileArb = fc.oneof(
   fc.stringMatching(PROFILE_NAME_PATTERN),
   fc.constant(null),
-  fc.constantFrom<unknown>("lean", "-", "--json", "--data", "none", "../x", "Lean", "", "a".repeat(33), "lean --data", "le\u200ban", undefined, 5, false, ["lean"]),
+  fc.constantFrom<unknown>(
+    "lean",
+    "-",
+    "--json",
+    "--data",
+    "none",
+    "../x",
+    "Lean",
+    "",
+    "a".repeat(33),
+    "lean --data",
+    "le\u200ban",
+    undefined,
+    5,
+    false,
+    ["lean"],
+  ),
   fc.string(),
 );
 const memoryArb = fc.oneof(
@@ -68,7 +97,10 @@ const shapedArb = fc.oneof(
 const inheritedArb = fc
   .tuple(
     fc.oneof(
-      fc.record({ action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN), data: fc.boolean() }, { requiredKeys: [] }),
+      fc.record(
+        { action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN), data: fc.boolean() },
+        { requiredKeys: [] },
+      ),
       fieldsArb,
     ),
     fc.record({ action: actionArb, name: nameArb, data: fc.oneof(fc.constant(true), dataArb) }, { requiredKeys: [] }),
@@ -80,11 +112,17 @@ const inputArb = fc.oneof(fieldsArb, shapedArb, inheritedArb, fc.anything());
 const NAME_ONLY = ["new", "renew", "stop", "start", "rm"] as const;
 /** A request each action takes, for the box `name`. */
 const requestFor = (action: BoxAction, name: string): Record<string, unknown> =>
-  action === "profile" ? { action, name, profile: "lean" } : action === "memory" ? { action, name, memory: "8g" } : { action, name };
+  action === "profile"
+    ? { action, name, profile: "lean" }
+    : action === "memory"
+      ? { action, name, memory: "8g" }
+      : { action, name };
 
 /** A property of `input` only when it is its own. */
 const own = (input: unknown, key: string): unknown =>
-  typeof input === "object" && input !== null && Object.hasOwn(input, key) ? (input as Record<string, unknown>)[key] : undefined;
+  typeof input === "object" && input !== null && Object.hasOwn(input, key)
+    ? (input as Record<string, unknown>)[key]
+    : undefined;
 
 test("B11: the argv is exactly [action, name], [rm, name, --data], [profile, name, profile or -] or [memory, name, size or -], or the request is refused", () => {
   fc.assert(
@@ -92,17 +130,24 @@ test("B11: the argv is exactly [action, name], [rm, name, --data], [profile, nam
       const out = boxActionArgv(input);
       if (!out.ok) return;
       // Read from the input's own properties: nothing inherited counts.
-      const [action, name, data, profile, memory] = ["action", "name", "data", "profile", "memory"].map((key) => own(input, key));
+      const [action, name, data, profile, memory] = ["action", "name", "data", "profile", "memory"].map((key) =>
+        own(input, key),
+      );
       assert.ok(typeof action === "string" && (BOX_ACTIONS as readonly string[]).includes(action));
       assert.ok(typeof name === "string");
       assert.match(name, BOX_NAME_PATTERN);
-      const keys = Object.keys(input as object).sort().join(",");
+      const keys = Object.keys(input as object)
+        .sort()
+        .join(",");
       switch (action) {
         case "profile":
           // Never the shared box; the value from the request is a profile name, so never "-" or an option.
           assert.notEqual(name, NO_BOX);
           assert.equal(keys, "action,name,profile");
-          assert.ok(profile === null || (typeof profile === "string" && PROFILE_NAME_PATTERN.test(profile)), JSON.stringify(profile));
+          assert.ok(
+            profile === null || (typeof profile === "string" && PROFILE_NAME_PATTERN.test(profile)),
+            JSON.stringify(profile),
+          );
           assert.deepEqual(out.argv, ["profile", name, profile ?? "-"]);
           break;
         case "memory":
@@ -114,7 +159,10 @@ test("B11: the argv is exactly [action, name], [rm, name, --data], [profile, nam
         default:
           assert.deepEqual(out.argv, data === true ? ["rm", name, "--data"] : [action, name]);
           // Nothing beyond the fields the input allows.
-          assert.deepEqual(Object.keys(input as object).filter((k) => !["action", "name", "data"].includes(k)), []);
+          assert.deepEqual(
+            Object.keys(input as object).filter((k) => !["action", "name", "data"].includes(k)),
+            [],
+          );
       }
       assert.deepEqual([out.action, out.name, out.data], [action, name, data === true]);
       assert.ok(Object.isFrozen(out.argv));
@@ -125,15 +173,21 @@ test("B11: the argv is exactly [action, name], [rm, name, --data], [profile, nam
 
 test("B11: rm of none is always refused, and data with any action but rm", () => {
   fc.assert(
-    fc.property(fc.constantFrom(...NAME_ONLY), fc.stringMatching(BOX_NAME_PATTERN), fc.option(fc.boolean(), { nil: undefined }), (action, name, data) => {
-      const out = boxActionArgv({ action, name, ...(data === undefined ? {} : { data }) });
-      const refused = (action === "rm" && name === NO_BOX) || (data === true && action !== "rm");
-      // A well-formed request is refused for these two rules only.
-      assert.equal(out.ok, !refused, JSON.stringify({ action, name, data }));
-    }),
+    fc.property(
+      fc.constantFrom(...NAME_ONLY),
+      fc.stringMatching(BOX_NAME_PATTERN),
+      fc.option(fc.boolean(), { nil: undefined }),
+      (action, name, data) => {
+        const out = boxActionArgv({ action, name, ...(data === undefined ? {} : { data }) });
+        const refused = (action === "rm" && name === NO_BOX) || (data === true && action !== "rm");
+        // A well-formed request is refused for these two rules only.
+        assert.equal(out.ok, !refused, JSON.stringify({ action, name, data }));
+      },
+    ),
     params,
   );
-  for (const data of [undefined, false, true]) assert.equal(boxActionArgv({ action: "rm", name: NO_BOX, data }).ok, false);
+  for (const data of [undefined, false, true])
+    assert.equal(boxActionArgv({ action: "rm", name: NO_BOX, data }).ok, false);
 });
 
 test("B11: a profile or memory change needs its one value key, takes no other, and is never for none", () => {
@@ -158,7 +212,10 @@ test("B11: a profile or memory change needs its one value key, takes no other, a
             ? profile !== undefined && memory === undefined && data === undefined && name !== NO_BOX
             : action === "memory"
               ? memory !== undefined && profile === undefined && data === undefined && name !== NO_BOX
-              : profile === undefined && memory === undefined && !(data === true && action !== "rm") && !(action === "rm" && name === NO_BOX);
+              : profile === undefined &&
+                memory === undefined &&
+                !(data === true && action !== "rm") &&
+                !(action === "rm" && name === NO_BOX);
         // A well-formed request is refused for these rules only.
         assert.equal(boxActionArgv(input).ok, accepted, JSON.stringify(input));
       },
@@ -178,19 +235,45 @@ test("B11: examples", () => {
   assert.deepEqual(argv({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", "--data"]);
   assert.deepEqual(argv({ action: "stop", name: NO_BOX }), ["stop", NO_BOX]);
   assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: "lean" }), ["profile", "web-shop", "lean"]);
-  assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: "a".repeat(32) }), ["profile", "web-shop", "a".repeat(32)]);
+  assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: "a".repeat(32) }), [
+    "profile",
+    "web-shop",
+    "a".repeat(32),
+  ]);
   assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: null }), ["profile", "web-shop", "-"]);
-  for (const memory of ["4g", "6g", "8g", "10g"]) assert.deepEqual(argv({ action: "memory", name: "web-shop", memory }), ["memory", "web-shop", memory]);
+  for (const memory of ["4g", "6g", "8g", "10g"])
+    assert.deepEqual(argv({ action: "memory", name: "web-shop", memory }), ["memory", "web-shop", memory]);
   assert.deepEqual(argv({ action: "memory", name: "web-shop", memory: null }), ["memory", "web-shop", "-"]);
   for (const refused of [
     { action: "profile", name: NO_BOX, profile: "lean" },
     { action: "profile", name: NO_BOX, profile: null },
     { action: "memory", name: NO_BOX, memory: "8g" },
     { action: "memory", name: NO_BOX, memory: null },
-    ...["-", "--json", "--data", "-lean", "Lean", "LEAN", "../x", "a/b", "", "a".repeat(33), "lean --data", "lean\n", "le\u200ban", "\u202elean", 5, false, ["lean"], { name: "lean" }].map(
-      (profile) => ({ action: "profile", name: "web-shop", profile }),
-    ),
-    ...["-", "6G", "12g", "2g", "4", "4gb", " 8g", "8g ", "", "--data", 4, 8, true, ["8g"]].map((memory) => ({ action: "memory", name: "web-shop", memory })),
+    ...[
+      "-",
+      "--json",
+      "--data",
+      "-lean",
+      "Lean",
+      "LEAN",
+      "../x",
+      "a/b",
+      "",
+      "a".repeat(33),
+      "lean --data",
+      "lean\n",
+      "le\u200ban",
+      "\u202elean",
+      5,
+      false,
+      ["lean"],
+      { name: "lean" },
+    ].map((profile) => ({ action: "profile", name: "web-shop", profile })),
+    ...["-", "6G", "12g", "2g", "4", "4gb", " 8g", "8g ", "", "--data", 4, 8, true, ["8g"]].map((memory) => ({
+      action: "memory",
+      name: "web-shop",
+      memory,
+    })),
     { action: "profile", name: "web-shop" },
     { action: "profile", name: "web-shop", profile: undefined },
     { action: "memory", name: "web-shop" },
@@ -249,7 +332,11 @@ test("B11: examples", () => {
     assert.equal(argv(input), null, JSON.stringify(input));
   }
   // A plain object without a prototype is taken like any plain object.
-  assert.deepEqual(argv(Object.assign(Object.create(null), { action: "profile", name: "web-shop", profile: "lean" })), ["profile", "web-shop", "lean"]);
+  assert.deepEqual(argv(Object.assign(Object.create(null), { action: "profile", name: "web-shop", profile: "lean" })), [
+    "profile",
+    "web-shop",
+    "lean",
+  ]);
   // A proxy that throws wherever it is looked at is refused, not a throw: a revoked one, one whose
   // prototype cannot be read, one whose keys cannot be listed.
   const fail = () => {
@@ -268,7 +355,11 @@ test("B11: examples", () => {
 
 test("B13: one module starts the box command, with the program from the daemon's environment and the builder's argv", () => {
   const files = shippedSources();
-  const where = (pattern: RegExp) => files.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort();
+  const where = (pattern: RegExp) =>
+    files
+      .filter(([, text]) => pattern.test(text))
+      .map(([file]) => file)
+      .sort();
   // Only this module and the runner of Paseo's CLI, which starts only `paseo` (PC7), use server/child-run.ts, where
   // every program starts: LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule.
   // The program is named only by the variable, read there from the daemon's environment.
@@ -276,11 +367,23 @@ test("B13: one module starts the box command, with the program from the daemon's
   // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
   // builder too, only whether it accepts a request; no client file touches an argv.
   assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
-  assert.deepEqual(where(/\bboxActionArgv\(/), ["client/boxes-view.ts", "server/box-actions.ts", "shared/box-actions.ts"]);
-  assert.deepEqual(files.filter(([file, text]) => file.startsWith("client/") && /\.argv\b|BoxActionArgv/.test(text)).map(([file]) => file), []);
+  assert.deepEqual(where(/\bboxActionArgv\(/), [
+    "client/boxes-view.ts",
+    "server/box-actions.ts",
+    "shared/box-actions.ts",
+  ]);
+  assert.deepEqual(
+    files
+      .filter(([file, text]) => file.startsWith("client/") && /\.argv\b|BoxActionArgv/.test(text))
+      .map(([file]) => file),
+    [],
+  );
   // The command is run by the list (with ls --json and profiles --json) and the jobs (with the
   // builder's argv), nothing else; the two fixed argv are made only next to the runner.
-  assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|PROFILES_ARGV|plan\.argv)/), ["server/box-actions.ts", "server/box-source.ts"]);
+  assert.deepEqual(where(/\.run\(\s*(BOX_LIST_ARGV|PROFILES_ARGV|plan\.argv)/), [
+    "server/box-actions.ts",
+    "server/box-source.ts",
+  ]);
   assert.deepEqual(where(/\.run\(\s*BOX_LIST_ARGV/), ["server/box-source.ts"]);
   assert.deepEqual(where(/\.run\(\s*PROFILES_ARGV/), ["server/box-source.ts"]);
   assert.deepEqual(where(/\.run\(\s*plan\.argv/), ["server/box-actions.ts"]);
@@ -302,7 +405,11 @@ const FIXTURE = join(import.meta.dirname, "fixtures", "box-act.mjs");
 const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
 const MARKER = "BOX-OUTPUT-MARKER-5c1e";
 const runDir = () => mkdtempSync(join(tmpdir(), "av-box-act-"));
-const env = (dir: string, program = FIXTURE): NodeJS.ProcessEnv => ({ AGENT_VAULT_BOX_COMMAND: program, PATH, XDG_RUNTIME_DIR: dir });
+const env = (dir: string, program = FIXTURE): NodeJS.ProcessEnv => ({
+  AGENT_VAULT_BOX_COMMAND: program,
+  PATH,
+  XDG_RUNTIME_DIR: dir,
+});
 
 /** What box-act.mjs was started with, one entry per start (the list's `ls` is not noted). */
 function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
@@ -346,15 +453,18 @@ test("B12: an action runs the program the variable names with exactly the builde
   mkdirSync(odd);
   const program = join(odd, "box command*");
   copyFileSync(FIXTURE, program);
-  const { actions, logs } = jobsWith({
-    ...env(dir, program),
-    LANG: "C.UTF-8",
-    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test",
-    INFISICAL_TOKEN: "token-value",
-    MY_SECRET: "secret-value",
-    HTTPS_PROXY: "http://proxy.example.com:3128",
-    HOME: dir,
-  }, { limit: 32 });
+  const { actions, logs } = jobsWith(
+    {
+      ...env(dir, program),
+      LANG: "C.UTF-8",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test",
+      INFISICAL_TOKEN: "token-value",
+      MY_SECRET: "secret-value",
+      HTTPS_PROXY: "http://proxy.example.com:3128",
+      HOME: dir,
+    },
+    { limit: 32 },
+  );
   const requests: unknown[] = [
     { action: "new", name: "web-shop" },
     { action: "renew", name: "research-notes", data: false },
@@ -368,7 +478,10 @@ test("B12: an action runs the program the variable names with exactly the builde
     { action: "memory", name: "web-shop-8", memory: null },
     ...fc.sample(
       fc
-        .record({ action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN).filter((n) => n !== NO_BOX) })
+        .record({
+          action: fc.constantFrom(...BOX_ACTIONS),
+          name: fc.stringMatching(BOX_NAME_PATTERN).filter((n) => n !== NO_BOX),
+        })
         .map(({ action, name }) => requestFor(action, name)),
       { numRuns: 8, seed: params.seed },
     ),
@@ -386,13 +499,15 @@ test("B12: an action runs the program the variable names with exactly the builde
   }
   await actions.settled();
   const seen = runs(dir);
-  assert.deepEqual(
-    seen.map((r) => r.argv).sort(),
-    expected.sort(),
-  );
+  assert.deepEqual(seen.map((r) => r.argv).sort(), expected.sort());
   for (const run of seen) {
     assert.equal(run.cwd, "/");
-    assert.deepEqual(run.env, { PATH, LANG: "C.UTF-8", XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test" });
+    assert.deepEqual(run.env, {
+      PATH,
+      LANG: "C.UTF-8",
+      XDG_RUNTIME_DIR: dir,
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test",
+    });
   }
   assert.equal(logs.length, expected.length);
 });
@@ -446,7 +561,8 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds the
   // Only the program that never ends gets the short deadline (as a start); the others keep the
   // stop's own, so a slow start on a busy machine cannot run into it.
   const { actions, logs } = jobsWith(env(dir), { timeoutMs: { start: 700 }, limit: cases.length });
-  for (const [name] of cases) assert.deepEqual(actions.start({ action: name === "hang" ? "start" : "stop", name }), { ok: true });
+  for (const [name] of cases)
+    assert.deepEqual(actions.start({ action: name === "hang" ? "start" : "stop", name }), { ok: true });
   await actions.settled();
   const list = actions.list();
   for (const [name, state, reason] of cases) {
@@ -473,10 +589,25 @@ test("B14: a profile or memory change is told like the other actions, also when 
   const dir = runDir();
   const cases: Array<[Record<string, unknown>, BoxJob["state"], BoxJob["reason"], string]> = [
     [{ action: "profile", name: "web-shop", profile: "lean" }, "done", null, "box action: profile web-shop lean: done"],
-    [{ action: "profile", name: "in-use-out", profile: null }, "inUse", null, "box action: profile in-use-out -: in use"],
-    [{ action: "memory", name: "in-use-err", memory: "10g" }, "inUse", null, "box action: memory in-use-err 10g: in use"],
+    [
+      { action: "profile", name: "in-use-out", profile: null },
+      "inUse",
+      null,
+      "box action: profile in-use-out -: in use",
+    ],
+    [
+      { action: "memory", name: "in-use-err", memory: "10g" },
+      "inUse",
+      null,
+      "box action: memory in-use-err 10g: in use",
+    ],
     [{ action: "memory", name: "refuse", memory: null }, "refused", null, "box action: memory refuse -: refused"],
-    [{ action: "profile", name: "bad-args", profile: "web" }, "failed", "bad arguments", "box action: profile bad-args web: failed (bad arguments, exit 2)"],
+    [
+      { action: "profile", name: "bad-args", profile: "web" },
+      "failed",
+      "bad arguments",
+      "box action: profile bad-args web: failed (bad arguments, exit 2)",
+    ],
   ];
   const { actions, logs } = jobsWith(env(dir), { limit: cases.length });
   for (const [request] of cases) assert.deepEqual(actions.start(request), { ok: true });
@@ -484,10 +615,15 @@ test("B14: a profile or memory change is told like the other actions, also when 
   const list = actions.list();
   for (const [request, state, reason] of cases) {
     const job = list.find((j) => j.name === request.name);
-    assert.deepEqual(job && [job.action, job.data, job.state, job.reason], [request.action, false, state, reason], JSON.stringify(request));
+    assert.deepEqual(
+      job && [job.action, job.data, job.state, job.reason],
+      [request.action, false, state, reason],
+      JSON.stringify(request),
+    );
   }
   assert.deepEqual([...logs].sort(), cases.map(([, , , line]) => line).sort());
-  for (const text of [JSON.stringify(list), ...logs]) assert.ok(!text.includes(MARKER) && !text.includes("is in use by"), text);
+  for (const text of [JSON.stringify(list), ...logs])
+    assert.ok(!text.includes(MARKER) && !text.includes("is in use by"), text);
 });
 
 test("box actions: a profile or memory change may take 15 minutes, like renew", () => {
@@ -506,7 +642,8 @@ test("B15: a second action for a box with a job under way is busy and starts not
     for (const action of BOX_ACTIONS) {
       assert.deepEqual(actions.start(requestFor(action, "hang-web-shop")), { ok: false, reason: "busy" }, action);
     }
-    for (const name of ["hang-a", "hang-b", "hang-c"]) assert.deepEqual(actions.start({ action: "start", name }), { ok: true });
+    for (const name of ["hang-a", "hang-b", "hang-c"])
+      assert.deepEqual(actions.start({ action: "start", name }), { ok: true });
     assert.deepEqual(actions.start({ action: "start", name: "hang-d" }), { ok: false, reason: "full" });
     // A box with a job under way is busy, also when the cap is reached.
     assert.deepEqual(actions.start({ action: "stop", name: "hang-a" }), { ok: false, reason: "busy" });
@@ -516,8 +653,16 @@ test("B15: a second action for a box with a job under way is busy and starts not
     await waitAsLongAgain(Date.now() - started);
     assert.equal(runs(dir).length, 4);
     assert.deepEqual(
-      actions.list().map((j) => [j.name, j.state]).sort(),
-      [["hang-a", "running"], ["hang-b", "running"], ["hang-c", "running"], ["hang-web-shop", "running"]],
+      actions
+        .list()
+        .map((j) => [j.name, j.state])
+        .sort(),
+      [
+        ["hang-a", "running"],
+        ["hang-b", "running"],
+        ["hang-c", "running"],
+        ["hang-web-shop", "running"],
+      ],
     );
   } finally {
     command.stop();
@@ -531,15 +676,29 @@ test("B15: a finished job stays visible for a while, or until the next job for i
   const { actions } = jobsWith(env(dir), { keptMs: 60_000, now: () => clock });
   assert.deepEqual(actions.start({ action: "rm", name: "refuse-web", data: true }), { ok: true });
   assert.deepEqual(actions.list(), [
-    { action: "rm", name: "refuse-web", data: true, state: "running", reason: null, startedAt: new Date(clock).toISOString(), endedAt: null },
+    {
+      action: "rm",
+      name: "refuse-web",
+      data: true,
+      state: "running",
+      reason: null,
+      startedAt: new Date(clock).toISOString(),
+      endedAt: null,
+    },
   ]);
   await actions.settled();
-  assert.deepEqual(actions.list().map((j) => j.state), ["refused"]);
+  assert.deepEqual(
+    actions.list().map((j) => j.state),
+    ["refused"],
+  );
   clock += 59_000;
   assert.equal(actions.list().length, 1);
   // The next job for the box replaces the finished one.
   assert.deepEqual(actions.start({ action: "rm", name: "refuse-web" }), { ok: true });
-  assert.deepEqual(actions.list().map((j) => [j.data, j.state]), [[false, "running"]]);
+  assert.deepEqual(
+    actions.list().map((j) => [j.data, j.state]),
+    [[false, "running"]],
+  );
   await actions.settled();
   clock += 60_001;
   assert.deepEqual(actions.list(), []);
@@ -565,8 +724,20 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
   const limit = 3;
   const keptMs = 60_000;
   const step = fc.oneof(
-    { arbitrary: fc.record({ op: fc.constant("start" as const), name: fc.oneof(fc.integer({ min: 0, max: 4 }).map((i) => `box-${i}`), fc.nat().map((i) => `n-${i}`)) }), weight: 4 },
-    { arbitrary: fc.record({ op: fc.constant("end" as const), which: fc.nat(), code: fc.constantFrom(0, 1, 2) }), weight: 3 },
+    {
+      arbitrary: fc.record({
+        op: fc.constant("start" as const),
+        name: fc.oneof(
+          fc.integer({ min: 0, max: 4 }).map((i) => `box-${i}`),
+          fc.nat().map((i) => `n-${i}`),
+        ),
+      }),
+      weight: 4,
+    },
+    {
+      arbitrary: fc.record({ op: fc.constant("end" as const), which: fc.nat(), code: fc.constantFrom(0, 1, 2) }),
+      weight: 3,
+    },
     { arbitrary: fc.record({ op: fc.constant("wait" as const), ms: fc.integer({ min: 0, max: 30_000 }) }), weight: 1 },
   );
   await fc.assert(
@@ -581,7 +752,11 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
       for (const s of steps) {
         if (s.op === "start") {
           const answer = actions.start({ action: "stop", name: s.name });
-          const expected = running.has(s.name) ? { ok: false, reason: "busy" } : running.size >= limit ? { ok: false, reason: "full" } : { ok: true };
+          const expected = running.has(s.name)
+            ? { ok: false, reason: "busy" }
+            : running.size >= limit
+              ? { ok: false, reason: "full" }
+              : { ok: true };
           assert.deepEqual(answer, expected, s.name);
           if (answer.ok) {
             running.set(s.name, command.held.at(-1)!);
@@ -601,7 +776,13 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
         const list = actions.list();
         const finished = list.filter((j) => j.state !== "running");
         assert.ok(finished.length <= kept, `${finished.length} finished jobs listed`);
-        assert.deepEqual(list.filter((j) => j.state === "running").map((j) => j.name).sort(), [...running.keys()].sort());
+        assert.deepEqual(
+          list
+            .filter((j) => j.state === "running")
+            .map((j) => j.name)
+            .sort(),
+          [...running.keys()].sort(),
+        );
         // A finished job listed is the latest of its box and ended within keptMs.
         for (const job of finished) {
           const end = ended.get(job.name);
@@ -629,7 +810,10 @@ test("B20: a flood of actions for new names keeps at most 50 finished jobs", asy
     await tick();
   }
   assert.equal(actions.size, 50);
-  assert.deepEqual(actions.list().map((j) => j.name), Array.from({ length: 50 }, (_, i) => `b${1950 + i}`));
+  assert.deepEqual(
+    actions.list().map((j) => j.name),
+    Array.from({ length: 50 }, (_, i) => `b${1950 + i}`),
+  );
 });
 
 /** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
@@ -660,13 +844,21 @@ test("B15: the action call answers before a slow program ends; the boxes answer 
   const dir = runDir();
   const { h, stop, logs } = startPlugin(env(dir));
   const started = Date.now();
-  const answer = boxActionRpc.output.parse(await h.rpc("agent-vault.boxes.action", { action: "renew", name: "slow-web-shop" }));
+  const answer = boxActionRpc.output.parse(
+    await h.rpc("agent-vault.boxes.action", { action: "renew", name: "slow-web-shop" }),
+  );
   assert.deepEqual(answer, { ok: true });
   assert.ok(Date.now() - started < 300, `answered after ${Date.now() - started} ms`);
   const during = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
-  assert.deepEqual(during.jobs.map((j) => [j.action, j.name, j.state]), [["renew", "slow-web-shop", "running"]]);
+  assert.deepEqual(
+    during.jobs.map((j) => [j.action, j.name, j.state]),
+    [["renew", "slow-web-shop", "running"]],
+  );
   const after = await untilIdle(h);
-  assert.deepEqual(after.jobs.map((j) => [j.action, j.name, j.data, j.state, j.reason]), [["renew", "slow-web-shop", false, "done", null]]);
+  assert.deepEqual(
+    after.jobs.map((j) => [j.action, j.name, j.data, j.state, j.reason]),
+    [["renew", "slow-web-shop", false, "done", null]],
+  );
   assert.deepEqual(boxActionRpc.output.parse(await h.rpc("agent-vault.boxes.action", { action: "rm", name: NO_BOX })), {
     ok: false,
     reason: "invalid",
@@ -679,7 +871,10 @@ test("B15: the action call answers before a slow program ends; the boxes answer 
 test("B15: without the variable, the action call answers unavailable and runs nothing", async () => {
   const dir = runDir();
   const { h, stop } = startPlugin({ PATH, XDG_RUNTIME_DIR: dir });
-  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web-shop" }), { ok: false, reason: "unavailable" });
+  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web-shop" }), {
+    ok: false,
+    reason: "unavailable",
+  });
   assert.deepEqual(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs, []);
   await stop();
   assert.deepEqual(runs(dir), []);
@@ -705,7 +900,10 @@ test("B16: once the stop has begun no action starts a program; a job under way i
   assert.ok(alive(pid));
   command.stop();
   await actions.settled();
-  assert.deepEqual(actions.list().map((j) => [j.state, j.reason]), [["failed", "stopped with the plugin"]]);
+  assert.deepEqual(
+    actions.list().map((j) => [j.state, j.reason]),
+    [["failed", "stopped with the plugin"]],
+  );
   assert.deepEqual(logs, ["box action: new grandchild-web: failed (stopped with the plugin)"]);
   await until(() => !alive(pid), `the program ${pid} the job started is killed`);
   assert.deepEqual(actions.start({ action: "start", name: "web-shop" }), { ok: false, reason: "stopping" });
@@ -738,7 +936,10 @@ test("B16: a stop of the plugin kills a job under way, and the action call start
   const started = Date.now();
   await stop();
   assert.ok(Date.now() - started < 2000);
-  await assert.rejects(Promise.resolve().then(() => h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" })), /The plugin stopped/);
+  await assert.rejects(
+    Promise.resolve().then(() => h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" })),
+    /The plugin stopped/,
+  );
   // Long enough for a program started by the rejected call to note its start: twice a whole action, measured now.
   await waitAsLongAgain(await oneRunMs());
   assert.equal(runs(dir).length, 1);

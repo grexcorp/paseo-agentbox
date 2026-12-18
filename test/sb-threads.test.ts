@@ -11,13 +11,25 @@ import { TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, star
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 const RECORD = "switchboard/thread";
 const DAY = 24 * 60 * 60 * 1000;
 
 async function ready(t: TestContext) {
   const time = clock();
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100 };
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B],
+    rateLimitPerHour: 100,
+  };
   const { host } = await start(t, initial, { now: time.now });
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
@@ -31,7 +43,10 @@ async function ready(t: TestContext) {
     "x-switchboard-badge": badgeOf(host, agentId),
   });
   const thread = async (): Promise<string> => {
-    const answer = await send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", subject: "Invoice check", text: "Secret invoice text" }) });
+    const answer = await send(port, {
+      headers: headers("agent-1"),
+      body: JSON.stringify({ to: "Beta", subject: "Invoice check", text: "Secret invoice text" }),
+    });
     assert.equal(answer.status, 202);
     return JSON.parse(answer.body).thread;
   };
@@ -72,7 +87,11 @@ test("the message agent's state: working while running or starting, error, done,
   agent.running = true;
   assert.equal((await threads())[0]!.state, "working");
   agent.running = false;
-  for (const [lifecycle, state] of [["initializing", "working"], ["error", "error"], ["closed", "waiting"]] as const) {
+  for (const [lifecycle, state] of [
+    ["initializing", "working"],
+    ["error", "error"],
+    ["closed", "waiting"],
+  ] as const) {
     agent.lifecycle = lifecycle;
     assert.equal((await threads())[0]!.state, state, lifecycle);
   }
@@ -126,7 +145,12 @@ test("only agents whose thread record verifies for them are listed: none, an edi
   const { host, thread, threads } = await ready(t);
   const holder = await thread();
   const record = structuredClone(host.agents.get(holder)!.metadata[RECORD]) as Record<string, unknown>;
-  addAgent(host, "agent-2", { id: BETA.projectId, name: BETA.name }, { metadata: { [RECORD]: structuredClone(record) as never } });
+  addAgent(
+    host,
+    "agent-2",
+    { id: BETA.projectId, name: BETA.name },
+    { metadata: { [RECORD]: structuredClone(record) as never } },
+  );
   host.agents.get(holder)!.metadata[RECORD] = { ...record, replies: 0, toProject: ALPHA.projectId } as never;
   assert.deepEqual(await threads(), []);
 });
@@ -152,7 +176,10 @@ test("newest first, a project by the name Paseo lists now, and the list read sor
   host.agents.get(second)!.createdAt = "2026-12-05T10:01:00.000Z";
   host.projects.set(BETA.projectId, { ...BETA, name: "Beta renamed" });
   const rows = await threads();
-  assert.deepEqual(rows.map((r) => r.agentId), [second, first]);
+  assert.deepEqual(
+    rows.map((r) => r.agentId),
+    [second, first],
+  );
   assert.deepEqual(rows[0]!.toProject, { id: BETA.projectId, name: "Beta renamed" });
   const list = host.ops("agents.list").at(-1)!.arg as Record<string, any>;
   assert.deepEqual(list.sort, [{ key: "created_at", direction: "desc" }]);
@@ -162,10 +189,14 @@ test("newest first, a project by the name Paseo lists now, and the list read sor
 test("the list is read page by page only down to agents created before the 7 days and one hour", async (t) => {
   const { host, thread, threads } = await ready(t);
   const holder = await thread();
-  for (let n = 0; n < 20; n++) addAgent(host, `old-${n}`, { id: BETA.projectId, name: BETA.name }, { createdAt: "2026-11-01T00:00:00.000Z" });
+  for (let n = 0; n < 20; n++)
+    addAgent(host, `old-${n}`, { id: BETA.projectId, name: BETA.name }, { createdAt: "2026-11-01T00:00:00.000Z" });
   const before = host.ops("agents.list").length;
   const rows = await threads();
-  assert.deepEqual(rows.map((r) => r.agentId), [holder]);
+  assert.deepEqual(
+    rows.map((r) => r.agentId),
+    [holder],
+  );
   // The fake's pages hold 2 agents: the newest page with the old ones ends the read.
   assert.ok(host.ops("agents.list").length - before <= 3, "not every page of old agents is read");
 });

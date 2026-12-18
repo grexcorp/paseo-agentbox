@@ -46,7 +46,14 @@ import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { until } from "./harness";
 import { runsView } from "../client/sb-runs-view";
-import { NOT_LISTENING_REASONS, PORT_RETRY_MS, JOB_STATES, type ScheduleListRow, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
+import {
+  NOT_LISTENING_REASONS,
+  PORT_RETRY_MS,
+  JOB_STATES,
+  type ScheduleListRow,
+  type JobStatus,
+  type ThreadRow,
+} from "../shared/switchboard/rpc";
 import {
   confirmSilent,
   LISTEN_PORT_MAX,
@@ -90,7 +97,14 @@ const params = propertyOptions({ seed: 20261214, numRuns: 300 });
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 const NOW = new Date("2026-12-05T13:00:00.000Z");
 
-const RULE: PairRule = { fromProject: "prj_web", toProject: "prj_docs", provider: "claude", model: "opus", mode: "plan", archiveWhenDone: false };
+const RULE: PairRule = {
+  fromProject: "prj_web",
+  toProject: "prj_docs",
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+  archiveWhenDone: false,
+};
 /** The messages document with the job here, messages on, a listener, one route and a messages service. */
 const ON: Settings = {
   ...settingsSchema.parse({}),
@@ -102,7 +116,12 @@ const ON: Settings = {
   messagesService: "messages",
 };
 const STATUS: JobStatus = { state: "active" };
-const LISTENING = { state: "listening" as const, address: "127.0.0.1", port: 8787, text: "Listening on 127.0.0.1:8787" };
+const LISTENING = {
+  state: "listening" as const,
+  address: "127.0.0.1",
+  port: 8787,
+  text: "Listening on 127.0.0.1:8787",
+};
 const READS: MessagesReads = {
   status: read(STATUS),
   listener: read(LISTENING),
@@ -129,13 +148,29 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
     const view = jobCardView(values, at(state));
     return [view.phase, view.title, view.hint, view.actions, view.more?.action.action ?? null];
   };
-  assert.deepEqual(card(paseos, "active"), ["done", "Agent Vault does this job", "Turned on on this host.", [], "turn-off"]);
+  assert.deepEqual(card(paseos, "active"), [
+    "done",
+    "Agent Vault does this job",
+    "Turned on on this host.",
+    [],
+    "turn-off",
+  ]);
   assert.deepEqual(jobCardView(paseos, at("active")).pill, { tone: "muted", word: "Off" });
   const done = phaseView(paseos, at("active"));
-  assert.deepEqual([done.settingsWritable, done.locked, done.note, done.tiles, done.routes], [true, null, null, null, null]);
+  assert.deepEqual(
+    [done.settingsWritable, done.locked, done.note, done.tiles, done.routes],
+    [true, null, null, null, null],
+  );
   assert.deepEqual(items(paseos, { status: at("active") }).on, ["todo", "Turn on Messages between projects above."]);
-  assert.deepEqual(card(turnedOff, "inactive"), ["fresh", "Agent Vault can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"], null]);
-  for (const state of ["inactive", "starting"] as const) assert.equal(phaseView(paseos, at(state)).key, "starting", state);
+  assert.deepEqual(card(turnedOff, "inactive"), [
+    "fresh",
+    "Agent Vault can do this job",
+    "Turn it on to receive messages and schedules set by agents here.",
+    ["turn-on"],
+    null,
+  ]);
+  for (const state of ["inactive", "starting"] as const)
+    assert.equal(phaseView(paseos, at(state)).key, "starting", state);
   for (const values of [paseos, turnedOff, ON]) {
     for (const state of JOB_STATES) {
       const status = at(state);
@@ -187,17 +222,24 @@ test("MT6: on a new host every surface lets the job be changed, also while the p
   assert.equal(FRESH.activeIn, null, "Paseo's document does not set where the job is");
   // Messages, Scheduled runs, Threads and the Overview's tiles: the one table.
   const here = phaseView(FRESH, ALONE);
-  assert.deepEqual([here.key, here.settingsWritable, here.locked, here.note, here.tiles], ["done", true, null, null, null]);
+  assert.deepEqual(
+    [here.key, here.settingsWritable, here.locked, here.note, here.tiles],
+    ["done", true, null, null, null],
+  );
   assert.equal(jobCardView(FRESH, ALONE).more?.action?.action, "turn-off");
   // The document alone says where the job is, so its controls do not wait for the status.
-  for (const status of [{ state: "reading" }, { state: "failed" }] as const) assert.equal(phaseView(FRESH, status).settingsWritable, true);
+  for (const status of [{ state: "reading" }, { state: "failed" }] as const)
+    assert.equal(phaseView(FRESH, status).settingsWritable, true);
   const off: Settings = { ...FRESH, activeIn: "not-here" };
   const there = phaseView(off, read(statusOf({ state: "inactive" })));
   assert.deepEqual([there.key, there.settingsWritable, there.locked], ["fresh", false, PHASE_TEXTS.lockedOff]);
   assert.deepEqual(jobCardView(off, read(statusOf({ state: "inactive" }))).actions, ["turn-on"]);
   // Connections: the routes can be changed, not where the job is turned off.
   assert.equal(connectionsModel(connectionInputs({ messages: FRESH, jobStatus: ALONE })).job?.settingsWritable, true);
-  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, jobStatus: { state: "reading" } })).job?.settingsWritable, true);
+  assert.equal(
+    connectionsModel(connectionInputs({ messages: FRESH, jobStatus: { state: "reading" } })).job?.settingsWritable,
+    true,
+  );
   assert.equal(connectionsModel(connectionInputs({ messages: off, jobStatus: ALONE })).job?.settingsWritable, false);
 });
 
@@ -218,14 +260,20 @@ test("C-4: a status that says the part could not read the document is failed, no
 
 test("L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the routes", () => {
   const off = { ...ON, activeIn: "not-here" as const };
-  assert.deepEqual([items(off, { status: { state: "failed" } }).listener, items(off, { status: { state: "failed" } }).routes], [
-    ["unknown", PHASE_TEXTS.unread],
-    ["unknown", PHASE_TEXTS.unread],
-  ]);
-  assert.deepEqual([items(off, { status: { state: "reading" } }).listener, items(off, { status: { state: "reading" } }).routes], [
-    ["checking", null],
-    ["checking", null],
-  ]);
+  assert.deepEqual(
+    [items(off, { status: { state: "failed" } }).listener, items(off, { status: { state: "failed" } }).routes],
+    [
+      ["unknown", PHASE_TEXTS.unread],
+      ["unknown", PHASE_TEXTS.unread],
+    ],
+  );
+  assert.deepEqual(
+    [items(off, { status: { state: "reading" } }).listener, items(off, { status: { state: "reading" } }).routes],
+    [
+      ["checking", null],
+      ["checking", null],
+    ],
+  );
   // With the job here, also where the document does not set it yet, the listener's own read says what is received.
   assert.deepEqual(items(ON, { status: { state: "failed" } }).listener, ["done", null]);
   assert.deepEqual(items({ ...ON, activeIn: null }, { status: { state: "failed" } }).listener, ["done", null]);
@@ -233,9 +281,19 @@ test("L5: while where the job is can't be read or is still read, the checklist c
 
 test("MT6: on a new host a change is written as asked and where the job is stays unset, so the job stays here; turned off it is refused and nothing is written", async () => {
   const saves: Settings[] = [];
-  const handle: Updatable<Settings> = { status: "ready", values: FRESH, revision: "r1", save: async (values) => (saves.push(values), true), reload: async () => undefined };
+  const handle: Updatable<Settings> = {
+    status: "ready",
+    values: FRESH,
+    revision: "r1",
+    save: async (values) => (saves.push(values), true),
+    reload: async () => undefined,
+  };
   const write = (from: Updatable<Settings>, status: Known<JobStatus>) =>
-    updateChanged<Settings>((change) => updateDocument(() => from, change), phaseWorded((doc) => setMessagesOn(doc, true), status), "not saved");
+    updateChanged<Settings>(
+      (change) => updateDocument(() => from, change),
+      phaseWorded((doc) => setMessagesOn(doc, true), status),
+      "not saved",
+    );
   const off = { ...handle, values: { ...FRESH, activeIn: "not-here" as const } };
   assert.equal(await write(off, read(statusOf({ state: "inactive" }))), PHASE_TEXTS.lockedOff);
   assert.deepEqual(saves, []);
@@ -244,33 +302,50 @@ test("MT6: on a new host a change is written as asked and where the job is stays
   // The listener's typed fields too: saved over the document as it is, where the job is left unset.
   const draft = withEdit(NONE, FRESH, "rateLimitPerHour", "12");
   const saved = saveDraft(FRESH, draft, LISTENER_FIELDS);
-  assert.deepEqual([saved.saved, saved.problem, saved.next], [["rateLimitPerHour"], null, { ...FRESH, rateLimitPerHour: 12 }]);
+  assert.deepEqual(
+    [saved.saved, saved.problem, saved.next],
+    [["rateLimitPerHour"], null, { ...FRESH, rateLimitPerHour: 12 }],
+  );
   assert.equal(saveDraft(off.values, draft, LISTENER_FIELDS).problem, NOT_HERE);
 });
 
 test("the job card while the status is read or can't be read: no button, one sentence", () => {
   const reading = jobCardView(ON, { state: "reading" });
-  assert.deepEqual([reading.phase, reading.title, reading.actions, reading.more], [null, MESSAGES_TEXTS.job.reading, [], null]);
+  assert.deepEqual(
+    [reading.phase, reading.title, reading.actions, reading.more],
+    [null, MESSAGES_TEXTS.job.reading, [], null],
+  );
   const failed = jobCardView(ON, { state: "failed" });
   assert.deepEqual([failed.phase, failed.title, failed.actions], [null, MESSAGES_TEXTS.job.unread, []]);
 });
 
 test("the card's words in each phase: Title Case buttons and the starting spinner", () => {
   const fresh = jobCardView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
-  assert.deepEqual([fresh.title, fresh.hint, fresh.actions], ["Agent Vault can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"]]);
+  assert.deepEqual(
+    [fresh.title, fresh.hint, fresh.actions],
+    ["Agent Vault can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"]],
+  );
   assert.deepEqual(Object.values(MESSAGES_TEXTS.job.actions), ["Turn On", "Turn Off"]);
   const starting = jobCardView(ON, read(statusOf({ state: "starting" })));
-  assert.deepEqual([starting.title, starting.busy, starting.actions], ["Agent Vault is starting this job", true, ["turn-off"]]);
+  assert.deepEqual(
+    [starting.title, starting.busy, starting.actions],
+    ["Agent Vault is starting this job", true, ["turn-off"]],
+  );
   // Another program holds the port: the hint says what to do then.
   assert.match(starting.hint, /another program uses the port: choose another under Advanced/);
   const refused = jobCardView(ON, read(statusOf({ state: "keys-refused" })));
-  assert.deepEqual([refused.phase, refused.hint, refused.actions], ["keys-refused", MESSAGES_TEXTS.job.keysRefused.hint, ["turn-off"]]);
+  assert.deepEqual(
+    [refused.phase, refused.hint, refused.actions],
+    ["keys-refused", MESSAGES_TEXTS.job.keysRefused.hint, ["turn-off"]],
+  );
   const done = jobCardView(ON, read(STATUS));
-  assert.deepEqual([done.busy, done.title, done.hint, done.more?.action.action], [false, "Agent Vault does this job", "Turned on on this host.", "turn-off"]);
+  assert.deepEqual(
+    [done.busy, done.title, done.hint, done.more?.action.action],
+    [false, "Agent Vault does this job", "Turned on on this host.", "turn-off"],
+  );
   // No sentence offers a way back to Switchboard.
   assert.doesNotMatch(JSON.stringify([MESSAGES_TEXTS.job, PHASE_TEXTS]), /switch back|way back|again\. Turn it on/i);
 });
-
 
 test("while messages are off, the job pill is the muted Off; while on, Working", () => {
   assert.deepEqual(jobCardView(ON, read(STATUS)).pill, { tone: "success", word: "Working" });
@@ -279,15 +354,25 @@ test("while messages are off, the job pill is the muted Off; while on, Working",
 });
 
 test("the phase note in other tabs: Open in Messages wherever the job is not done", () => {
-  const note = (activeIn: Settings["activeIn"], patch: Partial<JobStatus>) => phaseView({ ...ON, activeIn }, read(statusOf(patch))).note;
+  const note = (activeIn: Settings["activeIn"], patch: Partial<JobStatus>) =>
+    phaseView({ ...ON, activeIn }, read(statusOf(patch))).note;
   assert.deepEqual(note("not-here", { state: "inactive" }), "This job is off. Turn it on in the Messages tab.");
-  assert.deepEqual(note("agent-vault", { state: "starting" }), "Agent Vault is starting this job. The Messages tab says what it waits for.");
-  assert.deepEqual(note("agent-vault", { state: "keys-refused" }), "Agent Vault can't use its keys. Turn it off in the Messages tab.");
+  assert.deepEqual(
+    note("agent-vault", { state: "starting" }),
+    "Agent Vault is starting this job. The Messages tab says what it waits for.",
+  );
+  assert.deepEqual(
+    note("agent-vault", { state: "keys-refused" }),
+    "Agent Vault can't use its keys. Turn it off in the Messages tab.",
+  );
   assert.equal(note("agent-vault", { state: "active" }), null);
   // Before the status is read, or while it can't be, the note claims nothing of where the job is, and leads to the Messages tab.
   for (const activeIn of ["not-here", "agent-vault"] as const) {
     assert.deepEqual(phaseView({ ...ON, activeIn }, { state: "reading" }).note, "Reading where this job is…");
-    assert.deepEqual(phaseView({ ...ON, activeIn }, { state: "failed" }).note, "Where this job is can't be read right now; the plugin log says why.");
+    assert.deepEqual(
+      phaseView({ ...ON, activeIn }, { state: "failed" }).note,
+      "Where this job is can't be read right now; the plugin log says why.",
+    );
   }
 });
 
@@ -296,35 +381,108 @@ test("the phase note in other tabs: Open in Messages wherever the job is not don
 test("a route works only with messages on, the job here, its one rule, the listener listening and no note", () => {
   // Both projects of RULE have the messages service.
   const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
-  const state = (values: Settings, patch: { listener?: MessagesReads["listener"]; notes?: Known<readonly string[]>; away?: RouteReads["away"]; services?: RouteReads["services"] } = {}) =>
-    routeState(values, RULE, { away: patch.away ?? null, listener: patch.listener ?? READS.listener, notes: patch.notes ?? read([]), services: patch.services ?? SERVICES });
+  const state = (
+    values: Settings,
+    patch: {
+      listener?: MessagesReads["listener"];
+      notes?: Known<readonly string[]>;
+      away?: RouteReads["away"];
+      services?: RouteReads["services"];
+    } = {},
+  ) =>
+    routeState(values, RULE, {
+      away: patch.away ?? null,
+      listener: patch.listener ?? READS.listener,
+      notes: patch.notes ?? read([]),
+      services: patch.services ?? SERVICES,
+    });
   assert.deepEqual(state(ON), { tone: "success", word: "Working", reason: null });
-  assert.deepEqual(state({ ...ON, stage2Enabled: false }), { tone: "muted", word: "Off", reason: "Messages are off. Turn them on in the Messages tab." });
+  assert.deepEqual(state({ ...ON, stage2Enabled: false }), {
+    tone: "muted",
+    word: "Off",
+    reason: "Messages are off. Turn them on in the Messages tab.",
+  });
   const off = phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
   assert.deepEqual(state(ON, { away: off.routes }), { tone: "muted", word: "Off", reason: "This job is off." });
   assert.equal(state({ ...ON, pairs: [RULE, RULE] }).word, "Not working");
   assert.equal(state({ ...ON, pairs: [{ ...RULE, provider: "" }] }).word, "Not working");
   const within = { ...RULE, toProject: RULE.fromProject };
-  assert.deepEqual(routeState({ ...ON, pairs: [within] }, within, { away: null, listener: READS.listener, notes: read([]), services: SERVICES }), {
-    tone: "warning",
-    word: "Not working",
-    reason: "Messages within the project are turned off.",
-  });
+  assert.deepEqual(
+    routeState({ ...ON, pairs: [within] }, within, {
+      away: null,
+      listener: READS.listener,
+      notes: read([]),
+      services: SERVICES,
+    }),
+    {
+      tone: "warning",
+      word: "Not working",
+      reason: "Messages within the project are turned off.",
+    },
+  );
   // A route not checked yet or not checkable names the read it waits for or lacks, the first in the order listener,
   // notes, Agent Vault document, so a surface can point to the tab that says what is wrong.
-  assert.deepEqual(state(ON, { listener: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
-  assert.deepEqual(state(ON, { notes: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "notes" });
-  assert.deepEqual(state(ON, { listener: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "listener" });
-  assert.deepEqual(state(ON, { notes: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "notes" });
-  assert.deepEqual(state(ON, { listener: { state: "failed" }, services: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "listener" });
-  assert.deepEqual(state(ON, { notes: { state: "reading" }, services: { state: "failed" } }), { tone: "muted", word: "Checking", reason: null, unread: "notes" });
+  assert.deepEqual(state(ON, { listener: { state: "reading" } }), {
+    tone: "muted",
+    word: "Checking",
+    reason: null,
+    unread: "listener",
+  });
+  assert.deepEqual(state(ON, { notes: { state: "reading" } }), {
+    tone: "muted",
+    word: "Checking",
+    reason: null,
+    unread: "notes",
+  });
+  assert.deepEqual(state(ON, { listener: { state: "failed" } }), {
+    tone: "muted",
+    word: "Unknown",
+    reason: null,
+    unread: "listener",
+  });
+  assert.deepEqual(state(ON, { notes: { state: "failed" } }), {
+    tone: "muted",
+    word: "Unknown",
+    reason: null,
+    unread: "notes",
+  });
+  assert.deepEqual(state(ON, { listener: { state: "failed" }, services: { state: "failed" } }), {
+    tone: "muted",
+    word: "Unknown",
+    reason: null,
+    unread: "listener",
+  });
+  assert.deepEqual(state(ON, { notes: { state: "reading" }, services: { state: "failed" } }), {
+    tone: "muted",
+    word: "Checking",
+    reason: null,
+    unread: "notes",
+  });
   // The Agent Vault document still read or not readable, with a messages service chosen.
-  assert.deepEqual(state(ON, { services: { state: "reading" } }), { tone: "muted", word: "Checking", reason: null, unread: "services" });
-  assert.deepEqual(state(ON, { services: { state: "failed" } }), { tone: "muted", word: "Unknown", reason: null, unread: "services" });
+  assert.deepEqual(state(ON, { services: { state: "reading" } }), {
+    tone: "muted",
+    word: "Checking",
+    reason: null,
+    unread: "services",
+  });
+  assert.deepEqual(state(ON, { services: { state: "failed" } }), {
+    tone: "muted",
+    word: "Unknown",
+    reason: null,
+    unread: "services",
+  });
   assert.equal(state({ ...ON, messagesService: null }, { services: { state: "failed" } }).word, "Working");
-  assert.deepEqual(state(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EACCES", text: "" }) }), { tone: "warning", word: "Not working", reason: "Messages aren't received now." });
+  assert.deepEqual(
+    state(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EACCES", text: "" }) }),
+    { tone: "warning", word: "Not working", reason: "Messages aren't received now." },
+  );
   // Off while the document has messages on: an answer from before the part applied it (MT2).
-  assert.deepEqual(state(ON, { listener: read({ state: "off", text: "Off" }) }), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
+  assert.deepEqual(state(ON, { listener: read({ state: "off", text: "Off" }) }), {
+    tone: "muted",
+    word: "Checking",
+    reason: null,
+    unread: "listener",
+  });
   assert.deepEqual(state(ON, { notes: read(["Paseo no longer lists the receiving project."]) }), {
     tone: "warning",
     word: "Not working",
@@ -358,34 +516,63 @@ test("the checklist: switched on, receives messages, agents know where to send, 
 });
 
 test("one state per route in both tabs: the Messages checklist and tile count a route as working exactly when Connections shows it Working, a project without the messages service included", () => {
-  const lacking = vaultSchema.parse({ defaultServices: [], assignments: { prj_web: ["github"], prj_docs: ["messages"] } });
+  const lacking = vaultSchema.parse({
+    defaultServices: [],
+    assignments: { prj_web: ["github"], prj_docs: ["messages"] },
+  });
   const routes = checklist(ON, reads({ vault: read(lacking) })).find((item) => item.step === "routes")!;
   assert.deepEqual([routes.state, routes.hint, routes.jump], ["todo", "0 of 1 routes work.", "connections"]);
-  assert.deepEqual([messagesTile(ON, { ...reads({ vault: read(lacking) }), threads: read([]) }).pill], ["Needs a look"]);
+  assert.deepEqual(
+    [messagesTile(ON, { ...reads({ vault: read(lacking) }), threads: read([]) }).pill],
+    ["Needs a look"],
+  );
   // The Agent Vault document still read or not readable: the routes are checked or unknown, never done, and the tile
   // never says Working. Without a messages service chosen the document is not needed for the routes.
   assert.deepEqual(items(ON, { vault: { state: "reading" } }).routes, ["checking", null]);
   // Not readable: the routes item names the Agent Vault settings and leads to that tab, which says what is wrong; the
   // routes not checkable for a read of the Messages tab keep its own words, without a jump.
   const vaultFailed = checklist(ON, reads({ vault: { state: "failed" } })).find((item) => item.step === "routes")!;
-  assert.deepEqual([vaultFailed.state, vaultFailed.hint, vaultFailed.jump], ["unknown", "The Agent Vault settings can't be read, so the routes can't be checked.", "vault"]);
+  assert.deepEqual(
+    [vaultFailed.state, vaultFailed.hint, vaultFailed.jump],
+    ["unknown", "The Agent Vault settings can't be read, so the routes can't be checked.", "vault"],
+  );
   // The routes not checkable for a read of the Messages tab name that read, without a jump: this tab says the rest.
-  const listenerFailed = checklist(ON, reads({ listener: { state: "failed" } })).find((item) => item.step === "routes")!;
-  assert.deepEqual([listenerFailed.state, listenerFailed.hint, listenerFailed.jump], ["unknown", "Whether messages are received can't be read right now, so the routes can't be checked.", null]);
+  const listenerFailed = checklist(ON, reads({ listener: { state: "failed" } })).find(
+    (item) => item.step === "routes",
+  )!;
+  assert.deepEqual(
+    [listenerFailed.state, listenerFailed.hint, listenerFailed.jump],
+    ["unknown", "Whether messages are received can't be read right now, so the routes can't be checked.", null],
+  );
   const notesFailed = checklist(ON, reads({ notes: { state: "failed" } })).find((item) => item.step === "routes")!;
-  assert.deepEqual([notesFailed.state, notesFailed.hint, notesFailed.jump], ["unknown", "Paseo's projects and providers can't be read right now, so the routes can't be checked.", null]);
-  const bothFailed = checklist(ON, reads({ listener: { state: "failed" }, vault: { state: "failed" } })).find((item) => item.step === "routes")!;
+  assert.deepEqual(
+    [notesFailed.state, notesFailed.hint, notesFailed.jump],
+    ["unknown", "Paseo's projects and providers can't be read right now, so the routes can't be checked.", null],
+  );
+  const bothFailed = checklist(ON, reads({ listener: { state: "failed" }, vault: { state: "failed" } })).find(
+    (item) => item.step === "routes",
+  )!;
   assert.deepEqual([bothFailed.state, bothFailed.hint, bothFailed.jump], ["unknown", listenerFailed.hint, null]);
   // Connections and the checklist go by one answer to which read keeps the routes from being checked (`uncheckedBy`).
   const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
-  const stateWith = (patch: Partial<RouteReads>) => routeState(ON, RULE, { away: null, listener: READS.listener, notes: read([]), services: SERVICES, ...patch });
+  const stateWith = (patch: Partial<RouteReads>) =>
+    routeState(ON, RULE, { away: null, listener: READS.listener, notes: read([]), services: SERVICES, ...patch });
   assert.equal(uncheckedBy([stateWith({})]), null);
   assert.equal(uncheckedBy([stateWith({ services: { state: "reading" } })]), null);
   assert.equal(uncheckedBy([stateWith({}), stateWith({ services: { state: "failed" } })]), "services");
   assert.equal(uncheckedBy([stateWith({ notes: { state: "failed" }, services: { state: "failed" } })]), "notes");
-  assert.deepEqual([messagesTile(ON, { ...reads({ vault: { state: "reading" } }), threads: read([]) }).pill], ["Checking"]);
-  assert.deepEqual([messagesTile(ON, { ...reads({ vault: { state: "failed" } }), threads: read([]) }).pill], ["Problem"]);
-  assert.deepEqual(items({ ...ON, messagesService: null }, { vault: { state: "failed" } }).routes, ["done", "1 route works."]);
+  assert.deepEqual(
+    [messagesTile(ON, { ...reads({ vault: { state: "reading" } }), threads: read([]) }).pill],
+    ["Checking"],
+  );
+  assert.deepEqual(
+    [messagesTile(ON, { ...reads({ vault: { state: "failed" } }), threads: read([]) }).pill],
+    ["Problem"],
+  );
+  assert.deepEqual(items({ ...ON, messagesService: null }, { vault: { state: "failed" } }).routes, [
+    "done",
+    "1 route works.",
+  ]);
   // For any Agent Vault document as each tab has it, messages service, listener and notes: the checklist's word for
   // the one route is the one Connections gives it.
   const PROJECTS = [
@@ -394,7 +581,9 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   ];
   const entries = fc.subarray(["github", "messages", "bundle:tools"]);
   const vaults = fc.oneof(
-    fc.record({ prj_web: entries, prj_docs: entries }).map((assignments) => vaultSchema.parse({ defaultServices: [], assignments })),
+    fc
+      .record({ prj_web: entries, prj_docs: entries })
+      .map((assignments) => vaultSchema.parse({ defaultServices: [], assignments })),
     fc.constantFrom("loading" as const, "unreadable" as const),
   );
   const checked = { Working: "done", "Not working": "todo", Checking: "checking", Unknown: "unknown" } as const;
@@ -402,14 +591,24 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
     fc.property(
       vaults,
       fc.constantFrom(null, "messages", "github"),
-      fc.constantFrom<MessagesReads["listener"]>(read(LISTENING), { state: "reading" }, { state: "failed" }, read({ state: "off", text: "Off" })),
+      fc.constantFrom<MessagesReads["listener"]>(
+        read(LISTENING),
+        { state: "reading" },
+        { state: "failed" },
+        read({ state: "off", text: "Off" }),
+      ),
       fc.constantFrom<string[]>([], ["Paseo no longer lists the receiving project."]),
       (vault, messagesService, listener, notes) => {
         const values: Settings = { ...ON, messagesService };
         const ruleNotes = read([{ rule: RULE, notes: notes.map((text) => ({ kind: "to-unlisted" as const, text })) }]);
-        const vaultRead: MessagesReads["vault"] = vault === "loading" ? { state: "reading" } : vault === "unreadable" ? { state: "failed" } : read(vault);
-        const item = checklist(values, reads({ vault: vaultRead, listener, notes: ruleNotes })).find((i) => i.step === "routes")!;
-        const shown = connectionsModel(connectionInputs({ projects: PROJECTS, vault, messages: values, listener, notes: ruleNotes })).routes!;
+        const vaultRead: MessagesReads["vault"] =
+          vault === "loading" ? { state: "reading" } : vault === "unreadable" ? { state: "failed" } : read(vault);
+        const item = checklist(values, reads({ vault: vaultRead, listener, notes: ruleNotes })).find(
+          (i) => i.step === "routes",
+        )!;
+        const shown = connectionsModel(
+          connectionInputs({ projects: PROJECTS, vault, messages: values, listener, notes: ruleNotes }),
+        ).routes!;
         assert.equal(shown.length, 1);
         assert.equal(item.state, checked[shown[0]!.state.word as keyof typeof checked], shown[0]!.state.word);
         // What is still read or can't be read never counts as done (MT2), in either tab.
@@ -430,41 +629,107 @@ test("one state per route in both tabs: the checklist and tile count the routes 
   const MAIL: PairRule = { ...RULE, toProject: "prj_mail" };
   const BLANK: PairRule = { ...RULE, fromProject: "" };
   // A working route, a doubled one (two rules, one route that does not work) and a rule without a project (no route).
-  for (const pairs of [[RULE, MAIL, MAIL], [RULE, BLANK], [RULE, MAIL, MAIL, BLANK]]) {
+  for (const pairs of [
+    [RULE, MAIL, MAIL],
+    [RULE, BLANK],
+    [RULE, MAIL, MAIL, BLANK],
+  ]) {
     const values: Settings = { ...ON, pairs };
     const notes = read(pairs.map((rule) => ({ rule, notes: [] })));
-    const shown = connectionsModel(connectionInputs({ projects: PROJECTS, vault, messages: values, listener: READS.listener, notes })).routes!;
+    const shown = connectionsModel(
+      connectionInputs({ projects: PROJECTS, vault, messages: values, listener: READS.listener, notes }),
+    ).routes!;
     const working = shown.filter((route) => route.state.word === "Working").length;
-    const hint = working === shown.length ? (working === 1 ? "1 route works." : `${working} routes work.`) : `${working} of ${shown.length} routes work.`;
-    assert.deepEqual(items(values, { notes }).routes, [working === shown.length ? "done" : "todo", hint], JSON.stringify(pairs));
+    const hint =
+      working === shown.length
+        ? working === 1
+          ? "1 route works."
+          : `${working} routes work.`
+        : `${working} of ${shown.length} routes work.`;
+    assert.deepEqual(
+      items(values, { notes }).routes,
+      [working === shown.length ? "done" : "todo", hint],
+      JSON.stringify(pairs),
+    );
     const line = message(values, { notes }).line;
-    assert.ok(line.startsWith(working === shown.length ? hint.slice(0, -1) : `${working} of ${shown.length} routes work`), line);
+    assert.ok(
+      line.startsWith(working === shown.length ? hint.slice(0, -1) : `${working} of ${shown.length} routes work`),
+      line,
+    );
   }
 });
 
 test("the checklist names what to do, never an address or the token, and says what it could not read", () => {
-  const missing = items({ ...ON, listenAddress: null, listenPort: null, agentAddress: null }, { listener: read({ state: "not-listening", reason: "missing", code: null, text: "Not listening" }) });
+  const missing = items(
+    { ...ON, listenAddress: null, listenPort: null, agentAddress: null },
+    { listener: read({ state: "not-listening", reason: "missing", code: null, text: "Not listening" }) },
+  );
   assert.deepEqual(missing.listener, ["todo", "Set the listen address and port under Advanced."]);
-  assert.deepEqual(missing.address, ["todo", "Set the listen address and port, or an address for agents, under Advanced."]);
-  const taken = items(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "Not listening" }) });
-  assert.deepEqual(taken.listener, ["todo", "The listen address and port can't be used, for example because the port is taken; see Advanced."]);
+  assert.deepEqual(missing.address, [
+    "todo",
+    "Set the listen address and port, or an address for agents, under Advanced.",
+  ]);
+  const taken = items(ON, {
+    listener: read({ state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "Not listening" }),
+  });
+  assert.deepEqual(taken.listener, [
+    "todo",
+    "The listen address and port can't be used, for example because the port is taken; see Advanced.",
+  ]);
   assert.deepEqual(items(ON, { listener: { state: "reading" } }).listener, ["checking", null]);
-  assert.deepEqual(items(ON, { listener: { state: "failed" } }).listener, ["unknown", "Whether messages are received can't be read right now."]);
-  assert.deepEqual(items(ON, { token: read({ set: false, usable: true }) }).token, ["todo", "Store it under Advanced, and give Agent Vault the same one."]);
-  assert.deepEqual(items(ON, { token: read({ set: false, usable: false }) }).token, ["unknown", "The plugin's private folder can't be used; the plugin log says why."]);
-  assert.deepEqual(items(ON, { token: { state: "failed" } }).token, ["unknown", "Whether a secret is stored can't be read right now."]);
-  assert.deepEqual(items({ ...ON, pairs: [] }, { notes: read([]) }).routes, ["todo", "Allow one project to message another in Connections."]);
+  assert.deepEqual(items(ON, { listener: { state: "failed" } }).listener, [
+    "unknown",
+    "Whether messages are received can't be read right now.",
+  ]);
+  assert.deepEqual(items(ON, { token: read({ set: false, usable: true }) }).token, [
+    "todo",
+    "Store it under Advanced, and give Agent Vault the same one.",
+  ]);
+  assert.deepEqual(items(ON, { token: read({ set: false, usable: false }) }).token, [
+    "unknown",
+    "The plugin's private folder can't be used; the plugin log says why.",
+  ]);
+  assert.deepEqual(items(ON, { token: { state: "failed" } }).token, [
+    "unknown",
+    "Whether a secret is stored can't be read right now.",
+  ]);
+  assert.deepEqual(items({ ...ON, pairs: [] }, { notes: read([]) }).routes, [
+    "todo",
+    "Allow one project to message another in Connections.",
+  ]);
   const two: Settings = { ...ON, pairs: [RULE, { ...RULE, toProject: "prj_mail" }] };
-  const broken = read([{ rule: RULE, notes: [] }, { rule: two.pairs[1]!, notes: [{ kind: "to-unlisted" as const, text: "Paseo no longer lists the receiving project." }] }]);
+  const broken = read([
+    { rule: RULE, notes: [] },
+    {
+      rule: two.pairs[1]!,
+      notes: [{ kind: "to-unlisted" as const, text: "Paseo no longer lists the receiving project." }],
+    },
+  ]);
   assert.deepEqual(items(two, { notes: broken }).routes, ["todo", "1 of 2 routes work."]);
-  assert.deepEqual(items({ ...ON, messagesService: null }).service, ["todo", "Choose it under Advanced: the Agent Vault service through which agents send messages."]);
-  assert.deepEqual(items({ ...ON, messagesService: "mail" }).service, ["todo", "mail isn't among Agent Vault's services anymore; choose another under Advanced."]);
-  assert.deepEqual(items(ON, { services: { state: "failed" } }).service, ["unknown", "Agent Vault's service list can't be read right now."]);
+  assert.deepEqual(items({ ...ON, messagesService: null }).service, [
+    "todo",
+    "Choose it under Advanced: the Agent Vault service through which agents send messages.",
+  ]);
+  assert.deepEqual(items({ ...ON, messagesService: "mail" }).service, [
+    "todo",
+    "mail isn't among Agent Vault's services anymore; choose another under Advanced.",
+  ]);
+  assert.deepEqual(items(ON, { services: { state: "failed" } }).service, [
+    "unknown",
+    "Agent Vault's service list can't be read right now.",
+  ]);
   // A route row jumps to Connections, where routes are set; no other row jumps.
-  const jumps = checklist(two, reads({ notes: broken })).filter((item) => item.jump !== null).map((item) => [item.step, item.jump]);
+  const jumps = checklist(two, reads({ notes: broken }))
+    .filter((item) => item.jump !== null)
+    .map((item) => [item.step, item.jump]);
   assert.deepEqual(jumps, [["routes", "connections"]]);
   // Nothing of the listener's own line (its address) or a document's addresses reaches the checklist.
-  const all = JSON.stringify(checklist({ ...ON, agentAddress: "http://192.0.2.10:8787" }, reads({ listener: read({ ...LISTENING, text: "Listening on 192.0.2.10:8787" }) })));
+  const all = JSON.stringify(
+    checklist(
+      { ...ON, agentAddress: "http://192.0.2.10:8787" },
+      reads({ listener: read({ ...LISTENING, text: "Listening on 192.0.2.10:8787" }) }),
+    ),
+  );
   for (const secret of ["192.0.2.10", "127.0.0.1", "8787"]) assert.ok(!all.includes(secret), secret);
 });
 
@@ -479,11 +744,24 @@ test("the checklist's pills: Done in the success colour, To do in the warning co
     unknown: { tone: "muted", word: "Unknown" },
   });
   assert.deepEqual(CHECK_WORDS, ["Done", "To do", "Waiting", "Checking", "Unknown"]);
-  const colors = { surface0: "#ffffff", surface1: "#f7f7f7", surface2: "#eeeeee", border: "#dddddd", foreground: "#111111", foregroundMuted: "#666666", accent: "#2f6feb", accentForeground: "#ffffff", statusSuccess: "#3e704a", statusWarning: "#7b5d39", statusDanger: "#9d433b" };
+  const colors = {
+    surface0: "#ffffff",
+    surface1: "#f7f7f7",
+    surface2: "#eeeeee",
+    border: "#dddddd",
+    foreground: "#111111",
+    foregroundMuted: "#666666",
+    accent: "#2f6feb",
+    accentForeground: "#ffffff",
+    statusSuccess: "#3e704a",
+    statusWarning: "#7b5d39",
+    statusDanger: "#9d433b",
+  };
   // A done item reads in the success colour, one to do in the warning colour, the others muted: the word carries it too.
   assert.equal(pillColors(CHECK_PILLS.done.tone, colors).text, colors.statusSuccess);
   assert.equal(pillColors(CHECK_PILLS.todo.tone, colors).text, colors.statusWarning);
-  for (const state of ["waiting", "checking", "unknown"] as const) assert.equal(pillColors(CHECK_PILLS[state].tone, colors).text, colors.foregroundMuted);
+  for (const state of ["waiting", "checking", "unknown"] as const)
+    assert.equal(pillColors(CHECK_PILLS[state].tone, colors).text, colors.foregroundMuted);
 });
 
 // ---- the Overview tiles (Switchboard's `overview`) ---------------------------------------------------------------
@@ -502,7 +780,13 @@ const ROW: ScheduleListRow = {
   recent: ["report"],
   lastSilentAt: null,
 };
-const TIDIED: Settings = { ...ON, schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }] };
+const TIDIED: Settings = {
+  ...ON,
+  schedules: [
+    { scheduleId: "a", push: true },
+    { scheduleId: "b", push: true },
+  ],
+};
 const listOf = (schedules: ScheduleListRow[]) => read({ listed: true, runsRead: true, schedules });
 const runs = (values: Settings, list = listOf([ROW, { ...ROW, id: "b" }]), status: Known<JobStatus> = read(STATUS)) => {
   const tile = runsTile(values, list, status, NOW);
@@ -513,22 +797,54 @@ test("the Overview tiles: Scheduled runs and Messages, titled as their tabs, bes
   const runsTab = SETTINGS_TABS.find((tab) => tab.id === "runs")!.title;
   const messagesTab = SETTINGS_TABS.find((tab) => tab.id === "messages")!;
   assert.deepEqual([messagesTab.title, messagesTab.icon], ["Messages", "MessagesSquare"]);
-  assert.deepEqual([runsTile(TIDIED, listOf([ROW]), read(STATUS), NOW).title, runsTile(TIDIED, listOf([ROW]), read(STATUS), NOW).id], [runsTab, "runs"]);
+  assert.deepEqual(
+    [runsTile(TIDIED, listOf([ROW]), read(STATUS), NOW).title, runsTile(TIDIED, listOf([ROW]), read(STATUS), NOW).id],
+    [runsTab, "runs"],
+  );
   const messages = messagesTile(ON, { ...READS, threads: read([]) });
   assert.deepEqual([messages.title, messages.id], ["Messages", "messages"]);
 });
 
 test("Scheduled runs tile: the schedules tidied up and those that need a look or wait for their first run", () => {
   assert.deepEqual(runs(TIDIED), { tone: "success", pill: "Working", line: "Tidies up 2 schedules" });
-  assert.deepEqual(runs({ ...TIDIED, schedules: [] }), { tone: "muted", pill: "Off", line: "No schedule is tidied up yet" });
+  assert.deepEqual(runs({ ...TIDIED, schedules: [] }), {
+    tone: "muted",
+    pill: "Off",
+    line: "No schedule is tidied up yet",
+  });
   // One schedule that needs a look is named, so the owner knows which; more are counted.
-  const five = { ...ROW, id: "b", name: "morning report", recent: ["report", "report", "report", "report", "report"] as ScheduleListRow["recent"] };
-  assert.deepEqual(runs(TIDIED, listOf([ROW, five])), { tone: "warning", pill: "Needs a look", line: 'Tidies up 2 schedules · "morning report" needs a look' });
-  assert.deepEqual(runs(TIDIED, listOf([{ ...five, id: "a", name: null }, five])), { tone: "warning", pill: "Needs a look", line: "Tidies up 2 schedules · 2 need a look" });
+  const five = {
+    ...ROW,
+    id: "b",
+    name: "morning report",
+    recent: ["report", "report", "report", "report", "report"] as ScheduleListRow["recent"],
+  };
+  assert.deepEqual(runs(TIDIED, listOf([ROW, five])), {
+    tone: "warning",
+    pill: "Needs a look",
+    line: 'Tidies up 2 schedules · "morning report" needs a look',
+  });
+  assert.deepEqual(runs(TIDIED, listOf([{ ...five, id: "a", name: null }, five])), {
+    tone: "warning",
+    pill: "Needs a look",
+    line: "Tidies up 2 schedules · 2 need a look",
+  });
   // A schedule set to tidy up that Paseo no longer has needs a look too.
-  assert.deepEqual(runs(TIDIED, listOf([ROW])), { tone: "warning", pill: "Needs a look", line: "Tidies up 1 schedule · 1 needs a look" });
-  assert.deepEqual(runs(TIDIED, { state: "failed" }), { tone: "danger", pill: "Problem", line: "Paseo's schedules can't be read" });
-  assert.deepEqual(runs(TIDIED, read({ listed: false, runsRead: false, schedules: [] })), { tone: "danger", pill: "Problem", line: "Paseo's schedules can't be read" });
+  assert.deepEqual(runs(TIDIED, listOf([ROW])), {
+    tone: "warning",
+    pill: "Needs a look",
+    line: "Tidies up 1 schedule · 1 needs a look",
+  });
+  assert.deepEqual(runs(TIDIED, { state: "failed" }), {
+    tone: "danger",
+    pill: "Problem",
+    line: "Paseo's schedules can't be read",
+  });
+  assert.deepEqual(runs(TIDIED, read({ listed: false, runsRead: false, schedules: [] })), {
+    tone: "danger",
+    pill: "Problem",
+    line: "Paseo's schedules can't be read",
+  });
   assert.deepEqual(runs(TIDIED, { state: "reading" }), { tone: "muted", pill: "Checking", line: "Checking…" });
 });
 
@@ -536,12 +852,26 @@ test("Scheduled runs tile: agent schedules count without being picked; a schedul
   const agentRow = { ...ROW, id: "x", name: "daily check", agent: "yes" as const };
   assert.deepEqual(runs(TIDIED, listOf([ROW, { ...ROW, id: "b" }, agentRow])).line, "Tidies up 3 schedules");
   const none = { ...ON, schedules: [] };
-  assert.deepEqual(runs(none, listOf([{ ...agentRow, recent: ["error"] }])), { tone: "warning", pill: "Needs a look", line: 'Tidies up 1 schedule · "daily check" needs a look' });
+  assert.deepEqual(runs(none, listOf([{ ...agentRow, recent: ["error"] }])), {
+    tone: "warning",
+    pill: "Needs a look",
+    line: 'Tidies up 1 schedule · "daily check" needs a look',
+  });
   const fresh = { ...ROW, lastRun: null, recent: [] };
-  assert.deepEqual(runs(TIDIED, listOf([fresh, { ...ROW, id: "b" }])), { tone: "muted", pill: "Waits for first run", line: 'Tidies up 2 schedules · "check" waits for first run' });
-  assert.deepEqual(runs(TIDIED, listOf([fresh, { ...fresh, id: "b" }])).line, "Tidies up 2 schedules · 2 wait for first run");
+  assert.deepEqual(runs(TIDIED, listOf([fresh, { ...ROW, id: "b" }])), {
+    tone: "muted",
+    pill: "Waits for first run",
+    line: 'Tidies up 2 schedules · "check" waits for first run',
+  });
+  assert.deepEqual(
+    runs(TIDIED, listOf([fresh, { ...fresh, id: "b" }])).line,
+    "Tidies up 2 schedules · 2 wait for first run",
+  );
   // Runs that could not be read show none: that is not waiting.
-  assert.deepEqual(runs(TIDIED, read({ listed: true, runsRead: false, schedules: [fresh, { ...fresh, id: "b" }] })).pill, "Working");
+  assert.deepEqual(
+    runs(TIDIED, read({ listed: true, runsRead: false, schedules: [fresh, { ...fresh, id: "b" }] })).pill,
+    "Working",
+  );
 });
 
 test("Scheduled runs tile: while this plugin does not do the job, the phase's sentence and its pill", () => {
@@ -551,7 +881,10 @@ test("Scheduled runs tile: while this plugin does not do the job, the phase's se
     pill: "Off",
     line: "This job is off. Turn it on in the Messages tab.",
   });
-  assert.deepEqual(runs(TIDIED, listOf([ROW]), read(statusOf({ state: "starting" }))).line, "Agent Vault is starting this job. The Messages tab says what it waits for.");
+  assert.deepEqual(
+    runs(TIDIED, listOf([ROW]), read(statusOf({ state: "starting" }))).line,
+    "Agent Vault is starting this job. The Messages tab says what it waits for.",
+  );
 });
 
 const THREAD: ThreadRow = {
@@ -572,7 +905,11 @@ const message = (values: Settings, patch: Partial<MessagesReads & { threads: Kno
 };
 
 test("Messages tile: off, a phase of the job, steps left, routes that do not work, or working with the open threads", () => {
-  assert.deepEqual(message({ ...ON, stage2Enabled: false }), { tone: "muted", pill: "Off", line: "Optional: lets projects that run apart message each other." });
+  assert.deepEqual(message({ ...ON, stage2Enabled: false }), {
+    tone: "muted",
+    pill: "Off",
+    line: "Optional: lets projects that run apart message each other.",
+  });
   // Turned off: off, as an optional part.
   assert.deepEqual(message({ ...ON, activeIn: "not-here" }, { status: read(statusOf({ state: "inactive" })) }), {
     tone: "muted",
@@ -585,54 +922,120 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
     line: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
   });
   // An unfinished setup is not broken and may just be unused: the calm state, with the next step in everyday words.
-  assert.deepEqual(message({ ...ON, agentAddress: null, listenAddress: null, listenPort: null }, { listener: read({ state: "not-listening", reason: "missing", code: null, text: "" }) }), {
-    tone: "pending",
-    pill: "Not finished",
-    line: "Not finished. Next: set where messages are received, then 1 more. No Agent Vault? Turn it off.",
-  });
-  assert.deepEqual(message(ON, { token: read({ set: false, usable: true }) }).line, "Not finished. Last step: store the secret Agent Vault sends. No Agent Vault? Turn it off.");
-  assert.deepEqual(message({ ...ON, pairs: [] }, { notes: read([]) }).line, "Not finished. Last step: allow one project to message another. No Agent Vault? Turn it off.");
+  assert.deepEqual(
+    message(
+      { ...ON, agentAddress: null, listenAddress: null, listenPort: null },
+      { listener: read({ state: "not-listening", reason: "missing", code: null, text: "" }) },
+    ),
+    {
+      tone: "pending",
+      pill: "Not finished",
+      line: "Not finished. Next: set where messages are received, then 1 more. No Agent Vault? Turn it off.",
+    },
+  );
+  assert.deepEqual(
+    message(ON, { token: read({ set: false, usable: true }) }).line,
+    "Not finished. Last step: store the secret Agent Vault sends. No Agent Vault? Turn it off.",
+  );
+  assert.deepEqual(
+    message({ ...ON, pairs: [] }, { notes: read([]) }).line,
+    "Not finished. Last step: allow one project to message another. No Agent Vault? Turn it off.",
+  );
   // "Last step" only when nothing else is open: an item still being read may be one more.
-  assert.deepEqual(message(ON, { token: read({ set: false, usable: true }), services: { state: "reading" } }).line, "Not finished. Next: store the secret Agent Vault sends. No Agent Vault? Turn it off.");
-  assert.deepEqual(message(ON, { notes: { state: "reading" } }), { tone: "muted", pill: "Checking", line: "Checking…" });
-  assert.deepEqual(message(ON, { notes: { state: "failed" } }), { tone: "danger", pill: "Problem", line: "Could not check everything" });
-  // A listener that was set up and stopped (its port taken, say) is broken, not an unfinished setup.
-  assert.deepEqual(message(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }) }), {
+  assert.deepEqual(
+    message(ON, { token: read({ set: false, usable: true }), services: { state: "reading" } }).line,
+    "Not finished. Next: store the secret Agent Vault sends. No Agent Vault? Turn it off.",
+  );
+  assert.deepEqual(message(ON, { notes: { state: "reading" } }), {
+    tone: "muted",
+    pill: "Checking",
+    line: "Checking…",
+  });
+  assert.deepEqual(message(ON, { notes: { state: "failed" } }), {
     tone: "danger",
     pill: "Problem",
-    line: "Set up, but messages aren't received",
+    line: "Could not check everything",
   });
+  // A listener that was set up and stopped (its port taken, say) is broken, not an unfinished setup.
+  assert.deepEqual(
+    message(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }) }),
+    {
+      tone: "danger",
+      pill: "Problem",
+      line: "Set up, but messages aren't received",
+    },
+  );
   const two: Settings = { ...ON, pairs: [RULE, { ...RULE, toProject: "prj_mail" }] };
-  const broken = read([{ rule: RULE, notes: [] }, { rule: two.pairs[1]!, notes: [{ kind: "to-unlisted" as const, text: "x" }] }]);
-  assert.deepEqual(message(two, { notes: broken }), { tone: "warning", pill: "Needs a look", line: "1 of 2 routes work · 0 open threads" });
-  assert.deepEqual(message(ON, { threads: read([THREAD, { ...THREAD, agentId: "t2", state: "archived" }]) }), { tone: "success", pill: "Working", line: "1 route works · 1 open thread" });
+  const broken = read([
+    { rule: RULE, notes: [] },
+    { rule: two.pairs[1]!, notes: [{ kind: "to-unlisted" as const, text: "x" }] },
+  ]);
+  assert.deepEqual(message(two, { notes: broken }), {
+    tone: "warning",
+    pill: "Needs a look",
+    line: "1 of 2 routes work · 0 open threads",
+  });
+  assert.deepEqual(message(ON, { threads: read([THREAD, { ...THREAD, agentId: "t2", state: "archived" }]) }), {
+    tone: "success",
+    pill: "Working",
+    line: "1 route works · 1 open thread",
+  });
   assert.deepEqual(message(ON, { threads: { state: "failed" } }).line, "1 route works");
   // Schedules set by agents, by the projects that allow them.
   const rules = { enabled: true, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] };
-  assert.deepEqual(message({ ...ON, agentSchedules: { p1: rules, p2: rules } }).line, "1 route works · 0 open threads · schedules set by agents in 2 projects");
+  assert.deepEqual(
+    message({ ...ON, agentSchedules: { p1: rules, p2: rules } }).line,
+    "1 route works · 0 open threads · schedules set by agents in 2 projects",
+  );
 });
 
 // ---- the service token: only whether one is stored -------------------------------------------------------------
 
 test("the token form shows only Stored or Not stored, never a token; Store Token or Replace Token", () => {
   const done = phaseView(ON, read(STATUS));
-  assert.deepEqual(tokenView(read({ set: true, usable: true }), done), { pill: { tone: "success", word: "Stored" }, note: null, action: "Replace Token", writable: true });
-  assert.deepEqual(tokenView(read({ set: false, usable: true }), done), { pill: { tone: "warning", word: "Not stored" }, note: null, action: "Store Token", writable: true });
+  assert.deepEqual(tokenView(read({ set: true, usable: true }), done), {
+    pill: { tone: "success", word: "Stored" },
+    note: null,
+    action: "Replace Token",
+    writable: true,
+  });
+  assert.deepEqual(tokenView(read({ set: false, usable: true }), done), {
+    pill: { tone: "warning", word: "Not stored" },
+    note: null,
+    action: "Store Token",
+    writable: true,
+  });
   assert.deepEqual(tokenView(read({ set: false, usable: false }), done), {
     pill: null,
     note: "The plugin's private folder can't be used; the plugin log says why.",
     action: null,
     writable: true,
   });
-  assert.deepEqual(tokenView({ state: "reading" }, done), { pill: null, note: "Checking…", action: null, writable: true });
-  assert.deepEqual(tokenView({ state: "failed" }, done), { pill: null, note: "Whether a secret is stored can't be read right now.", action: null, writable: true });
+  assert.deepEqual(tokenView({ state: "reading" }, done), {
+    pill: null,
+    note: "Checking…",
+    action: null,
+    writable: true,
+  });
+  assert.deepEqual(tokenView({ state: "failed" }, done), {
+    pill: null,
+    note: "Whether a secret is stored can't be read right now.",
+    action: null,
+    writable: true,
+  });
   assert.deepEqual(MESSAGES_TEXTS.token.stored, "Token stored");
 });
 
 // ---- the listener's typed fields (Switchboard's `draft`, the save and lock parts) ---------------------------------
 
 /** Saved settings as the tab reads them: messages on at 192.0.2.10:8787, 6 requests per hour. */
-const SAVED: Settings = { ...ON, listenAddress: "192.0.2.10", listenPort: 8787, agentAddress: null, rateLimitPerHour: 6 };
+const SAVED: Settings = {
+  ...ON,
+  listenAddress: "192.0.2.10",
+  listenPort: 8787,
+  agentAddress: null,
+  rateLimitPerHour: 6,
+};
 const NONE: Draft = {};
 
 test("one typed field counts as changed; typing the saved value back is no change", () => {
@@ -658,14 +1061,25 @@ test("an invalid port next to a valid rate: the rate is saved, the port is refus
 });
 
 test("the checks: port 1 to 65535 or empty, rate 1 to 1000, the address for agents a plain origin or empty, at most 255 characters", () => {
-  for (const [field, min, max] of [["listenPort", 1, 65535], ["rateLimitPerHour", 1, 1000]] as const) {
+  for (const [field, min, max] of [
+    ["listenPort", 1, 65535],
+    ["rateLimitPerHour", 1, 1000],
+  ] as const) {
     for (const ok of [String(min), String(max), ` ${max} `]) assert.equal(problemOf(field, ok), null, `${field} ${ok}`);
-    for (const bad of [String(min - 1), String(max + 1), "1.5", "abc"]) assert.notEqual(problemOf(field, bad), null, `${field} ${bad}`);
+    for (const bad of [String(min - 1), String(max + 1), "1.5", "abc"])
+      assert.notEqual(problemOf(field, bad), null, `${field} ${bad}`);
   }
   assert.equal(problemOf("listenPort", ""), null);
   assert.notEqual(problemOf("rateLimitPerHour", ""), null);
-  for (const ok of ["", " ", "http://127.0.0.1:8787", "https://example.com", " https://example.com:8443 "]) assert.equal(problemOf("agentAddress", ok), null, ok);
-  for (const bad of ["example.com", "ftp://example.com", "http://user:pw@example.com", "https://example.com/path", `https://${"a".repeat(260)}.example.com`]) {
+  for (const ok of ["", " ", "http://127.0.0.1:8787", "https://example.com", " https://example.com:8443 "])
+    assert.equal(problemOf("agentAddress", ok), null, ok);
+  for (const bad of [
+    "example.com",
+    "ftp://example.com",
+    "http://user:pw@example.com",
+    "https://example.com/path",
+    `https://${"a".repeat(260)}.example.com`,
+  ]) {
     assert.notEqual(problemOf("agentAddress", bad), null, bad);
   }
   assert.equal(problemOf("listenAddress", "anything"), null);
@@ -693,7 +1107,10 @@ test("an empty address or port saves as not set; the address is trimmed and not 
   assert.equal(result.next.listenAddress, "not-an-address");
   assert.equal(result.next.listenPort, null);
   const cleared = saveDraft(SAVED, withEdit(NONE, SAVED, "agentAddress", "https://example.com"), LISTENER_FIELDS);
-  assert.equal(saveDraft(cleared.next, withEdit(NONE, cleared.next, "agentAddress", ""), LISTENER_FIELDS).next.agentAddress, null);
+  assert.equal(
+    saveDraft(cleared.next, withEdit(NONE, cleared.next, "agentAddress", ""), LISTENER_FIELDS).next.agentAddress,
+    null,
+  );
 });
 
 test("lock: while the job is turned off a save writes nothing and says so in one sentence; Advanced can't be hidden while something is unsaved", () => {
@@ -704,21 +1121,52 @@ test("lock: while the job is turned off a save writes nothing and says so in one
   assert.deepEqual([result.saved, result.problem], [[], NOT_HERE]);
   assert.equal(wordedRefusal(result.problem, inactive, read(statusOf({ state: "inactive" }))), PHASE_TEXTS.lockedOff);
   // The setup folds only with nothing unsaved: neither a typed field nor a typed token.
-  assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: false }), { open: true, canClose: true, hint: null });
-  assert.deepEqual(advancedView({ open: true, changed: ["listenPort"], tokenTyped: false }), { open: true, canClose: false, hint: "Save or discard your changes before you hide them." });
+  assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: false }), {
+    open: true,
+    canClose: true,
+    hint: null,
+  });
+  assert.deepEqual(advancedView({ open: true, changed: ["listenPort"], tokenTyped: false }), {
+    open: true,
+    canClose: false,
+    hint: "Save or discard your changes before you hide them.",
+  });
   assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: true }).canClose, false);
-  assert.deepEqual(advancedView({ open: false, changed: [], tokenTyped: false }), { open: false, canClose: true, hint: null });
+  assert.deepEqual(advancedView({ open: false, changed: [], tokenTyped: false }), {
+    open: false,
+    canClose: true,
+    hint: null,
+  });
 });
 
 test("every save is safe on any document: it reads back as written, changes only the listener's fields, and nothing while the job is turned off", () => {
-  const text = fc.oneof(fc.constantFrom("", " ", "8787", "0", "70000", "12", "http://127.0.0.1:8787", "https://example.com", "x".repeat(300)), fc.string({ maxLength: 40 }));
+  const text = fc.oneof(
+    fc.constantFrom(
+      "",
+      " ",
+      "8787",
+      "0",
+      "70000",
+      "12",
+      "http://127.0.0.1:8787",
+      "https://example.com",
+      "x".repeat(300),
+    ),
+    fc.string({ maxLength: 40 }),
+  );
   fc.assert(
     fc.property(
       fc.constantFrom<Settings["activeIn"]>("not-here", "agent-vault"),
-      fc.record({ listenAddress: text, listenPort: text, agentAddress: text, rateLimitPerHour: text }, { requiredKeys: [] }),
+      fc.record(
+        { listenAddress: text, listenPort: text, agentAddress: text, rateLimitPerHour: text },
+        { requiredKeys: [] },
+      ),
       (activeIn, typed) => {
         const doc: Settings = { ...SAVED, activeIn };
-        const draft = Object.entries(typed).reduce<Draft>((d, [field, value]) => withEdit(d, doc, field as (typeof LISTENER_FIELDS)[number], value), NONE);
+        const draft = Object.entries(typed).reduce<Draft>(
+          (d, [field, value]) => withEdit(d, doc, field as (typeof LISTENER_FIELDS)[number], value),
+          NONE,
+        );
         const result = saveDraft(doc, draft, LISTENER_FIELDS);
         if (activeIn === "not-here") return result.next === doc && result.saved.length === 0;
         const parsed = settingsSchema.parse(result.next);
@@ -740,9 +1188,16 @@ test("the switch, the push language and the messages service: each a change of t
   assert.deepEqual(setPushLanguage(ON, "de"), { values: { ...ON, pushLanguage: "de" }, problem: null });
   assert.deepEqual(setMessagesService(ON, "github"), { values: { ...ON, messagesService: "github" }, problem: null });
   assert.deepEqual(setMessagesService(ON, null), { values: { ...ON, messagesService: null }, problem: null });
-  assert.deepEqual(setMessagesService(ON, "Not A Name"), { values: ON, problem: "This isn't a name of an Agent Vault service" });
+  assert.deepEqual(setMessagesService(ON, "Not A Name"), {
+    values: ON,
+    problem: "This isn't a name of an Agent Vault service",
+  });
   const inactive: Settings = { ...ON, activeIn: "not-here" };
-  for (const changed of [setMessagesOn(inactive, false), setPushLanguage(inactive, "de"), setMessagesService(inactive, "github")]) {
+  for (const changed of [
+    setMessagesOn(inactive, false),
+    setPushLanguage(inactive, "de"),
+    setMessagesService(inactive, "github"),
+  ]) {
     assert.deepEqual(changed, { values: inactive, problem: NOT_HERE });
   }
 });
@@ -752,20 +1207,32 @@ test("the switch, the push language and the messages service: each a change of t
 test("nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and the locked sentence", () => {
   for (const state of ["starting", "inactive", "keys-refused"] as const) {
     const view = jobCardView(ON, read(statusOf({ state })));
-    const said = JSON.stringify([view.title, view.hint, view.more, view.actions.map((action) => MESSAGES_TEXTS.job.actions[action])]);
+    const said = JSON.stringify([
+      view.title,
+      view.hint,
+      view.more,
+      view.actions.map((action) => MESSAGES_TEXTS.job.actions[action]),
+    ]);
     assert.ok(!said.includes("Switchboard"), `${state}: ${said}`);
     const note = phaseView(ON, read(statusOf({ state }))).note;
     assert.ok(note !== null && !note.includes("Switchboard"), `${state}: ${JSON.stringify(note)}`);
     const listener = items(ON, { status: read(statusOf({ state })) }).listener;
     assert.ok(!String(listener?.[1]).includes("Switchboard"), `${state}: ${String(listener?.[1])}`);
     const tile = message(ON, { status: read(statusOf({ state })) });
-    assert.ok(!tile.pill.includes("Switchboard") && !tile.line.includes("Switchboard"), `${state}: ${JSON.stringify(tile)}`);
+    assert.ok(
+      !tile.pill.includes("Switchboard") && !tile.line.includes("Switchboard"),
+      `${state}: ${JSON.stringify(tile)}`,
+    );
   }
   const starting = jobCardView(ON, read(statusOf({ state: "starting" })));
   assert.deepEqual([starting.phase, starting.busy, starting.actions], ["starting", true, ["turn-off"]]);
   // The controls this plugin does not let be used: one sentence, naming no Switchboard.
   const off: Settings = { ...ON, activeIn: "not-here" };
-  for (const status of [read(statusOf({ state: "inactive" })), { state: "reading" as const }, { state: "failed" as const }]) {
+  for (const status of [
+    read(statusOf({ state: "inactive" })),
+    { state: "reading" as const },
+    { state: "failed" as const },
+  ]) {
     const { locked, note } = phaseView(off, status);
     assert.equal(locked, PHASE_TEXTS.lockedOff, status.state);
     assert.ok(!note!.includes("Switchboard"), status.state);
@@ -777,7 +1244,10 @@ test("nothing speaks of Switchboard: the start while the port is not free, refus
 
 test("MT2: a listener listening on another address or port than the saved document asks for is not done: the checklist and the route say Checking, and it is read again", () => {
   const stateOf = (listener: MessagesReads["listener"]) => routeStates(ON, reads({ listener }))[0]!;
-  for (const other of [{ ...LISTENING, port: 8788 }, { ...LISTENING, address: "192.0.2.10" }]) {
+  for (const other of [
+    { ...LISTENING, port: 8788 },
+    { ...LISTENING, address: "192.0.2.10" },
+  ]) {
     const answer = read(other);
     assert.deepEqual(items(ON, { listener: answer }).listener, ["checking", null], JSON.stringify(other));
     assert.deepEqual(stateOf(answer), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
@@ -795,37 +1265,76 @@ test("MT2: a listener listening on another address or port than the saved docume
 
 test("MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the reading again once a second answer says the same, with the reason Advanced shows", () => {
   for (const code of ["EADDRNOTAVAIL", "EACCES"]) {
-    const failed = { state: "not-listening" as const, reason: "bind-failed" as const, code, text: `Not listening: the address and port can't be used (${code})` };
+    const failed = {
+      state: "not-listening" as const,
+      reason: "bind-failed" as const,
+      code,
+      text: `Not listening: the address and port can't be used (${code})`,
+    };
     assert.equal(listenerPollMs(ON, read(STATUS), failed, 1), 2000, code);
     assert.equal(listenerPollMs(ON, read(STATUS), failed, 2), false, code);
-    assert.deepEqual(items(ON, { listener: read(failed) }).listener, ["todo", "The listen address and port can't be used, for example because the port is taken; see Advanced."]);
+    assert.deepEqual(items(ON, { listener: read(failed) }).listener, [
+      "todo",
+      "The listen address and port can't be used, for example because the port is taken; see Advanced.",
+    ]);
     assert.equal(routeStates(ON, reads({ listener: read(failed) }))[0]!.word, "Not working");
   }
-  for (const reason of ["address", "port", "keys-refused", "store-refused", "settings-unread", "settings-invalid", "apply-failed"] as const) {
-    assert.equal(listenerPollMs(ON, read(STATUS), { state: "not-listening", reason, code: null, text: "" }, 2), false, reason);
+  for (const reason of [
+    "address",
+    "port",
+    "keys-refused",
+    "store-refused",
+    "settings-unread",
+    "settings-invalid",
+    "apply-failed",
+  ] as const) {
+    assert.equal(
+      listenerPollMs(ON, read(STATUS), { state: "not-listening", reason, code: null, text: "" }, 2),
+      false,
+      reason,
+    );
   }
 });
 
 test("MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved document", () => {
   const answers = fc.oneof(
-    fc.record({ state: fc.constant("listening" as const), address: fc.constantFrom("127.0.0.1", "192.0.2.10"), port: fc.constantFrom(8787, 8788), text: fc.constant("") }),
-    fc.constantFrom<ListenerStatus>({ state: "pending", text: "" }, { state: "off", text: "" }, { state: "not-here", text: "" }),
-    fc.record({ state: fc.constant("not-listening" as const), reason: fc.constantFrom(...NOT_LISTENING_REASONS), code: fc.constantFrom(null, "EADDRINUSE", "EACCES"), text: fc.constant("") }),
+    fc.record({
+      state: fc.constant("listening" as const),
+      address: fc.constantFrom("127.0.0.1", "192.0.2.10"),
+      port: fc.constantFrom(8787, 8788),
+      text: fc.constant(""),
+    }),
+    fc.constantFrom<ListenerStatus>(
+      { state: "pending", text: "" },
+      { state: "off", text: "" },
+      { state: "not-here", text: "" },
+    ),
+    fc.record({
+      state: fc.constant("not-listening" as const),
+      reason: fc.constantFrom(...NOT_LISTENING_REASONS),
+      code: fc.constantFrom(null, "EADDRINUSE", "EACCES"),
+      text: fc.constant(""),
+    }),
   );
   fc.assert(
-    fc.property(answers, fc.constantFrom("127.0.0.1", "192.0.2.10"), fc.constantFrom(8787, 8788), (answer, listenAddress, listenPort) => {
-      const values: Settings = { ...ON, listenAddress, listenPort };
-      const fit = listenerFit(values, answer, true);
-      const matches = answer.state === "listening" && answer.address === listenAddress && answer.port === listenPort;
-      assert.equal(fit === "matches", matches);
-      const item = items(values, { listener: read(answer) }).listener!;
-      const route = routeStates(values, reads({ listener: read(answer) }))[0]!;
-      assert.equal(item[0] === "done", fit === "matches");
-      assert.equal(route.word === "Working", fit === "matches");
-      assert.equal(item[0] === "checking", fit === "moving");
-      assert.equal(route.word === "Checking", fit === "moving");
-      assert.equal(listenerPollMs(values, read(STATUS), answer, 2) === false, fit === "matches" || fit === "settled");
-    }),
+    fc.property(
+      answers,
+      fc.constantFrom("127.0.0.1", "192.0.2.10"),
+      fc.constantFrom(8787, 8788),
+      (answer, listenAddress, listenPort) => {
+        const values: Settings = { ...ON, listenAddress, listenPort };
+        const fit = listenerFit(values, answer, true);
+        const matches = answer.state === "listening" && answer.address === listenAddress && answer.port === listenPort;
+        assert.equal(fit === "matches", matches);
+        const item = items(values, { listener: read(answer) }).listener!;
+        const route = routeStates(values, reads({ listener: read(answer) }))[0]!;
+        assert.equal(item[0] === "done", fit === "matches");
+        assert.equal(route.word === "Working", fit === "matches");
+        assert.equal(item[0] === "checking", fit === "moving");
+        assert.equal(route.word === "Checking", fit === "moving");
+        assert.equal(listenerPollMs(values, read(STATUS), answer, 2) === false, fit === "matches" || fit === "settled");
+      },
+    ),
     params,
   );
 });
@@ -845,12 +1354,19 @@ test("MT2: on a new host, where the document leaves where the job is to the part
 test("MT2: the listener's answers are counted for the settings as now read, so an answer from before a change back to settings read earlier does not end the reading again", async () => {
   // The hook keeps no settings' answers once nothing reads them, and hands the pace the answers' count.
   const hook = functionIn("client/sb-route-reads.ts", "useListenerStatus");
-  const query = nodesIn(hook).find((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery")!;
+  const query = nodesIn(hook).find(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery",
+  )!;
   const fields = new Map(
-    (query.arguments[0] as ts.ObjectLiteralExpression).properties.filter(ts.isPropertyAssignment).map((p) => [printed(p.name), printed(p.initializer)]),
+    (query.arguments[0] as ts.ObjectLiteralExpression).properties
+      .filter(ts.isPropertyAssignment)
+      .map((p) => [printed(p.name), printed(p.initializer)]),
   );
   assert.equal(fields.get("gcTime"), "0");
-  assert.equal(fields.get("refetchInterval"), 'typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace');
+  assert.equal(
+    fields.get("refetchInterval"),
+    'typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace',
+  );
   // What that does in the query library: port 8787 listening as saved, then 8788 whose bind fails for good (two
   // answers, the reading again ends), then back to 8787, whose first answer is still the one from before the apply.
   const client = new QueryClient();
@@ -860,11 +1376,14 @@ test("MT2: the listener's answers are counted for the settings as now read, so a
     queryKey: ["listener", values.listenPort],
     queryFn: async () => answers.shift()!,
     gcTime: 0,
-    refetchInterval: (q: { state: { data: ListenerStatus | undefined; dataUpdateCount: number } }) => listenerPollMs(values, read(STATUS), q.state.data, q.state.dataUpdateCount),
+    refetchInterval: (q: { state: { data: ListenerStatus | undefined; dataUpdateCount: number } }) =>
+      listenerPollMs(values, read(STATUS), q.state.data, q.state.dataUpdateCount),
   });
-  const interval = (values: Settings) => options(values).refetchInterval(client.getQueryCache().find({ queryKey: options(values).queryKey })!);
+  const interval = (values: Settings) =>
+    options(values).refetchInterval(client.getQueryCache().find({ queryKey: options(values).queryKey })!);
   const cached = (values: Settings) => client.getQueryCache().find({ queryKey: options(values).queryKey });
-  const answered = (values: Settings, n: number) => until(() => (cached(values)?.state.dataUpdateCount ?? 0) >= n, `answer ${n} for port ${values.listenPort}`);
+  const answered = (values: Settings, n: number) =>
+    until(() => (cached(values)?.state.dataUpdateCount ?? 0) >= n, `answer ${n} for port ${values.listenPort}`);
   const other = { ...ON, listenPort: 8788 };
   answers.push(LISTENING);
   const observer = new QueryObserver(client, options(ON));
@@ -892,10 +1411,24 @@ test("the listener's state is read again every 2 s while it differs from what th
   assert.equal(listenerPollMs(ON, read(STATUS), OFF, 1), 2000);
   assert.equal(listenerPollMs(ON, read(STATUS), OFF, 2), 2000);
   // Not known yet (the first apply outran the RPC's time limit): read again, wherever the job is.
-  for (const activeIn of ["agent-vault", "not-here", null] as const) assert.equal(listenerPollMs({ ...ON, activeIn }, read(STATUS), { state: "pending", text: "Not known yet" }, 2), 2000, String(activeIn));
+  for (const activeIn of ["agent-vault", "not-here", null] as const)
+    assert.equal(
+      listenerPollMs({ ...ON, activeIn }, read(STATUS), { state: "pending", text: "Not known yet" }, 2),
+      2000,
+      String(activeIn),
+    );
   // The port in use, or a bind that failed without a code: the part tries it again until it binds (`bindRetried`).
-  for (const code of ["EADDRINUSE", null]) assert.equal(listenerPollMs(ON, read(STATUS), { state: "not-listening", reason: "bind-failed", code, text: "" }, 2), 2000, String(code));
-  for (const values of [{ ...ON, stage2Enabled: false }, { ...ON, activeIn: "not-here" as const }, { ...ON, listenPort: null }]) {
+  for (const code of ["EADDRINUSE", null])
+    assert.equal(
+      listenerPollMs(ON, read(STATUS), { state: "not-listening", reason: "bind-failed", code, text: "" }, 2),
+      2000,
+      String(code),
+    );
+  for (const values of [
+    { ...ON, stage2Enabled: false },
+    { ...ON, activeIn: "not-here" as const },
+    { ...ON, listenPort: null },
+  ]) {
     // Not listening as the document asks: one more read that says the same, then none.
     assert.equal(listenerPollMs(values, read(STATUS), OFF, 1), 2000);
     assert.equal(listenerPollMs(values, read(STATUS), OFF, 2), false);
@@ -905,7 +1438,10 @@ test("the listener's state is read again every 2 s while it differs from what th
   // And the tab reads everything again on Check Again.
   const screen = functionIn("client/sb-messages-screen.tsx", "Messages");
   const again = jsxIn(screen, "Button").filter((b) => b.attributes.get("label") === "MESSAGES_TEXTS.checkAgain");
-  assert.deepEqual(again.map((b) => b.attributes.get("onPress")), ["refresh"]);
+  assert.deepEqual(
+    again.map((b) => b.attributes.get("onPress")),
+    ["refresh"],
+  );
 });
 
 // ---- source checks of the screen ------------------------------------------------------------------------------------
@@ -918,12 +1454,23 @@ function writesBesideOne(code: string): string[] {
   const source = parseSource(SCREEN, code);
   const insideOne = (node: ts.Node): boolean => {
     for (let at = node.parent; at !== undefined; at = at.parent) {
-      if (ts.isCallExpression(at) && ts.isIdentifier(at.expression) && at.expression.text === "one" && at.arguments.some((a) => a.pos <= node.pos && node.end <= a.end)) return true;
+      if (
+        ts.isCallExpression(at) &&
+        ts.isIdentifier(at.expression) &&
+        at.expression.text === "one" &&
+        at.arguments.some((a) => a.pos <= node.pos && node.end <= a.end)
+      )
+        return true;
     }
     return false;
   };
   return nodesIn(source)
-    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ["updateChanged", "update"].includes(n.expression.text))
+    .filter(
+      (n): n is ts.CallExpression =>
+        ts.isCallExpression(n) &&
+        ts.isIdentifier(n.expression) &&
+        ["updateChanged", "update"].includes(n.expression.text),
+    )
     .filter((call) => !insideOne(call))
     .map((call) => `${source.getLineAndCharacterOfPosition(call.getStart()).line + 1}: ${printed(call.expression)}`);
 }
@@ -931,7 +1478,10 @@ function writesBesideOne(code: string): string[] {
 test("one write at a time in the Messages tab: every write of the document runs inside the tab's one runner, so no control writes beside another", () => {
   assert.deepEqual(writesBesideOne(screenCode()), []);
   // The check finds a write beside the runner, however it is awaited.
-  assert.equal(writesBesideOne("const save = async () => { const said = await updateChanged(update, change, text); };").length, 1);
+  assert.equal(
+    writesBesideOne("const save = async () => { const said = await updateChanged(update, change, text); };").length,
+    1,
+  );
   assert.equal(writesBesideOne("const save = () => one(async () => { await update(change); });").length, 0);
 });
 
@@ -940,23 +1490,37 @@ function tokenLeaks(fn: ts.FunctionDeclaration): string[] {
   const found: string[] = [];
   for (const input of jsxIn(fn, "SettingsInput")) {
     if (input.attributes.get("secureTextEntry") !== "true") found.push("a field that does not hide the token");
-    for (const name of ["value", "initialValue", "defaultValue"]) if (input.attributes.has(name)) found.push(`a field given a ${name}`);
+    for (const name of ["value", "initialValue", "defaultValue"])
+      if (input.attributes.has(name)) found.push(`a field given a ${name}`);
   }
   const nodes = nodesIn(fn);
-  const isAssigned = (n: ts.Node) => ts.isBinaryExpression(n.parent) && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && n.parent.left === n;
+  const isAssigned = (n: ts.Node) =>
+    ts.isBinaryExpression(n.parent) && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && n.parent.left === n;
   // The typed token is read once, into `token`.
   for (const n of nodes) {
     if (ts.isPropertyAccessExpression(n) && printed(n) === "typed.current" && !isAssigned(n)) {
-      if (!(ts.isVariableDeclaration(n.parent) && n.parent.name.getText() === "token")) found.push(`typed.current read: ${printed(n.parent)}`);
+      if (!(ts.isVariableDeclaration(n.parent) && n.parent.name.getText() === "token"))
+        found.push(`typed.current read: ${printed(n.parent)}`);
     }
   }
   // `token` and the field's text reach only a trim, the ref and the call of setToken.
-  const sendsToken = (n: ts.Node) => ts.isShorthandPropertyAssignment(n.parent) && ts.isObjectLiteralExpression(n.parent.parent) && ts.isCallExpression(n.parent.parent.parent) && printed(n.parent.parent.parent.expression) === "setToken";
-  const trimmed = (n: ts.Node) => ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n && n.parent.name.text === "trim";
-  const intoRef = (n: ts.Node) => ts.isBinaryExpression(n.parent) && n.parent.right === n && printed(n.parent.left) === "typed.current";
+  const sendsToken = (n: ts.Node) =>
+    ts.isShorthandPropertyAssignment(n.parent) &&
+    ts.isObjectLiteralExpression(n.parent.parent) &&
+    ts.isCallExpression(n.parent.parent.parent) &&
+    printed(n.parent.parent.parent.expression) === "setToken";
+  const trimmed = (n: ts.Node) =>
+    ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n && n.parent.name.text === "trim";
+  const intoRef = (n: ts.Node) =>
+    ts.isBinaryExpression(n.parent) && n.parent.right === n && printed(n.parent.left) === "typed.current";
   for (const n of nodes) {
     if (!ts.isIdentifier(n) || !["token", "text"].includes(n.text)) continue;
-    if (ts.isVariableDeclaration(n.parent) || ts.isParameter(n.parent) || (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) continue;
+    if (
+      ts.isVariableDeclaration(n.parent) ||
+      ts.isParameter(n.parent) ||
+      (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)
+    )
+      continue;
     if (sendsToken(n) || trimmed(n) || intoRef(n)) continue;
     found.push(`${n.text} reaches ${printed(n.parent)}`);
   }
@@ -973,7 +1537,12 @@ test("MT4: the token form never shows or echoes a token: the field hides it, the
   };
   assert.ok(leaking("            secureTextEntry\n", "") > 0);
   assert.ok(leaking("hint={K.sendHint}", "hint={typed.current}") > 0);
-  assert.ok(leaking("await setToken({ token });", "await setToken({ token });\n          toast.show(`${K.stored}: ${token}`);") > 0);
+  assert.ok(
+    leaking(
+      "await setToken({ token });",
+      "await setToken({ token });\n          toast.show(`${K.stored}: ${token}`);",
+    ) > 0,
+  );
   assert.ok(leaking("typed.current = text;", "typed.current = text;\n              toast.show(text);") > 0);
 });
 
@@ -988,8 +1557,10 @@ function phaseCases(): { label: string; values: Settings; status: Known<JobStatu
   for (const activeIn of ["not-here", "agent-vault", null] as const) {
     const values: Settings = { ...ON, activeIn };
     const here = activeIn !== "not-here";
-    for (const state of ["reading", "failed"] as const) cases.push({ label: `${activeIn} ${state}`, values, status: { state }, here });
-    for (const state of JOB_STATES) cases.push({ label: `${activeIn} ${state}`, values, status: read(statusOf({ state })), here });
+    for (const state of ["reading", "failed"] as const)
+      cases.push({ label: `${activeIn} ${state}`, values, status: { state }, here });
+    for (const state of JOB_STATES)
+      cases.push({ label: `${activeIn} ${state}`, values, status: read(statusOf({ state })), here });
   }
   return cases;
 }
@@ -1021,13 +1592,21 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
     assert.equal(view.settingsWritable, here, label);
     assert.equal(view.locked === null, view.settingsWritable, label);
     // Connections' pill and sentence exactly while the document's writes are not taken (`away` of every row reached so).
-    assert.deepEqual([view.routes === null, view.connections === null], [view.settingsWritable, view.settingsWritable], label);
+    assert.deepEqual(
+      [view.routes === null, view.connections === null],
+      [view.settingsWritable, view.settingsWritable],
+      label,
+    );
     assert.equal(view.tokenLocked !== null, view.settingsWritable && !view.tokenWritable, label);
     // While unread nothing claims where the job is: one sentence that says only that, and the word for a state not read.
     if (unread) {
       const sentence = view.key === "reading" ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
       assert.deepEqual([view.note, ...tiles.map((tile) => tile.line)], [sentence, sentence, sentence], label);
-      assert.deepEqual(tiles.map((tile) => tile.pill), view.key === "reading" ? ["Checking", "Checking"] : ["Unknown", "Unknown"], label);
+      assert.deepEqual(
+        tiles.map((tile) => tile.pill),
+        view.key === "reading" ? ["Checking", "Checking"] : ["Unknown", "Unknown"],
+        label,
+      );
     }
     // Every surface reads its piece from the record: the tiles, Scheduled runs' notice and its lock, the token form.
     const runs = runsTile(values, listOf([ROW]), status, NOW);
@@ -1070,7 +1649,9 @@ function refusalsOn(values: Settings, status: Known<JobStatus>): string[] {
       return { values: saved.next, problem: saved.problem };
     },
   ];
-  return writes.map((write) => phaseWorded(write, status)(values).problem).filter((text): text is string => text !== null);
+  return writes
+    .map((write) => phaseWorded(write, status)(values).problem)
+    .filter((text): text is string => text !== null);
 }
 
 test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line and every refused write, in every phase", () => {
@@ -1101,7 +1682,12 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
       catalog: { state: "reading" },
     });
     const surfaces: [string, unknown][] = [
-      ["list", (["projects", "accounts", "services", "routes"] as const).map((pivot) => connectionsView(model, { pivot, search: "", opened }))],
+      [
+        "list",
+        (["projects", "accounts", "services", "routes"] as const).map((pivot) =>
+          connectionsView(model, { pivot, search: "", opened }),
+        ),
+      ],
       ["map", mapView(model, null)],
       ["pills", model.routes],
       ["sheet", sheet],
@@ -1110,10 +1696,15 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
       ["refusals", refusalsOn(values, status)],
     ];
     for (const [surface, shown] of surfaces) {
-      for (const text of new Set(stringsIn(shown))) if (text.includes("Switchboard") && !problems.has(`${view.key} ${surface}: ${text}`)) problems.set(`${view.key} ${surface}: ${text}`, label);
+      for (const text of new Set(stringsIn(shown)))
+        if (text.includes("Switchboard") && !problems.has(`${view.key} ${surface}: ${text}`))
+          problems.set(`${view.key} ${surface}: ${text}`, label);
     }
   }
-  assert.deepEqual([...problems].map(([found, label]) => `${found} (${label})`), []);
+  assert.deepEqual(
+    [...problems].map(([found, label]) => `${found} (${label})`),
+    [],
+  );
 });
 
 test("refused keys: the card says a restart does not help and the keys must be made anew, naming no Switchboard (docs/reference.md)", () => {
@@ -1126,7 +1717,12 @@ test("refused keys: the card says a restart does not help and the keys must be m
 test("the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked with the phase's one sentence", () => {
   const token = (status: Known<JobStatus>) => tokenView(read({ set: true, usable: true }), phaseView(ON, status));
   assert.deepEqual([token(read(STATUS)).writable, token(read(STATUS)).note], [true, null]);
-  for (const status of [read(statusOf({ state: "starting" })), read(statusOf({ state: "inactive" })), read(statusOf({ state: "keys-refused" })), { state: "reading" as const }]) {
+  for (const status of [
+    read(statusOf({ state: "starting" })),
+    read(statusOf({ state: "inactive" })),
+    read(statusOf({ state: "keys-refused" })),
+    { state: "reading" as const },
+  ]) {
     const view = token(status);
     assert.equal(view.writable, false, JSON.stringify(status));
     assert.ok(view.note !== null && !view.note.includes("Switchboard"), JSON.stringify(view));
@@ -1152,7 +1748,13 @@ function jobField(declaration: ts.Declaration): string | null {
 function holderOf(node: ts.Node): string {
   for (let at = node.parent; at !== undefined; at = at.parent) {
     if (ts.isFunctionDeclaration(at) && at.name !== undefined) return at.name.text;
-    if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name) && at.initializer !== undefined && (ts.isArrowFunction(at.initializer) || ts.isFunctionExpression(at.initializer))) return at.name.text;
+    if (
+      ts.isVariableDeclaration(at) &&
+      ts.isIdentifier(at.name) &&
+      at.initializer !== undefined &&
+      (ts.isArrowFunction(at.initializer) || ts.isFunctionExpression(at.initializer))
+    )
+      return at.name.text;
   }
   return "(top)";
 }
@@ -1164,13 +1766,16 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
   for (const node of nodesIn(file)) {
     let symbol: ts.Symbol | undefined;
     if (ts.isPropertyAccessExpression(node)) symbol = checker.getSymbolAtLocation(node.name);
-    else if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) symbol = checker.getSymbolAtLocation(node.argumentExpression);
+    else if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+      symbol = checker.getSymbolAtLocation(node.argumentExpression);
     else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const name = node.propertyName ?? node.name;
-      if (ts.isIdentifier(name)) symbol = checker.getNonNullableType(checker.getTypeAtLocation(node.parent)).getProperty(name.text);
+      if (ts.isIdentifier(name))
+        symbol = checker.getNonNullableType(checker.getTypeAtLocation(node.parent)).getProperty(name.text);
     }
     const field = symbol?.declarations?.map(jobField).find((f) => f !== null);
-    if (field !== undefined && field !== null) found.push(`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}: ${field}`);
+    if (field !== undefined && field !== null)
+      found.push(`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}: ${field}`);
   }
   return [...new Set(found)];
 }
@@ -1181,13 +1786,11 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
  * pace is `statusPollMs` in sb-phase.ts): the writes' own guards on the document as saved (`jobAssigned`, MT6); and
  * the checklist, which while the status is unread says what the document alone says.
  */
-const JOB_READS_ALLOWED = [
-  "sb-messages-edits.ts:saveDraft: activeIn",
-  "sb-messages-view.ts:phaseFor: activeIn",
-];
+const JOB_READS_ALLOWED = ["sb-messages-edits.ts:saveDraft: activeIn", "sb-messages-view.ts:phaseFor: activeIn"];
 
 test("MT1: the check of where the job is read finds a read of the job's status or the document's activeIn, however it is written, and nothing else", () => {
-  const head = 'import type { z } from "zod";\nimport type { JobStatus, listenerStatusRpc } from "../shared/switchboard/rpc";\nimport type { Settings } from "../shared/switchboard/settings";\nimport type { Known } from "./sb-phase";\n';
+  const head =
+    'import type { z } from "zod";\nimport type { JobStatus, listenerStatusRpc } from "../shared/switchboard/rpc";\nimport type { Settings } from "../shared/switchboard/settings";\nimport type { Known } from "./sb-phase";\n';
   const cases: [string, number][] = [
     ['declare const s: JobStatus;\nexport const t = s.state === "active" ? "a" : "b";', 1],
     ["declare const s: JobStatus | undefined;\nexport const t = s?.state;", 1],
@@ -1210,7 +1813,9 @@ test("MT1: the check of where the job is read finds a read of the job's status o
 
 test("MT1: no client file but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to decide a text or a lock; the listed reads remain", () => {
   const program = clientProgram();
-  const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/") && !f.fileName.endsWith("/sb-phase.ts"));
+  const files = program
+    .getSourceFiles()
+    .filter((f) => f.fileName.startsWith(CLIENT + "/") && !f.fileName.endsWith("/sb-phase.ts"));
   assert.ok(files.length > 20, String(files.length));
   assert.deepEqual(files.flatMap((file) => jobReads(program, file)).sort(), JOB_READS_ALLOWED);
 });
@@ -1218,7 +1823,10 @@ test("MT1: no client file but sb-phase.ts reads where the job is (the job's stat
 // ---- the source check: a sentence about Switchboard only in its tables ------------------------------------------------
 
 /** The files whose texts could name Switchboard to the owner: the app, the shared messages code and the part's texts. */
-const SWITCHBOARD_TEXT_FILES = () => [...sourcesIn(["client", "shared/switchboard"]), ...sourcesIn(["server/switchboard"]).filter(([path]) => path === "server/switchboard/texts.ts")];
+const SWITCHBOARD_TEXT_FILES = () => [
+  ...sourcesIn(["client", "shared/switchboard"]),
+  ...sourcesIn(["server/switchboard"]).filter(([path]) => path === "server/switchboard/texts.ts"),
+];
 
 /** Top-level tables whose entries are each a home of their own: the part's refusals of an RPC, the server's boundary. */
 const BY_ENTRY = new Set(["rpcError"]);
@@ -1233,12 +1841,17 @@ function switchboardTexts(files: ReadonlyArray<readonly [string, string]>): stri
   for (const [path, code] of files) {
     const source = parseSource(path, code);
     for (const node of nodesIn(source)) {
-      const literal = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node);
+      const literal =
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateLiteralToken(node) ||
+        ts.isJsxText(node);
       if (!literal || !node.text.includes("Switchboard")) continue;
       let top: ts.Node = node;
       let entry: string | null = null;
       for (let at: ts.Node = node; !ts.isSourceFile(at); at = at.parent) {
-        if (ts.isPropertyAssignment(at) && (ts.isIdentifier(at.name) || ts.isStringLiteral(at.name))) entry = at.name.text;
+        if (ts.isPropertyAssignment(at) && (ts.isIdentifier(at.name) || ts.isStringLiteral(at.name)))
+          entry = at.name.text;
         top = at;
       }
       const name = ts.isVariableStatement(top)
@@ -1277,10 +1890,22 @@ test("the check of texts that name Switchboard finds one planted anywhere else, 
     assert.ok(code.includes(from), `${file}: ${from}`);
     files.set(file, code.replace(from, to));
   };
-  plant("client/connections-list.ts", "export function noticesOf(", "const PLANTED = `${1} Switchboard`;\nvoid PLANTED;\nexport function noticesOf(");
-  plant("shared/switchboard/settings.ts", "  full: `At most ${MAX_LIST} schedules", '  inactive: "Switchboard still does this job",\n  full: `At most ${MAX_LIST} schedules');
+  plant(
+    "client/connections-list.ts",
+    "export function noticesOf(",
+    "const PLANTED = `${1} Switchboard`;\nvoid PLANTED;\nexport function noticesOf(",
+  );
+  plant(
+    "shared/switchboard/settings.ts",
+    "  full: `At most ${MAX_LIST} schedules",
+    '  inactive: "Switchboard still does this job",\n  full: `At most ${MAX_LIST} schedules',
+  );
   plant("server/switchboard/texts.ts", "so the service token can't be stored", "so Switchboard sets the service token");
-  plant("client/connections-texts.ts", "export const sentence =", "// Switchboard, in a comment only.\nexport const sentence =");
+  plant(
+    "client/connections-texts.ts",
+    "export const sentence =",
+    "// Switchboard, in a comment only.\nexport const sentence =",
+  );
   files.set("client/planted.tsx", "export const Planted = () => <Text>Switchboard still sends them</Text>;\n");
   assert.deepEqual(
     switchboardTexts([...files]).filter((home) => !SWITCHBOARD_TEXTS_ALLOWED.includes(home)),
@@ -1299,7 +1924,11 @@ test("the check of texts that name Switchboard finds one planted anywhere else, 
  * The files of the Connections tab, which read no field of the job's status and go by `phaseView` alone: its own
  * (`connections-*`), the one wording of a route's state and the one home of the routes' reads.
  */
-const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(name) || name === "sb-routes.ts" || name === "sb-route-reads.ts" || name === "route-pill.tsx";
+const isConnectionsFile = (name: string) =>
+  /^connections-[\w-]+\.tsx?$/.test(name) ||
+  name === "sb-routes.ts" ||
+  name === "sb-route-reads.ts" ||
+  name === "route-pill.tsx";
 
 /**
  * Every use in `file` of the function of client/sb-phase.ts declared as `home` (`sb-phase.ts:jobHere`,
@@ -1307,22 +1936,42 @@ const isConnectionsFile = (name: string) => /^connections-[\w-]+\.tsx?$/.test(na
  * name, through the module's namespace, indexed or destructured), wherever it stands: called, handed on as a callback
  * or kept in a variable. Its own declaration and the import and export lines, which use nothing, do not count.
  */
-function phaseUses(program: ts.Program, file: ts.SourceFile, home: "sb-phase.ts:jobHere" | "sb-phase.ts:phaseView"): string[] {
+function phaseUses(
+  program: ts.Program,
+  file: ts.SourceFile,
+  home: "sb-phase.ts:jobHere" | "sb-phase.ts:phaseView",
+): string[] {
   const checker = program.getTypeChecker();
   return nodesIn(file).flatMap((node) => {
     let symbol: ts.Symbol | undefined;
     if (ts.isIdentifier(node)) {
       const parent = node.parent;
-      if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) return [];
-      if ((ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isFunctionDeclaration(parent)) && parent.name === node) return [];
+      if (
+        ts.isImportSpecifier(parent) ||
+        ts.isExportSpecifier(parent) ||
+        ts.isImportClause(parent) ||
+        ts.isNamespaceImport(parent)
+      )
+        return [];
+      if (
+        (ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isFunctionDeclaration(parent)) &&
+        parent.name === node
+      )
+        return [];
       if (ts.isBindingElement(parent) && parent.propertyName === node && ts.isObjectBindingPattern(parent.parent)) {
         symbol = checker.getNonNullableType(checker.getTypeAtLocation(parent.parent)).getProperty(node.text);
       } else symbol = checker.getSymbolAtLocation(node);
-    } else if (ts.isStringLiteralLike(node) && ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node) {
+    } else if (
+      ts.isStringLiteralLike(node) &&
+      ts.isElementAccessExpression(node.parent) &&
+      node.parent.argumentExpression === node
+    ) {
       symbol = checker.getSymbolAtLocation(node);
     }
     const declaration = resolved(checker, symbol)?.declarations?.[0];
-    return declaration !== undefined && declaredAt(declaration) === home ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`] : [];
+    return declaration !== undefined && declaredAt(declaration) === home
+      ? [`${file.fileName.slice(CLIENT.length + 1)}:${holderOf(node)}`]
+      : [];
   });
 }
 
@@ -1331,22 +1980,35 @@ function phaseUses(program: ts.Program, file: ts.SourceFile, home: "sb-phase.ts:
  * export, so no surface hangs a sentence of its own on its `false`), on the client as it is or with `files` read
  * instead (the mutations). The problems found; none when it holds.
  */
-function jobHomeProblems(files: ReadonlyMap<string, string> = new Map(), allowed: readonly string[] = JOB_READS_ALLOWED): string[] {
+function jobHomeProblems(
+  files: ReadonlyMap<string, string> = new Map(),
+  allowed: readonly string[] = JOB_READS_ALLOWED,
+): string[] {
   const program = clientProgram(files);
   const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   const name = (f: ts.SourceFile) => f.fileName.slice(CLIENT.length + 1);
   const problems: string[] = [];
   // No Connections file reads where the job is itself, and none is allowed to.
-  for (const file of client.filter((f) => isConnectionsFile(name(f)))) problems.push(...jobReads(program, file).map((r) => `reads itself: ${r}`));
+  for (const file of client.filter((f) => isConnectionsFile(name(f))))
+    problems.push(...jobReads(program, file).map((r) => `reads itself: ${r}`));
   problems.push(...allowed.filter((r) => isConnectionsFile(r.slice(0, r.indexOf(":")))).map((r) => `allowed: ${r}`));
   // jobHere is not exported, and used in its own home only.
   const phase = client.find((f) => name(f) === "sb-phase.ts")!;
   const checker = program.getTypeChecker();
   const module = checker.getSymbolAtLocation(phase);
-  if (module !== undefined && checker.getExportsOfModule(module).some((e) => e.name === "jobHere")) problems.push("exported: jobHere");
-  for (const file of client.filter((f) => name(f) !== "sb-phase.ts")) problems.push(...phaseUses(program, file, "sb-phase.ts:jobHere").map((c) => `uses jobHere: ${c}`));
+  if (module !== undefined && checker.getExportsOfModule(module).some((e) => e.name === "jobHere"))
+    problems.push("exported: jobHere");
+  for (const file of client.filter((f) => name(f) !== "sb-phase.ts"))
+    problems.push(...phaseUses(program, file, "sb-phase.ts:jobHere").map((c) => `uses jobHere: ${c}`));
   // In its home nothing but phaseOf and jobHere reads the document's activeIn.
-  problems.push(...jobReads(program, phase).filter((r) => r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn"].includes(r)).map((r) => `in sb-phase.ts: ${r}`));
+  problems.push(
+    ...jobReads(program, phase)
+      .filter(
+        (r) =>
+          r.endsWith(": activeIn") && !["sb-phase.ts:phaseOf: activeIn", "sb-phase.ts:jobHere: activeIn"].includes(r),
+      )
+      .map((r) => `in sb-phase.ts: ${r}`),
+  );
   return problems;
 }
 
@@ -1358,8 +2020,14 @@ test("where the job is on the Connections tab: no Connections file reads activeI
   const calls = client.flatMap((f) => phaseUses(program, f, "sb-phase.ts:jobHere"));
   assert.deepEqual(calls.sort(), ["sb-phase.ts:phaseOf", "sb-phase.ts:phaseView", "sb-phase.ts:statusPollMs"]);
   // The Connections files go by phaseView, through the model, the sheet's view and the listener's read.
-  const views = client.filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1))).flatMap((f) => phaseUses(program, f, "sb-phase.ts:phaseView"));
-  assert.deepEqual(views.sort(), ["connections-model.ts:connectionsModel", "connections-sheet-view.ts:sheetView", "sb-route-reads.ts:useListenerStatus"]);
+  const views = client
+    .filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1)))
+    .flatMap((f) => phaseUses(program, f, "sb-phase.ts:phaseView"));
+  assert.deepEqual(views.sort(), [
+    "connections-model.ts:connectionsModel",
+    "connections-sheet-view.ts:sheetView",
+    "sb-route-reads.ts:useListenerStatus",
+  ]);
 });
 
 test("the check of where the job is on the Connections tab fails on each planted violation, however it is written", () => {
@@ -1371,14 +2039,35 @@ test("the check of where the job is on the Connections tab fails on each planted
     planted.set(join(CLIENT, file), code.replace(from, to));
   };
   // A Connections file that reads activeIn itself, destructured or indexed too, or the job's status; a new one too.
-  edit("sb-route-reads.ts", "[phaseView(values, jobStatus).settingsWritable, values.stage2Enabled", '[values.activeIn === "agent-vault", values.stage2Enabled');
-  edit("connections-model.ts", "const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);", 'const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);\n  let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }\n  void active;');
-  edit("sb-routes.ts", "export type ListenerStatus", 'export const also = (v: Settings) => v["activeIn"];\nexport type ListenerStatus');
-  planted.set(join(CLIENT, "connections-planted.ts"), 'import type { JobStatus } from "../shared/switchboard/rpc";\nexport const planted = (s: JobStatus) => s.state;\n');
+  edit(
+    "sb-route-reads.ts",
+    "[phaseView(values, jobStatus).settingsWritable, values.stage2Enabled",
+    '[values.activeIn === "agent-vault", values.stage2Enabled',
+  );
+  edit(
+    "connections-model.ts",
+    "const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);",
+    'const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);\n  let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }\n  void active;',
+  );
+  edit(
+    "sb-routes.ts",
+    "export type ListenerStatus",
+    'export const also = (v: Settings) => v["activeIn"];\nexport type ListenerStatus',
+  );
+  planted.set(
+    join(CLIENT, "connections-planted.ts"),
+    'import type { JobStatus } from "../shared/switchboard/rpc";\nexport const planted = (s: JobStatus) => s.state;\n',
+  );
   // jobHere exported again, and used outside its home (the Messages tab, its tile, the Overview, Scheduled runs, the
   // threads), under any name: called, handed on as a callback, kept in a variable first, or reached through the
   // module's namespace.
-  const callers = ["sb-messages-view.ts", "overview.tsx", "sb-runs-view.ts", "sb-threads-view.ts", "sb-runs-screen.tsx"];
+  const callers = [
+    "sb-messages-view.ts",
+    "overview.tsx",
+    "sb-runs-view.ts",
+    "sb-threads-view.ts",
+    "sb-runs-screen.tsx",
+  ];
   const uses = [
     "export const planted = (v: Doc) => here(v);",
     "export const planted = (v: Doc) => [v].some(here);",
@@ -1388,13 +2077,21 @@ test("the check of where the job is on the Connections tab fails on each planted
     "const { jobHere: taken } = phase;\nexport const planted = (v: Doc) => taken(v);",
   ];
   callers.forEach((file, i) => {
-    const head = 'import { jobHere as here } from "./sb-phase";\nimport * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n';
+    const head =
+      'import { jobHere as here } from "./sb-phase";\nimport * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n';
     planted.set(join(CLIENT, file), `${head}${read(file)}\n${uses[i]!}\n`);
   });
   // The one left over is planted in a sixth file, so every form is shown.
-  planted.set(join(CLIENT, "sb-planted.ts"), `import * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n${uses[5]!}\n`);
+  planted.set(
+    join(CLIENT, "sb-planted.ts"),
+    `import * as phase from "./sb-phase";\nimport type { Settings as Doc } from "../shared/switchboard/settings";\n${uses[5]!}\n`,
+  );
   // In sb-phase.ts a third reader of activeIn.
-  edit("sb-phase.ts", "const settingsWritable = jobHere(values);", 'const settingsWritable = values.activeIn === "agent-vault";');
+  edit(
+    "sb-phase.ts",
+    "const settingsWritable = jobHere(values);",
+    'const settingsWritable = values.activeIn === "agent-vault";',
+  );
   edit("sb-phase.ts", "\nfunction jobHere(", "\nexport function jobHere(");
   const problems = jobHomeProblems(planted);
   const expected = [
@@ -1422,19 +2119,32 @@ test("the check of where the job is on the Connections tab fails on each planted
 /** A query key of client/keys.ts as `expression` builds it: a key, a key spread first, or a key function (given no status). */
 function keyValue(expression: ts.Expression): readonly unknown[] {
   const keys = KEYS as unknown as Record<string, unknown>;
-  const root = ts.isArrayLiteralExpression(expression) && expression.elements[0] !== undefined && ts.isSpreadElement(expression.elements[0]) ? expression.elements[0].expression : expression;
+  const root =
+    ts.isArrayLiteralExpression(expression) &&
+    expression.elements[0] !== undefined &&
+    ts.isSpreadElement(expression.elements[0])
+      ? expression.elements[0].expression
+      : expression;
   if (ts.isIdentifier(root) && Array.isArray(keys[root.text])) return keys[root.text] as unknown[];
-  if (ts.isCallExpression(root) && ts.isIdentifier(root.expression) && typeof keys[root.expression.text] === "function") return (keys[root.expression.text] as (s: undefined) => unknown[])(undefined);
+  if (ts.isCallExpression(root) && ts.isIdentifier(root.expression) && typeof keys[root.expression.text] === "function")
+    return (keys[root.expression.text] as (s: undefined) => unknown[])(undefined);
   throw new Error(`not a key of client/keys.ts: ${printed(expression)}`);
 }
 
 /** The keys of the `useQuery` calls under `node`. */
 function queryKeys(node: ts.Node): (readonly unknown[])[] {
   return nodesIn(node)
-    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "useQuery")
+    .filter(
+      (n): n is ts.CallExpression =>
+        ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "useQuery",
+    )
     .map((call) => {
       const options = call.arguments[0]!;
-      const key = ts.isObjectLiteralExpression(options) ? options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === "queryKey") : undefined;
+      const key = ts.isObjectLiteralExpression(options)
+        ? options.properties.find(
+            (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === "queryKey",
+          )
+        : undefined;
       if (key === undefined) throw new Error(`a query without a key: ${printed(call)}`);
       return keyValue(key.initializer);
     });
@@ -1445,11 +2155,21 @@ function queryKeys(node: ts.Node): (readonly unknown[])[] {
  * function) it calls that `file` imports from another client file, followed there through the import, however deep.
  * `code` holds files read instead of the repo's (the mutations).
  */
-function keysRead(file: string, node: ts.Node, code: ReadonlyMap<string, string>, seen = new Set<string>()): (readonly unknown[])[] {
+function keysRead(
+  file: string,
+  node: ts.Node,
+  code: ReadonlyMap<string, string>,
+  seen = new Set<string>(),
+): (readonly unknown[])[] {
   const source = node.getSourceFile();
   const hooks = new Map<string, { file: string; name: string }>();
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !statement.moduleSpecifier.text.startsWith("./")) continue;
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !statement.moduleSpecifier.text.startsWith("./")
+    )
+      continue;
     const bindings = statement.importClause?.namedBindings;
     if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
     const from = `client/${statement.moduleSpecifier.text.slice(2)}`;
@@ -1461,7 +2181,10 @@ function keysRead(file: string, node: ts.Node, code: ReadonlyMap<string, string>
     }
   }
   const followed = nodesIn(node)
-    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && hooks.has(n.expression.text))
+    .filter(
+      (n): n is ts.CallExpression =>
+        ts.isCallExpression(n) && ts.isIdentifier(n.expression) && hooks.has(n.expression.text),
+    )
     .flatMap((call) => {
       const hook = hooks.get((call.expression as ts.Identifier).text)!;
       const at = `${hook.file}:${hook.name}`;
@@ -1480,14 +2203,20 @@ function checkAgainCheck(code: ReadonlyMap<string, string> = new Map()): void {
   const read = keysRead(name, file, code);
   // The status, the listener, the token, the notes, the threads and the catalog.
   assert.equal(read.length, 6, JSON.stringify(read));
-  const refresh = nodesIn(file).find((n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && n.name.getText() === "refresh");
+  const refresh = nodesIn(file).find(
+    (n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && n.name.getText() === "refresh",
+  );
   assert.ok(refresh !== undefined);
   const keys = KEYS as unknown as Record<string, unknown>;
   const refreshed = nodesIn(refresh.initializer)
     .filter((n): n is ts.Identifier => ts.isIdentifier(n) && Array.isArray(keys[n.text]))
     .map((n) => keys[n.text] as unknown[]);
   // React Query invalidates by prefix: each key read starts with a key refreshed.
-  for (const key of read) assert.ok(refreshed.some((r) => r.every((part, i) => key[i] === part)), JSON.stringify(key));
+  for (const key of read)
+    assert.ok(
+      refreshed.some((r) => r.every((part, i) => key[i] === part)),
+      JSON.stringify(key),
+    );
 }
 
 test("MT2: Check Again reads everything again: refresh invalidates the key of every query the Messages tab and its tile read, also those of the read hooks it calls in another file", () => {
@@ -1499,40 +2228,85 @@ test("MT2: Check Again reads everything again: refresh invalidates the key of ev
   const all = "[SB_JOB_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY]";
   assert.ok(code.includes(all));
   for (const key of ["SB_LISTENER_KEY, ", "SB_PAIR_NOTES_KEY, "]) {
-    assert.throws(() => checkAgainCheck(new Map([[reads, code.replace(all, all.replace(key, ""))]])), assert.AssertionError, key);
+    assert.throws(
+      () => checkAgainCheck(new Map([[reads, code.replace(all, all.replace(key, ""))]])),
+      assert.AssertionError,
+      key,
+    );
   }
   const hooks = "client/sb-route-reads.ts";
   const hooksCode = readFileSync(join(ROOT, hooks), "utf8");
   const listen = "queryKey: [...SB_LISTENER_KEY, applied],";
   assert.ok(hooksCode.includes(listen));
-  assert.throws(() => checkAgainCheck(new Map([[hooks, hooksCode.replace(listen, "queryKey: [...SB_SCHEDULES_KEY, applied],").replace("import { SB_LISTENER_KEY,", "import { SB_SCHEDULES_KEY, SB_LISTENER_KEY,")]])), assert.AssertionError);
+  assert.throws(
+    () =>
+      checkAgainCheck(
+        new Map([
+          [
+            hooks,
+            hooksCode
+              .replace(listen, "queryKey: [...SB_SCHEDULES_KEY, applied],")
+              .replace("import { SB_LISTENER_KEY,", "import { SB_SCHEDULES_KEY, SB_LISTENER_KEY,"),
+          ],
+        ]),
+      ),
+    assert.AssertionError,
+  );
   // A hook imported under another name is followed too.
-  const renamed = code.replace("useListenerStatus, usePairNotes }", "useListenerStatus as useListener, usePairNotes }").replace("const listener = useListenerStatus(", "const listener = useListener(");
+  const renamed = code
+    .replace("useListenerStatus, usePairNotes }", "useListenerStatus as useListener, usePairNotes }")
+    .replace("const listener = useListenerStatus(", "const listener = useListener(");
   assert.notEqual(renamed, code);
   checkAgainCheck(new Map([[reads, renamed]]));
-  assert.throws(() => checkAgainCheck(new Map([[reads, renamed.replace(all, all.replace("SB_LISTENER_KEY, ", ""))]])), assert.AssertionError);
+  assert.throws(
+    () => checkAgainCheck(new Map([[reads, renamed.replace(all, all.replace("SB_LISTENER_KEY, ", ""))]])),
+    assert.AssertionError,
+  );
 });
 
 test("MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and the jump's slot is as wide as the widest of CHECK_JUMPS", () => {
   const line = functionIn("client/sb-messages-screen.tsx", "CheckLine");
   const openIn = nodesIn(line)
-    .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "CONNECTION_TEXTS.openIn")
+    .filter(
+      (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "CONNECTION_TEXTS.openIn",
+    )
     .map((call) => call.arguments.map(printed).join(", "));
   assert.deepEqual(openIn.sort(), ["tab", "target"]);
   assert.deepEqual(initializers(line, "target").map(printed), ["item.jump"]);
-  assert.ok(nodesIn(line).some((n) => ts.isCallExpression(n) && printed(n) === "onJump(target)"), "the press goes to the item's tab");
+  assert.ok(
+    nodesIn(line).some((n) => ts.isCallExpression(n) && printed(n) === "onJump(target)"),
+    "the press goes to the item's tab",
+  );
   // The slot's sizers are one per jump of CHECK_JUMPS, all of them, handed to the slot as they are.
-  assert.deepEqual(initializers(line, "sizers").map((e) => (ts.isCallExpression(e) ? printed(e.expression) : printed(e))), ["CHECK_JUMPS.map"]);
-  assert.deepEqual(jsxIn(line, "WordSlot").map((e) => e.attributes.get("sizers")), ["sizers"]);
+  assert.deepEqual(
+    initializers(line, "sizers").map((e) => (ts.isCallExpression(e) ? printed(e.expression) : printed(e))),
+    ["CHECK_JUMPS.map"],
+  );
+  assert.deepEqual(
+    jsxIn(line, "WordSlot").map((e) => e.attributes.get("sizers")),
+    ["sizers"],
+  );
   // No tab is named in the line or where the screen hands it its press: the item says where.
-  assert.deepEqual(nodesIn(line).filter((n) => ts.isStringLiteral(n) && SETTINGS_TABS.some((tab) => tab.id === n.text)).map(printed), []);
-  const screen = parseSource("client/sb-messages-screen.tsx", readFileSync(join(ROOT, "client/sb-messages-screen.tsx"), "utf8"));
+  assert.deepEqual(
+    nodesIn(line)
+      .filter((n) => ts.isStringLiteral(n) && SETTINGS_TABS.some((tab) => tab.id === n.text))
+      .map(printed),
+    [],
+  );
+  const screen = parseSource(
+    "client/sb-messages-screen.tsx",
+    readFileSync(join(ROOT, "client/sb-messages-screen.tsx"), "utf8"),
+  );
   const handed = jsxIn(screen, "CheckLine").map((e) => e.attributes.get("onJump"));
   assert.deepEqual(handed, ["nav.openTab"]);
   // Every jump an item can have is in CHECK_JUMPS.
   const jumps = new Set<string | null>();
-  for (const patch of [{}, { vault: { state: "failed" as const } }, { listener: { state: "failed" as const } }]) for (const item of checklist(ON, reads(patch))) jumps.add(item.jump);
-  jumps.add(checklist(ON, reads({ vault: read(vaultSchema.parse({ defaultServices: [] })) })).find((i) => i.step === "routes")!.jump);
+  for (const patch of [{}, { vault: { state: "failed" as const } }, { listener: { state: "failed" as const } }])
+    for (const item of checklist(ON, reads(patch))) jumps.add(item.jump);
+  jumps.add(
+    checklist(ON, reads({ vault: read(vaultSchema.parse({ defaultServices: [] })) })).find((i) => i.step === "routes")!
+      .jump,
+  );
   for (const jump of jumps) if (jump !== null) assert.ok((CHECK_JUMPS as readonly string[]).includes(jump), jump);
 });
 
@@ -1540,19 +2314,30 @@ test("the numbers in the tab's and the listener's texts come from their constant
   const retry = `within ${PORT_RETRY_MS / 1000} seconds`;
   assert.ok(MESSAGES_TEXTS.job.starting.hint.includes(retry), MESSAGES_TEXTS.job.starting.hint);
   assert.equal(settingsSchema.parse({}).rateLimitPerHour, RATE_LIMIT_DEFAULT);
-  assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.hint, `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`);
+  assert.equal(
+    MESSAGES_TEXTS.fields.rateLimitPerHour.hint,
+    `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
+  );
   assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.placeholder, String(RATE_LIMIT_DEFAULT));
   assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX)), null);
-  assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX + 1)), `A whole number from 1 to ${RATE_LIMIT_MAX}.`);
+  assert.equal(
+    problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX + 1)),
+    `A whole number from 1 to ${RATE_LIMIT_MAX}.`,
+  );
   assert.equal(problemOf("listenPort", String(LISTEN_PORT_MAX)), null);
-  assert.equal(problemOf("listenPort", String(LISTEN_PORT_MAX + 1)), `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`);
+  assert.equal(
+    problemOf("listenPort", String(LISTEN_PORT_MAX + 1)),
+    `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`,
+  );
   assert.deepEqual(listenTarget("127.0.0.1", LISTEN_PORT_MAX), { address: "127.0.0.1", port: LISTEN_PORT_MAX });
   assert.equal(listenTarget("127.0.0.1", LISTEN_PORT_MAX + 1), "port");
   assert.equal(
     listenerStatusText({ state: "not-listening", reason: "port", code: null }),
     `Not listening: the listen port is not accepted; it must be a whole number from 1 to ${LISTEN_PORT_MAX}`,
   );
-  assert.ok(listenerText.invalidTarget("port").includes(`the listen port is not a number from 1 to ${LISTEN_PORT_MAX},`));
+  assert.ok(
+    listenerText.invalidTarget("port").includes(`the listen port is not a number from 1 to ${LISTEN_PORT_MAX},`),
+  );
 });
 
 // ---- the reading again at the schema's limits (MT8) ----------------------------------------------------------
@@ -1565,12 +2350,22 @@ test("MT8: the reading again of the listener takes only the document's single fi
     { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" },
     undefined,
   ];
-  const docs: Settings[] = [ON, { ...ON, activeIn: "not-here" }, { ...ON, activeIn: null }, { ...ON, stage2Enabled: false }, { ...ON, listenAddress: null }, { ...ON, listenPort: 9999 }];
+  const docs: Settings[] = [
+    ON,
+    { ...ON, activeIn: "not-here" },
+    { ...ON, activeIn: null },
+    { ...ON, stage2Enabled: false },
+    { ...ON, listenAddress: null },
+    { ...ON, listenPort: 9999 },
+  ];
   for (const doc of docs) {
     const { activeIn, stage2Enabled, listenAddress, listenPort } = doc;
     for (const status of [read(STATUS), read(statusOf({ state: "inactive" })), { state: "reading" as const }])
       for (const listener of listeners)
         for (const answers of [0, 1, 2])
-          assert.equal(listenerPollMs({ activeIn, stage2Enabled, listenAddress, listenPort }, status, listener, answers), listenerPollMs(doc, status, listener, answers));
+          assert.equal(
+            listenerPollMs({ activeIn, stage2Enabled, listenAddress, listenPort }, status, listener, answers),
+            listenerPollMs(doc, status, listener, answers),
+          );
   }
 });

@@ -6,7 +6,12 @@ import { spawnSync } from "node:child_process";
 
 /** The fixture under `node --test` with only this reporter, as its own run (not a child of this test run). */
 function run(env: NodeJS.ProcessEnv): string {
-  const args = ["--test", "--test-reporter=./scripts/gh-annotations.mjs", "--test-reporter-destination=stdout", "test/fixtures/annotations-fail.mjs"];
+  const args = [
+    "--test",
+    "--test-reporter=./scripts/gh-annotations.mjs",
+    "--test-reporter-destination=stdout",
+    "test/fixtures/annotations-fail.mjs",
+  ];
   return spawnSync(process.execPath, args, { encoding: "utf8", env }).stdout;
 }
 

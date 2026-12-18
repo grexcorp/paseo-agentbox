@@ -32,7 +32,11 @@ function manualClock() {
   };
 }
 
-const settled = async <T>(promise: Promise<T>) => promise.then((value) => ({ value }), (error: unknown) => ({ error }));
+const settled = async <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
 
 test("deadline: what is left and each call's limit shrink with the clock, and the limit is never more than the cap", () => {
   const { clock, advance } = manualClock();
@@ -78,10 +82,16 @@ test("deadline: run races a call started in time against the deadline's end and 
   const atCap = deadline.run(10, never);
   advance(10);
   const capped = await settled(atCap);
-  assert.ok("error" in capped && capped.error instanceof DeadlineError && capped.error.ms === 10, "the cap of 10 ms passed");
+  assert.ok(
+    "error" in capped && capped.error instanceof DeadlineError && capped.error.ms === 10,
+    "the cap of 10 ms passed",
+  );
   advance(30);
   const ended = await settled(atEnd);
-  assert.ok("error" in ended && ended.error instanceof DeadlineError && ended.error.ms === 40, "the deadline's end passed");
+  assert.ok(
+    "error" in ended && ended.error instanceof DeadlineError && ended.error.ms === 40,
+    "the deadline's end passed",
+  );
 });
 
 test("deadline: a call that answers in time gives its answer, and its own error stays its own", async () => {

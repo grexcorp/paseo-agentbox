@@ -60,7 +60,12 @@ export function useGlide(target: 0 | 1, still = false): { value: Animated.Value;
       return;
     }
     setRest(null);
-    Animated.timing(glide, { toValue: move.toValue, duration: move.duration, easing: motionEasing, useNativeDriver: false }).start(({ finished }) => {
+    Animated.timing(glide, {
+      toValue: move.toValue,
+      duration: move.duration,
+      easing: motionEasing,
+      useNativeDriver: false,
+    }).start(({ finished }) => {
       if (finished) setRest(target);
     });
   }, [glide, target, reduced, still]);
@@ -85,9 +90,20 @@ export function SoftPart({ open, still = false, children }: { open: boolean; sti
       accessibilityElementsHidden={hidden}
       importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
       aria-hidden={hidden}
-      style={moving ? { height: glide.value.interpolate({ inputRange: [0, 1], outputRange: [0, height] }), overflow: "hidden", pointerEvents: hidden ? "none" : "auto" } : undefined}
+      style={
+        moving
+          ? {
+              height: glide.value.interpolate({ inputRange: [0, 1], outputRange: [0, height] }),
+              overflow: "hidden",
+              pointerEvents: hidden ? "none" : "auto",
+            }
+          : undefined
+      }
     >
-      <Animated.View onLayout={(event) => setHeight(event.nativeEvent.layout.height)} style={moving ? { opacity: glide.value } : undefined}>
+      <Animated.View
+        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+        style={moving ? { opacity: glide.value } : undefined}
+      >
         {children}
       </Animated.View>
     </Animated.View>

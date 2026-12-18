@@ -1,7 +1,14 @@
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useProject, useProjects, useRpc, useSettings, type PluginSurfaceProps, type ProjectRef } from "@getpaseo/plugin/client";
+import {
+  useProject,
+  useProjects,
+  useRpc,
+  useSettings,
+  type PluginSurfaceProps,
+  type ProjectRef,
+} from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   Loading,
@@ -29,7 +36,14 @@ import {
   type ClaudeSettings,
 } from "../shared/claude-settings";
 import type { Changed } from "../shared/settings";
-import { accountOptions, accountViews, recommendationView, switchLine, waitingLine, type AccountView } from "./claude-view";
+import {
+  accountOptions,
+  accountViews,
+  recommendationView,
+  switchLine,
+  waitingLine,
+  type AccountView,
+} from "./claude-view";
 import { useDialogWrite } from "./dialog-write";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
@@ -133,7 +147,12 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
           </SettingsCard>
         ) : null}
         {views.map((view) => (
-          <AccountCard key={view.name} view={view} account={values.accounts.find((a) => a.name === view.name)!} {...shared} />
+          <AccountCard
+            key={view.name}
+            view={view}
+            account={values.accounts.find((a) => a.name === view.name)!}
+            {...shared}
+          />
         ))}
         <AddAccount {...shared} />
       </SettingsSection>
@@ -216,13 +235,25 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
   );
 }
 
-function AccountCard({ view, account, values, save, theme, checking, checkNow }: Shared & { view: AccountView; account: ClaudeAccount }) {
+function AccountCard({
+  view,
+  account,
+  values,
+  save,
+  theme,
+  checking,
+  checkNow,
+}: Shared & { view: AccountView; account: ClaudeAccount }) {
   const toast = useToast();
   const reopen = useRpc(claudeReopenRpc);
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [reopening, setReopening] = useState(false);
-  const hint = [view.sub, view.active ? "New agents get this account" : null, view.projects ? `${view.projects === 1 ? "1 project uses" : `${view.projects} projects use`} it` : null]
+  const hint = [
+    view.sub,
+    view.active ? "New agents get this account" : null,
+    view.projects ? `${view.projects === 1 ? "1 project uses" : `${view.projects} projects use`} it` : null,
+  ]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -276,7 +307,11 @@ function AccountCard({ view, account, values, save, theme, checking, checkNow }:
       {editing ? (
         <AccountEditor account={account} save={save} onDone={() => setEditing(false)} />
       ) : (
-        <SettingsAction label="Display name, token date, automatic choice" actionLabel="Edit" onPress={() => setEditing(true)} />
+        <SettingsAction
+          label="Display name, token date, automatic choice"
+          actionLabel="Edit"
+          onPress={() => setEditing(true)}
+        />
       )}
     </AttentionCard>
   );
@@ -312,7 +347,8 @@ function AccountHead({ view, how, theme }: { view: AccountView; how: string | nu
 }
 
 /** The schema's own message for a token date that is not one; null when it is fine or empty. */
-const dateProblem = (value: string) => claudeAccountSchema.shape.tokenCreated.safeParse(value).error?.issues[0]?.message ?? null;
+const dateProblem = (value: string) =>
+  claudeAccountSchema.shape.tokenCreated.safeParse(value).error?.issues[0]?.message ?? null;
 
 function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save: Shared["save"]; onDone(): void }) {
   const [label, setLabel] = useState(account.label);
@@ -320,12 +356,19 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
   const problem = dateProblem(tokenCreated.trim());
   const replace = (change: (a: ClaudeAccount) => ClaudeAccount | null) =>
     save((v) => {
-      const accounts = v.accounts.flatMap((a) => (a.name === account.name ? [change(a)].filter((x): x is ClaudeAccount => x !== null) : [a]));
+      const accounts = v.accounts.flatMap((a) =>
+        a.name === account.name ? [change(a)].filter((x): x is ClaudeAccount => x !== null) : [a],
+      );
       return { ...v, accounts };
     });
   return (
     <>
-      <SettingsInput label="Display name" hint="Shown instead of the name, such as Work or Private" initialValue={label} onChangeText={setLabel} />
+      <SettingsInput
+        label="Display name"
+        hint="Shown instead of the name, such as Work or Private"
+        initialValue={label}
+        onChangeText={setLabel}
+      />
       <SettingsInput
         label="Token made on"
         hint="The day claude setup-token made this account's token; it works for one year"
@@ -345,7 +388,9 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
         actionLabel="Save"
         disabled={problem !== null}
         onPress={() =>
-          void replace((a) => ({ ...a, label: label.trim().slice(0, 64), tokenCreated: tokenCreated.trim() })).then((ok) => ok && onDone())
+          void replace((a) => ({ ...a, label: label.trim().slice(0, 64), tokenCreated: tokenCreated.trim() })).then(
+            (ok) => ok && onDone(),
+          )
         }
       />
       <SettingsAction label="Close without saving" actionLabel="Close" onPress={onDone} />
@@ -355,7 +400,9 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
         actionLabel="Remove"
         onPress={() =>
           void save((v) => {
-            const projectAccounts = Object.fromEntries(Object.entries(v.projectAccounts).filter(([, name]) => name !== account.name));
+            const projectAccounts = Object.fromEntries(
+              Object.entries(v.projectAccounts).filter(([, name]) => name !== account.name),
+            );
             return {
               ...v,
               accounts: v.accounts.filter((a) => a.name !== account.name),
@@ -389,7 +436,9 @@ function AddAccount({ values, saveChanged }: Shared) {
         error={problem}
       />
       <SettingsAction
-        label={values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"}
+        label={
+          values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"
+        }
         actionLabel="Add"
         disabled={busy || trimmed === "" || problem !== null}
         onPress={() =>
@@ -432,7 +481,11 @@ function Switching({ values, save, theme, status, now }: Shared & { status: Clau
       </SettingsCard>
       {(status?.waiting.length ?? 0) > 0 ? (
         <SettingsCard>
-          <Prose title="Waiting for an account with room" lines={status!.waiting.map((w) => waitingLine(values, w, now))} theme={theme} />
+          <Prose
+            title="Waiting for an account with room"
+            lines={status!.waiting.map((w) => waitingLine(values, w, now))}
+            theme={theme}
+          />
         </SettingsCard>
       ) : null}
       {recent.length > 0 ? (
@@ -446,7 +499,11 @@ function Switching({ values, save, theme, status, now }: Shared & { status: Clau
 
 const ACTIVE = "__active__";
 
-function ProjectRow({ projectRef, values, saveChanged }: Pick<Shared, "values" | "saveChanged"> & { projectRef: ProjectRef }) {
+function ProjectRow({
+  projectRef,
+  values,
+  saveChanged,
+}: Pick<Shared, "values" | "saveChanged"> & { projectRef: ProjectRef }) {
   const name = useProject(projectRef, (p) => p.displayName);
   const current = values.projectAccounts[projectRef.id] ?? ACTIVE;
   return (
@@ -454,7 +511,9 @@ function ProjectRow({ projectRef, values, saveChanged }: Pick<Shared, "values" |
       label={name ?? projectRef.id}
       value={current}
       options={[{ label: "The active account", value: ACTIVE }, ...accountOptions(values.accounts)]}
-      onValueChange={(value) => void saveChanged((v) => setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value))}
+      onValueChange={(value) =>
+        void saveChanged((v) => setProjectAccount(v, projectRef.id, value === ACTIVE ? null : value))
+      }
     />
   );
 }
@@ -462,7 +521,10 @@ function ProjectRow({ projectRef, values, saveChanged }: Pick<Shared, "values" |
 function ProjectAccounts({ hostId, values, saveChanged }: Shared & { hostId: string }) {
   const refs = useProjects({ hosts: [hostId], orderBy: "displayName" });
   return (
-    <SettingsSection title="Projects" info="A project can keep its own account, such as a work account for work projects. The others follow the active account.">
+    <SettingsSection
+      title="Projects"
+      info="A project can keep its own account, such as a work account for work projects. The others follow the active account."
+    >
       <SettingsCard>
         {refs.length === 0 ? <SettingsRow label="No projects on this host yet" /> : null}
         {refs.map((ref) => (

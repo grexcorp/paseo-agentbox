@@ -55,7 +55,10 @@ test("collect.sh installs into the copy only what install-specs.mjs gives, with 
     .filter((line) => !/^\s*#/.test(line));
   const installs = commands.filter((line) => /\bnpm\s+(install|i|add)\b/.test(line));
   assert.equal(installs.length, 1, installs.join("\n"));
-  const words = installs[0]!.slice(installs[0]!.search(/\bnpm\s+install\b/)).split(/\s+/).filter(Boolean);
+  const words = installs[0]!
+    .slice(installs[0]!.search(/\bnpm\s+install\b/))
+    .split(/\s+/)
+    .filter(Boolean);
   const packages = words.slice(2).filter((word) => !word.startsWith("--"));
   assert.deepEqual(packages.slice(0, packages.indexOf("||")), ["$specs"], installs[0]);
   const assigned = commands.filter((line) => /\bspecs=/.test(line));
@@ -83,7 +86,11 @@ function sdkNames(files: ReadonlyArray<readonly [string, string]>): string[] {
 
 /** Whether `pattern` takes `line` of a diff, as collect.sh's `hits` reads it (awk's extended regular expressions). */
 function watched(pattern: string, line: string): boolean {
-  const out = execFileSync("awk", ['$0 ~ ENVIRON["PATTERN"] { print "hit" }'], { input: `${line}\n`, encoding: "utf8", env: { PATTERN: pattern } });
+  const out = execFileSync("awk", ['$0 ~ ENVIRON["PATTERN"] { print "hit" }'], {
+    input: `${line}\n`,
+    encoding: "utf8",
+    env: { PATTERN: pattern },
+  });
   return out.trim() === "hit";
 }
 
@@ -94,7 +101,11 @@ test("the watch's Paseo pattern takes every name the plugin imports from Paseo's
   const names = sdkNames(shippedSources());
   assert.ok(names.includes("useRpc") && names.includes("PluginTheme"), names.join(" "));
   // A changed declaration and a changed export of the name, as the plugin API's diff shows them.
-  const unwatched = names.filter((name) => !watched(pattern, `+export declare function ${name}(text: string): void;`) || !watched(pattern, `+export { ${name} } from "./ui";`));
+  const unwatched = names.filter(
+    (name) =>
+      !watched(pattern, `+export declare function ${name}(text: string): void;`) ||
+      !watched(pattern, `+export { ${name} } from "./ui";`),
+  );
   assert.deepEqual(unwatched, []);
 });
 
@@ -119,11 +130,14 @@ function hit(line: string): boolean {
 function lsFieldsRead(): string[] {
   const file = "server/switchboard/reads.ts";
   const source = parseSource(file, readFileSync(join(import.meta.dirname, "..", file), "utf8"));
-  const fn = nodesIn(source).find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "listedRow");
+  const fn = nodesIn(source).find(
+    (n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "listedRow",
+  );
   assert.ok(fn !== undefined, `${file} has listedRow`);
   const fields = new Set<string>();
   for (const n of nodesIn(fn)) {
-    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "row") fields.add(n.name.text);
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "row")
+      fields.add(n.name.text);
   }
   return [...fields].sort();
 }
@@ -145,17 +159,33 @@ const LS_ROW_LINES: Record<string, readonly string[]> = {
     "    everyMs: z.number().int().positive(),",
   ],
   status: ["    status: schedule.status,", "  status: ScheduleStatusSchema,"],
-  nextRunAt: ["    nextRunAt: schedule.nextRunAt,", "  nextRunAt: z.string().nullable(),", "            nextRunAt: nextRunAt.toISOString(),"],
+  nextRunAt: [
+    "    nextRunAt: schedule.nextRunAt,",
+    "  nextRunAt: z.string().nullable(),",
+    "            nextRunAt: nextRunAt.toISOString(),",
+  ],
   lastRunAt: ["    lastRunAt: schedule.lastRunAt,"],
 };
 
 test("KE: every field the server reads from `paseo schedule ls --json` is a hit of the watch, changed in a line of Paseo 0.21.2 that makes it, and named in SKILL.md with both cadence forms", () => {
   const fields = lsFieldsRead();
   assert.deepEqual(fields, Object.keys(LS_ROW_LINES).sort(), "each field read has the lines that make it");
-  const missed = fields.flatMap((field) => LS_ROW_LINES[field]!.flatMap((line) => ["-", "+"].filter((sign) => !hit(sign + line)).map((sign) => `${field}: ${sign}${line}`)));
+  const missed = fields.flatMap((field) =>
+    LS_ROW_LINES[field]!.flatMap((line) =>
+      ["-", "+"].filter((sign) => !hit(sign + line)).map((sign) => `${field}: ${sign}${line}`),
+    ),
+  );
   assert.deepEqual(missed, []);
-  assert.deepEqual(fields.filter((field) => !SKILL.includes(`\`${field}\``)), [], "SKILL.md names each field");
-  assert.deepEqual(["`cron:", "`every:"].filter((form) => !SKILL.includes(form)), [], "SKILL.md names both cadence forms");
+  assert.deepEqual(
+    fields.filter((field) => !SKILL.includes(`\`${field}\``)),
+    [],
+    "SKILL.md names each field",
+  );
+  assert.deepEqual(
+    ["`cron:", "`every:"].filter((form) => !SKILL.includes(form)),
+    [],
+    "SKILL.md names both cadence forms",
+  );
 });
 
 test("KE: the order a failed create relies on (Paseo registers an agent only after its open) is a hit of the watch", () => {
@@ -165,7 +195,10 @@ test("KE: the order a failed create relies on (Paseo registers an agent only aft
     "        const launchContext = await this.buildLaunchContext(resolvedAgentId, client, storedConfig.cwd, paseoToolPolicy, options?.env, {",
     "        const agent = await this.registerSession(session, storedConfig, resolvedAgentId, {",
   ];
-  assert.deepEqual(lines.flatMap((line) => ["-", "+"].map((sign) => sign + line)).filter((line) => !hit(line)), []);
+  assert.deepEqual(
+    lines.flatMap((line) => ["-", "+"].map((sign) => sign + line)).filter((line) => !hit(line)),
+    [],
+  );
 });
 
 /** `pattern`'s alternatives at its top level, as awk reads `|` outside groups and bracket expressions. */
@@ -213,16 +246,22 @@ test("KE: every name the watch's Paseo pattern takes is named in SKILL.md, so a 
   const names = alternatives(PASEO_ANY).flatMap(namesOf);
   assert.ok(names.includes("SettingsSection") && names.includes("createAgentSession"), names.join(" "));
   // Read as JavaScript reads it: the pattern uses no class or construct the two read differently.
-  assert.deepEqual(names.filter((name) => !new RegExp(name, "m").test(SKILL)), []);
+  assert.deepEqual(
+    names.filter((name) => !new RegExp(name, "m").test(SKILL)),
+    [],
+  );
 });
 
 test("KE: the pattern's names are read as awk reads them: top-level choices, plain groups written out, word boundaries kept", () => {
   assert.deepEqual(alternatives(`a|b(c|d)|[|]x|\\|y`), ["a", "b(c|d)", "[|]x", "\\|y"]);
   assert.deepEqual(namesOf("Usage(Report|Window)"), ["UsageReport", "UsageWindow"]);
   assert.deepEqual(namesOf("PluginHook(s|Payload)"), ["PluginHooks", "PluginHookPayload"]);
-  assert.deepEqual(namesOf("(^|[^A-Za-z0-9_])(Icon|Loading)([^A-Za-z0-9_]|$)"), ["(^|[^A-Za-z0-9_])Icon([^A-Za-z0-9_]|$)", "(^|[^A-Za-z0-9_])Loading([^A-Za-z0-9_]|$)"]);
+  assert.deepEqual(namesOf("(^|[^A-Za-z0-9_])(Icon|Loading)([^A-Za-z0-9_]|$)"), [
+    "(^|[^A-Za-z0-9_])Icon([^A-Za-z0-9_]|$)",
+    "(^|[^A-Za-z0-9_])Loading([^A-Za-z0-9_]|$)",
+  ]);
   assert.deepEqual(namesOf("useProjects?([^A-Za-z0-9_]|$)"), ["useProjects?([^A-Za-z0-9_]|$)"]);
-  assert.deepEqual(namesOf("react-native(-web)?\""), ["react-native(-web)?\""]);
+  assert.deepEqual(namesOf('react-native(-web)?"'), ['react-native(-web)?"']);
 });
 
 /**
@@ -240,18 +279,34 @@ function premisesIn(text: string): Array<{ clause: string; key: string | null }>
 }
 
 test("KE: every invariant that says what Paseo does as of a version names a premise the watch holds in SKILL.md", () => {
-  const invariants = INVARIANT_FILES.map((file) => readFileSync(join(import.meta.dirname, "..", file), "utf8")).join("\n\n");
+  const invariants = INVARIANT_FILES.map((file) => readFileSync(join(import.meta.dirname, "..", file), "utf8")).join(
+    "\n\n",
+  );
   const premises = premisesIn(invariants);
   assert.ok(premises.length >= 3, "the C12 clauses and the schedule list's are found");
-  assert.deepEqual(premises.filter((p) => p.key === null).map((p) => p.clause), [], "each names its premise");
+  assert.deepEqual(
+    premises.filter((p) => p.key === null).map((p) => p.clause),
+    [],
+    "each names its premise",
+  );
   const held = new Set([...SKILL.matchAll(/\(premise `([a-z0-9-]+)`[):]/g)].map((m) => m[1]!));
-  assert.deepEqual(premises.filter((p) => !held.has(p.key!)).map((p) => `${p.key}: ${p.clause}`), [], "SKILL.md holds each");
+  assert.deepEqual(
+    premises.filter((p) => !held.has(p.key!)).map((p) => `${p.key}: ${p.clause}`),
+    [],
+    "SKILL.md holds each",
+  );
   // C12 names the premise that the turn goOn's message starts comes before send answers (`telling`), and SKILL.md has it.
-  assert.ok(premises.some((p) => p.key === "turn-before-send-answers"), "C12 names it");
+  assert.ok(
+    premises.some((p) => p.key === "turn-before-send-answers"),
+    "C12 names it",
+  );
   // The value forms' module names its premises the same way.
   const module = readFileSync(join(import.meta.dirname, "..", "shared/paseo-values.ts"), "utf8");
   const named = [...module.matchAll(/premise `([a-z0-9-]+)`/g)].map((m) => m[1]!);
-  assert.deepEqual(named.filter((key) => !held.has(key)), []);
+  assert.deepEqual(
+    named.filter((key) => !held.has(key)),
+    [],
+  );
 });
 
 test("KE: an invariant's premise is found with the key before its clause ends, and one whose key comes only after it counts as none", () => {
@@ -259,7 +314,9 @@ test("KE: an invariant's premise is found with the key before its clause ends, a
     { clause: "as Paseo 0.21.2 sends a (premise `a-b`)", key: "a-b" },
     { clause: "as of 0.20.3 does c", key: null },
   ]);
-  assert.deepEqual(premisesIn("as Paseo 0.21.2 sends a; then (premise `a-b`)"), [{ clause: "as Paseo 0.21.2 sends a", key: null }]);
+  assert.deepEqual(premisesIn("as Paseo 0.21.2 sends a; then (premise `a-b`)"), [
+    { clause: "as Paseo 0.21.2 sends a", key: null },
+  ]);
 });
 
 /** Each premise `text` holds, with the Paseo files written after its key: ``(premise `<key>`: `<path>`, `<path>`)``. */
@@ -273,17 +330,31 @@ function premiseFiles(text: string): Array<{ key: string; files: string[] }> {
 /** The paths in Paseo's repository that `script` (collect.sh) diffs between two releases: each `diff_to paseo` line's. */
 function diffedPaths(script: string): string[] {
   const joined = script.replace(/\\\n\s*/g, " ");
-  return [...joined.matchAll(/^\s*diff_to paseo \S+ \S+ \S+\.diff (.*?) \|\| return 1$/gm)].flatMap((m) => m[1]!.trim().split(/\s+/));
+  return [...joined.matchAll(/^\s*diff_to paseo \S+ \S+ \S+\.diff (.*?) \|\| return 1$/gm)].flatMap((m) =>
+    m[1]!.trim().split(/\s+/),
+  );
 }
 
 test("every premise SKILL.md holds names the Paseo files it rests on, and collect.sh diffs each of them", () => {
   const premises = premiseFiles(SKILL);
   assert.ok(premises.length >= 6, premises.map((p) => p.key).join(" "));
-  assert.deepEqual(premises.filter((p) => p.files.length === 0).map((p) => p.key), [], "each names its files");
+  assert.deepEqual(
+    premises.filter((p) => p.files.length === 0).map((p) => p.key),
+    [],
+    "each names its files",
+  );
   const paths = diffedPaths(COLLECT);
-  assert.ok(paths.includes("packages/server/src/server/schedule") && paths.includes("packages/server/src/server/agent/agent-manager.ts"), paths.join(" "));
+  assert.ok(
+    paths.includes("packages/server/src/server/schedule") &&
+      paths.includes("packages/server/src/server/agent/agent-manager.ts"),
+    paths.join(" "),
+  );
   const covered = (file: string) => paths.some((path) => file === path || file.startsWith(`${path}/`));
-  assert.deepEqual(premises.flatMap((p) => p.files.filter((file) => !covered(file)).map((file) => `${p.key}: ${file}`)), [], "collect.sh diffs each");
+  assert.deepEqual(
+    premises.flatMap((p) => p.files.filter((file) => !covered(file)).map((file) => `${p.key}: ${file}`)),
+    [],
+    "collect.sh diffs each",
+  );
 });
 
 test("a premise's files are read after its key, and collect.sh's diff paths across continued lines", () => {
@@ -291,5 +362,8 @@ test("a premise's files are read after its key, and collect.sh's diff paths acro
     { key: "a-b", files: ["x/y.ts", "x/z"] },
     { key: "c", files: [] },
   ]);
-  assert.deepEqual(diffedPaths('  diff_to paseo "$from" "$newest" p.diff a/b \\\n    c/d.ts || return 1\n  hits x\n'), ["a/b", "c/d.ts"]);
+  assert.deepEqual(diffedPaths('  diff_to paseo "$from" "$newest" p.diff a/b \\\n    c/d.ts || return 1\n  hits x\n'), [
+    "a/b",
+    "c/d.ts",
+  ]);
 });

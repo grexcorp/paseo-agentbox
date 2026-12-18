@@ -7,6 +7,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const background = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], { stdio: "ignore" });
-writeFileSync(join(process.env.XDG_RUNTIME_DIR, `background-${process.argv[2]}.pid`), `${background.pid} ${process.pid}`);
+writeFileSync(
+  join(process.env.XDG_RUNTIME_DIR, `background-${process.argv[2]}.pid`),
+  `${background.pid} ${process.pid}`,
+);
 background.unref();
 process.stdout.write("[]");

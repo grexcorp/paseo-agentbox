@@ -3,9 +3,7 @@ import { z } from "zod";
 import { cappedArray, cappedRecord } from "./capped";
 
 /** Service names as Infisical accepts them: lowercase letters, digits and hyphens. */
-export const serviceNameSchema = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Not a valid service name");
+export const serviceNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Not a valid service name");
 
 /**
  * An assignment entry: a service name, or `bundle:<name>` for a whole access bundle. Bundle names
@@ -138,7 +136,11 @@ export function ownListWorded(changed: Changed<Settings, OwnListProblem>): Chang
  * list for one project more than `MAX_PROJECTS`, changes nothing and says why by its code. Applied to the settings as
  * saved by then, so it is safe on any of them.
  */
-export function setAssignment(settings: Settings, projectId: string, list: readonly string[] | null): Changed<Settings, OwnListProblem> {
+export function setAssignment(
+  settings: Settings,
+  projectId: string,
+  list: readonly string[] | null,
+): Changed<Settings, OwnListProblem> {
   const assignments = { ...settings.assignments };
   if (list === null) {
     delete assignments[projectId];
@@ -175,7 +177,9 @@ export function missingConnectionSettings(settings: Settings): string[] {
 /** Checks a session lifetime as typed: whole hours the settings accept. */
 export function sessionTtlProblem(value: string): string | null {
   const hours = Number(value);
-  return Number.isInteger(hours) && hours >= 1 && hours <= SESSION_TTL_MAX_HOURS ? null : `Whole hours from 1 to ${SESSION_TTL_MAX_HOURS}`;
+  return Number.isInteger(hours) && hours >= 1 && hours <= SESSION_TTL_MAX_HOURS
+    ? null
+    : `Whole hours from 1 to ${SESSION_TTL_MAX_HOURS}`;
 }
 
 /** Checks a proxy URL: http or https, a host, no credentials, path or query. */

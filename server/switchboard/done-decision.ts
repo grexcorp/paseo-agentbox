@@ -118,7 +118,8 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   if (typeof read === "string") return keep(read);
   const settings = await reads.settings();
   if (deps.stopped()) return keep("plugin-stopped");
-  if (settings.state === "unread") return { archive: false, reason: "settings-unreadable", quiet: false, error: settings.error };
+  if (settings.state === "unread")
+    return { archive: false, reason: "settings-unreadable", quiet: false, error: settings.error };
   if (settings.state === "invalid") return keep("settings-unknown");
   // What decides is the record verified with the keys held after the last read: keys changed while the reads ran
   // count, as in every other decision.

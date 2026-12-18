@@ -7,11 +7,26 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { FakeProject } from "./switchboard/harness";
-import { TOKEN, addAgent, assertNoSecrets, badgeOf, freePort, listenOnFreePort, send, start } from "./switchboard/stage2";
+import {
+  TOKEN,
+  addAgent,
+  assertNoSecrets,
+  badgeOf,
+  freePort,
+  listenOnFreePort,
+  send,
+  start,
+} from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 
 async function ready(t: TestContext) {
   const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B] };
@@ -27,7 +42,8 @@ async function ready(t: TestContext) {
     "x-switchboard-agent": "agent-1",
     "x-switchboard-badge": badgeOf(host, "agent-1"),
   };
-  const message = (body: Record<string, unknown>) => send(port, { headers, body: JSON.stringify({ to: "Beta", text: "Please check.", ...body }) });
+  const message = (body: Record<string, unknown>) =>
+    send(port, { headers, body: JSON.stringify({ to: "Beta", text: "Please check.", ...body }) });
   const creates = () => host.ops("agent.create").map((c) => c.arg as { title: string; labels: Record<string, string> });
   const prompts = () => host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
   return { host, message, creates, prompts };
@@ -64,7 +80,10 @@ test("a subject that is not a string, null included, is a bad body and starts no
 
 test("whitespace, line breaks, control and bidi characters become one space; an empty subject counts as absent", async (t) => {
   const [lineSep, paraSep, bell, rlo] = [0x2028, 0x2029, 0x07, 0x202e].map((c) => String.fromCodePoint(c));
-  assert.equal(await titleFor(t, `  Rechnung\n\r${lineSep}prüfen\t${bell} ${rlo}bitte  `), "Alpha: Rechnung prüfen bitte");
+  assert.equal(
+    await titleFor(t, `  Rechnung\n\r${lineSep}prüfen\t${bell} ${rlo}bitte  `),
+    "Alpha: Rechnung prüfen bitte",
+  );
   assert.equal(await titleFor(t, ` \n\t${paraSep} `), "Message from Alpha");
 });
 

@@ -260,7 +260,11 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
   const calls: InProcessCall[] = [];
   let counter = 0;
   const LS_FIELDS = ["id", "name", "cadence", "target", "status", "nextRunAt", "lastRunAt", "prompt"] as const;
-  const failed = (code: string) => ({ code: 1, stdout: "", stderr: JSON.stringify({ error: { code, message: "failed" } }) });
+  const failed = (code: string) => ({
+    code: 1,
+    stdout: "",
+    stderr: JSON.stringify({ error: { code, message: "failed" } }),
+  });
 
   function value(argv: string[], flag: string): string | undefined {
     const end = argv.indexOf("--");
@@ -293,7 +297,8 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
         lastRunAt: null,
         prompt: argv[argv.length - 1]!.trim(),
         cwd: value(argv, "--cwd") ?? "",
-        expiresAt: seconds === undefined ? null : new Date(Date.parse(call.startedAt) + Number(seconds) * 1000).toISOString(),
+        expiresAt:
+          seconds === undefined ? null : new Date(Date.parse(call.startedAt) + Number(seconds) * 1000).toISOString(),
       };
       schedules.push(row);
       if (call.answer === "made-then-exit") return failed("SCHEDULE_CREATE_FAILED");
@@ -350,7 +355,8 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
     carryOut,
     /** As Paseo once time passed: every schedule whose expiry is at or before `now` is completed. */
     expire(now: string) {
-      for (const s of schedules) if (s.expiresAt !== null && Date.parse(s.expiresAt) <= Date.parse(now)) s.status = "completed";
+      for (const s of schedules)
+        if (s.expiresAt !== null && Date.parse(s.expiresAt) <= Date.parse(now)) s.status = "completed";
     },
     /** The exec to hand to `PaseoCli` (`exec` option) in place of the real one. */
     exec,

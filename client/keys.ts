@@ -1,4 +1,3 @@
-
 /** React Query keys shared by the plugin's screens. */
 export const CATALOG_KEY = ["agent-vault", "catalog"];
 /** Every project's status; `statusKey` is one project's. */
@@ -17,4 +16,10 @@ export const SB_THREADS_KEY = ["agent-vault", "sb", "threads"];
 /** The Switchboard part's reads for the Connections tab's sheet: Paseo's lists (projects with root paths, providers), the agent schedules, a project's instructions. */
 export const SB_LISTS_KEY = ["agent-vault", "sb", "lists"];
 export const SB_AGENT_SCHEDULES_KEY = ["agent-vault", "sb", "agent-schedules"];
-export const sbInstructionsKey = (projectId: string, revision: string | null) => ["agent-vault", "sb", "instructions", projectId, revision];
+export const sbInstructionsKey = (projectId: string, revision: string | null) => [
+  "agent-vault",
+  "sb",
+  "instructions",
+  projectId,
+  revision,
+];

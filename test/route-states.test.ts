@@ -11,7 +11,15 @@ import type { Known } from "../client/sb-phase";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { fitsAsProvider } from "../shared/paseo-values";
-import { MAX_LIST, PairIndex, pairRule, sameProjectAllowed, settingsSchema as messagesSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
+import {
+  MAX_LIST,
+  PairIndex,
+  pairRule,
+  sameProjectAllowed,
+  settingsSchema as messagesSchema,
+  type PairRule,
+  type Settings,
+} from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
 import { underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
@@ -57,7 +65,13 @@ function messages(incomplete: boolean): Settings {
     listenAddress: LISTENING.state === "listening" ? LISTENING.address : "",
     listenPort: LISTENING.state === "listening" ? LISTENING.port : null,
     messagesService: "messages",
-    pairs: range(MAX_LIST).map((i) => ({ fromProject: `p${i}`, toProject: `p${i + 1}`, provider: "claude", model: incomplete ? "" : "fable", mode: "plan" })),
+    pairs: range(MAX_LIST).map((i) => ({
+      fromProject: `p${i}`,
+      toProject: `p${i + 1}`,
+      provider: "claude",
+      model: incomplete ? "" : "fable",
+      mode: "plan",
+    })),
   });
 }
 
@@ -68,8 +82,14 @@ function messages(incomplete: boolean): Settings {
 const notesFor = (values: Settings, n = 0): PairNotes =>
   pairNotesRpc.output.parse({
     rules: [
-      ...range(Math.max(0, n - values.pairs.length)).map((i) => ({ rule: { fromProject: `q${i}`, toProject: `q${i + 1}`, provider: "claude", model: "fable", mode: "plan" }, notes: [] })),
-      ...values.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({ rule: { fromProject, toProject, provider, model, mode }, notes: [] })),
+      ...range(Math.max(0, n - values.pairs.length)).map((i) => ({
+        rule: { fromProject: `q${i}`, toProject: `q${i + 1}`, provider: "claude", model: "fable", mode: "plan" },
+        notes: [],
+      })),
+      ...values.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({
+        rule: { fromProject, toProject, provider, model, mode },
+        notes: [],
+      })),
     ],
   }).rules;
 
@@ -107,23 +127,46 @@ function connectionsInputs(values: Settings, notes = 0) {
  * incomplete, the work `RULE_RUNS` times per timed call (timed second, so the work is no longer run for the first
  * time there).
  */
-function underBoth<T>(name: string, budgets: { notes: ReadonlyArray<[number, number]>; rules: ReadonlyArray<[number, number]> }, make: (values: Settings, notes: number) => T, work: (made: T) => unknown): void {
-  underOnLongList(`${name}, every route working`, "notes from the server", budgets.notes, (n) => make(messages(false), n), work);
-  underOnLongList(`${name}, every rule incomplete, ${RULE_RUNS} times`, "rules", budgets.rules, () => make(messages(true), 0), (made) => {
-    for (let i = 0; i < RULE_RUNS; i++) work(made);
-  });
+function underBoth<T>(
+  name: string,
+  budgets: { notes: ReadonlyArray<[number, number]>; rules: ReadonlyArray<[number, number]> },
+  make: (values: Settings, notes: number) => T,
+  work: (made: T) => unknown,
+): void {
+  underOnLongList(
+    `${name}, every route working`,
+    "notes from the server",
+    budgets.notes,
+    (n) => make(messages(false), n),
+    work,
+  );
+  underOnLongList(
+    `${name}, every rule incomplete, ${RULE_RUNS} times`,
+    "rules",
+    budgets.rules,
+    () => make(messages(true), 0),
+    (made) => {
+      for (let i = 0; i < RULE_RUNS; i++) work(made);
+    },
+  );
 }
 
 test("MT7: routeStates is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("routeStates", { notes: NOTES, rules: RULES_AT_CAP }, messagesInputs, ({ values, reads }) => routeStates(values, reads));
+  underBoth("routeStates", { notes: NOTES, rules: RULES_AT_CAP }, messagesInputs, ({ values, reads }) =>
+    routeStates(values, reads),
+  );
 });
 
 test("MT7: the checklist is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("checklist", { notes: NOTES, rules: RULES_AT_CAP }, messagesInputs, ({ values, reads }) => checklist(values, reads));
+  underBoth("checklist", { notes: NOTES, rules: RULES_AT_CAP }, messagesInputs, ({ values, reads }) =>
+    checklist(values, reads),
+  );
 });
 
 test("MT7: the overview's messages tile is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("messagesTile", { notes: TILE_NOTES, rules: TILE_RULES_AT_CAP }, messagesInputs, ({ values, reads }) => messagesTile(values, { ...reads, threads: read([]) }));
+  underBoth("messagesTile", { notes: TILE_NOTES, rules: TILE_RULES_AT_CAP }, messagesInputs, ({ values, reads }) =>
+    messagesTile(values, { ...reads, threads: read([]) }),
+  );
 });
 
 test("MT7: the Connections model's routes are made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
@@ -147,7 +190,12 @@ function walkedPairRule(settings: Settings, fromProject: string, toProject: stri
 function walkedNotesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {
   if (notes.state !== "read") return notes;
   const checked = notes.value.find(
-    ({ rule: r }) => r.fromProject === rule.fromProject && r.toProject === rule.toProject && r.provider === rule.provider && r.model === rule.model && r.mode === rule.mode,
+    ({ rule: r }) =>
+      r.fromProject === rule.fromProject &&
+      r.toProject === rule.toProject &&
+      r.provider === rule.provider &&
+      r.model === rule.model &&
+      r.mode === rule.mode,
   );
   return { state: "read", value: checked?.notes.map((note) => note.text) ?? [] };
 }
@@ -180,7 +228,13 @@ const anyNotes: fc.Arbitrary<Known<PairNotes>> = fc.oneof(
   fc.constant<Known<PairNotes>>({ state: "reading" }),
   fc.constant<Known<PairNotes>>({ state: "failed" }),
   fc
-    .array(fc.record({ rule: anyRule, notes: fc.array(fc.constantFrom("first note", "second note", "third note"), { maxLength: 2 }) }), { maxLength: 12 })
+    .array(
+      fc.record({
+        rule: anyRule,
+        notes: fc.array(fc.constantFrom("first note", "second note", "third note"), { maxLength: 2 }),
+      }),
+      { maxLength: 12 },
+    )
     .map((entries) =>
       read(
         pairNotesRpc.output.parse({
@@ -203,7 +257,11 @@ test("MT7: the rules per pair from one index decide exactly as the walk over all
           const walked = walkedPairRule(settings, from, to);
           assert.equal(index.pairRule(from, to), walked, `${from}>${to}`);
           assert.equal(pairRule(settings, from, to), walked, `${from}>${to}`);
-          assert.deepEqual(index.rulesOf(from, to), settings.pairs.filter((r) => r.fromProject === from && r.toProject === to), `${from}>${to}`);
+          assert.deepEqual(
+            index.rulesOf(from, to),
+            settings.pairs.filter((r) => r.fromProject === from && r.toProject === to),
+            `${from}>${to}`,
+          );
         }
       }
     }),
@@ -223,11 +281,21 @@ test("MT7: a rule's notes from one map are exactly those the walk over the serve
       const services: Known<RouteServices> = read({ vault: VAULT, nameOf: (id: string) => id });
       // One state per route, as Connections shows them: the first rule of each pair, a rule without a project none.
       const routes = settings.pairs.filter(
-        (rule, i) => rule.fromProject !== "" && rule.toProject !== "" && settings.pairs.findIndex((r) => r.fromProject === rule.fromProject && r.toProject === rule.toProject) === i,
+        (rule, i) =>
+          rule.fromProject !== "" &&
+          rule.toProject !== "" &&
+          settings.pairs.findIndex((r) => r.fromProject === rule.fromProject && r.toProject === rule.toProject) === i,
       );
       assert.deepEqual(
         routeStates(settings, reads),
-        routes.map((rule) => routeState(settings, rule, { away: null, listener: reads.listener, notes: walkedNotesOf(notes, rule), services })),
+        routes.map((rule) =>
+          routeState(settings, rule, {
+            away: null,
+            listener: reads.listener,
+            notes: walkedNotesOf(notes, rule),
+            services,
+          }),
+        ),
       );
     }),
     params,

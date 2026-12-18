@@ -4,7 +4,15 @@ import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, PROFILES_ARGV, type BoxCommandArgv, type RunLimits, type RunResult } from "../server/box-command";
+import {
+  BOX_LIST_ARGV,
+  BoxCommand,
+  boxCommandEnv,
+  PROFILES_ARGV,
+  type BoxCommandArgv,
+  type RunLimits,
+  type RunResult,
+} from "../server/box-command";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
@@ -75,7 +83,15 @@ test("B4: a box command's list comes back checked: valid boxes kept, the rest co
   const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
   const answer = await boxes.read();
   assert.deepEqual(answer.boxes, [
-    { name: "web", state: "running", imageCurrent: true, preview: "https://web.example.com/", role: "frontend", profile: "lean", memory: "8g" },
+    {
+      name: "web",
+      state: "running",
+      imageCurrent: true,
+      preview: "https://web.example.com/",
+      role: "frontend",
+      profile: "lean",
+      memory: "8g",
+    },
     { name: "db", state: "exited", imageCurrent: false, preview: null, role: null, profile: null, memory: null },
   ]);
   assert.equal(answer.available, true);
@@ -110,11 +126,19 @@ test("B4: the box command gets exactly ls --json and profiles --json, no shell, 
   assert.deepEqual(logs, []);
   assert.equal(answer.available, true);
   assert.deepEqual(answer.profiles, []);
-  for (const argv of [["ls", "--json"], ["profiles", "--json"]]) {
+  for (const argv of [
+    ["ls", "--json"],
+    ["profiles", "--json"],
+  ]) {
     const seen = JSON.parse(readFileSync(join(dir, `seen-${argv[0]}.json`), "utf8"));
     assert.deepEqual(seen.argv, argv);
     assert.equal(seen.cwd, "/");
-    assert.deepEqual(seen.env, { PATH, LANG: "C.UTF-8", XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test" });
+    assert.deepEqual(seen.env, {
+      PATH,
+      LANG: "C.UTF-8",
+      XDG_RUNTIME_DIR: dir,
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus-test",
+    });
   }
   assert.deepEqual(PROFILES_ARGV, ["profiles", "--json"]);
   assert.ok(Object.isFrozen(PROFILES_ARGV));
@@ -152,7 +176,11 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
     const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: command, PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
     const answer = await boxes.read();
     // The profiles run fails alike; without a box list it is not looked at, and not logged.
-    assert.deepEqual({ ...answer, checkedAt: "" }, { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" }, command);
+    assert.deepEqual(
+      { ...answer, checkedAt: "" },
+      { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" },
+      command,
+    );
     assert.deepEqual(logs, [line], command);
     assert.ok(!JSON.stringify(answer).includes(MARKER));
   }
@@ -171,7 +199,10 @@ test("B5: a program left holding the output open cannot hold up the answer, and 
   const dir = runDir();
   // The program is to start its own before the deadline: a deadline its start does not reach.
   const timeoutMs = PROCESS_START_MS;
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-grandchild.mjs"), PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
+  const { boxes, logs } = source(
+    { AGENT_VAULT_BOX_COMMAND: fixture("box-grandchild.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    timeoutMs,
+  );
   const started = Date.now();
   const answer = await boxes.read();
   const took = Date.now() - started;
@@ -198,13 +229,18 @@ test("B23: after a normal end the program's process group is not killed; what it
   const dir = runDir();
   // The read's own deadline: the runs are to end normally, however long their start takes on a loaded machine.
   const timeoutMs = BOX_TIMEOUT_MS;
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
+  const { boxes, logs } = source(
+    { AGENT_VAULT_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    timeoutMs,
+  );
   const answer = await boxes.read();
   const started: { pid: number; program: number }[] = [];
   try {
     // Each run, ls and profiles, started one program and ended with exit 0.
     for (const run of ["ls", "profiles"]) {
-      const [pid = 0, program = 0] = readFileSync(join(dir, `background-${run}.pid`), "utf8").split(" ").map(Number);
+      const [pid = 0, program = 0] = readFileSync(join(dir, `background-${run}.pid`), "utf8")
+        .split(" ")
+        .map(Number);
       started.push({ pid, program });
     }
     assert.deepEqual([answer.available, answer.boxes, answer.profiles, logs], [true, [], [], []]);
@@ -236,7 +272,9 @@ test("B7: box reads asked during a run share the next run, never one that began 
   let clock = 1_000_000;
   const logs: string[] = [];
   const boxes = new BoxSource({
-    command: new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir } }),
+    command: new BoxCommand({
+      daemonEnv: { AGENT_VAULT_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    }),
     log: (m) => logs.push(m),
     now: () => clock++,
   });
@@ -260,7 +298,10 @@ test("B7: box reads asked during a run share the next run, never one that began 
 test("B8: a stop ends a box command under way at once", async () => {
   const dir = runDir();
   // The programs are stopped, not meant to meet a limit: one their start does not reach.
-  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 60_000);
+  const { boxes, command, logs } = source(
+    { AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    60_000,
+  );
   const reading = boxes.read();
   // Each read starts two runs: ls and profiles.
   await until(() => starts(dir) === 2, "both runs of the read noted their start");
@@ -296,7 +337,10 @@ async function oneReadMs(): Promise<number> {
 test("B8: after a stop, a read queued behind the run under way starts no program", async () => {
   const dir = runDir();
   // The programs are stopped, not meant to meet a limit: one their start does not reach.
-  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 60_000);
+  const { boxes, command, logs } = source(
+    { AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    60_000,
+  );
   const first = boxes.read();
   // Each read starts two runs: ls and profiles.
   await until(() => starts(dir) >= 2, "both runs of the first read noted their start");
@@ -314,7 +358,10 @@ test("B8: after a stop, a read queued behind the run under way starts no program
 
 test("B8: a read after a stop starts no program", async () => {
   const dir = runDir();
-  const { boxes, command, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir }, 60_000);
+  const { boxes, command, logs } = source(
+    { AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    60_000,
+  );
   command.stop();
   const answer = await boxes.read();
   assert.equal(answer.available, false);
@@ -366,7 +413,11 @@ test("boxes rpc: no box list without the variable; with a box command, its check
 
 test("B8: a stop of the plugin ends a box command under way", async () => {
   const dir = runDir();
-  const { h, stop, logs } = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir });
+  const { h, stop, logs } = startPlugin({
+    AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"),
+    PATH,
+    XDG_RUNTIME_DIR: dir,
+  });
   const reading = h.rpc("agent-vault.boxes", {});
   await until(() => starts(dir) === 2, "both runs of the read noted their start");
   const stopped = Date.now();
@@ -380,7 +431,9 @@ test("B8: a stop of the plugin ends a box command under way", async () => {
 // ---- The profiles (`profiles --json`), read with each box list ---------------------------------
 
 const PROFILES = fixture("box-profiles.mjs");
-const ONE_BOX = [{ name: "web", state: "running", imageCurrent: true, preview: null, role: null, profile: "lean", memory: "4g" }];
+const ONE_BOX = [
+  { name: "web", state: "running", imageCurrent: true, preview: null, role: null, profile: "lean", memory: "4g" },
+];
 
 /** A source over box-profiles.mjs, whose `profiles --json` behaves by `mode`. */
 function withProfiles(mode: string | null, timeoutMs?: number) {
@@ -400,9 +453,16 @@ test("B22: each read runs ls --json and profiles --json at the same time; the pr
   assert.deepEqual(logs, []);
   assert.ok(!JSON.stringify(answer).includes(MARKER));
   // Each answers after 400 ms; run one after the other, one would start after the other ended.
-  const times = readFileSync(join(dir, "times"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  const at = (command: string, event: string) => times.find((t) => t.command === command && t.event === event)?.at as number;
-  assert.ok(at("profiles", "start") < at("ls", "end") && at("ls", "start") < at("profiles", "end"), JSON.stringify(times));
+  const times = readFileSync(join(dir, "times"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const at = (command: string, event: string) =>
+    times.find((t) => t.command === command && t.event === event)?.at as number;
+  assert.ok(
+    at("profiles", "start") < at("ls", "end") && at("ls", "start") < at("profiles", "end"),
+    JSON.stringify(times),
+  );
 });
 
 test("B22: a profiles run that fails gives no profiles, the box list still, and one log line without its output", async () => {
@@ -431,13 +491,17 @@ test("B22: a profiles run that cannot start gives no profiles and one log line; 
   /** The real runner, except that the profiles run cannot start. */
   class NoProfiles extends BoxCommand {
     override run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
-      if (argv === PROFILES_ARGV) return Promise.resolve({ ok: false, kind: "cannotStart", reason: "cannot start (ENOENT)" });
+      if (argv === PROFILES_ARGV)
+        return Promise.resolve({ ok: false, kind: "cannotStart", reason: "cannot start (ENOENT)" });
       return super.run(argv, limits);
     }
   }
   const logs: string[] = [];
   const dir = runDir();
-  const boxes = new BoxSource({ command: new NoProfiles({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir } }), log: (m) => logs.push(m) });
+  const boxes = new BoxSource({
+    command: new NoProfiles({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir } }),
+    log: (m) => logs.push(m),
+  });
   const answer = await boxes.read();
   assert.deepEqual([answer.available, answer.boxes, answer.profiles], [true, ONE_BOX, null]);
   assert.deepEqual(logs, ["box command: profiles: cannot start (ENOENT)"]);

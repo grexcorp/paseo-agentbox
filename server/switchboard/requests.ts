@@ -30,7 +30,15 @@ import {
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
 import type { Settings } from "../../shared/switchboard/settings";
-import { RESPONSES, detailText, refusalFor, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
+import {
+  RESPONSES,
+  detailText,
+  refusalFor,
+  requestText,
+  type RefusalReason,
+  type RequestSubject,
+  type Response,
+} from "./texts";
 import {
   countReply,
   createMessageAgent,
@@ -89,7 +97,9 @@ const messageRoute =
     const settings = await settingsRead(ctx);
     if (isRefusal(settings)) return settings;
     if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited");
-    return route === "reply" ? reply(ctx, subject, body.text, body.done) : message(ctx, subject, body.to, body.text, body.subject);
+    return route === "reply"
+      ? reply(ctx, subject, body.text, body.done)
+      : message(ctx, subject, body.to, body.text, body.subject);
   };
 
 /**
@@ -125,7 +135,13 @@ const ROUTES: { readonly [R in Route]: RouteHandler } = {
  * it the framed text. An agent the request created and must not keep is archived. Nothing in the request affects the
  * agent's configuration.
  */
-async function message(ctx: RequestContext, subject: RequestSubject, to: unknown, text: string, messageSubject: string | null): Promise<Answered> {
+async function message(
+  ctx: RequestContext,
+  subject: RequestSubject,
+  to: unknown,
+  text: string,
+  messageSubject: string | null,
+): Promise<Answered> {
   const created = await createMessageAgent(ctx, to, messageSubject);
   subject.targetProject = created.targetProject;
   if (!created.ok) return created;
@@ -159,11 +175,15 @@ async function reply(ctx: RequestContext, subject: RequestSubject, text: string,
   if (!counted.ok) return counted;
   const record = counted.counted;
   // The origin agent was archived or is gone: the reply is counted and dropped.
-  if (counted.origin.state !== "open") return answered(RESPONSES.replied, detailText.discarded(record.fromAgent, counted.origin.state));
+  if (counted.origin.state !== "open")
+    return answered(RESPONSES.replied, detailText.discarded(record.fromAgent, counted.origin.state));
   // Refused here, the reply stays counted, as after a failed send.
   const sent = await sendReply(ctx, record, text);
   if (!sent.ok) return sent;
-  return answered(RESPONSES.replied, sent.dropped === null ? null : detailText.discarded(record.fromAgent, sent.dropped));
+  return answered(
+    RESPONSES.replied,
+    sent.dropped === null ? null : detailText.discarded(record.fromAgent, sent.dropped),
+  );
 }
 
 /**
@@ -171,7 +191,11 @@ async function reply(ctx: RequestContext, subject: RequestSubject, text: string,
  * read for every decision, shows the schedule by its signed mark. A create with an unclear outcome counts toward the
  * cap in memory for two CLI time limits; nothing is looked for or deleted after it.
  */
-async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields: Record<string, unknown>): Promise<Answered> {
+async function newSchedule(
+  ctx: RequestContext,
+  subject: RequestSubject,
+  fields: Record<string, unknown>,
+): Promise<Answered> {
   const created = await createSchedule(ctx, fields);
   subject.textBytes = created.promptBytes;
   if (!created.ok) return created;
@@ -216,7 +240,10 @@ const DELETE_PATH = /^\/schedules\/([^/?#]+)$/;
  * reaches a schedule; a path ID that is not a plain schedule ID (encoded, empty, with a slash or a query) is no route
  * at all.
  */
-function routeOf(method: string | undefined, url: string | undefined): { route: Route; schedule: string | null } | null {
+function routeOf(
+  method: string | undefined,
+  url: string | undefined,
+): { route: Route; schedule: string | null } | null {
   if (method === "POST") {
     if (url === "/message") return { route: "message", schedule: null };
     if (url === "/reply") return { route: "reply", schedule: null };
@@ -268,7 +295,11 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
    * both match. From memory, nothing awaited: asked before Paseo is, and again by every decision after its last read
    * (`RequestContext.credentials`), so a token set or keys changed while the request waited count.
    */
-  function credentialsOf({ token, agentId, badge }: Presented): { keys: SwitchboardKeys; agentId: string } | { refused: "service-token" | "badge" } {
+  function credentialsOf({
+    token,
+    agentId,
+    badge,
+  }: Presented): { keys: SwitchboardKeys; agentId: string } | { refused: "service-token" | "badge" } {
     const keys = deps.threads() === null ? null : deps.keys();
     if (keys === null || token === null || !tokenMatches(keys.tokenHash(), token)) return { refused: "service-token" };
     if (agentId === null || badge === null || !badgeMatches(keys, agentId, badge)) return { refused: "badge" };
@@ -303,7 +334,11 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     const body = await readBody(req);
     if (body.kind === "too-large") return refuseEarly("body-too-large");
     const reads = deps.reads(paseo);
-    const presented: Presented = { token: bearer(req), agentId: header(req, "x-switchboard-agent"), badge: header(req, "x-switchboard-badge") };
+    const presented: Presented = {
+      token: bearer(req),
+      agentId: header(req, "x-switchboard-agent"),
+      badge: header(req, "x-switchboard-badge"),
+    };
     const identified = await identify(presented, reads);
     if ("refused" in identified) return refuseEarly(identified.refused);
     const { sender, keys, threads } = identified;
@@ -311,7 +346,14 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     return queue.run(sender.projectId, async () => {
       // Every request that passed the checks above counts, refused or not.
       const counted = rate.count(sender.projectId, deps.now().getTime());
-      const subject: RequestSubject = { route: routed.route, targetProject: null, thread: null, schedule: routed.schedule, textBytes: null, listed: null };
+      const subject: RequestSubject = {
+        route: routed.route,
+        targetProject: null,
+        thread: null,
+        schedule: routed.schedule,
+        textBytes: null,
+        listed: null,
+      };
       const ctx = contextFor(paseo, reads, sender, counted, keys.secret, threads, () => {
         const now = credentialsOf(presented);
         return "refused" in now ? now.refused : null;
@@ -319,7 +361,14 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       const answer = await ROUTES[routed.route](ctx, subject, body.bytes);
       return {
         response: answer.response,
-        line: requestText.identified(time, sender, subject, answer.response.status, answer.ok ? null : answer.reason, answer.detail),
+        line: requestText.identified(
+          time,
+          sender,
+          subject,
+          answer.response.status,
+          answer.ok ? null : answer.reason,
+          answer.detail,
+        ),
       };
     });
   }

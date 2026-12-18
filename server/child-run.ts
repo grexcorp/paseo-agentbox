@@ -127,7 +127,9 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
     child.stdout?.on("data", read(stdout));
     child.stderr?.on("data", read(stderr));
     child.on("error", (error: NodeJS.ErrnoException) => finish({ kind: "cannotStart", code: error.code }));
-    child.on("close", (code, signal) => finish({ kind: "exit", code, signal, stdout: stdout.text(), stderr: stderr.text() }));
+    child.on("close", (code, signal) =>
+      finish({ kind: "exit", code, signal, stdout: stdout.text(), stderr: stderr.text() }),
+    );
   });
   return { result, cancel: () => cancel() };
 }

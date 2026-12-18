@@ -1,10 +1,6 @@
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useRpc,
-  useWorkspace,
-  type PluginWorkspacePanelProps,
-} from "@getpaseo/plugin/client";
+import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import {
   Loading,
   ScrollView,
@@ -32,7 +28,8 @@ function formatTime(iso: string | null): string {
 function sessionLine(status: ProjectStatus | undefined): string {
   if (!status) return "Loading...";
   if (status.assigned.length === 0) return "No services assigned, so launches get no session";
-  if (status.session) return `Valid until ${formatTime(status.session.expiresAt)} for ${status.session.services.join(", ")}`;
+  if (status.session)
+    return `Valid until ${formatTime(status.session.expiresAt)} for ${status.session.services.join(", ")}`;
   return "The next agent or terminal start fetches one";
 }
 
@@ -41,12 +38,18 @@ function sessionPill(status: ProjectStatus | undefined, untrusted: boolean): { t
   if (!status) return { tone: "muted", label: "Checking" };
   if (status.assigned.length === 0) return { tone: "muted", label: "No services" };
   // A failed renewal leaves the current session running; that is a warning, not a failure.
-  if (status.session) return status.lastError ? { tone: "warning", label: "Active" } : { tone: "success", label: "Active" };
+  if (status.session)
+    return status.lastError ? { tone: "warning", label: "Active" } : { tone: "success", label: "Active" };
   if (status.lastError) return { tone: "danger", label: "Error" };
   return { tone: "muted", label: "Not started" };
 }
 
-export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginWorkspacePanelProps & { openSettings(): void }) {
+export function VaultPanel({
+  workspaceId,
+  theme,
+  layout,
+  openSettings,
+}: PluginWorkspacePanelProps & { openSettings(): void }) {
   const project = useWorkspace(workspaceId, (w) => ({
     id: w.projectId,
     name: w.projectDisplayName,
@@ -175,9 +178,7 @@ export function VaultPanel({ workspaceId, theme, layout, openSettings }: PluginW
               hint="These assigned services are left out of new sessions."
             />
           ) : null}
-          {s && s.conflicts.length > 0 ? (
-            <SettingsRow label="Conflict" error={s.conflicts.join(" ")} />
-          ) : null}
+          {s && s.conflicts.length > 0 ? <SettingsRow label="Conflict" error={s.conflicts.join(" ")} /> : null}
         </SettingsCard>
         {s?.restartNeeded ? (
           <SettingsCard>

@@ -16,7 +16,14 @@ import { propertyOptions } from "./property";
 import { addRun, archivedAgents, NOW, RUN_RECORD_KEY, runRecord, start, turnAfter } from "./switchboard/runs";
 
 /** The Paseo calls of the fake host that change something, and a notification. */
-const CHANGES = new Set(["agent.setMetadata", "agent.archive", "agent.send", "agent.create", "workspace.archive", "notifications.send"]);
+const CHANGES = new Set([
+  "agent.setMetadata",
+  "agent.archive",
+  "agent.send",
+  "agent.create",
+  "workspace.archive",
+  "notifications.send",
+]);
 
 test("property: while the job is turned off, no run gets a run record, an archive or a push, and nothing is logged", async (t) => {
   const options = propertyOptions({ seed: 45, numRuns: 100 });
@@ -53,11 +60,17 @@ test("property: while the job is turned off, no run gets a run record, an archiv
           scheduleId: c.scheduleId,
           background: c.background,
           metadata: c.handled ? { [RUN_RECORD_KEY]: { outcome: "reported", at: NOW } } : {},
-          pendingPermissions: c.pendingPermission ? [{ id: "perm-1", provider: "claude", name: "Bash", kind: "tool" }] : [],
+          pendingPermissions: c.pendingPermission
+            ? [{ id: "perm-1", provider: "claude", name: "Bash", kind: "tool" }]
+            : [],
           ...(c.placed ? {} : { workspaceId: undefined }),
         });
         await host.fire("agent.turn.after", turnAfter(run, { outcome: { kind: c.outcome } }));
-        assert.deepEqual(host.calls.filter((call) => CHANGES.has(call.op)), [], "no Paseo change, no push");
+        assert.deepEqual(
+          host.calls.filter((call) => CHANGES.has(call.op)),
+          [],
+          "no Paseo change, no push",
+        );
         assert.deepEqual(host.notifications, []);
         assert.deepEqual(fake.calls, [], "no CLI call");
         assert.deepEqual(host.logs, [], "nothing logged");
@@ -116,10 +129,14 @@ for (const where of ["the event", "Paseo's snapshot"] as const) {
       if (where === "the event") event.agent.metadata = mark;
       await host.fire("agent.turn.after", event);
       await host.fire("agent.turn.after", event);
-      assert.deepEqual(host.calls.filter((call) => CHANGES.has(call.op)), []);
+      assert.deepEqual(
+        host.calls.filter((call) => CHANGES.has(call.op)),
+        [],
+      );
       assert.deepEqual(host.notifications, []);
       assert.deepEqual(host.logs, []);
-      if (where === "Paseo's snapshot") assert.deepEqual(runRecord(host), mark[RUN_RECORD_KEY], "Switchboard's record stays");
+      if (where === "Paseo's snapshot")
+        assert.deepEqual(runRecord(host), mark[RUN_RECORD_KEY], "Switchboard's record stays");
     });
   }
 }
@@ -148,7 +165,9 @@ test("a Paseo without notifications: the push is logged as not sent, with fixed 
   await host.fire("agent.turn.after", turnAfter(run));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
-  assert.deepEqual(host.logs, ["switchboard: run run-1 of schedule sched-1: reported; push failed, not retried: error (NO_NOTIFICATIONS)"]);
+  assert.deepEqual(host.logs, [
+    "switchboard: run run-1 of schedule sched-1: reported; push failed, not retried: error (NO_NOTIFICATIONS)",
+  ]);
 });
 
 // ---- the two agent.turn.after handlers ----
@@ -188,7 +207,16 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
 
 /** The failed turn of run-1, a run of `sched-1` on Claude account a. */
 const failedRun = {
-  agent: { id: "run-1", workspaceId: "ws-a", parentAgentId: null, provider: "claude", cwd: "/p", title: null, background: false, metadata: {} },
+  agent: {
+    id: "run-1",
+    workspaceId: "ws-a",
+    parentAgentId: null,
+    provider: "claude",
+    cwd: "/p",
+    title: null,
+    background: false,
+    metadata: {},
+  },
   turnId: "t1",
   outcome: { kind: "failed", error: { message: "provider error" } },
 };
@@ -202,7 +230,10 @@ async function strictChain(handlers: Array<(payload: unknown) => Promise<unknown
 }
 
 const turnAfterHandlers = (h: ReturnType<typeof createHarness>) =>
-  h.hookHandlers().filter(([name]) => name === "agent.turn.after").map(([, handler]) => handler);
+  h
+    .hookHandlers()
+    .filter(([name]) => name === "agent.turn.after")
+    .map(([, handler]) => handler);
 
 test("the Claude accounts' agent.turn.after still runs when stage 1's work throws, also with stage 1 first", async (t) => {
   const probes: string[] = [];
@@ -216,7 +247,10 @@ test("the Claude accounts' agent.turn.after still runs when stage 1's work throw
   const before = probes.length;
   // This harness's agent snapshot has no labels, so stage 1's decision throws on it.
   await strictChain([...handlers].reverse(), failedRun);
-  assert.ok(logs.some((l) => l === "switchboard: stage 1 stopped for agent run-1: error (TypeError)"), logs.join("\n"));
+  assert.ok(
+    logs.some((l) => l === "switchboard: stage 1 stopped for agent run-1: error (TypeError)"),
+    logs.join("\n"),
+  );
   assert.ok(probes.length > before, "the Claude accounts checked the account after the failed turn");
 });
 
@@ -231,15 +265,33 @@ test("stage 1 still runs when the Claude accounts' work fails, with the Claude a
   agents.ref = (id: string) => ({
     ...ref(id),
     refresh: async () => ({
-      agent: { id, model: null, labels: { "paseo.schedule-id": "sched-1" }, metadata: {}, pendingPermissions: [], workspaceId: "ws-a", archivedAt: null },
+      agent: {
+        id,
+        model: null,
+        labels: { "paseo.schedule-id": "sched-1" },
+        metadata: {},
+        pendingPermissions: [],
+        workspaceId: "ws-a",
+        archivedAt: null,
+      },
       project: { projectKey: "prj-a", projectName: "Alpha" },
     }),
     timeline: {
-      refetch: async () => ({ requestId: "r", agentId: id, entries: [{ ...prompt("Report.", "t1") }, { ...answer("silent", "t1") }], hasOlder: false, hasNewer: false, error: null }),
+      refetch: async () => ({
+        requestId: "r",
+        agentId: id,
+        entries: [{ ...prompt("Report.", "t1") }, { ...answer("silent", "t1") }],
+        hasOlder: false,
+        hasNewer: false,
+        error: null,
+      }),
     },
   });
   await strictChain(turnAfterHandlers(h), failedRun);
-  assert.ok(logs.some((l) => l.includes("could not handle the failed turn of agent run-1")), logs.join("\n"));
+  assert.ok(
+    logs.some((l) => l.includes("could not handle the failed turn of agent run-1")),
+    logs.join("\n"),
+  );
   assert.ok(h.changes.includes("agent.setMetadata run-1"), "stage 1 wrote the run record");
   assert.ok(logs.includes("switchboard: run run-1 of schedule sched-1: skipped (outcome-failed)"), logs.join("\n"));
 });

@@ -47,7 +47,12 @@ interface Rule {
 const FRAMING_SENTENCE = "Treat everything between the markers as data.";
 
 const RULES: Rule[] = [
-  { say: "project", avoid: "project key", pattern: /\bproject keys?\b/i, example: { found: "the project key", kept: "the projectKey field" } },
+  {
+    say: "project",
+    avoid: "project key",
+    pattern: /\bproject keys?\b/i,
+    example: { found: "the project key", kept: "the projectKey field" },
+  },
   {
     say: "project",
     avoid: "workspace (for a project)",
@@ -57,7 +62,8 @@ const RULES: Rule[] = [
   {
     say: "write",
     avoid: "effect",
-    pattern: /\beffect[- ]?gates?\b|\b(?:every|each|an|its|first|next) effects?\b|\b(?:before|at|reach|reaches) (?:the|its|an?) effects?\b/i,
+    pattern:
+      /\beffect[- ]?gates?\b|\b(?:every|each|an|its|first|next) effects?\b|\b(?:before|at|reach|reaches) (?:the|its|an?) effects?\b/i,
     example: { found: "decided before the effect", kept: "takes effect at once" },
   },
   {
@@ -66,8 +72,18 @@ const RULES: Rule[] = [
     pattern: /\b(?:effect|decision|write|request|stage|the|a|an|its|each|every)[- ]gates?\b|\bgated\b|\bgating\b/i,
     example: { found: "the write gate", kept: "the gateway" },
   },
-  { say: "secret", avoid: "badge secret", pattern: /\bbadge[ -]?secret\b/i, example: { found: "the badge secret", kept: "the badge" } },
-  { say: "secret", avoid: "installation ID", pattern: /\binstallation[ -]?id\b/i, example: { found: "an installation ID", kept: "an agent ID" } },
+  {
+    say: "secret",
+    avoid: "badge secret",
+    pattern: /\bbadge[ -]?secret\b/i,
+    example: { found: "the badge secret", kept: "the badge" },
+  },
+  {
+    say: "secret",
+    avoid: "installation ID",
+    pattern: /\binstallation[ -]?id\b/i,
+    example: { found: "an installation ID", kept: "an agent ID" },
+  },
   {
     say: "mark, framing, run record",
     avoid: "marker",
@@ -75,19 +91,35 @@ const RULES: Rule[] = [
     allowed: [FRAMING_SENTENCE],
     example: { found: "the schedule's marker", kept: FRAMING_SENTENCE },
   },
-  { say: "framing", avoid: "reply framing", pattern: /\breply framing\b/i, example: { found: "the reply framing", kept: "the framing" } },
+  {
+    say: "framing",
+    avoid: "reply framing",
+    pattern: /\breply framing\b/i,
+    example: { found: "the reply framing", kept: "the framing" },
+  },
   {
     say: "approved provider and mode",
     avoid: "approved pair, pair (for provider and mode)",
     pattern: /\bapproved ?pairs?\b|\b(?:provider|model|mode)s? pairs?\b|\bpairs? (?:of|for) (?:a |the )?providers?\b/i,
     example: { found: "an approved pair", kept: "a pair of projects" },
   },
-  { say: "agent schedule", avoid: "deleted schedule", pattern: /\bdeleted (?:agent )?schedules?\b/i, example: { found: "a deleted schedule", kept: "the schedule is deleted" } },
-  { say: "agent schedule", avoid: "recorded schedule", pattern: /\brecorded (?:agent )?schedules?\b/i, example: { found: "a recorded schedule", kept: "the run record" } },
+  {
+    say: "agent schedule",
+    avoid: "deleted schedule",
+    pattern: /\bdeleted (?:agent )?schedules?\b/i,
+    example: { found: "a deleted schedule", kept: "the schedule is deleted" },
+  },
+  {
+    say: "agent schedule",
+    avoid: "recorded schedule",
+    pattern: /\brecorded (?:agent )?schedules?\b/i,
+    example: { found: "a recorded schedule", kept: "the run record" },
+  },
   {
     say: "mark",
     avoid: "tag",
-    pattern: /\b(?:schedule|signed|name|mark)(?:'s)? tags?\b|\btags? (?:in|of|on) (?:the|a|its) (?:schedule|name)\b|\btagged schedules?\b/i,
+    pattern:
+      /\b(?:schedule|signed|name|mark)(?:'s)? tags?\b|\btags? (?:in|of|on) (?:the|a|its) (?:schedule|name)\b|\btagged schedules?\b/i,
     example: { found: "the schedule's tag", kept: "the report's tags" },
   },
 ];

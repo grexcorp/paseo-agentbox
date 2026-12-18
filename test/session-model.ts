@@ -559,7 +559,15 @@ export class World {
   private createApi(s: Settings): InfisicalClient {
     const k = this.apis.length;
     const mock: MockName = s.infisicalUrl === this.mocks.B.url ? "B" : "A";
-    const rec: ApiRec = { k, instance: this.instance, settings: s, mock, made: this.tick(), firstUse: null, retired: null };
+    const rec: ApiRec = {
+      k,
+      instance: this.instance,
+      settings: s,
+      mock,
+      made: this.tick(),
+      firstUse: null,
+      retired: null,
+    };
     this.apis.push(rec);
     // A new connection is a connection change: every session of the ones before it must end. The
     // change began when the plugin retired the connection before it. The first connection after a
@@ -906,7 +914,16 @@ export class World {
         : kind === "terminal"
           ? [
               "terminal.create.before",
-              { workspaceId: ws, cwd: "/", source: "client", name: null, command: null, args: [], input: null, env: {} },
+              {
+                workspaceId: ws,
+                cwd: "/",
+                source: "client",
+                name: null,
+                command: null,
+                args: [],
+                input: null,
+                env: {},
+              },
             ]
           : ["command.run.before", { workspaceId: ws, cwd: "/", purpose: "setup", command: "true", env: {} }];
     // The hook asks for its time limit before its first wait.
@@ -1261,7 +1278,14 @@ export class World {
       }
       const keys = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
       const expected = buildEnv(
-        { proxyUrl: latest.proxyUrl, token: s.token, caFile: latest.caFile, gitUrls: latest.gitUrls, generalProxy: latest.generalProxy, hostKeys: keys },
+        {
+          proxyUrl: latest.proxyUrl,
+          token: s.token,
+          caFile: latest.caFile,
+          gitUrls: latest.gitUrls,
+          generalProxy: latest.generalProxy,
+          hostKeys: keys,
+        },
         {},
         {},
       ).env;
@@ -1339,7 +1363,8 @@ export class World {
     ];
     for (const s of this.sessions) secrets.push([`the token of session #${s.n}`, s.token]);
     let i = 0;
-    for (const m of Object.values(this.mocks)) for (const t of m.accessTokens) secrets.push([`access token #${++i}`, t]);
+    for (const m of Object.values(this.mocks))
+      for (const t of m.accessTokens) secrets.push([`access token #${++i}`, t]);
     const places: Array<{ where: string; text: string }> = [
       ...this.logs.map((text, n) => ({ where: `log line ${n + 1}`, text })),
       ...this.texts,
@@ -1380,7 +1405,8 @@ export class World {
           (l.error ? `refused` : s ? `session #${s.n}` : l.env ? "unknown token" : "no session"),
       );
     }
-    for (const o of this.ops) lines.push(`  op ${o.label}: ${o.start}..${o.end ?? "?"}${o.counts ? "" : " (does not count)"}`);
+    for (const o of this.ops)
+      lines.push(`  op ${o.label}: ${o.start}..${o.end ?? "?"}${o.counts ? "" : " (does not count)"}`);
     return lines.join("\n");
   }
 }
@@ -1401,7 +1427,9 @@ export function sameReachWays(entries: readonly string[], catalog: readonly Cata
     if (members.length === 0) continue;
     ways.push(tidy([...entries.filter((e) => !members.includes(e)), `bundle:${bundle}`]));
     if (entries.includes(`bundle:${bundle}`)) {
-      ways.push(tidy([...entries.filter((e) => e !== `bundle:${bundle}`), ...members.filter((m) => reach.includes(m))]));
+      ways.push(
+        tidy([...entries.filter((e) => e !== `bundle:${bundle}`), ...members.filter((m) => reach.includes(m))]),
+      );
     }
   }
   ways.push(tidy(reach));
@@ -1421,7 +1449,9 @@ function readSecretFileNow(label: string, path: string): string {
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    throw new Error(`Cannot read the ${label} file ${path} (${(error as NodeJS.ErrnoException).code ?? "unknown error"})`);
+    throw new Error(
+      `Cannot read the ${label} file ${path} (${(error as NodeJS.ErrnoException).code ?? "unknown error"})`,
+    );
   }
   const value = text.trim();
   if (!value) throw new Error(`The ${label} file ${path} is empty`);

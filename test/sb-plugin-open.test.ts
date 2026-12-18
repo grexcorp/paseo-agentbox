@@ -52,8 +52,20 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   (h.paseo.projects as { list: () => Promise<unknown> }).list = async () => ({
     requestId: "r",
     projects: [
-      { projectId: ALPHA, projectDisplayName: "Alpha", projectCustomName: null, projectRootPath: "/projects/alpha", projectKind: "git" },
-      { projectId: BETA, projectDisplayName: "Beta", projectCustomName: null, projectRootPath: "/projects/beta", projectKind: "git" },
+      {
+        projectId: ALPHA,
+        projectDisplayName: "Alpha",
+        projectCustomName: null,
+        projectRootPath: "/projects/alpha",
+        projectKind: "git",
+      },
+      {
+        projectId: BETA,
+        projectDisplayName: "Beta",
+        projectCustomName: null,
+        projectRootPath: "/projects/beta",
+        projectKind: "git",
+      },
     ],
   });
   h.setMessages(MESSAGES);
@@ -76,7 +88,10 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
       .update(JSON.stringify(["badge", agentId]))
       .digest("hex");
   /** Opens agent-1 in Alpha's workspace through every `agent.open.before` handler; the request as they left it. */
-  const open = () => h.runHook("agent.open.before", { request: openRequest({ agentId: "agent-1", workspaceId: "ws-a", env: { OTHER: "1" } }) });
+  const open = () =>
+    h.runHook("agent.open.before", {
+      request: openRequest({ agentId: "agent-1", workspaceId: "ws-a", env: { OTHER: "1" } }),
+    });
   return { h, logs, open, badgeOf };
 }
 

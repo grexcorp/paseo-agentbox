@@ -17,7 +17,15 @@ import {
 import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { createHost, openPart, spyKeys, startPart, type Host, type PartOptions, type StartedPart } from "./switchboard/harness";
+import {
+  createHost,
+  openPart,
+  spyKeys,
+  startPart,
+  type Host,
+  type PartOptions,
+  type StartedPart,
+} from "./switchboard/harness";
 import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
 import { freePort, openRequest, sha256 } from "./switchboard/stage2";
@@ -48,7 +56,13 @@ function manualLater() {
   };
 }
 
-async function started(t: TestContext, host: Host, settings: unknown = {}, deps: PartOptions["deps"] = {}, options: Partial<PartOptions> = {}) {
+async function started(
+  t: TestContext,
+  host: Host,
+  settings: unknown = {},
+  deps: PartOptions["deps"] = {},
+  options: Partial<PartOptions> = {},
+) {
   const part = await startPart(t, { host, settings, deps: { now: () => new Date(NOW), ...deps }, ...options });
   // The keys are open (or refused) once the token status answers.
   await host.rpc(tokenStatusRpc.name, {});
@@ -93,7 +107,11 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
         pairs: [{ fromProject: "prj-a", toProject: "prj-b", provider: "claude", model: "sonnet", mode: "plan" }],
         agentSchedules: { "prj-a": { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "plan" }] } },
       };
-      const { host, close } = await openPart({ settings, exec: fake.exec, deps: { now: () => new Date(NOW), later: timer.later } });
+      const { host, close } = await openPart({
+        settings,
+        exec: fake.exec,
+        deps: { now: () => new Date(NOW), later: timer.later },
+      });
       try {
         await until(() => timer.due > 0, "the first bind found the port taken and a retry is due");
         let runs = 0;
@@ -101,7 +119,10 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
           switch (event) {
             case "silent-run":
             case "report-run": {
-              const run = addRun(host, { id: `run-${++runs}`, says: event === "silent-run" ? "silent" : "The build failed on main." });
+              const run = addRun(host, {
+                id: `run-${++runs}`,
+                says: event === "silent-run" ? "silent" : "The build failed on main.",
+              });
               await host.fire("agent.turn.after", turnAfter(run));
               break;
             }
@@ -112,7 +133,9 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
               break;
             }
             case "token":
-              await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenWithoutJob().message });
+              await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), {
+                message: rpcError.tokenWithoutJob().message,
+              });
               break;
             case "delete":
               await assert.rejects(host.rpc(deleteAgentScheduleRpc.name, { id: "a0000001" }));
@@ -126,10 +149,18 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
               break;
           }
         }
-        const changes = host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
+        const changes = host.calls.filter(
+          (call) =>
+            !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(
+              call.op,
+            ),
+        );
         assert.deepEqual(changes, [], "no Paseo call but reads");
         assert.deepEqual(host.notifications, [], "no notification");
-        assert.ok(fake.calls.every((call) => call.argv[1] === "ls"), "the CLI ran only the schedule list");
+        assert.ok(
+          fake.calls.every((call) => call.argv[1] === "ls"),
+          "the CLI ran only the schedule list",
+        );
         assert.equal((await status(host)).state, "starting");
         const listener = await host.rpc(listenerStatusRpc.name, {});
         assert.equal(listener.code, "EADDRINUSE");
@@ -154,7 +185,12 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
   t.after(() => other.close().catch(() => undefined));
   const timer = manualLater();
   const host = createHost();
-  await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port }, { later: timer.later });
+  await started(
+    t,
+    host,
+    { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
+    { later: timer.later },
+  );
   await until(() => timer.due > 0, "a retry is due");
   for (let i = 0; i < 3; i++) {
     timer.runDue();
@@ -181,29 +217,46 @@ for (const held of [true, false]) {
       schedules: [{ scheduleId: "sched-1", push: true }],
       pairs: [{ fromProject: "prj-a", toProject: "prj-b", provider: "claude", model: "sonnet", mode: "plan" }],
     };
-    await started(t, host, settings, { later: timer.later }, {
-      seed: (data) => {
-        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-        writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
-        writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+    await started(
+      t,
+      host,
+      settings,
+      { later: timer.later },
+      {
+        seed: (data) => {
+          mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+          writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
+          writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+        },
       },
-    });
+    );
     assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: false, usable: false }, "the keys are refused");
-    await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
+    await until(
+      async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening",
+      "the settings applied",
+    );
 
     const taken = await status(host);
     assert.equal(taken.state, "keys-refused");
     const listener = await host.rpc(listenerStatusRpc.name, {});
     assert.equal(listener.reason, "keys-refused");
     // What to do is the Messages tab's phase (MT1); the line names no other plugin.
-    assert.equal(listener.text, "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set");
+    assert.equal(
+      listener.text,
+      "Not listening: the plugin's private folder cannot be used, so this plugin does none of the job while a listen address and port are set",
+    );
     assert.doesNotMatch(listener.text, /Switchboard/);
     const silent = addRun(host, { id: "run-1", says: "silent" });
     await host.fire("agent.turn.after", turnAfter(silent));
     const opened = await host.open(openRequest("agent-1"));
     assert.equal(opened.env.SWITCHBOARD_BADGE, undefined, "no badge");
-    await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), { message: rpcError.tokenWithoutJob().message });
-    const changes = host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
+    await assert.rejects(host.rpc(setTokenRpc.name, { token: "service-token-0123456789" }), {
+      message: rpcError.tokenWithoutJob().message,
+    });
+    const changes = host.calls.filter(
+      (call) =>
+        !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op),
+    );
     assert.deepEqual(changes, [], "no Paseo change: stage 1 does nothing either");
     assert.deepEqual(host.notifications, [], "no notification");
     assert.equal(timer.due, 0, "no retry: the part never binds the port");
@@ -214,14 +267,23 @@ for (const held of [true, false]) {
 test("MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard", async (t) => {
   const port = await freePort();
   const host = createHost();
-  await started(t, host, { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port }, {}, {
-    seed: (data) => {
-      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
-      writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+  await started(
+    t,
+    host,
+    { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port },
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+        writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
+        writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
+      },
     },
-  });
-  await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
+  );
+  await until(
+    async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening",
+    "the settings applied",
+  );
   assert.equal((await status(host)).state, "keys-refused");
   const listener = await host.rpc(listenerStatusRpc.name, {});
   assert.equal(listener.reason, "keys-refused");
@@ -236,18 +298,37 @@ test("TK4: with the count of thread replies refused and a listen target set, the
   const port = await freePort();
   const timer = manualLater();
   const host = createHost();
-  const settings = { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, schedules: [{ scheduleId: "sched-1", push: true }] };
-  await started(t, host, settings, { later: timer.later }, {
-    seed: (data) => {
-      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
+  const settings = {
+    activeIn: "agent-vault",
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: port,
+    schedules: [{ scheduleId: "sched-1", push: true }],
+  };
+  await started(
+    t,
+    host,
+    settings,
+    { later: timer.later },
+    {
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+        writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
+      },
     },
-  });
-  await until(async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening", "the settings applied");
+  );
+  await until(
+    async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening",
+    "the settings applied",
+  );
   assert.equal((await status(host)).state, "keys-refused");
   assert.equal((await host.rpc(listenerStatusRpc.name, {})).reason, "store-refused");
   await host.fire("agent.turn.after", turnAfter(addRun(host, { id: "run-1", says: "silent" })));
-  const changes = () => host.calls.filter((call) => !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op));
+  const changes = () =>
+    host.calls.filter(
+      (call) =>
+        !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op),
+    );
   assert.deepEqual(changes(), [], "no Paseo change: stage 1 does nothing either");
   assert.equal(timer.due, 0, "no retry: the part never binds the port");
   assert.equal(await bindable(port), true, "the part opened no port");
@@ -308,7 +389,11 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
   const unread = await status(host);
   assert.equal(unread.state, "unread");
   await status(host);
-  assert.equal(host.logs.filter((line) => line.includes(`${jobStatusRpc.name} failed`)).length, 1, host.logs.join("\n"));
+  assert.equal(
+    host.logs.filter((line) => line.includes(`${jobStatusRpc.name} failed`)).length,
+    1,
+    host.logs.join("\n"),
+  );
   assert.equal(await bindable(port), false, "the part still holds the port");
   host.fail.settingsRead = false;
   assert.equal((await status(host)).state, "active");
@@ -394,7 +479,11 @@ test("SL5: a Turn Off saved while token.set waits in the keys' queue behind anot
     keys.writes.map((w) => w.names),
     [["fingerprint", "token-sha256"]],
   );
-  assert.equal(keyFile(host, "token-sha256"), sha256("the-first-token"), "the first token's hash, not the refused one's");
+  assert.equal(
+    keyFile(host, "token-sha256"),
+    sha256("the-first-token"),
+    "the first token's hash, not the refused one's",
+  );
 });
 
 /** A project ID as the settings hold one. */
@@ -404,7 +493,13 @@ const text = fc.string({ maxLength: 12 });
 /** Any messages document Paseo can hold, as raw values the schema reads (defaults and leniency included). */
 const rawDocument = fc.record(
   {
-    schedules: fc.array(fc.record({ scheduleId: text, push: fc.boolean(), since: fc.oneof(text, fc.integer()) }, { requiredKeys: ["scheduleId"] }), { maxLength: 3 }),
+    schedules: fc.array(
+      fc.record(
+        { scheduleId: text, push: fc.boolean(), since: fc.oneof(text, fc.integer()) },
+        { requiredKeys: ["scheduleId"] },
+      ),
+      { maxLength: 3 },
+    ),
     pushLanguage: fc.constantFrom("en", "de"),
     stage2Enabled: fc.boolean(),
     listenAddress: fc.option(fc.constantFrom("127.0.0.1", "192.0.2.10", "", "::1")),
@@ -412,11 +507,24 @@ const rawDocument = fc.record(
     agentAddress: fc.option(fc.constantFrom("http://192.0.2.10:17400", "not an address")),
     allowSameProject: fc.dictionary(projectId, fc.oneof(fc.boolean(), text)),
     pairs: fc.array(
-      fc.record({ fromProject: projectId, toProject: projectId, provider: text, model: text, mode: text, archiveWhenDone: fc.oneof(fc.boolean(), text) }, { requiredKeys: ["fromProject", "toProject", "provider", "model"] }),
+      fc.record(
+        {
+          fromProject: projectId,
+          toProject: projectId,
+          provider: text,
+          model: text,
+          mode: text,
+          archiveWhenDone: fc.oneof(fc.boolean(), text),
+        },
+        { requiredKeys: ["fromProject", "toProject", "provider", "model"] },
+      ),
       { maxLength: 3 },
     ),
     rateLimitPerHour: fc.integer({ min: 1, max: 1000 }),
-    agentSchedules: fc.dictionary(projectId, fc.oneof(fc.record({ enabled: fc.boolean(), cap: fc.integer({ min: 0, max: 30 }) }, { requiredKeys: [] }), text)),
+    agentSchedules: fc.dictionary(
+      projectId,
+      fc.oneof(fc.record({ enabled: fc.boolean(), cap: fc.integer({ min: 0, max: 30 }) }, { requiredKeys: [] }), text),
+    ),
     silentConfirmed: fc.dictionary(text, text, { maxKeys: 3 }),
     activeIn: fc.constantFrom("not-here", "agent-vault", null),
     messagesService: fc.option(fc.constantFrom("web-shop", "research-notes")),

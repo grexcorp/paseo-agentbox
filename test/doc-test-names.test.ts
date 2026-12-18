@@ -39,9 +39,14 @@ export function testNames(file: string, source: string): Named[] {
   for (const node of nodesIn(parseSource(file, source))) {
     if (!ts.isCallExpression(node) || node.arguments.length < 2) continue;
     const callee = node.expression;
-    const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
+    const name = ts.isIdentifier(callee)
+      ? callee.text
+      : ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : null;
     const last = node.arguments[node.arguments.length - 1]!;
-    if (name === null || !TEST_CALLS.has(name) || !(ts.isArrowFunction(last) || ts.isFunctionExpression(last))) continue;
+    if (name === null || !TEST_CALLS.has(name) || !(ts.isArrowFunction(last) || ts.isFunctionExpression(last)))
+      continue;
     const first = node.arguments[0]!;
     if (ts.isStringLiteralLike(first)) out.push({ file, exact: first.text });
     else if (ts.isTemplateExpression(first)) {
@@ -99,7 +104,9 @@ export function quotesIn(text: string, where: string, isName: (name: string) => 
   out.forEach((quote, i) => {
     quote.files = ahead;
     const between = text.slice(quote.end, out[i + 1]?.open ?? text.length);
-    const after = /^ (?:\(((?:`test\/[^`\s]+\.test\.ts`(?:, | and )?)+)\)|in (`test\/[^`\s]+\.test\.ts`)(?!:))/.exec(between);
+    const after = /^ (?:\(((?:`test\/[^`\s]+\.test\.ts`(?:, | and )?)+)\)|in (`test\/[^`\s]+\.test\.ts`)(?!:))/.exec(
+      between,
+    );
     if (after) {
       quote.files = [...(after[1] ?? after[2]!).matchAll(FILE)].map((m) => m[1]!);
     }
@@ -118,7 +125,12 @@ const headingsOf = (lines: string[]) => lines.filter((l) => l.startsWith("#")).m
  * and those of its prose, every line but a heading, an invariant's text and its list. A quote that starts a heading
  * of `headings` (the page's own, or those of all the invariants' pages) is a section's name.
  */
-function quotedNames(lines: string[], page: string, isName: (name: string) => boolean, headings = headingsOf(lines)): Quote[] {
+function quotedNames(
+  lines: string[],
+  page: string,
+  isName: (name: string) => boolean,
+  headings = headingsOf(lines),
+): Quote[] {
   const listed = headedLists(lines, page, TESTS);
   const out = listed.flatMap((s) => s.items).flatMap((i) => quotesIn(i.text, i.where, isName, true));
   const inSection = (i: number) => listed.some((s) => i >= s.first && i < s.end);
@@ -221,7 +233,11 @@ export function knownClasses(lines: string[], page: string): Array<{ where: stri
  * first word, with its test list.
  */
 export function invariants(lines: string[], page: string): Array<{ where: string; id: string; items: Item[] }> {
-  return headedLists(lines, page, TESTS).map(({ where, heading, items }) => ({ where, id: heading.split(" ")[0]!, items }));
+  return headedLists(lines, page, TESTS).map(({ where, heading, items }) => ({
+    where,
+    id: heading.split(" ")[0]!,
+    items,
+  }));
 }
 
 /** The invariants' index, and the folder of their areas' files. */
@@ -315,9 +331,17 @@ test("every test name docs/invariants.md and docs/invariants/ quote is a test's 
   assert.ok(PAGES.length > 20, `reads the areas' files (${PAGES.length - 1})`);
   const all = PAGES.flatMap(([page, lines]) => invariants(lines, page));
   assert.ok(all.length > 200, `reads the invariants (${all.length})`);
-  assert.deepEqual(all.filter((s) => s.items.length === 0).map((s) => s.where), [], "every invariant names its tests");
+  assert.deepEqual(
+    all.filter((s) => s.items.length === 0).map((s) => s.where),
+    [],
+    "every invariant names its tests",
+  );
   const ids = all.map((s) => s.id);
-  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "each ID heads one invariant");
+  assert.deepEqual(
+    ids.filter((id, i) => ids.indexOf(id) !== i),
+    [],
+    "each ID heads one invariant",
+  );
   const headings = PAGES.flatMap(([, lines]) => headingsOf(lines));
   const quotes = PAGES.flatMap(([page, lines]) => quotedNames(lines, page, isTestName, headings));
   assert.ok(quotes.length > 1000, `reads the quoted names (${quotes.length})`);
@@ -325,12 +349,17 @@ test("every test name docs/invariants.md and docs/invariants/ quote is a test's 
 });
 
 test("docs/invariants.md and docs/invariants/ stand in lines of at most 400 characters, so two changes to one invariant merge line by line", () => {
-  const long = PAGES.flatMap(([page, lines]) => lines.flatMap((l, i) => (l.length > 400 ? [`${page}:${i + 1}: ${l.length}`] : [])));
+  const long = PAGES.flatMap(([page, lines]) =>
+    lines.flatMap((l, i) => (l.length > 400 ? [`${page}:${i + 1}: ${l.length}`] : [])),
+  );
   assert.deepEqual(long, []);
 });
 
 test("no page outside docs/invariants/ names an area's file, so a reference names an invariant by its ID alone", () => {
-  assert.deepEqual(referringFiles().flatMap(([file, text]) => areaPathProblems(text, file)), []);
+  assert.deepEqual(
+    referringFiles().flatMap(([file, text]) => areaPathProblems(text, file)),
+    [],
+  );
 });
 
 test("every ID a page writes after the word invariant or invariants is a ### heading in docs/invariants/", () => {
@@ -338,18 +367,28 @@ test("every ID a page writes after the word invariant or invariants is a ### hea
   const files = referringFiles();
   const named = files.flatMap(([file, text]) => invariantIdProblems(text, file, new Set())).length;
   assert.ok(named > 50, `reads the IDs written after the word (${named})`);
-  assert.deepEqual(files.flatMap(([file, text]) => invariantIdProblems(text, file, held)), []);
+  assert.deepEqual(
+    files.flatMap(([file, text]) => invariantIdProblems(text, file, held)),
+    [],
+  );
 });
 
 test("the reader of test lists refuses a second list in one section and an item after the list ended", () => {
   const head = ["### X1", "", "**Test:**", "", '- "a"', "", 'Prose "wrong".', ""];
   assert.throws(() => invariants([...head, "**Tests:**", "", '- "b"'], "P"), /P:9: a second list in one section/);
-  assert.throws(() => invariants([...head, '- "c" (`test/wrong.test.ts`)'], "P"), /P:9: a list item after the section's list ended/);
-  assert.deepEqual(invariants([...head, "### X2", "", "**Test:**", "", '- "d"'], "P").map((s) => s.items.length), [1, 1]);
+  assert.throws(
+    () => invariants([...head, '- "c" (`test/wrong.test.ts`)'], "P"),
+    /P:9: a list item after the section's list ended/,
+  );
+  assert.deepEqual(
+    invariants([...head, "### X2", "", "**Test:**", "", '- "d"'], "P").map((s) => s.items.length),
+    [1, 1],
+  );
 });
 
 test("the check of docs/invariants/ reads each invariant's test list and the prose, not an invariant's own text", () => {
-  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
+  const own =
+    "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   const page = [
     "## A part",
     "",
@@ -363,7 +402,7 @@ test("the check of docs/invariants/ reads each invariant's test list and the pro
     "",
     "- model",
     `- "${own}" (\`test/doc-test-names.test.ts\`)`,
-    "- in `test/sources.test.ts`: \"the check",
+    '- in `test/sources.test.ts`: "the check',
     '  of nothing"',
     "",
     "### X2",
@@ -403,7 +442,11 @@ test("the check of docs/invariants/ reads each invariant's test list and the pro
 test("every test name a Covered by list of CONTRIBUTING.md's Known classes quotes is a test's name in test/", () => {
   const classes = knownClasses(readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n"), "CONTRIBUTING.md");
   assert.ok(classes.length > 30, `reads the classes (${classes.length})`);
-  assert.deepEqual(classes.filter((c) => c.items.length === 0).map((c) => c.where), [], "every class names what covers it");
+  assert.deepEqual(
+    classes.filter((c) => c.items.length === 0).map((c) => c.where),
+    [],
+    "every class names what covers it",
+  );
   const quotes = classes.flatMap((c) => c.items).flatMap((i) => quotesIn(i.text, i.where, isTestName, true));
   assert.ok(quotes.length > 170, `reads the quoted names (${quotes.length})`);
   assert.deepEqual(problems(quotes), []);
@@ -412,12 +455,15 @@ test("every test name a Covered by list of CONTRIBUTING.md's Known classes quote
 test("CONTRIBUTING.md's Known classes stand in lines of at most 400 characters, so two changes to one class merge line by line", () => {
   const lines = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8").split("\n");
   const { first, last } = section(lines, "Known classes");
-  const long = lines.slice(first, last).flatMap((l, i) => (l.length > 400 ? [`CONTRIBUTING.md:${first + i + 1}: ${l.length}`] : []));
+  const long = lines
+    .slice(first, last)
+    .flatMap((l, i) => (l.length > 400 ? [`CONTRIBUTING.md:${first + i + 1}: ${l.length}`] : []));
   assert.deepEqual(long, []);
 });
 
 test("the check of Known classes reads each class's Covered by list, an item's continued lines too, and nothing past the section", () => {
-  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
+  const own =
+    "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   const page = [
     "## Known classes",
     "",
@@ -449,13 +495,23 @@ test("the check of Known classes reads each class's Covered by list, an item's c
   assert.deepEqual(
     classes.map((c) => [c.where, c.items.map((i) => [i.where, i.text])]),
     [
-      ["P:3", [["P:9", `"${own}" (\`test/doc-test-names.test.ts\`)`], ["P:10", 'in `test/sources.test.ts`: "the check of nothing"']]],
+      [
+        "P:3",
+        [
+          ["P:9", `"${own}" (\`test/doc-test-names.test.ts\`)`],
+          ["P:10", 'in `test/sources.test.ts`: "the check of nothing"'],
+        ],
+      ],
       ["P:13", []],
       ["P:15", [["P:19", "B1"]]],
     ],
   );
   const quotes = classes.flatMap((c) => c.items).flatMap((i) => quotesIn(i.text, i.where, isTestName, true));
-  assert.deepEqual(problems(quotes), ['P:10: no test is named "the check of nothing"'], "a name no test has, in a list item");
+  assert.deepEqual(
+    problems(quotes),
+    ['P:10: no test is named "the check of nothing"'],
+    "a name no test has, in a list item",
+  );
 });
 
 test("the check of quoted test names reads test calls, templates, quotes within names and the file a list item names", () => {
@@ -470,12 +526,26 @@ test("the check of quoted test names reads test calls, templates, quotes within 
   ].join("\n");
   const found = testNames("test/x.test.ts", source);
   const is = (name: string) => found.some((n) => names(n, name));
-  assert.ok(is("plain name") && is("a subtest") && is("P1: a hook under way when the stop begins does nothing (agent.open.before)"));
-  assert.ok(!is("not a test") && !is("not a test either") && !is("P1: a hook under way when the stop begins does nothing"));
+  assert.ok(
+    is("plain name") &&
+      is("a subtest") &&
+      is("P1: a hook under way when the stop begins does nothing (agent.open.before)"),
+  );
+  assert.ok(
+    !is("not a test") && !is("not a test either") && !is("P1: a hook under way when the stop begins does nothing"),
+  );
   assert.ok(!is("x: y (z)"), "a template mostly of placeholders fits no name");
-  assert.ok(is("P1: a hook under way when the stop begins … (…)") && is("P1: a hook under way when the stop begins does nothing (...)"), "an ellipsis stands for any text");
-  assert.ok(!is("plain …") && !is("P1: a hook under way when the stop begins … (x) more"), "a name with an ellipsis has text of its own and fits a test");
-  const item = '"plain name", "the Switchboard part says "mark, framing", not "marker"" (`test/x.test.ts`), "a subtest" in `test/y.test.ts`; in `test/z.test.ts`: "gone"';
+  assert.ok(
+    is("P1: a hook under way when the stop begins … (…)") &&
+      is("P1: a hook under way when the stop begins does nothing (...)"),
+    "an ellipsis stands for any text",
+  );
+  assert.ok(
+    !is("plain …") && !is("P1: a hook under way when the stop begins … (x) more"),
+    "a name with an ellipsis has text of its own and fits a test",
+  );
+  const item =
+    '"plain name", "the Switchboard part says "mark, framing", not "marker"" (`test/x.test.ts`), "a subtest" in `test/y.test.ts`; in `test/z.test.ts`: "gone"';
   assert.deepEqual(
     quotesIn(item, "item", is, true).map((q) => [q.name, q.files.join()]),
     [
@@ -490,9 +560,14 @@ test("the check of quoted test names reads test calls, templates, quotes within 
     ["test/z.test.ts", "test/z.test.ts"],
     "a file named before the first quote",
   );
-  const own = "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
+  const own =
+    "the check of quoted test names reads test calls, templates, quotes within names and the file a list item names";
   assert.deepEqual(problems([{ where: "here", name: own, files: ["test/doc-test-names.test.ts"] }]), []);
-  assert.equal(problems([{ where: "here", name: own, files: ["test/sources.test.ts"] }]).length, 1, "a test in another file than the one named");
+  assert.equal(
+    problems([{ where: "here", name: own, files: ["test/sources.test.ts"] }]).length,
+    1,
+    "a test in another file than the one named",
+  );
   assert.equal(problems([{ where: "here", name: `${own}.`, files: [] }]).length, 1, "a name no test has");
 });
 
@@ -501,15 +576,29 @@ test("no page outside docs/invariants/ names an area's file: not the index's int
   const filled = (text: string) => text.replaceAll("AREA/", "docs/invariants/").replaceAll("LINK/", "invariants/");
   const cases: Array<[string, string, string[]]> = [
     ["F.ts", "const a = 1; // see AREA/stop.md P1", ["F.ts:1: names AREA/stop.md; name the invariant's ID instead"]],
-    ["F.md", "The rule\n([invariants](LINK/look.md#l9)) says so.", ["F.md:2: names LINK/look.md; name the invariant's ID instead"]],
-    ["docs/invariants.md", "- [Stop](LINK/stop.md)\nSee (`AREA/stop.md`).", ["docs/invariants.md:2: names AREA/stop.md; name the invariant's ID instead"]],
+    [
+      "F.md",
+      "The rule\n([invariants](LINK/look.md#l9)) says so.",
+      ["F.md:2: names LINK/look.md; name the invariant's ID instead"],
+    ],
+    [
+      "docs/invariants.md",
+      "- [Stop](LINK/stop.md)\nSee (`AREA/stop.md`).",
+      ["docs/invariants.md:2: names AREA/stop.md; name the invariant's ID instead"],
+    ],
     ["AREA/look.md", "As AREA/stop.md says.", []],
     ["F.md", "See the index, docs/invariants.md, and AREA/.", []],
-    ["CHANGELOG.md", "## Unreleased\n\n- A, AREA/stop.md.\n\n## 1.0.0\n\n- B, AREA/stop.md.", ["CHANGELOG.md:3: names AREA/stop.md; name the invariant's ID instead"]],
+    [
+      "CHANGELOG.md",
+      "## Unreleased\n\n- A, AREA/stop.md.\n\n## 1.0.0\n\n- B, AREA/stop.md.",
+      ["CHANGELOG.md:3: names AREA/stop.md; name the invariant's ID instead"],
+    ],
   ];
   const wrong = cases.flatMap(([page, text, expected]) => {
     const found = areaPathProblems(filled(text), filled(page));
-    return JSON.stringify(found) === JSON.stringify(expected.map(filled)) ? [] : [`${text} -> ${JSON.stringify(found)}`];
+    return JSON.stringify(found) === JSON.stringify(expected.map(filled))
+      ? []
+      : [`${text} -> ${JSON.stringify(found)}`];
   });
   assert.deepEqual(wrong, []);
 });
@@ -522,13 +611,22 @@ test("every ID after the word invariant or invariants is an invariant's heading,
     ["F.ts", "// INV P1 and INV A4-stale; the INV's text, S3 and ZZ8.", []],
     ["F.ts", "// INV ZZ9.", ["F.ts:1: INV ZZ9 is no ### heading in docs/invariants/"]],
     ["F.ts", "const a = 1; // INVs P1, P2 and ZZ9", ["F.ts:1: INV ZZ9 is no ### heading in docs/invariants/"]],
-    ["F.md", "The INVs P1, P2, and ZZ7 to ZZ9 hold.", ["F.md:1: INV ZZ7 is no ### heading in docs/invariants/", "F.md:1: INV ZZ9 is no ### heading in docs/invariants/"]],
+    [
+      "F.md",
+      "The INVs P1, P2, and ZZ7 to ZZ9 hold.",
+      [
+        "F.md:1: INV ZZ7 is no ### heading in docs/invariants/",
+        "F.md:1: INV ZZ9 is no ### heading in docs/invariants/",
+      ],
+    ],
     ["F.ts", "/*\n * The INVs P1,\n * ZZ9 or C1.\n */", ["F.ts:3: INV ZZ9 is no ### heading in docs/invariants/"]],
     ["F.ts", "// XNVs C1-ZZ6.", ["F.ts:1: INV ZZ6 is no ### heading in docs/invariants/"]],
   ];
   const wrong = cases.flatMap(([page, text, expected]) => {
     const found = invariantIdProblems(filled(text), page, held);
-    return JSON.stringify(found) === JSON.stringify(expected.map(filled)) ? [] : [`${text} -> ${JSON.stringify(found)}`];
+    return JSON.stringify(found) === JSON.stringify(expected.map(filled))
+      ? []
+      : [`${text} -> ${JSON.stringify(found)}`];
   });
   assert.deepEqual(wrong, []);
 });

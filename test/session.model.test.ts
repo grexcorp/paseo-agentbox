@@ -69,7 +69,10 @@ const entriesArb = (minLength: number) =>
   fc.uniqueArray(
     fc.oneof(
       { weight: 3, arbitrary: fc.constantFrom("bundle:core", "bundle:extra") },
-      { weight: 2, arbitrary: fc.constantFrom(...ENTRY_POOL.filter((e) => !e.startsWith("bundle:") || e === "bundle:gone")) },
+      {
+        weight: 2,
+        arbitrary: fc.constantFrom(...ENTRY_POOL.filter((e) => !e.startsWith("bundle:") || e === "bundle:gone")),
+      },
     ),
     { minLength, maxLength: 3 },
   );

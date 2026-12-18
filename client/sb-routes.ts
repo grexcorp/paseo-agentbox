@@ -25,11 +25,17 @@ export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
  */
 export type ListenerFit = "matches" | "moving" | "retrying" | "settled";
 
-export function listenerFit(values: Pick<Settings, "stage2Enabled" | "listenAddress" | "listenPort">, listener: ListenerStatus, jobHere: boolean): ListenerFit {
+export function listenerFit(
+  values: Pick<Settings, "stage2Enabled" | "listenAddress" | "listenPort">,
+  listener: ListenerStatus,
+  jobHere: boolean,
+): ListenerFit {
   if (listener.state === "pending") return "moving";
   const { listenAddress, listenPort } = values;
-  const asked = jobHere && values.stage2Enabled && listenAddress !== null && listenAddress !== "" && listenPort !== null;
-  if (listener.state === "listening") return asked && listener.address === listenAddress && listener.port === listenPort ? "matches" : "moving";
+  const asked =
+    jobHere && values.stage2Enabled && listenAddress !== null && listenAddress !== "" && listenPort !== null;
+  if (listener.state === "listening")
+    return asked && listener.address === listenAddress && listener.port === listenPort ? "matches" : "moving";
   if (!asked) return "settled";
   if (listener.state !== "not-listening" || listener.reason === "missing") return "moving";
   return listener.reason === "bind-failed" && bindRetried(listener.code) ? "retrying" : "settled";
@@ -43,7 +49,8 @@ export const ROUTE_TEXTS = {
   incomplete: "The rule of this route is incomplete.",
   notReceived: "Messages aren't received now.",
   /** A project of the route without the messages service: its agents can't reach the listener. */
-  lacking: (project: string, service: string) => `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
+  lacking: (project: string, service: string) =>
+    `${project} doesn't have the ${service} service, so its agents can't send or answer messages.`,
 } as const;
 
 /**
@@ -78,7 +85,11 @@ export function notesIndex(notes: Known<PairNotes>): (rule: PairRule) => Known<r
   const byRule = new Map<string, readonly string[]>();
   for (const checked of notes.value) {
     const key = ruleKey(checked.rule);
-    if (!byRule.has(key)) byRule.set(key, checked.notes.map((note) => note.text));
+    if (!byRule.has(key))
+      byRule.set(
+        key,
+        checked.notes.map((note) => note.text),
+      );
   }
   return (rule) => ({ state: "read", value: byRule.get(ruleKey(rule)) ?? [] });
 }
@@ -129,7 +140,11 @@ export interface RouteServices {
  * A project of `rule` whose entries name neither the messages service nor a bundle (which may hold it: the bundles'
  * services are not read here), by its name, with the service's; null when none does or no messages service is chosen.
  */
-function lackingOf(values: Settings, rule: PairRule, services: RouteServices): { project: string; service: string } | null {
+function lackingOf(
+  values: Settings,
+  rule: PairRule,
+  services: RouteServices,
+): { project: string; service: string } | null {
   const service = values.messagesService;
   if (service === null) return null;
   for (const id of new Set([rule.fromProject, rule.toProject])) {
@@ -155,11 +170,19 @@ export function lacksService(vault: VaultSettings, projectId: string, service: s
  * be read never counts as working. `pairs`: the rules of `values` per pair, made once per view by a caller that asks for
  * every route.
  */
-export function routeState(values: Settings, rule: PairRule, reads: RouteReads, pairs: PairIndex = new PairIndex(values)): RouteState {
+export function routeState(
+  values: Settings,
+  rule: PairRule,
+  reads: RouteReads,
+  pairs: PairIndex = new PairIndex(values),
+): RouteState {
   const R = ROUTE_TEXTS;
   const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
   const { away } = reads;
-  if (away !== null) return away.word === "Checking" || away.word === "Unknown" ? { tone: "muted", word: away.word, reason: null, unread: "jobStatus" } : { tone: "muted", word: away.word, reason: away.reason };
+  if (away !== null)
+    return away.word === "Checking" || away.word === "Unknown"
+      ? { tone: "muted", word: away.word, reason: null, unread: "jobStatus" }
+      : { tone: "muted", word: away.word, reason: away.reason };
   if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);
@@ -168,11 +191,15 @@ export function routeState(values: Settings, rule: PairRule, reads: RouteReads, 
   }
   const { listener, notes } = reads;
   // The Agent Vault document is needed only to check a chosen messages service.
-  const services: Known<RouteServices | null> = values.messagesService === null ? { state: "read", value: null } : reads.services;
+  const services: Known<RouteServices | null> =
+    values.messagesService === null ? { state: "read", value: null } : reads.services;
   /** The first read in that state, called only when one is. */
-  const first = (state: "reading" | "failed"): RouteRead => (listener.state === state ? "listener" : notes.state === state ? "notes" : "services");
-  if (listener.state === "reading" || notes.state === "reading" || services.state === "reading") return { tone: "muted", word: "Checking", reason: null, unread: first("reading") };
-  if (listener.state === "failed" || notes.state === "failed" || services.state === "failed") return { tone: "muted", word: "Unknown", reason: null, unread: first("failed") };
+  const first = (state: "reading" | "failed"): RouteRead =>
+    listener.state === state ? "listener" : notes.state === state ? "notes" : "services";
+  if (listener.state === "reading" || notes.state === "reading" || services.state === "reading")
+    return { tone: "muted", word: "Checking", reason: null, unread: first("reading") };
+  if (listener.state === "failed" || notes.state === "failed" || services.state === "failed")
+    return { tone: "muted", word: "Unknown", reason: null, unread: first("failed") };
   // Not yet what the document asks (not known yet, or a change the part applies a moment later): as still read.
   const fit = listenerFit(values, listener.value, true);
   if (fit === "moving") return { tone: "muted", word: "Checking", reason: null, unread: "listener" };

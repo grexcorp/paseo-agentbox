@@ -45,7 +45,10 @@ const DAYS: Bounds = { min: 1, max: 31 };
 const MONTHS: Bounds = { min: 1, max: 12 };
 const WEEKDAYS: Bounds = { min: 0, max: 6 };
 
-type Part = { kind: "number"; value: number } | { kind: "star"; step: number | null } | { kind: "range"; from: number; to: number; step: number | null };
+type Part =
+  | { kind: "number"; value: number }
+  | { kind: "star"; step: number | null }
+  | { kind: "range"; from: number; to: number; step: number | null };
 
 interface Field {
   text: string;
@@ -107,9 +110,15 @@ function field(bounds: Bounds, weights: Weights, number = fc.integer(bounds)) {
 }
 
 /** Hours near the changes of summer time come up more often. */
-const hour = fc.oneof({ arbitrary: fc.integer({ min: 0, max: 3 }), weight: 2 }, { arbitrary: fc.integer(HOURS), weight: 2 });
+const hour = fc.oneof(
+  { arbitrary: fc.integer({ min: 0, max: 3 }), weight: 2 },
+  { arbitrary: fc.integer(HOURS), weight: 2 },
+);
 /** Days of month that some months lack come up more often. */
-const dayOfMonth = fc.oneof({ arbitrary: fc.constantFrom(1, 28, 29, 30, 31), weight: 1 }, { arbitrary: fc.integer(DAYS), weight: 2 });
+const dayOfMonth = fc.oneof(
+  { arbitrary: fc.constantFrom(1, 28, 29, 30, 31), weight: 1 },
+  { arbitrary: fc.integer(DAYS), weight: 2 },
+);
 
 const cron = fc.tuple(
   field(MINUTES, { number: 10, star: 2, range: 1, step: 3, list: 2 }),
@@ -151,7 +160,12 @@ function wallClock(timeZone: string | undefined) {
 }
 
 /** The minutes the expression matches, from the first whole minute after `fromMs` up to and including `untilMs`. */
-function runTimes([minute, hourField, day, month, weekday]: Cron, timeZone: string | undefined, fromMs: number, untilMs: number): number[] {
+function runTimes(
+  [minute, hourField, day, month, weekday]: Cron,
+  timeZone: string | undefined,
+  fromMs: number,
+  untilMs: number,
+): number[] {
   const read = wallClock(timeZone);
   const either = !(day.wildcard || weekday.wildcard);
   const runs: number[] = [];
@@ -185,7 +199,12 @@ function twice(runs: readonly number[], timeZone: string | undefined): boolean {
  * earliest moment the schedule can expire, whatever runs follow; else too close when two of the runs
  * up to the expiry plus the CLI's time limit (`runs`, in order) are closer than the minimum.
  */
-function verdict(runs: readonly number[], now: number, expiry: number, minIntervalMinutes: number): "ok" | "too-close" | "never" {
+function verdict(
+  runs: readonly number[],
+  now: number,
+  expiry: number,
+  minIntervalMinutes: number,
+): "ok" | "too-close" | "never" {
   const first = runs[0];
   if (first === undefined || first >= now + expiry * 1000) return "never";
   const smallest = smallestGap(runs);
@@ -254,7 +273,10 @@ function changesOf(timeZone: string | undefined): number[] {
 // ---------------------------------------------------------------------------------------------
 // A case: rules, expiry, time zone and the moment of the request.
 
-const maxExpiryDays = fc.oneof({ arbitrary: fc.constantFrom(1, 2, 3, 7, 14, 30, 90), weight: 3 }, { arbitrary: fc.integer({ min: 1, max: 90 }), weight: 1 });
+const maxExpiryDays = fc.oneof(
+  { arbitrary: fc.constantFrom(1, 2, 3, 7, 14, 30, 90), weight: 3 },
+  { arbitrary: fc.integer({ min: 1, max: 90 }), weight: 1 },
+);
 const minIntervalMinutes = fc.oneof(
   { arbitrary: fc.constantFrom(5, 30, 59, 60, 61, 90, 120, 1439, 1440, 1441, 10080), weight: 3 },
   { arbitrary: fc.integer({ min: 5, max: 180 }), weight: 2 },
@@ -271,7 +293,10 @@ const expirySeconds = (maxDays: number) => {
   );
 };
 /** Within a minute, in whole seconds: on the minute, or anywhere in it. */
-const withinMinute = fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 59 }).map((s) => s * 1000));
+const withinMinute = fc.oneof(
+  fc.constant(0),
+  fc.integer({ min: 0, max: 59 }).map((s) => s * 1000),
+);
 /** The minimum interval: a value of its own, or the smallest gap between the runs plus -1, 0 or 1 minute. */
 const interval = fc.record({
   minutes: minIntervalMinutes,
@@ -306,7 +331,10 @@ const scenario = fc
     /** Which change of the zone's offset the window covers, if it has any; else a random moment. */
     change: fc.option(fc.nat(), { nil: null, freq: 4 }),
     /** With a change: whether the expression's hour becomes the wall-clock hour the change leads into, or one either side. */
-    hourOfChange: fc.oneof({ arbitrary: fc.constant(null), weight: 1 }, { arbitrary: fc.constantFrom(-1, 0, 0, 1), weight: 2 }),
+    hourOfChange: fc.oneof(
+      { arbitrary: fc.constant(null), weight: 1 },
+      { arbitrary: fc.constantFrom(-1, 0, 0, 1), weight: 2 },
+    ),
     /** How long before the change the request comes: up to four hours, or a share of the window in thousandths. */
     lead: fc.oneof(
       fc.integer({ min: 0, max: 240 }).map((minutes) => ({ minutes })),
@@ -316,19 +344,44 @@ const scenario = fc
     withinMinute,
   })
   .chain((c) => expirySeconds(c.maxExpiryDays).map((expiry) => ({ ...c, expiry })))
-  .map(({ cron, timeZone, maxExpiryDays, interval, startOnRun, endOnRun, change, hourOfChange, lead, anyMoment, withinMinute, expiry }) => {
-    const changes = changesOf(timeZone);
-    const windowMs = expiry * 1000 + CLI_MS;
-    const instant = change !== null && changes.length > 0 ? changes[change % changes.length]! : null;
-    const leadMs = "minutes" in lead ? lead.minutes * MINUTE : Math.floor((lead.thousandths * windowMs) / 1000 / MINUTE) * MINUTE;
-    const anchor = instant !== null ? instant - leadMs : anyMoment * MINUTE;
-    const fields = [...cron] as Cron;
-    if (instant !== null && hourOfChange !== null) {
-      const hour = (wallClock(timeZone)(instant).hour + hourOfChange + 24) % 24;
-      fields[1] = fieldOf([{ kind: "number", value: hour }], HOURS);
-    }
-    return { cron: fields, timeZone, maxExpiryDays, interval, startOnRun, endOnRun, expiry, now: anchor + withinMinute };
-  });
+  .map(
+    ({
+      cron,
+      timeZone,
+      maxExpiryDays,
+      interval,
+      startOnRun,
+      endOnRun,
+      change,
+      hourOfChange,
+      lead,
+      anyMoment,
+      withinMinute,
+      expiry,
+    }) => {
+      const changes = changesOf(timeZone);
+      const windowMs = expiry * 1000 + CLI_MS;
+      const instant = change !== null && changes.length > 0 ? changes[change % changes.length]! : null;
+      const leadMs =
+        "minutes" in lead ? lead.minutes * MINUTE : Math.floor((lead.thousandths * windowMs) / 1000 / MINUTE) * MINUTE;
+      const anchor = instant !== null ? instant - leadMs : anyMoment * MINUTE;
+      const fields = [...cron] as Cron;
+      if (instant !== null && hourOfChange !== null) {
+        const hour = (wallClock(timeZone)(instant).hour + hourOfChange + 24) % 24;
+        fields[1] = fieldOf([{ kind: "number", value: hour }], HOURS);
+      }
+      return {
+        cron: fields,
+        timeZone,
+        maxExpiryDays,
+        interval,
+        startOnRun,
+        endOnRun,
+        expiry,
+        now: anchor + withinMinute,
+      };
+    },
+  );
 
 // ---------------------------------------------------------------------------------------------
 
@@ -391,7 +444,9 @@ test("property: POST /schedules refuses a too-short interval or a cron without a
       if (twice(runs, c.timeZone)) seen["a wall-clock time twice"]++;
       const smallest = smallestGap(runs);
       const minIntervalMinutes =
-        c.interval.nearSmallestGap === null || smallest === null ? c.interval.minutes : Math.min(Math.max(smallest + c.interval.nearSmallestGap, 5), 10080);
+        c.interval.nearSmallestGap === null || smallest === null
+          ? c.interval.minutes
+          : Math.min(Math.max(smallest + c.interval.nearSmallestGap, 5), 10080);
       inputs.update(JSON.stringify([expression, c.timeZone ?? null, c.maxExpiryDays, minIntervalMinutes, expiry, now]));
       const expected = verdict(runs, now, expiry, minIntervalMinutes);
       seen[expected]++;
@@ -411,12 +466,23 @@ test("property: POST /schedules refuses a too-short interval or a cron without a
       const agentId = `agent-case-${run}`;
       host.projects.set(projectId, { projectId, name: `Case ${run}`, rootPath: `/projects/case-${run}` });
       addAgent(host, agentId, { id: projectId, name: `Case ${run}` });
-      const rules = { enabled: true, cap: 20, minIntervalMinutes, maxExpiryDays: c.maxExpiryDays, allowed: [{ provider: VALID.provider, mode: VALID.mode }] };
+      const rules = {
+        enabled: true,
+        cap: 20,
+        minIntervalMinutes,
+        maxExpiryDays: c.maxExpiryDays,
+        allowed: [{ provider: VALID.provider, mode: VALID.mode }],
+      };
       await settle({ agentSchedules: { [projectId]: rules } });
 
       clock = now;
       const before = creates(cli).length;
-      const body = { ...VALID, cron: expression, expiresIn: `${expiry}s`, ...(c.timeZone === undefined ? {} : { timezone: c.timeZone }) };
+      const body = {
+        ...VALID,
+        cron: expression,
+        expiresIn: `${expiry}s`,
+        ...(c.timeZone === undefined ? {} : { timezone: c.timeZone }),
+      };
       const answer = await create(body, agentId);
       const what = `${expression} ${c.timeZone ?? "(UTC)"}, from ${new Date(now).toISOString()} for ${expiry}s, minimum ${minIntervalMinutes} min: reference ${expected}, ${evidence}`;
       const line = () => host.logs.find((l) => l.includes(`request from agent ${agentId} `));
@@ -434,5 +500,9 @@ test("property: POST /schedules refuses a too-short interval or a cron without a
     options,
   );
   t.diagnostic(`seed ${options.seed}, ${options.numRuns} runs, inputs sha256 ${inputs.digest("hex").slice(0, 16)}`);
-  t.diagnostic(`cases: ${Object.entries(seen).map(([kind, n]) => `${n} ${kind}`).join(", ")}`);
+  t.diagnostic(
+    `cases: ${Object.entries(seen)
+      .map(([kind, n]) => `${n} ${kind}`)
+      .join(", ")}`,
+  );
 });

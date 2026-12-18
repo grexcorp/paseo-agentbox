@@ -144,11 +144,41 @@ const T = PHASE_TEXTS;
  * says its own state.
  */
 const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
-  fresh: { note: T.fresh, tile: { tone: "muted", pill: "Off", messages: T.optional }, locked: T.lockedOff, tokenLocked: null, away: { pill: "Off", text: T.jobOff, hint: T.turnOn } },
-  starting: { note: T.starting, tile: { tone: "pending", pill: "Not finished" }, locked: null, tokenLocked: T.tokenLater, away: null },
-  "keys-refused": { note: T.keysRefused, tile: { tone: "danger", pill: "Problem" }, locked: null, tokenLocked: T.tokenLater, away: null },
-  reading: { note: T.reading, tile: { tone: "muted", pill: "Checking" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Checking", text: T.reading, hint: T.routesLater } },
-  failed: { note: T.unread, tile: { tone: "muted", pill: "Unknown" }, locked: T.lockedOff, tokenLocked: T.tokenUnread, away: { pill: "Unknown", text: T.unreadShort, hint: T.logSaysWhy } },
+  fresh: {
+    note: T.fresh,
+    tile: { tone: "muted", pill: "Off", messages: T.optional },
+    locked: T.lockedOff,
+    tokenLocked: null,
+    away: { pill: "Off", text: T.jobOff, hint: T.turnOn },
+  },
+  starting: {
+    note: T.starting,
+    tile: { tone: "pending", pill: "Not finished" },
+    locked: null,
+    tokenLocked: T.tokenLater,
+    away: null,
+  },
+  "keys-refused": {
+    note: T.keysRefused,
+    tile: { tone: "danger", pill: "Problem" },
+    locked: null,
+    tokenLocked: T.tokenLater,
+    away: null,
+  },
+  reading: {
+    note: T.reading,
+    tile: { tone: "muted", pill: "Checking" },
+    locked: T.lockedOff,
+    tokenLocked: T.tokenUnread,
+    away: { pill: "Checking", text: T.reading, hint: T.routesLater },
+  },
+  failed: {
+    note: T.unread,
+    tile: { tone: "muted", pill: "Unknown" },
+    locked: T.lockedOff,
+    tokenLocked: T.tokenUnread,
+    away: { pill: "Unknown", text: T.unreadShort, hint: T.logSaysWhy },
+  },
 };
 
 /** What every surface shows and allows under the document as saved and the job's status. */
@@ -156,7 +186,18 @@ export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobS
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
   const settingsWritable = jobHere(values);
   const tokenWritable = key === "done";
-  if (key === "done") return { key, note: null, tiles: null, locked: null, tokenLocked: null, settingsWritable, tokenWritable, routes: null, connections: null };
+  if (key === "done")
+    return {
+      key,
+      note: null,
+      tiles: null,
+      locked: null,
+      tokenLocked: null,
+      settingsWritable,
+      tokenWritable,
+      routes: null,
+      connections: null,
+    };
   const row = TABLE[key];
   const { tone, pill } = row.tile;
   const away = settingsWritable ? null : row.away;
@@ -183,7 +224,10 @@ export function lockedText(view: PhaseView): string {
  * (`NOT_HERE`) is said in the phase's words under the document it was applied to (`lockedText`), so every surface
  * says it alike (MT1); every other refusal keeps its own sentence.
  */
-export function phaseWorded(change: (doc: Settings) => MessagesChange, status: Known<JobStatus>): (doc: Settings) => Changed<Settings> {
+export function phaseWorded(
+  change: (doc: Settings) => MessagesChange,
+  status: Known<JobStatus>,
+): (doc: Settings) => Changed<Settings> {
   return (doc) => {
     const changed = change(doc);
     return { values: changed.values, problem: wordedRefusal(changed.problem, doc, status) };

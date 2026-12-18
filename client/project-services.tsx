@@ -14,7 +14,14 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { CatalogIndex, changeProjectList, describeAssignment, entryLabel, type Catalog } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignedServices, ownListWorded, setAssignment, setDefaultServices, type Changed, type Settings } from "../shared/settings";
+import {
+  assignedServices,
+  ownListWorded,
+  setAssignment,
+  setDefaultServices,
+  type Changed,
+  type Settings,
+} from "../shared/settings";
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
@@ -145,7 +152,13 @@ export function ProjectServicesEditor({
             }
             value={ownEntry === undefined}
             disabled={off}
-            onValueChange={(defaults) => void change((v) => ownListWorded(defaults ? setAssignment(v, projectId, null) : changeProjectList(v, projectId, (entries) => entries)))}
+            onValueChange={(defaults) =>
+              void change((v) =>
+                ownListWorded(
+                  defaults ? setAssignment(v, projectId, null) : changeProjectList(v, projectId, (entries) => entries),
+                ),
+              )
+            }
           />
         </SettingsCard>
       </SettingsSection>
@@ -197,7 +210,11 @@ function DefaultsEditor({
         catalogError={catalogError}
         onChange={(next) => {
           setBusy(true);
-          return updateChanged(update, (v) => setDefaultServices(v, next(v.defaultServices)), "Could not save the defaults").then((said) => {
+          return updateChanged(
+            update,
+            (v) => setDefaultServices(v, next(v.defaultServices)),
+            "Could not save the defaults",
+          ).then((said) => {
             setBusy(false);
             if (said !== null) toast.error(said);
           });
@@ -292,7 +309,13 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
       {editing ? (
         <Modal
           title={editing.kind === "defaults" ? "Defaults for new projects" : editing.name}
-          icon={<Icon name="KeyRound" size={typeScale(shared.theme.fontSize).px(16)} color={shared.theme.colors.foregroundMuted} />}
+          icon={
+            <Icon
+              name="KeyRound"
+              size={typeScale(shared.theme.fontSize).px(16)}
+              color={shared.theme.colors.foregroundMuted}
+            />
+          }
           open={open}
           onOpenChange={setOpen}
         >

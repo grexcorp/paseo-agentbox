@@ -11,7 +11,8 @@ const params = propertyOptions({ seed: 20261216, numRuns: 300 });
 
 const CANARY = "canary-4d1e8b72-from-the-error";
 /** An error as Paseo or Node might raise it: the canary in its message, and a code when given. */
-const marked = (code?: unknown) => Object.assign(new Error(`something failed, ${CANARY}`), code === undefined ? {} : { code });
+const marked = (code?: unknown) =>
+  Object.assign(new Error(`something failed, ${CANARY}`), code === undefined ? {} : { code });
 
 for (const [what, code, logged] of [
   ["a plain code", "EACCES", "error (EACCES)"],
@@ -20,7 +21,10 @@ for (const [what, code, logged] of [
   ["no code", undefined, "error (Error)"],
 ] as const) {
   test(`an RPC that fails with ${what}: the log line ends in "${logged}"`, () => {
-    assert.equal(rpcText.failed("agent-vault.sb.lists", marked(code)), `switchboard: agent-vault.sb.lists failed: ${logged}`);
+    assert.equal(
+      rpcText.failed("agent-vault.sb.lists", marked(code)),
+      `switchboard: agent-vault.sb.lists failed: ${logged}`,
+    );
   });
 }
 
@@ -28,9 +32,15 @@ test("no log line carries anything of an error's message, whatever it throws", (
   fc.assert(
     fc.property(fc.anything(), fc.string(), (code, message) => {
       const error = Object.assign(new Error(`${CANARY} ${message}`), { code });
-      for (const line of [rpcText.failed("agent-vault.sb.lists", error), rpcText.runsUnread("agent-vault.sb.schedules", error)]) {
+      for (const line of [
+        rpcText.failed("agent-vault.sb.lists", error),
+        rpcText.runsUnread("agent-vault.sb.schedules", error),
+      ]) {
         assert.doesNotMatch(line, new RegExp(CANARY));
-        assert.match(line, /^switchboard: agent-vault\.sb\.[a-z.-]+(?: failed|: the runs could not be read): error(?: \([A-Za-z0-9_-]+\))?$/);
+        assert.match(
+          line,
+          /^switchboard: agent-vault\.sb\.[a-z.-]+(?: failed|: the runs could not be read): error(?: \([A-Za-z0-9_-]+\))?$/,
+        );
       }
     }),
     params,
@@ -52,14 +62,18 @@ test("a log line is built even for an error whose code or name cannot be read, a
     [trapsThrow, "error"],
   ] as const) {
     assert.equal(rpcText.failed("agent-vault.sb.lists", error), `switchboard: agent-vault.sb.lists failed: ${logged}`);
-    assert.equal(rpcText.runsUnread("agent-vault.sb.schedules", error), `switchboard: agent-vault.sb.schedules: the runs could not be read: ${logged}`);
+    assert.equal(
+      rpcText.runsUnread("agent-vault.sb.schedules", error),
+      `switchboard: agent-vault.sb.schedules: the runs could not be read: ${logged}`,
+    );
     assert.equal(errorCode(error), null);
   }
 });
 
 test("errorCode gives a code only when it is a plain word", () => {
   assert.equal(errorCode(marked("EADDRINUSE")), "EADDRINUSE");
-  for (const code of [undefined, 98, "", `E ${CANARY}`, "x".repeat(65)]) assert.equal(errorCode(marked(code)), null, String(code));
+  for (const code of [undefined, 98, "", `E ${CANARY}`, "x".repeat(65)])
+    assert.equal(errorCode(marked(code)), null, String(code));
   assert.equal(errorCode("EACCES"), null);
 });
 

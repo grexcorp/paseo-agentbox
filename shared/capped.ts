@@ -14,7 +14,8 @@ const atMost = (max: number) => ({ message: `At most ${max}` });
 const arrayWithin = (value: unknown, max: number) => !Array.isArray(value) || value.length <= max;
 
 /** Whether `value` is not an object of more than `max` keys; the keys are all that is read. */
-const recordWithin = (value: unknown, max: number) => typeof value !== "object" || value === null || Object.keys(value).length <= max;
+const recordWithin = (value: unknown, max: number) =>
+  typeof value !== "object" || value === null || Object.keys(value).length <= max;
 
 /** An array of at most `max` items of `item`; a longer one is refused before any item is read. */
 export function cappedArray<Item extends z.ZodType>(item: Item, max: number) {
@@ -22,7 +23,11 @@ export function cappedArray<Item extends z.ZodType>(item: Item, max: number) {
 }
 
 /** A record of at most `max` entries; a larger one is refused before any key or value is read. */
-export function cappedRecord<Key extends z.core.$ZodRecordKey, Value extends z.ZodType>(key: Key, value: Value, max: number) {
+export function cappedRecord<Key extends z.core.$ZodRecordKey, Value extends z.ZodType>(
+  key: Key,
+  value: Value,
+  max: number,
+) {
   return z.custom<Record<string, unknown>>((input) => recordWithin(input, max), atMost(max)).pipe(z.record(key, value));
 }
 
@@ -32,7 +37,11 @@ export function cappedRecord<Key extends z.core.$ZodRecordKey, Value extends z.Z
  * still refused before any key or value is read. An array is not a record and reads as empty whatever its
  * length; the record's type check turns it down before any item is read.
  */
-export function cappedRecordOrEmpty<Key extends z.core.$ZodRecordKey, Value extends z.ZodType>(key: Key, value: Value, max: number) {
+export function cappedRecordOrEmpty<Key extends z.core.$ZodRecordKey, Value extends z.ZodType>(
+  key: Key,
+  value: Value,
+  max: number,
+) {
   return z
     .custom<Record<string, unknown>>((input) => Array.isArray(input) || recordWithin(input, max), atMost(max))
     .pipe(z.record(key, value).catch(() => ({}) as z.output<z.ZodRecord<Key, Value>>));
@@ -45,6 +54,10 @@ export function cappedRecordOrEmpty<Key extends z.core.$ZodRecordKey, Value exte
  */
 export function cappedListIn<Schema extends z.ZodType>(field: string, max: number, schema: Schema) {
   return z
-    .custom<unknown>((value) => typeof value !== "object" || value === null || arrayWithin((value as Record<string, unknown>)[field], max), atMost(max))
+    .custom<unknown>(
+      (value) =>
+        typeof value !== "object" || value === null || arrayWithin((value as Record<string, unknown>)[field], max),
+      atMost(max),
+    )
     .pipe(schema);
 }

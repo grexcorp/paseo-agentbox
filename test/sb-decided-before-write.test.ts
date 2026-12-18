@@ -7,15 +7,33 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { FakeProject, Host, PartOptions } from "./switchboard/harness";
-import { TOKEN, addAgent, badgeOf, duringCreate, freePort, listenOnFreePort, listening, send, start, waitFor } from "./switchboard/stage2";
+import {
+  TOKEN,
+  addAgent,
+  badgeOf,
+  duringCreate,
+  freePort,
+  listenOnFreePort,
+  listening,
+  send,
+  start,
+  waitFor,
+} from "./switchboard/stage2";
 import { ANY_BUT_LS, creates, ready as readyStage3, refusedWithoutCli } from "./switchboard/stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 
 /** The part's request log lines so far: each request writes one, once its decisions and writes are over. */
-const requestLines = (host: Host) => host.logs.filter((line) => / request (?:from agent|refused|failed)/.test(line)).length;
+const requestLines = (host: Host) =>
+  host.logs.filter((line) => / request (?:from agent|refused|failed)/.test(line)).length;
 /** The lookups of `agentId` so far: a request is identified, and waits in its project's queue, once its sender's answered. */
 const lookups = (host: Host, agentId: string) => host.ops("agent.refresh").filter((c) => c.id === agentId).length;
 
@@ -31,7 +49,12 @@ test("no message is delivered once the owner turned stage 2 off", async (t) => {
   addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
   const post = (text: string) =>
     send(port, {
-      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, "x-switchboard-agent": "agent-1", "x-switchboard-badge": badgeOf(host, "agent-1") },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${TOKEN}`,
+        "x-switchboard-agent": "agent-1",
+        "x-switchboard-badge": badgeOf(host, "agent-1"),
+      },
       body: JSON.stringify({ to: "Beta", text }),
     }).catch(() => null);
 
@@ -49,7 +72,11 @@ test("no message is delivered once the owner turned stage 2 off", async (t) => {
   await second;
   await waitFor(() => requestLines(host) === 2, "both messages ended");
   const sent = host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
-  assert.deepEqual(sent.filter((s) => s.includes("second, queued")), [], `delivered after stage 2 off: ${sent.length} send(s)`);
+  assert.deepEqual(
+    sent.filter((s) => s.includes("second, queued")),
+    [],
+    `delivered after stage 2 off: ${sent.length} send(s)`,
+  );
 });
 
 /**
@@ -57,7 +84,14 @@ test("no message is delivered once the owner turned stage 2 off", async (t) => {
  * agent-1 (or another agent) and resolves to null when the listener closed the connection.
  */
 async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: PartOptions["deps"] = {}) {
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], rateLimitPerHour: 100, ...over };
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B],
+    rateLimitPerHour: 100,
+    ...over,
+  };
   const { host } = await start(t, initial, deps);
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
@@ -125,7 +159,10 @@ test("a pair removed during a message's turn: no text is sent, the agent is disc
   assert.equal(answer?.body, await refusal());
   assert.deepEqual(sentTexts(host), [], "no text sent");
   assert.deepEqual(archivedIds(host), ["created-1"]);
-  assert.ok(host.logs.some((line) => line.includes("(pair-not-allowed)")), "the log line names the reason");
+  assert.ok(
+    host.logs.some((line) => line.includes("(pair-not-allowed)")),
+    "the log line names the reason",
+  );
 });
 
 test("a pair whose mode changed during a message's turn: the agent created under the old rule gets no text", async (t) => {
@@ -156,7 +193,11 @@ test("stage 2 turned off before a queued reply's turn: the reply is not sent", a
   await first;
   await second;
   await waitFor(() => requestLines(host) === ended + 2, "both replies ended");
-  assert.deepEqual(sentTexts(host).filter((s) => s.includes("second reply, queued")), [], "reply sent after stage 2 off");
+  assert.deepEqual(
+    sentTexts(host).filter((s) => s.includes("second reply, queued")),
+    [],
+    "reply sent after stage 2 off",
+  );
 });
 
 test("the project's stage-3 switch turned off before paseo schedule create: no CLI create", async (t) => {
@@ -225,7 +266,10 @@ test("a message's agent archived while its record is written gets no text, and t
   assert.equal(answer?.status, 404);
   assert.equal(answer?.body, await refusal());
   assert.deepEqual(sentTexts(host), [], "no text sent");
-  assert.ok(host.logs.some((line) => line.includes("(recipient-gone)")), "the log line names the reason");
+  assert.ok(
+    host.logs.some((line) => line.includes("(recipient-gone)")),
+    "the log line names the reason",
+  );
 });
 
 test("a reply whose origin agent is archived while the reply is counted is discarded, not sent", async (t) => {
@@ -238,7 +282,11 @@ test("a reply whose origin agent is archived while the reply is counted is disca
   // As for an origin agent archived before the reply: accepted, counted and discarded.
   assert.equal(answer?.status, 202);
   assert.equal(sentTexts(host).length, before, "no reply sent");
-  assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
+  assert.equal(
+    (host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies,
+    1,
+    "the reply stays counted",
+  );
   assert.ok(host.logs.some((line) => line.includes("reply discarded, the origin agent agent-1 is archived")));
 });
 
@@ -250,7 +298,14 @@ const GAMMA = "prj_cccccccccccccccc";
 
 /** Ways Paseo can stop placing `agentId` in its project: in another one, or in none. */
 const displacements: Array<[string, (host: Host, agentId: string) => void]> = [
-  ["placed in a project no pair rule names", (host, id) => Object.assign(host.workspaces.get(host.agents.get(id)!.workspaceId!)!, { projectId: GAMMA, projectName: "Gamma" })],
+  [
+    "placed in a project no pair rule names",
+    (host, id) =>
+      Object.assign(host.workspaces.get(host.agents.get(id)!.workspaceId!)!, {
+        projectId: GAMMA,
+        projectName: "Gamma",
+      }),
+  ],
   ["left without a placement", (host, id) => void host.workspaces.delete(host.agents.get(id)!.workspaceId!)],
 ];
 
@@ -270,7 +325,10 @@ test("a message's agent no longer placed in the target project after its record 
       const agent = [...host.agents.values()].find((a) => a.id !== "agent-1")!;
       assert.notEqual(agent.archivedAt, null, "the message's agent is archived");
       assert.equal(agent.metadata["switchboard/thread"] ?? null, null, "its thread record is removed");
-      assert.ok(host.logs.some((line) => line.includes("(recipient-moved)")), "the log line names the reason");
+      assert.ok(
+        host.logs.some((line) => line.includes("(recipient-moved)")),
+        "the log line names the reason",
+      );
     });
   }
 });
@@ -289,8 +347,15 @@ test("a reply whose origin agent stops being placed in the sending project while
       assert.equal(answer?.status, 404);
       assert.equal(answer?.body, await refusal());
       assert.equal(sentTexts(host).length, before, "no reply sent");
-      assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
-      assert.ok(host.logs.some((line) => line.includes("(recipient-moved)")), "the log line names the reason");
+      assert.equal(
+        (host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies,
+        1,
+        "the reply stays counted",
+      );
+      assert.ok(
+        host.logs.some((line) => line.includes("(recipient-moved)")),
+        "the log line names the reason",
+      );
     });
   }
 });
@@ -317,7 +382,10 @@ test("a request under way when the plugin stops makes no write", async (t) => {
     const { host, headers, port, stop } = await readyStage3(t, { pairs: [A_TO_B] });
     // The project list is the last Paseo call before the settings read of the agent create.
     afterProjectList(host, () => (host.hang.settingsRead = true));
-    const answer = send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello across a stop" }) }).catch(() => null);
+    const answer = send(port, {
+      headers: headers("agent-1"),
+      body: JSON.stringify({ to: "Beta", text: "hello across a stop" }),
+    }).catch(() => null);
     await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
     await stop();
     const ended = requestLines(host);
@@ -337,11 +405,20 @@ test("a sender that is no longer the identified one before the agent create: no 
     {
       what: "moved to another project",
       reason: "sender-moved",
-      change: (host) => Object.assign(host.workspaces.get("ws-agent-1")!, { projectId: BETA.projectId, projectName: BETA.name }),
+      change: (host) =>
+        Object.assign(host.workspaces.get("ws-agent-1")!, { projectId: BETA.projectId, projectName: BETA.name }),
     },
-    { what: "without a placement", reason: "sender-moved", change: (host) => void host.workspaces.delete("ws-agent-1") },
+    {
+      what: "without a placement",
+      reason: "sender-moved",
+      change: (host) => void host.workspaces.delete("ws-agent-1"),
+    },
     { what: "unknown to Paseo", reason: "sender-unknown", change: (host) => void host.agents.delete("agent-1") },
-    { what: "archived", reason: "sender-archived", change: (host) => void (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z") },
+    {
+      what: "archived",
+      reason: "sender-archived",
+      change: (host) => void (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"),
+    },
   ];
   for (const { what, reason, change } of cases) {
     await t.test(what, async (t) => {
@@ -352,7 +429,10 @@ test("a sender that is no longer the identified one before the agent create: no 
       assert.equal(answer?.body, await refusal());
       assert.deepEqual(host.ops("agent.create"), [], "no agent created");
       assert.deepEqual(sentTexts(host), [], "no text sent");
-      assert.ok(host.logs.some((line) => line.includes(`(${reason}); refused before the agent create`)), "the log line names the reason and the write");
+      assert.ok(
+        host.logs.some((line) => line.includes(`(${reason}); refused before the agent create`)),
+        "the log line names the reason and the write",
+      );
     });
   }
 });
@@ -386,7 +466,10 @@ test("a sender archived while its message's agent is created: no record is writt
   assert.equal(answer?.body, await refusal());
   assert.deepEqual(sentTexts(host), [], "no text sent");
   assert.deepEqual(archivedIds(host), ["created-1"]);
-  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the thread record write")), "the log line names the reason and the write");
+  assert.ok(
+    host.logs.some((line) => line.includes("(sender-archived); refused before the thread record write")),
+    "the log line names the reason and the write",
+  );
 });
 
 test("a replying agent archived while its reply is counted: the reply is not sent and the answer is the common 404", async (t) => {
@@ -400,8 +483,15 @@ test("a replying agent archived while its reply is counted: the reply is not sen
   assert.equal(answer?.status, 404);
   assert.equal(answer?.body, await refusal());
   assert.equal(sentTexts(host).length, before, "no reply sent");
-  assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
-  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the reply send")), "the log line names the reason and the write");
+  assert.equal(
+    (host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies,
+    1,
+    "the reply stays counted",
+  );
+  assert.ok(
+    host.logs.some((line) => line.includes("(sender-archived); refused before the reply send")),
+    "the log line names the reason and the write",
+  );
 });
 
 test("a replying agent and its origin agent both archived while the reply is counted: refused, not answered as a dropped reply", async (t) => {
@@ -421,5 +511,8 @@ test("a sender archived before paseo schedule create: the CLI is not called", as
   const { host, port, cli, create } = await readyStage3(t);
   afterProjectList(host, () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
   await refusedWithoutCli(cli, await create(), 404, "the sender was archived during the turn", port, ANY_BUT_LS);
-  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before paseo schedule create")), "the log line names the reason and the write");
+  assert.ok(
+    host.logs.some((line) => line.includes("(sender-archived); refused before paseo schedule create")),
+    "the log line names the reason and the write",
+  );
 });

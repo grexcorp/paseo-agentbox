@@ -6,7 +6,13 @@ import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_
 import { assignedServices } from "../shared/settings";
 import type { Connection, Vault } from "./connection";
 import { SerialQueue, type Lease } from "./host-lock";
-import { CONNECTION_REPLACED, InfisicalError, LIST_LIMIT, type CreatedSession, type InfisicalClient } from "./infisical";
+import {
+  CONNECTION_REPLACED,
+  InfisicalError,
+  LIST_LIMIT,
+  type CreatedSession,
+  type InfisicalClient,
+} from "./infisical";
 
 export type VaultApi = Pick<InfisicalClient, "createSession" | "revokeSession" | "listOwnActiveSessions"> & {
   /** Called when the connection is replaced: the client then no longer logs in again. */
@@ -563,9 +569,7 @@ export class SessionManager {
     // Found with another connection, it says nothing about this one.
     const found = state?.found && state.found.api === connection?.vault?.api ? state.found : null;
     const dropped = expanded ? expanded.dropped : (found?.dropped ?? []);
-    const usable = expanded
-      ? expanded.services
-      : assigned.filter((n) => !isBundleEntry(n) && !dropped.includes(n));
+    const usable = expanded ? expanded.services : assigned.filter((n) => !isBundleEntry(n) && !dropped.includes(n));
     const byName = new Map((catalog?.services ?? []).map((s) => [s.name, s]));
     const conflicts = expanded
       ? [

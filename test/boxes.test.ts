@@ -64,9 +64,17 @@ test("B2: only https previews without credentials survive", () => {
 test("B2: a kept preview is an https address without credentials, and checking it again keeps it", () => {
   const candidate = fc.oneof(
     fc.string(),
-    fc.webUrl({ validSchemes: ["https", "http", "javascript", "data", "HTTPS"], withQueryParameters: true, withFragments: true }),
+    fc.webUrl({
+      validSchemes: ["https", "http", "javascript", "data", "HTTPS"],
+      withQueryParameters: true,
+      withFragments: true,
+    }),
     fc
-      .tuple(fc.constantFrom("https://", "HTTPS://", "https:", " https://"), fc.string(), fc.constantFrom("", "@example.com", ".example.com"))
+      .tuple(
+        fc.constantFrom("https://", "HTTPS://", "https:", " https://"),
+        fc.string(),
+        fc.constantFrom("", "@example.com", ".example.com"),
+      )
       .map(([a, b, c]) => a + b + c),
   );
   fc.assert(
@@ -114,8 +122,10 @@ const BAD_PROFILE = fc.constantFrom<unknown>(
 );
 /** Memory values that read as Standard: Standard itself, unknown sizes, or not a string. */
 const BAD_MEMORY = fc.constantFrom<unknown>("6g", "6G", "4G", "2g", "12g", "4", "4gb", " 4g", "", 4, 8, true, ["8g"]);
-const profileOf = (value: unknown): string | null => (typeof value === "string" && PROFILE_NAME_PATTERN.test(value) ? value : null);
-const memoryOf = (value: unknown): string | null => ((BOX_MEMORIES as readonly unknown[]).includes(value) ? (value as string) : null);
+const profileOf = (value: unknown): string | null =>
+  typeof value === "string" && PROFILE_NAME_PATTERN.test(value) ? value : null;
+const memoryOf = (value: unknown): string | null =>
+  (BOX_MEMORIES as readonly unknown[]).includes(value) ? (value as string) : null;
 const nameArb = fc.stringMatching(NAME);
 const validEntryArb = fc.record(
   {
@@ -123,7 +133,19 @@ const validEntryArb = fc.record(
     state: fc.stringMatching(/^[a-z]{1,16}$/),
     imageCurrent: fc.boolean(),
     preview: fc.oneof(fc.constant(null), fc.constantFrom("https://example.com/", "https://box.example.com:8443/a?b=c")),
-    role: fc.oneof(fc.constant(null), fc.constantFrom("", "web", "db", "Primary database", "\u00e9t\u00e9", "x".repeat(64), "\u65e5\u672c", "web \u2192 db")),
+    role: fc.oneof(
+      fc.constant(null),
+      fc.constantFrom(
+        "",
+        "web",
+        "db",
+        "Primary database",
+        "\u00e9t\u00e9",
+        "x".repeat(64),
+        "\u65e5\u672c",
+        "web \u2192 db",
+      ),
+    ),
     // Older box commands print neither field; any value is taken, a bad one reads as Standard (null).
     profile: fc.oneof(fc.constant(null), fc.stringMatching(PROFILE_NAME_PATTERN), BAD_PROFILE),
     memory: fc.oneof(fc.constant(null), fc.constantFrom(...MEMORY_SIZES), BAD_MEMORY),
@@ -132,7 +154,9 @@ const validEntryArb = fc.record(
 );
 type Entry = Record<string, unknown>;
 const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
-  fc.constantFrom("", "Upper", "-lead", "a_b", "a.b", "a".repeat(64), "a b").map((name) => (e: Entry) => ({ ...e, name })),
+  fc
+    .constantFrom("", "Upper", "-lead", "a_b", "a.b", "a".repeat(64), "a b")
+    .map((name) => (e: Entry) => ({ ...e, name })),
   fc.constantFrom(1, null, true).map((name) => (e: Entry) => ({ ...e, name })),
   fc.constantFrom("", "Running", "run-ning", "a".repeat(17), "r1").map((state) => (e: Entry) => ({ ...e, state })),
   fc.constantFrom("true", 1, null, 0).map((imageCurrent) => (e: Entry) => ({ ...e, imageCurrent })),
@@ -222,8 +246,21 @@ test("B1: arbitrary output never throws; a list keeps only boxes and accounts fo
   const output = fc.oneof(
     fc.string(),
     fc.jsonValue().map((v) => JSON.stringify(v)),
-    fc.array(fc.oneof(fc.jsonValue(), labelledArb.map((e) => e.value)), { maxLength: 20 }).map((v) => JSON.stringify(v)),
-    fc.array(labelledArb.map((e) => e.value), { maxLength: 20 }).map((v) => JSON.stringify(v).slice(0, -1)),
+    fc
+      .array(
+        fc.oneof(
+          fc.jsonValue(),
+          labelledArb.map((e) => e.value),
+        ),
+        { maxLength: 20 },
+      )
+      .map((v) => JSON.stringify(v)),
+    fc
+      .array(
+        labelledArb.map((e) => e.value),
+        { maxLength: 20 },
+      )
+      .map((v) => JSON.stringify(v).slice(0, -1)),
   );
   fc.assert(
     fc.property(output, (stdout) => {
@@ -249,7 +286,15 @@ test("B1: arbitrary output never throws; a list keeps only boxes and accounts fo
 });
 
 test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped", () => {
-  const entry = (i: number) => ({ name: `box-${i}`, state: "running", imageCurrent: true, preview: null, role: null, profile: null, memory: null });
+  const entry = (i: number) => ({
+    name: `box-${i}`,
+    state: "running",
+    imageCurrent: true,
+    preview: null,
+    role: null,
+    profile: null,
+    memory: null,
+  });
   const list = [{ name: "BAD" }, ...Array.from({ length: MAX_BOXES + 5 }, (_, i) => entry(i)), "junk"];
   const result = parseBoxList(JSON.stringify(list));
   assert.ok(result.ok);
@@ -261,14 +306,28 @@ test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped
 });
 
 test("B1: a name two entries claim is not guessed at; extra keys are dropped", () => {
-  const box = (name: string, state: string) => ({ name, state, imageCurrent: false, preview: null, role: null, profile: "lean", memory: "8g" });
-  const result = parseBoxList(JSON.stringify([box("a", "running"), { ...box("b", "exited"), extra: 1 }, box("a", "exited")]));
+  const box = (name: string, state: string) => ({
+    name,
+    state,
+    imageCurrent: false,
+    preview: null,
+    role: null,
+    profile: "lean",
+    memory: "8g",
+  });
+  const result = parseBoxList(
+    JSON.stringify([box("a", "running"), { ...box("b", "exited"), extra: 1 }, box("a", "exited")]),
+  );
   assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2 });
 });
 
 test("B1: an empty role means no role; the entry is kept", () => {
   const entry = { name: "web", state: "running", imageCurrent: true, preview: null, role: "" };
-  assert.deepEqual(parseBoxList(JSON.stringify([entry])), { ok: true, boxes: [{ ...entry, role: null, profile: null, memory: null }], skipped: 0 });
+  assert.deepEqual(parseBoxList(JSON.stringify([entry])), {
+    ok: true,
+    boxes: [{ ...entry, role: null, profile: null, memory: null }],
+    skipped: 0,
+  });
 });
 
 test("B1: a missing, bad or unknown profile or memory reads as Standard (null) and never skips the entry", () => {
@@ -287,7 +346,22 @@ test("B1: a missing, bad or unknown profile or memory reads as Standard (null) a
   assert.deepEqual(read({ profile: null, memory: null }), [null, null]);
   // Standard memory is null, not "6g": a box command that prints it reads as Standard.
   assert.deepEqual(read({ memory: STANDARD_MEMORY }), [null, null]);
-  for (const profile of ["", "-", "--json", "Lean", "../x", "a".repeat(33), "lean\u202e", "le\u200ban", "le an", "lean\n", 7, false, {}, ["lean"]]) {
+  for (const profile of [
+    "",
+    "-",
+    "--json",
+    "Lean",
+    "../x",
+    "a".repeat(33),
+    "lean\u202e",
+    "le\u200ban",
+    "le an",
+    "lean\n",
+    7,
+    false,
+    {},
+    ["lean"],
+  ]) {
     assert.deepEqual(read({ profile }), [null, null], JSON.stringify(profile));
   }
   for (const memory of ["6g", "4G", "4", "2g", "16g", "8g ", 8, true, {}, ["8g"]]) {
@@ -341,7 +415,8 @@ test("B6: each project gets its box by folder name; shared names are ambiguous, 
         const match = result.projects[i]?.match;
         const box = boxes.find((b) => b.name === p.segment);
         if (!NAME_POOL.includes(p.segment)) assert.deepEqual(match, { kind: "noName" });
-        else if (named.filter((q) => q.segment === p.segment).length > 1) assert.deepEqual(match, { kind: "ambiguous" });
+        else if (named.filter((q) => q.segment === p.segment).length > 1)
+          assert.deepEqual(match, { kind: "ambiguous" });
         else if (box) assert.deepEqual(match, { kind: "box", box });
         else assert.deepEqual(match, { kind: "none" });
       }
@@ -361,7 +436,15 @@ test("B6: each project gets its box by folder name; shared names are ambiguous, 
 });
 
 test("B6: examples of folder names", () => {
-  const box: Box = { name: "web", state: "running", imageCurrent: true, preview: null, role: null, profile: null, memory: null };
+  const box: Box = {
+    name: "web",
+    state: "running",
+    imageCurrent: true,
+    preview: null,
+    role: null,
+    profile: null,
+    memory: null,
+  };
   const result = boxesForProjects(
     [
       { id: "a", rootPath: "/srv/web/" },
@@ -415,7 +498,25 @@ test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes 
 // ---- The profile list (`profiles --json`) ---------------------------------------------------------
 
 const PROFILE_KEYS = ["about", "name", "title"];
-const CONTROL_CHARS = ["\ud800", "\udfff", "\u0000", "\n", "\r", "\t", "\u007f", "\u0085", "​", "‎", "‮", "⁦", "⁩", "­", "﻿", " ", " "];
+const CONTROL_CHARS = [
+  "\ud800",
+  "\udfff",
+  "\u0000",
+  "\n",
+  "\r",
+  "\t",
+  "\u007f",
+  "\u0085",
+  "​",
+  "‎",
+  "‮",
+  "⁦",
+  "⁩",
+  "­",
+  "﻿",
+  " ",
+  " ",
+];
 /** Characters as the profile list counts them: code points, so an emoji of one code point is one, not two code units. */
 const chars = (text: string) => [...text].length;
 /** Text without control or format characters or half a surrogate pair, of `min` to `max` characters. */
@@ -424,23 +525,57 @@ const textArb = (min: number, max: number) =>
     .oneof(fc.string({ minLength: min, maxLength: max }), fc.string({ unit: "binary", minLength: min, maxLength: max }))
     .filter((t) => chars(t) >= min && chars(t) <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(t));
 const validProfileArb = fc.record({
-  name: fc.oneof(fc.stringMatching(PROFILE_NAME_PATTERN), fc.constantFrom("lean", "web", "data-science", "0", "a".repeat(32))),
-  title: fc.oneof(textArb(1, 40).filter((t) => t.trim() !== ""), fc.constantFrom("Lean", "Web", "T".repeat(40), "Été", "日本", "\u{1F600}".repeat(40))),
-  about: fc.oneof(textArb(0, 200), fc.constantFrom("", "Fewer tools, faster start.", "a".repeat(200), "\u{1D49C}".repeat(200))),
+  name: fc.oneof(
+    fc.stringMatching(PROFILE_NAME_PATTERN),
+    fc.constantFrom("lean", "web", "data-science", "0", "a".repeat(32)),
+  ),
+  title: fc.oneof(
+    textArb(1, 40).filter((t) => t.trim() !== ""),
+    fc.constantFrom("Lean", "Web", "T".repeat(40), "Été", "日本", "\u{1F600}".repeat(40)),
+  ),
+  about: fc.oneof(
+    textArb(0, 200),
+    fc.constantFrom("", "Fewer tools, faster start.", "a".repeat(200), "\u{1D49C}".repeat(200)),
+  ),
 });
 type ProfileEntry = Record<string, unknown>;
 const profileBreakers: Array<fc.Arbitrary<(e: ProfileEntry) => unknown>> = [
   fc
-    .constantFrom<unknown>("", "-", "--json", "-lean", "Lean", "LEAN", "../x", "a/b", "a b", "a_b", "a.b", "a".repeat(33), "le​an", "‮lean", "lean\n", 1, null, true)
+    .constantFrom<unknown>(
+      "",
+      "-",
+      "--json",
+      "-lean",
+      "Lean",
+      "LEAN",
+      "../x",
+      "a/b",
+      "a b",
+      "a_b",
+      "a.b",
+      "a".repeat(33),
+      "le​an",
+      "‮lean",
+      "lean\n",
+      1,
+      null,
+      true,
+    )
     .map((name) => (e: ProfileEntry) => ({ ...e, name })),
+  fc.tuple(fc.constantFrom(...CONTROL_CHARS), fc.nat(5)).map(([c, at]) => (e: ProfileEntry) => ({
+    ...e,
+    title: `${String(e.title).slice(0, at)}${c}${String(e.title).slice(at)}`.slice(0, 40),
+  })),
   fc
-    .tuple(fc.constantFrom(...CONTROL_CHARS), fc.nat(5))
-    .map(([c, at]) => (e: ProfileEntry) => ({ ...e, title: `${String(e.title).slice(0, at)}${c}${String(e.title).slice(at)}`.slice(0, 40) })),
-  fc.constantFrom<unknown>("", " ", "\u00a0\u3000", "T".repeat(41), "\u{1F600}".repeat(41), 4, null, false, ["Lean"]).map((title) => (e: ProfileEntry) => ({ ...e, title })),
+    .constantFrom<unknown>("", " ", "\u00a0\u3000", "T".repeat(41), "\u{1F600}".repeat(41), 4, null, false, ["Lean"])
+    .map((title) => (e: ProfileEntry) => ({ ...e, title })),
+  fc.tuple(fc.constantFrom(...CONTROL_CHARS), fc.nat(5)).map(([c, at]) => (e: ProfileEntry) => ({
+    ...e,
+    about: `${String(e.about).slice(0, at)}${c}${String(e.about).slice(at)}`.slice(0, 200),
+  })),
   fc
-    .tuple(fc.constantFrom(...CONTROL_CHARS), fc.nat(5))
-    .map(([c, at]) => (e: ProfileEntry) => ({ ...e, about: `${String(e.about).slice(0, at)}${c}${String(e.about).slice(at)}`.slice(0, 200) })),
-  fc.constantFrom<unknown>("a".repeat(201), "\u{1D49C}".repeat(201), 0, null, true, { text: "x" }).map((about) => (e: ProfileEntry) => ({ ...e, about })),
+    .constantFrom<unknown>("a".repeat(201), "\u{1D49C}".repeat(201), 0, null, true, { text: "x" })
+    .map((about) => (e: ProfileEntry) => ({ ...e, about })),
   fc.constantFrom("name", "title", "about").map((key) => (e: ProfileEntry) => {
     const { [key]: _gone, ...rest } = e;
     return rest;
@@ -450,10 +585,12 @@ const profileBreakers: Array<fc.Arbitrary<(e: ProfileEntry) => unknown>> = [
 const labelledProfileArb = fc.oneof(
   validProfileArb.map((e) => ({ value: e as unknown, valid: true })),
   // Extra keys are dropped, not a reason to skip the entry.
-  fc.tuple(validProfileArb, fc.dictionary(fc.constantFrom("extra", "memory", "id", "default"), fc.jsonValue())).map(([e, extra]) => ({
-    value: { ...extra, ...e } as unknown,
-    valid: true,
-  })),
+  fc
+    .tuple(validProfileArb, fc.dictionary(fc.constantFrom("extra", "memory", "id", "default"), fc.jsonValue()))
+    .map(([e, extra]) => ({
+      value: { ...extra, ...e } as unknown,
+      valid: true,
+    })),
   fc.tuple(validProfileArb, fc.oneof(...profileBreakers)).map(([e, breaker]) => ({ value: breaker(e), valid: false })),
 );
 
@@ -498,8 +635,21 @@ test("B21: arbitrary output never throws; a profile list holds only valid profil
   const output = fc.oneof(
     fc.string(),
     fc.jsonValue().map((v) => JSON.stringify(v)),
-    fc.array(fc.oneof(fc.jsonValue(), labelledProfileArb.map((e) => e.value)), { maxLength: 60 }).map((v) => JSON.stringify(v)),
-    fc.array(labelledProfileArb.map((e) => e.value), { maxLength: 20 }).map((v) => JSON.stringify(v).slice(0, -1)),
+    fc
+      .array(
+        fc.oneof(
+          fc.jsonValue(),
+          labelledProfileArb.map((e) => e.value),
+        ),
+        { maxLength: 60 },
+      )
+      .map((v) => JSON.stringify(v)),
+    fc
+      .array(
+        labelledProfileArb.map((e) => e.value),
+        { maxLength: 20 },
+      )
+      .map((v) => JSON.stringify(v).slice(0, -1)),
   );
   fc.assert(
     fc.property(output, (stdout) => {
@@ -541,8 +691,34 @@ test("B21: examples: names, titles and texts that could mislead are skipped; ext
   assert.deepEqual(read([{ ...astral, title: "\u{1F600}".repeat(41) }]), { ok: true, profiles: [], skipped: 1 });
   assert.deepEqual(read([{ ...astral, about: "\u{1D49C}".repeat(201) }]), { ok: true, profiles: [], skipped: 1 });
   const skipped: unknown[] = [
-    ...["-", "--json", "-lean", "none ", "../x", "a/b", "Lean", "LEAN", "", "a".repeat(33), "le​an", "‮lean", "lean\n"].map((name) => ({ ...lean, name })),
-    ...["", "T".repeat(41), "Le‮an", "Le⁦an⁩", "Le​an", "Lean\nRun this", "Lean ", "Lean\u0000", "­Lean", " ", "   "].map((title) => ({ ...lean, title })),
+    ...[
+      "-",
+      "--json",
+      "-lean",
+      "none ",
+      "../x",
+      "a/b",
+      "Lean",
+      "LEAN",
+      "",
+      "a".repeat(33),
+      "le​an",
+      "‮lean",
+      "lean\n",
+    ].map((name) => ({ ...lean, name })),
+    ...[
+      "",
+      "T".repeat(41),
+      "Le‮an",
+      "Le⁦an⁩",
+      "Le​an",
+      "Lean\nRun this",
+      "Lean ",
+      "Lean\u0000",
+      "­Lean",
+      " ",
+      "   ",
+    ].map((title) => ({ ...lean, title })),
     ...["a".repeat(201), "line\nbreak", "tab\there", "‮evil", "a​b", "a\u0085b"].map((about) => ({ ...lean, about })),
     { name: "lean", title: "Lean" },
     { name: "lean", about: "" },
@@ -553,7 +729,8 @@ test("B21: examples: names, titles and texts that could mislead are skipped; ext
     null,
     ["lean", "Lean", ""],
   ];
-  for (const entry of skipped) assert.deepEqual(read([entry]), { ok: true, profiles: [], skipped: 1 }, JSON.stringify(entry));
+  for (const entry of skipped)
+    assert.deepEqual(read([entry]), { ok: true, profiles: [], skipped: 1 }, JSON.stringify(entry));
   // A name given twice is not guessed at: every entry with it is skipped, also when one is invalid elsewhere.
   assert.deepEqual(read([lean, { name: "web", title: "Web", about: "" }, { ...lean, title: "Other" }]), {
     ok: true,
@@ -592,8 +769,14 @@ test("B21: a list of 1,000,000 entries is refused at about the cost of reading i
   // Timed in turn and at their best of five, so a busy machine slows both alike.
   let [json, ms] = [Infinity, Infinity];
   for (let i = 0; i < 5; i++) {
-    json = Math.min(json, timed(() => JSON.parse(stdout)));
-    ms = Math.min(ms, timed(() => parseProfiles(stdout)));
+    json = Math.min(
+      json,
+      timed(() => JSON.parse(stdout)),
+    );
+    ms = Math.min(
+      ms,
+      timed(() => parseProfiles(stdout)),
+    );
     // Checked entry by entry for sure: no need to time it again.
     if (ms > 10 * json + 1000) break;
   }

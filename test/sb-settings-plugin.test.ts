@@ -27,7 +27,9 @@ test("settings: schedules is empty by default; an entry is { scheduleId, push } 
   const host = await start(t);
   const schema = host.settingsDefinition().schema;
   assert.deepEqual(schema.parse({}).schedules, []);
-  assert.deepEqual(schema.parse({ schedules: [{ scheduleId: "sched-1" }] }).schedules, [{ scheduleId: "sched-1", push: true }]);
+  assert.deepEqual(schema.parse({ schedules: [{ scheduleId: "sched-1" }] }).schedules, [
+    { scheduleId: "sched-1", push: true },
+  ]);
   assert.deepEqual(schema.parse({ schedules: [{ scheduleId: "sched-2", push: false }] }).schedules, [
     { scheduleId: "sched-2", push: false },
   ]);
@@ -38,7 +40,9 @@ test("settings: a schedule keeps when it was switched on; a since that does not 
   const host = await start(t);
   const schema = host.settingsDefinition().schema;
   const since = "2026-12-04T08:00:00.000Z";
-  assert.deepEqual(schema.parse({ schedules: [{ scheduleId: "sched-1", since }] }).schedules, [{ scheduleId: "sched-1", push: true, since }]);
+  assert.deepEqual(schema.parse({ schedules: [{ scheduleId: "sched-1", since }] }).schedules, [
+    { scheduleId: "sched-1", push: true, since },
+  ]);
   for (const bad of [true, "x".repeat(65)]) {
     const parsed = schema.safeParse({ schedules: [{ scheduleId: "sched-1", since: bad }] });
     assert.equal(parsed.success, true);

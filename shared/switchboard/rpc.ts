@@ -57,7 +57,12 @@ export const listenerStatusRpc = defineRpc({
     z.object({ state: z.literal("not-here"), text: z.string() }),
     z.object({ state: z.literal("off"), text: z.string() }),
     z.object({ state: z.literal("listening"), address: z.string(), port: z.number().int(), text: z.string() }),
-    z.object({ state: z.literal("not-listening"), reason: z.enum(NOT_LISTENING_REASONS), code: z.string().nullable(), text: z.string() }),
+    z.object({
+      state: z.literal("not-listening"),
+      reason: z.enum(NOT_LISTENING_REASONS),
+      code: z.string().nullable(),
+      text: z.string(),
+    }),
   ]),
 });
 
@@ -83,7 +88,14 @@ export const listsRpc = defineRpc({
 export type Lists = z.output<typeof listsRpc.output>;
 
 /** Why a pair rule cannot work, as Paseo's lists show it now. */
-export const PAIR_NOTE_KINDS = ["from-unlisted", "to-unlisted", "to-name-shared", "to-no-root", "provider-not-offered", "model-not-offered"] as const;
+export const PAIR_NOTE_KINDS = [
+  "from-unlisted",
+  "to-unlisted",
+  "to-name-shared",
+  "to-no-root",
+  "provider-not-offered",
+  "model-not-offered",
+] as const;
 export type PairNoteKind = (typeof PAIR_NOTE_KINDS)[number];
 
 /**
@@ -98,7 +110,13 @@ export const pairNotesRpc = defineRpc({
   output: z.object({
     rules: z.array(
       z.object({
-        rule: z.object({ fromProject: z.string(), toProject: z.string(), provider: z.string(), model: z.string(), mode: z.string() }),
+        rule: z.object({
+          fromProject: z.string(),
+          toProject: z.string(),
+          provider: z.string(),
+          model: z.string(),
+          mode: z.string(),
+        }),
         notes: z.array(z.object({ kind: z.enum(PAIR_NOTE_KINDS), text: z.string() })),
       }),
     ),
@@ -201,7 +219,10 @@ export const RUNS_BACK_MS = RUNS_BACK_DAYS * 24 * 60 * 60 * 1000;
  * A schedule's last run on the schedule list: when its run agent was created, else when Paseo ended the run (its
  * `lastRunAt`), and its result when one is known.
  */
-const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error", "unchecked"]).nullable() });
+const scheduleRun = z.object({
+  at: z.string(),
+  result: z.enum(["report", "nothing", "running", "error", "unchecked"]).nullable(),
+});
 export type ScheduleRun = z.output<typeof scheduleRun>;
 
 /**

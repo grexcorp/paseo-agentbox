@@ -49,11 +49,7 @@ function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
         ]}
         theme={theme}
       />
-      <SettingsAction
-        label="Shown once on this device"
-        actionLabel="Got It"
-        onPress={() => intro.change(() => true)}
-      />
+      <SettingsAction label="Shown once on this device" actionLabel="Got It" onPress={() => intro.change(() => true)} />
     </SettingsCard>
   );
 }
@@ -68,14 +64,22 @@ function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
   const values = settings.status === "ready" ? (settings.values ?? null) : null;
   const fetchSchedules = useRpc(schedulesRpc);
   const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");
-  const list = useQuery({ queryKey: [...SB_SCHEDULES_KEY, ids], queryFn: () => fetchSchedules({}), placeholderData: (previous) => previous, enabled: values !== null });
+  const list = useQuery({
+    queryKey: [...SB_SCHEDULES_KEY, ids],
+    queryFn: () => fetchSchedules({}),
+    placeholderData: (previous) => previous,
+    enabled: values !== null,
+  });
   const messages = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
   const refresh = () => {
     messages.refresh();
     void queryClient.invalidateQueries({ queryKey: SB_SCHEDULES_KEY });
   };
   if (values === null) return { tiles: unreadTiles(settings.status === "loading"), refresh };
-  return { tiles: [runsTile(values, known(list), messages.reads.status, new Date()), messagesTile(values, messages.reads)], refresh };
+  return {
+    tiles: [runsTile(values, known(list), messages.reads.status, new Date()), messagesTile(values, messages.reads)],
+    refresh,
+  };
 }
 
 /** The overview tab: the welcome, then one tile per part, each a pill and one short line; and Check Again. */
@@ -91,13 +95,20 @@ export function Overview({ theme }: PluginSurfaceProps) {
     id: "vault",
     title: "Sessions for agents",
     // The setup hint points at the sections of the Agent Vault tab, which the overview does not show.
-    line: head.tone === "warning" ? "Not set up yet. The Agent Vault tab goes through it step by step." : `${head.label}. ${head.hint}`,
+    line:
+      head.tone === "warning"
+        ? "Not set up yet. The Agent Vault tab goes through it step by step."
+        : `${head.label}. ${head.hint}`,
     tone: head.tone,
     pill: head.pill,
   };
   const settings = claude.status === "ready" && claude.values ? claude.values : DEFAULT_CLAUDE_SETTINGS;
   const sb = useSbTiles();
-  const tiles: (OverviewTileView | SbTile)[] = [vault, ...claudeTiles(settings, status.data ?? null, status.data?.now ?? Date.now()), ...sb.tiles];
+  const tiles: (OverviewTileView | SbTile)[] = [
+    vault,
+    ...claudeTiles(settings, status.data ?? null, status.data?.now ?? Date.now()),
+    ...sb.tiles,
+  ];
   return (
     <>
       <Intro theme={theme} />

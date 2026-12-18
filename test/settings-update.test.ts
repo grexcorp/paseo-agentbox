@@ -8,7 +8,17 @@ import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import type { SettingsHandle } from "../client/settings-store";
-import { resetAndSay, resetDocument, resetOffered, SETTINGS_TEXTS, updateChanged, updateDocument, type Resettable, type ResetOffer, type Updatable } from "../client/settings-update";
+import {
+  resetAndSay,
+  resetDocument,
+  resetOffered,
+  SETTINGS_TEXTS,
+  updateChanged,
+  updateDocument,
+  type Resettable,
+  type ResetOffer,
+  type Updatable,
+} from "../client/settings-update";
 import { sendDialogWrite, type AfterWrite } from "../client/dialog-write";
 import { CLIENT, clientProgram } from "./client-program";
 import { isRunnableFunction, nodesIn, parseSource, writesIn } from "./source-code";
@@ -38,7 +48,10 @@ test("D4: a document Paseo reports ready without values is not written, and the 
     save: async () => (saved++, true),
     reload: async () => {},
   };
-  const ok = await updateDocument(() => doc, (v) => (changed++, { n: v.n + 1 }));
+  const ok = await updateDocument(
+    () => doc,
+    (v) => (changed++, { n: v.n + 1 }),
+  );
   assert.deepEqual({ ok, changed, saved }, { ok: false, changed: 0, saved: 0 });
 });
 
@@ -46,7 +59,10 @@ test("D4: a document Paseo reports ready without values is not written, and the 
 const anyState = (status: fc.Arbitrary<string>) =>
   fc.record({
     status,
-    values: fc.option(fc.integer().map((n) => ({ n })), { nil: undefined }),
+    values: fc.option(
+      fc.integer().map((n) => ({ n })),
+      { nil: undefined },
+    ),
     revision: fc.option(fc.constant("r"), { nil: undefined }),
     save: fc.constantFrom("saved", "conflict", "rejects"),
     reload: fc.constantFrom("reloads", "rejects"),
@@ -62,7 +78,10 @@ test("D4: a write never rejects and never hands its change a document without va
       fc.array(anyState(fc.constant("ready")), { minLength: 3, maxLength: 3 }),
       fc.constantFrom("returns", "throws"),
       async (first, later, changeDoes) => {
-        const states = [first, ...later].map((s, i) => ({ ...s, revision: s.revision === undefined ? undefined : `${s.revision}${i}` }));
+        const states = [first, ...later].map((s, i) => ({
+          ...s,
+          revision: s.revision === undefined ? undefined : `${s.revision}${i}`,
+        }));
         let at = 0;
         let answeredSaved = false;
         let withoutValues = false;
@@ -107,10 +126,22 @@ test("D4: a reset never rejects: it answers true exactly when the reset took, fa
   t.mock.method(console, "error", () => {});
   assert.equal(await resetDocument(offerFor({ status: "invalid", reset: async () => true })), true);
   assert.equal(await resetDocument(offerFor({ status: "invalid", reset: async () => false })), false);
-  assert.equal(await resetDocument(offerFor({ status: "invalid", reset: async () => Promise.reject(new Error("reset failed")) })), false);
-  assert.equal(await resetDocument(offerFor({ status: "invalid", reset: () => { throw new Error("reset failed at once"); } })), false);
+  assert.equal(
+    await resetDocument(offerFor({ status: "invalid", reset: async () => Promise.reject(new Error("reset failed")) })),
+    false,
+  );
+  assert.equal(
+    await resetDocument(
+      offerFor({
+        status: "invalid",
+        reset: () => {
+          throw new Error("reset failed at once");
+        },
+      }),
+    ),
+    false,
+  );
 });
-
 
 /**
  * The one named exception: the Claude screen hands its own `save` (`Shared["save"]` in
@@ -119,7 +150,8 @@ test("D4: a reset never rejects: it answers true exactly when the reset took, fa
  * `{ save: Shared["save"]; … }` destructures a `save` that is no document's.
  */
 function isClaudeScreenSave(file: string, node: ts.Node): boolean {
-  if (file !== "client/claude-screen.tsx" || !ts.isBindingElement(node) || !ts.isParameter(node.parent.parent)) return false;
+  if (file !== "client/claude-screen.tsx" || !ts.isBindingElement(node) || !ts.isParameter(node.parent.parent))
+    return false;
   const shared = (type: ts.TypeNode): boolean => ts.isTypeReferenceNode(type) && type.typeName.getText() === "Shared";
   const type = node.parent.parent.type;
   if (type === undefined || node.propertyName !== undefined) return false;
@@ -128,9 +160,17 @@ function isClaudeScreenSave(file: string, node: ts.Node): boolean {
     // `Shared` and types written out that hold no `save` of their own.
     (ts.isIntersectionTypeNode(type) &&
       type.types.some(shared) &&
-      type.types.every((t) => shared(t) || (ts.isTypeLiteralNode(t) && !t.members.some((m) => m.name?.getText() === "save")))) ||
+      type.types.every(
+        (t) => shared(t) || (ts.isTypeLiteralNode(t) && !t.members.some((m) => m.name?.getText() === "save")),
+      )) ||
     (ts.isTypeLiteralNode(type) &&
-      type.members.some((m) => ts.isPropertySignature(m) && m.name.getText() === "save" && m.type !== undefined && m.type.getText() === 'Shared["save"]'))
+      type.members.some(
+        (m) =>
+          ts.isPropertySignature(m) &&
+          m.name.getText() === "save" &&
+          m.type !== undefined &&
+          m.type.getText() === 'Shared["save"]',
+      ))
   );
 }
 
@@ -140,14 +180,14 @@ function isClaudeScreenSave(file: string, node: ts.Node): boolean {
  * own `save` prop; `override` replaces a file's code.
  */
 function writesOutsideHelpers(override: ReadonlyMap<string, string> = new Map()): string[] {
-  const files = new Map(
-    sourcesIn(["client"]).map(([file, code]) => [file, override.get(file) ?? code]),
-  );
+  const files = new Map(sourcesIn(["client"]).map(([file, code]) => [file, override.get(file) ?? code]));
   return writesIn(files, { methods: ["save", "reset"], functions: [] })
     .filter(
       ({ file, inside, write, node }) =>
-        !(file === "client/settings-update.ts" && ((inside === "updateDocument" && write === ".save(") || (inside === "resetDocument" && write === ".reset("))) &&
-        !isClaudeScreenSave(file, node),
+        !(
+          file === "client/settings-update.ts" &&
+          ((inside === "updateDocument" && write === ".save(") || (inside === "resetDocument" && write === ".reset("))
+        ) && !isClaudeScreenSave(file, node),
     )
     .map(({ file, line, write }) => `${file}:${line}: ${write}`);
 }
@@ -174,12 +214,18 @@ test("D4: the save and reset check finds a save or reset however it is reached",
     "(({ save }: Shared & typeof settings) => save(settings.values!, settings.revision!))(settings)",
     "(({ save }: Shared & { save: typeof settings.save }) => save(settings.values!, settings.revision!))(settings as never)",
   ]) {
-    assert.ok(writesOutsideHelpers(new Map([[file, real.replace("resetAndSay(resetOffer, toast)", reset)]])).some((r) => r.startsWith(`${file}:`)), reset);
+    assert.ok(
+      writesOutsideHelpers(new Map([[file, real.replace("resetAndSay(resetOffer, toast)", reset)]])).some((r) =>
+        r.startsWith(`${file}:`),
+      ),
+      reset,
+    );
   }
 });
 
 /** An expression without the parentheses around it. */
-const unwrapped = (node: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(node) ? unwrapped(node.expression) : node);
+const unwrapped = (node: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(node) ? unwrapped(node.expression) : node;
 
 /**
  * Where a screen acts on a write's answer itself (K5b): a function in client/*.tsx that calls a write and, in its own
@@ -199,15 +245,26 @@ function writesAndActs(files: ReadonlyMap<string, string> = new Map()): string[]
   const answers = new Set(["Promise<boolean>", "Promise<string | null>"]);
   const named = new Set(["apply", "clear", "changeGroups"]);
   const calleeName = (call: ts.CallExpression): string | null =>
-    ts.isIdentifier(call.expression) ? call.expression.text : ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : null;
+    ts.isIdentifier(call.expression)
+      ? call.expression.text
+      : ts.isPropertyAccessExpression(call.expression)
+        ? call.expression.name.text
+        : null;
   /** The hook's `send` (`DialogWrite.send` in client/dialog-write.ts), however it is named. */
   const isSend = (call: ts.CallExpression) =>
     checker
       .getTypeAtLocation(call.expression)
       .getSymbol()
-      ?.declarations?.some((d) => ts.isMethodSignature(d) && d.name.getText() === "send" && d.getSourceFile().fileName === join(CLIENT, "dialog-write.ts")) ?? false;
+      ?.declarations?.some(
+        (d) =>
+          ts.isMethodSignature(d) &&
+          d.name.getText() === "send" &&
+          d.getSourceFile().fileName === join(CLIENT, "dialog-write.ts"),
+      ) ?? false;
   const isWrite = (call: ts.CallExpression) =>
-    named.has(calleeName(call) ?? "") || answers.has(checker.typeToString(checker.getTypeAtLocation(call))) || isSend(call);
+    named.has(calleeName(call) ?? "") ||
+    answers.has(checker.typeToString(checker.getTypeAtLocation(call))) ||
+    isSend(call);
   const isSetter = (callee: ts.Expression) => checker.getTypeAtLocation(callee).aliasSymbol?.name === "Dispatch";
   const chains = new Set(["then", "catch", "finally"]);
   /** Whether a call is a then, catch or finally chained on a write, however long the chain. */
@@ -223,15 +280,22 @@ function writesAndActs(files: ReadonlyMap<string, string> = new Map()): string[]
   };
   const isClose = (node: ts.Expression) => {
     const inner = unwrapped(node);
-    return (ts.isIdentifier(inner) && inner.text === "close") || (ts.isPropertyAccessExpression(inner) && inner.name.text === "close");
+    return (
+      (ts.isIdentifier(inner) && inner.text === "close") ||
+      (ts.isPropertyAccessExpression(inner) && inner.name.text === "close")
+    );
   };
   const acts = (call: ts.CallExpression) =>
     calleeName(call) === "close" ||
-    (call.arguments.length === 1 && ts.isStringLiteralLike(call.arguments[0]!) && call.arguments[0].text === "" && isSetter(call.expression)) ||
+    (call.arguments.length === 1 &&
+      ts.isStringLiteralLike(call.arguments[0]!) &&
+      call.arguments[0].text === "" &&
+      isSetter(call.expression)) ||
     // `close` handed to a then, catch or finally chained on a write.
     (chainedOnWrite(call) && call.arguments.some(isClose));
   /** A callback handed to a then, catch or finally chained on a write: part of the body that chains it. */
-  const chainedCallback = (n: ts.Node) => ts.isCallExpression(n.parent) && n.parent.arguments.some((a) => a === n) && chainedOnWrite(n.parent);
+  const chainedCallback = (n: ts.Node) =>
+    ts.isCallExpression(n.parent) && n.parent.arguments.some((a) => a === n) && chainedOnWrite(n.parent);
   /** The nodes of a function's own body, with the callbacks chained on its writes, not those of another function inside it. */
   const own = (fn: ts.FunctionLikeDeclaration): ts.Node[] => {
     const found: ts.Node[] = [];
@@ -246,7 +310,9 @@ function writesAndActs(files: ReadonlyMap<string, string> = new Map()): string[]
   const nameOf = (fn: ts.FunctionLikeDeclaration): string => {
     if (fn.name !== undefined) return fn.name.getText();
     const parent = ts.isJsxExpression(fn.parent) ? fn.parent.parent : fn.parent;
-    return ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) || ts.isJsxAttribute(parent) ? parent.name.getText() : "(function)";
+    return ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) || ts.isJsxAttribute(parent)
+      ? parent.name.getText()
+      : "(function)";
   };
   const topLevel = (node: ts.Node): string => {
     let statement = node;
@@ -409,14 +475,21 @@ function offerShortcuts(files: ReadonlyMap<string, string> = new Map()): string[
   const checker = program.getTypeChecker();
   const home = join(CLIENT, "settings-update.ts");
   const isOffer = (type: ts.Type) =>
-    type.getSymbol()?.declarations?.some((d) => ts.isInterfaceDeclaration(d) && d.name.text === "ResetOffer" && d.getSourceFile().fileName === home) ?? false;
+    type
+      .getSymbol()
+      ?.declarations?.some(
+        (d) => ts.isInterfaceDeclaration(d) && d.name.text === "ResetOffer" && d.getSourceFile().fileName === home,
+      ) ?? false;
   /** A type that may hold an offer or none. */
   const maybeOffer = (type: ts.Type) =>
-    type.isUnion() && type.types.some(isOffer) && type.types.some((t) => (t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0);
+    type.isUnion() &&
+    type.types.some(isOffer) &&
+    type.types.some((t) => (t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0);
   const isStatus = (node: ts.Expression): boolean => {
     const inner = unwrapped(node);
     if (ts.isPropertyAccessExpression(inner)) return inner.name.text === "status";
-    if (ts.isElementAccessExpression(inner)) return ts.isStringLiteralLike(inner.argumentExpression) && inner.argumentExpression.text === "status";
+    if (ts.isElementAccessExpression(inner))
+      return ts.isStringLiteralLike(inner.argumentExpression) && inner.argumentExpression.text === "status";
     return ts.isIdentifier(inner) && inner.text === "status";
   };
   const isInvalid = (node: ts.Expression) => {
@@ -497,10 +570,10 @@ test("D5: the offer check finds the reviewer's shape, an offer taken with ! wher
     [
       "client/offer-shapes.tsx:6: resetOffer!",
       "client/offer-shapes.tsx:8: held!",
-      "client/offer-shapes.tsx:14: settings.status === \"invalid\"",
-      "client/offer-shapes.tsx:15: \"invalid\" != (settings[\"status\"])",
-      "client/offer-shapes.tsx:17: status !== \"invalid\"",
-      "client/offer-shapes.tsx:22: case \"invalid\":",
+      'client/offer-shapes.tsx:14: settings.status === "invalid"',
+      'client/offer-shapes.tsx:15: "invalid" != (settings["status"])',
+      'client/offer-shapes.tsx:17: status !== "invalid"',
+      'client/offer-shapes.tsx:22: case "invalid":',
     ],
   );
 });
@@ -516,7 +589,13 @@ function dialogWrites() {
     return { write, answer: (ok: boolean) => answer(ok) };
   };
   const send = (write: () => Promise<boolean>, after?: AfterWrite) =>
-    sendDialogWrite(state, (busy) => void did.push(busy ? "busy" : "idle"), () => void did.push("close"), write, after);
+    sendDialogWrite(
+      state,
+      (busy) => void did.push(busy ? "busy" : "idle"),
+      () => void did.push("close"),
+      write,
+      after,
+    );
   return { state, did, pending, send, then: () => void did.push("then") };
 }
 
@@ -650,38 +729,76 @@ test("D5: a reset takes only an offer resetOffered made: a document, a screen's 
   // The key an offer holds its document under stays in client/settings-update.ts: no symbol is exported, so no
   // other module builds an offer.
   const exported = await import("../client/settings-update");
-  assert.deepEqual(Object.entries(exported).filter(([, value]) => typeof value === "symbol").map(([name]) => name), []);
+  assert.deepEqual(
+    Object.entries(exported)
+      .filter(([, value]) => typeof value === "symbol")
+      .map(([name]) => name),
+    [],
+  );
 });
 
 test("D4: a write or reset that fails by an error answers false and leaves one log line with the error's message, never a value of the document", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
-  const doc: Updatable<Values> = { status: "ready", values: { n: 987654 }, revision: "r1", save: async () => true, reload: async () => {} };
-  const ok = await updateDocument(() => doc, (v) => {
-    throw new TypeError(`change failed`, { cause: v });
-  });
+  const doc: Updatable<Values> = {
+    status: "ready",
+    values: { n: 987654 },
+    revision: "r1",
+    save: async () => true,
+    reload: async () => {},
+  };
+  const ok = await updateDocument(
+    () => doc,
+    (v) => {
+      throw new TypeError(`change failed`, { cause: v });
+    },
+  );
   assert.equal(ok, false);
   assert.equal(logged.mock.callCount(), 1);
   const line = logged.mock.calls[0]!.arguments.map(String).join(" ");
   assert.match(line, /change failed/);
   assert.doesNotMatch(line, /987654/);
-  assert.equal(await resetDocument(offerFor({ status: "invalid", reset: async () => Promise.reject(new Error("reset failed")) })), false);
+  assert.equal(
+    await resetDocument(offerFor({ status: "invalid", reset: async () => Promise.reject(new Error("reset failed")) })),
+    false,
+  );
   assert.equal(logged.mock.callCount(), 2);
   assert.match(logged.mock.calls[1]!.arguments.map(String).join(" "), /reset failed/);
   // A thrown value that is no Error is not written out: it could be anything.
-  await updateDocument(() => doc, () => {
-    throw doc.values;
-  });
+  await updateDocument(
+    () => doc,
+    () => {
+      throw doc.values;
+    },
+  );
   assert.equal(logged.mock.callCount(), 3);
   assert.doesNotMatch(logged.mock.calls[2]!.arguments.map(String).join(" "), /987654/);
   // A save that answers false is no error: nothing is logged.
-  assert.equal(await updateDocument(() => ({ ...doc, save: async () => false, reload: async () => Promise.reject(new Error("x")) }), (v) => ({ ...v })), false);
+  assert.equal(
+    await updateDocument(
+      () => ({ ...doc, save: async () => false, reload: async () => Promise.reject(new Error("x")) }),
+      (v) => ({ ...v }),
+    ),
+    false,
+  );
   assert.equal(logged.mock.callCount(), 4, "the reload's rejection is logged, the false save is not");
 });
 
 test("D4: a change that leaves the document as it is (the same object) writes nothing and answers true", async () => {
   let saved = 0;
-  const doc: Updatable<Values> = { status: "ready", values: { n: 1 }, revision: "r1", save: async () => (saved++, true), reload: async () => {} };
-  assert.equal(await updateDocument(() => doc, (v) => v), true);
+  const doc: Updatable<Values> = {
+    status: "ready",
+    values: { n: 1 },
+    revision: "r1",
+    save: async () => (saved++, true),
+    reload: async () => {},
+  };
+  assert.equal(
+    await updateDocument(
+      () => doc,
+      (v) => v,
+    ),
+    true,
+  );
   assert.equal(saved, 0);
 });
 
@@ -691,7 +808,10 @@ test("D4: a change that may be refused writes nothing when refused, and says one
   await fc.assert(
     fc.asyncProperty(
       // Per attempt: whether the change is refused there, and how the save answers.
-      fc.array(fc.record({ refused: fc.boolean(), save: fc.constantFrom("saved", "conflict", "rejects") }), { minLength: 3, maxLength: 3 }),
+      fc.array(fc.record({ refused: fc.boolean(), save: fc.constantFrom("saved", "conflict", "rejects") }), {
+        minLength: 3,
+        maxLength: 3,
+      }),
       async (attempts) => {
         let at = 0;
         const saves: number[] = [];
@@ -716,7 +836,10 @@ test("D4: a change that may be refused writes nothing when refused, and says one
         };
         const said = await updateChanged<Values>(
           (change) => updateDocument(doc, change),
-          (v) => (attempts[v.n]!.refused ? { values: v, problem: `refused at ${v.n}` } : { values: { n: v.n + 10 }, problem: null }),
+          (v) =>
+            attempts[v.n]!.refused
+              ? { values: v, problem: `refused at ${v.n}` }
+              : { values: { n: v.n + 10 }, problem: null },
           "not saved",
         );
         // What the attempts say: the first refusal ends it unwritten; a save that answers true ends it written.
@@ -735,7 +858,10 @@ test("D4: a change that may be refused writes nothing when refused, and says one
           }
         }
         assert.equal(said, expected);
-        assert.ok(saves.every((i) => !attempts[i]!.refused), "a refused change is never saved");
+        assert.ok(
+          saves.every((i) => !attempts[i]!.refused),
+          "a refused change is never saved",
+        );
       },
     ),
     params,

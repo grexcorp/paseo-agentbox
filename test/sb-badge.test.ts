@@ -26,7 +26,7 @@ test("with stage 2 off, agent.open.before leaves the request as it is", async (t
   assert.deepEqual(await host.open(request), request);
 });
 
-test("with stage 2 on, each agent gets HMAC-SHA256(secret, [\"badge\", agentId]) as SWITCHBOARD_BADGE", async (t) => {
+test('with stage 2 on, each agent gets HMAC-SHA256(secret, ["badge", agentId]) as SWITCHBOARD_BADGE', async (t) => {
   const { host } = await start(t, ON);
   await badgeAppears(host);
   const one = await host.open(openRequest("agent-1"));
@@ -36,34 +36,55 @@ test("with stage 2 on, each agent gets HMAC-SHA256(secret, [\"badge\", agentId])
   assert.notEqual(one.env[BADGE_VARIABLE], two.env[BADGE_VARIABLE]);
 });
 
-test("worked example: with the secret 00 01 … 1f, agent-1's badge is the HMAC over [\"badge\",\"agent-1\"]", async (t) => {
+test('worked example: with the secret 00 01 … 1f, agent-1\'s badge is the HMAC over ["badge","agent-1"]', async (t) => {
   const secret = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString("hex");
-  const { host } = await start(t, ON, {}, {
-    seed: (data) => {
-      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(data, "switchboard", "secret"), secret, { mode: 0o600 });
-      // The fingerprint the keys check a secret against (`server/switchboard/keys.ts`), with no token hash.
-      writeFileSync(join(data, "switchboard", "fingerprint"), createHash("sha256").update(`${secret}\nnone`).digest("hex"), { mode: 0o600 });
+  const { host } = await start(
+    t,
+    ON,
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+        writeFileSync(join(data, "switchboard", "secret"), secret, { mode: 0o600 });
+        // The fingerprint the keys check a secret against (`server/switchboard/keys.ts`), with no token hash.
+        writeFileSync(
+          join(data, "switchboard", "fingerprint"),
+          createHash("sha256").update(`${secret}\nnone`).digest("hex"),
+          { mode: 0o600 },
+        );
+      },
     },
-  });
+  );
   await badgeAppears(host);
   // Computed outside the plugin: printf '["badge","agent-1"]' | openssl dgst -sha256 -mac HMAC -macopt hexkey:0001…1f
-  assert.equal((await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE], "4c550ee62c87e8176e340a16c7eac67f1962a69a5278545402e4a1a25a5f6c10");
+  assert.equal(
+    (await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE],
+    "4c550ee62c87e8176e340a16c7eac67f1962a69a5278545402e4a1a25a5f6c10",
+  );
 });
 
 test("the badge is added to env; the rest of the request, other plugins' variables and texts included, stays as it was", async (t) => {
   const { host } = await start(t, ON);
   await badgeAppears(host);
-  const request = openRequest("agent-1", { env: { PATH: "/usr/bin", OTHER: "x" }, reason: "refresh", appendSystemPrompt: ["Follow the team guide."] });
+  const request = openRequest("agent-1", {
+    env: { PATH: "/usr/bin", OTHER: "x" },
+    reason: "refresh",
+    appendSystemPrompt: ["Follow the team guide."],
+  });
   const opened = await host.open(request);
-  assert.deepEqual(opened, { ...request, env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: badgeOf(host, "agent-1") } });
+  assert.deepEqual(opened, {
+    ...request,
+    env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: badgeOf(host, "agent-1") },
+  });
 });
 
 test("SL1: a SWITCHBOARD_BADGE already in the request is replaced by the agent's own; every other variable stays", async (t) => {
   const { host } = await start(t, ON);
   await badgeAppears(host);
   // Another agent's valid badge, planted: kept, it would let agent-1 send as agent-2.
-  const request = openRequest("agent-1", { env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: badgeOf(host, "agent-2") } });
+  const request = openRequest("agent-1", {
+    env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: badgeOf(host, "agent-2") },
+  });
   const opened = await host.open(request);
   const own = badgeFor({ secret: Buffer.from(stored(host).secret, "hex") }, "agent-1");
   assert.deepEqual(opened, { ...request, env: { PATH: "/usr/bin", OTHER: "x", [BADGE_VARIABLE]: own } });
@@ -123,12 +144,17 @@ test("a badge stays the same across a restart", async (t) => {
 });
 
 test("with the private folder refused, no agent gets a badge even with stage 2 on", async (t) => {
-  const { host } = await start(t, ON, {}, {
-    seed: (data) => {
-      mkdirSync(data, { mode: 0o700 });
-      symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+  const { host } = await start(
+    t,
+    ON,
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(data, { mode: 0o700 });
+        symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+      },
     },
-  });
+  );
   await waitFor(() => host.logs.some((line) => line.includes("private folder")), "the refusal");
   await host.setSettings(ON);
   const request = openRequest("agent-1");

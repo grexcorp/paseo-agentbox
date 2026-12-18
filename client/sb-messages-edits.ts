@@ -1,4 +1,12 @@
-import { agentOrigin, jobAssigned, LISTEN_PORT_MAX, NOT_HERE, RATE_LIMIT_MAX, type Refusal, type Settings } from "../shared/switchboard/settings";
+import {
+  agentOrigin,
+  jobAssigned,
+  LISTEN_PORT_MAX,
+  NOT_HERE,
+  RATE_LIMIT_MAX,
+  type Refusal,
+  type Settings,
+} from "../shared/switchboard/settings";
 import { MESSAGES_TEXTS } from "./sb-messages-view";
 
 /*
@@ -51,11 +59,17 @@ const ADDRESS_MAX = 255;
  */
 export function problemOf(field: ListenerField, text: string): string | null {
   if (field === "listenPort") {
-    return text.trim() === "" || wholeWithin(text, { min: 1, max: LISTEN_PORT_MAX }) ? null : `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`;
+    return text.trim() === "" || wholeWithin(text, { min: 1, max: LISTEN_PORT_MAX })
+      ? null
+      : `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`;
   }
-  if (field === "rateLimitPerHour") return wholeWithin(text, { min: 1, max: RATE_LIMIT_MAX }) ? null : `A whole number from 1 to ${RATE_LIMIT_MAX}.`;
+  if (field === "rateLimitPerHour")
+    return wholeWithin(text, { min: 1, max: RATE_LIMIT_MAX }) ? null : `A whole number from 1 to ${RATE_LIMIT_MAX}.`;
   if (text.trim().length > ADDRESS_MAX) return `At most ${ADDRESS_MAX} characters.`;
-  if (field === "agentAddress") return text.trim() === "" || agentOrigin(text) !== null ? null : "An http or https address with a host and at most a port, or empty.";
+  if (field === "agentAddress")
+    return text.trim() === "" || agentOrigin(text) !== null
+      ? null
+      : "An http or https address with a host and at most a port, or empty.";
   return null;
 }
 
@@ -79,7 +93,11 @@ export function changedFields(draft: Draft, values: Settings): ListenerField[] {
  * listed in `refused`. While the job is not this plugin's nothing is written, and `problem` says so (`NOT_HERE`, which
  * the tab words by its phase, `phaseWorded`).
  */
-export function saveDraft(values: Settings, draft: Draft, fields: readonly ListenerField[]): { next: Settings; saved: ListenerField[]; refused: ListenerField[]; problem: Refusal | null } {
+export function saveDraft(
+  values: Settings,
+  draft: Draft,
+  fields: readonly ListenerField[],
+): { next: Settings; saved: ListenerField[]; refused: ListenerField[]; problem: Refusal | null } {
   if (!jobAssigned(values.activeIn)) return { next: values, saved: [], refused: [], problem: NOT_HERE };
   const changed = changedFields(draft, values).filter((field) => fields.includes(field));
   const refused = changed.filter((field) => problemOf(field, draft[field]!) !== null);
@@ -101,7 +119,15 @@ export const afterDiscard = (draft: Draft, fields: readonly ListenerField[]): Dr
  * Whether Advanced can be hidden (Switchboard's `setupView`, its lock): only with nothing unsaved, neither a typed field
  * nor a typed token, so a typed value is never folded away.
  */
-export function advancedView(state: { open: boolean; changed: readonly ListenerField[]; tokenTyped: boolean }): { open: boolean; canClose: boolean; hint: string | null } {
+export function advancedView(state: { open: boolean; changed: readonly ListenerField[]; tokenTyped: boolean }): {
+  open: boolean;
+  canClose: boolean;
+  hint: string | null;
+} {
   const unsaved = state.changed.length > 0 || state.tokenTyped;
-  return { open: state.open, canClose: !(state.open && unsaved), hint: state.open && unsaved ? MESSAGES_TEXTS.advancedLocked : null };
+  return {
+    open: state.open,
+    canClose: !(state.open && unsaved),
+    hint: state.open && unsaved ? MESSAGES_TEXTS.advancedLocked : null,
+  };
 }

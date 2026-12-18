@@ -34,7 +34,14 @@ async function start(t: TestContext, limits: { paseoCallMs?: number } = {}): Pro
   return host;
 }
 
-const rule = (over: Record<string, string> = {}) => ({ fromProject: ALPHA, toProject: BETA, provider: "claude", model: "opus", mode: "plan", ...over });
+const rule = (over: Record<string, string> = {}) => ({
+  fromProject: ALPHA,
+  toProject: BETA,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+  ...over,
+});
 
 /** The note kinds the RPC returns for each rule, in the order of the settings. */
 async function noteKinds(host: Host): Promise<string[][]> {
@@ -44,7 +51,9 @@ async function noteKinds(host: Host): Promise<string[][]> {
 
 test("a rule whose projects, provider and model are all offered gets no note", async (t) => {
   const host = await start(t);
-  await host.setSettings({ pairs: [rule(), rule({ fromProject: BETA, toProject: ALPHA, model: "sonnet", mode: "acceptEdits" })] });
+  await host.setSettings({
+    pairs: [rule(), rule({ fromProject: BETA, toProject: ALPHA, model: "sonnet", mode: "acceptEdits" })],
+  });
   const result = await host.rpc(pairNotesRpc.name, {});
   assert.deepEqual(result, {
     rules: [
@@ -80,7 +89,10 @@ test("MT2: a to project whose name Paseo lists for another project too gets the 
 test("a provider missing from Paseo's snapshot, or present but disabled, gets the provider note", async (t) => {
   const host = await start(t);
   await host.setSettings({
-    pairs: [rule({ provider: "codex", model: "gpt" }), rule({ fromProject: BETA, toProject: ALPHA, provider: "off", model: "m1" })],
+    pairs: [
+      rule({ provider: "codex", model: "gpt" }),
+      rule({ fromProject: BETA, toProject: ALPHA, provider: "off", model: "m1" }),
+    ],
   });
   assert.deepEqual(await noteKinds(host), [["provider-not-offered"], ["provider-not-offered"]]);
 });
@@ -112,7 +124,8 @@ test("a rule with several causes gets all of their notes, each a fixed text", as
       assert.ok(note.text.length > 0);
       assert.equal(note.text, texts.get(note.kind) ?? note.text, "one text per kind");
       texts.set(note.kind, note.text);
-      for (const value of [GONE, BETA, "Beta", "codex", "gpt", "haiku"]) assert.ok(!note.text.includes(value), `${value} in a note`);
+      for (const value of [GONE, BETA, "Beta", "codex", "gpt", "haiku"])
+        assert.ok(!note.text.includes(value), `${value} in a note`);
     }
   }
 });
@@ -122,7 +135,8 @@ for (const call of ["listProjects", "providers"] as const) {
     const host = await start(t, { paseoCallMs: 40 });
     await host.setSettings({ pairs: [rule({ fromProject: GONE })] });
     // A fixed text: never Paseo's own error message.
-    const unchecked = (error: Error) => /could not be checked/.test(error.message) && !/list failed|snapshot failed/.test(error.message);
+    const unchecked = (error: Error) =>
+      /could not be checked/.test(error.message) && !/list failed|snapshot failed/.test(error.message);
     host.fail[call] = true;
     await assert.rejects(host.rpc(pairNotesRpc.name, {}), unchecked);
     host.fail[call] = false;
@@ -162,9 +176,22 @@ test("checking the rules reads Paseo's lists only: no settings write, no agent c
 // CONTRIBUTING.md, "Known classes": work on outside lists stays linear. Paseo's project and provider lists have no
 // cap, so the rules (at most `MAX_LIST`) must not each walk them.
 test("checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000 projects and 20,000 models", () => {
-  const projects: Lists["projects"] = Array.from({ length: 20_000 }, (_, i) => ({ projectId: `prj-${i}`, name: `Project ${i}`, rootPath: `/projects/${i}` }));
-  const models = Array.from({ length: 20_000 }, (_, i) => ({ id: `model-${i}`, label: `Model ${i}`, isDefault: false }));
-  const providers: Lists["providers"] = Array.from({ length: 1_000 }, (_, i) => ({ provider: `provider-${i}`, label: `Provider ${i}`, models: i === 0 ? models : [], modes: [] }));
+  const projects: Lists["projects"] = Array.from({ length: 20_000 }, (_, i) => ({
+    projectId: `prj-${i}`,
+    name: `Project ${i}`,
+    rootPath: `/projects/${i}`,
+  }));
+  const models = Array.from({ length: 20_000 }, (_, i) => ({
+    id: `model-${i}`,
+    label: `Model ${i}`,
+    isDefault: false,
+  }));
+  const providers: Lists["providers"] = Array.from({ length: 1_000 }, (_, i) => ({
+    provider: `provider-${i}`,
+    label: `Provider ${i}`,
+    models: i === 0 ? models : [],
+    modes: [],
+  }));
   const lists: Lists = { projects, providers };
   // Every rule names projects the lists do not hold, and a provider without the rule's model or none the lists hold,
   // so a walk per rule reads them to the end.
@@ -192,7 +219,10 @@ test("checking the rules costs about one pass over Paseo's lists, not one per ru
   let [pass, ms] = [Infinity, Infinity];
   for (let i = 0; i < 5; i++) {
     pass = Math.min(pass, timed(onePass));
-    ms = Math.min(ms, timed(() => pairNotes(rules, lists)));
+    ms = Math.min(
+      ms,
+      timed(() => pairNotes(rules, lists)),
+    );
     if (ms > 10 * pass + 1000) break;
   }
   assert.ok(ms <= 2 * pass + 20, `checked in ${ms.toFixed(0)} ms, one pass over the lists took ${pass.toFixed(0)} ms`);

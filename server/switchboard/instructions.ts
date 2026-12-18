@@ -22,7 +22,11 @@ const nameable = (name: string): boolean => name.trim() !== "" && oneLine(name) 
  * path). The targets are the projects of the allowed rules from it that a message reaches, by that name, in name order;
  * one the text cannot name as it is is left out. It is told how to reply only where a message reaches it.
  */
-export function instructionsAnswer(values: Settings, projectId: string, projects: readonly PaseoProject[]): Instructions {
+export function instructionsAnswer(
+  values: Settings,
+  projectId: string,
+  projects: readonly PaseoProject[],
+): Instructions {
   if (!values.stage2Enabled) return { told: "none", why: "messages-off" };
   const url = agentUrl(values);
   if (url === null) return { told: "none", why: "no-address" };
@@ -37,7 +41,8 @@ export function instructionsAnswer(values: Settings, projectId: string, projects
     .flatMap(({ name, why }) => (name !== null && why.length === 0 && nameable(name) ? [name] : []))
     .sort((a, b) => a.localeCompare(b));
   const schedules = stage3Rules(values, projectId);
-  if (targets.length === 0 && !replies && schedules === null) return { told: "none", why: out.length > 0 || into ? "no-target" : "nothing" };
+  if (targets.length === 0 && !replies && schedules === null)
+    return { told: "none", why: out.length > 0 || into ? "no-target" : "nothing" };
   return { told: "text", text: instructionsText(url, targets, replies, schedules) };
 }
 
@@ -53,7 +58,11 @@ export function instructionsFor(values: Settings, projectId: string, projects: r
  * with the error of a read that failed, which the caller logs.
  */
 export async function readInstructions(reads: Reads, workspaceId: string): Promise<string | null> {
-  const [settings, project, projects] = await Promise.all([reads.settings(), reads.workspaceProject(workspaceId), reads.projects()]);
+  const [settings, project, projects] = await Promise.all([
+    reads.settings(),
+    reads.workspaceProject(workspaceId),
+    reads.projects(),
+  ]);
   if (settings.state === "unread") throw settings.error;
   if (!project.ok) throw project.error;
   if (!projects.ok) throw projects.error;

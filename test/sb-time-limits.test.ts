@@ -9,7 +9,17 @@ import { settle, settlesWithin, until, waitAsLongAgain } from "./harness";
 import { listenerStatusRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { createHost, startPart, type Host, type PacedCall } from "./switchboard/harness";
 import { propertyOptions } from "./property";
-import { addRun, archivedAgents, archivedWorkspaces, fireTurn, open, runRecord, NOW, start, turnAfter } from "./switchboard/runs";
+import {
+  addRun,
+  archivedAgents,
+  archivedWorkspaces,
+  fireTurn,
+  open,
+  runRecord,
+  NOW,
+  start,
+  turnAfter,
+} from "./switchboard/runs";
 
 const LIMIT_MS = 40;
 /** Far above the limit times the calls one event makes, far below "forever". */
@@ -31,7 +41,8 @@ async function fireSettles(host: Host, event: unknown): Promise<void> {
 /** The run's log lines: none may carry an error message or answer text. */
 function runLines(host: Host): string[] {
   const lines = host.logs.filter((l) => l.includes("run-1"));
-  for (const line of lines) assert.ok(!/no answer from Paseo|within \d+ ms/.test(line), `error message in the log: ${line}`);
+  for (const line of lines)
+    assert.ok(!/no answer from Paseo|within \d+ ms/.test(line), `error message in the log: ${line}`);
   return lines;
 }
 
@@ -172,11 +183,36 @@ test("a push that never settles is logged once without answer text and not retri
 });
 
 const FAILURES: Array<{ call: string; says: string; message: string; arrange(host: Host): void }> = [
-  { call: "refresh", says: "silent", message: "Paseo said ACME-ERR", arrange: (h) => (h.fail.refresh = new Error("Paseo said ACME-ERR")) },
-  { call: "run record write", says: "silent", message: "Paseo said ACME-ERR", arrange: (h) => (h.fail.setMetadata = new Error("Paseo said ACME-ERR")) },
-  { call: "agent archive", says: "silent", message: "agent archive failed", arrange: (h) => (h.fail.archiveAgent = true) },
-  { call: "workspace archive", says: "silent", message: "workspace archive failed", arrange: (h) => (h.fail.archiveWorkspace = true) },
-  { call: "push", says: "Found two new items.", message: "notification service unavailable", arrange: (h) => (h.notify.result = "throw") },
+  {
+    call: "refresh",
+    says: "silent",
+    message: "Paseo said ACME-ERR",
+    arrange: (h) => (h.fail.refresh = new Error("Paseo said ACME-ERR")),
+  },
+  {
+    call: "run record write",
+    says: "silent",
+    message: "Paseo said ACME-ERR",
+    arrange: (h) => (h.fail.setMetadata = new Error("Paseo said ACME-ERR")),
+  },
+  {
+    call: "agent archive",
+    says: "silent",
+    message: "agent archive failed",
+    arrange: (h) => (h.fail.archiveAgent = true),
+  },
+  {
+    call: "workspace archive",
+    says: "silent",
+    message: "workspace archive failed",
+    arrange: (h) => (h.fail.archiveWorkspace = true),
+  },
+  {
+    call: "push",
+    says: "Found two new items.",
+    message: "notification service unavailable",
+    arrange: (h) => (h.notify.result = "throw"),
+  },
 ];
 
 for (const failure of FAILURES) {
@@ -317,7 +353,10 @@ test("SR8: with fast reads and slow writes, no call begins after turnAfterMs and
   const { took, begun } = await timedTurn(host, turnAfter(run), (call) => (WRITE_OPS.has(call.op) ? WRITE_MS : 0));
   const late = begun.filter((call) => call.at > TURN_MS + TIMER_SLACK_MS);
   assert.deepEqual(late, [], `calls began after the turn's limit of ${TURN_MS} ms: ${JSON.stringify(begun)}`);
-  assert.ok(took <= TURN_MS + CALL_MS + TIMER_SLACK_MS, `the handler took ${Math.round(took)} ms, its bound is ${TURN_MS + CALL_MS} ms`);
+  assert.ok(
+    took <= TURN_MS + CALL_MS + TIMER_SLACK_MS,
+    `the handler took ${Math.round(took)} ms, its bound is ${TURN_MS + CALL_MS} ms`,
+  );
 });
 
 test("SR8 (random durations of each read and write): no call begins after turnAfterMs and the turn handler ends within turnAfterMs and one write", async (t) => {
@@ -328,7 +367,10 @@ test("SR8 (random durations of each read and write): no call begins after turnAf
   const duration = (atOnce: number) =>
     fc.oneof(
       { arbitrary: fc.constant<number | null>(0), weight: atOnce },
-      { arbitrary: fc.constantFrom<number | null>(2, 20, TURN_MS - 5, TURN_MS + 5, CALL_MS - 10, CALL_MS + 20, null), weight: 3 },
+      {
+        arbitrary: fc.constantFrom<number | null>(2, 20, TURN_MS - 5, TURN_MS + 5, CALL_MS - 10, CALL_MS + 20, null),
+        weight: 3,
+      },
     );
   const durations = (atOnce: number) => fc.array(duration(atOnce), { minLength: 12, maxLength: 12 });
   // Each run starts the part and waits out the turn: a few runs by default, as many as FC_RUNS asks for when it is set.
@@ -336,21 +378,29 @@ test("SR8 (random durations of each read and write): no call begins after turnAf
   const { numRuns } = options;
   t.diagnostic(`seed ${options.seed}, ${numRuns} runs`);
   await fc.assert(
-    fc.asyncProperty(durations(6), durations(1), fc.constantFrom("silent", "The report."), async (reads, writes, says) => {
-      const part = await open(undefined, { limits: { paseoCallMs: CALL_MS, turnAfterMs: TURN_MS } });
-      try {
-        const run = addRun(part.host, { says });
-        const next = { read: 0, write: 0 };
-        const { took, begun } = await timedTurn(part.host, turnAfter(run), (call) =>
-          WRITE_OPS.has(call.op) ? writes[next.write++ % writes.length]! : reads[next.read++ % reads.length]!,
-        );
-        assert.ok(took <= TURN_MS + CALL_MS + TIMER_SLACK_MS, `the handler took ${Math.round(took)} ms, its bound is ${TURN_MS + CALL_MS} ms`);
-        const late = begun.filter((call) => call.at > TURN_MS + TIMER_SLACK_MS);
-        assert.deepEqual(late, [], `calls began after the turn's limit of ${TURN_MS} ms: ${JSON.stringify(begun)}`);
-      } finally {
-        await part.close();
-      }
-    }),
+    fc.asyncProperty(
+      durations(6),
+      durations(1),
+      fc.constantFrom("silent", "The report."),
+      async (reads, writes, says) => {
+        const part = await open(undefined, { limits: { paseoCallMs: CALL_MS, turnAfterMs: TURN_MS } });
+        try {
+          const run = addRun(part.host, { says });
+          const next = { read: 0, write: 0 };
+          const { took, begun } = await timedTurn(part.host, turnAfter(run), (call) =>
+            WRITE_OPS.has(call.op) ? writes[next.write++ % writes.length]! : reads[next.read++ % reads.length]!,
+          );
+          assert.ok(
+            took <= TURN_MS + CALL_MS + TIMER_SLACK_MS,
+            `the handler took ${Math.round(took)} ms, its bound is ${TURN_MS + CALL_MS} ms`,
+          );
+          const late = begun.filter((call) => call.at > TURN_MS + TIMER_SLACK_MS);
+          assert.deepEqual(late, [], `calls began after the turn's limit of ${TURN_MS} ms: ${JSON.stringify(begun)}`);
+        } finally {
+          await part.close();
+        }
+      },
+    ),
     { seed: options.seed, numRuns },
   );
 });
@@ -424,7 +474,11 @@ test("an RPC whose wait for the settings applies runs out reads nothing after it
   void host.setSettings({});
   const token = rpcFrom(host, setTokenRpc.name, { token: "tok" });
   const outcome = await token.outcome;
-  assert.deepEqual(pastLimit(reads.begun.slice(1), token.started), [], "the RPC's reads began after its limit, ms after its start");
+  assert.deepEqual(
+    pastLimit(reads.begun.slice(1), token.started),
+    [],
+    "the RPC's reads began after its limit, ms after its start",
+  );
   assert.equal(outcome, "refused");
   assert.equal(((await host.rpc(tokenStatusRpc.name, {})) as { set: boolean }).set, false, "no token hash written");
 });

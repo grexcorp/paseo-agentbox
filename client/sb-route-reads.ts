@@ -50,7 +50,10 @@ export function notesRead(query: UseQueryResult<{ rules: PairNotes }>): Known<Pa
 }
 
 /** The notes on the pair rules, read again when the rules change. */
-export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNotes }> = false): UseQueryResult<{ rules: PairNotes }> {
+export function usePairNotes(
+  values: Settings | null,
+  pace: Pace<{ rules: PairNotes }> = false,
+): UseQueryResult<{ rules: PairNotes }> {
   const getNotes = useRpc(pairNotesRpc);
   return useQuery({
     queryKey: [...SB_PAIR_NOTES_KEY, values === null ? null : JSON.stringify(values.pairs)],
@@ -67,9 +70,16 @@ export function usePairNotes(values: Settings | null, pace: Pace<{ rules: PairNo
  * kept once nothing reads them (`gcTime` 0), so after a change back to settings read before the count starts again and
  * an answer from before the part applied it never counts as a second one (MT2).
  */
-export function useListenerStatus(values: Settings | null, jobStatus: Known<JobStatus>, pace: Pace<ListenerStatus> = false): UseQueryResult<ListenerStatus> {
+export function useListenerStatus(
+  values: Settings | null,
+  jobStatus: Known<JobStatus>,
+  pace: Pace<ListenerStatus> = false,
+): UseQueryResult<ListenerStatus> {
   const getListener = useRpc(listenerStatusRpc);
-  const applied = values === null ? null : [phaseView(values, jobStatus).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
+  const applied =
+    values === null
+      ? null
+      : [phaseView(values, jobStatus).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
   return useQuery({
     queryKey: [...SB_LISTENER_KEY, applied],
     queryFn: () => getListener({}),

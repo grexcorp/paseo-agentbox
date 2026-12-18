@@ -101,7 +101,11 @@ async function ensurePrivateDir(dir: string): Promise<void> {
 }
 
 /** Writes `content` to a temporary file next to `path` and returns a function that moves it into place. */
-async function prepareFile(path: string, content: string, mode: number): Promise<{
+async function prepareFile(
+  path: string,
+  content: string,
+  mode: number,
+): Promise<{
   commit(): Promise<void>;
   discard(): Promise<void>;
 }> {

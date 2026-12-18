@@ -9,7 +9,18 @@ import { settingsDefinition, type Settings } from "../shared/settings";
 import { timeoutSignal } from "../server/signal";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, mockClient, noAnswer, nth, openRequest, replaceSettingsRead, settle, until, waitAsLongAgain, boundChecked } from "./harness";
+import {
+  createHarness,
+  mockClient,
+  noAnswer,
+  nth,
+  openRequest,
+  replaceSettingsRead,
+  settle,
+  until,
+  waitAsLongAgain,
+  boundChecked,
+} from "./harness";
 import { shippedSources, sourcesIn } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -67,7 +78,10 @@ function tokenOf(env: Record<string, string>): string {
 }
 
 test("client: pagination, relogin on 401, errors carry Infisical's code but no secret", async () => {
-  mock.services = Array.from({ length: 230 }, (_, i) => ({ name: `svc-${String(i).padStart(3, "0")}`, hostPattern: `h${i}.example` }));
+  mock.services = Array.from({ length: 230 }, (_, i) => ({
+    name: `svc-${String(i).padStart(3, "0")}`,
+    hostPattern: `h${i}.example`,
+  }));
   const client = new InfisicalClient({
     baseUrl: mock.url,
     projectId: PROJECT_ID,
@@ -80,9 +94,7 @@ test("client: pagination, relogin on 401, errors carry Infisical's code but no s
   mock.expireAccessTokens();
   await client.listServices();
   assert.equal(mock.loginCount, logins + 1);
-  const err = await client
-    .createSession({ services: ["nope"], ttl: "1h", label: "x", metadata: {} })
-    .catch((e) => e);
+  const err = await client.createSession({ services: ["nope"], ttl: "1h", label: "x", metadata: {} }).catch((e) => e);
   assert.ok(err instanceof InfisicalError);
   assert.equal(err.code, "ServiceNotGranted");
   const bad = new InfisicalClient({
@@ -123,15 +135,32 @@ test("agent open gets a session for exactly the project's services; reuse gives 
   assert.equal(s.label, "paseo Alpha");
   assert.equal(tokenOf(out.env), s.token);
 
-  const again = await h.runHook("agent.open.before", { request: openRequest({ agentId: "agent-2", workspaceId: "ws-a2", env: { OTHER: "1" } }) });
+  const again = await h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "agent-2", workspaceId: "ws-a2", env: { OTHER: "1" } }),
+  });
   assert.deepEqual(again.env, out.env, "same session, same variables");
-  const term = await h.runHook("terminal.create.before", { request: { workspaceId: "ws-a", cwd: "/", source: "client", name: null, command: null, args: [], input: null, env: {} } });
+  const term = await h.runHook("terminal.create.before", {
+    request: {
+      workspaceId: "ws-a",
+      cwd: "/",
+      source: "client",
+      name: null,
+      command: null,
+      args: [],
+      input: null,
+      env: {},
+    },
+  });
   assert.equal(tokenOf(term.env), s.token);
-  const cmd = await h.runHook("command.run.before", { request: { workspaceId: "ws-a", cwd: "/", purpose: "setup", command: "true", env: { PASEO_BRANCH_NAME: "x" } } });
+  const cmd = await h.runHook("command.run.before", {
+    request: { workspaceId: "ws-a", cwd: "/", purpose: "setup", command: "true", env: { PASEO_BRANCH_NAME: "x" } },
+  });
   assert.equal(cmd.env.PASEO_BRANCH_NAME, "x");
   assert.equal(mock.sessions.length, 1, "one session per project");
 
-  const none = await h.runHook("agent.open.before", { request: openRequest({ agentId: "agent-b", workspaceId: "ws-b" }) });
+  const none = await h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "agent-b", workspaceId: "ws-b" }),
+  });
   assert.equal(none, undefined, "empty assignment: nothing added");
   await stop();
 });
@@ -141,9 +170,24 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
   await settle();
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: null }) }), undefined);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ purpose: "history" }) }), undefined);
-  assert.equal(await h.runHook("command.run.before", { request: { workspaceId: null, cwd: "/", purpose: "teardown", command: "x", env: {} } }), undefined);
+  assert.equal(
+    await h.runHook("command.run.before", {
+      request: { workspaceId: null, cwd: "/", purpose: "teardown", command: "x", env: {} },
+    }),
+    undefined,
+  );
   h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
-  await h.runHook("workspace.create.after", { workspace: { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} } });
+  await h.runHook("workspace.create.after", {
+    workspace: {
+      id: "ws-fork",
+      projectId: "prj-a",
+      cwd: "/",
+      name: null,
+      archivedAt: null,
+      untrusted: true,
+      metadata: {},
+    },
+  });
   assert.deepEqual(h.metadataWrites, [{ id: "ws-fork", patch: { "agent-vault.untrusted": true } }]);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   assert.equal(mock.sessions.length, 0);
@@ -153,7 +197,12 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
 test("untrusted marker survives a plugin restart through workspace metadata", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
-  h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha", metadata: { "agent-vault.untrusted": true } });
+  h.workspaces.set("ws-fork", {
+    id: "ws-fork",
+    projectId: "prj-a",
+    projectDisplayName: "Alpha",
+    metadata: { "agent-vault.untrusted": true },
+  });
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   await stop();
 });
@@ -169,7 +218,9 @@ test("dropped services are filtered and reported; conflicts are refused", async 
   assert.deepEqual(status.usable, ["test-b"]);
   assert.ok(status.session.expiresAt);
 
-  const conflicted = await h.runHook("agent.open.before", { request: openRequest({ agentId: "b1", workspaceId: "ws-b" }) });
+  const conflicted = await h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "b1", workspaceId: "ws-b" }),
+  });
   assert.equal(conflicted, undefined, "start without services");
   const sb = await h.rpc("agent-vault.status", { projectId: "prj-b" });
   assert.equal(sb.conflicts.length, 1);
@@ -182,7 +233,10 @@ test("block mode refuses the launch with a clear message", async () => {
   const { h, stop } = start({ onFailure: "block", defaultServices: ["test-b"] });
   await settle();
   mock.failAll = 503;
-  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), /^Error: Agent Vault: Cannot read the service catalog/);
+  await assert.rejects(
+    h.runHook("agent.open.before", { request: openRequest() }),
+    /^Error: Agent Vault: Cannot read the service catalog/,
+  );
   mock.failAll = null;
   await stop();
 });
@@ -245,7 +299,18 @@ test("changing the assignment revokes, flags restart, and the next start gets th
   const { h, stop } = start({ assignments: { "prj-a": ["test-a"], "prj-b": ["test-b"] } });
   await settle();
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a1" }) });
-  await h.runHook("terminal.create.before", { request: { workspaceId: "ws-a", cwd: "/", source: "client", name: null, command: null, args: [], input: null, env: {} } });
+  await h.runHook("terminal.create.before", {
+    request: {
+      workspaceId: "ws-a",
+      cwd: "/",
+      source: "client",
+      name: null,
+      command: null,
+      args: [],
+      input: null,
+      env: {},
+    },
+  });
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "b1", workspaceId: "ws-b" }) });
   assert.equal(mock.activeSessions().length, 2);
 
@@ -285,9 +350,23 @@ test("default services apply to projects without an entry; changing defaults rev
 
 test("revoke button, stop and leftover cleanup", async () => {
   // A session left by an earlier, hard-killed run of this host, and one from another host.
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
-  await client.createSession({ services: ["test-b"], ttl: "24h", label: "old", metadata: { app: "paseo", "paseo-host": "testhost-1234" } });
-  await client.createSession({ services: ["test-b"], ttl: "24h", label: "other", metadata: { app: "paseo", "paseo-host": "otherhost" } });
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+  });
+  await client.createSession({
+    services: ["test-b"],
+    ttl: "24h",
+    label: "old",
+    metadata: { app: "paseo", "paseo-host": "testhost-1234" },
+  });
+  await client.createSession({
+    services: ["test-b"],
+    ttl: "24h",
+    label: "other",
+    metadata: { app: "paseo", "paseo-host": "otherhost" },
+  });
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await settle(200);
   assert.ok(nth(mock.sessions, 0).revokedAt, "own leftover revoked");
@@ -317,7 +396,7 @@ test("changing the connection revokes everything with the old one", async () => 
 });
 
 test("unconfigured plugin stays out of the way", async () => {
-  const { h, stop } = start({ projectId: "" , defaultServices: ["test-b"] });
+  const { h, stop } = start({ projectId: "", defaultServices: ["test-b"] });
   await settle();
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   const cat = await h.rpc("agent-vault.catalog", {});
@@ -326,11 +405,17 @@ test("unconfigured plugin stays out of the way", async () => {
 });
 
 test("catalog rpc lists only http and mcp services", async () => {
-  mock.services.push({ name: "db", type: "postgres", hostPattern: "" }, { name: "tools", type: "mcp", hostPattern: "mcp.example" });
+  mock.services.push(
+    { name: "db", type: "postgres", hostPattern: "" },
+    { name: "tools", type: "mcp", hostPattern: "mcp.example" },
+  );
   const { h, stop } = start();
   await settle();
   const cat = await h.rpc("agent-vault.catalog", { refresh: true });
-  assert.deepEqual(cat.services.map((s: { name: string }) => s.name), ["test-a", "test-a2", "test-b", "tools"]);
+  assert.deepEqual(
+    cat.services.map((s: { name: string }) => s.name),
+    ["test-a", "test-a2", "test-b", "tools"],
+  );
   assert.equal(cat.error, null);
   assert.deepEqual(cat.configProblems, []);
   assert.equal(cat.hostId, "testhost-1234");
@@ -363,10 +448,15 @@ test("source never logs request or response objects whole", () => {
 test("a workspace ID with a line break in it gives one log line, not two", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
-  await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-x\n[agent-vault] fake\r\u2028line" }) });
+  await h.runHook("agent.open.before", {
+    request: openRequest({ workspaceId: "ws-x\n[agent-vault] fake\r\u2028line" }),
+  });
   await stop();
   const lines = logs.join("\n").split(/\r\n|[\n\r\u2028\u2029]/);
-  assert.ok(logs.some((entry) => entry.includes("ws-x [agent-vault] fake line")), JSON.stringify(logs));
+  assert.ok(
+    logs.some((entry) => entry.includes("ws-x [agent-vault] fake line")),
+    JSON.stringify(logs),
+  );
   assert.equal(lines.length, logs.length, JSON.stringify(logs));
   assert.ok(!lines.some((line) => line.startsWith("[agent-vault] fake")), JSON.stringify(logs));
 });
@@ -392,7 +482,9 @@ test("LG2: the log sink puts a message handed on whole on one line and cuts it t
 /** The log lines of a launch for which Infisical leaves `count` long-named services out of the session. */
 async function leftOutLogs(count: number): Promise<{ names: string[]; line: string }> {
   const names = Array.from({ length: count }, (_, i) => `service-with-a-long-name-${String(i).padStart(2, "0")}`);
-  mock.services.push(...names.map((name, i) => ({ name, hostPattern: `host-${i}.example.com`, bundles: ["bundle-c"] })));
+  mock.services.push(
+    ...names.map((name, i) => ({ name, hostPattern: `host-${i}.example.com`, bundles: ["bundle-c"] })),
+  );
   class Short extends InfisicalClient {
     override async createSession(input: Parameters<InfisicalClient["createSession"]>[0], signal?: AbortSignal) {
       const created = await super.createSession(input, signal);
@@ -403,7 +495,11 @@ async function leftOutLogs(count: number): Promise<{ names: string[]; line: stri
     { assignments: { "prj-a": ["test-b", ...names] } },
     {
       createApi: (s: any) =>
-        new Short({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) }),
+        new Short({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
     },
   );
   await until(() => listed(mock), "the check for leftovers at start has read its list");
@@ -437,7 +533,10 @@ test("LG2: an error text from Infisical is logged as whole as the plugin keeps i
   await stop();
   const message: string = status.lastError.message;
   assert.ok(message.length > 400, message);
-  assert.ok(logs.some((l) => l.includes(message)), JSON.stringify(logs));
+  assert.ok(
+    logs.some((l) => l.includes(message)),
+    JSON.stringify(logs),
+  );
 });
 
 /** Whether `node` lies inside the function declaration `name` of its file. */
@@ -456,8 +555,10 @@ function placesValuesThroughLogPart(node: ts.Expression): boolean {
   if (ts.isStringLiteralLike(node)) return true;
   if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
   if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "logPart";
-  if (ts.isTemplateExpression(node)) return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
-  if (ts.isConditionalExpression(node)) return placesValuesThroughLogPart(node.whenTrue) && placesValuesThroughLogPart(node.whenFalse);
+  if (ts.isTemplateExpression(node))
+    return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
+  if (ts.isConditionalExpression(node))
+    return placesValuesThroughLogPart(node.whenTrue) && placesValuesThroughLogPart(node.whenFalse);
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     return placesValuesThroughLogPart(node.left) && placesValuesThroughLogPart(node.right);
   }
@@ -467,9 +568,32 @@ function placesValuesThroughLogPart(node: ts.Expression): boolean {
 /** Modules that hand out the console or the process's output. */
 const OUTPUT_MODULES = new Set(["console", "node:console", "process", "node:process"]);
 /** Calls that write to a file descriptor given as their first argument. */
-const FD_WRITES = new Set(["write", "writeSync", "writev", "writevSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync"]);
+const FD_WRITES = new Set([
+  "write",
+  "writeSync",
+  "writev",
+  "writevSync",
+  "writeFile",
+  "writeFileSync",
+  "appendFile",
+  "appendFileSync",
+]);
 /** Members of `process` that do not write to its output; every other one (`stderr`, `emitWarning`, `_rawDebug`) may. */
-const PROCESS_SILENT = new Set(["env", "kill", "getuid", "getgid", "pid", "platform", "arch", "cwd", "argv", "execPath", "versions", "hrtime", "uptime"]);
+const PROCESS_SILENT = new Set([
+  "env",
+  "kill",
+  "getuid",
+  "getgid",
+  "pid",
+  "platform",
+  "arch",
+  "cwd",
+  "argv",
+  "execPath",
+  "versions",
+  "hrtime",
+  "uptime",
+]);
 /** Paths that lead to the process's output. */
 const OUTPUT_PATH = /^\/dev\/(stdout|stderr|tty)$|^\/(proc\/self|dev)\/fd\/[12]$/;
 
@@ -477,7 +601,6 @@ const OUTPUT_PATH = /^\/dev\/(stdout|stderr|tty)$|^\/(proc\/self|dev)\/fd\/[12]$
 function isOutputFd(node: ts.Node): boolean {
   return ts.isNumericLiteral(node) && ["1", "2"].includes(node.text);
 }
-
 
 /**
  * Whether `node` in server/plugin.ts reads the writer handed in (`deps.log`, `deps["log"]`, or `log`
@@ -487,15 +610,30 @@ function readsWriterPastSink(node: ts.Node): boolean {
   const isDeps = (e: ts.Node) => ts.isIdentifier(e) && e.text === "deps";
   const read =
     (ts.isPropertyAccessExpression(node) && isDeps(node.expression) && node.name.text === "log") ||
-    (ts.isElementAccessExpression(node) && isDeps(node.expression) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === "log");
+    (ts.isElementAccessExpression(node) &&
+      isDeps(node.expression) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === "log");
   if (read) {
     const p = node.parent;
-    return !(ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === "logSink" && p.arguments.length === 1 && p.arguments[0] === node);
+    return !(
+      ts.isCallExpression(p) &&
+      ts.isIdentifier(p.expression) &&
+      p.expression.text === "logSink" &&
+      p.arguments.length === 1 &&
+      p.arguments[0] === node
+    );
   }
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     const declaration = node.parent.parent;
     const key = node.propertyName ?? node.name;
-    return ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined && isDeps(declaration.initializer) && ts.isIdentifier(key) && key.text === "log";
+    return (
+      ts.isVariableDeclaration(declaration) &&
+      declaration.initializer !== undefined &&
+      isDeps(declaration.initializer) &&
+      ts.isIdentifier(key) &&
+      key.text === "log"
+    );
   }
   return false;
 }
@@ -504,7 +642,11 @@ function readsWriterPastSink(node: ts.Node): boolean {
 function isMemberName(node: ts.Identifier): boolean {
   const p = node.parent;
   return (
-    (ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p)) &&
+    (ts.isPropertyAssignment(p) ||
+      ts.isPropertySignature(p) ||
+      ts.isPropertyDeclaration(p) ||
+      ts.isMethodDeclaration(p) ||
+      ts.isMethodSignature(p)) &&
     p.name === node
   );
 }
@@ -519,17 +661,26 @@ function isOtherLogPart(node: ts.Identifier): boolean {
   const p = node.parent;
   if (ts.isImportSpecifier(p) && p.name === node) {
     const from = p.parent.parent.parent.moduleSpecifier;
-    return !(ts.isStringLiteral(from) && /\/one-line$/.test(from.text)) || (p.propertyName !== undefined && p.propertyName.text !== "logPart");
+    return (
+      !(ts.isStringLiteral(from) && /\/one-line$/.test(from.text)) ||
+      (p.propertyName !== undefined && p.propertyName.text !== "logPart")
+    );
   }
   return (
-    ((ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p) || ts.isClassDeclaration(p)) && p.name === node) ||
+    ((ts.isFunctionDeclaration(p) ||
+      ts.isVariableDeclaration(p) ||
+      ts.isParameter(p) ||
+      ts.isBindingElement(p) ||
+      ts.isClassDeclaration(p)) &&
+      p.name === node) ||
     ((ts.isImportClause(p) || ts.isNamespaceImport(p)) && p.name === node)
   );
 }
 
 /** What in `node` reaches the console or the process's output, if anything. */
 function reachesOutput(file: string, node: ts.Node): boolean {
-  if (ts.isIdentifier(node) && node.text === "console") return !(file === "server/plugin.ts" && insideFunction(node, "logSink"));
+  if (ts.isIdentifier(node) && node.text === "console")
+    return !(file === "server/plugin.ts" && insideFunction(node, "logSink"));
   if (ts.isIdentifier(node) && node.text === "process" && !isMemberName(node)) {
     let ref: ts.Node = node;
     if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) {
@@ -537,14 +688,23 @@ function reachesOutput(file: string, node: ts.Node): boolean {
       ref = node.parent;
     }
     // Only a member that does not write may be read: `process.env`, `process.kill`.
-    return !(ts.isPropertyAccessExpression(ref.parent) && ref.parent.expression === ref && PROCESS_SILENT.has(ref.parent.name.text));
+    return !(
+      ts.isPropertyAccessExpression(ref.parent) &&
+      ref.parent.expression === ref &&
+      PROCESS_SILENT.has(ref.parent.name.text)
+    );
   }
   if (ts.isElementAccessExpression(node) && isGlobalObject(node.expression)) return true;
   if (file === "server/plugin.ts" && readsWriterPastSink(node)) return true;
-  if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "fd") return isOutputFd(node.initializer);
+  if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "fd")
+    return isOutputFd(node.initializer);
   if (ts.isStringLiteralLike(node)) {
     const p = node.parent;
-    const asModule = ts.isImportDeclaration(p) || ts.isExportDeclaration(p) || ts.isExternalModuleReference(p) || ts.isCallExpression(p);
+    const asModule =
+      ts.isImportDeclaration(p) ||
+      ts.isExportDeclaration(p) ||
+      ts.isExternalModuleReference(p) ||
+      ts.isCallExpression(p);
     return (asModule && OUTPUT_MODULES.has(node.text)) || OUTPUT_PATH.test(node.text);
   }
   if (ts.isCallExpression(node)) {
@@ -569,7 +729,15 @@ const SHIPPED_BUILTINS = new Set(["crypto", "fs", "fs/promises", "http", "net", 
  * Paseo's server SDK (`@getpaseo/plugin/server` and the entries under it), whose `spawnProcess`, `execCommand` and
  * `runAcpProvider` start a program with Node's defaults, so with the daemon's output and its whole environment.
  */
-const SHIPPED_PACKAGES = new Set(["@getpaseo/plugin", "@getpaseo/plugin/client", "@getpaseo/plugin/client/ui", "@tanstack/react-query", "react", "react-native", "zod"]);
+const SHIPPED_PACKAGES = new Set([
+  "@getpaseo/plugin",
+  "@getpaseo/plugin/client",
+  "@getpaseo/plugin/client/ui",
+  "@tanstack/react-query",
+  "react",
+  "react-native",
+  "zod",
+]);
 /** The one module that starts a program: the only one that imports `child_process`, as a named `spawn` and nothing else. */
 const CHILD_RUN = "server/child-run.ts";
 /** The only modules that use `CHILD_RUN`: the box command's runner (B13) and the runner of Paseo's CLI (PC7). */
@@ -591,7 +759,10 @@ function isChildStdio(node: ts.Expression): boolean {
 
 /** Whether `node` is a call that loads a module: `require(…)` or `import(…)`. */
 function isModuleLoad(node: ts.CallExpression): boolean {
-  return node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require");
+  return (
+    node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(node.expression) && node.expression.text === "require")
+  );
 }
 
 /** Whether `node`, a string, names the module of an import, an export, an `import x = require`, a `require` or an `import()`. */
@@ -607,9 +778,22 @@ function importsOnlySpawn(node: ts.StringLiteralLike): boolean {
   const p = node.parent;
   if (!ts.isImportDeclaration(p)) return false;
   const clause = p.importClause;
-  if (clause === undefined || clause.isTypeOnly || clause.name !== undefined || clause.namedBindings === undefined || !ts.isNamedImports(clause.namedBindings)) return false;
+  if (
+    clause === undefined ||
+    clause.isTypeOnly ||
+    clause.name !== undefined ||
+    clause.namedBindings === undefined ||
+    !ts.isNamedImports(clause.namedBindings)
+  )
+    return false;
   const [only, ...more] = clause.namedBindings.elements;
-  return only !== undefined && more.length === 0 && !only.isTypeOnly && only.propertyName === undefined && only.name.text === "spawn";
+  return (
+    only !== undefined &&
+    more.length === 0 &&
+    !only.isTypeOnly &&
+    only.propertyName === undefined &&
+    only.name.text === "spawn"
+  );
 }
 
 /**
@@ -655,14 +839,26 @@ function importsChildRunByName(node: ts.StringLiteralLike): boolean {
   const p = node.parent;
   if (!ts.isImportDeclaration(p)) return false;
   const clause = p.importClause;
-  if (clause === undefined || clause.name !== undefined || clause.namedBindings === undefined || !ts.isNamedImports(clause.namedBindings)) return false;
-  return clause.namedBindings.elements.every((e) => e.propertyName === undefined || e.propertyName.text !== "runInGroup");
+  if (
+    clause === undefined ||
+    clause.name !== undefined ||
+    clause.namedBindings === undefined ||
+    !ts.isNamedImports(clause.namedBindings)
+  )
+    return false;
+  return clause.namedBindings.elements.every(
+    (e) => e.propertyName === undefined || e.propertyName.text !== "runInGroup",
+  );
 }
 
 /** Whether `node` is a name in an import from or an export from `CHILD_RUN`: judged at the module's name. */
 function isChildRunImportName(node: ts.Identifier): boolean {
   const p = node.parent;
-  const from = ts.isImportSpecifier(p) ? p.parent.parent.parent.moduleSpecifier : ts.isExportSpecifier(p) ? p.parent.parent.moduleSpecifier : undefined;
+  const from = ts.isImportSpecifier(p)
+    ? p.parent.parent.parent.moduleSpecifier
+    : ts.isExportSpecifier(p)
+      ? p.parent.parent.moduleSpecifier
+      : undefined;
   return from !== undefined && ts.isStringLiteral(from) && CHILD_RUN_MODULE.test(from.text);
 }
 
@@ -681,7 +877,12 @@ function runInGroupBreaks(file: string, node: ts.Identifier): boolean {
 /** Whether `node` is a name in an import or in an export from a module: judged at the module's name. */
 function isImportedName(node: ts.Identifier): boolean {
   const p = node.parent;
-  return ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p) || (ts.isExportSpecifier(p) && p.parent.parent.moduleSpecifier !== undefined);
+  return (
+    ts.isImportSpecifier(p) ||
+    ts.isImportClause(p) ||
+    ts.isNamespaceImport(p) ||
+    (ts.isExportSpecifier(p) && p.parent.parent.moduleSpecifier !== undefined)
+  );
 }
 
 /** Whether `node` names code made from a text, or a built-in loaded past the allowlist (`DYNAMIC_CODE`), as a value. */
@@ -690,7 +891,8 @@ function isDynamicCode(node: ts.Identifier): boolean {
   const p = node.parent;
   if (ts.isTypeReferenceNode(p) || ts.isExpressionWithTypeArguments(p)) return false;
   // A member of something else named so is none of these; `getBuiltinModule` is one on any object.
-  if (ts.isPropertyAccessExpression(p) && p.name === node) return node.text === "getBuiltinModule" || isGlobalObject(p.expression);
+  if (ts.isPropertyAccessExpression(p) && p.name === node)
+    return node.text === "getBuiltinModule" || isGlobalObject(p.expression);
   return true;
 }
 
@@ -717,14 +919,17 @@ function shippedCodeBreaks(file: string, code: string): string[] {
       if (name === "child_process") return file !== CHILD_RUN || !importsOnlySpawn(node);
       return !SHIPPED_BUILTINS.has(name);
     }
-    if (ts.isCallExpression(node) && isModuleLoad(node)) return !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!));
+    if (ts.isCallExpression(node) && isModuleLoad(node))
+      return !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!));
     if (!ts.isIdentifier(node)) return false;
     if (isDynamicCode(node)) return true;
     if (node.text === "runInGroup") return file !== CHILD_RUN && runInGroupBreaks(file, node);
     if (file !== CHILD_RUN || node.text !== "spawn" || isMemberName(node) || isImportedName(node)) return false;
     const p = node.parent;
     // A member named spawn is none of the module's; a name declared by its use, or a type, starts nothing.
-    const declares = (ts.isBindingElement(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isFunctionDeclaration(p)) && p.name === node;
+    const declares =
+      (ts.isBindingElement(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isFunctionDeclaration(p)) &&
+      p.name === node;
     if ((ts.isPropertyAccessExpression(p) && p.name === node) || declares || ts.isTypeQueryNode(p)) return false;
     if (ts.isCallExpression(p) && p.expression === node && isChildOptions(p.arguments[2])) return ++spawns > 1;
     return true;
@@ -750,19 +955,25 @@ function logRuleBreaks(file: string, code: string): string[] {
   for (const node of nodesIn(source)) {
     const at = () => `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
     if (reachesOutput(file, node)) found.push(at());
-    if (ts.isIdentifier(node) && node.text === "logPart" && file !== "shared/one-line.ts" && isOtherLogPart(node)) found.push(at());
+    if (ts.isIdentifier(node) && node.text === "logPart" && file !== "shared/one-line.ts" && isOtherLogPart(node))
+      found.push(at());
     if (!file.startsWith("server/") || file.startsWith("server/switchboard/") || !ts.isCallExpression(node)) continue;
     const callee = node.expression;
     const isLog =
       (ts.isIdentifier(callee) && callee.text === "log") ||
-      (ts.isPropertyAccessExpression(callee) && callee.name.text === "log" && !(ts.isIdentifier(callee.expression) && callee.expression.text === "console"));
-    if (isLog && !node.arguments.every((arg) => ts.isIdentifier(arg) || placesValuesThroughLogPart(arg))) found.push(at());
+      (ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === "log" &&
+        !(ts.isIdentifier(callee.expression) && callee.expression.text === "console"));
+    if (isLog && !node.arguments.every((arg) => ts.isIdentifier(arg) || placesValuesThroughLogPart(arg)))
+      found.push(at());
   }
   return found;
 }
 
 test("source check: in the daemon's code only the log sink reaches the console or process output, and every value in a log text outside switchboard goes through logPart", () => {
-  const daemon = shippedSources().filter(([file]) => file.startsWith("server/") || file.startsWith("shared/") || file === "index.server.ts");
+  const daemon = shippedSources().filter(
+    ([file]) => file.startsWith("server/") || file.startsWith("shared/") || file === "index.server.ts",
+  );
   assert.ok(daemon.some(([file]) => file === "index.server.ts"));
   assert.deepEqual(
     daemon.flatMap(([file, code]) => logRuleBreaks(file, code)),
@@ -772,21 +983,28 @@ test("source check: in the daemon's code only the log sink reaches the console o
 
 test("source check: the shipped code imports only the allowed built-ins and packages, starts a program only by the one spawn in server/child-run.ts, and runs no code made from a text", () => {
   const shipped = shippedSources();
-  assert.ok(shipped.some(([file]) => file === "index.server.ts") && shipped.some(([file]) => file === "index.client.tsx"));
+  assert.ok(
+    shipped.some(([file]) => file === "index.server.ts") && shipped.some(([file]) => file === "index.client.tsx"),
+  );
   assert.deepEqual(
     shipped.flatMap(([file, code]) => shippedCodeBreaks(file, code)),
     [],
   );
   // The one spawn is there: a run starts nowhere else.
   const [, childRun] = shipped.find(([file]) => file === CHILD_RUN)!;
-  const spawns = nodesIn(parseSource(CHILD_RUN, childRun)).filter((n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "spawn");
+  const spawns = nodesIn(parseSource(CHILD_RUN, childRun)).filter(
+    (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "spawn",
+  );
   assert.equal(spawns.length, 1);
 });
 
 test("source check of the log lines: it finds each way to the console or process output and a value outside logPart", () => {
   const breaks = (code: string, file = "server/x.ts") => logRuleBreaks(file, code).length;
   const fromOneLine = 'import { logPart } from "../shared/one-line"; ';
-  assert.equal(breaks(`${fromOneLine}log(\`a \${logPart(x)} b \${y ? \` c \${logPart(y)}\` : ""}\` + "d"); this.log(message);`), 0);
+  assert.equal(
+    breaks(`${fromOneLine}log(\`a \${logPart(x)} b \${y ? \` c \${logPart(y)}\` : ""}\` + "d"); this.log(message);`),
+    0,
+  );
   assert.equal(breaks("log(`a ${x}`);"), 1);
   assert.equal(breaks("this.options.log(`a ${n}`);"), 1);
   assert.equal(breaks('this.log(`a ${y ? ` c ${y}` : ""}`);'), 1);
@@ -810,7 +1028,10 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks('console.log("a");', "shared/x.ts"), 1);
   assert.equal(breaks('console.log("a");', "index.server.ts"), 1);
   assert.equal(breaks("function logSink() { return console.log; }"), 1);
-  assert.equal(breaks("function logSink() { return (m) => console.log(`[agent-vault] ${m}`); }", "server/plugin.ts"), 0);
+  assert.equal(
+    breaks("function logSink() { return (m) => console.log(`[agent-vault] ${m}`); }", "server/plugin.ts"),
+    0,
+  );
   assert.equal(breaks("function other() { console.log(m); }", "server/plugin.ts"), 1);
   // The process's output, by any way to it; only its members on the list of those that do not write stay open.
   assert.equal(breaks('process.stderr.write("a");'), 1);
@@ -844,15 +1065,39 @@ test("source check of the log lines: it finds each way to the console or process
 });
 
 /** Every file kind the plugin ships, and the modules that start or use child processes. */
-const SHIPPED_FILES = ["server/x.ts", "server/switchboard/x.ts", "shared/x.ts", "client/x.tsx", "index.server.ts", "index.client.tsx", "server/box-command.ts", "server/paseo-cli.ts", "server/child-run.ts"];
+const SHIPPED_FILES = [
+  "server/x.ts",
+  "server/switchboard/x.ts",
+  "shared/x.ts",
+  "client/x.tsx",
+  "index.server.ts",
+  "index.client.tsx",
+  "server/box-command.ts",
+  "server/paseo-cli.ts",
+  "server/child-run.ts",
+];
 
 test("source check of the shipped code: a Node built-in only from the allowlist, child_process only in server/child-run.ts as a named spawn", () => {
   const breaks = (code: string, file = "server/x.ts") => shippedCodeBreaks(file, code).length;
   // The built-ins the plugin uses, by either name and any form, in any file.
   const allowed = ["crypto", "fs", "fs/promises", "http", "net", "os", "path"];
   for (const file of SHIPPED_FILES) {
-    assert.equal(breaks('import { join } from "node:path"; import { readFile } from "node:fs/promises"; import { readFileSync } from "fs";', file), 0, file);
-    assert.equal(breaks('import { createHash } from "crypto"; import * as os from "node:os"; import http from "node:http"; const p = await import("node:path");', file), 0, file);
+    assert.equal(
+      breaks(
+        'import { join } from "node:path"; import { readFile } from "node:fs/promises"; import { readFileSync } from "fs";',
+        file,
+      ),
+      0,
+      file,
+    );
+    assert.equal(
+      breaks(
+        'import { createHash } from "crypto"; import * as os from "node:os"; import http from "node:http"; const p = await import("node:path");',
+        file,
+      ),
+      0,
+      file,
+    );
     assert.equal(breaks('import { BlockList, isIP } from "node:net";', file), 0, file);
   }
   // Every other built-in Node has, by either name and any import form: so also cluster and worker_threads, whose
@@ -867,8 +1112,21 @@ test("source check of the shipped code: a Node built-in only from the allowlist,
     `export { x } from "${name}";`,
     `import m = require("${name}");`,
   ];
-  const others = builtinModules.filter((name) => !allowed.includes(name.replace(/^node:/, "")) && name.replace(/^node:/, "") !== "child_process");
-  for (const name of ["cluster", "worker_threads", "util", "vm", "wasi", "module", "inspector", "node:test", "node:sqlite"]) assert.ok(builtinModules.includes(name), name);
+  const others = builtinModules.filter(
+    (name) => !allowed.includes(name.replace(/^node:/, "")) && name.replace(/^node:/, "") !== "child_process",
+  );
+  for (const name of [
+    "cluster",
+    "worker_threads",
+    "util",
+    "vm",
+    "wasi",
+    "module",
+    "inspector",
+    "node:test",
+    "node:sqlite",
+  ])
+    assert.ok(builtinModules.includes(name), name);
   for (const name of others) {
     for (const spelled of name.startsWith("node:") ? [name] : [name, `node:${name}`]) {
       for (const form of forms(spelled)) assert.equal(breaks(form), 1, form);
@@ -880,7 +1138,8 @@ test("source check of the shipped code: a Node built-in only from the allowlist,
   // child_process, anywhere else, by any form.
   for (const file of SHIPPED_FILES.filter((f) => f !== "server/child-run.ts")) {
     for (const name of ["child_process", "node:child_process"]) {
-      for (const form of [...forms(name), `import { spawn } from "${name}";`]) assert.equal(breaks(form, file), 1, `${form} in ${file}`);
+      for (const form of [...forms(name), `import { spawn } from "${name}";`])
+        assert.equal(breaks(form, file), 1, `${form} in ${file}`);
     }
   }
   // In server/child-run.ts, only a named spawn: Node's defaults (fork without silent, execSync without stdio) hand a
@@ -908,7 +1167,12 @@ test("source check of the shipped code: one spawn, in server/child-run.ts, with 
   const allowed = 'import { spawn } from "node:child_process"; ';
   const env = "env: childEnv(daemonEnv, names)";
   // As it is: one spawn, its env made by childEnv, its stdio an array of "ignore" and "pipe", or a choice between the two.
-  assert.equal(breaks(`${allowed}spawn(p, a, { cwd: "/", ${env}, detached: true, stdio: ["ignore", "pipe", s ? "pipe" : "ignore"] });`), 0);
+  assert.equal(
+    breaks(
+      `${allowed}spawn(p, a, { cwd: "/", ${env}, detached: true, stdio: ["ignore", "pipe", s ? "pipe" : "ignore"] });`,
+    ),
+    0,
+  );
   assert.equal(breaks(`${allowed}spawn(p, a, { "env": childEnv(e, n), "stdio": ["pipe", "pipe", "pipe"] });`), 0);
   // The env only as childEnv makes it: Node adds a variable of the daemon's to any other.
   const io = 'stdio: ["ignore", "pipe", "pipe"]';
@@ -945,9 +1209,15 @@ test("source check of the shipped code: one spawn, in server/child-run.ts, with 
   assert.equal(breaks(`${allowed}spawn.call(null, p, a, { ${env}, stdio: "inherit" });`), 1);
   // Only the two runners use the module, and only they name its runInGroup.
   for (const file of ["server/box-command.ts", "server/paseo-cli.ts"]) {
-    assert.equal(breaks('import { runInGroup, allowedVariables } from "./child-run"; runInGroup(spec);', file), 0, file);
+    assert.equal(
+      breaks('import { runInGroup, allowedVariables } from "./child-run"; runInGroup(spec);', file),
+      0,
+      file,
+    );
   }
-  for (const file of SHIPPED_FILES.filter((f) => !["server/box-command.ts", "server/paseo-cli.ts", "server/child-run.ts"].includes(f))) {
+  for (const file of SHIPPED_FILES.filter(
+    (f) => !["server/box-command.ts", "server/paseo-cli.ts", "server/child-run.ts"].includes(f),
+  )) {
     assert.equal(breaks('import { runInGroup } from "./child-run";', file), 1, file);
     assert.equal(breaks('import { childEnv } from "../server/child-run.ts";', file), 1, file);
     assert.equal(breaks('const m = await import("./child-run");', file), 1, file);
@@ -963,7 +1233,13 @@ test("source check of the shipped code: the two runners call runInGroup directly
     const breaks = (code: string) => shippedCodeBreaks(file, code).length;
     // As they do: the module by named imports, runInGroup under its own name, called directly.
     assert.equal(breaks(`${named}const run = runInGroup(spec);`), 0, file);
-    assert.equal(breaks('import { runInGroup, allowedVariables, type GroupRunEnd } from "../server/child-run.ts"; runInGroup(spec);'), 0, file);
+    assert.equal(
+      breaks(
+        'import { runInGroup, allowedVariables, type GroupRunEnd } from "../server/child-run.ts"; runInGroup(spec);',
+      ),
+      0,
+      file,
+    );
     // Handed on: re-exported, renamed, or a value under a name of its own.
     assert.equal(breaks('export { runInGroup } from "./child-run";'), 1, file);
     assert.equal(breaks('export { runInGroup as start } from "./child-run";'), 1, file);
@@ -985,7 +1261,9 @@ test("source check of the shipped code: the two runners call runInGroup directly
     assert.equal(breaks('export * from "./child-run";'), 1, file);
   }
   // Any other module, also through a runner.
-  for (const file of SHIPPED_FILES.filter((f) => !["server/box-command.ts", "server/paseo-cli.ts", "server/child-run.ts"].includes(f))) {
+  for (const file of SHIPPED_FILES.filter(
+    (f) => !["server/box-command.ts", "server/paseo-cli.ts", "server/child-run.ts"].includes(f),
+  )) {
     const breaks = (code: string) => shippedCodeBreaks(file, code).length;
     assert.equal(breaks('import { runInGroup as start } from "./box-command"; start(spec);'), 1, file);
     assert.equal(breaks('import { runInGroup } from "./paseo-cli";'), 1, file);
@@ -999,11 +1277,19 @@ test("source check of the shipped code: a package only from the allowlist, any o
     const breaks = (code: string) => shippedCodeBreaks(file, code).length;
     // The packages the plugin uses, the plugin's own modules, and any module for its types alone.
     assert.equal(
-      breaks('import { defineRpc } from "@getpaseo/plugin"; import { usePaseo } from "@getpaseo/plugin/client"; import { Modal } from "@getpaseo/plugin/client/ui"; import { useQuery } from "@tanstack/react-query"; import { useState } from "react"; import { View } from "react-native"; import { z } from "zod";'),
+      breaks(
+        'import { defineRpc } from "@getpaseo/plugin"; import { usePaseo } from "@getpaseo/plugin/client"; import { Modal } from "@getpaseo/plugin/client/ui"; import { useQuery } from "@tanstack/react-query"; import { useState } from "react"; import { View } from "react-native"; import { z } from "zod";',
+      ),
       0,
       file,
     );
-    assert.equal(breaks('import type { PluginServerContext } from "@getpaseo/plugin/server"; import type { UsageReport } from "@getpaseo/plugin/server/usage"; export type { X } from "@getpaseo/plugin/server";'), 0, file);
+    assert.equal(
+      breaks(
+        'import type { PluginServerContext } from "@getpaseo/plugin/server"; import type { UsageReport } from "@getpaseo/plugin/server/usage"; export type { X } from "@getpaseo/plugin/server";',
+      ),
+      0,
+      file,
+    );
     assert.equal(breaks('import { a } from "./a"; import { b } from "../shared/b"; export * from "./c";'), 0, file);
     // Paseo's server SDK starts programs with Node's defaults (spawnProcess, execCommand, runAcpProvider): none of its
     // values, in any form; and no package off the list.
@@ -1046,7 +1332,13 @@ test("source check of the shipped code: no dynamic code: eval, Function, process
     assert.equal(breaks("const m = require(name);"), 1, file);
     assert.equal(breaks("const m = await import(`node:${name}`);"), 1, file);
     // The same names as members of something else, or as a type, are no code.
-    assert.equal(breaks("const o = { eval: true, Function: 1 }; interface I { eval: boolean; getBuiltinModule(): void } let f: Function; x.eval(); y.Function;"), 0, file);
+    assert.equal(
+      breaks(
+        "const o = { eval: true, Function: 1 }; interface I { eval: boolean; getBuiltinModule(): void } let f: Function; x.eval(); y.Function;",
+      ),
+      0,
+      file,
+    );
   }
 });
 
@@ -1091,10 +1383,7 @@ test("review: a missing proxy URL does not block projects without services", asy
   const { h, stop } = start({ proxyUrl: "", onFailure: "block", assignments: { "prj-b": ["test-b"] } });
   await settle();
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
-  await assert.rejects(
-    h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) }),
-    /proxy URL/,
-  );
+  await assert.rejects(h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) }), /proxy URL/);
   await stop();
 });
 
@@ -1143,7 +1432,17 @@ test("review: an untrusted workspace can be allowed from the panel", async () =>
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
   h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
-  await h.runHook("workspace.create.after", { workspace: { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} } });
+  await h.runHook("workspace.create.after", {
+    workspace: {
+      id: "ws-fork",
+      projectId: "prj-a",
+      cwd: "/",
+      name: null,
+      archivedAt: null,
+      untrusted: true,
+      metadata: {},
+    },
+  });
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   await h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
   assert.equal(h.workspaces.get("ws-fork")!.metadata!["agent-vault.untrusted"], null);
@@ -1168,7 +1467,8 @@ test("review: revoke count covers only the project's own sessions", async () => 
 
 test("bundles: a whole bundle gets its services and follows the bundle", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["bundle:bundle-b"] } });
-  const open = async () => (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
+  const open = async () =>
+    (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
   await open();
   assert.deepEqual(nth(mock.activeSessions(), 0).services.sort(), ["test-a2", "test-b"]);
 
@@ -1196,7 +1496,8 @@ test("bundles: a bundle no longer granted is reported as dropped", async () => {
 
 test("review: a service added to a whole bundle that clashes does not block the project", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["bundle:bundle-a", "test-b"] } });
-  const open = async () => (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
+  const open = async () =>
+    (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
   await open();
   mock.services.push({ name: "test-b2", hostPattern: "postman-echo.com", bundles: ["bundle-a"] });
   await h.rpc("agent-vault.catalog", { refresh: true });
@@ -1213,7 +1514,8 @@ test("review: a service added to a whole bundle that clashes does not block the 
 
 test("review: writing the same services as a whole bundle keeps the session", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["test-a2", "test-b"] } });
-  const open = async () => (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
+  const open = async () =>
+    (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
   const first = await open();
   await h.rpc("agent-vault.catalog", {});
   h.setSettings({ assignments: { "prj-b": ["bundle:bundle-b"] } });
@@ -1230,19 +1532,46 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
   const first = start({ defaultServices: ["test-b"] });
   await settle();
   const ref = first.h.paseo.workspaces.ref;
-  first.h.paseo.workspaces.ref = (id: string) => ({ ...ref(id), setMetadata: async () => { throw new Error("no metadata"); } });
+  first.h.paseo.workspaces.ref = (id: string) => ({
+    ...ref(id),
+    setMetadata: async () => {
+      throw new Error("no metadata");
+    },
+  });
   first.h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
-  await first.h.runHook("workspace.create.after", { workspace: { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, untrusted: true, metadata: {} } });
+  await first.h.runHook("workspace.create.after", {
+    workspace: {
+      id: "ws-fork",
+      projectId: "prj-a",
+      cwd: "/",
+      name: null,
+      archivedAt: null,
+      untrusted: true,
+      metadata: {},
+    },
+  });
   await first.stop();
   first.h.paseo.workspaces.ref = ref;
 
   // A new run with the same data folder and no metadata on the workspace.
-  const again = createPlugin(first.h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(first.h.dir, "data") });
+  const again = createPlugin(first.h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(first.h.dir, "data"),
+  });
   await settle();
-  assert.equal(await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal(
+    await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }),
+    undefined,
+  );
   assert.equal(mock.activeSessions().length, 0);
   await first.h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
-  assert.ok(await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), "allowed again");
+  assert.ok(
+    await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }),
+    "allowed again",
+  );
   await again();
 });
 
@@ -1308,8 +1637,17 @@ test("hardening: a session holding a service taken out of the bundle is not hand
 });
 
 test("hardening: leftovers are looked for again after Infisical was down at start", async () => {
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
-  await client.createSession({ services: ["test-b"], ttl: "24h", label: "old", metadata: { app: "paseo", "paseo-host": "testhost-1234" } });
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+  });
+  await client.createSession({
+    services: ["test-b"],
+    ttl: "24h",
+    label: "old",
+    metadata: { app: "paseo", "paseo-host": "testhost-1234" },
+  });
   mock.failAll = 503;
   let clock = Date.now();
   const { stop, logs } = start({ defaultServices: ["test-b"] }, { now: () => clock, pruneIntervalMs: 20 });
@@ -1325,7 +1663,11 @@ test("hardening: leftovers are looked for again after Infisical was down at star
 
 test("hardening: a login error that repeats the request does not carry the secret", async () => {
   mock.loginEcho = true;
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+  });
   await assert.rejects(client.checkLogin(), (error: Error) => {
     assert.ok(!error.message.includes(CLIENT_SECRET));
     assert.match(error.message, /\*\*\*/);
@@ -1349,12 +1691,19 @@ test("review 2: a start during a connection change waits and gets a session of t
   assert.ok(old.revokedAt, "the old connection's session was revoked before the start went on");
   assert.ok(Date.parse(made.createdAt) >= Date.parse(old.revokedAt!), "the new session came after");
   mock.delays = {};
-  assert.deepEqual(mock.activeSessions().map((s) => s.id), [made.id]);
+  assert.deepEqual(
+    mock.activeSessions().map((s) => s.id),
+    [made.id],
+  );
   await stop();
 });
 
 test("review 2: a replaced client does not log in again", async () => {
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+  });
   client.retire();
   await assert.rejects(client.revokeSession("x"), /replaced/);
   assert.equal(mock.calls.filter((c) => c.path.includes("login")).length, 0);
@@ -1363,7 +1712,10 @@ test("review 2: a replaced client does not log in again", async () => {
 test("review 2: a wider older session is revoked too, not only the current one", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop, logs } = start({ assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 }, { now: () => now });
+  const { h, stop, logs } = start(
+    { assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 },
+    { now: () => now },
+  );
   const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
   await h.runHook("agent.open.before", { request: openRequest() });
   // A start that runs out of its time limit returns while its fetch goes on: the clock moves on
@@ -1376,10 +1728,16 @@ test("review 2: a wider older session is revoked too, not only the current one",
   mock.services = mock.services.map((s) => (s.name === "test-b" ? { ...s, bundles: ["bundle-a"] } : s));
   await h.rpc("agent-vault.catalog", { refresh: true });
   // The read can outlast the call's time limit; the sessions are revoked once it lands.
-  await until(() => logs.some((l) => l.startsWith("a service left the assignment of project prj-a; revoked")), "the wider sessions are revoked");
+  await until(
+    () => logs.some((l) => l.startsWith("a service left the assignment of project prj-a; revoked")),
+    "the wider sessions are revoked",
+  );
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
   await until(() => fetched() === 3, "a session that fits is fetched");
-  assert.deepEqual(mock.activeSessions().map((s) => s.services), [["test-a2"]]);
+  assert.deepEqual(
+    mock.activeSessions().map((s) => s.services),
+    [["test-a2"]],
+  );
   await stop();
 });
 
@@ -1399,7 +1757,10 @@ test("review 2: a session fetched while the catalog takes a service out is revok
   mock.delays = {};
   const next = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
   assert.notEqual(tokenOf(next.env), tokenOf(first.env));
-  assert.deepEqual(mock.activeSessions().map((s) => s.services), [["test-a2"]]);
+  assert.deepEqual(
+    mock.activeSessions().map((s) => s.services),
+    [["test-a2"]],
+  );
   await stop();
 });
 
@@ -1409,7 +1770,13 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
   const file = join(h.dir, "data", "untrusted.json");
   mkdirSync(join(h.dir, "data"), { recursive: true });
   writeFileSync(file, "{broken");
-  const again = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+  const again = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+  });
   await stop();
   await settle(100);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
@@ -1431,7 +1798,13 @@ test("review 2: a change during the first settings read is not undone by that re
     await settle(100);
     return s;
   });
-  const stop = createPlugin(h.server, { hostId: "testhost-1234", daemonEnv: {}, log: boundChecked(() => {}), pruneIntervalMs: 60_000, dataDir: join(h.dir, "data") });
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: {},
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+  });
   await settle(20);
   h.setSettings({ defaultServices: [] });
   await settle(250);
@@ -1445,8 +1818,17 @@ test("review 2: a session request without an answer is looked for later", async 
   const { h, stop } = start({ defaultServices: ["test-b"] }, { now: () => clock, pruneIntervalMs: 20 });
   await settle(200);
   // The session Infisical created although the answer was lost.
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) });
-  await client.createSession({ services: ["test-b"], ttl: "24h", label: "lost", metadata: { app: "paseo", "paseo-host": "testhost-1234" } });
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+  });
+  await client.createSession({
+    services: ["test-b"],
+    ttl: "24h",
+    label: "lost",
+    metadata: { app: "paseo", "paseo-host": "testhost-1234" },
+  });
   await h.rpc("agent-vault.catalog", {});
   mock.failAll = 503;
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
@@ -1462,7 +1844,11 @@ test("review 2: a session request without an answer is looked for later", async 
 test("review 2: a long echoed secret does not leak in part", async () => {
   mock.loginEcho = true;
   const secret = Array.from({ length: 60 }, (_, i) => `s${i}x`.padEnd(10, "q")).join("");
-  const client = new InfisicalClient({ baseUrl: mock.url, projectId: PROJECT_ID, readCredentials: async () => ({ id: CLIENT_ID, secret }) });
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret }),
+  });
   await assert.rejects(client.checkLogin(), (error: Error) => {
     assert.ok(!error.message.includes(secret.slice(0, 20)), error.message);
     return true;
@@ -1506,7 +1892,10 @@ test("review 3: waiting for the first settings load counts toward the start's ti
 test("review 3: a start that runs out of time during its workspace lookup does not stop renewals", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ defaultServices: ["test-b"], sessionTtlHours: 24 }, { now: () => now, hookBudgetMs: 200 });
+  const { h, stop } = start(
+    { defaultServices: ["test-b"], sessionTtlHours: 24 },
+    { now: () => now, hookBudgetMs: 200 },
+  );
   h.workspaces.set("ws-slow", { id: "ws-slow", projectId: "prj-a", projectDisplayName: "Alpha" });
   const ref = h.paseo.workspaces.ref;
   (h.paseo.workspaces as any).ref = (id: string) => {
@@ -1517,7 +1906,10 @@ test("review 3: a start that runs out of time during its workspace lookup does n
   const first = await h.runHook("agent.open.before", { request: openRequest() });
   now += 13 * 3_600_000; // past half of the lifetime
   // Runs out of time while its workspace is looked up; the lookup ends later.
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ agentId: "slow", workspaceId: "ws-slow" }) }), undefined);
+  assert.equal(
+    await h.runHook("agent.open.before", { request: openRequest({ agentId: "slow", workspaceId: "ws-slow" }) }),
+    undefined,
+  );
   await settle(400);
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
   await settle(150);
@@ -1538,7 +1930,11 @@ test("review 3: a session Infisical gives fewer services is reported, not fetche
     { assignments: { "prj-a": ["test-a", "test-b"] } },
     {
       createApi: (s: any) =>
-        new Short({ baseUrl: s.infisicalUrl, projectId: s.projectId, readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }) }),
+        new Short({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
     },
   );
   await settle();
@@ -1574,7 +1970,10 @@ test("review 3: an assignment changed and changed back does not revoke the sessi
   await settle(200);
   const session = mock.sessions.find((s) => s.token === decodeURIComponent(tokenOf(late.env)))!;
   assert.equal(session.revokedAt, null, "the session of the start after the change back stays");
-  assert.ok(mock.sessions.every((s) => s.revokedAt === null), "no session was revoked");
+  assert.ok(
+    mock.sessions.every((s) => s.revokedAt === null),
+    "no session was revoked",
+  );
   const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
   assert.equal(status.restartNeeded, null);
   await stop();
@@ -1645,7 +2044,10 @@ test("a stop whose settings subscription ends with a rejection that is no error 
   try {
     await stop();
     // The log line is written in the catch that would throw on a reason that is no error.
-    await until(() => logs.some((l) => l.includes("could not end the settings subscription: undefined")), "the unsubscribe's rejection is logged");
+    await until(
+      () => logs.some((l) => l.includes("could not end the settings subscription: undefined")),
+      "the unsubscribe's rejection is logged",
+    );
   } finally {
     process.off("unhandledRejection", heard);
   }
@@ -1698,7 +2100,11 @@ test("review 3: a session request without an answer during a check for leftovers
   // The check for leftovers at start reads its list at once and gets the answer 300 ms later.
   const { h, stop } = start(
     { defaultServices: ["test-b"] },
-    { now: () => clock, pruneIntervalMs: 20, createApi: (s: any) => lossyApi(s, { lossy: () => true, listDelayMs: 300 }) },
+    {
+      now: () => clock,
+      pruneIntervalMs: 20,
+      createApi: (s: any) => lossyApi(s, { lossy: () => true, listDelayMs: 300 }),
+    },
   );
   await settle(20);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
@@ -1719,7 +2125,11 @@ test("review 3: a session request without an answer is looked for after a connec
     let clock = Date.now();
     const { h, stop, logs } = start(
       { defaultServices: ["test-b"] },
-      { now: () => clock, pruneIntervalMs: 20, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
+      {
+        now: () => clock,
+        pruneIntervalMs: 20,
+        createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }),
+      },
     );
     await settle(200);
     assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
@@ -1746,7 +2156,11 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
     const pruneIntervalMs = 20;
     const { h, stop, logs } = start(
       { defaultServices: ["test-b"] },
-      { now: () => clock, pruneIntervalMs, createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }) },
+      {
+        now: () => clock,
+        pruneIntervalMs,
+        createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }),
+      },
     );
     await until(() => listed(mock), "the check for leftovers at start has read its list");
     await h.runHook("agent.open.before", { request: openRequest() });
@@ -1754,7 +2168,10 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
     // The new connection's first check runs once the old client is retired.
     await until(() => listed(other), "the new connection is in place");
     mock.expireAccessTokens(); // the retired client's access token is no longer accepted
-    const saying = () => logs.filter((l) => /previous Infisical connection may have left active; they may stay active until they expire/.test(l));
+    const saying = () =>
+      logs.filter((l) =>
+        /previous Infisical connection may have left active; they may stay active until they expire/.test(l),
+      );
     const said = () => saying().length > 0;
     const started = Date.now();
     clock += 6 * 60_000;
@@ -1765,7 +2182,11 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
     // Twice as long as the first attempt took to show, and at least five rounds of upkeep: a busy
     // machine slows both alike.
     await waitAsLongAgain(tookMs, { times: 2, atLeastMs: 5 * pruneIntervalMs });
-    assert.equal(mock.calls.filter((c) => c.path.endsWith("/sessions") && c.path.includes("agent-vault")).length, attempts, "not tried again");
+    assert.equal(
+      mock.calls.filter((c) => c.path.endsWith("/sessions") && c.path.includes("agent-vault")).length,
+      attempts,
+      "not tried again",
+    );
     // A retired client fails a try without a request once its token is gone, so the log tells.
     assert.equal(saying().length, 1, "not tried again");
     await stop();
@@ -1873,7 +2294,10 @@ test("final review: an older session agents still use is checked against the ass
     { name: "svc-one", hostPattern: "one.example", bundles: ["b"] },
     { name: "svc-two", hostPattern: "two.example", bundles: ["b", "c"] },
   ];
-  const { h, stop } = start({ assignments: { "prj-a": ["svc-one", "svc-two"] }, sessionTtlHours: 24 }, { now: () => now });
+  const { h, stop } = start(
+    { assignments: { "prj-a": ["svc-one", "svc-two"] }, sessionTtlHours: 24 },
+    { now: () => now },
+  );
   await settle();
   const older = tokenOf((await h.runHook("agent.open.before", { request: openRequest({ agentId: "old" }) })).env);
   now += 13 * 3_600_000; // past half its lifetime
@@ -2000,7 +2424,13 @@ test("final review: a login that hangs does not hold up callers past their own t
   const first = client.listServices(timeoutSignal(50));
   const second = client.revokeSession("s-1", timeoutSignal(80));
   const outcome = (p: Promise<unknown>) =>
-    Promise.race([p.then(() => "done", (e: Error) => e.message), settle(1000).then(() => "still waiting")]);
+    Promise.race([
+      p.then(
+        () => "done",
+        (e: Error) => e.message,
+      ),
+      settle(1000).then(() => "still waiting"),
+    ]);
   assert.equal(await outcome(first), "Infisical did not answer in time");
   assert.equal(await outcome(second), "Infisical did not answer in time", "a caller joining the login gives up too");
 });
@@ -2054,13 +2484,15 @@ test("review 4: restart needed gives the reason of the session the agent uses, n
 
 test("review 4: status reports a workspace blocked by its metadata alone as untrusted", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha", metadata: { "agent-vault.untrusted": true } });
+  h.workspaces.set("ws-a", {
+    id: "ws-a",
+    projectId: "prj-a",
+    projectDisplayName: "Alpha",
+    metadata: { "agent-vault.untrusted": true },
+  });
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   const status = await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-a" });
   assert.equal(status.untrusted, true);
-  assert.equal(
-    (await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-a2" })).untrusted,
-    false,
-  );
+  assert.equal((await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-a2" })).untrusted, false);
   await stop();
 });

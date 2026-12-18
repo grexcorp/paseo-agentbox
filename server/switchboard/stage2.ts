@@ -42,7 +42,11 @@ type WithoutText<T> = T extends unknown ? Omit<T, "text"> : never;
  */
 export type ListenerStatus = WithoutText<ZodOutput<typeof listenerStatusRpc.output>>;
 
-const notListening = (reason: NotListeningReason, code: string | null = null): ListenerStatus => ({ state: "not-listening", reason, code });
+const notListening = (reason: NotListeningReason, code: string | null = null): ListenerStatus => ({
+  state: "not-listening",
+  reason,
+  code,
+});
 
 /**
  * Whether the listen port lets the part do the job: `ours` when it needs none or holds it, `waiting` while
@@ -78,7 +82,9 @@ export interface Stage2Deps {
   log(line: string): void;
 }
 
-type Wanted = ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & {
+type Wanted = (
+  { enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }
+) & {
   anyInstructions: boolean;
   /** The settings applied; null when they could not be read or are invalid. */
   values: Settings | null;
@@ -138,15 +144,29 @@ export function createStage2(deps: Stage2Deps) {
     const state = await deps.reads.settings();
     if (state.state === "unread") {
       log(stage2Text.settingsUnread);
-      return { enabled: false, target: null, status: notListening("settings-unread"), anyInstructions: false, values: null };
+      return {
+        enabled: false,
+        target: null,
+        status: notListening("settings-unread"),
+        anyInstructions: false,
+        values: null,
+      };
     }
     if (state.state === "invalid") {
       log(stage2Text.settingsInvalid);
-      return { enabled: false, target: null, status: notListening("settings-invalid"), anyInstructions: false, values: null };
+      return {
+        enabled: false,
+        target: null,
+        status: notListening("settings-invalid"),
+        anyInstructions: false,
+        values: null,
+      };
     }
     const { values } = state;
-    if (!deps.assigned(values)) return { enabled: false, target: null, status: { state: "not-here" }, anyInstructions: false, values };
-    if (!values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
+    if (!deps.assigned(values))
+      return { enabled: false, target: null, status: { state: "not-here" }, anyInstructions: false, values };
+    if (!values.stage2Enabled)
+      return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false, values };
     const target = listenTarget(values.listenAddress, values.listenPort);
     if (storeRefused) {
       // With a listen target the part does no job at all then (`portFor`); refused keys are named in the status as
@@ -154,7 +174,9 @@ export function createStage2(deps: Stage2Deps) {
       const reason = typeof target !== "string" && keys === null ? "keys-refused" : "store-refused";
       return { enabled: false, target: null, status: notListening(reason), anyInstructions: false, values };
     }
-    const instructions = values.pairs.length > 0 || Object.keys(values.agentSchedules).some((id) => agentScheduleRules(values, id) !== null);
+    const instructions =
+      values.pairs.length > 0 ||
+      Object.keys(values.agentSchedules).some((id) => agentScheduleRules(values, id) !== null);
     if (typeof target === "string") {
       log(listenerText.invalidTarget(target));
       return { enabled: true, target: null, status: notListening(target), anyInstructions: instructions, values };
@@ -204,7 +226,8 @@ export function createStage2(deps: Stage2Deps) {
         status = next.target === null ? next.status : moved;
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
         // The port is in use: try again, until the server holding it has stopped.
-        if (port?.taken === true && !stopped() && closing === null) cancelRetry = deps.later(deps.limits.portRetryMs, () => void applySaved());
+        if (port?.taken === true && !stopped() && closing === null)
+          cancelRetry = deps.later(deps.limits.portRetryMs, () => void applySaved());
       })
       .catch(async (error: unknown) => {
         enabled = false;
@@ -218,7 +241,8 @@ export function createStage2(deps: Stage2Deps) {
   }
 
   /** The keys while the settings last applied give agents a badge: stage 2 on and the part doing the job; else null. */
-  const badgeKeys = (): SwitchboardKeys | null => (enabled && applied !== null && portFor(applied) === "ours" ? keys : null);
+  const badgeKeys = (): SwitchboardKeys | null =>
+    enabled && applied !== null && portFor(applied) === "ours" ? keys : null;
 
   /**
    * The `agent.open.before` handler for an interactive open: the badge from memory, and the agent instructions
@@ -238,7 +262,11 @@ export function createStage2(deps: Stage2Deps) {
     let text: string | null = null;
     if (anyInstructions && appends && workspaceId !== null && workspaceId !== "") {
       // The reads run at once, each under `instructionsMs`, and share it as one deadline, so together they take no longer.
-      const time = { deadline: Deadline.start(deps.limits.instructionsMs), paseoMs: deps.limits.instructionsMs, cliMs: deps.limits.instructionsMs };
+      const time = {
+        deadline: Deadline.start(deps.limits.instructionsMs),
+        paseoMs: deps.limits.instructionsMs,
+        cliMs: deps.limits.instructionsMs,
+      };
       try {
         text = await readInstructions(deps.reads.on(api, time), workspaceId);
       } catch (error) {

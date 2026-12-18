@@ -1,14 +1,48 @@
 import type { z } from "zod";
 import type { Settings as VaultSettings } from "../shared/settings";
-import { PORT_RETRY_MS, type PairNotes, type ScheduleListRow, type JobStatus, type ThreadRow, type tokenStatusRpc } from "../shared/switchboard/rpc";
-import { agentScheduleRules, agentUrl, PairIndex, RATE_LIMIT_DEFAULT, type PairRule, type Settings } from "../shared/switchboard/settings";
+import {
+  PORT_RETRY_MS,
+  type PairNotes,
+  type ScheduleListRow,
+  type JobStatus,
+  type ThreadRow,
+  type tokenStatusRpc,
+} from "../shared/switchboard/rpc";
+import {
+  agentScheduleRules,
+  agentUrl,
+  PairIndex,
+  RATE_LIMIT_DEFAULT,
+  type PairRule,
+  type Settings,
+} from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import { count } from "./count";
 import { PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import { SETTINGS_TABS, type TabId } from "./nav";
-import { doubtsFirst, RUNS_TEXTS, runsDoc, scheduleDoubt, scheduleEnabled, scheduleWaiting, unlistedIds, type ScheduleList } from "./sb-runs-view";
+import {
+  doubtsFirst,
+  RUNS_TEXTS,
+  runsDoc,
+  scheduleDoubt,
+  scheduleEnabled,
+  scheduleWaiting,
+  unlistedIds,
+  type ScheduleList,
+} from "./sb-runs-view";
 import { openThread } from "./sb-threads-view";
-import { listenerFit, notesIndex, ROUTE_TEXTS, routeRules, routeState, uncheckedBy, type ListenerStatus, type RouteRead, type RouteServices, type RouteState } from "./sb-routes";
+import {
+  listenerFit,
+  notesIndex,
+  ROUTE_TEXTS,
+  routeRules,
+  routeState,
+  uncheckedBy,
+  type ListenerStatus,
+  type RouteRead,
+  type RouteServices,
+  type RouteState,
+} from "./sb-routes";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -28,8 +62,10 @@ const WITHIN_RETRY = `within ${PORT_RETRY_MS / 1000} seconds`;
 
 /** Every text of the tab and of its Overview tiles, in one place. */
 export const MESSAGES_TEXTS = {
-  intro: "Lets agents in projects that run apart message each other and set up their own schedules, through Agent Vault.",
-  unreadSettings: "The messages settings can't be read right now. Read them again; if that does not help, the plugin log says why.",
+  intro:
+    "Lets agents in projects that run apart message each other and set up their own schedules, through Agent Vault.",
+  unreadSettings:
+    "The messages settings can't be read right now. Read them again; if that does not help, the plugin log says why.",
   reload: "Reload",
   job: {
     reading: PHASE_TEXTS.reading,
@@ -42,7 +78,10 @@ export const MESSAGES_TEXTS = {
       title: "Agent Vault is starting this job",
       hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
     },
-    keysRefused: { title: "Agent Vault can't use its keys", hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why." },
+    keysRefused: {
+      title: "Agent Vault can't use its keys",
+      hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why.",
+    },
     done: {
       title: "Agent Vault does this job",
       hint: "Turned on on this host.",
@@ -76,7 +115,10 @@ export const MESSAGES_TEXTS = {
       bindFailed: "The listen address and port can't be used, for example because the port is taken; see Advanced.",
       other: "Messages can't be received now; the plugin log says why.",
     },
-    address: { label: "Agents know where to send", todo: "Set the listen address and port, or an address for agents, under Advanced." },
+    address: {
+      label: "Agents know where to send",
+      todo: "Set the listen address and port, or an address for agents, under Advanced.",
+    },
     token: {
       label: "Secret shared with Agent Vault",
       todo: "Store it under Advanced, and give Agent Vault the same one.",
@@ -123,7 +165,8 @@ export const MESSAGES_TEXTS = {
     unknown: "Could not check everything",
     lastStep: (step: string) => `Not finished. Last step: ${step}. No Agent Vault? Turn it off.`,
     nextOnly: (step: string) => `Not finished. Next: ${step}. No Agent Vault? Turn it off.`,
-    nextStep: (step: string, more: number) => `Not finished. Next: ${step}, then ${more} more. No Agent Vault? Turn it off.`,
+    nextStep: (step: string, more: number) =>
+      `Not finished. Next: ${step}, then ${more} more. No Agent Vault? Turn it off.`,
     step: {
       on: "switch it on",
       listener: "set where messages are received",
@@ -132,7 +175,8 @@ export const MESSAGES_TEXTS = {
       routes: "allow one project to message another",
       service: "choose the messages service",
     },
-    routes: (working: number, all: number) => (working === all ? (all === 1 ? "1 route works" : `${all} routes work`) : `${working} of ${all} routes work`),
+    routes: (working: number, all: number) =>
+      working === all ? (all === 1 ? "1 route works" : `${all} routes work`) : `${working} of ${all} routes work`,
     threads: (open: number) => (open === 1 ? "1 open thread" : `${open} open threads`),
     agentSchedules: (projects: number) => `schedules set by agents in ${count(projects, "project")}`,
   },
@@ -151,7 +195,11 @@ export const MESSAGES_TEXTS = {
       placeholder: "for example 127.0.0.1",
     },
     listenPort: { label: "Listen port", hint: "", placeholder: "for example 8787" },
-    agentAddress: { label: "Address for agents", hint: "Where agents send through Agent Vault. Empty: the listen address and port.", placeholder: "http://<listen address>:<port>" },
+    agentAddress: {
+      label: "Address for agents",
+      hint: "Where agents send through Agent Vault. Empty: the listen address and port.",
+      placeholder: "http://<listen address>:<port>",
+    },
     rateLimitPerHour: {
       label: "Requests per hour",
       hint: `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
@@ -216,14 +264,16 @@ export interface JobCardView {
 }
 
 /** How many projects have schedules set by agents switched on. */
-const agentScheduleProjects = (values: Settings) => Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
+const agentScheduleProjects = (values: Settings) =>
+  Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /** The card of where the job is, as the status RPC answers, under the document as saved now. */
 export function jobCardView(values: Settings, status: Known<JobStatus>): JobCardView {
   const T = MESSAGES_TEXTS.job;
   const empty = { busy: false, actions: [], pill: null, more: null };
   const { key: phase } = phaseView(values, status);
-  if (phase === "reading" || phase === "failed") return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
+  if (phase === "reading" || phase === "failed")
+    return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
   const view = { ...empty, phase };
   switch (phase) {
     case "fresh":
@@ -233,8 +283,15 @@ export function jobCardView(values: Settings, status: Known<JobStatus>): JobCard
     case "keys-refused":
       return { ...view, ...T.keysRefused, actions: ["turn-off"] };
     case "done": {
-      const pill = values.stage2Enabled ? ({ tone: "success", word: "Working" } as const) : ({ tone: "muted", word: "Off" } as const);
-      return { ...view, ...T.done, pill, more: { action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } } };
+      const pill = values.stage2Enabled
+        ? ({ tone: "success", word: "Working" } as const)
+        : ({ tone: "muted", word: "Off" } as const);
+      return {
+        ...view,
+        ...T.done,
+        pill,
+        more: { action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } },
+      };
     }
   }
 }
@@ -293,10 +350,15 @@ export type CheckJump = (typeof CHECK_JUMPS)[number];
  * ID): one per route (`routeRules`), so both tabs count the same routes.
  */
 export function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
-  const services: Known<RouteServices> = reads.vault.state === "read" ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } } : reads.vault;
+  const services: Known<RouteServices> =
+    reads.vault.state === "read"
+      ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } }
+      : reads.vault;
   const pairs = new PairIndex(values);
   const notesFor = notesIndex(reads.notes);
-  return [...routeRules(values).values()].map((rule) => routeState(values, rule, { away: null, listener: reads.listener, notes: notesFor(rule), services }, pairs));
+  return [...routeRules(values).values()].map((rule) =>
+    routeState(values, rule, { away: null, listener: reads.listener, notes: notesFor(rule), services }, pairs),
+  );
 }
 
 /**
@@ -311,7 +373,11 @@ function phaseFor(values: Settings, status: Known<JobStatus>): PhaseKey {
 
 /** A checklist item that waits for where the job is, while that is still read or can't be read. */
 const jobUnknown = (phase: PhaseKey): Pick<CheckItem, "state" | "hint"> | null =>
-  phase === "reading" ? { state: "checking", hint: null } : phase === "failed" ? { state: "unknown", hint: PHASE_TEXTS.unread } : null;
+  phase === "reading"
+    ? { state: "checking", hint: null }
+    : phase === "failed"
+      ? { state: "unknown", hint: PHASE_TEXTS.unread }
+      : null;
 
 /** The listener's line in the checklist while the job is here and messages are on. */
 function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<CheckItem, "state" | "hint"> {
@@ -323,7 +389,14 @@ function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<C
   if (fit === "matches") return { state: "done", hint: null };
   if (fit === "moving") return { state: "checking", hint: null };
   if (status.state !== "not-listening") return { state: "todo", hint: L.other };
-  const hint = status.reason === "missing" ? L.missing : status.reason === "address" || status.reason === "port" ? L.refused : status.reason === "bind-failed" ? L.bindFailed : L.other;
+  const hint =
+    status.reason === "missing"
+      ? L.missing
+      : status.reason === "address" || status.reason === "port"
+        ? L.refused
+        : status.reason === "bind-failed"
+          ? L.bindFailed
+          : L.other;
   return { state: "todo", hint };
 }
 
@@ -336,18 +409,24 @@ function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<C
 export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   const C = MESSAGES_TEXTS.check;
   const phase = phaseFor(values, reads.status);
-  const item = (step: CheckStep, label: string, { state, hint }: Pick<CheckItem, "state" | "hint">, jump: CheckJump | null = null): CheckItem => ({ step, label, state, hint, jump });
+  const item = (
+    step: CheckStep,
+    label: string,
+    { state, hint }: Pick<CheckItem, "state" | "hint">,
+    jump: CheckJump | null = null,
+  ): CheckItem => ({ step, label, state, hint, jump });
   const on = values.stage2Enabled;
 
   const listener = !on
     ? { state: "waiting" as const, hint: C.startsOnceOn }
-    : (jobUnknown(phase) ?? (phase === "fresh"
-      ? { state: "waiting" as const, hint: C.listener.fresh }
-      : phase === "starting"
-        ? { state: "waiting" as const, hint: C.listener.starting }
-        : phase === "keys-refused"
-          ? { state: "todo" as const, hint: C.listener.keysRefused }
-          : listenerItem(values, reads.listener)));
+    : (jobUnknown(phase) ??
+      (phase === "fresh"
+        ? { state: "waiting" as const, hint: C.listener.fresh }
+        : phase === "starting"
+          ? { state: "waiting" as const, hint: C.listener.starting }
+          : phase === "keys-refused"
+            ? { state: "todo" as const, hint: C.listener.keysRefused }
+            : listenerItem(values, reads.listener)));
 
   const token =
     reads.token.state === "reading"
@@ -379,7 +458,8 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
           : unchecked !== null
             ? { state: "unknown", hint: C.routes.unread[unchecked] }
             : { state: "todo", hint: C.routes.some(working, states.length) };
-    routesJump = routes.state === "todo" ? "connections" : routes.state === "unknown" && unchecked === "services" ? "vault" : null;
+    routesJump =
+      routes.state === "todo" ? "connections" : routes.state === "unknown" && unchecked === "services" ? "vault" : null;
   }
 
   const name = values.messagesService;
@@ -397,7 +477,11 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   return [
     item("on", C.on.label, on ? { state: "done", hint: null } : { state: "todo", hint: C.on.todo }),
     item("listener", C.listener.label, listener),
-    item("address", C.address.label, agentUrl(values) === null ? { state: "todo", hint: C.address.todo } : { state: "done", hint: null }),
+    item(
+      "address",
+      C.address.label,
+      agentUrl(values) === null ? { state: "todo", hint: C.address.todo } : { state: "done", hint: null },
+    ),
     item("token", C.token.label, token),
     item("routes", C.routes.label, routes, routesJump),
     item("service", C.service.label, service),
@@ -430,7 +514,13 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   const T = MESSAGES_TEXTS.tile;
   const phased = phaseTile("runs", values, status);
   if (phased !== null) return phased;
-  const tile = (tone: Tone, pill: string, line: string): SbTile => ({ id: "runs", title: tabTitle("runs"), line, tone, pill });
+  const tile = (tone: Tone, pill: string, line: string): SbTile => ({
+    id: "runs",
+    title: tabTitle("runs"),
+    line,
+    tone,
+    pill,
+  });
   if (list.state === "reading") return tile("muted", "Checking", T.checking);
   if (list.state === "failed" || !list.value.listed) return tile("danger", "Problem", T.listUnread);
   const rows: readonly ScheduleListRow[] = list.value.schedules;
@@ -438,18 +528,29 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   const doc = runsDoc(values);
   const enabled = rows.filter((row) => scheduleEnabled(doc, row)).length;
   const doubted = doubtsFirst(doc, rows, now).filter((row) => scheduleDoubt(row, doc, now) !== null);
-  const gone = unlistedIds(values.schedules.map((s) => s.scheduleId), rows).length;
+  const gone = unlistedIds(
+    values.schedules.map((s) => s.scheduleId),
+    rows,
+  ).length;
   const tidied = T.tidied(enabled);
   const looks = doubted.length + gone;
   if (looks > 0) {
     const [only] = doubted;
-    return tile("warning", RUNS_TEXTS.look.pill, looks === 1 && only !== undefined ? T.oneLooks(tidied, only.name ?? only.id) : T.looks(tidied, looks));
+    return tile(
+      "warning",
+      RUNS_TEXTS.look.pill,
+      looks === 1 && only !== undefined ? T.oneLooks(tidied, only.name ?? only.id) : T.looks(tidied, looks),
+    );
   }
   if (enabled === 0) return tile("muted", "Off", T.noSchedule);
   const waiting = rows.filter((row) => scheduleWaiting(row, doc, list.value.runsRead));
   const [first] = waiting;
   if (first === undefined) return tile("success", "Working", tidied);
-  return tile("muted", RUNS_TEXTS.waitsFirstRun, waiting.length === 1 ? T.oneWaits(tidied, first.name ?? first.id) : T.waits(tidied, waiting.length));
+  return tile(
+    "muted",
+    RUNS_TEXTS.waitsFirstRun,
+    waiting.length === 1 ? T.oneWaits(tidied, first.name ?? first.id) : T.waits(tidied, waiting.length),
+  );
 }
 
 /** Both tiles while the messages document is read (`loading`) or can't be read: no claim beyond that. */
@@ -467,9 +568,18 @@ export function unreadTiles(loading: boolean): SbTile[] {
  * that does not receive, what could not be checked, routes that do not work, or working; with the open threads and the
  * projects that allow schedules set by agents.
  */
-export function messagesTile(values: Settings, reads: MessagesReads & { threads: Known<readonly ThreadRow[]> }): SbTile {
+export function messagesTile(
+  values: Settings,
+  reads: MessagesReads & { threads: Known<readonly ThreadRow[]> },
+): SbTile {
   const T = MESSAGES_TEXTS.tile;
-  const tile = (tone: Tone, pill: string, line: string): SbTile => ({ id: "messages", title: tabTitle("messages"), line, tone, pill });
+  const tile = (tone: Tone, pill: string, line: string): SbTile => ({
+    id: "messages",
+    title: tabTitle("messages"),
+    line,
+    tone,
+    pill,
+  });
   const phased = phaseTile("messages", values, reads.status);
   if (phased !== null) return phased;
   if (!values.stage2Enabled) return tile("muted", "Off", T.off);
@@ -483,11 +593,17 @@ export function messagesTile(values: Settings, reads: MessagesReads & { threads:
     reads.listener.value.reason !== "missing";
   if (stopped) return tile("danger", "Problem", T.notReceived);
   // Routes that exist and do not work are no step left: they need a look.
-  const todo = items.filter((item) => item.state === "todo" && !(item.step === "routes" && routeRules(values).size > 0));
+  const todo = items.filter(
+    (item) => item.state === "todo" && !(item.step === "routes" && routeRules(values).size > 0),
+  );
   if (todo.length > 0) {
     const step = T.step[todo[0]!.step];
     const notDone = items.filter((item) => item.state !== "done").length;
-    return tile("pending", "Not finished", todo.length > 1 ? T.nextStep(step, todo.length - 1) : notDone === 1 ? T.lastStep(step) : T.nextOnly(step));
+    return tile(
+      "pending",
+      "Not finished",
+      todo.length > 1 ? T.nextStep(step, todo.length - 1) : notDone === 1 ? T.lastStep(step) : T.nextOnly(step),
+    );
   }
   if (items.some((item) => item.state === "checking")) return tile("muted", "Checking", T.checking);
   if (items.some((item) => item.state === "unknown")) return tile("danger", "Problem", T.unknown);
@@ -497,7 +613,9 @@ export function messagesTile(values: Settings, reads: MessagesReads & { threads:
   if (reads.threads.state === "read") parts.push(T.threads(reads.threads.value.filter(openThread).length));
   const allowing = agentScheduleProjects(values);
   if (allowing > 0) parts.push(T.agentSchedules(allowing));
-  return working === states.length ? tile("success", "Working", parts.join(" · ")) : tile("warning", "Needs a look", parts.join(" · "));
+  return working === states.length
+    ? tile("success", "Working", parts.join(" · "))
+    : tile("warning", "Needs a look", parts.join(" · "));
 }
 
 // ---- the service token ------------------------------------------------------------------------------------------
@@ -542,7 +660,12 @@ export const LISTENER_POLL_MS = 2000;
  * more (counted for the settings as now read, `listenerQuery`); never while listening as the document asks or before
  * a first read. It takes only the document's single fields it reads, no list, so it is no view over one (MT8).
  */
-export function listenerPollMs(values: Pick<Settings, "activeIn" | "stage2Enabled" | "listenAddress" | "listenPort">, status: Known<JobStatus>, listener: ListenerStatus | undefined, answers: number): number | false {
+export function listenerPollMs(
+  values: Pick<Settings, "activeIn" | "stage2Enabled" | "listenAddress" | "listenPort">,
+  status: Known<JobStatus>,
+  listener: ListenerStatus | undefined,
+  answers: number,
+): number | false {
   if (listener === undefined) return false;
   // Whether the job is here as the one table says it, which the listener's query key goes by too.
   const fit = listenerFit(values, listener, phaseView(values, status).settingsWritable);

@@ -7,7 +7,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answer, prompt, type FakeAgent, type Host } from "./switchboard/harness";
-import { active, addRun, archivedAgents, archivedWorkspaces, duringRunRecordWrite, duringTimelineRead, fireTurn, runRecord, start, turnAfter } from "./switchboard/runs";
+import {
+  active,
+  addRun,
+  archivedAgents,
+  archivedWorkspaces,
+  duringRunRecordWrite,
+  duringTimelineRead,
+  fireTurn,
+  runRecord,
+  start,
+  turnAfter,
+} from "./switchboard/runs";
 
 /** The run's timeline; every run of these tests has a readable one. */
 function timelineOf(run: FakeAgent) {
@@ -32,17 +43,42 @@ function assertKept(host: Host, reason: string) {
 }
 
 const CHANGES: Array<{ what: string; reason: string; meanwhile(host: Host, run: FakeAgent): void }> = [
-  { what: "the owner removes the schedule from the list", reason: "schedule-not-enabled", meanwhile: (host) => void host.setSettings(active({ schedules: [] })) },
-  { what: "the settings become invalid", reason: "settings-invalid", meanwhile: (host) => void host.setSettings(active({ schedules: "sched-1" })) },
-  { what: "a second turn starts", reason: "more-than-one-turn", meanwhile: (_, run) => timelineOf(run).push(prompt("One question about ACME.", "t2")) },
+  {
+    what: "the owner removes the schedule from the list",
+    reason: "schedule-not-enabled",
+    meanwhile: (host) => void host.setSettings(active({ schedules: [] })),
+  },
+  {
+    what: "the settings become invalid",
+    reason: "settings-invalid",
+    meanwhile: (host) => void host.setSettings(active({ schedules: "sched-1" })),
+  },
+  {
+    what: "a second turn starts",
+    reason: "more-than-one-turn",
+    meanwhile: (_, run) => timelineOf(run).push(prompt("One question about ACME.", "t2")),
+  },
   {
     what: "the run asks for a permission",
     reason: "pending-permission",
-    meanwhile: (_, run) => run.pendingPermissions.push({ id: "perm-1", provider: "claude", name: "Bash", kind: "tool" }),
+    meanwhile: (_, run) =>
+      run.pendingPermissions.push({ id: "perm-1", provider: "claude", name: "Bash", kind: "tool" }),
   },
-  { what: "the owner archives the run", reason: "archived", meanwhile: (_, run) => (run.archivedAt = "2026-12-04T08:29:00.000Z") },
-  { what: "the first turn gets a later assistant message that is a report", reason: "not-silent", meanwhile: (_, run) => timelineOf(run).push(answer("2 deadline\nACME is due.", "t1")) },
-  { what: "the first turn is no longer the event's turn", reason: "more-than-one-turn", meanwhile: (_, run) => (run.timeline = [prompt("Report.", "t7"), answer("silent", "t7")]) },
+  {
+    what: "the owner archives the run",
+    reason: "archived",
+    meanwhile: (_, run) => (run.archivedAt = "2026-12-04T08:29:00.000Z"),
+  },
+  {
+    what: "the first turn gets a later assistant message that is a report",
+    reason: "not-silent",
+    meanwhile: (_, run) => timelineOf(run).push(answer("2 deadline\nACME is due.", "t1")),
+  },
+  {
+    what: "the first turn is no longer the event's turn",
+    reason: "more-than-one-turn",
+    meanwhile: (_, run) => (run.timeline = [prompt("Report.", "t7"), answer("silent", "t7")]),
+  },
 ];
 
 for (const change of CHANGES) {
@@ -56,7 +92,12 @@ for (const change of CHANGES) {
 }
 
 test("while the run record is written, the run's schedule label becomes another enabled schedule: the run is kept (schedule-changed)", async (t) => {
-  const host = await start(t, { schedules: [{ scheduleId: "sched-1", push: true }, { scheduleId: "sched-2", push: true }] });
+  const host = await start(t, {
+    schedules: [
+      { scheduleId: "sched-1", push: true },
+      { scheduleId: "sched-2", push: true },
+    ],
+  });
   const run = addRun(host);
   duringRunRecordWrite(host, () => (run.labels["paseo.schedule-id"] = "sched-2"));
   await host.fire("agent.turn.after", turnAfter(run));
@@ -68,7 +109,9 @@ test("while the run record is written, the run's schedule label becomes another 
 test("a Turn Off while the last check reads the timeline: the run is not archived (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  duringTimelineRead(host, 2, () =>
+    host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }),
+  );
   await host.fire("agent.turn.after", turnAfter(run));
   assertKept(host, "inactive");
 });
@@ -76,7 +119,9 @@ test("a Turn Off while the last check reads the timeline: the run is not archive
 test("a Turn Off while the check before the push reads the timeline: no push (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringTimelineRead(host, 2, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  duringTimelineRead(host, 2, () =>
+    host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }),
+  );
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, []);
   assert.deepEqual(
@@ -88,17 +133,23 @@ test("a Turn Off while the check before the push reads the timeline: no push (in
 test("a Turn Off while the first decision reads the timeline: no run record (inactive)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  duringTimelineRead(host, 1, () => host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }));
+  duringTimelineRead(host, 1, () =>
+    host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] }),
+  );
   await host.fire("agent.turn.after", turnAfter(run));
   assert.equal(runRecord(host), undefined);
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(host.notifications, []);
 });
 
-const FAILED_READS:Array<{ read: string; reason: string; arrange(host: Host, run: FakeAgent): void }> = [
+const FAILED_READS: Array<{ read: string; reason: string; arrange(host: Host, run: FakeAgent): void }> = [
   { read: "settings read", reason: "settings-unreadable", arrange: (host) => (host.fail.settingsRead = true) },
   { read: "timeline read", reason: "timeline-unreadable", arrange: (_, run) => (run.timeline = "unreadable") },
-  { read: "refresh", reason: "agent-unreadable", arrange: (host) => (host.fail.refresh = new Error("Paseo said ACME-ERR")) },
+  {
+    read: "refresh",
+    reason: "agent-unreadable",
+    arrange: (host) => (host.fail.refresh = new Error("Paseo said ACME-ERR")),
+  },
 ];
 
 for (const failed of FAILED_READS) {
@@ -118,13 +169,17 @@ const HANGING_READS: Array<{ read: string; reason: string; hang: "settingsRead" 
 ];
 
 for (const hanging of HANGING_READS) {
-  test(`a ${hanging.read} that never settles in the last check ends at the time limit for one Paseo call: the run is kept (${hanging.reason})`, { timeout: 2_000 }, async (t) => {
-    const host = await start(t, undefined, { limits: { paseoCallMs: 40 } });
-    const run = addRun(host);
-    duringRunRecordWrite(host, () => (host.hang[hanging.hang] = true));
-    await host.fire("agent.turn.after", turnAfter(run));
-    assertKept(host, hanging.reason);
-  });
+  test(
+    `a ${hanging.read} that never settles in the last check ends at the time limit for one Paseo call: the run is kept (${hanging.reason})`,
+    { timeout: 2_000 },
+    async (t) => {
+      const host = await start(t, undefined, { limits: { paseoCallMs: 40 } });
+      const run = addRun(host);
+      duringRunRecordWrite(host, () => (host.hang[hanging.hang] = true));
+      await host.fire("agent.turn.after", turnAfter(run));
+      assertKept(host, hanging.reason);
+    },
+  );
 }
 
 test("a run the last check kept counts as handled: the next event for it does nothing", async (t) => {

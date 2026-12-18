@@ -27,7 +27,9 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
   const status = useJobStatus(values, revision);
   // The listener follows what the part last applied: read again while what was read differs from what the document
   // asks for (`listenerFit`), since the part applies a change a moment after it is saved.
-  const listener = useListenerStatus(values, known(status), (data, answers) => (values === null ? false : listenerPollMs(values, known(status), data, answers)));
+  const listener = useListenerStatus(values, known(status), (data, answers) =>
+    values === null ? false : listenerPollMs(values, known(status), data, answers),
+  );
   const token = useQuery({ queryKey: SB_TOKEN_KEY, queryFn: () => getToken({}) });
   const notes = usePairNotes(values);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
@@ -40,8 +42,14 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
     listener: known(listener),
     token: known(token),
     notes: notesRead(notes),
-    services: services.state === "read" ? { state: "read", value: services.value.services.map((s) => s.name) } : services,
-    vault: vault.status === "loading" ? { state: "reading" } : vault.status === "ready" && vault.values ? { state: "read", value: vault.values } : { state: "failed" },
+    services:
+      services.state === "read" ? { state: "read", value: services.value.services.map((s) => s.name) } : services,
+    vault:
+      vault.status === "loading"
+        ? { state: "reading" }
+        : vault.status === "ready" && vault.values
+          ? { state: "read", value: vault.values }
+          : { state: "failed" },
     // A read that failed hides the list read before it (`threadsRead`).
     threads: threadsRead(threads),
   };
@@ -53,7 +61,8 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
     refreshToken: () => void queryClient.invalidateQueries({ queryKey: SB_TOKEN_KEY }),
     /** Every read above again (Check Again), the catalog of the messages service included. */
     refresh: () => {
-      for (const key of [SB_JOB_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY]) void queryClient.invalidateQueries({ queryKey: key });
+      for (const key of [SB_JOB_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY])
+        void queryClient.invalidateQueries({ queryKey: key });
     },
   };
 }

@@ -2,8 +2,25 @@
 // A box command that lists two boxes and one invalid entry, and two profiles and one invalid entry.
 const lists = {
   ls: [
-    { name: "web", state: "running", imageCurrent: true, preview: "https://web.example.com/", role: "frontend", profile: "lean", memory: "8g" },
-    { name: "db", state: "exited", imageCurrent: false, preview: null, role: null, ports: [5432], profile: "Bad", memory: "6g" },
+    {
+      name: "web",
+      state: "running",
+      imageCurrent: true,
+      preview: "https://web.example.com/",
+      role: "frontend",
+      profile: "lean",
+      memory: "8g",
+    },
+    {
+      name: "db",
+      state: "exited",
+      imageCurrent: false,
+      preview: null,
+      role: null,
+      ports: [5432],
+      profile: "Bad",
+      memory: "6g",
+    },
     { name: "Bad Name", state: "running", imageCurrent: true, preview: null, role: null },
   ],
   profiles: [

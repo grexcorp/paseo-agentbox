@@ -189,7 +189,11 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    * (`server/deadline.ts`, on the monotonic clock): each read gets what is left of it (no more than its own limit), so
    * the reads together never exceed it, and a read or write begun after it fails closed without a call.
    */
-  const turnTime = (): ReadTime => ({ deadline: Deadline.start(limits.turnAfterMs), paseoMs: limits.paseoCallMs, cliMs: limits.paseoCallMs });
+  const turnTime = (): ReadTime => ({
+    deadline: Deadline.start(limits.turnAfterMs),
+    paseoMs: limits.paseoCallMs,
+    cliMs: limits.paseoCallMs,
+  });
 
   /** Stage 1 for a scheduled run and archive when done for a message agent, once the part does the job; never rejects. */
   async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
@@ -219,24 +223,32 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   // comes from `hookShares` (invariant RB2). It never throws, so Paseo goes on with the hook whatever the
   // part meets, and soon: its reads together take at most `turnAfterMs`, and a read started after that fails closed,
   // so the handler ends within that limit and the one write that may be under way then, below its share.
-  host.addHook("agent.turn.after", async (event, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    const time = turnTime();
-    try {
-      await turnAfter(event, paseo, time);
-    } finally {
-      time.deadline.release();
-    }
-  }, shares.turnAfter);
+  host.addHook(
+    "agent.turn.after",
+    async (event, { paseo }) => {
+      stage2.keepPaseo(paseo);
+      const time = turnTime();
+      try {
+        await turnAfter(event, paseo, time);
+      } finally {
+        time.deadline.release();
+      }
+    },
+    shares.turnAfter,
+  );
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
   // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it, but
   // for its own SWITCHBOARD_BADGE, which it replaces (SL1).
-  host.addHook("agent.open.before", async ({ request }, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    if (request.purpose === "history") return undefined;
-    return stage2.openBefore(request, paseo);
-  }, shares.openBefore);
+  host.addHook(
+    "agent.open.before",
+    async ({ request }, { paseo }) => {
+      stage2.keepPaseo(paseo);
+      if (request.purpose === "history") return undefined;
+      return stage2.openBefore(request, paseo);
+    },
+    shares.openBefore,
+  );
 
   /**
    * The one time limit of an RPC, started when the RPC begins: each call it makes gets what is left
@@ -247,7 +259,10 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return {
       deadline,
       reads: reads.on(paseo, { deadline, paseoMs: limits.paseoCallMs, cliMs: limits.rpcMs }),
-      cli: () => ({ cli: deps.cli, limits: { cliMs: limitWithin(deadline, limits.rpcMs), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
+      cli: () => ({
+        cli: deps.cli,
+        limits: { cliMs: limitWithin(deadline, limits.rpcMs), cliMaxBufferBytes: limits.cliMaxBufferBytes },
+      }),
       applied: () => deadline.run(Infinity, () => stage2.settled()).catch(() => undefined),
     };
   };
@@ -425,7 +440,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   rpc(jobStatusRpc, "notAnswered", async (_input, { reads, applied }) => {
     await applied();
     const settings = await reads.settings();
-    unreadOnce("settings", settings.state === "unread", () => rpcText.failed(jobStatusRpc.name, settings.state === "unread" ? settings.error : null));
+    unreadOnce("settings", settings.state === "unread", () =>
+      rpcText.failed(jobStatusRpc.name, settings.state === "unread" ? settings.error : null),
+    );
     // An invalid document is the owner's to fix and is logged where stage 2 applies it; it gives the part no job.
     const values = settings.state === "ready" ? settings.values : null;
     const state: JobState = settings.state === "unread" ? "unread" : values === null ? "inactive" : stateOf(values);

@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { HISTORY_LENGTH, keepLimitChecks, type ModelChecks, type Override, type Reading, type Waiting } from "../shared/claude-model";
+import {
+  HISTORY_LENGTH,
+  keepLimitChecks,
+  type ModelChecks,
+  type Override,
+  type Reading,
+  type Waiting,
+} from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
 import { logPart } from "../shared/one-line";
@@ -13,7 +20,13 @@ export type { SwitchEvent };
 export const SWITCH_LOG_LENGTH = 100;
 
 const name = accountNameSchema;
-const overrideSchema = z.object({ account: name, from: name, until: z.number(), at: z.number(), model: modelIdSchema.optional() });
+const overrideSchema = z.object({
+  account: name,
+  from: name,
+  until: z.number(),
+  at: z.number(),
+  model: modelIdSchema.optional(),
+});
 
 /** Checks kept per account and model made with an agent's model. */
 export const MODEL_HISTORY_LENGTH = 12;
@@ -88,15 +101,18 @@ export class ClaudeStore {
 
   async load(): Promise<void> {
     this.record = (await this.read(this.path, recordSchema, "earlier Claude account checks")) ?? this.record;
-    this.waitingAgents = (await this.read(this.waitingPath, waitingSchema, "agents waiting for a Claude account")) ?? {};
-    this.modelReadings = (await this.read(this.modelChecksPath, modelChecksSchema, "earlier checks with agents' models"))?.readings ?? {};
+    this.waitingAgents =
+      (await this.read(this.waitingPath, waitingSchema, "agents waiting for a Claude account")) ?? {};
+    this.modelReadings =
+      (await this.read(this.modelChecksPath, modelChecksSchema, "earlier checks with agents' models"))?.readings ?? {};
   }
 
   private async read<T>(path: string, schema: z.ZodType<T>, what: string): Promise<T | null> {
     try {
       return schema.parse(JSON.parse(await readFile(path, "utf8")));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.log(`could not read ${logPart(path)}; starting without ${logPart(what)}`);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+        this.log(`could not read ${logPart(path)}; starting without ${logPart(what)}`);
       return null;
     }
   }
@@ -128,7 +144,10 @@ export class ClaudeStore {
    */
   addModelReading(account: string, model: string, reading: Reading): Promise<void> {
     const next: Record<string, Record<string, Reading[]>> = {};
-    for (const [name, models] of Object.entries({ ...this.modelReadings, [account]: this.modelReadings[account] ?? {} })) {
+    for (const [name, models] of Object.entries({
+      ...this.modelReadings,
+      [account]: this.modelReadings[account] ?? {},
+    })) {
       const kept: Record<string, Reading[]> = {};
       for (const [m, list] of Object.entries(models)) {
         if (reading.at - (list.at(-1)?.at ?? 0) < MODEL_CHECKS_KEPT_MS) kept[m] = list;
@@ -142,7 +161,8 @@ export class ClaudeStore {
 
   /** Drops the checks of accounts no longer listed. */
   async keepAccounts(names: readonly string[]): Promise<void> {
-    const listed = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([n]) => names.includes(n)));
+    const listed = <T>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([n]) => names.includes(n)));
     const models = listed(this.modelReadings);
     const readings = listed(this.record.readings);
     const writes: Promise<void>[] = [];
@@ -208,7 +228,8 @@ export class ClaudeStore {
    * code as the compare; answers, once the file is written, whether the record changed.
    */
   replaceWaiting(agentId: string, expected: Waiting | undefined, next: Waiting | null): Promise<boolean> {
-    if (this.waitingOf(agentId) !== expected || (expected === undefined && next === null)) return Promise.resolve(false);
+    if (this.waitingOf(agentId) !== expected || (expected === undefined && next === null))
+      return Promise.resolve(false);
     const agents = { ...this.waitingAgents };
     if (next) agents[agentId] = next;
     else delete agents[agentId];

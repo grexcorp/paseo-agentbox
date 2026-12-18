@@ -87,7 +87,9 @@ const entriesArb = (catalog: readonly CatalogService[]) => {
   );
 };
 
-const caseArb = catalogArb.chain((catalog) => fc.record({ catalog: fc.constant(catalog), entries: entriesArb(catalog) }));
+const caseArb = catalogArb.chain((catalog) =>
+  fc.record({ catalog: fc.constant(catalog), entries: entriesArb(catalog) }),
+);
 
 const singles = (entries: readonly string[]) => entries.filter((e) => !isBundleEntry(e));
 const wholeBundles = (entries: readonly string[]) => entries.filter(isBundleEntry).map(bundleOf);
@@ -164,7 +166,11 @@ test("A2: the order of the entries does not matter", () => {
   fc.assert(
     fc.property(
       caseArb.chain(({ catalog, entries }) =>
-        fc.record({ catalog: fc.constant(catalog), entries: fc.constant(entries), shuffled: fc.shuffledSubarray(entries, { minLength: entries.length }) }),
+        fc.record({
+          catalog: fc.constant(catalog),
+          entries: fc.constant(entries),
+          shuffled: fc.shuffledSubarray(entries, { minLength: entries.length }),
+        }),
       ),
       ({ catalog, entries, shuffled }) => {
         const a = expandEntries(entries, catalog);
@@ -215,9 +221,7 @@ test("A3: single entries win; a clashing bundle member is left out, not used", (
 });
 
 type Step =
-  | { kind: "whole"; bundle: string; on: boolean }
-  | { kind: "single"; name: string }
-  | { kind: "prefer"; name: string };
+  { kind: "whole"; bundle: string; on: boolean } | { kind: "single"; name: string } | { kind: "prefer"; name: string };
 
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
   fc.record({ kind: fc.constant("whole" as const), bundle: fc.constantFrom(...BUNDLE_POOL), on: fc.boolean() }),
@@ -322,16 +326,18 @@ function applyStale(
 
 /** A list the picker shows, and the list as saved by then: another one, or the same plus an entry. */
 const staleCaseArb = catalogArb.chain((catalog) =>
-  fc.record({
-    catalog: fc.constant(catalog),
-    view: entriesArb(catalog).map((e) => valid(e, catalog)),
-    other: entriesArb(catalog),
-    same: fc.boolean(),
-  }).map(({ catalog, view, other, same }) => ({
-    catalog,
-    view,
-    latest: valid(same ? [...new Set([...view, ...other.slice(0, 1)])] : other, catalog),
-  })),
+  fc
+    .record({
+      catalog: fc.constant(catalog),
+      view: entriesArb(catalog).map((e) => valid(e, catalog)),
+      other: entriesArb(catalog),
+      same: fc.boolean(),
+    })
+    .map(({ catalog, view, other, same }) => ({
+      catalog,
+      view,
+      latest: valid(same ? [...new Set([...view, ...other.slice(0, 1)])] : other, catalog),
+    })),
 );
 
 test("A4-stale: a change decided on the list shown and applied to the list saved by then adds no clash", () => {
@@ -361,24 +367,21 @@ const switchOffArb = caseArb.chain(({ catalog, entries }) => {
 
 test("A5: switching a service off removes it and keeps the rest of its bundles", () => {
   fc.assert(
-    fc.property(
-      switchOffArb,
-      ({ catalog, entries, name }) => {
-        const before = expandEntries(entries, catalog);
-        const after = expandEntries(setSingleService(entries, name, false, catalog), catalog);
-        const at = `${name} off in ${label(entries, catalog)}`;
-        assert.ok(!after.services.includes(name), at);
-        const split = wholeBundles(entries).filter((b) => membersOf(catalog, b).includes(name));
-        for (const bundle of split) {
-          for (const m of membersOf(catalog, bundle)) {
-            if (m !== name && before.services.includes(m)) assert.ok(after.services.includes(m), `${m} kept: ${at}`);
-          }
+    fc.property(switchOffArb, ({ catalog, entries, name }) => {
+      const before = expandEntries(entries, catalog);
+      const after = expandEntries(setSingleService(entries, name, false, catalog), catalog);
+      const at = `${name} off in ${label(entries, catalog)}`;
+      assert.ok(!after.services.includes(name), at);
+      const split = wholeBundles(entries).filter((b) => membersOf(catalog, b).includes(name));
+      for (const bundle of split) {
+        for (const m of membersOf(catalog, bundle)) {
+          if (m !== name && before.services.includes(m)) assert.ok(after.services.includes(m), `${m} kept: ${at}`);
         }
-        for (const s of singles(entries)) {
-          if (s !== name && byName(catalog, s)) assert.ok(after.services.includes(s), `${s} kept: ${at}`);
-        }
-      },
-    ),
+      }
+      for (const s of singles(entries)) {
+        if (s !== name && byName(catalog, s)) assert.ok(after.services.includes(s), `${s} kept: ${at}`);
+      }
+    }),
     params,
   );
 });
@@ -411,8 +414,15 @@ const svc = (name: string, bundles: string[], hostPattern: string): CatalogServi
 });
 
 test("a member left out only for the service switched off comes in", () => {
-  const catalog = [svc("api-read", ["b"], "api.example"), svc("api-write", ["b"], "api.example"), svc("docs", ["b"], "docs.example")];
-  assert.deepEqual(expandEntries(["bundle:b"], catalog).leftOut.map((l) => l.service), ["api-write"]);
+  const catalog = [
+    svc("api-read", ["b"], "api.example"),
+    svc("api-write", ["b"], "api.example"),
+    svc("docs", ["b"], "docs.example"),
+  ];
+  assert.deepEqual(
+    expandEntries(["bundle:b"], catalog).leftOut.map((l) => l.service),
+    ["api-write"],
+  );
   const after = setSingleService(["bundle:b"], "api-read", false, catalog);
   assert.deepEqual(after, ["api-write", "docs"]);
   assert.deepEqual(expandEntries(after, catalog), { services: ["api-write", "docs"], dropped: [], leftOut: [] });
@@ -420,14 +430,21 @@ test("a member left out only for the service switched off comes in", () => {
 
 test("switching off keeps the members used before over what another bundle could now bring", () => {
   // x leaves p out; m shares a host with p. Without x, m stays and p stays left out.
-  const catalog = [svc("x", ["a0", "b"], "h1.example"), svc("p", ["a1"], "h1.example, h2.example"), svc("m", ["b"], "h2.example")];
+  const catalog = [
+    svc("x", ["a0", "b"], "h1.example"),
+    svc("p", ["a1"], "h1.example, h2.example"),
+    svc("m", ["b"], "h2.example"),
+  ];
   const entries = ["bundle:a0", "bundle:a1", "bundle:b"];
   assert.deepEqual(expandEntries(entries, catalog).services, ["m", "x"]);
   const after = setSingleService(entries, "x", false, catalog);
   assert.deepEqual(after, ["bundle:a1", "m"]);
   const r = expandEntries(after, catalog);
   assert.deepEqual(r.services, ["m"]);
-  assert.deepEqual(r.leftOut.map((l) => `${l.service}/${l.with}`), ["p/m"]);
+  assert.deepEqual(
+    r.leftOut.map((l) => `${l.service}/${l.with}`),
+    ["p/m"],
+  );
 });
 
 test("A6: taking a left-out service makes it used", () => {
@@ -519,13 +536,23 @@ function walkedDescribe(entries: readonly string[], catalog: readonly CatalogSer
     if (whole) parts.push(`${group.bundle} (whole bundle)`);
     else if (on.length > 0) parts.push(`${group.bundle ?? "other"}: ${on.length} of ${total} (${on.join(", ")})`);
   }
-  if (dropped.length > 0) parts.push(`not granted any more: ${dropped.map((e) => (isBundleEntry(e) ? `bundle ${bundleOf(e)}` : e)).join(", ")}`);
+  if (dropped.length > 0)
+    parts.push(
+      `not granted any more: ${dropped.map((e) => (isBundleEntry(e) ? `bundle ${bundleOf(e)}` : e)).join(", ")}`,
+    );
   const out = new Set(leftOut.map((l) => l.service)).size;
   if (out > 0) parts.push(`${out} ${out === 1 ? "service" : "services"} left out`);
   return parts.length > 0 ? parts.join(" · ") : "No services";
 }
-function walkedWholeBundle(entries: readonly string[], bundle: string, on: boolean, catalog: readonly CatalogService[]): string[] {
-  const own = new Set(catalog.filter((s) => s.bundles.includes(bundle) && s.bundles.every((b) => b === bundle)).map((s) => s.name));
+function walkedWholeBundle(
+  entries: readonly string[],
+  bundle: string,
+  on: boolean,
+  catalog: readonly CatalogService[],
+): string[] {
+  const own = new Set(
+    catalog.filter((s) => s.bundles.includes(bundle) && s.bundles.every((b) => b === bundle)).map((s) => s.name),
+  );
   const rest = entries.filter((e) => e !== bundleEntry(bundle) && !own.has(e));
   return [...new Set(on ? [...rest, bundleEntry(bundle)] : rest)].sort();
 }
@@ -533,10 +560,20 @@ function walkedPrefer(entries: readonly string[], name: string, catalog: readonl
   const service = catalog.find((s) => s.name === name);
   if (!service) return [...new Set(entries)].sort();
   const listed = new Set(entries);
-  const rivals = new Set(conflictsWith(service, catalog.filter((s) => listed.has(s.name))).map((c) => c.b));
+  const rivals = new Set(
+    conflictsWith(
+      service,
+      catalog.filter((s) => listed.has(s.name)),
+    ).map((c) => c.b),
+  );
   return [...new Set([...entries.filter((e) => !rivals.has(e)), name])].sort();
 }
-function walkedHint(entries: readonly string[], name: string, catalog: readonly CatalogService[], before: ReadonlySet<string>): string {
+function walkedHint(
+  entries: readonly string[],
+  name: string,
+  catalog: readonly CatalogService[],
+  before: ReadonlySet<string>,
+): string {
   const after = walkedPrefer(entries, name, catalog);
   const removed = entries.filter((e) => !isBundleEntry(e) && !after.includes(e));
   const nowOut = [...new Set(walkedExpand(after, catalog).leftOut.map((x) => x.service))].filter((n) => !before.has(n));
@@ -560,12 +597,32 @@ function walkedPicker(catalog: readonly CatalogService[], entries: readonly stri
   const cards = walkedGroups(catalog).map((group) => {
     const { whole, on, total } = bundleState(group, entries, reached);
     const groupLeftOut = leftOut.filter((l) => l.bundle === group.bundle);
-    const segments = group.services.map((s) => (reached.has(s.name) ? "on" : groupLeftOut.some((l) => l.service === s.name) ? "left-out" : "off"));
+    const segments = group.services.map((s) =>
+      reached.has(s.name) ? "on" : groupLeftOut.some((l) => l.service === s.name) ? "left-out" : "off",
+    );
     const bundle = group.bundle;
-    const preview = bundle === null || whole ? [] : walkedExpand(walkedWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter((l) => l.bundle === bundle);
-    const all = bundle === null ? [] : groupLeftOut.map((l) => ({ leftOut: l, hint: walkedHint(entries, l.service, catalog, before) }));
+    const preview =
+      bundle === null || whole
+        ? []
+        : walkedExpand(walkedWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter(
+            (l) => l.bundle === bundle,
+          );
+    const all =
+      bundle === null
+        ? []
+        : groupLeftOut.map((l) => ({ leftOut: l, hint: walkedHint(entries, l.service, catalog, before) }));
     const prefer = all.filter(() => rows++ < MAX_PREFER_ROWS);
-    return { group, whole, on, total, segments, leftOut: groupLeftOut, preview, prefer, moreLeftOut: all.length - prefer.length };
+    return {
+      group,
+      whole,
+      on,
+      total,
+      segments,
+      leftOut: groupLeftOut,
+      preview,
+      prefer,
+      moreLeftOut: all.length - prefer.length,
+    };
   });
   const chosen = catalog.filter((s) => reached.has(s.name));
   return { cards, reached, dropped, conflicts: catalog.map((s) => conflictsWith(s, chosen)) };
@@ -584,7 +641,10 @@ const twiceCatalogArb: fc.Arbitrary<CatalogService[]> = fc.array(
   }),
   { maxLength: 8 },
 );
-const someEntriesArb = fc.uniqueArray(fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "gone"].map(bundleEntry)), { maxLength: 7 });
+const someEntriesArb = fc.uniqueArray(
+  fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "gone"].map(bundleEntry)),
+  { maxLength: 7 },
+);
 
 test("A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for any catalog, with names and bundles twice and services without a bundle, and any lists of entries", () => {
   fc.assert(
@@ -600,15 +660,25 @@ test("A11: the Agent Vault tab's views from one index of the catalog are exactly
         assert.equal(describeAssignment(entries, index), walkedDescribe(entries, catalog), at);
         assert.equal(describeAssignment(entries, catalog), walkedDescribe(entries, catalog), at);
         for (const bundle of [...BUNDLE_POOL, "gone"]) {
-          for (const on of [true, false]) assert.deepEqual(setWholeBundle(entries, bundle, on, index), walkedWholeBundle(entries, bundle, on, catalog), `${bundle} ${on} ${at}`);
+          for (const on of [true, false])
+            assert.deepEqual(
+              setWholeBundle(entries, bundle, on, index),
+              walkedWholeBundle(entries, bundle, on, catalog),
+              `${bundle} ${on} ${at}`,
+            );
         }
-        for (const name of [...SERVICE_POOL, "gone"]) assert.deepEqual(preferService(entries, name, index), walkedPrefer(entries, name, catalog), `${name} ${at}`);
+        for (const name of [...SERVICE_POOL, "gone"])
+          assert.deepEqual(preferService(entries, name, index), walkedPrefer(entries, name, catalog), `${name} ${at}`);
         const view = pickerView(index, entries);
         const walked = walkedPicker(catalog, entries);
         assert.deepEqual(view.cards, walked.cards, at);
         assert.deepEqual(view.reached, walked.reached, at);
         assert.deepEqual(view.dropped, walked.dropped, at);
-        assert.deepEqual(catalog.map((s): HostConflict[] => view.chosenHosts.conflicts(s)), walked.conflicts, at);
+        assert.deepEqual(
+          catalog.map((s): HostConflict[] => view.chosenHosts.conflicts(s)),
+          walked.conflicts,
+          at,
+        );
       }
     }),
     params,
@@ -624,14 +694,22 @@ const chainCatalogArb: fc.Arbitrary<CatalogService[]> = fc.array(
     name: fc.constantFrom(...SERVICE_POOL.slice(0, 6)),
     type: fc.constant("http" as const),
     description: fc.constant(null),
-    hostPattern: fc.uniqueArray(fc.constantFrom("a.example", "b.example", "c.example", "d.example", "e.example"), { minLength: 1, maxLength: 3 }).map((h) => h.join(", ")),
+    hostPattern: fc
+      .uniqueArray(fc.constantFrom("a.example", "b.example", "c.example", "d.example", "e.example"), {
+        minLength: 1,
+        maxLength: 3,
+      })
+      .map((h) => h.join(", ")),
     allowedMethods: fc.constant(null),
     allowedPathPrefixes: fc.constant(null),
     bundles: fc.uniqueArray(fc.constantFrom(...BUNDLE_POOL, "b3"), { maxLength: 3 }),
   }),
   { maxLength: 14 },
 );
-const chainEntriesArb = fc.array(fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "b3", "gone"].map(bundleEntry)), { maxLength: 8 });
+const chainEntriesArb = fc.array(
+  fc.constantFrom(...SERVICE_POOL, "gone", ...[...BUNDLE_POOL, "b3", "gone"].map(bundleEntry)),
+  { maxLength: 8 },
+);
 
 test("A11: the picker's previews, worked out from one run of the list, and its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any list, entries twice included", () => {
   fc.assert(
@@ -640,10 +718,20 @@ test("A11: the picker's previews, worked out from one run of the list, and its h
       const before = new Set(walkedExpand(entries, catalog).leftOut.map((l) => l.service));
       for (const card of pickerView(catalog, entries).cards) {
         const bundle = card.group.bundle;
-        const preview = bundle === null || card.whole ? [] : expandEntries(setWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter((l) => l.bundle === bundle);
+        const preview =
+          bundle === null || card.whole
+            ? []
+            : expandEntries(setWholeBundle(entries, bundle, true, catalog), catalog).leftOut.filter(
+                (l) => l.bundle === bundle,
+              );
         assert.deepEqual(card.preview, preview, `${bundle} ${at}`);
-        for (const p of card.prefer) assert.equal(p.hint, walkedHint(entries, p.leftOut.service, catalog, before), `${p.leftOut.service} ${at}`);
-        assert.deepEqual(card.prefer.map((p) => p.leftOut), card.leftOut.slice(0, card.prefer.length), `${bundle} ${at}`);
+        for (const p of card.prefer)
+          assert.equal(p.hint, walkedHint(entries, p.leftOut.service, catalog, before), `${p.leftOut.service} ${at}`);
+        assert.deepEqual(
+          card.prefer.map((p) => p.leftOut),
+          card.leftOut.slice(0, card.prefer.length),
+          `${bundle} ${at}`,
+        );
         assert.equal(card.moreLeftOut, card.leftOut.length - card.prefer.length, `${bundle} ${at}`);
       }
     }),
@@ -655,11 +743,20 @@ test("A11: the hint to take a service whose name a bundle also uses on another h
   // b0 takes s0 on a.example after leaving out s0 on d.example for s6; taking s0 singly (on d.example) removes s6, so
   // b0 meets s0 chosen already, s2 gets a.example and s4 is left out on c.example. Taking s2 singly leaves both s0
   // and s4 out, s0 as before.
-  const catalog = [svc("s0", ["b0"], "d.example"), svc("s0", ["b0"], "a.example"), svc("s2", ["b0"], "a.example, c.example"), svc("s4", ["b0"], "c.example"), svc("s6", [], "d.example")];
+  const catalog = [
+    svc("s0", ["b0"], "d.example"),
+    svc("s0", ["b0"], "a.example"),
+    svc("s2", ["b0"], "a.example, c.example"),
+    svc("s4", ["b0"], "c.example"),
+    svc("s6", [], "d.example"),
+  ];
   const card = pickerView(catalog, [bundleEntry("b0"), "s6"]).cards.find((c) => c.group.bundle === "b0")!;
   assert.deepEqual(
     card.prefer.map((p) => p.hint),
-    ["Takes s0 as a single service; removes s6 from this list; s4 is then left out", "Takes s2 as a single service; s4 is then left out"],
+    [
+      "Takes s0 as a single service; removes s6 from this list; s4 is then left out",
+      "Takes s2 as a single service; s4 is then left out",
+    ],
   );
 });
 
@@ -672,7 +769,10 @@ test("A11: the picker offers to take a left-out service instead for the first 10
   const cards = pickerView(catalog, ["r", bundleEntry("first"), bundleEntry("second")]).cards;
   const first = cards.find((c) => c.group.bundle === "first")!;
   const second = cards.find((c) => c.group.bundle === "second")!;
-  assert.deepEqual(first.prefer.map((p) => p.leftOut.service), ["a00", "a01", "a02", "a03", "a04", "a05", "a06", "a07", "a08", "a09"]);
+  assert.deepEqual(
+    first.prefer.map((p) => p.leftOut.service),
+    ["a00", "a01", "a02", "a03", "a04", "a05", "a06", "a07", "a08", "a09"],
+  );
   assert.equal(first.moreLeftOut, 2);
   assert.deepEqual(second.prefer, []);
   assert.equal(second.moreLeftOut, 3);
@@ -689,7 +789,10 @@ test("final review: switching on a service that clashes with one saved meanwhile
   assert.deepEqual(setSingleService(latest, "svc-api2", true, catalog), ["svc-api"]);
   const clash = switchOnClash(latest, "svc-api2", catalog);
   assert.deepEqual(clash, { service: "svc-api2", with: ["svc-api"], keys: ["api.example:443"], leftOut: false });
-  assert.match(describeSwitchOnClash(clash!), /svc-api2 was not switched on: it shares api.example:443 with svc-api.*Switch svc-api off first/);
+  assert.match(
+    describeSwitchOnClash(clash!),
+    /svc-api2 was not switched on: it shares api.example:443 with svc-api.*Switch svc-api off first/,
+  );
   // A member a whole bundle leaves out can be taken with "Use … instead".
   const whole = ["bundle:extra", "svc-api"];
   assert.equal(switchOnClash(whole, "svc-api2", catalog)?.leftOut, true);
@@ -726,9 +829,15 @@ test("A8: Add the Service (the Connections tab) is the picker's switch-on applie
         assert.deepEqual(expandEntries(switched.entries, catalog).services, expandEntries(listed, catalog).services);
       } else {
         const set = setAssignment(vault, "p", setSingleService(listed, name, true, catalog));
-        assert.deepEqual(added, { values: set.values, problem: set.problem === null ? null : { kind: set.problem.kind, service: name } });
+        assert.deepEqual(added, {
+          values: set.values,
+          problem: set.problem === null ? null : { kind: set.problem.kind, service: name },
+        });
         // The picker's switch-on, the one rule both take.
-        assert.deepEqual(switchServiceOn(listed, name, catalog), { entries: setSingleService(listed, name, true, catalog), clash: null });
+        assert.deepEqual(switchServiceOn(listed, name, catalog), {
+          entries: setSingleService(listed, name, true, catalog),
+          clash: null,
+        });
         assert.ok(expandEntries(assignedServices(added.values, "p"), catalog).services.includes(name));
       }
     }),
@@ -740,13 +849,25 @@ test("A8: one composition: a client file switches a service on only through swit
   const calls = (name: string) =>
     sourcesIn(["client"]).flatMap(([file, code]) =>
       nodesIn(parseSource(file, code))
-        .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name)
+        .filter(
+          (n): n is ts.CallExpression =>
+            ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name,
+        )
         .map((call): [string, string[]] => [file, call.arguments.map(printed)]),
     );
-  assert.deepEqual(calls("setSingleService").map(([file, args]) => [file, args[2]]), [["client/bundle-picker.tsx", "false"]]);
-  assert.deepEqual(calls("switchServiceOn").map(([file]) => file), ["client/bundle-picker.tsx"]);
+  assert.deepEqual(
+    calls("setSingleService").map(([file, args]) => [file, args[2]]),
+    [["client/bundle-picker.tsx", "false"]],
+  );
+  assert.deepEqual(
+    calls("switchServiceOn").map(([file]) => file),
+    ["client/bundle-picker.tsx"],
+  );
   // The sheet's write, and its preview, which tries the write on the document as read.
-  assert.deepEqual(new Set(calls("addSingleService").map(([file]) => file)), new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]));
+  assert.deepEqual(
+    new Set(calls("addSingleService").map(([file]) => file)),
+    new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]),
+  );
   assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
   assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });

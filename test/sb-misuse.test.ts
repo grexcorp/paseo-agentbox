@@ -8,14 +8,37 @@ import { setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { connect } from "node:net";
 import type { FakeProject } from "./switchboard/harness";
 import { waitAsLongAgain } from "./harness";
-import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start, waitFor } from "./switchboard/stage2";
+import {
+  NOW,
+  TOKEN,
+  addAgent,
+  badgeOf,
+  clock,
+  freePort,
+  listenOnFreePort,
+  send,
+  start,
+  waitFor,
+} from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
 const GAMMA: FakeProject = { projectId: "prj_cccccccccccccccc", name: "Gamma", rootPath: "/projects/gamma" };
 
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
-const B_TO_A = { fromProject: BETA.projectId, toProject: ALPHA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
+const B_TO_A = {
+  fromProject: BETA.projectId,
+  toProject: ALPHA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 
 const MINUTE = 60_000;
 
@@ -25,7 +48,13 @@ const MINUTE = 60_000;
  */
 async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: Record<string, unknown> = {}) {
   const time = clock();
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B, B_TO_A], ...over };
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B, B_TO_A],
+    ...over,
+  };
   const started = await start(t, initial, { now: time.now, ...deps });
   const { host } = started;
   const settings = await listenOnFreePort(host, initial);
@@ -42,11 +71,17 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
     "x-switchboard-badge": badgeOf(host, agentId),
   });
   /** POST /message as agent-1 (or another agent) with a JSON body. */
-  const message = (body: unknown, agentId = "agent-1") => send(port, { headers: headers(agentId), body: JSON.stringify(body) });
+  const message = (body: unknown, agentId = "agent-1") =>
+    send(port, { headers: headers(agentId), body: JSON.stringify(body) });
   /** An accepted message from agent-1 (Alpha) to Beta, or from agent-2 (Beta) to Alpha. */
-  const allowed = (agentId = "agent-1") => message({ to: agentId === "agent-2" ? "Alpha" : "Beta", text: "hello" }, agentId);
+  const allowed = (agentId = "agent-1") =>
+    message({ to: agentId === "agent-2" ? "Alpha" : "Beta", text: "hello" }, agentId);
   /** A request with a wrong service token: the body every identity refusal gets. */
-  const refusal = () => send(port, { headers: { ...headers(), authorization: "Bearer wrong" }, body: JSON.stringify({ to: "Beta", text: "x" }) });
+  const refusal = () =>
+    send(port, {
+      headers: { ...headers(), authorization: "Bearer wrong" },
+      body: JSON.stringify({ to: "Beta", text: "x" }),
+    });
   return { ...started, port, time, headers, message, allowed, refusal };
 }
 
@@ -79,8 +114,14 @@ test("requests refused before the sender is identified do not count", async (t) 
   const { port, headers, allowed } = await ready(t);
   const body = JSON.stringify({ to: "Beta", text: "hello" });
   for (let i = 0; i < 10; i++) {
-    assert.equal((await send(port, { headers: { ...headers(), authorization: "Bearer not-the-token" }, body })).status, 404);
-    assert.equal((await send(port, { headers: { ...headers(), "x-switchboard-badge": "0".repeat(64) }, body })).status, 404);
+    assert.equal(
+      (await send(port, { headers: { ...headers(), authorization: "Bearer not-the-token" }, body })).status,
+      404,
+    );
+    assert.equal(
+      (await send(port, { headers: { ...headers(), "x-switchboard-badge": "0".repeat(64) }, body })).status,
+      404,
+    );
   }
   for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
 });
@@ -104,7 +145,8 @@ test("a 429 has its own fixed body, and its log line names sender and code, neve
   assert.deepEqual(Object.keys(JSON.parse(reply.body)), ["error"]);
   const lines = host.logs.slice(before);
   assert.equal(lines.length, 1, lines.join("\n"));
-  for (const part of [NOW, "agent-1", ALPHA.projectId, "429"]) assert.ok(lines[0]!.includes(part), `the line has ${part}`);
+  for (const part of [NOW, "agent-1", ALPHA.projectId, "429"])
+    assert.ok(lines[0]!.includes(part), `the line has ${part}`);
 });
 
 test("the window slides on the clock: a request leaves it one hour after it was made", async (t) => {
@@ -147,7 +189,14 @@ test("at the lowest rate limit, 1 per hour, the second request of a project with
 
 // Spec #1 "Stage 2: endpoint": the first check that fails decides, and the rate limit (check 8) comes before
 // the target and the thread record (check 9). Ticket #127.
-const WRITES = new Set(["agent.create", "agent.archive", "agent.send", "agent.setMetadata", "workspace.archive", "notifications.send"]);
+const WRITES = new Set([
+  "agent.create",
+  "agent.archive",
+  "agent.send",
+  "agent.setMetadata",
+  "workspace.archive",
+  "notifications.send",
+]);
 
 test("a message over the rate limit to a project Paseo does not list gets 429, before the project list is read, with no write", async (t) => {
   const { host, message, allowed } = await ready(t);
@@ -163,14 +212,21 @@ test("a reply over the rate limit from an agent without a thread record gets 429
   const { host, port, headers, allowed } = await ready(t);
   for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
   const writes = host.calls.filter((c) => WRITES.has(c.op)).length;
-  const reply = await send(port, { path: "/reply", headers: headers("agent-1"), body: JSON.stringify({ text: "a reply without a thread" }) });
+  const reply = await send(port, {
+    path: "/reply",
+    headers: headers("agent-1"),
+    body: JSON.stringify({ text: "a reply without a thread" }),
+  });
   assert.equal(reply.status, 429);
   assert.equal(host.calls.filter((c) => WRITES.has(c.op)).length, writes, "no write");
 });
 
 test("requests from one sending project are handled one at a time; other projects are not held up", async (t) => {
   const { host, allowed } = await ready(t, {}, { limits: { paseoCreateMs: 300 } });
-  const creates = () => host.ops("agent.create").map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
+  const creates = () =>
+    host
+      .ops("agent.create")
+      .map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
   // Alpha's first message hangs in Paseo's create until its time limit.
   host.hang.create = true;
   const identified = (agentId: string) => host.ops("agent.refresh").some((c) => c.id === agentId);
@@ -219,7 +275,8 @@ const BREAKAGES: Record<string, (host: Ready["host"]) => () => void> = {
   },
   "the sender lookup answers without an agent": (host) => {
     const ref = host.paseo.agents.ref;
-    host.paseo.agents.ref = (id: string) => ({ ...ref(id), refresh: async () => ({ agent: null, project: null }) }) as never;
+    host.paseo.agents.ref = (id: string) =>
+      ({ ...ref(id), refresh: async () => ({ agent: null, project: null }) }) as never;
     return () => (host.paseo.agents.ref = ref);
   },
   "the settings read rejects": (host) => {
@@ -273,7 +330,10 @@ for (const [what, breakage] of Object.entries(BREAKAGES)) {
     assert.equal(reply.body, expected.body);
     const lines = host.logs.slice(before);
     assert.equal(lines.length >= 1, true, "logged");
-    assert.ok(lines.some((line) => line.includes("404")), lines.join("\n"));
+    assert.ok(
+      lines.some((line) => line.includes("404")),
+      lines.join("\n"),
+    );
     assert.equal((await allowed()).status, 202);
   });
 }
@@ -282,7 +342,11 @@ for (const [what, breakage] of Object.entries(BREAKAGES)) {
  * Writes raw bytes to the listener (all at once, or in parts) and returns what came back until the
  * server closed the connection, or after `ms`. With `abort` the client goes away after writing.
  */
-async function raw(port: number, parts: Array<string | Buffer>, options: { ms?: number; abort?: boolean } = {}): Promise<string> {
+async function raw(
+  port: number,
+  parts: Array<string | Buffer>,
+  options: { ms?: number; abort?: boolean } = {},
+): Promise<string> {
   const socket = connect(port, "127.0.0.1");
   await new Promise((resolve, reject) => {
     socket.once("connect", resolve);
@@ -303,11 +367,18 @@ async function raw(port: number, parts: Array<string | Buffer>, options: { ms?: 
 }
 
 test("hostile input never crashes the listener: each gets an answer or a closed connection, and the next request is served", async (t) => {
-  const { host, port, headers, allowed } = await ready(t, { rateLimitPerHour: 100 }, { limits: { headersTimeoutMs: 300, requestTimeoutMs: 500, checkIntervalMs: 50 } });
+  const { host, port, headers, allowed } = await ready(
+    t,
+    { rateLimitPerHour: 100 },
+    { limits: { headersTimeoutMs: 300, requestTimeoutMs: 500, checkIntervalMs: 50 } },
+  );
   const identified = Object.entries(headers())
     .map(([k, v]) => `${k}: ${v}\r\n`)
     .join("");
-  const post = (extra: string, body: string | Buffer = "") => [`POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\n${extra}\r\n`, body];
+  const post = (extra: string, body: string | Buffer = "") => [
+    `POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\n${extra}\r\n`,
+    body,
+  ];
   const json = (value: string) => post(`${identified}content-length: ${Buffer.byteLength(value)}\r\n`, value);
   const cases: Record<string, Array<string | Buffer>> = {
     "binary garbage": [Buffer.from([0, 255, 13, 10, 0, 1, 2, 13, 10, 13, 10])],
@@ -321,7 +392,10 @@ test("hostile input never crashes the listener: each gets an answer or a closed 
     "Content-Length that is not a number": post("content-length: abc\r\n", "{}"),
     "a negative Content-Length": post("content-length: -1\r\n", "{}"),
     "two different Content-Lengths": post("content-length: 2\r\ncontent-length: 3\r\n", "{}"),
-    "Content-Length and chunked together": post("content-length: 2\r\ntransfer-encoding: chunked\r\n", "2\r\n{}\r\n0\r\n\r\n"),
+    "Content-Length and chunked together": post(
+      "content-length: 2\r\ntransfer-encoding: chunked\r\n",
+      "2\r\n{}\r\n0\r\n\r\n",
+    ),
     "a broken chunk": post(`${identified}transfer-encoding: chunked\r\n`, "zz\r\n{}\r\n"),
     "a body of invalid UTF-8": post(`${identified}content-length: 4\r\n`, Buffer.from([0xff, 0xfe, 0xc3, 0x28])),
     "deeply nested JSON": json(`{"text":"x","to":${"[".repeat(5000)}${"]".repeat(5000)}}`),
@@ -329,7 +403,10 @@ test("hostile input never crashes the listener: each gets an answer or a closed 
     "a __proto__ field": json('{"__proto__":{"text":"hello"},"to":"Beta"}'),
     "a body shorter than declared, then nothing": post(`${identified}content-length: 100\r\n`, '{"to":'),
     "two pipelined requests": [...json('{"to":"Nowhere","text":"hello"}'), ...json('{"to":"Nowhere","text":"hello"}')],
-    "an agent ID with non-ASCII bytes": post(`authorization: Bearer ${TOKEN}\r\nx-switchboard-agent: agent-é\r\nx-switchboard-badge: 00\r\ncontent-length: 2\r\n`, "{}"),
+    "an agent ID with non-ASCII bytes": post(
+      `authorization: Bearer ${TOKEN}\r\nx-switchboard-agent: agent-é\r\nx-switchboard-badge: 00\r\ncontent-length: 2\r\n`,
+      "{}",
+    ),
   };
   for (const [what, parts] of Object.entries(cases)) {
     const seen = await raw(port, parts);

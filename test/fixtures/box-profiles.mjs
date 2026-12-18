@@ -30,7 +30,11 @@ const forever = () => setInterval(() => undefined, 60_000);
 note("start");
 process.stderr.write(MARKER);
 if (command === "ls") {
-  answer(JSON.stringify([{ name: "web", state: "running", imageCurrent: true, preview: null, role: null, profile: "lean", memory: "4g" }]));
+  answer(
+    JSON.stringify([
+      { name: "web", state: "running", imageCurrent: true, preview: null, role: null, profile: "lean", memory: "4g" },
+    ]),
+  );
 } else if (mode === "exit-two") process.stdout.write(MARKER, () => process.exit(2));
 else if (mode === "signal") process.stdout.write(MARKER, () => process.kill(process.pid, "SIGTERM"));
 else if (mode === "hang") {
@@ -42,9 +46,13 @@ else if (mode === "hang") {
 } else if (mode === "not-json") process.stdout.write(`${MARKER} [`);
 else if (mode === "object") process.stdout.write(JSON.stringify({ name: MARKER }));
 else if (mode === "over") {
-  process.stdout.write(JSON.stringify(Array.from({ length: 51 }, (_, i) => ({ name: `p${i}`, title: MARKER, about: "" }))));
+  process.stdout.write(
+    JSON.stringify(Array.from({ length: 51 }, (_, i) => ({ name: `p${i}`, title: MARKER, about: "" }))),
+  );
 } else if (mode === "grandchild") {
-  const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], { stdio: ["ignore", "inherit", "ignore"] });
+  const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], {
+    stdio: ["ignore", "inherit", "ignore"],
+  });
   writeFileSync(join(dir, "grandchild-profiles.pid"), String(grandchild.pid));
   grandchild.unref();
   forever();

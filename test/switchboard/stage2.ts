@@ -57,7 +57,12 @@ export interface StartOptions {
  * `host.setSettings`, is the part's while it does the job: `activeIn: "agent-vault"` unless it names `activeIn`
  * itself (`active` in `runs.ts`).
  */
-export async function start(t: TestContext, settings: unknown = {}, deps: PartOptions["deps"] = {}, options: StartOptions = {}): Promise<Started> {
+export async function start(
+  t: TestContext,
+  settings: unknown = {},
+  deps: PartOptions["deps"] = {},
+  options: StartOptions = {},
+): Promise<Started> {
   const host = options.host ?? createHost();
   const from = traffic.length;
   const tokens = recordTokens(host);
@@ -93,8 +98,13 @@ export async function freePort(): Promise<number> {
 export async function listenOnFreePort<S extends { listenPort: number }>(host: Host, settings: S): Promise<S> {
   for (let tries = 1; ; tries++) {
     await host.setSettings(settings);
-    const status = (await host.rpc(listenerStatusRpc.name, {})) as { state: string; reason?: string; code?: string | null };
-    if (status.state !== "not-listening" || status.reason !== "bind-failed" || status.code !== "EADDRINUSE") return settings;
+    const status = (await host.rpc(listenerStatusRpc.name, {})) as {
+      state: string;
+      reason?: string;
+      code?: string | null;
+    };
+    if (status.state !== "not-listening" || status.reason !== "bind-failed" || status.code !== "EADDRINUSE")
+      return settings;
     assert.ok(tries < 5, `port ${settings.listenPort} in use; no free port after ${tries} tries`);
     settings = { ...settings, listenPort: await freePort() };
   }
@@ -209,7 +219,14 @@ export function send(
   traffic.push(exchange);
   return new Promise((resolve, reject) => {
     const req = httpRequest(
-      { host: "127.0.0.1", port, method: options.method ?? "POST", path: options.path ?? "/message", headers: options.headers, agent: false },
+      {
+        host: "127.0.0.1",
+        port,
+        method: options.method ?? "POST",
+        path: options.path ?? "/message",
+        headers: options.headers,
+        agent: false,
+      },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -244,7 +261,9 @@ export function stored(host: Host): { secret: string } {
 /** Switchboard's badge: HMAC-SHA256 with the secret over `["badge", <agent ID>]` (JSON), hex. */
 export function badgeOf(host: Host, agentId: string): string {
   const { secret } = stored(host);
-  return createHmac("sha256", Buffer.from(secret, "hex")).update(JSON.stringify(["badge", agentId])).digest("hex");
+  return createHmac("sha256", Buffer.from(secret, "hex"))
+    .update(JSON.stringify(["badge", agentId]))
+    .digest("hex");
 }
 
 export const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
@@ -279,7 +298,13 @@ export function addAgent(
   let workspaceId: string | undefined;
   if (project) {
     workspaceId = `ws-${id}`;
-    host.workspaces.set(workspaceId, { id: workspaceId, projectId: project.id, projectName: project.name, cwd: `/projects/${project.name}`, archivedAt: null });
+    host.workspaces.set(workspaceId, {
+      id: workspaceId,
+      projectId: project.id,
+      projectName: project.name,
+      cwd: `/projects/${project.name}`,
+      archivedAt: null,
+    });
   }
   const agent: FakeAgent = {
     id,

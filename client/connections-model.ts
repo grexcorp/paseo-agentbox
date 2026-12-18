@@ -7,7 +7,14 @@ import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { phaseView, type Known as Read, type PhaseView } from "./sb-phase";
-import { notesIndex, routeRules, routeState, type ListenerStatus, type RouteServices, type RouteState } from "./sb-routes";
+import {
+  notesIndex,
+  routeRules,
+  routeState,
+  type ListenerStatus,
+  type RouteServices,
+  type RouteState,
+} from "./sb-routes";
 
 /*
  * What the Connections tab knows about the host, before any list or map is made of it: each
@@ -52,7 +59,11 @@ export function loaded<T>(settings: { status: string; values?: T }): Loaded<T> {
 
 /** A document's state (`loaded`) as a read the route and sheet views take: reading, failed, or read with its values. */
 export function readOf<T>(value: Loaded<T>): Read<T> {
-  return value === "loading" ? { state: "reading" } : value === "unreadable" ? { state: "failed" } : { state: "read", value };
+  return value === "loading"
+    ? { state: "reading" }
+    : value === "unreadable"
+      ? { state: "failed" }
+      : { state: "read", value };
 }
 
 /** A box's state word with its dot; no dot for a project without a box, or while the list loads. */
@@ -151,15 +162,22 @@ function boxParts(projects: readonly TabProject[], answer: BoxesAnswer, now: num
   if (answer === "failed" || !answer.available) return new Map();
   const rows = boxesView(projects, answer, now, NO_TAB_STATE).projects;
   return new Map(
-    rows.map((r) => [r.projectId ?? r.key, r.state !== null ? { word: r.state.word, dot: r.state.dot } : { word: r.hint ?? CONNECTION_TEXTS.noBox, dot: null }]),
+    rows.map((r) => [
+      r.projectId ?? r.key,
+      r.state !== null
+        ? { word: r.state.word, dot: r.state.dot }
+        : { word: r.hint ?? CONNECTION_TEXTS.noBox, dot: null },
+    ]),
   );
 }
 
 const byLabel = (a: ModelEntry, b: ModelEntry) => a.label.localeCompare(b.label);
 /** By title, then by ID, so the order is the same however the projects came. */
-const byTitle = (a: { title: string; id: string }, b: { title: string; id: string }) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byTitle = (a: { title: string; id: string }, b: { title: string; id: string }) =>
+  a.title.localeCompare(b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-const known = (value: unknown): Known => (value === "loading" ? "loading" : value === "unreadable" ? "unreadable" : "ready");
+const known = (value: unknown): Known =>
+  value === "loading" ? "loading" : value === "unreadable" ? "unreadable" : "ready";
 
 export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const { projects, boxes, now } = inputs;
@@ -169,7 +187,13 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const claude = given !== null && given.accounts.length > 0 ? given : null;
   const accounts: ModelAccount[] = (claude?.accounts ?? []).map((a, slot) => {
     const label = accountLabel(claude!, a.name);
-    return { name: a.name, label, initial: accountMark(label, slot).initial, slot, active: claude!.activeAccount === a.name };
+    return {
+      name: a.name,
+      label,
+      initial: accountMark(label, slot).initial,
+      slot,
+      active: claude!.activeAccount === a.name,
+    };
   });
   const parts = boxParts(projects, boxes, now);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });
@@ -198,7 +222,8 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
       };
     })
     .sort(byTitle);
-  const entries = vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
+  const entries =
+    vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
   const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);
   const routes = messages === null || phase === null ? null : routesOf(list, messages, phase.routes, inputs);
   return {
@@ -211,7 +236,12 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     entries,
     routes,
     job: phase === null ? null : { settingsWritable: phase.settingsWritable, connections: phase.connections },
-    counts: { projects: list.length, accounts: claudeKnown === "ready" ? accounts.length : null, services: entries?.length ?? null, routes: routes?.length ?? null },
+    counts: {
+      projects: list.length,
+      accounts: claudeKnown === "ready" ? accounts.length : null,
+      services: entries?.length ?? null,
+      routes: routes?.length ?? null,
+    },
   };
 }
 
@@ -221,7 +251,12 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
  * starts empty), there sorted by the partner's title. A rule without a project at one end is no route. One pass over
  * the rules and the projects, and a sort.
  */
-function routesOf(list: readonly ModelProject[], messages: MessagesSettings, away: PhaseView["routes"], inputs: Inputs): ModelRoute[] {
+function routesOf(
+  list: readonly ModelProject[],
+  messages: MessagesSettings,
+  away: PhaseView["routes"],
+  inputs: Inputs,
+): ModelRoute[] {
   const byId = new Map(list.map((p) => [p.id, p]));
   const first = routeRules(messages);
   const end = (id: string): RouteEnd => {
@@ -230,7 +265,8 @@ function routesOf(list: readonly ModelProject[], messages: MessagesSettings, awa
   };
   const { vault } = inputs;
   const read = readOf(vault);
-  const services: Read<RouteServices> = read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
+  const services: Read<RouteServices> =
+    read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
   const pairs = new PairIndex(messages);
   const notesFor = notesIndex(inputs.notes);
   const routes: ModelRoute[] = [...first].map(([key, rule]) => ({

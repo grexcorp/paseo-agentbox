@@ -3,7 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { clock, dayClock } from "../client/clock";
-import { accountOptions, accountViews, claudeTiles, recommendationView, switchLine, waitingLine } from "../client/claude-view";
+import {
+  accountOptions,
+  accountViews,
+  claudeTiles,
+  recommendationView,
+  switchLine,
+  waitingLine,
+} from "../client/claude-view";
 import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
@@ -98,7 +105,10 @@ test("C8: an account at its limit whose newest check failed shows the problem, a
   const [work] = accountViews(settings(), current, NOW);
   assert.deepEqual(work!.pill, { tone: "danger", word: "Problem" });
   assert.equal(work!.notice!.tone, "danger");
-  assert.match(work!.notice!.text, /^Limit reached, free again at .+\. Claude no longer accepts this account's token\./);
+  assert.match(
+    work!.notice!.text,
+    /^Limit reached, free again at .+\. Claude no longer accepts this account's token\./,
+  );
   assert.deepEqual(work!.meters, [], "no numbers from before the failed check");
   const [tile] = claudeTiles(settings(), current, NOW);
   assert.deepEqual([tile!.pill, tile!.tone], ["Problem", "danger"]);
@@ -116,7 +126,8 @@ test("C8: an account at its limit whose newest check failed long ago shows the l
 
 test("the token line: unknown date, ends soon, ended", () => {
   const dated = (tokenCreated: string) =>
-    accountViews(settings({ accounts: [{ name: "work", label: "", tokenCreated, autoSelect: true }] }), null, NOW)[0]!.token;
+    accountViews(settings({ accounts: [{ name: "work", label: "", tokenCreated, autoSelect: true }] }), null, NOW)[0]!
+      .token;
   assert.equal(dated("").tone, "ok");
   assert.match(dated("").text, /Token date not set/);
   assert.equal(dated("2025-12-31").tone, "warning");
@@ -151,23 +162,51 @@ test("no push to switch while the active account has room, even when another has
 });
 
 test("no recommendation with fewer than two accounts that can be chosen, or before the status is read", () => {
-  assert.equal(recommendationView(settings({ accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }] }), status({}), NOW).kind, "none");
+  assert.equal(
+    recommendationView(
+      settings({ accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }] }),
+      status({}),
+      NOW,
+    ).kind,
+    "none",
+  );
   assert.equal(recommendationView(settings(), null, NOW).kind, "none");
 });
 
 test("every account at its limit: the recommendation says which is free first", () => {
-  const full = (until: number): Reading => ({ at: NOW - MINUTE, kind: "error", error: "limited", status: 429, retryAt: until });
-  const view = recommendationView(settings(), status({ work: [full(NOW + 3 * HOUR)], private: [full(NOW + HOUR)] }), NOW);
+  const full = (until: number): Reading => ({
+    at: NOW - MINUTE,
+    kind: "error",
+    error: "limited",
+    status: 429,
+    retryAt: until,
+  });
+  const view = recommendationView(
+    settings(),
+    status({ work: [full(NOW + 3 * HOUR)], private: [full(NOW + HOUR)] }),
+    NOW,
+  );
   assert.equal(view.kind, "full");
   assert.match(view.kind === "full" ? view.text : "", /private is free first/);
 });
 
 test("a switch line names the agent's project and the accounts, and says when the agent could not be told to go on", () => {
-  const event = { at: NOW, agentId: "agent-1234567890", projectName: "Demo", from: "work", to: "private", reason: "limit" as const, continued: false };
+  const event = {
+    at: NOW,
+    agentId: "agent-1234567890",
+    projectName: "Demo",
+    from: "work",
+    to: "private",
+    reason: "limit" as const,
+    continued: false,
+  };
   const line = switchLine(settings(), event, NOW);
   assert.match(line, /An agent in Demo moved from Work to private at the limit\./);
   assert.match(line, /could not be told to go on/);
-  assert.match(switchLine(settings(), { ...event, projectName: null, reason: "open", continued: null }, NOW), /Agent agent-12 opened with private, as Work was at its limit\./);
+  assert.match(
+    switchLine(settings(), { ...event, projectName: null, reason: "open", continued: null }, NOW),
+    /Agent agent-12 opened with private, as Work was at its limit\./,
+  );
 });
 
 test("the overview: no accounts is one muted tile; a problem shows first; switching shows On or Off", () => {
@@ -186,22 +225,32 @@ test("the overview: no accounts is one muted tile; a problem shows first; switch
   );
   assert.match(tiles[0]!.line, /^private: token no longer works\. New agents get Work\. 1 of 2 accounts have room\.$/);
   const calm = claudeTiles(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
-  assert.deepEqual(calm.map((t) => t.pill), ["Working", "Off"]);
+  assert.deepEqual(
+    calm.map((t) => t.pill),
+    ["Working", "Off"],
+  );
 });
 
 test("waiting agents: each one's line, and the overview says how many wait", () => {
   const waiting = [{ agentId: "agent-1234567890", projectName: "Demo", from: "work", since: NOW - HOUR }];
-  assert.match(waitingLine(settings(), waiting[0]!, NOW), /An agent in Demo has waited since .+, when Work was at its limit and every other account too\. It goes on by itself once an account has room\./);
-  const tiles = claudeTiles(settings({ autoSwitch: true }), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting }), NOW);
+  assert.match(
+    waitingLine(settings(), waiting[0]!, NOW),
+    /An agent in Demo has waited since .+, when Work was at its limit and every other account too\. It goes on by itself once an account has room\./,
+  );
+  const tiles = claudeTiles(
+    settings({ autoSwitch: true }),
+    status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting }),
+    NOW,
+  );
   const switching = tiles.find((t) => t.id === "switching")!;
   assert.equal(switching.pill, "Waiting");
   assert.match(switching.line, /^1 agent waits for an account with room\./);
 });
 
-
 test("C10: further windows show as meters, and a model at its own limit as a line of its own", () => {
   const reading = ok(0.15, 0.54);
-  const withOther = reading.kind === "ok" ? { ...reading, others: [{ key: "7d_oi", used: 0.8, resetsAt: NOW + 4 * DAY }] } : reading;
+  const withOther =
+    reading.kind === "ok" ? { ...reading, others: [{ key: "7d_oi", used: 0.8, resetsAt: NOW + 4 * DAY }] } : reading;
   const refused = {
     ...ok(0.15, 0.54),
     rejected: true,
@@ -209,12 +258,25 @@ test("C10: further windows show as meters, and a model at its own limit as a lin
   };
   const [work] = accountViews(
     settings(),
-    status({ work: [withOther] }, { models: { work: { "claude-fable-5-2": [refused], "claude-opus-5-5": [ok(0.15, 0.54)] } } }),
+    status(
+      { work: [withOther] },
+      { models: { work: { "claude-fable-5-2": [refused], "claude-opus-5-5": [ok(0.15, 0.54)] } } },
+    ),
     NOW,
   );
-  assert.deepEqual(work!.meters.map((m) => [m.label, m.percent]), [["5-hour limit", 15], ["Weekly limit", 54], ["Weekly limit (oi)", 80]]);
+  assert.deepEqual(
+    work!.meters.map((m) => [m.label, m.percent]),
+    [
+      ["5-hour limit", 15],
+      ["Weekly limit", 54],
+      ["Weekly limit (oi)", 80],
+    ],
+  );
   assert.equal(work!.models.length, 1, "only a model at its limit");
-  assert.match(work!.models[0]!, /^claude-fable-5-2: at its limit here, free again at .+\. Agents with other models still have room\.$/);
+  assert.match(
+    work!.models[0]!,
+    /^claude-fable-5-2: at its limit here, free again at .+\. Agents with other models still have room\.$/,
+  );
 });
 
 test("C10: a model at its own limit says other models have room only while the general check finds room", () => {
@@ -234,7 +296,10 @@ test("C10: a model at its own limit says other models have room only while the g
     assert.doesNotMatch(work!.models[0]!, /other models/);
   }
   const [fresh] = accountViews(settings(), status({ work: [ok(0.15, 0.54)] }, { models }), NOW);
-  assert.match(fresh!.models[0]!, /^claude-fable-5-2: at its limit here, free again at [^.]+\. Agents with other models still have room\.$/);
+  assert.match(
+    fresh!.models[0]!,
+    /^claude-fable-5-2: at its limit here, free again at [^.]+\. Agents with other models still have room\.$/,
+  );
 });
 
 test("the tab says how often an agent is moved at most by the pause the move decision keeps", () => {
@@ -261,50 +326,105 @@ const LINE_SIZES: ReadonlyArray<[number, number]> = [
 
 /** The accounts at their cap, each its own project's account up to the cap of projects, the gateway set. */
 function fullSettings(): ClaudeSettings {
-  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, i) => ({ name: `account${i}`, label: i % 2 === 0 ? `Account ${i}` : "", tokenCreated: "", autoSelect: true }));
-  const projectAccounts = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, i) => [`project-${i}`, `account${i % MAX_ACCOUNTS}`]));
+  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, i) => ({
+    name: `account${i}`,
+    label: i % 2 === 0 ? `Account ${i}` : "",
+    tokenCreated: "",
+    autoSelect: true,
+  }));
+  const projectAccounts = Object.fromEntries(
+    Array.from({ length: MAX_PROJECTS }, (_, i) => [`project-${i}`, `account${i % MAX_ACCOUNTS}`]),
+  );
   return settings({ accounts, activeAccount: "account0", projectAccounts, autoSwitch: true });
 }
 
 /** A status with each list the RPC does not cap at `n`: per account n checks over the last hour and n models, one at its own limit. */
 function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
-  const history = Array.from({ length: n }, (_, i) => ok(0.2 + (0.5 * i) / n, 0.3, NOW - HOUR + Math.floor((HOUR * i) / n)));
-  const atLimit: Reading = { at: NOW - MINUTE, kind: "ok", fiveHour: { used: 1, resetsAt: NOW + HOUR }, week: null, rejected: true };
-  const models = Object.fromEntries(Array.from({ length: n }, (_, i) => [`claude-model-${i}`, [i % 2 === 0 ? atLimit : ok(0.1, 0.1)]]));
+  const history = Array.from({ length: n }, (_, i) =>
+    ok(0.2 + (0.5 * i) / n, 0.3, NOW - HOUR + Math.floor((HOUR * i) / n)),
+  );
+  const atLimit: Reading = {
+    at: NOW - MINUTE,
+    kind: "ok",
+    fiveHour: { used: 1, resetsAt: NOW + HOUR },
+    week: null,
+    rejected: true,
+  };
+  const models = Object.fromEntries(
+    Array.from({ length: n }, (_, i) => [`claude-model-${i}`, [i % 2 === 0 ? atLimit : ok(0.1, 0.1)]]),
+  );
   const name = (i: number) => accounts[i % accounts.length]!;
   return status(Object.fromEntries(accounts.map((a) => [a, history])), {
     models: Object.fromEntries(accounts.map((a) => [a, models])),
-    agents: Array.from({ length: n }, (_, i) => ({ id: `agent-${i}`, account: name(i), expected: name(i + 1), projectName: `Project ${i}` })),
-    switches: Array.from({ length: n }, (_, i): SwitchEvent => ({ at: NOW - i, agentId: `agent-${i}`, projectName: i % 2 === 0 ? `Project ${i}` : null, from: name(i), to: name(i + 1), reason: i % 3 === 0 ? "open" : "limit", continued: i % 3 === 1 })),
-    waiting: Array.from({ length: n }, (_, i) => ({ agentId: `agent-${i}`, projectName: i % 2 === 0 ? `Project ${i}` : null, from: name(i), since: NOW - i })),
+    agents: Array.from({ length: n }, (_, i) => ({
+      id: `agent-${i}`,
+      account: name(i),
+      expected: name(i + 1),
+      projectName: `Project ${i}`,
+    })),
+    switches: Array.from({ length: n }, (_, i): SwitchEvent => ({
+      at: NOW - i,
+      agentId: `agent-${i}`,
+      projectName: i % 2 === 0 ? `Project ${i}` : null,
+      from: name(i),
+      to: name(i + 1),
+      reason: i % 3 === 0 ? "open" : "limit",
+      continued: i % 3 === 1,
+    })),
+    waiting: Array.from({ length: n }, (_, i) => ({
+      agentId: `agent-${i}`,
+      projectName: i % 2 === 0 ? `Project ${i}` : null,
+      from: name(i),
+      since: NOW - i,
+    })),
   });
 }
 
 test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
   const values = fullSettings();
   const names = values.accounts.map((a) => a.name);
-  underOnLongList("the Claude tab", `each of checks, models, agents, switches and waiting agents, with ${MAX_ACCOUNTS} accounts`, TAB_SIZES, (n) => longStatus(names, n), (s) => {
-    // claudeTiles makes the tab's cards (accountViews) too.
-    recommendationView(values, s, NOW);
-    accountOptions(values.accounts);
-    claudeTiles(values, s, NOW);
-  });
+  underOnLongList(
+    "the Claude tab",
+    `each of checks, models, agents, switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
+    TAB_SIZES,
+    (n) => longStatus(names, n),
+    (s) => {
+      // claudeTiles makes the tab's cards (accountViews) too.
+      recommendationView(values, s, NOW);
+      accountOptions(values.accounts);
+      claudeTiles(values, s, NOW);
+    },
+  );
 });
 
 test("C13: the switch log's and the waiting agents' lines at the schema's limits are made in a fixed budget: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their cap", () => {
   const values = fullSettings();
   const names = values.accounts.map((a) => a.name);
-  underOnLongList("the Claude tab's lines", `switches and waiting agents, with ${MAX_ACCOUNTS} accounts`, LINE_SIZES, (n) => longStatus(names, n), (s) => {
-    s.switches.map((event) => switchLine(values, event, NOW));
-    s.waiting.map((w) => waitingLine(values, w, NOW));
-  });
+  underOnLongList(
+    "the Claude tab's lines",
+    `switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
+    LINE_SIZES,
+    (n) => longStatus(names, n),
+    (s) => {
+      s.switches.map((event) => switchLine(values, event, NOW));
+      s.waiting.map((w) => waitingLine(values, w, NOW));
+    },
+  );
 });
 
 test("C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's zone as it is now, and for a time no date holds", () => {
   const localeTime = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   const valid = fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2200, 0, 1) });
   const time = fc.oneof(valid, valid, fc.constantFrom(NaN, Infinity, 1e18, -1e18));
-  const zone = fc.constantFrom("UTC", "Europe/Berlin", "America/New_York", "Asia/Tokyo", "Asia/Kathmandu", "Australia/Lord_Howe", "Pacific/Kiritimati");
+  const zone = fc.constantFrom(
+    "UTC",
+    "Europe/Berlin",
+    "America/New_York",
+    "Asia/Tokyo",
+    "Asia/Kathmandu",
+    "Australia/Lord_Howe",
+    "Pacific/Kiritimati",
+  );
   const before = process.env.TZ;
   try {
     fc.assert(
@@ -315,7 +435,10 @@ test("C13: clock and dayClock, without making a format per call, say what the lo
         const sameDay = new Date(at + ahead).toDateString() === date.toDateString();
         const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
         assert.equal(clock(at, at + ahead), sameDay ? localeTime(date) : `${weekday} ${localeTime(date)}`);
-        assert.equal(dayClock(at), `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${localeTime(date)}`);
+        assert.equal(
+          dayClock(at),
+          `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${localeTime(date)}`,
+        );
       }),
       propertyOptions({ seed: 32, numRuns: 1000 }),
     );

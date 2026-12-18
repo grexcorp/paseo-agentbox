@@ -22,7 +22,10 @@ export interface Updatable<Values> {
  * or reload that rejects, each of these errors logged once. So a caller that says false in one
  * sentence says every failed write.
  */
-export async function updateDocument<Values>(latest: () => Updatable<Values>, change: (values: Values) => Values): Promise<boolean> {
+export async function updateDocument<Values>(
+  latest: () => Updatable<Values>,
+  change: (values: Values) => Values,
+): Promise<boolean> {
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = latest();
@@ -133,5 +136,7 @@ export async function resetAndSay(offer: ResetOffer, toast: { error(text: string
  * the document. Paseo's plugin client has no log of its own, so the app's console holds it.
  */
 export function logFailure(what: "write" | "reset", error: unknown): void {
-  console.error(`Agent Vault: a settings ${what} failed: ${error instanceof Error ? error.message : "something that is no Error was thrown"}`);
+  console.error(
+    `Agent Vault: a settings ${what} failed: ${error instanceof Error ? error.message : "something that is no Error was thrown"}`,
+  );
 }

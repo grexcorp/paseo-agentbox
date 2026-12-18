@@ -9,13 +9,34 @@ import { createHmac } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import { settlesWithin } from "./harness";
 import type { FakeProject } from "./switchboard/harness";
-import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, clock, duringCreate, freePort, listenOnFreePort, send, start, stored, waitFor, type Reply } from "./switchboard/stage2";
+import {
+  NOW,
+  TOKEN,
+  addAgent,
+  assertNoSecrets,
+  badgeOf,
+  clock,
+  duringCreate,
+  freePort,
+  listenOnFreePort,
+  send,
+  start,
+  stored,
+  waitFor,
+  type Reply,
+} from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
 const GAMMA: FakeProject = { projectId: "prj_cccccccccccccccc", name: "Gamma", rootPath: "/projects/gamma" };
 
-const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const A_TO_B = {
+  fromProject: ALPHA.projectId,
+  toProject: BETA.projectId,
+  provider: "claude",
+  model: "opus",
+  mode: "plan",
+};
 
 /** For a request that must end by itself: far above the time limits these tests set, far below "forever". */
 const DEADLINE_MS = 2_000;
@@ -25,7 +46,13 @@ const FRAMING =
 
 /** Stage 2 on and listening with the given pair rules, a token set, agent-1 in Alpha, agent-2 in Beta. */
 async function ready(t: TestContext, over: Record<string, unknown> = {}, deps = {}) {
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B], ...over };
+  const initial = {
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: await freePort(),
+    pairs: [A_TO_B],
+    ...over,
+  };
   const { host } = await start(t, initial, deps);
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
@@ -40,16 +67,22 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps = 
     "x-switchboard-badge": badgeOf(host, agentId),
   });
   /** POST /message as agent-1 (or another agent) with a JSON body. */
-  const message = (body: unknown, agentId = "agent-1") => send(port, { headers: headers(agentId), body: JSON.stringify(body) });
+  const message = (body: unknown, agentId = "agent-1") =>
+    send(port, { headers: headers(agentId), body: JSON.stringify(body) });
   /** A request with a wrong service token: the body every identity refusal gets. */
   const refusal = () =>
-    send(port, { headers: { ...headers(), authorization: "Bearer wrong" }, body: JSON.stringify({ to: "Beta", text: "x" }) });
+    send(port, {
+      headers: { ...headers(), authorization: "Bearer wrong" },
+      body: JSON.stringify({ to: "Beta", text: "x" }),
+    });
   return { host, port, message, headers, refusal };
 }
 
-const created = (host: { ops(op: string): Array<{ arg?: unknown }> }) => host.ops("agent.create").map((c) => c.arg as Record<string, any>);
+const created = (host: { ops(op: string): Array<{ arg?: unknown }> }) =>
+  host.ops("agent.create").map((c) => c.arg as Record<string, any>);
 /** The texts sent into agents, in order: the framed prompts. */
-const prompts = (host: { ops(op: string): Array<{ arg?: unknown }> }) => host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
+const prompts = (host: { ops(op: string): Array<{ arg?: unknown }> }) =>
+  host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
 
 test("with A → B allowed, exactly one agent is created in B's project root and the answer is 202 { thread }", async (t) => {
   const { host, message } = await ready(t);
@@ -74,7 +107,9 @@ test("settings: pairs is empty by default; a pair's mode is plan and archive whe
   const schema = host.settingsDefinition().schema;
   assert.deepEqual(schema.parse({}).pairs, []);
   const { mode: _mode, ...withoutMode } = A_TO_B;
-  assert.deepEqual(schema.parse({ pairs: [withoutMode] }).pairs, [{ ...withoutMode, mode: "plan", archiveWhenDone: false }]);
+  assert.deepEqual(schema.parse({ pairs: [withoutMode] }).pairs, [
+    { ...withoutMode, mode: "plan", archiveWhenDone: false },
+  ]);
 });
 
 test("a rule without a mode starts the agent in plan mode", async (t) => {
@@ -87,8 +122,20 @@ test("a rule without a mode starts the agent in plan mode", async (t) => {
 test("provider, model and mode come from the rule of the pair, not from another pair's rule", async (t) => {
   const { host, message } = await ready(t, {
     pairs: [
-      { fromProject: ALPHA.projectId, toProject: GAMMA.projectId, provider: "codex", model: "gpt-5", mode: "full-access" },
-      { fromProject: BETA.projectId, toProject: GAMMA.projectId, provider: "claude", model: "opus", mode: "bypassPermissions" },
+      {
+        fromProject: ALPHA.projectId,
+        toProject: GAMMA.projectId,
+        provider: "codex",
+        model: "gpt-5",
+        mode: "full-access",
+      },
+      {
+        fromProject: BETA.projectId,
+        toProject: GAMMA.projectId,
+        provider: "claude",
+        model: "opus",
+        mode: "bypassPermissions",
+      },
       A_TO_B,
     ],
   });
@@ -128,17 +175,31 @@ test("nothing in the request affects the created agent's configuration", async (
 
 test("the sender is the agent whose ID and badge passed: `from` fields in the body are ignored", async (t) => {
   const { host, message } = await ready(t, {
-    pairs: [{ fromProject: BETA.projectId, toProject: GAMMA.projectId, provider: "claude", model: "opus", mode: "plan" }],
+    pairs: [
+      { fromProject: BETA.projectId, toProject: GAMMA.projectId, provider: "claude", model: "opus", mode: "plan" },
+    ],
   });
   // agent-1 (Alpha) claims to be agent-2 of Beta, which may message Gamma; Alpha may not.
-  const reply = await message({ to: "Gamma", text: "hello", from: "agent-2", fromAgent: "agent-2", fromProject: BETA.projectId });
+  const reply = await message({
+    to: "Gamma",
+    text: "hello",
+    from: "agent-2",
+    fromAgent: "agent-2",
+    fromProject: BETA.projectId,
+  });
   assert.equal(reply.status, 404);
   assert.deepEqual(created(host), []);
   // From an allowed project the record and label name the real sender.
-  const allowed = await message({ to: "Gamma", text: "hello", from: "agent-1", fromProject: ALPHA.projectId }, "agent-2");
+  const allowed = await message(
+    { to: "Gamma", text: "hello", from: "agent-1", fromProject: ALPHA.projectId },
+    "agent-2",
+  );
   assert.equal(allowed.status, 202);
   const options = created(host)[0]!;
-  const record = host.agents.get(JSON.parse(allowed.body).thread)!.metadata["switchboard/thread"] as Record<string, unknown>;
+  const record = host.agents.get(JSON.parse(allowed.body).thread)!.metadata["switchboard/thread"] as Record<
+    string,
+    unknown
+  >;
   assert.equal(record.fromAgent, "agent-2");
   assert.equal(record.fromProject, BETA.projectId);
   assert.deepEqual(options.labels, { "switchboard.from-project": BETA.projectId, switchboard: "message" });
@@ -194,8 +255,18 @@ test("text that imitates the framing or the delimiters cannot close the block", 
  * HMAC-SHA256(secret, JSON of [v, holder, fromAgent, fromProject, toProject, created, replies]), hex.
  */
 function threadMac(host: Parameters<typeof stored>[0], holder: string, record: Record<string, any>): string {
-  const input = JSON.stringify([record.v, holder, record.fromAgent, record.fromProject, record.toProject, record.created, record.replies]);
-  return createHmac("sha256", Buffer.from(stored(host).secret, "hex")).update(input).digest("hex");
+  const input = JSON.stringify([
+    record.v,
+    holder,
+    record.fromAgent,
+    record.fromProject,
+    record.toProject,
+    record.created,
+    record.replies,
+  ]);
+  return createHmac("sha256", Buffer.from(stored(host).secret, "hex"))
+    .update(input)
+    .digest("hex");
 }
 
 test("the thread record has the spec's shape and its MAC verifies with the plugin's secret", async (t) => {
@@ -204,7 +275,14 @@ test("the thread record has the spec's shape and its MAC verifies with the plugi
   const record = host.agents.get(thread)!.metadata["switchboard/thread"] as Record<string, any>;
   assert.deepEqual(Object.keys(record), ["v", "fromAgent", "fromProject", "toProject", "created", "replies", "mac"]);
   const { mac, ...fields } = record;
-  assert.deepEqual(fields, { v: 1, fromAgent: "agent-1", fromProject: ALPHA.projectId, toProject: BETA.projectId, created: NOW, replies: 0 });
+  assert.deepEqual(fields, {
+    v: 1,
+    fromAgent: "agent-1",
+    fromProject: ALPHA.projectId,
+    toProject: BETA.projectId,
+    created: NOW,
+    replies: 0,
+  });
   assert.equal(mac, threadMac(host, thread, record));
 });
 
@@ -267,7 +345,10 @@ test("an agent Paseo places outside project B gets no thread record and no text;
   assert.deepEqual(host.ops("agent.setMetadata"), [], "no thread record written");
   assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined);
   assert.deepEqual(host.ops("agent.send"), [], "no text sent");
-  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+  assert.deepEqual(
+    host.ops("agent.archive").map((c) => c.id),
+    ["created-1"],
+  );
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
   assert.ok(
     host.logs.some((line) => line.includes("(recipient-moved); refused before the thread record write")),
@@ -284,9 +365,15 @@ for (const how of ["fails", "does not finish in time"] as const) {
     const reply = await message({ to: "Beta", text: "hello" });
     assert.equal(reply.status, 404);
     assert.equal(reply.body, (await refusal()).body);
-    assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+    assert.deepEqual(
+      host.ops("agent.archive").map((c) => c.id),
+      ["created-1"],
+    );
     assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
-    assert.ok(host.logs.slice(before).some((line) => line.includes("created-1") && line.includes("404")), "logged");
+    assert.ok(
+      host.logs.slice(before).some((line) => line.includes("created-1") && line.includes("404")),
+      "logged",
+    );
   });
 }
 
@@ -298,9 +385,15 @@ test("if the record cannot be written, no text is sent, the agent is archived, t
   assert.equal(reply.status, 404);
   assert.equal(reply.body, (await refusal()).body);
   assert.deepEqual(host.ops("agent.send"), [], "no text sent");
-  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+  assert.deepEqual(
+    host.ops("agent.archive").map((c) => c.id),
+    ["created-1"],
+  );
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
-  assert.ok(host.logs.slice(before).some((line) => line.includes("(record-failed)") && line.includes("404")), "logged");
+  assert.ok(
+    host.logs.slice(before).some((line) => line.includes("(record-failed)") && line.includes("404")),
+    "logged",
+  );
 });
 
 test("if writing the record does not finish in time, the agent is archived and the answer is 404", async (t) => {
@@ -309,7 +402,10 @@ test("if writing the record does not finish in time, the agent is archived and t
   const reply = await settlesWithin(message({ to: "Beta", text: "hello" }), "the message", DEADLINE_MS);
   assert.ok("value" in reply, "the message is answered");
   assert.equal(reply.value.status, 404);
-  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+  assert.deepEqual(
+    host.ops("agent.archive").map((c) => c.id),
+    ["created-1"],
+  );
 });
 
 // GLOSSARY "Message agent": a thread record write that failed or ran over its time limit counts as written, so the
@@ -342,7 +438,11 @@ test("a thread record write that completes after its time limit leaves no thread
   const reply = await message({ to: "Beta", text: "please check the invoice" });
   assert.equal(reply.status, 404, "the record write ran over its time limit: refused");
   await waitFor(() => host.agents.get("created-1")!.archivedAt != null, "the message agent archived");
-  assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined, "the discarded agent holds no thread record");
+  assert.equal(
+    host.agents.get("created-1")!.metadata["switchboard/thread"],
+    undefined,
+    "the discarded agent holds no thread record",
+  );
 });
 
 test("each refusal of a message gets the same 404 as the identity refusals, and no agent is created", async (t) => {
@@ -357,9 +457,21 @@ test("each refusal of a message gets the same 404 as the identity refusals, and 
       { fromProject: "Alpha", toProject: "Delta", provider: "claude", model: "opus", mode: "plan" },
     ],
   });
-  host.projects.set("prj_dddddddddddddddd", { projectId: "prj_dddddddddddddddd", name: "Delta", rootPath: "/projects/delta" });
-  host.projects.set("prj_eeeeeeeeeeeeeeee", { projectId: "prj_eeeeeeeeeeeeeeee", name: "Twin", rootPath: "/projects/twin-1" });
-  host.projects.set("prj_ffffffffffffffff", { projectId: "prj_ffffffffffffffff", name: "Twin", rootPath: "/projects/twin-2" });
+  host.projects.set("prj_dddddddddddddddd", {
+    projectId: "prj_dddddddddddddddd",
+    name: "Delta",
+    rootPath: "/projects/delta",
+  });
+  host.projects.set("prj_eeeeeeeeeeeeeeee", {
+    projectId: "prj_eeeeeeeeeeeeeeee",
+    name: "Twin",
+    rootPath: "/projects/twin-1",
+  });
+  host.projects.set("prj_ffffffffffffffff", {
+    projectId: "prj_ffffffffffffffff",
+    name: "Twin",
+    rootPath: "/projects/twin-2",
+  });
   const expected = await refusal();
   const cases: Record<string, Reply> = {
     "the pair is not allowed": await message({ to: "Gamma", text: "hello" }),
@@ -387,7 +499,13 @@ test("incomplete or duplicate rules allow nothing", async (t) => {
       { ...A_TO_B, model: "" },
       { fromProject: ALPHA.projectId, toProject: GAMMA.projectId, provider: "", model: "opus", mode: "plan" },
       { fromProject: BETA.projectId, toProject: GAMMA.projectId, provider: "claude", model: "opus", mode: "plan" },
-      { fromProject: BETA.projectId, toProject: GAMMA.projectId, provider: "claude", model: "opus", mode: "acceptEdits" },
+      {
+        fromProject: BETA.projectId,
+        toProject: GAMMA.projectId,
+        provider: "claude",
+        model: "opus",
+        mode: "acceptEdits",
+      },
     ],
   });
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
@@ -406,7 +524,10 @@ for (const call of ["createAgent", "setMetadata", "send"] as const) {
     const lines = host.logs.slice(before);
     assert.ok(!lines.join("\n").includes(text), "the text reached the log");
     assert.ok(!lines.join("\n").includes("Paseo refused"), "the error's message reached the log");
-    assert.ok(lines.some((line) => line.includes("404") && line.includes("E_PASEO_REFUSED")), "the code is logged");
+    assert.ok(
+      lines.some((line) => line.includes("404") && line.includes("E_PASEO_REFUSED")),
+      "the code is logged",
+    );
   });
 }
 
@@ -425,14 +546,20 @@ test("if the created agent has no project placement, it is archived and the answ
   const { host, message } = await ready(t);
   host.placement.created = () => null;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
-  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+  assert.deepEqual(
+    host.ops("agent.archive").map((c) => c.id),
+    ["created-1"],
+  );
 });
 
 test("if creating the agent fails, the answer is 404, it is logged, and the next message is served", async (t) => {
   const { host, message } = await ready(t);
   host.fail.createAgent = true;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
-  assert.ok(host.logs.some((line) => line.includes("(create-failed)")), "the failure is logged");
+  assert.ok(
+    host.logs.some((line) => line.includes("(create-failed)")),
+    "the failure is logged",
+  );
   host.fail.createAgent = false;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 202);
 });

@@ -36,7 +36,10 @@ test("switching stage 2 on starts the listener on the configured address and por
   const { host } = await start(t);
   await host.setSettings(on(port));
   assert.equal(await listening(port), true);
-  assert.ok(host.logs.some((line) => line.includes(`127.0.0.1:${port}`)), "the address is logged");
+  assert.ok(
+    host.logs.some((line) => line.includes(`127.0.0.1:${port}`)),
+    "the address is logged",
+  );
 });
 
 test("stage 2 on in the settings at start starts the listener", async (t) => {
@@ -152,7 +155,10 @@ test("a busy port leaves the listener off with a log entry; the part keeps runni
   t.after(() => busy.close());
   const { host } = await start(t);
   await host.setSettings(on(port));
-  assert.ok(host.logs.some((line) => line.includes(`127.0.0.1:${port}`) && line.includes("EADDRINUSE")), "the busy port is logged");
+  assert.ok(
+    host.logs.some((line) => line.includes(`127.0.0.1:${port}`) && line.includes("EADDRINUSE")),
+    "the busy port is logged",
+  );
   // Still running: a free port works afterwards, and hooks still answer.
   const next = await freePort();
   await host.setSettings(on(next));
@@ -175,7 +181,10 @@ test("an address that is not on this host leaves the listener off with a log ent
   const port = await freePort();
   const { host } = await start(t);
   await host.setSettings(on(port, "192.0.2.1"));
-  assert.ok(host.logs.some((line) => line.includes(`192.0.2.1:${port}`)), "the failure is logged");
+  assert.ok(
+    host.logs.some((line) => line.includes(`192.0.2.1:${port}`)),
+    "the failure is logged",
+  );
 });
 
 for (const port of [0, -1, 65536, 1.5, null]) {
@@ -193,7 +202,10 @@ test("a port that is not a whole number only keeps the listener off: the rest of
   const { host } = await start(t, settings);
   await host.setSettings(settings);
   assert.equal(await listening(port), false);
-  assert.ok(host.logs.some((line) => line.includes("the listen port is not a number from 1 to 65535")), "the bad port is logged");
+  assert.ok(
+    host.logs.some((line) => line.includes("the listen port is not a number from 1 to 65535")),
+    "the bad port is logged",
+  );
   assert.ok(!host.logs.some((line) => line.includes("settings document is invalid")), "the document stays valid");
   const run = addRun(host, { says: "silent" });
   await host.fire("agent.turn.after", turnAfter(run));
@@ -208,28 +220,42 @@ const closed = (socket: ReturnType<typeof connect>) =>
     socket.on("close", () => resolve(seen));
   });
 
-test("request and header timeouts are set: a client that never finishes its headers is cut off", { timeout: 10_000 }, async (t) => {
-  const port = await freePort();
-  const { host } = await start(t, {}, { limits: { headersTimeoutMs: 100, requestTimeoutMs: 200, checkIntervalMs: 20 } });
-  await host.setSettings(on(port));
-  const socket = connect(port, "127.0.0.1");
-  t.after(() => socket.destroy());
-  await new Promise((resolve) => socket.once("connect", resolve));
-  const ended = closed(socket);
-  socket.write("POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\n");
-  await ended;
-});
+test(
+  "request and header timeouts are set: a client that never finishes its headers is cut off",
+  { timeout: 10_000 },
+  async (t) => {
+    const port = await freePort();
+    const { host } = await start(
+      t,
+      {},
+      { limits: { headersTimeoutMs: 100, requestTimeoutMs: 200, checkIntervalMs: 20 } },
+    );
+    await host.setSettings(on(port));
+    const socket = connect(port, "127.0.0.1");
+    t.after(() => socket.destroy());
+    await new Promise((resolve) => socket.once("connect", resolve));
+    const ended = closed(socket);
+    socket.write("POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+    await ended;
+  },
+);
 
 test("a client that never finishes its body is cut off", { timeout: 10_000 }, async (t) => {
   const port = await freePort();
-  const { host } = await start(t, {}, { limits: { headersTimeoutMs: 100, requestTimeoutMs: 200, checkIntervalMs: 20 } });
+  const { host } = await start(
+    t,
+    {},
+    { limits: { headersTimeoutMs: 100, requestTimeoutMs: 200, checkIntervalMs: 20 } },
+  );
   await host.setSettings(on(port));
   await host.open(openRequest("agent-1"));
   const socket = connect(port, "127.0.0.1");
   t.after(() => socket.destroy());
   await new Promise((resolve) => socket.once("connect", resolve));
   const ended = closed(socket);
-  socket.write("POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{");
+  socket.write(
+    "POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
+  );
   await ended;
 });
 
@@ -300,12 +326,17 @@ test("only POST /message, POST /reply, POST /schedules, GET /schedules and DELET
 
 test("with the private folder refused, stage 2 on opens no port", async (t) => {
   const port = await freePort();
-  const { host } = await start(t, on(port), {}, {
-    seed: (data) => {
-      mkdirSync(data, { mode: 0o700 });
-      symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+  const { host } = await start(
+    t,
+    on(port),
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(data, { mode: 0o700 });
+        symlinkSync(join(data, "nowhere"), join(data, "switchboard"));
+      },
     },
-  });
+  );
   await host.setSettings(on(port));
   assert.equal(await listening(port), false);
 });

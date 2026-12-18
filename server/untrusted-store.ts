@@ -22,7 +22,8 @@ export class UntrustedStore {
   async load(): Promise<void> {
     try {
       const raw = JSON.parse(await readFile(this.path, "utf8")) as unknown;
-      if (!Array.isArray(raw) || raw.some((id) => typeof id !== "string")) throw new Error("not a list of workspace IDs");
+      if (!Array.isArray(raw) || raw.some((id) => typeof id !== "string"))
+        throw new Error("not a list of workspace IDs");
       for (const id of raw as string[]) this.ids.add(id);
       this.loadError = null;
     } catch (error) {

@@ -29,7 +29,10 @@ test("a first start makes the private folder, 0700, with a 32-byte secret and it
 test("two installations get different secrets; a restart keeps the secret", async (t) => {
   const a = await start(t);
   const b = await start(t);
-  await waitFor(() => names(dataDir(a.host)).includes("secret") && names(dataDir(b.host)).includes("secret"), "both secrets");
+  await waitFor(
+    () => names(dataDir(a.host)).includes("secret") && names(dataDir(b.host)).includes("secret"),
+    "both secrets",
+  );
   assert.notEqual(stored(a.host).secret, stored(b.host).secret);
   const before = stored(a.host);
   await a.stop();
@@ -40,12 +43,17 @@ test("two installations get different secrets; a restart keeps the secret", asyn
 test("a private folder others can open is refused, not narrowed: nothing is written there and stage 2 stays off", async (t) => {
   const port = await freePort();
   const on = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port };
-  const { host } = await start(t, on, {}, {
-    seed: (data) => {
-      mkdirSync(join(data, "switchboard"), { recursive: true });
-      chmodSync(join(data, "switchboard"), 0o755);
+  const { host } = await start(
+    t,
+    on,
+    {},
+    {
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true });
+        chmodSync(join(data, "switchboard"), 0o755);
+      },
     },
-  });
+  );
   await waitFor(() => host.logs.some((line) => line.includes("private folder")), "the refusal");
   await host.setSettings(on);
   assert.deepEqual(readdirSync(dataDir(host)), []);
@@ -60,13 +68,18 @@ test("a symlinked private folder is refused and nothing is written through it", 
   const host = createHost();
   const elsewhere = join(host.dir, "elsewhere");
   mkdirSync(elsewhere, { mode: 0o700 });
-  await start(t, {}, {}, {
-    host,
-    seed: (data) => {
-      mkdirSync(data, { mode: 0o700 });
-      symlinkSync(elsewhere, join(data, "switchboard"));
+  await start(
+    t,
+    {},
+    {},
+    {
+      host,
+      seed: (data) => {
+        mkdirSync(data, { mode: 0o700 });
+        symlinkSync(elsewhere, join(data, "switchboard"));
+      },
     },
-  });
+  );
   await waitFor(() => host.logs.some((line) => line.includes("private folder")), "the refusal");
   assert.deepEqual(readdirSync(elsewhere), []);
 });

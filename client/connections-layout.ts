@@ -60,13 +60,22 @@ export const BOX_WORDS: readonly string[] = [
   ...Object.values(BOX_TEXTS.underWay),
 ];
 /** What the services column can show. */
-export const SERVICE_WORDS: readonly string[] = [CONNECTION_TEXTS.serviceCount(0), CONNECTION_TEXTS.serviceCount(MAX_ENTRIES), CONNECTION_TEXTS.checking];
+export const SERVICE_WORDS: readonly string[] = [
+  CONNECTION_TEXTS.serviceCount(0),
+  CONNECTION_TEXTS.serviceCount(MAX_ENTRIES),
+  CONNECTION_TEXTS.checking,
+];
 /** What the routes column can show: a project has at most every rule of the messages document. */
-export const ROUTE_WORDS: readonly string[] = [CONNECTION_TEXTS.routeCount(0), CONNECTION_TEXTS.routeCount(MAX_LIST), CONNECTION_TEXTS.checking];
+export const ROUTE_WORDS: readonly string[] = [
+  CONNECTION_TEXTS.routeCount(0),
+  CONNECTION_TEXTS.routeCount(MAX_LIST),
+  CONNECTION_TEXTS.checking,
+];
 /** The slot before a route count that holds the mark of a route needing a look, and the gap after it (as `DOT`). */
 export const ROUTE_MARK = 18;
 
-const widthOf = (words: readonly string[], s: TypeScale) => Math.ceil(Math.max(...words.map((w) => w.length)) * glyph(s));
+const widthOf = (words: readonly string[], s: TypeScale) =>
+  Math.ceil(Math.max(...words.map((w) => w.length)) * glyph(s));
 /** The widths at scale 1 that hold text of their own: the account's mark and name, the title's least, More / Less with its chevron. */
 const ACCOUNT = 168;
 const TITLE = 160;
@@ -111,7 +120,12 @@ export interface ColumnsShown {
 
 /** The columns the list shows: those it names in its header line (`Columns`, null for one left out). */
 export function columnsShown(named: Columns): ColumnsShown {
-  return { box: named.box !== null, account: named.account !== null, services: named.services !== null, routes: named.routes !== null };
+  return {
+    box: named.box !== null,
+    account: named.account !== null,
+    services: named.services !== null,
+    routes: named.routes !== null,
+  };
 }
 
 /** The column widths of both layouts at one Interface size. */
@@ -121,11 +135,22 @@ export interface ColumnSets {
 }
 
 /** The fixed words' columns at an Interface size: the box (its dot and the longest box word), the services and the routes (their mark slot and the longest count). */
-const fixedColumns = (s: TypeScale) => ({ box: DOT + widthOf(BOX_WORDS, s), services: widthOf(SERVICE_WORDS, s), routes: ROUTE_MARK + widthOf(ROUTE_WORDS, s) });
+const fixedColumns = (s: TypeScale) => ({
+  box: DOT + widthOf(BOX_WORDS, s),
+  services: widthOf(SERVICE_WORDS, s),
+  routes: ROUTE_MARK + widthOf(ROUTE_WORDS, s),
+});
 
 /** The wide layout's columns at an Interface size, one line per row: the title takes what is left, at least `title`. */
 export function wideColumns(s: TypeScale): ColumnSet {
-  return { ...fixedColumns(s), account: s.px(ACCOUNT), toggle: s.px(TOGGLE), gap: 16, title: s.px(TITLE), servicesBelow: false };
+  return {
+    ...fixedColumns(s),
+    account: s.px(ACCOUNT),
+    toggle: s.px(TOGGLE),
+    gap: 16,
+    title: s.px(TITLE),
+    servicesBelow: false,
+  };
 }
 
 /**
@@ -154,7 +179,11 @@ function compactColumns(s: TypeScale, tab: number | null, shown: ColumnsShown): 
   const afterAccount = shown.services ? services + COMPACT_GAP : 0;
   const onTwo = [shown.box, shown.account, shown.services].filter(Boolean).length;
   // The second line with every shown column on it and the account at its least.
-  const least = (shown.box ? box : 0) + (shown.account ? accountLeast(s) : 0) + (shown.services ? services : 0) + Math.max(0, onTwo - 1) * COMPACT_GAP;
+  const least =
+    (shown.box ? box : 0) +
+    (shown.account ? accountLeast(s) : 0) +
+    (shown.services ? services : 0) +
+    Math.max(0, onTwo - 1) * COMPACT_GAP;
   const servicesBelow = shown.services && (shown.box || shown.account) && least > budget;
   // Whole pixels: a measured tab is often fractional, and a rounding in the layout could push a fractional line past it.
   const account = Math.max(0, Math.floor(budget - beforeAccount - (servicesBelow ? 0 : afterAccount)));
@@ -195,7 +224,8 @@ export interface MoreColumns {
  */
 export function moreColumns(shown: ColumnsShown, s: TypeScale): MoreColumns | null {
   const wide = wideColumns(s);
-  const all: readonly ("box" | "account" | "services" | "routes")[] = shown.routes === true ? ["box", "account", "services", "routes"] : ["box", "account", "services"];
+  const all: readonly ("box" | "account" | "services" | "routes")[] =
+    shown.routes === true ? ["box", "account", "services", "routes"] : ["box", "account", "services"];
   if (!all.some((column) => shown[column] === true)) return null;
   const lined = shown.account ? all.filter((column) => column !== "box" && shown[column] === true) : all;
   return { values: lined.reduce((sum, column) => sum + wide[column] + wide.gap, 0) + wide.toggle };
@@ -236,11 +266,18 @@ export const MAP = {
  * The gap before each column: wide enough for a lane per account before the projects and per service before the
  * services, and with routes a lane per route between the accounts' lanes and the projects, a margin from them.
  */
-export function mapGaps(accounts: number, services: number, routes = 0): { accounts: number; projects: number; services: number } {
+export function mapGaps(
+  accounts: number,
+  services: number,
+  routes = 0,
+): { accounts: number; projects: number; services: number } {
   const { margin, lead, spacing } = MAP.lanes;
   return {
     accounts: 0,
-    projects: Math.max(MAP.gapMin.projects, 2 * margin + accounts * spacing + (routes > 0 ? margin + routes * spacing : 0)),
+    projects: Math.max(
+      MAP.gapMin.projects,
+      2 * margin + accounts * spacing + (routes > 0 ? margin + routes * spacing : 0),
+    ),
     services: Math.max(MAP.gapMin.services, 2 * margin + lead + services * spacing),
   };
 }

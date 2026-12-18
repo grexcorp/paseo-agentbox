@@ -24,7 +24,11 @@ function packList(): string[] {
 function entries(dir: string): { path: string; file: boolean; link: boolean }[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true }).map((entry) => {
     const full = join(entry.parentPath, entry.name);
-    return { path: relative(dir, full).split(sep).join("/"), file: entry.isFile(), link: lstatSync(full).isSymbolicLink() };
+    return {
+      path: relative(dir, full).split(sep).join("/"),
+      file: entry.isFile(),
+      link: lstatSync(full).isSymbolicLink(),
+    };
   });
 }
 
@@ -32,8 +36,14 @@ test("the copy holds exactly the files npm pack lists, as plain files with the s
   const copy = await packageCopy(root);
   try {
     const all = entries(copy);
-    assert.deepEqual(all.filter((entry) => entry.link), []);
-    const files = all.filter((entry) => entry.file).map((entry) => entry.path).sort();
+    assert.deepEqual(
+      all.filter((entry) => entry.link),
+      [],
+    );
+    const files = all
+      .filter((entry) => entry.file)
+      .map((entry) => entry.path)
+      .sort();
     assert.deepEqual(files, packList());
     assert.ok(!files.some((path) => path.startsWith("test/") || path.startsWith("scripts/")));
     for (const path of files) assert.ok(readFileSync(join(copy, path)).equals(readFileSync(join(root, path))), path);
@@ -45,7 +55,10 @@ test("the copy holds exactly the files npm pack lists, as plain files with the s
 test("no node_modules lies in the copy or in any folder above it", async () => {
   const copy = await packageCopy(root);
   try {
-    assert.deepEqual(entries(copy).filter((entry) => entry.path.split("/").includes("node_modules")), []);
+    assert.deepEqual(
+      entries(copy).filter((entry) => entry.path.split("/").includes("node_modules")),
+      [],
+    );
     for (let dir = dirname(copy); ; dir = dirname(dir)) {
       assert.equal(existsSync(join(dir, "node_modules")), false, `node_modules in ${dir}`);
       if (dirname(dir) === dir) break;

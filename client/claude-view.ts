@@ -137,13 +137,18 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
     ].filter((m): m is MeterView => m !== null);
     const checks = status?.models[account.name] ?? {};
     // The general state once per account, not once per model: the models and the checks have no cap.
-    const models = state.kind === "limited" ? [] : Object.keys(checks).sort().flatMap((model) => {
-      const own = modelState(state, checks[model] ?? [], now);
-      if (own.kind !== "limited") return [];
-      // Only a general check with room says other models have room.
-      const others = state.kind === "ok" ? " Agents with other models still have room." : "";
-      return [`${model}: at its limit here, free again at ${clock(own.until, now)}.${others}`];
-    });
+    const models =
+      state.kind === "limited"
+        ? []
+        : Object.keys(checks)
+            .sort()
+            .flatMap((model) => {
+              const own = modelState(state, checks[model] ?? [], now);
+              if (own.kind !== "limited") return [];
+              // Only a general check with room says other models have room.
+              const others = state.kind === "ok" ? " Agents with other models still have room." : "";
+              return [`${model}: at its limit here, free again at ${clock(own.until, now)}.${others}`];
+            });
     if (state.kind === "limited") for (const m of meters) if (m.percent >= 100) m.tone = "danger";
     const notice = !gateway
       ? { text: NO_GATEWAY, tone: "warning" as const }
@@ -172,7 +177,9 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
         ? { text: `Token ${tokenText(expiry.expiresAt, expiry.daysLeft, now)}`, tone: expiry.tone }
         : { text: "Token date not set: add it to see when the token ends", tone: "ok" },
       line: lineOf(state, now, history),
-      behind: (status?.agents ?? []).filter((a) => a.account === account.name && a.expected !== null && a.expected !== a.account).length,
+      behind: (status?.agents ?? []).filter(
+        (a) => a.account === account.name && a.expected !== null && a.expected !== a.account,
+      ).length,
       projects: Object.values(settings.projectAccounts).filter((name) => name === account.name).length,
     };
   });
@@ -189,7 +196,11 @@ export type RecommendationView =
  * it, but only while the active account has no room (running low, at its limit or failing);
  * nothing while fewer than two accounts can be chosen or nothing is checked yet.
  */
-export function recommendationView(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): RecommendationView {
+export function recommendationView(
+  settings: ClaudeSettings,
+  status: ClaudeStatus | null,
+  now: number,
+): RecommendationView {
   if (!status || settings.accounts.filter((a) => a.autoSelect).length < 2) return { kind: "none" };
   const pick = recommend(settings.accounts, status.histories, now);
   if (pick.kind === "none") {
@@ -203,12 +214,19 @@ export function recommendationView(settings: ClaudeSettings, status: ClaudeStatu
   if (active && active.name !== pick.name) {
     // While the active account has room, a switch gains nothing now.
     if (hasRoom(accountState(status.histories[active.name] ?? [], now))) {
-      return { kind: "fine", text: `The active account ${accountLabel(settings, active.name)} lasts until its limits reset.` };
+      return {
+        kind: "fine",
+        text: `The active account ${accountLabel(settings, active.name)} lasts until its limits reset.`,
+      };
     }
   }
-  const lasts = pick.lastsUntil === null ? "lasts until its limits reset" : `lasts until ${clock(pick.lastsUntil, now)} at this pace`;
+  const lasts =
+    pick.lastsUntil === null
+      ? "lasts until its limits reset"
+      : `lasts until ${clock(pick.lastsUntil, now)} at this pace`;
   const title = accountLabel(settings, pick.name);
-  if (pick.name === settings.activeAccount) return { kind: "fine", text: `The active account ${title} has the most room: it ${lasts}.` };
+  if (pick.name === settings.activeAccount)
+    return { kind: "fine", text: `The active account ${title} has the most room: it ${lasts}.` };
   return { kind: "use", name: pick.name, title, text: `${title} has the most room now: it ${lasts}.` };
 }
 
@@ -217,8 +235,10 @@ export function switchLine(settings: ClaudeSettings, event: SwitchEvent, now: nu
   const agent = event.projectName ? `An agent in ${event.projectName}` : `Agent ${event.agentId.slice(0, 8)}`;
   const from = accountLabel(settings, event.from);
   const to = accountLabel(settings, event.to);
-  if (event.reason === "open") return `${clock(event.at, now)}: ${agent} opened with ${to}, as ${from} was at its limit.`;
-  const went = event.continued === false ? " It could not be told to go on: open it and send a message." : " It went on.";
+  if (event.reason === "open")
+    return `${clock(event.at, now)}: ${agent} opened with ${to}, as ${from} was at its limit.`;
+  const went =
+    event.continued === false ? " It could not be told to go on: open it and send a message." : " It went on.";
   return `${clock(event.at, now)}: ${agent} moved from ${from} to ${to} at the limit.${went}`;
 }
 
@@ -244,7 +264,13 @@ export function claudeTiles(settings: ClaudeSettings, status: ClaudeStatus | nul
   const active = views.find((v) => v.active);
   let claude: OverviewTileView;
   if (views.length === 0) {
-    claude = { id: "claude", title: "Claude accounts", line: "Add the accounts your gateway knows, then choose one for new agents.", tone: "muted", pill: "Not set up" };
+    claude = {
+      id: "claude",
+      title: "Claude accounts",
+      line: "Add the accounts your gateway knows, then choose one for new agents.",
+      tone: "muted",
+      pill: "Not set up",
+    };
   } else {
     const problems = views.filter((v) => v.standing === "problem");
     const room = views.filter((v) => v.standing === "room" || v.standing === "low").length;
@@ -253,7 +279,13 @@ export function claudeTiles(settings: ClaudeSettings, status: ClaudeStatus | nul
     if (problems.length > 0) {
       const first = status?.histories[problems[0]!.name]?.at(-1);
       const what = first?.kind === "error" ? `: ${checkErrorShort(first.error)}` : "";
-      claude = { id: "claude", title: "Claude accounts", line: `${problems[0]!.title}${what}. ${line}`, tone: "danger", pill: "Problem" };
+      claude = {
+        id: "claude",
+        title: "Claude accounts",
+        line: `${problems[0]!.title}${what}. ${line}`,
+        tone: "danger",
+        pill: "Problem",
+      };
     } else if (active && active.standing === "limited") {
       claude = { id: "claude", title: "Claude accounts", line, tone: "warning", pill: "At limit" };
     } else if (views.every((v) => v.standing === "unchecked")) {
@@ -264,31 +296,35 @@ export function claudeTiles(settings: ClaudeSettings, status: ClaudeStatus | nul
   }
   const last = status?.switches.at(-1);
   const waiting = status?.waiting.length ?? 0;
-  const switching: OverviewTileView = waiting > 0
-    ? {
-        id: "switching",
-        title: "Automatic switching",
-        line: waiting === 1
-          ? `1 agent waits for an account with room. It ${GOES_ON_BY_ITSELF}`
-          : `${waiting} agents wait for an account with room. Each ${GOES_ON_BY_ITSELF}`,
-        tone: "pending",
-        pill: "Waiting",
-      }
-    : settings.autoSwitch
-    ? {
-        id: "switching",
-        title: "Automatic switching",
-        line: last ? `Last: ${switchLine(settings, last, now)}` : "Moves an agent to another account when its account is at the limit.",
-        tone: "active",
-        pill: "On",
-      }
-    : {
-        id: "switching",
-        title: "Automatic switching",
-        line: "Off: at the limit you get a notice and choose another account yourself.",
-        tone: "muted",
-        pill: "Off",
-      };
+  const switching: OverviewTileView =
+    waiting > 0
+      ? {
+          id: "switching",
+          title: "Automatic switching",
+          line:
+            waiting === 1
+              ? `1 agent waits for an account with room. It ${GOES_ON_BY_ITSELF}`
+              : `${waiting} agents wait for an account with room. Each ${GOES_ON_BY_ITSELF}`,
+          tone: "pending",
+          pill: "Waiting",
+        }
+      : settings.autoSwitch
+        ? {
+            id: "switching",
+            title: "Automatic switching",
+            line: last
+              ? `Last: ${switchLine(settings, last, now)}`
+              : "Moves an agent to another account when its account is at the limit.",
+            tone: "active",
+            pill: "On",
+          }
+        : {
+            id: "switching",
+            title: "Automatic switching",
+            line: "Off: at the limit you get a notice and choose another account yourself.",
+            tone: "muted",
+            pill: "Off",
+          };
   return views.length === 0 ? [claude] : [claude, switching];
 }
 

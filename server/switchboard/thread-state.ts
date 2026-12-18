@@ -43,7 +43,14 @@ function parse(text: string, path: string): Map<string, Counted> {
     throw storeError.malformed(path);
   }
   const file = value as { v?: unknown; threads?: unknown } | null;
-  if (typeof file !== "object" || file === null || file.v !== 1 || typeof file.threads !== "object" || file.threads === null || Array.isArray(file.threads)) {
+  if (
+    typeof file !== "object" ||
+    file === null ||
+    file.v !== 1 ||
+    typeof file.threads !== "object" ||
+    file.threads === null ||
+    Array.isArray(file.threads)
+  ) {
     throw storeError.malformed(path);
   }
   const threads = new Map<string, Counted>();
@@ -66,7 +73,8 @@ function parse(text: string, path: string): Map<string, Counted> {
 }
 
 /** Whether a count still matters at `now`: its thread is within its lifetime and the margin. */
-const kept = (entry: Counted, now: Date): boolean => !(now.getTime() - Date.parse(entry.created) >= THREAD_LIFETIME_MS + KEEP_MARGIN_MS);
+const kept = (entry: Counted, now: Date): boolean =>
+  !(now.getTime() - Date.parse(entry.created) >= THREAD_LIFETIME_MS + KEEP_MARGIN_MS);
 
 export class ThreadState {
   #threads: Map<string, Counted>;
@@ -104,7 +112,11 @@ export class ThreadState {
     if (counted === undefined || counted.created !== record.created) return record;
     const { mac: _mac, ...fields } = record;
     const done = record.done === true || counted.done;
-    const merged: ThreadFields = { ...fields, replies: Math.max(record.replies, counted.replies), ...(done ? { done: true as const } : {}) };
+    const merged: ThreadFields = {
+      ...fields,
+      replies: Math.max(record.replies, counted.replies),
+      ...(done ? { done: true as const } : {}),
+    };
     const sealed = sealThread(secret, holder, merged);
     return sameData(sealed, record) ? record : sealed;
   }

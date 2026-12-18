@@ -46,8 +46,7 @@ export type RunFailure = "unavailable" | "cannotStart" | "timeout" | "signal" | 
  * is made here, from an exit code, a signal name or an error code, and names no part of the output.
  */
 export type RunResult =
-  | { ok: true; code: number; stdout: string; stderr: string }
-  | { ok: false; kind: RunFailure; reason: string };
+  { ok: true; code: number; stdout: string; stderr: string } | { ok: false; kind: RunFailure; reason: string };
 
 export interface BoxCommandOptions {
   daemonEnv: NodeJS.ProcessEnv;
@@ -101,7 +100,11 @@ export class BoxCommand {
     if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN });
     const program = this.program();
     if (!program.ok) {
-      return Promise.resolve({ ok: false, kind: "unavailable", reason: program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE });
+      return Promise.resolve({
+        ok: false,
+        kind: "unavailable",
+        reason: program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE,
+      });
     }
     // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
     // stop, at too much output of a list and at an error of the run, never after a normal end (B23).

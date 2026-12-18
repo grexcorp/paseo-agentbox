@@ -165,10 +165,7 @@ export class InfisicalClient {
   }
 
   /** The caller's own active sessions whose metadata matches every given pair. */
-  async listOwnActiveSessions(
-    metadata: Record<string, string>,
-    signal?: AbortSignal,
-  ): Promise<ListedSession[]> {
+  async listOwnActiveSessions(metadata: Record<string, string>, signal?: AbortSignal): Promise<ListedSession[]> {
     const out: ListedSession[] = [];
     for (let page = 0; page < MAX_PAGES; page++) {
       const query = new URLSearchParams({
@@ -265,12 +262,7 @@ export class InfisicalClient {
     return untilAborted(this.loginInFlight, signal);
   }
 
-  private async request(
-    method: string,
-    path: string,
-    body: unknown,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
+  private async request(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.login(signal);
       const response = await this.send(method, path, body, token, signal);
@@ -305,11 +297,7 @@ export class InfisicalClient {
     } catch (error) {
       if (signal?.aborted) throw new InfisicalError("Infisical did not answer in time", null, null);
       const cause = (error as { cause?: { code?: string } }).cause?.code;
-      throw new InfisicalError(
-        `Infisical is not reachable at ${this.base}${cause ? ` (${cause})` : ""}`,
-        null,
-        null,
-      );
+      throw new InfisicalError(`Infisical is not reachable at ${this.base}${cause ? ` (${cause})` : ""}`, null, null);
     }
   }
 }
@@ -378,7 +366,9 @@ async function toError(response: Response, fallback: string, secrets: readonly s
   } catch {
     // Not JSON; keep the fallback.
   }
-  const text = message ? `${fallback}: ${redact(message, secrets).slice(0, 400)}` : `${fallback} (HTTP ${response.status})`;
+  const text = message
+    ? `${fallback}: ${redact(message, secrets).slice(0, 400)}`
+    : `${fallback} (HTTP ${response.status})`;
   return new InfisicalError(text, response.status, code ? redact(code, secrets) : null);
 }
 

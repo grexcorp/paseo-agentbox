@@ -108,7 +108,12 @@ test("a save writes only the given fields, cleaned up", () => {
   const d = toDraft(DEFAULT_SETTINGS);
   const next = applyDraft(
     DEFAULT_SETTINGS,
-    { ...d, infisicalUrl: " https://eu.infisical.com// ", gitUrls: "https://a.example/, https://a.example/ b", sessionTtlHours: "12" },
+    {
+      ...d,
+      infisicalUrl: " https://eu.infisical.com// ",
+      gitUrls: "https://a.example/, https://a.example/ b",
+      sessionTtlHours: "12",
+    },
     ["infisicalUrl", "gitUrls", "sessionTtlHours"],
   );
   assert.equal(next.infisicalUrl, "https://eu.infisical.com");

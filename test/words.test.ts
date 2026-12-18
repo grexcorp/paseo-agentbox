@@ -35,7 +35,11 @@ test("the files hold the texts this test reads", () => {
 
 for (const { say, pattern } of AVOID) {
   test(`the Claude accounts texts say "${say}"`, () => {
-    const uses = FILES.flatMap((file) => strings(file).filter((s) => pattern.test(s.text)).map((s) => `${file}:${s.line}: ${s.text}`));
+    const uses = FILES.flatMap((file) =>
+      strings(file)
+        .filter((s) => pattern.test(s.text))
+        .map((s) => `${file}:${s.line}: ${s.text}`),
+    );
     assert.deepEqual(uses, []);
   });
 }
