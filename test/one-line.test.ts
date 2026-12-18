@@ -121,6 +121,10 @@ test("messageOf: an Error or an object with a text message gives that message; a
     }),
     "a value that is no Error",
   );
+  // instanceof asks for the prototype, which a revoked proxy refuses.
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  assert.equal(messageOf(proxy), "a value that is no Error");
   fc.assert(
     fc.property(fc.anything({ withNullPrototype: true, withBigInt: true }), (value) => {
       assert.equal(typeof messageOf(value), "string");

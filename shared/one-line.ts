@@ -47,12 +47,12 @@ export function logPart(value: string | number, max: number = LOG_PART_MAX): str
  * `logPart`.
  */
 export function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
   try {
+    if (error instanceof Error) return error.message;
     if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string")
       return error.message;
   } catch {
-    // A message getter that throws: the value as text below.
+    // A proxy that refuses its prototype or a message getter that throws: the value as text below.
   }
   try {
     return String(error);
