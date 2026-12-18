@@ -38,7 +38,7 @@ import { typeScale, UI_BASE, type TypeScale } from "../client/type-scale";
 import { MAX_ENTRIES } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import { component, INPUTS, inputs, ROUTES } from "./connections.fixtures";
-import { nodesIn, parseSource, propertyName } from "./source-code";
+import { functionIn, initializers, nodesIn, parseSource, printed, propertyName } from "./source-code";
 import { ROOT } from "./sources";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
@@ -610,10 +610,9 @@ test("N8: the alignment above is the screen's own: the wide row's padding and a 
     component("ProjectLine"),
     /<View\s+style=\{\{\s*flexDirection: "row",\s*alignItems: "center",\s*gap: cols\.gap,\s*paddingHorizontal: card\.paddingX,\s*paddingVertical: card\.paddingY,\s*minHeight: card\.minHeight,?\s*\}\}\s*>/,
   );
-  assert.match(
-    component("ProjectLine"),
-    /const shape = compact \? "compact" : "wide";\s+const card = PROJECT_CARD\[shape\];/,
-  );
+  const project = functionIn("client/connections-screen.tsx", "ProjectLine");
+  assert.deepEqual(initializers(project, "shape").map(printed), ['compact ? "compact" : "wide"']);
+  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_CARD[shape]"]);
   assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
   assert.deepEqual(at(facts, "Facts", "marginHorizontal"), ["inset"]);
   assert.deepEqual(at(facts, "FactLine", "marginHorizontal"), ["-MORE_BLEED"]);

@@ -1727,14 +1727,32 @@ test("the list names every jump in one place, and the screen works out the stron
   assert.equal(list.match(/\btab: "/g)?.length, jumps.match(/\btab: "/g)?.length);
   assert.doesNotMatch(list, /\?\.mark \?/);
   const screen = readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8");
-  assert.equal(screen.match(/quietTextColor\(/g)?.length, 1);
+  assert.equal(
+    nodesIn(parseSource("connections-screen.tsx", screen)).filter(
+      (n) => ts.isCallExpression(n) && printed(n.expression) === "quietTextColor",
+    ).length,
+    1,
+  );
 });
 
 test("by projects each project is its own pill card: the opened one with a stronger edge and its details inside, under a line inset by the card's padding", () => {
   const line = component("ProjectLine");
-  assert.match(line, /const shape = compact \? "compact" : "wide";\s+const card = PROJECT_CARD\[shape\];/);
-  assert.match(line, /\.\.\.\(row\.open \? openEdge\(theme, shape\) : cardEdge\(theme, "strong", shape\)\),/);
-  assert.doesNotMatch(line, /border(Radius|Color|Width):/);
+  const project = functionIn("client/connections-screen.tsx", "ProjectLine");
+  assert.deepEqual(initializers(project, "shape").map(printed), ['compact ? "compact" : "wide"']);
+  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_CARD[shape]"]);
+  // Its edge is the project card's from the edges block, the opened one's edge while open, and nothing writes its own.
+  assert.deepEqual(
+    nodesIn(project)
+      .filter(ts.isSpreadAssignment)
+      .map((s) => printed(s.expression)),
+    ['(row.open ? openEdge(theme, shape) : cardEdge(theme, "strong", shape))'],
+  );
+  assert.deepEqual(
+    nodesIn(project)
+      .filter((n) => ts.isPropertyAssignment(n) && /^border/.test(propertyName(n.name) ?? printed(n.name)))
+      .map(printed),
+    [],
+  );
   assert.match(line, /minHeight: card\.minHeight/);
   assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
   // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.

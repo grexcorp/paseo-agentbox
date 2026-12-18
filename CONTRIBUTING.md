@@ -1095,8 +1095,8 @@ the groups" (`test/box-groups.test.ts`); the check of an opened card's edge agai
 checker through any name that holds the theme's colours (`themeBorders`, over every client file of the Boxes,
 Connections and Scheduled runs screens' import graph, `importGraph` in `test/source-code.ts`), and L7's card line
 check, which follows a piece, `cardLineColor` or the edges block's functions under any import name, a namespace import
-or a const, a name that
-holds the stronger colours, and refuses them handed on, with each file's line taken from the screens' import graphs
+or a const, a name that holds the stronger colours, and refuses them handed on, with each file's line taken from the
+screens' import graphs
 (`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript checker, also
 through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
 declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker

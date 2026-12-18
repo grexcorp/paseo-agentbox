@@ -546,7 +546,7 @@ const RADII = new Set([
   "connections-layout.ts:MAP.line.strong",
   "connections-map.ts:Piece.size",
 ]);
-const NAMED_SMALL = /^shapes\.ts:(SMALL_RADIUS|PROJECT_CARD_RADIUS)\.\w+$/;
+const NAMED_RADII = /^shapes\.ts:(SMALL_RADIUS|PROJECT_CARD_RADIUS)\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
 function isScalePx(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
@@ -591,7 +591,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
     const d = symbol?.declarations?.[0];
     if (d === undefined || depth > 12) return false;
     const at = declaredAt(d);
-    if (at !== null && (RADII.has(at) || NAMED_SMALL.test(at))) return true;
+    if (at !== null && (RADII.has(at) || NAMED_RADII.test(at))) return true;
     const value = valueOf(d);
     return value !== undefined && named(value, depth + 1);
   };
@@ -705,16 +705,24 @@ test("L3: every card, tile, notice and the map card has the one radius of 8; a p
   );
   // The cards, tiles and notices take the card's edge from the edges block (CARD_RADIUS, `test/visuals.test.ts`) and
   // write no radius of their own.
-  for (const [name, file] of [
-    ["AttentionCard", "visuals.tsx"],
-    ["Tile", "visuals.tsx"],
-    ["TileButton", "connections-screen.tsx"],
-    ["MapCardView", "connections-screen.tsx"],
-    ["MapPanel", "connections-screen.tsx"],
-  ]) {
-    const code = component(name!, file);
-    assert.match(code, /\b(cardEdge\(theme, (lines|"strong")\)|openEdge\(theme\))/, name);
-    assert.doesNotMatch(code, /borderRadius/, name);
+  for (const [name, file, edge] of [
+    ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
+    ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
+    ["TileButton", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
+    ["MapPanel", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
+    ["MapCardView", "connections-screen.tsx", "openEdge(theme)"],
+  ] as const) {
+    const nodes = nodesIn(functionIn(`client/${file}`, name));
+    assert.ok(
+      nodes.some((n) => ts.isCallExpression(n) && printed(n) === edge),
+      `${name}: ${edge}`,
+    );
+    const radii = nodes.filter(
+      (n) =>
+        (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n) || ts.isJsxAttribute(n)) &&
+        /Radius/.test(propertyName(n.name) ?? printed(n.name)),
+    );
+    assert.deepEqual(radii.map(printed), [], name);
   }
 });
 
