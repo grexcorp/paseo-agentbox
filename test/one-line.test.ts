@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { LOG_LINE_MAX, LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
+import { LOG_LINE_MAX, LOG_PART_MAX, logPart, messageOf, oneLine } from "../shared/one-line";
 import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261217, numRuns: 400 });
@@ -88,6 +88,46 @@ test("oneLine and logPart: the result never holds a character that breaks a line
       else assert.ok(part.endsWith(MARKER) && line.startsWith(part.slice(0, -MARKER.length)));
       const byDefault = logPart(value);
       assert.ok(byDefault.length <= LOG_PART_MAX + MARKER.length);
+    }),
+    params,
+  );
+});
+
+test("messageOf: an Error or an object with a text message gives that message; any other rejection reason gives its text, and none throws", () => {
+  assert.equal(messageOf(new Error("refused")), "refused");
+  assert.equal(messageOf(new TypeError("")), "");
+  assert.equal(messageOf(undefined), "undefined");
+  assert.equal(messageOf(null), "null");
+  assert.equal(messageOf("plain text"), "plain text");
+  assert.equal(messageOf(42), "42");
+  // An Error from another realm or a plain object a call rejects with: its message, as a cast to Error read it.
+  assert.equal(messageOf({ message: "Invalid credentials" }), "Invalid credentials");
+  assert.equal(messageOf({ message: 42 }), "[object Object]");
+  assert.equal(
+    messageOf({
+      get message(): string {
+        throw new Error("boom");
+      },
+    }),
+    "[object Object]",
+  );
+  // String() throws on these: an object without a prototype, and one whose toString throws.
+  assert.equal(messageOf(Object.create(null)), "a value that is no Error");
+  assert.equal(
+    messageOf({
+      toString() {
+        throw new Error("boom");
+      },
+    }),
+    "a value that is no Error",
+  );
+  // instanceof asks for the prototype, which a revoked proxy refuses.
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  assert.equal(messageOf(proxy), "a value that is no Error");
+  fc.assert(
+    fc.property(fc.anything({ withNullPrototype: true, withBigInt: true }), (value) => {
+      assert.equal(typeof messageOf(value), "string");
     }),
     params,
   );

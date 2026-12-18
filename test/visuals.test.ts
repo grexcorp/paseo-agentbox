@@ -16,12 +16,16 @@ import {
   openCardEdge,
   mix,
   pillColors,
+  quietTextColor,
   stateWordColor,
   strongerColors,
   type ButtonKind,
   type Colors,
   type Tone,
 } from "../client/colors";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { CORNERS, cardDivider, cardEdge, openEdge } from "../client/edges";
+import { typeScale, UI_BASE } from "../client/type-scale";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
@@ -696,8 +700,20 @@ function lineKinds(override: ReadonlyMap<string, string> = new Map()): Map<strin
 
 /** The pieces that draw a card, a tile or a card's More panel, and so take the tab's `lines`. */
 const CARD_PIECES = new Set(["AttentionCard", "Tile", "Facts"]);
-/** The functions of client/colors.ts that give a card's line, an opened card's edge and the stronger colours. */
-const LINE_FUNCTIONS = new Set(["cardLineColor", "openCardEdge", "strongerColors"]);
+/**
+ * The functions that give a card's line, an opened card's edge and the stronger colours: client/colors.ts's, and the
+ * edges block's (client/edges.ts), which take the line as their second argument as `cardLineColor` does.
+ */
+const LINE_FUNCTIONS = new Set([
+  "cardLineColor",
+  "openCardEdge",
+  "strongerColors",
+  "cardEdge",
+  "cardDivider",
+  "openEdge",
+]);
+/** The functions whose second argument is the tab's line. */
+const LINED = new Set(["cardLineColor", "cardEdge", "cardDivider"]);
 
 /**
  * Where a file of `client/` breaks L7, one finding per place: a card piece or a `cardLineColor` call in a tab's file that
@@ -709,7 +725,8 @@ const LINE_FUNCTIONS = new Set(["cardLineColor", "openCardEdge", "strongerColors
  * property, a spread), they are refused as untraceable.
  */
 function cardLineFindings(file: string, source: string, kind: LineKind): string[] {
-  if (file === "colors.ts") return [];
+  // The modules that define the line functions; their callers are checked, and `edges.ts` by its own test.
+  if (file === "colors.ts" || file === "edges.ts") return [];
   const code = parseSource(file, source);
   const original = new Map<string, string>([...CARD_PIECES, ...LINE_FUNCTIONS].map((name) => [name, name]));
   const namespaces = new Set<string>();
@@ -800,8 +817,9 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
     }
     if (ts.isCallExpression(node)) {
       const name = originalOf(unwrap(node.expression));
-      if (name === "cardLineColor") check(node, node.arguments[1], "cardLineColor");
-      if (name === "openCardEdge" && want !== "strong") at(node, "an opened card's edge outside a strong tab");
+      if (name !== undefined && LINED.has(name)) check(node, node.arguments[1], name);
+      if ((name === "openCardEdge" || name === "openEdge") && want !== "strong")
+        at(node, "an opened card's edge outside a strong tab");
       if (name === "strongerColors" && want !== "strong" && mayReadLine(node, 0))
         at(node, "the stronger line outside a strong tab, or handed on where it cannot be followed");
     }
@@ -900,6 +918,19 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   );
   assert.equal(found("claude-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { s };"), 1);
   assert.equal(found("claude-screen.tsx", "function f() {\n  return strongerColors(theme.colors);\n}"), 1);
+  // The edges block counts as the line functions do: its line named in a tab, passed on in a shared file.
+  assert.equal(found("connections-screen.tsx", 'const a = { ...cardEdge(theme, "strong", "node") };'), 0);
+  assert.equal(found("boxes-screen.tsx", 'const a = cardDivider(theme, "paseo");'), 1);
+  assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "strong") };'), 1);
+  assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "paseo") };'), 0);
+  assert.equal(
+    found("claude-screen.tsx", 'import { cardEdge as e } from "./edges";\nconst a = { ...e(theme, "strong") };'),
+    1,
+  );
+  assert.equal(found("connections-screen.tsx", 'const a = { ...openEdge(theme, "node") };'), 0);
+  assert.equal(found("overview.tsx", "const a = { ...openEdge(theme) };"), 1);
+  assert.equal(found("visuals.tsx", "const a = cardEdge(theme, lines);"), 0);
+  assert.equal(found("visuals.tsx", 'const a = cardDivider(theme, "strong");'), 1);
   // The shared pieces pass the tab's line on and never choose one.
   assert.equal(found("visuals.tsx", "const line = cardLineColor(theme.colors, lines);"), 0);
   assert.equal(found("visuals.tsx", 'const line = cardLineColor(theme.colors, "strong");'), 1);
@@ -964,6 +995,29 @@ test("L7: the strong card line only in Boxes, Connections, Scheduled runs, Messa
       ),
     );
   assert.deepEqual(findings, []);
+});
+
+test("L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a project card's 22 and 20, a map node's 18 grown with the text", () => {
+  for (const colors of PASEO_THEMES)
+    for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
+      const theme = { colors, fontSize: { base } } as PluginTheme;
+      const node = typeScale(theme.fontSize).px(18);
+      for (const lines of ["strong", "paseo"] as const) {
+        const line = cardLineColor(colors, lines);
+        assert.deepEqual(cardEdge(theme, lines), { borderWidth: 1, borderRadius: 8, borderColor: line });
+        assert.deepEqual(cardEdge(theme, lines, "wide"), { borderWidth: 1, borderRadius: 22, borderColor: line });
+        assert.deepEqual(cardEdge(theme, lines, "compact"), { borderWidth: 1, borderRadius: 20, borderColor: line });
+        assert.deepEqual(cardEdge(theme, lines, "node"), { borderWidth: 1, borderRadius: node, borderColor: line });
+        assert.deepEqual(cardDivider(theme, lines), { borderTopWidth: 1, borderTopColor: line });
+      }
+      const open = openCardEdge(colors);
+      assert.deepEqual(openEdge(theme), { borderWidth: 1, borderRadius: 8, borderColor: open });
+      assert.deepEqual(openEdge(theme, "wide"), { borderWidth: 1, borderRadius: 22, borderColor: open });
+      assert.deepEqual(openEdge(theme, "compact"), { borderWidth: 1, borderRadius: 20, borderColor: open });
+      assert.deepEqual(openEdge(theme, "node"), { borderWidth: 1, borderRadius: node, borderColor: open });
+      assert.equal(quietTextColor(colors), strongerColors(colors).quietText);
+    }
+  assert.deepEqual(CORNERS, { chip: { borderRadius: 6 }, field: { borderRadius: 8 } });
 });
 
 test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to controls and to rows inside Paseo's own cards", () => {

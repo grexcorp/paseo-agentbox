@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DataFolder } from "./data-dir";
+import { messageOf } from "../shared/one-line";
 
 /**
  * Workspaces that get no session until someone allows them, such as ones created from a fork.
@@ -28,7 +29,7 @@ export class UntrustedStore {
       this.loadError = null;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") this.loadError = null;
-      else this.loadError = (error as Error).message;
+      else this.loadError = messageOf(error);
     }
   }
 

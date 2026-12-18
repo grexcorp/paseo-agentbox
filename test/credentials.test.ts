@@ -12,6 +12,7 @@ import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, boundChecked } from "./harness";
+import { messageOf } from "../shared/one-line";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -362,8 +363,8 @@ test("a login never sends a client ID and secret that were not stored together, 
       held = new Set([1, 2, 3, 4, 5, 6].filter((n) => mask & (1 << (n - 1))));
       let done!: () => void;
       saved = new Promise((resolve) => (done = resolve));
-      const login = client.checkLogin().catch((error: Error) => {
-        assert.match(error.message, /do not belong together/, `holding reads ${[...held]}`);
+      const login = client.checkLogin().catch((error: unknown) => {
+        assert.match(messageOf(error), /do not belong together/, `holding reads ${[...held]}`);
       });
       await store.save("new-id-4567", "new-secret-4567");
       done();

@@ -48,6 +48,7 @@ import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 import { SoftPart } from "./soft";
+import { messageOf } from "../shared/one-line";
 
 const GUIDE = "https://github.com/mygrexit/paseo-infisical-agent-vault#set-up";
 
@@ -126,9 +127,9 @@ function clock(iso: string): string {
 /** The page's headline: one word on the pill, the reason or the reach under it. */
 export function headline(
   cat: CatalogResult | undefined,
-  failed: Error | null,
+  failed: string | null,
 ): { label: string; hint: string; tone: Tone; pill: string } {
-  if (failed) return { label: "Cannot ask the plugin", hint: failed.message, tone: "danger", pill: "Error" };
+  if (failed !== null) return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error" };
   if (!cat)
     return { label: "Checking the connection", hint: "Reading the service list...", tone: "muted", pill: "Checking" };
   if (cat.configProblems.length > 0) {
@@ -243,7 +244,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
       const next = await getCatalog({ refresh: true });
       if (latest()) queryClient.setQueryData(CATALOG_KEY, next);
     } catch (error) {
-      if (latest()) toast.error((error as Error).message);
+      if (latest()) toast.error(messageOf(error));
     } finally {
       setRefreshing((n) => n - 1);
     }
@@ -360,7 +361,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const knownProjects = new Set(projectRefs.map((r) => r.id));
   const stale = projectRefs.length > 0 ? Object.keys(values.assignments).filter((id) => !knownProjects.has(id)) : [];
   const cat = catalog.data;
-  const head = headline(cat, catalog.isError ? (catalog.error as Error) : null);
+  const head = headline(cat, catalog.isError ? messageOf(catalog.error) : null);
   // Projects can be listed while the service list fails or is not read yet; the dialog then says why.
   const ready = !!cat && cat.configProblems.length === 0;
   const catalogProblem = cat
@@ -422,7 +423,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                 hint="Projects get their bundles here once Status says Connected"
               />
             ) : catalog.isError ? (
-              <SettingsRow label="Cannot ask the plugin" error={(catalog.error as Error).message} />
+              <SettingsRow label="Cannot ask the plugin" error={messageOf(catalog.error)} />
             ) : (
               <SettingsRow label="Loading..." />
             )}

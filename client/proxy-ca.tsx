@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
+import { messageOf } from "../shared/one-line";
 
 const caKey = (proxyUrl: string, caFile: string) => ["agent-vault", "proxy-ca", proxyUrl, caFile];
 
@@ -36,7 +37,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
         queryClient.setQueryData(caKey(proxyUrl, caFile), next);
         if (input.refresh && next.error) toast.error(next.error);
       } catch (error) {
-        toast.error((error as Error).message);
+        toast.error(messageOf(error));
       } finally {
         setBusy(false);
       }

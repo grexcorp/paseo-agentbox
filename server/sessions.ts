@@ -1,6 +1,6 @@
 import { timeoutSignal } from "./signal";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
-import { LOG_LINE_MAX, logPart } from "../shared/one-line";
+import { LOG_LINE_MAX, logPart, messageOf } from "../shared/one-line";
 import type { ProjectStatus } from "../shared/rpc";
 import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
@@ -272,7 +272,7 @@ export class SessionManager {
       }
       return session;
     } catch (error) {
-      state.lastError = { message: (error as Error).message, at: this.now() };
+      state.lastError = { message: messageOf(error), at: this.now() };
       throw error;
     }
   }
@@ -289,7 +289,7 @@ export class SessionManager {
     try {
       catalog = await source.get(CATALOG_MAX_AGE_MS);
     } catch (error) {
-      throw new VaultUnavailableError(`Cannot read the service catalog: ${(error as Error).message}`);
+      throw new VaultUnavailableError(`Cannot read the service catalog: ${messageOf(error)}`);
     }
     const byName = new Map(catalog.map((s) => [s.name, s]));
     const expanded = expandEntries(entries, catalog);
@@ -337,7 +337,7 @@ export class SessionManager {
       const status = error instanceof InfisicalError ? error.status : null;
       const refused = status !== null && status >= 400 && status < 500 && !GATEWAY_GAVE_UP.has(status);
       if (!refused) this.onUncertainCreate(connection.vault);
-      throw new VaultUnavailableError((error as Error).message);
+      throw new VaultUnavailableError(messageOf(error));
     }
     const ttlMs = settings.sessionTtlHours * 3_600_000;
     const serverExpiry = created.expiresAt ? Date.parse(created.expiresAt) : NaN;
@@ -505,7 +505,7 @@ export class SessionManager {
           }
           return { id: s.id, error: null };
         } catch (error) {
-          return { id: s.id, error: error as Error };
+          return { id: s.id, error };
         }
       }),
     );
@@ -533,7 +533,7 @@ export class SessionManager {
             "identity; otherwise it may stay active until it expires",
         );
       } else {
-        this.log(`could not revoke a session: ${logPart(error.message)}`);
+        this.log(`could not revoke a session: ${logPart(messageOf(error))}`);
       }
     }
     for (const api of handedOver) this.onHandOver(api);

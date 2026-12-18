@@ -1,4 +1,4 @@
-import { logPart } from "../shared/one-line";
+import { logPart, messageOf } from "../shared/one-line";
 import type { Vault } from "./connection";
 import { CONNECTION_REPLACED, InfisicalError } from "./infisical";
 
@@ -137,16 +137,16 @@ export class LeftoverChecks {
         for (const note of covers) check.notes.delete(note);
         if (check.notes.size === 0) this.drop(vault, check);
       })
-      .catch((error: Error) => {
+      .catch((error: unknown) => {
         if (!this.inUse(vault) && cannotLogIn(error)) {
           this.log(
             "could not check for sessions the previous Infisical connection may have left active; they may stay " +
-              `active until they expire: ${logPart(error.message)}`,
+              `active until they expire: ${logPart(messageOf(error))}`,
           );
           this.drop(vault, check);
           return;
         }
-        this.log(`could not check for leftover sessions: ${logPart(error.message)}`);
+        this.log(`could not check for leftover sessions: ${logPart(messageOf(error))}`);
         retry();
       })
       .finally(() => {
@@ -162,7 +162,7 @@ export class LeftoverChecks {
 }
 
 /** The client cannot get an access token again: retired, or its credentials are refused. */
-function cannotLogIn(error: Error): boolean {
+function cannotLogIn(error: unknown): boolean {
   return (
     error instanceof InfisicalError &&
     (error.code === CONNECTION_REPLACED || error.status === 401 || error.status === 403)

@@ -16,6 +16,7 @@ import { SETTINGS_TABS, useNav, type TabId } from "./nav";
 import { useDeviceSetting } from "./settings-store";
 import { headline } from "./settings-screen";
 import { Prose, Tile } from "./visuals";
+import { messageOf } from "../shared/one-line";
 
 type TileId = OverviewTileView["id"] | SbTile["id"];
 
@@ -90,7 +91,7 @@ export function Overview({ theme }: PluginSurfaceProps) {
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
   const claude = useSettings(claudeSettingsDefinition);
   const status = useClaudeStatus();
-  const head = headline(catalog.data, catalog.isError ? (catalog.error as Error) : null);
+  const head = headline(catalog.data, catalog.isError ? messageOf(catalog.error) : null);
   const vault: OverviewTileView = {
     id: "vault",
     title: "Sessions for agents",

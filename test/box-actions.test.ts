@@ -918,8 +918,9 @@ test("B16: while the plugin's stop runs, the action call is rejected before it r
   const stopping = stop();
   const error = await h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" }).then(
     () => assert.fail("the call was answered"),
-    (e: Error) => e,
+    (e: unknown) => e,
   );
+  assert.ok(error instanceof Error, "the call rejects with an Error");
   assert.equal(error.message, "The plugin stopped");
   assert.deepEqual(refusalOf(error, 1), { id: 1, reason: "error", details: "The plugin stopped" });
   await stopping;

@@ -6,7 +6,7 @@ npm run setup         # installs the locked dependencies (npm ci)
 npm run format        # Prettier writes the formatting of the code, JSON and YAML (.prettierrc.json, .prettierignore)
 npm run format:check  # checks the formatting without writing
 npm run typecheck
-npm run lint          # ESLint with no-floating-promises over every file the typecheck sees (eslint.config.mjs)
+npm run lint          # ESLint with its typed rules (eslint.config.mjs) over every file the typecheck sees
 npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
@@ -1094,8 +1094,9 @@ built with allOrNone: outside shared/box-groups.ts, no function in client/ or sh
 the groups" (`test/box-groups.test.ts`); the check of an opened card's edge against the theme's border, with the type
 checker through any name that holds the theme's colours (`themeBorders`, over every client file of the Boxes,
 Connections and Scheduled runs screens' import graph, `importGraph` in `test/source-code.ts`), and L7's card line
-check, which follows a piece or `cardLineColor` under any import name, a namespace import or a const, a name that
-holds the stronger colours, and refuses them handed on, with each file's line taken from the screens' import graphs
+check, which follows a piece, `cardLineColor` or the edges block's functions under any import name, a namespace import
+or a const, a name that holds the stronger colours, and refuses them handed on, with each file's line taken from the
+screens' import graphs
 (`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript checker, also
 through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
 declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker
@@ -1107,9 +1108,10 @@ L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import
 import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
 name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
 client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
-files, and a member or destructured name of what `require()` and `import()` return, to its module,
-and keeps a More line's measures to `client/visuals.tsx` and a pill's and an account mark's to the building blocks,
-so a view sized as a More line anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check
+files, and a member or destructured name of what `require()` and `import()` return, to its module, keeps
+`Animated` to `client/soft.tsx`, the one home that moves a value (L11), and keeps a More line's measures to
+`client/visuals.tsx` and a pill's and an account mark's to the building blocks, so a view sized as a More line
+anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check
 of the threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed
 waits in the tests (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's
@@ -1122,7 +1124,7 @@ N12's check of the screen and its notice (`test/connections.choice.test.ts`); th
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
 the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the plain button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
-function that returns it, and L11's checks of the one home that moves a value, of its five places and that no part
+function that returns it, and L11's checks of its five places and that no part
 that opens stands in a container with a gap (`test/look.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
@@ -1194,10 +1196,13 @@ way.
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,
-  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import
-  allowlist keeps the More line's, the pills' and the account mark's measures to the building blocks, in every form a
-  view sized as a More line took", "L12: the import allowlist gives the More line's measures to client/visuals.tsx
-  alone: another building block that sizes a view as a More line is refused, however it takes the name"
+  an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import allowlist
+  keeps Animated to client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is
+  refused in a screen and in another building block", "L12: a screen reaches no radius and no card line: the raw radii
+  and the line colours are refused in every form, the edges block passes", "L12: the import allowlist keeps the More
+  line's, the pills' and the account mark's measures to the building blocks, in every form a view sized as a More line
+  took", "L12: the import allowlist gives the More line's measures to client/visuals.tsx alone: another building block
+  that sizes a view as a More line is refused, however it takes the name"
   (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
@@ -1238,6 +1243,33 @@ The instances fixed when the rule came: a settings unsubscribe left unhandled in
 **Covered by:**
 
 - the lint rule in `eslint.config.mjs`, run by `npm run check`
+
+### A rejection handler that reads `error.message` of a value that need not be an Error
+
+So a promise that rejects with `undefined`, `null` or a string makes the handler throw itself, and the promise the
+handler returns rejects unhandled
+
+**How it is handled:**
+
+The lint rule `@typescript-eslint/use-unknown-in-catch-callback-variable` stands on error in `eslint.config.mjs`, so
+the parameter of every `.catch` callback and every rejection callback of `.then` is typed `unknown`, and the typecheck
+refuses reading `.message` of it.
+A handler takes the text through one function, `messageOf` in `shared/one-line.ts`: an Error's message or an object's
+text `message`, else the value as text, and it never throws; a log line still passes it through `logPart`.
+A function that shows a failure takes its text, not an Error (`headline` in `client/settings-screen.tsx`, `vaultView` in
+`client/boxes-view.ts`).
+A `catch` block's variable is `unknown` already (`strict`); it is never cast to `Error` to read `.message`, also not
+when it is kept for later (a failed revoke in `server/sessions.ts`, a failed go-on in `server/claude-accounts.ts`).
+The rule does not see such a cast: it is read in review.
+The instances fixed when the rule came: the handlers of `server/plugin.ts`, `server/claude-accounts.ts`,
+`server/claude-store.ts`, `server/leftovers.ts` and `server/proxy-ca.ts`, the reopen toast of `client/claude-screen.tsx`,
+and every `(error as Error).message` in `server/`, `client/` and `scripts/smoke-live.ts`.
+
+**Covered by:**
+
+- the lint rule in `eslint.config.mjs`, run by `npm run check`
+- "messageOf: an Error or an object with a text message gives that message; any other rejection reason gives its
+  text, and none throws" (`test/one-line.test.ts`)
 
 ### A settings write whose failure nobody sees
 

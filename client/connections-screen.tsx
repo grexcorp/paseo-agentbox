@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Animated, PixelRatio, Pressable, Text, View } from "react-native";
+import { PixelRatio, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
@@ -7,7 +7,7 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { sameData } from "../shared/same-data";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { useBoxList } from "./box-list";
-import { accountLineColor, cardLineColor, mapLineColors, openCardEdge, routeLineColor, strongerColors } from "./colors";
+import { accountLineColor, mapLineColors, quietTextColor, routeLineColor } from "./colors";
 import {
   connectionsView,
   type AccountPart,
@@ -61,13 +61,14 @@ import { useSbLists } from "./connections-sheet-reads";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
-import { useGlide } from "./soft";
+import { GlideView, useGlide } from "./soft";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
 import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { CARD_RADIUS, PROJECT_MARK, SMALL_RADIUS } from "./shapes";
+import { CORNERS, cardEdge, openEdge } from "./edges";
+import { PROJECT_MARK } from "./shapes";
 import { typeScale, type TypeScale } from "./type-scale";
 import {
   AccountMark,
@@ -102,7 +103,7 @@ export function ConnectionsScreen(props: PluginSurfaceProps) {
 }
 
 /**
- * The theme, the quiet text a step stronger than the theme's (`strongerColors`), the type scale of Paseo's Interface
+ * The theme, the quiet text a step stronger than the theme's (`quietTextColor`), the type scale of Paseo's Interface
  * size (`typeScale`) and the columns' widths at it (`columns`), for every piece of the tab.
  */
 interface Look {
@@ -179,7 +180,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   // The stronger colours and the widths (at the tab's measured width, for the columns the list shows), worked out once per drawing and handed down with the theme.
   const look: Look = {
     theme,
-    quiet: strongerColors(theme.colors).quietText,
+    quiet: quietTextColor(theme.colors),
     scale,
     widths: columns(scale, width, columnsShown(view.columns)),
   };
@@ -419,9 +420,8 @@ function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress()
         minWidth: 0,
         paddingHorizontal: 14,
         paddingVertical: 12,
-        borderRadius: CARD_RADIUS,
-        borderWidth: 1,
-        borderColor: tile.chosen ? foreground : cardLineColor(theme.colors, "strong"),
+        ...cardEdge(theme, "strong"),
+        ...(tile.chosen ? { borderColor: foreground } : null),
         backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
       })}
     >
@@ -680,7 +680,8 @@ function ProjectLine({
   const { theme, quiet, scale } = look;
   const more = row.more;
   const cols = look.widths[compact ? "compact" : "wide"];
-  const card = PROJECT_CARD[compact ? "compact" : "wide"];
+  const shape = compact ? "compact" : "wide";
+  const card = PROJECT_CARD[shape];
   // The services on a line of their own when the layout says so, and only below a box or an account.
   const below = cols.servicesBelow && (row.box !== null || row.account !== null);
   const title = (
@@ -746,9 +747,7 @@ function ProjectLine({
   return (
     <View
       style={{
-        borderWidth: 1,
-        borderRadius: card.radius,
-        borderColor: row.open ? openCardEdge(theme.colors) : cardLineColor(theme.colors, "strong"),
+        ...(row.open ? openEdge(theme, shape) : cardEdge(theme, "strong", shape)),
         backgroundColor: theme.colors.surface1,
         overflow: "hidden",
       }}
@@ -942,7 +941,7 @@ function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
     <View
       style={{
         flexShrink: 0,
-        borderRadius: SMALL_RADIUS.chip,
+        ...CORNERS.chip,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface2,
@@ -1162,9 +1161,7 @@ function MapPanel({
       style={{
         gap: 14,
         padding: card.paddingX,
-        borderRadius: CARD_RADIUS,
-        borderWidth: 1,
-        borderColor: cardLineColor(theme.colors, "strong"),
+        ...cardEdge(theme, "strong"),
         backgroundColor: theme.colors.surface1,
       }}
     >
@@ -1319,14 +1316,12 @@ function MapLine({ line, color, other }: { line: Route; color: string; other: { 
   const layer = { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" } as const;
   return (
     <>
-      <Animated.View
-        style={{ ...layer, opacity: strength.value.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }}
-      >
+      <GlideView glide={strength} fade={[1, 0]} style={layer}>
         <LinePieces line={faint.line} color={faint.color} />
-      </Animated.View>
-      <Animated.View style={{ ...layer, opacity: strength.value }}>
+      </GlideView>
+      <GlideView glide={strength} style={layer}>
         <LinePieces line={strong.line} color={strong.color} />
-      </Animated.View>
+      </GlideView>
     </>
   );
 }
@@ -1405,10 +1400,7 @@ function MapNodeButton({
   const dim = useGlide(node.dimmed ? 1 : 0);
   const ring = useGlide(node.selected ? 1 : 0);
   return (
-    <Animated.View
-      onLayout={(event) => onPlaced(event.nativeEvent.layout)}
-      style={{ opacity: dim.value.interpolate({ inputRange: [0, 1], outputRange: [1, MAP.dimmed] }) }}
-    >
+    <GlideView glide={dim} fade={[1, MAP.dimmed]} onLayout={(event) => onPlaced(event.nativeEvent.layout)}>
       <Pressable
         role="radio"
         accessibilityLabel={node.accessibilityLabel}
@@ -1422,9 +1414,7 @@ function MapNodeButton({
           minHeight: scale.px(MAP.node.minHeight),
           height: height ?? undefined,
           paddingHorizontal: MAP.node.paddingX,
-          borderRadius: scale.px(MAP.node.radius),
-          borderWidth: 1,
-          borderColor: cardLineColor(theme.colors, "strong"),
+          ...cardEdge(theme, "strong", "node"),
           backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
         })}
       >
@@ -1458,7 +1448,8 @@ function MapNodeButton({
         ) : null}
         {/* The selected node's edge, over its own: an opaque colour, so at rest it is the edge alone. */}
         {node.selected || ring.moving ? (
-          <Animated.View
+          <GlideView
+            glide={ring}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             aria-hidden
@@ -1468,16 +1459,13 @@ function MapNodeButton({
               top: -1,
               right: -1,
               bottom: -1,
-              borderWidth: 1,
-              borderColor: openCardEdge(theme.colors),
-              borderRadius: scale.px(MAP.node.radius),
-              opacity: ring.value,
+              ...openEdge(theme, "node"),
               pointerEvents: "none",
             }}
           />
         ) : null}
       </Pressable>
-    </Animated.View>
+    </GlideView>
   );
 }
 
@@ -1596,9 +1584,7 @@ function MapCardView({
     <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{card.title}</Text>
   );
   const frame = {
-    borderWidth: 1,
-    borderRadius: CARD_RADIUS,
-    borderColor: openCardEdge(theme.colors),
+    ...openEdge(theme),
     backgroundColor: theme.colors.surface1,
     overflow: "hidden" as const,
   };

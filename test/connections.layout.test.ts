@@ -33,12 +33,12 @@ import {
 } from "../client/connections-layout";
 import { connectionsModel } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
-import { ACCOUNT_MARK, MORE_BLEED, MORE_CHEVRON, MORE_GAP, moreLabel } from "../client/shapes";
+import { ACCOUNT_MARK, MORE_BLEED, MORE_CHEVRON, MORE_GAP, moreLabel, PROJECT_CARD_RADIUS } from "../client/shapes";
 import { typeScale, UI_BASE, type TypeScale } from "../client/type-scale";
 import { MAX_ENTRIES } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import { component, INPUTS, inputs, ROUTES } from "./connections.fixtures";
-import { nodesIn, parseSource, propertyName } from "./source-code";
+import { functionIn, initializers, nodesIn, parseSource, printed, propertyName } from "./source-code";
 import { ROOT } from "./sources";
 
 const longest = (words: readonly string[]) => Math.max(...words.map((w) => w.length));
@@ -270,11 +270,13 @@ test("N8: in both layouts the box column fits the longest box word with its dot,
 });
 
 test("each project is its own card shaped like a tall pill: the owner's radii, paddings and height, 8 px apart", () => {
-  assert.deepEqual(PROJECT_CARD.wide, { radius: 22, paddingX: 20, paddingY: 12, minHeight: 60 });
-  assert.deepEqual(PROJECT_CARD.compact, { radius: 20, paddingX: 16, paddingY: 12, minHeight: 60 });
+  assert.deepEqual(PROJECT_CARD.wide, { paddingX: 20, paddingY: 12, minHeight: 60 });
+  assert.deepEqual(PROJECT_CARD.compact, { paddingX: 16, paddingY: 12, minHeight: 60 });
   assert.equal(PROJECT_CARD.gap, 8);
   // Taller than the search field, and round: the radius is at least a third of the height.
-  for (const card of [PROJECT_CARD.wide, PROJECT_CARD.compact]) assert.ok(card.radius * 3 >= card.minHeight);
+  assert.deepEqual(PROJECT_CARD_RADIUS, { wide: 22, compact: 20 });
+  for (const shape of ["wide", "compact"] as const)
+    assert.ok(PROJECT_CARD_RADIUS[shape] * 3 >= PROJECT_CARD[shape].minHeight, shape);
 });
 
 /** The pages the list is seen at wide: the narrowest wide one, then the common widths that are wide at this scale. */
@@ -608,7 +610,9 @@ test("N8: the alignment above is the screen's own: the wide row's padding and a 
     component("ProjectLine"),
     /<View\s+style=\{\{\s*flexDirection: "row",\s*alignItems: "center",\s*gap: cols\.gap,\s*paddingHorizontal: card\.paddingX,\s*paddingVertical: card\.paddingY,\s*minHeight: card\.minHeight,?\s*\}\}\s*>/,
   );
-  assert.match(component("ProjectLine"), /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
+  const project = functionIn("client/connections-screen.tsx", "ProjectLine");
+  assert.deepEqual(initializers(project, "shape").map(printed), ['compact ? "compact" : "wide"']);
+  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_CARD[shape]"]);
   assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
   assert.deepEqual(at(facts, "Facts", "marginHorizontal"), ["inset"]);
   assert.deepEqual(at(facts, "FactLine", "marginHorizontal"), ["-MORE_BLEED"]);

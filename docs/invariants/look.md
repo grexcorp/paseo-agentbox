@@ -69,19 +69,29 @@ Its words live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 ### L3
 
 Every rectangular card, tile, notice and the map card has the radius `CARD_RADIUS` (8 px); a project's own card keeps
-`PROJECT_CARD`'s radii, a pill is fully round (9999), a map node keeps `MAP.node.radius`.
+`PROJECT_CARD_RADIUS` (22 px wide, 20 px compact), a pill is fully round (9999), a map node keeps `MAP_NODE_RADIUS`.
+The raw radii live in `client/shapes.ts`, which only the building blocks reach (L12): a card, a tile, a notice, the map
+card, a project's card and a map node take their edge from the edges block (`cardEdge`, `openEdge` in
+`client/edges.ts`), and a small shape a screen draws (a chip, a tick's box, a field's corners) its corners from its
+`CORNERS`.
 No radius in `client/` is written by hand: a small shape (a dot, a mark, a radio, a meter's track, a chip, a text field)
 takes its radius by name from `SMALL_RADIUS`, a map line its own; a shape that grows with the text (an account's mark, a
 radio's ring, a map node) takes the type scale's `px` of its named radius.
-The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`, `PROJECT_CARD`'s
-radii, `MAP.node.radius`, `SMALL_RADIUS.*`, a map line's `MAP.line.strong` and corner `Piece.size`, 9999, and
-`TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text.
+The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`,
+`PROJECT_CARD_RADIUS.*`, `MAP_NODE_RADIUS`, `SMALL_RADIUS.*`, a map line's `MAP.line.strong` and corner `Piece.size`,
+9999, and `TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text. It
+stays beside the allowlist: an import list cannot refuse a radius written as a number.
 
 **Test:**
 
 - "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written"
 - "L3: every card, tile, notice and the map card has the one radius of 8; a project card, a pill and a map node keep
   their own, small shapes are named"
+- In `test/visuals.test.ts`: "L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme
+  and Interface size: 8 in the tab's line or an opened card's edge, a project card's 22 and 20, a map node's 18 grown
+  with the text"
+- In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
+  colours are refused in every form, the edges block passes"
 
 ### L4
 
@@ -149,7 +159,12 @@ Connections, Scheduled runs, Messages) and the threads screen; every plugin card
 A tab is its screen's import graph: a client file only the strong tabs' screens reach, however deep, is theirs (a new
 file `boxes-screen.tsx` imports counts as Boxes), one only the other screens reach takes Paseo's border, and one both
 reach is shared and takes the tab's line as its `lines` prop.
-A card piece and `cardLineColor` count under any import name, a namespace import or a const that stands for them.
+Screens take a card's line only through the building blocks: the card pieces, and the edges block's `cardEdge` and
+`cardDivider` (the line as their second argument) and `openEdge` (an opened card's edge); `cardLineColor`,
+`openCardEdge` and the stronger colours are for the blocks alone (L12), and a screen's quiet text is `quietTextColor`.
+A card piece, `cardLineColor` and the edges block's functions count under any import name, a namespace import or a
+const that stands for them. The check stays beside the allowlist: a line named by a literal (`"strong"` in a tab of
+Paseo's border) is no import.
 The stronger colours' line, also through a name that holds them, and an opened card's edge are read only in a strong
 tab; elsewhere the stronger colours handed on (an argument, a return, a property) are refused as untraceable.
 No client file of the Boxes, Connections, Scheduled runs, Messages and threads screens' import graph draws a card edge
@@ -164,7 +179,11 @@ in the theme's border by hand, found with the type checker through any name that
   card line only in Boxes, Connections, Scheduled runs, Messages and the threads screen, Paseo's border on the plugin's
   cards in every other tab", "the card line check finds the theme's border however it is written, and only the theme's",
   "the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to
-  controls and to rows inside Paseo's own cards"
+  controls and to rows inside Paseo's own cards", "L3, L7: the edges block gives each card the radius and line it had,
+  in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a project card's 22 and 20, a
+  map node's 18 grown with the text"
+- In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
+  colours are refused in every form, the edges block passes"
 
 ### L8
 
@@ -252,9 +271,10 @@ More at Connection settings in the Agent Vault tab, and on the Connections map a
 others and each line's strength. Dialogs, the sheet, the folding sections of Scheduled runs and the threads screen
 change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
-0 and 1) hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as
-`Easing.out(Easing.cubic)`, only height and opacity, never on the native driver. Under the system's
-Reduce Motion every move takes 0 ms (`AccessibilityInfo`, read once for every user and followed on a change).
+0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
+hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
+only height and opacity, never on the native driver. Under the system's Reduce Motion every move takes 0 ms
+(`AccessibilityInfo`, read once for every user and followed on a change).
 The open or closed state flips at once; only the drawing follows. A move ends exactly at its target, and at rest a part
 is drawn as without a move: open with no height or opacity set, closed not drawn at all. A second click during a move
 turns it back from where it stands, at the same speed. The opened height is the content's own, measured, so it follows
@@ -268,9 +288,9 @@ closing ends without a jump and nothing above the part moves.
   Easing.out(Easing.cubic)", "L11: under Reduce Motion every move takes 0 ms and stands at its target at once", "L11: a
   move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", "L11: a
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
-- in `test/look.test.ts`: "L11: the soft transitions have one home: only client/soft.tsx moves a value, with
-  client/motion.ts's length and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open
-  and close as a SoftPart, not at once", "L11: an own group of the Boxes tab opens and closes softly, the folding
+- in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
+  and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", "L11: an
+  own group of the Boxes tab opens and closes softly, the folding
   sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
   close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
   strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
@@ -288,8 +308,11 @@ module), however a name is taken: renamed, by default, as a namespace or its mem
 client file, or from what `require()` or `import()` returns, as a member or destructured (in place, through a variable
 set from it, or in the callback of `import().then`). A value handed on under a name of its own (`const P = Path`) is
 counted at the file that imports it. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
-`<path>`): the client draws with plain views. The lists hold today's imports; narrowing them is how a screen loses a raw
-value.
+`<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
+`client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
+no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
+no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
+`openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`.
 The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`, `MORE_CHEVRON`, `MORE_BLEED`) are
 `client/visuals.tsx`'s alone, not even another building block's; a pill's colours (`pillColors`) and an account's mark
 (`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
@@ -303,7 +326,10 @@ map line as `accountLineColor` and the room of its mark as `accountMarkRoom`.
   group's allowlist names, and none draws with SVG", "L12: the import allowlist finds a name or module a screen may
   not use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by
   require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported (for an
-  element too), renamed, required or loaded, an intrinsic svg element", "L12: the import allowlist keeps the More
-  line's, the pills' and the account mark's measures to the building blocks, in every form a view sized as a More line
-  took", "L12: the import allowlist gives the More line's measures to client/visuals.tsx alone: another building block
-  that sizes a view as a More line is refused, however it takes the name"
+  element too), renamed, required or loaded, an intrinsic svg element", "L12: the import allowlist keeps Animated to
+  client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is refused in a screen and
+  in another building block", "L12: a screen reaches no radius and no card line: the raw radii and the line colours
+  are refused in every form, the edges block passes", "L12: the import allowlist keeps the More line's, the pills' and
+  the account mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the
+  import allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a
+  view as a More line is refused, however it takes the name"

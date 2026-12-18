@@ -324,16 +324,37 @@ function usesIn(
   return uses;
 }
 
+/**
+ * Names one file alone may use, inside what its group allows: the one home of a job. `Animated` moves a value, so only
+ * `client/soft.tsx` (`SoftPart`, `useGlide`, `GlideView`) takes it, with client/motion.ts's length and curve (L11).
+ * The More line's measures are `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other
+ * building block sizes a view as one.
+ */
+const ONE_HOME: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "react-native": { Animated: "client/soft.tsx" },
+  "client/shapes.ts": {
+    MORE_BLEED: "client/visuals.tsx",
+    MORE_CHEVRON: "client/visuals.tsx",
+    MORE_GAP: "client/visuals.tsx",
+    MORE_LABEL: "client/visuals.tsx",
+    MORE_LINE: "client/visuals.tsx",
+    moreLabel: "client/visuals.tsx",
+  },
+};
+
 /** What `file` uses that `group` may not, as `file:line: module` or `file:line: module: name`. */
 function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): string[] {
   const allowed = ALLOWED[group];
-  const own = relative(CLIENT, file.fileName);
+  const path = relative(ROOT, file.fileName);
+  const elsewhere = (module: string, name: string) => {
+    const home = ONE_HOME[module]?.[name];
+    return home !== undefined && home !== path;
+  };
   return usesIn(program, file)
     .filter(({ module, name }) =>
       name === null
         ? !Object.hasOwn(allowed, module)
-        : !(allowed[module]?.includes(name) ?? false) ||
-          Object.entries(ONE_FILE).some(([home, names]) => home !== own && (names[module]?.includes(name) ?? false)),
+        : !(allowed[module]?.includes(name) ?? false) || elsewhere(module, name),
     )
     .map(
       ({ node, module, name }) =>
@@ -357,6 +378,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "clock.ts",
     "colors.ts",
     "count.ts",
+    "edges.ts",
     "motion.ts",
     "route-pill.tsx",
     "shapes.ts",
@@ -443,7 +465,16 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useState",
       "useSyncExternalStore",
     ],
-    "react-native": ["AccessibilityInfo", "ActivityIndicator", "Animated", "Pressable", "Text", "View", "ViewStyle"],
+    "react-native": [
+      "AccessibilityInfo",
+      "ActivityIndicator",
+      "Animated",
+      "Pressable",
+      "Text",
+      "View",
+      "ViewProps",
+      "ViewStyle",
+    ],
     "client/claude-view.ts": ["Mark"],
     "client/colors.ts": [
       "ButtonKind",
@@ -454,11 +485,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "dotColor",
       "markColors",
       "meterColor",
+      "openCardEdge",
       "pillColors",
       "stateWordColor",
       "strongerColors",
     ],
     "client/connections-list.ts": ["RoutePill"],
+    "client/edges.ts": ["cardDivider", "cardEdge"],
     "client/motion.ts": ["glideFrom", "motionEasing", "partLook"],
     "client/sb-routes.ts": ["ROUTE_WORDS"],
     "client/settings-store.ts": ["useVaultSettings"],
@@ -466,11 +499,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ACCOUNT_MARK",
       "BUTTON",
       "CARD_RADIUS",
+      "MAP_NODE_RADIUS",
       "MORE_BLEED",
       "MORE_CHEVRON",
       "MORE_GAP",
       "MORE_LINE",
       "PHONE_MAX",
+      "PROJECT_CARD_RADIUS",
       "PROJECT_MARK",
       "SMALL_RADIUS",
       "moreLabel",
@@ -592,7 +627,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
     react: ["ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
-    "react-native": ["Animated", "PixelRatio", "Pressable", "Switch", "Text", "View"],
+    "react-native": ["PixelRatio", "Pressable", "Switch", "Text", "View"],
     zod: ["z"],
     "client/box-groups-dialogs.ts": [
       "MoveChoice",
@@ -650,16 +685,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/clock.ts": ["clock", "dayClock"],
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
-    "client/colors.ts": [
-      "ButtonKind",
-      "Tone",
-      "accountLineColor",
-      "cardLineColor",
-      "mapLineColors",
-      "openCardEdge",
-      "routeLineColor",
-      "strongerColors",
-    ],
+    "client/colors.ts": ["ButtonKind", "Tone", "accountLineColor", "mapLineColors", "quietTextColor", "routeLineColor"],
     "client/connection-test.tsx": ["connectionTestRows", "useConnectionTest"],
     "client/connections-choice.ts": ["ConnectionsView", "VIEWS", "shownView"],
     "client/connections-layout.ts": [
@@ -751,6 +777,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/count.ts": ["count"],
     "client/credentials.tsx": ["CredentialsCard", "useCredentialStatus"],
     "client/dialog-write.ts": ["useDialogWrite"],
+    "client/edges.ts": ["CORNERS", "cardDivider", "cardEdge", "openEdge"],
     "client/draft.ts": [
       "Draft",
       "DraftState",
@@ -876,8 +903,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "resetOffered",
       "updateChanged",
     ],
-    "client/shapes.ts": ["CARD_RADIUS", "PROJECT_MARK", "SMALL_RADIUS", "accountMarkRoom"],
-    "client/soft.tsx": ["SoftPart", "useGlide"],
+    "client/shapes.ts": ["PROJECT_MARK", "accountMarkRoom"],
+    "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
     "client/type-scale.ts": ["TypeScale", "typeScale"],
     "client/ui-texts.ts": ["SUMMARY_TEXTS", "asWritten", "titleCase"],
@@ -1030,6 +1057,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "shared/first-by.ts": ["firstBy"],
     "shared/hosts.ts": ["HostIndex"],
+    "shared/one-line.ts": ["messageOf"],
     "shared/outside-text.ts": ["withoutTrailing"],
     "shared/paseo-values.ts": ["modelRef", "paseoTime", "splitModelRef"],
     "shared/rpc.ts": [
@@ -1144,29 +1172,18 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
   },
 };
 
-/**
- * Names that one file of its group alone may use, by that file's name in `client/`: the More line's measures are
- * `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other building block sizes a view
- * as one.
- */
-const ONE_FILE: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  "visuals.tsx": {
-    "client/shapes.ts": ["MORE_BLEED", "MORE_CHEVRON", "MORE_GAP", "MORE_LABEL", "MORE_LINE", "moreLabel"],
-  },
-};
-
 /** The client's script files (any `sourcesIn` reads, not only those of the program) in no group or in more than one. */
 function ungrouped(files: readonly string[]): string[] {
   const all = Object.values(GROUPS).flat();
   return files.filter((file) => all.filter((f) => f === file).length !== 1);
 }
 
-/** Each source held as a file of its own beside the client's, in one program, and what screens may not use in each. */
-function refusedIn(bodies: ReadonlyArray<readonly [string, string]>): string[][] {
+/** Each source held as a file of its own beside the client's, in one program, and what `group` may not use in each. */
+function refusedIn(bodies: ReadonlyArray<readonly [string, string]>, group: Group = "screens"): string[][] {
   const files = bodies.map(([name, code]) => [join(CLIENT, name), code] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) =>
-    usesOutside(program, program.getSourceFile(path)!, "screens").map((f) => f.replace(/^[^:]*:\d+: /, "")),
+    usesOutside(program, program.getSourceFile(path)!, group).map((f) => f.replace(/^[^:]*:\d+: /, "")),
   );
 }
 
@@ -1313,6 +1330,99 @@ test("L12: the import allowlist refuses SVG in every form: react-native-svg impo
   );
   for (const group of Object.keys(ALLOWED) as Group[])
     assert.ok(!Object.hasOwn(ALLOWED[group], "react-native-svg") && !Object.hasOwn(ALLOWED[group], INTRINSIC), group);
+});
+
+test("L12: the import allowlist keeps Animated to client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is refused in a screen and in another building block", () => {
+  const moves = ["timing", "spring", "decay", "parallel", "sequence", "stagger", "loop", "delay"];
+  const cases: Array<[string, string, string]> = [
+    // The forms of the old L11 move check: an Animated move started, React Native's Easing named.
+    ...moves.map((move): [string, string, string] => [
+      `move-${move}.tsx`,
+      `import { Animated } from "react-native";\nexport const a = Animated.${move};\n`,
+      "react-native: Animated",
+    ]),
+    [
+      "easing.tsx",
+      `import { Easing } from "react-native";\nexport const a = Easing.out(Easing.cubic);\n`,
+      "react-native: Easing",
+    ],
+    // Beyond what the old check read: renamed, by a namespace's member, required.
+    [
+      "renamed.tsx",
+      `import { Animated as A } from "react-native";\nexport const a = A.timing;\n`,
+      "react-native: Animated",
+    ],
+    [
+      "member.tsx",
+      `import * as rn from "react-native";\nexport const a = rn["Animated"].spring;\n`,
+      "react-native: Animated",
+    ],
+    ["required.tsx", `export const a = require("react-native").Animated.decay;\n`, "react-native: Animated"],
+  ];
+  for (const group of ["screens", "blocks"] as const) {
+    const found = refusedIn(
+      cases.map(([name, code]) => [name, code]),
+      group,
+    );
+    assert.deepEqual(
+      cases.flatMap(([name, , refused], i) =>
+        found[i]!.includes(refused) ? [] : [`${group} ${name}: ${found[i]!.join(", ")}`],
+      ),
+      [],
+    );
+  }
+});
+
+test("L12: a screen reaches no radius and no card line: the raw radii and the line colours are refused in every form, the edges block passes", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "card-radius.tsx",
+      `import { CARD_RADIUS } from "./shapes";\nexport const a = CARD_RADIUS;\n`,
+      "client/shapes.ts: CARD_RADIUS",
+    ],
+    [
+      "small-radius.tsx",
+      `import { SMALL_RADIUS as R } from "./shapes";\nexport const a = R.chip;\n`,
+      "client/shapes.ts: SMALL_RADIUS",
+    ],
+    [
+      "project-radius.tsx",
+      `import * as shapes from "./shapes";\nexport const a = shapes["PROJECT_CARD_RADIUS"].wide;\n`,
+      "client/shapes.ts: PROJECT_CARD_RADIUS",
+    ],
+    ["node-radius.tsx", `export const a = require("./shapes").MAP_NODE_RADIUS;\n`, "client/shapes.ts: MAP_NODE_RADIUS"],
+    [
+      "card-line.tsx",
+      `import { cardLineColor as edge } from "./colors";\nexport const a = edge;\n`,
+      "client/colors.ts: cardLineColor",
+    ],
+    [
+      "open-edge.tsx",
+      `export const a = import("./colors").then(({ openCardEdge }) => openCardEdge);\n`,
+      "client/colors.ts: openCardEdge",
+    ],
+    [
+      "stronger.tsx",
+      `export const a = async () => (await import("./colors")).strongerColors;\n`,
+      "client/colors.ts: strongerColors",
+    ],
+    ["edge-again.tsx", `export { CARD_RADIUS as R } from "./shapes";\n`, "client/shapes.ts: CARD_RADIUS"],
+  ];
+  assert.deepEqual(
+    refusedIn([
+      [
+        "edges-allowed.tsx",
+        `import { CORNERS, cardDivider, cardEdge, openEdge } from "./edges";\nimport { quietTextColor } from "./colors";\n` +
+          `export const a = [CORNERS.chip, cardDivider, cardEdge, openEdge, quietTextColor];\n`,
+      ],
+    ]),
+    [[]],
+  );
+  const found = refusedIn(cases.map(([name, code]) => [name, code]));
+  assert.deepEqual(
+    cases.flatMap(([name, , refused], i) => (found[i]!.includes(refused) ? [] : [`${name}: ${found[i]!.join(", ")}`])),
+    [],
+  );
 });
 
 /**

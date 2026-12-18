@@ -20,7 +20,6 @@ import {
 import {
   ACCOUNT_MARK,
   BUTTON,
-  CARD_RADIUS,
   MORE_BLEED,
   MORE_CHEVRON,
   MORE_GAP,
@@ -30,6 +29,7 @@ import {
   PROJECT_MARK,
   SMALL_RADIUS,
 } from "./shapes";
+import { cardDivider, cardEdge } from "./edges";
 import { typeScale, type TypeScale } from "./type-scale";
 import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
 import { SoftPart } from "./soft";
@@ -737,9 +737,7 @@ export function Tile({
         alignItems: "center",
         gap: 12,
         padding: ROW_PADDING,
-        borderWidth: 1,
-        borderColor: cardLineColor(theme.colors, lines),
-        borderRadius: CARD_RADIUS,
+        ...cardEdge(theme, lines),
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
       })}
     >
@@ -980,7 +978,7 @@ export function Choice({
 /**
  * A settings card outlined in the danger color, for state that is lost unless the user acts, such
  * as unsaved changes, or in the warning color for something that needs a look. Rows inside get
- * dividers in the tab's card line (`cardLineColor`).
+ * dividers in the tab's card line (`cardDivider`).
  */
 export function AttentionCard({
   theme,
@@ -994,14 +992,17 @@ export function AttentionCard({
   tone?: "danger" | "warning" | "neutral";
   children: ReactNode;
 }) {
-  const line = cardLineColor(theme.colors, lines);
+  const edge = cardEdge(theme, lines);
   return (
     <View
       style={{
-        borderWidth: 1,
+        ...edge,
         borderColor:
-          tone === "danger" ? theme.colors.statusDanger : tone === "warning" ? theme.colors.statusWarning : line,
-        borderRadius: CARD_RADIUS,
+          tone === "danger"
+            ? theme.colors.statusDanger
+            : tone === "warning"
+              ? theme.colors.statusWarning
+              : edge.borderColor,
         overflow: "hidden",
         backgroundColor: theme.colors.surface1,
       }}
@@ -1009,7 +1010,7 @@ export function AttentionCard({
       {Children.toArray(children).map((child, index) => (
         <View
           key={isValidElement(child) && child.key !== null ? child.key : index}
-          style={index ? { borderTopWidth: 1, borderTopColor: line } : undefined}
+          style={index ? cardDivider(theme, lines) : undefined}
         >
           {child}
         </View>
