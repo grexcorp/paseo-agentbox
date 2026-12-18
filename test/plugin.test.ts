@@ -551,10 +551,12 @@ function insideFunction(node: ts.Node, name: string): boolean {
 
 /**
  * Whether a log text only places values through `logPart`: a string, a template whose every value is a
- * `logPart(...)` call or such a text itself, a choice between two such texts, or two joined with `+`.
+ * `logPart(...)` call or such a text itself, a choice between two such texts, or two joined with `+`; or a
+ * `logLine` template of server/log-text.ts, whose values the typecheck holds to its builders (`LogText`).
  */
 function placesValuesThroughLogPart(node: ts.Expression): boolean {
   if (ts.isStringLiteralLike(node)) return true;
+  if (ts.isTaggedTemplateExpression(node)) return ts.isIdentifier(node.tag) && node.tag.text === "logLine";
   if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
   if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "logPart";
   if (ts.isTemplateExpression(node))
@@ -658,14 +660,20 @@ function isGlobalObject(node: ts.Node): boolean {
   return ts.isIdentifier(node) && ["globalThis", "global"].includes(node.text);
 }
 
-/** Whether the identifier `logPart` here declares or imports something other than the one in shared/one-line.ts. */
-function isOtherLogPart(node: ts.Identifier): boolean {
+/** The builders a log text may place values through, each with the module that is its one home. */
+const LOG_BUILDERS: Readonly<Record<string, { file: string; module: RegExp }>> = {
+  logPart: { file: "shared/one-line.ts", module: /\/one-line$/ },
+  logLine: { file: "server/log-text.ts", module: /\/log-text$/ },
+};
+
+/** Whether the identifier `name`, a builder of `LOG_BUILDERS`, here declares or imports another than its home's. */
+function isOtherBuilder(node: ts.Identifier, name: string): boolean {
   const p = node.parent;
   if (ts.isImportSpecifier(p) && p.name === node) {
     const from = p.parent.parent.parent.moduleSpecifier;
     return (
-      !(ts.isStringLiteral(from) && /\/one-line$/.test(from.text)) ||
-      (p.propertyName !== undefined && p.propertyName.text !== "logPart")
+      !(ts.isStringLiteral(from) && LOG_BUILDERS[name]!.module.test(from.text)) ||
+      (p.propertyName !== undefined && p.propertyName.text !== name)
     );
   }
   return (
@@ -957,7 +965,12 @@ function logRuleBreaks(file: string, code: string): string[] {
   for (const node of nodesIn(source)) {
     const at = () => `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
     if (reachesOutput(file, node)) found.push(at());
-    if (ts.isIdentifier(node) && node.text === "logPart" && file !== "shared/one-line.ts" && isOtherLogPart(node))
+    if (
+      ts.isIdentifier(node) &&
+      Object.hasOwn(LOG_BUILDERS, node.text) &&
+      file !== LOG_BUILDERS[node.text]!.file &&
+      isOtherBuilder(node, node.text)
+    )
       found.push(at());
     if (!file.startsWith("server/") || file.startsWith("server/switchboard/") || !ts.isCallExpression(node)) continue;
     const callee = node.expression;
@@ -1020,6 +1033,13 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks('import { logPart } from "./other";'), 1);
   assert.equal(breaks('import { oneLine as logPart } from "../shared/one-line";'), 1);
   assert.equal(breaks("export function logPart(x) { return x; }", "shared/one-line.ts"), 0);
+  // A logLine template of server/log-text.ts passes, its values held by the typecheck; one of its own does not.
+  assert.equal(breaks('import { logLine } from "./log-text"; log(logLine`a ${outside(x)} b ${y}`);'), 0);
+  assert.equal(breaks("log(line`a ${x}`);"), 1);
+  assert.equal(breaks("function logLine(s, ...v) { return s; } log(logLine`a ${x}`);"), 1);
+  assert.equal(breaks('import { logLine } from "./other";'), 1);
+  assert.equal(breaks('import { oneLine as logLine } from "../shared/one-line";'), 1);
+  assert.equal(breaks("export function logLine(s) { return s; }", "server/log-text.ts"), 0);
   // The console, by any way to it.
   assert.equal(breaks('console.error("a");'), 1);
   assert.equal(breaks("const { log: say } = console;"), 1);

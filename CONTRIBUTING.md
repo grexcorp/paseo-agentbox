@@ -651,7 +651,8 @@ The Switchboard part uses the same rule: its modules log only through `log` in `
 hands it to the sink.
 A source check fails on any other way to the console or the process's output in the daemon's code (by name, through
 the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see)
-and on a value a `log` call outside `server/switchboard/` places without `logPart`.
+and on a value a `log` call outside `server/switchboard/` places without `logPart`, unless its text is a `logLine`
+template of `server/log-text.ts`, whose values the typecheck holds to its builders.
 Children are an allowlist, not a list of bad forms: the shipped code imports only the Node built-ins and the packages
 it uses (Paseo's server SDK, whose helpers start programs, only for its types), so `child_process` only in
 `server/child-run.ts`, only as `spawn` with an explicit `stdio` of `"ignore"` and `"pipe"` (the child process contract

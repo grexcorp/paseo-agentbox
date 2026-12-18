@@ -76,7 +76,9 @@ never the process; so no starter of children is within reach outside `server/chi
 (`eval`, `Function`, `process.getBuiltinModule`).
 Outside `server/switchboard/` (which builds its lines in `server/switchboard/texts.ts`), every value a `log` call in
 `server/` places in its text goes through `logPart`, the one from `shared/one-line.ts` (no other declaration or import
-of that name passes): a template's every value is a `logPart(...)` call, or a choice between two such texts.
+of that name passes): a template's every value is a `logPart(...)` call, or a choice between two such texts; or the
+text is a `logLine` template of `server/log-text.ts` (likewise no other declaration or import of that name passes),
+whose values the typecheck holds to that module's builders (`LogText`).
 A message handed to `log` whole, by its name, is put on one line by the sink.
 *Narrowed:* the check reads names and literals, not values or types, and guards against the usual ways to write the
 thing by mistake, not against hostile code (CONTRIBUTING.md, "Known classes"), so a way to the output known only at run
