@@ -211,8 +211,8 @@ messages service are refused the same way.
   the job is turned off"
 - "the switch, the push language and the messages service: each a change of the document as saved, refused while the job
   is turned off"
-- "one write at a time in the Messages tab: every write of the document runs inside the tab's one runner, so no control
-  writes beside another"
+- the lint rule `invariant/mt5-one-write` ([lint-rules/mt5-one-write.mjs](../../lint-rules/mt5-one-write.mjs)): every
+  write of the document runs inside the tab's one runner, so no control writes beside another
 
 ### MT6
 

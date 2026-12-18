@@ -54,8 +54,8 @@ document.
 
 - "a messages document past a cap is refused as a whole before any item of it is read"
 - "a huge messages document is refused at the cost of listing its keys: 200k pairs, 200k projects, 200k confirmed", and
-  in `test/caps.test.ts` "the settings documents cap their lists and records only through shared/capped.ts, which checks
-  the cap first" with "the caps source check sees a list, record or cap written by hand in any of the usual forms"
+  the lint rule `invariant/sb2-r1-caps` ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)), run by
+  `npm run lint`
 
 ### SB3
 
