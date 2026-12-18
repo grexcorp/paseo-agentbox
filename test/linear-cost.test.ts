@@ -84,7 +84,21 @@ test("a cost check passes linear and n log n work and fails quadratic work, nami
   checkWorks();
   assert.throws(
     () => linearOnLongList("a walk per item", "items", [1_000, 10_000], numbers, quadratic),
-    /^AssertionError.*a walk per item: [\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over the bound of [\d.]+ ms/,
+    /^AssertionError.*a walk per item: (stopped after )?[\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over the bound of [\d.]+ ms/,
+  );
+});
+
+/** Linear on 1,000 items and never done on more: code slower than any power of the list's length. */
+const endless = (list: Float64Array): number => {
+  let sum = linear(list);
+  while (list.length > 1_000) sum++;
+  return sum;
+};
+
+test("a cost check stops a size at its deadline, so code slower than quadratic fails in seconds, not hours", () => {
+  assert.throws(
+    () => linearOnLongList("an endless walk", "items", [1_000, 10_000], numbers, endless),
+    /^AssertionError.*an endless walk: stopped after [\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over the bound of [\d.]+ ms/,
   );
 });
 

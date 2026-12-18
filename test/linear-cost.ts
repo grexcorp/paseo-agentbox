@@ -2,7 +2,7 @@
 // (docs/classes/more-than-linear-work.md).
 import assert from "node:assert/strict";
 import { setFlagsFromString } from "node:v8";
-import { runInNewContext } from "node:vm";
+import { Script, createContext, runInNewContext } from "node:vm";
 
 /**
  * V8's full garbage collection, without `--expose-gc` on the command line: the flag set at run time exposes `gc` in a
@@ -73,6 +73,40 @@ export function workMs(run: () => unknown): number {
  */
 const PRECISION_MS = 2;
 
+/** The context `withinDeadline` runs a work in, and the script that calls it there. */
+const watchdog = createContext({ run: (): unknown => undefined });
+const callRun = new Script("run()");
+
+/**
+ * What `run` returns, or `undefined` when it is still at work after `deadlineMs` on the clock: then V8 stops it from a
+ * watchdog thread (`vm`'s `timeout`), which also stops a function called from the context, as the work of a cost check
+ * is. Synchronous work cannot be stopped from its own thread by a timer, and code slower than quadratic would run for
+ * hours at a large size.
+ */
+function withinDeadline<R>(deadlineMs: number, run: () => R): R | undefined {
+  if (deadlineMs === Infinity) return run();
+  watchdog.run = run;
+  try {
+    return callRun.runInContext(watchdog, { timeout: Math.ceil(deadlineMs) }) as R;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return undefined;
+    throw error;
+  } finally {
+    watchdog.run = () => undefined;
+  }
+}
+
+/**
+ * How long on the clock a timed stretch on a larger list may run before it is stopped (`withinDeadline`), with its
+ * time over `bound` (milliseconds of work): twice the bound and the precision stretch (a stretch runs `PRECISION_MS`
+ * and up to one run more), and the CPU clock's grain. The clock runs on while the thread waits for a core, so the
+ * deadline leaves linear work, a third of the bound, room for a neighbour holding the core half the time; and a stretch
+ * stopped at it took at least twice the bound, so it fails a quadratic work clearly, not by a hair.
+ */
+function deadlineOver(bound: number): number {
+  return 2 * (bound + PRECISION_MS) + CPU_GRAIN_MS;
+}
+
 /** The milliseconds of work one run of `run` does, repeated until the stretch reaches `PRECISION_MS`. */
 function msPerRun(run: () => unknown): number {
   let runs = 0;
@@ -98,7 +132,16 @@ export function growthBound(ratio: number): number {
 }
 
 /** What `overGrowth` found at the first size whose time grew over the bound. */
-export type Overgrowth = { small: number; smallMs: number; large: number; largeMs: number; bound: number };
+export type Overgrowth = {
+  small: number;
+  smallMs: number;
+  large: number;
+  /** The time at the larger size; `Infinity` when it was stopped at its deadline. */
+  largeMs: number;
+  bound: number;
+  /** The deadline the larger size was stopped at (milliseconds on the clock), or null when it ran to its end. */
+  stoppedAfterMs: number | null;
+};
 
 /**
  * The first size of `sizes` at which `work` on `list(n)` takes more time than `growthBound` allows over the smallest
@@ -134,35 +177,44 @@ export function overGrowth<T>(
   );
   assert.ok(largest >= 10 * small, `sizes ${sizes.join(", ")}: the largest at least ten times the smallest`);
   const first = list(small);
-  /** The best of up to `tries` timings on `made`, stopping at the first within `bound`. */
-  const timedAt = (made: T, bound: number, tries = 3): number => {
+  /**
+   * The best of up to `tries` timings on `made`, stopping at the first within `bound`. On a larger size, the untimed
+   * run and the timed stretch each stop at the bound's deadline (`deadlineOver`); a stopped try counts as `Infinity`,
+   * over any bound, and is tried again as a time over the bound is. The smallest size runs to its end (`Infinity`).
+   */
+  const timedAt = (made: T, bound: number, tries = 3, deadline = deadlineOver(bound)): number => {
     let ms = Infinity;
     for (let i = 0; i < tries && ms > bound; i++) {
       beforeTry();
-      work(made);
-      ms = Math.min(
-        ms,
-        msPerRun(() => work(made)),
-      );
+      if (withinDeadline(deadline, () => (work(made), true)) === undefined) continue;
+      ms = Math.min(ms, withinDeadline(deadline, () => msPerRun(() => work(made))) ?? Infinity);
     }
     return ms;
   };
-  let smallMs = timedAt(first, 0, 1);
+  let smallMs = timedAt(first, 0, 1, Infinity);
+  const over = (large: number, largeMs: number, bound: number): Overgrowth => ({
+    small,
+    smallMs,
+    large,
+    largeMs,
+    bound,
+    stoppedAfterMs: largeMs === Infinity ? Math.ceil(deadlineOver(bound)) : null,
+  });
   const timed: Array<{ large: number; made: T; largeMs: number }> = [];
   for (const large of larger) {
     const made = list(large);
     const bound = smallMs * growthBound(large / small);
     const largeMs = timedAt(made, bound);
-    if (largeMs > bound) return { small, smallMs, large, largeMs, bound };
+    if (largeMs > bound) return over(large, largeMs, bound);
     timed.push({ large, made, largeMs });
   }
   // Once more at the smallest size, now that the larger ones have run the work long enough to compile it at its best.
-  smallMs = Math.min(smallMs, timedAt(first, 0, 2));
+  smallMs = Math.min(smallMs, timedAt(first, 0, 2, Infinity));
   for (const { large, made, largeMs } of timed) {
     const bound = smallMs * growthBound(large / small);
     if (largeMs <= bound) continue;
     const again = Math.min(largeMs, timedAt(made, bound));
-    if (again > bound) return { small, smallMs, large, largeMs: again, bound };
+    if (again > bound) return over(large, again, bound);
   }
   return null;
 }
@@ -180,10 +232,12 @@ export function linearOnLongList<T>(
   work: (list: T) => unknown,
 ): void {
   const over = overGrowth(sizes, list, work, collectGarbage);
-  if (over !== null)
-    assert.fail(
-      `${name}: ${over.largeMs.toFixed(3)} ms on ${over.large} ${unit}, ${over.smallMs.toFixed(3)} ms on ${over.small} ${unit}, over the bound of ${over.bound.toFixed(3)} ms`,
-    );
+  if (over === null) return;
+  const large =
+    over.stoppedAfterMs === null ? `${over.largeMs.toFixed(3)} ms` : `stopped after ${over.stoppedAfterMs} ms`;
+  assert.fail(
+    `${name}: ${large} on ${over.large} ${unit}, ${over.smallMs.toFixed(3)} ms on ${over.small} ${unit}, over the bound of ${over.bound.toFixed(3)} ms`,
+  );
 }
 
 /** The text sizes `linearOnLongText` reads at, up to a million characters. */
