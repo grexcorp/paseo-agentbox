@@ -12,6 +12,17 @@ const collectGarbage = (() => {
   return runInNewContext("gc") as () => void;
 })();
 
+/**
+ * The milliseconds of work this thread has done so far: its CPU time, user and system. Unlike the clock, it stands
+ * still while the thread waits for a core (another process on the machine), so a cost check counts only the work it
+ * times. Work slowed by a neighbour that shares the cache and memory still counts: `npm test` runs the files with a
+ * cost check alone (`scripts/test.mjs`).
+ */
+export function threadMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+}
+
 /** The milliseconds `run` takes, its promise awaited. */
 async function timed(run: () => unknown): Promise<number> {
   const started = performance.now();
@@ -42,8 +53,9 @@ export function underOnLongText(name: string, text: (n: number) => string, read:
  * Asserts that `work` takes less than its budget on `list(n)` for each `[n, budget in milliseconds]` of `sizes`: a list
  * (or a text) from outside grown to its bound, with budgets growing and tight at the small sizes, so that quadratic code
  * fails at the first rather than holding the test for minutes at the last; `unit` says what `n` counts. The list of
- * each size is made first, then `work` on it is timed up to three times and counts at its best, so a pause of the
- * machine (a busy neighbour) does not fail it. Before each try the garbage is collected, so the garbage of an earlier
+ * each size is made first, then `work` on it is timed in this thread's CPU time (`threadMs`), so the time a busy
+ * neighbour holds the core is not counted, up to three times and counts at its best, so a slowed core (its sibling
+ * busy, a cold cache) does not fail it. Before each try the garbage is collected, so the garbage of an earlier
  * case (a larger list, made and worked on just before) is not collected inside the timed work and counted as its.
  */
 export function underOnLongList<T>(
@@ -75,9 +87,9 @@ export function overBudget<T>(
     let best = Infinity;
     for (let i = 0; i < 3 && best >= budget; i++) {
       beforeTry();
-      const started = performance.now();
+      const started = threadMs();
       work(made);
-      best = Math.min(best, performance.now() - started);
+      best = Math.min(best, threadMs() - started);
     }
     if (best >= budget) return { n, best, budget };
   }
