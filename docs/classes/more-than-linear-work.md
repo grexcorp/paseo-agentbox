@@ -37,7 +37,7 @@ Every view over lists from outside stands in a cost test: one that makes it from
 without a cap far past any real host, within a fixed budget that a walk per item fails (`underOnLongList` in
 `test/linear-cost.ts`); a new view comes with its cost test.
 A cost test times the work in its thread's CPU time and runs with no other test file beside it: `npm test` runs every
-file that imports `test/linear-cost.ts` alone, after the others (`scripts/test.mjs`), as a neighbour that builds a
+file that imports `test/linear-cost.ts` alone, after the others (`scripts/test-run.mjs`), as a neighbour that builds a
 whole TypeScript program slows the work it times even in CPU time (shared cache and memory).
 The Connections model, list and map stand in one (N1, N4, N10, N11); the model makes the accounts' cards once, not
 per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
