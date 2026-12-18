@@ -2,14 +2,17 @@
 // The service token is write-only (invariant MT4): the token form `TokenCard` in `client/sb-messages-screen.tsx`
 // never shows or echoes the typed token. This rule reports, inside `TokenCard`: a `SettingsInput` without
 // `secureTextEntry` (or with a value other than `true`); a `SettingsInput` given a `value`, `initialValue` or
-// `defaultValue`; a read of `typed.current` other than an assignment to it or `const token = typed.current`; and any
-// use of `token` or `text` other than its declaration, a parameter, a property name, a `.trim`, the assignment
-// `typed.current = text` and the call `setToken({ token })`. So `hint={typed.current}`,
-// `` toast.show(`${K.stored}: ${token}`) `` and `toast.show(text)` are reported. It also reports the file when it holds
-// no function `TokenCard`, so a rename makes it report instead of going quiet.
+// `defaultValue`; an `onChangeText` that is no inline function taking `text` first (so the text keeps a name the rule
+// follows); a use of `typed` other than `typed.current` (so `typed["current"]` or an alias of the ref); a read of
+// `typed.current` other than an assignment to it or `const token = typed.current`; and any use of `token` or `text`
+// other than its declaration, a parameter, a property name, the empty check `x.trim() === ""` (or `!==`), the
+// assignment `typed.current = text` and the call `setToken({ token })`. So `hint={typed.current}`,
+// `` toast.show(`${K.stored}: ${token}`) ``, `toast.show(text)` and `toast.show(token.trim())` are reported. It also
+// reports the file when it holds no function `TokenCard`, so a rename makes it report instead of going quiet.
 const IN_FORM = "FunctionDeclaration[id.name='TokenCard']";
 const INPUT = `${IN_FORM} JSXOpeningElement[name.name='SettingsInput']`;
 const SECURE = "JSXAttribute[name.name='secureTextEntry']";
+const EMPTY_CHECK = "BinaryExpression[operator=/^[!=]==$/][right.value='']";
 
 export default {
   files: ["client/sb-messages-screen.tsx"],
@@ -21,6 +24,17 @@ export default {
     {
       selector: `${INPUT} > JSXAttribute[name.name=/^(value|initialValue|defaultValue)$/]`,
       message: "MT4: the token field is given no value.",
+    },
+    {
+      selector: `${INPUT} > JSXAttribute[name.name='onChangeText']:not([value.expression.params.0.name='text'])`,
+      message: "MT4: the field's text goes to an inline function whose parameter is named text.",
+    },
+    {
+      selector:
+        `${IN_FORM} Identifier[name='typed']:not(VariableDeclarator > Identifier.id)` +
+        ":not(TSMethodSignature > Identifier.params)" +
+        ":not(MemberExpression[computed=false][property.name='current'] > Identifier.object)",
+      message: "MT4: the ref of the typed token is used only as typed.current.",
     },
     {
       selector:
@@ -35,10 +49,10 @@ export default {
         ":not(VariableDeclarator > Identifier.id)" +
         ":not(:function > Identifier.params)" +
         ":not(MemberExpression[computed=false] > Identifier.property)" +
-        ":not(MemberExpression[property.name='trim'] > Identifier.object)" +
+        `:not(${EMPTY_CHECK} > CallExpression.left > MemberExpression.callee[property.name='trim'] > Identifier.object)` +
         ":not(AssignmentExpression[left.object.name='typed'][left.property.name='current'] > Identifier.right)" +
         ":not(CallExpression[callee.name='setToken'] > ObjectExpression > Property[shorthand=true] > Identifier)",
-      message: "MT4: the token reaches only a trim, the ref and setToken.",
+      message: "MT4: the token reaches only its empty check, the ref and setToken.",
     },
     {
       selector: `Program:not(:has(${IN_FORM}))`,
