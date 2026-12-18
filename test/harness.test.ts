@@ -30,7 +30,7 @@ const FIXED_WAITS: Readonly<Record<string, number>> = {
   "claude.plugin.test.ts": 10,
   "connection-test.test.ts": 8,
   "credentials.test.ts": 11,
-  "plugin.test.ts": 114,
+  "plugin.test.ts": 113,
   "proxy-ca.test.ts": 5,
   "session-model.ts": 14,
   "session.model.test.ts": 2,

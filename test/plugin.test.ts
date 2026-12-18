@@ -2268,8 +2268,7 @@ test("review 3: a stop held up past its time still revokes once the starts under
   await stop();
   mock.delays = {};
   assert.ok(await launch);
-  await settle(200);
-  assert.equal(mock.activeSessions().length, 0, "revoked once the start ended");
+  await until(() => mock.activeSessions().length === 0, "revoked once the start ended");
 });
 
 test("final review: a session kept for entries written another way is revoked when a service leaves the bundle", async () => {
