@@ -334,11 +334,7 @@ function TopLine({
         </SettingsSection>
       ) : null}
       {view.skipped !== null ? (
-        <Words
-          theme={theme}
-          size="small"
-          style={{ color: quietTextColor(theme.colors), paddingHorizontal: 4 }}
-        >
+        <Words theme={theme} size="small" style={{ color: quietTextColor(theme.colors), paddingHorizontal: 4 }}>
           {view.skipped}
         </Words>
       ) : null}
@@ -370,12 +366,7 @@ function GroupsNotice({
         marginBottom: 10,
       }}
     >
-      <Words
-        theme={theme}
-        size="small"
-        line="small"
-        style={{ color: quietTextColor(theme.colors), flexShrink: 1 }}
-      >
+      <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors), flexShrink: 1 }}>
         {notice.text}
       </Words>
       {"clear" in notice ? (

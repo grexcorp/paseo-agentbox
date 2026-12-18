@@ -266,12 +266,7 @@ function HintLine({
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6 }}>
       {project !== null ? <ProjectName project={project} refs={refs} theme={theme} /> : null}
-      <Words
-        theme={theme}
-        size="small"
-        line="small"
-        style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}
-      >
+      <Words theme={theme} size="small" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
         {project !== null ? `· ${hint}` : hint}
       </Words>
     </View>

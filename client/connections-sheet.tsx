@@ -676,12 +676,7 @@ function Heading({ text, theme }: { text: string; theme: PluginTheme }) {
 
 function Quiet({ text, theme }: { text: string; theme: PluginTheme }) {
   return (
-    <Words
-      theme={theme}
-      size="smallPlus"
-      line="small"
-      style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}
-    >
+    <Words theme={theme} size="smallPlus" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
       {text}
     </Words>
   );
