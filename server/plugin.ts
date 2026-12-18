@@ -49,7 +49,15 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import { answerWithin, laterClock, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
+import {
+  answerWithin,
+  laterClock,
+  PluginStop,
+  PluginStoppedError,
+  RpcError,
+  type PaseoCalls,
+  type Timer,
+} from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -776,7 +784,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const key = JSON.stringify([state.revision, credentialGeneration]);
     if (testRun?.key !== key) {
       const promise: Promise<ConnectionTestResult> = (async () => {
-        if (state.status !== "ready") throw new Error("The settings document is invalid; fix or reset it first");
+        if (state.status !== "ready")
+          throw new RpcError(logLine`The settings document is invalid; fix or reset it first`);
         const values = state.values as Settings;
         const result = await runConnectionTest(values, {
           hostId: manager.hostId,
@@ -810,7 +819,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;
-    if (!asked) throw new Error("The settings are not loaded yet");
+    if (!asked) throw new RpcError(logLine`The settings are not loaded yet`);
     if (dismissChange) await proxyCa.dismissChange();
     if (refresh && !asked.caFile && asked.proxyUrl && !proxyUrlProblem(asked.proxyUrl)) {
       await proxyCa.refresh(asked.proxyUrl, { fresh: true }).catch(() => undefined);
@@ -882,8 +891,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     credentialChange(async () => {
       const state = await settingsHandle.read();
       if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
-        throw new Error(
-          "The credential files are set by hand under Advanced. Clear both paths there to store the credentials here.",
+        throw new RpcError(
+          logLine`The credential files are set by hand under Advanced. Clear both paths there to store the credentials here.`,
         );
       }
       // Refused values change nothing: checked before the old client is set aside.

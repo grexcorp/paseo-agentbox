@@ -6,10 +6,11 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
-import { forgetRefusedLogins } from "../server/infisical";
+import { forgetRefusedLogins, InfisicalError } from "../server/infisical";
+import { logLine } from "../server/log-text";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
-import { PASEO_CALLS, PluginStop, type PaseoCalls } from "../server/stop";
+import { PASEO_CALLS, PluginStop, RPC_FAILED, RpcError, type PaseoCalls } from "../server/stop";
 import {
   CLI_LIMITS,
   scheduleCreateArgv,
@@ -207,6 +208,37 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
+});
+
+test("S6: an RPC whose handler throws an Infisical error carrying a secret answers a fixed text without it", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  // Not built by `toError`, so nothing took the secret out: the path to the client must not pass its message on.
+  host.handle(statusRpc, () => {
+    throw new InfisicalError(`login refused for ${CLIENT_ID} with ${CLIENT_SECRET}`, 401, "Unauthorized");
+  });
+  await assert.rejects(h.rpc(statusRpc.name, {}), (error: Error) => {
+    assert.equal(error.message, RPC_FAILED);
+    return true;
+  });
+  assert.deepEqual(lines, ["agent-vault.status failed: error (Unauthorized)"]);
+});
+
+test("an RPC that fails with an RpcError answers its text, made by the builders of server/log-text.ts", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.handle(statusRpc, () => {
+    throw new RpcError(logLine`The settings are not loaded yet`);
+  });
+  await assert.rejects(
+    h.rpc(statusRpc.name, {}),
+    (error: Error) => error.message === "The settings are not loaded yet",
+  );
+  assert.deepEqual(lines, [], "an RPC's failure on purpose is no failure of the plugin");
+  // @ts-expect-error an RPC's error text is a LogText, not a string.
+  void new RpcError("The settings are not loaded yet");
 });
 
 test("P2: an RPC under way when the stop begins ends before the stop does", async () => {

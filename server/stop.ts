@@ -12,7 +12,7 @@ import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
 import { Deadline, MONOTONIC, type Clock } from "./deadline";
-import { logLine, outside, type LogText } from "./log-text";
+import { failure, logLine, outside, type LogText } from "./log-text";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -27,20 +27,39 @@ export const PASEO_REQUEST_BUDGET_MS = 25_000;
 type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
 
 /**
+ * The one error an RPC fails with on purpose: its message is its `text`, a `LogText` made by the builders of
+ * server/log-text.ts, so no request, answer or secret reaches it unless a builder put it there. An RPC handler
+ * that throws anything else answers `RPC_FAILED` and the failure is logged as `failure` gives it (`PluginHost.handle`).
+ */
+export class RpcError extends Error {
+  constructor(readonly text: LogText) {
+    super(text);
+    this.name = "RpcError";
+  }
+}
+
+/** What an RPC answers when its handler throws anything but an `RpcError`; the log line says what failed. */
+export const RPC_FAILED = logLine`The plugin could not answer; see the plugin log`;
+
+/** The line logged when an RPC's handler throws anything but an `RpcError`: its code or class name, never its message. */
+export const rpcFailedText = (name: string, error: unknown): LogText =>
+  logLine`${outside(name)} failed: ${failure(error)}`;
+
+/**
  * What the plugin answers once its stop has begun, and what a refused call throws: a Paseo change or a
  * notification once the stop has begun, a write once it is over.
  */
-export class PluginStoppedError extends Error {
+export class PluginStoppedError extends RpcError {
   constructor() {
-    super("The plugin stopped");
+    super(logLine`The plugin stopped`);
     this.name = "PluginStoppedError";
   }
 }
 
 /** What an RPC or a usage read answers once its budget (`PASEO_REQUEST_BUDGET_MS`) has run out. */
-export class PluginLateError extends Error {
+export class PluginLateError extends RpcError {
   constructor() {
-    super("The plugin did not answer in time");
+    super(logLine`The plugin did not answer in time`);
     this.name = "PluginLateError";
   }
 }
@@ -109,7 +128,10 @@ export interface HookContext {
   deadline: Deadline;
 }
 
-/** Registers an RPC handler, as `PluginServerContext.handle` does for RPCs. */
+/**
+ * Registers an RPC handler, as `PluginServerContext.handle` does for RPCs. The client gets an error's text only from
+ * an `RpcError`; anything else the handler throws answers `RPC_FAILED`, with a log line (`rpcFailedText`).
+ */
 export type RpcHandle = <I extends ZodType, O extends ZodType>(
   contract: PluginRpcContract<I, O>,
   handler: (input: ZodOutput<I>, context: RpcContext) => Wire<ZodInput<O>> | Promise<Wire<ZodInput<O>>>,
@@ -326,7 +348,12 @@ export class PluginStop implements Landing, StopState {
     return {
       handle: (contract, handler) =>
         server.handle(contract, (input, context) =>
-          this.run(() => handler(input, { paseo: this.paseo(context.paseo) }), stopped, PASEO_REQUEST_BUDGET_MS, late),
+          this.run(
+            () => this.answered(contract.name, () => handler(input, { paseo: this.paseo(context.paseo) })),
+            stopped,
+            PASEO_REQUEST_BUDGET_MS,
+            late,
+          ),
         ),
       addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
@@ -471,6 +498,20 @@ export class PluginStop implements Landing, StopState {
     this.measuring.add(ended);
     running.then(ended, ended);
     return running;
+  }
+
+  /**
+   * What the RPC `name`'s handler `work` answers, or the `RpcError` it fails with; anything else it throws is logged
+   * (`rpcFailedText`) and becomes `RPC_FAILED`, so the client gets no text a builder of server/log-text.ts did not make.
+   */
+  private async answered<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof RpcError) throw error;
+      this.log(rpcFailedText(name, error));
+      throw new RpcError(RPC_FAILED);
+    }
   }
 
   /**

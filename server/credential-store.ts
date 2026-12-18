@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { Settings } from "../shared/settings";
 import { readCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
+import { logLine } from "./log-text";
+import { RpcError } from "./stop";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
 const VALUE = /^[\x21-\x7e]+$/;
@@ -53,7 +55,7 @@ export class CredentialStore {
   }
 
   /**
-   * The values as they would be stored, trimmed; throws when one looks wrong. Run before anything
+   * The values as they would be stored, trimmed; throws an `RpcError` that says so when one looks wrong. Run before anything
    * is changed, so a refused save changes nothing.
    */
   check(clientId: string, clientSecret: string): CredentialPair {
@@ -61,9 +63,9 @@ export class CredentialStore {
     const secret = clientSecret.trim();
     // Messages never repeat what was entered.
     if (!id || id.length > 256 || !VALUE.test(id))
-      throw new Error("The client ID looks wrong: paste it without spaces or line breaks");
+      throw new RpcError(logLine`The client ID looks wrong: paste it without spaces or line breaks`);
     if (!secret || secret.length > 1024 || !VALUE.test(secret)) {
-      throw new Error("The client secret looks wrong: paste it without spaces or line breaks");
+      throw new RpcError(logLine`The client secret looks wrong: paste it without spaces or line breaks`);
     }
     return { id, secret };
   }
