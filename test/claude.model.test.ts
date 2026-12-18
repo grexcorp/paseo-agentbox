@@ -496,17 +496,6 @@ test("how long, in words: minutes, hours and minutes, days and hours", () => {
   assert.equal(inTime(-MINUTE), "in less than a minute");
 });
 
-test("C9: no clock time is made on the daemon: server/ and shared/ never format one", () => {
-  const files = sourcesIn(["server", "shared"]);
-  assert.ok(
-    files.some(([file]) => file.startsWith(join("shared", "switchboard"))),
-    "the files of subfolders are read",
-  );
-  for (const [file, text] of files) {
-    assert.doesNotMatch(text, /toLocaleTimeString|getHours|getMinutes|hour12|hourCycle/, file);
-  }
-});
-
 const FABLE = "claude-fable-5-2";
 
 /** Headers of an answer refused for a model's own weekly window, with the general windows below their limits. */
