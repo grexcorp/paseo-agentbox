@@ -250,12 +250,6 @@ export function answerWithin(stop: StopState, timer: Timer, boundMs: number, wor
   });
 }
 
-const timer: Timer = (ms, fire) => {
-  const handle = setTimeout(fire, ms);
-  handle.unref?.();
-  return () => clearTimeout(handle);
-};
-
 /** Counts `promise` in `set` until it settles. */
 function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
   const settled = promise.then(
@@ -296,17 +290,18 @@ export class PluginStop implements Landing, StopState {
   /** What ends the measuring of each hook handler under way (`measured`); the stop's end ends it for all. */
   private readonly measuring = new Set<() => void>();
   private readonly timer: Timer;
-  private readonly clock: Clock;
+  /** The clock the stop times on: each hook handler's deadline, and its bound where its registration names no clock. */
+  protected readonly clock: Clock;
   private readonly log: (line: LogText) => void;
 
   /**
-   * `options.timer` times the request budget; a timer by default, replaceable for tests. `options.clock` times each
+   * `options.timer` times the request budget; the timer of `options.clock` by default, replaceable for tests. `options.clock` times each
    * hook handler's own bound where its registration names no clock (`HookShare.clock`), the monotonic clock by default. `options.log` gets the line of a handler still running
    * past its bound (`boundPassedText`); without one, nothing is logged (the plugin hands in its log sink).
    */
   constructor(options: { timer?: Timer; clock?: Clock; log?: (line: LogText) => void } = {}) {
-    this.timer = options.timer ?? timer;
     this.clock = options.clock ?? REAL_CLOCK;
+    this.timer = options.timer ?? this.clock.timer;
     this.log = options.log ?? (() => undefined);
   }
 

@@ -1,8 +1,10 @@
-// The deadline module (`server/deadline.ts`), on a clock the test moves: no floor once it has run out, and only
-// `cleanup` gives time after it.
+// The plugin's lifetime (`server/lifetime.ts`), through its interface only, on a clock the test moves: its deadlines
+// (no floor once one has run out, and only `cleanup` gives time after it), its bounded waits, its scheduled tasks, its
+// stop and the hook bounds it measures.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Deadline, DeadlineError } from "../server/deadline";
+import { DeadlineError } from "../server/deadline";
+import { Lifetime } from "../server/lifetime";
 import { manualClock } from "./manual-clock";
 
 const settled = async <T>(promise: Promise<T>) =>
@@ -13,7 +15,7 @@ const settled = async <T>(promise: Promise<T>) =>
 
 test("deadline: what is left and each call's limit shrink with the clock, and the limit is never more than the cap", () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   assert.equal(deadline.left(), 100);
   assert.equal(deadline.limit(30), 30);
   advance(80);
@@ -26,7 +28,7 @@ test("deadline: what is left and each call's limit shrink with the clock, and th
 
 test("deadline: once it has run out, nothing is left: limit throws, no floor of 1 ms or more", () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   advance(100);
   assert.equal(deadline.passed, true);
   assert.equal(deadline.left(), 0);
@@ -38,7 +40,7 @@ test("deadline: once it has run out, nothing is left: limit throws, no floor of 
 
 test("deadline: run starts no call after the deadline and rejects at once", async () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   advance(101);
   let called = false;
   const result = await settled(deadline.run(1_000, async () => (called = true)));
@@ -48,7 +50,7 @@ test("deadline: run starts no call after the deadline and rejects at once", asyn
 
 test("deadline: run races a call started in time against the deadline's end and against its own cap", async () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   const never = () => new Promise<never>(() => undefined);
   advance(60);
   const atEnd = deadline.run(1_000, never);
@@ -69,7 +71,7 @@ test("deadline: run races a call started in time against the deadline's end and 
 
 test("deadline: a call that answers in time gives its answer, and its own error stays its own", async () => {
   const { clock } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   assert.equal(await deadline.run(50, async () => 7), 7);
   const failure = new Error("own");
   const result = await settled(deadline.run(50, () => Promise.reject(failure)));
@@ -78,7 +80,7 @@ test("deadline: a call that answers in time gives its answer, and its own error 
 
 test("deadline: a signal is already aborted after the deadline, and aborts at the smaller of its cap and the deadline before it", () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   const capped = deadline.signal(30);
   const longer = deadline.signal(1_000);
   advance(30);
@@ -91,7 +93,7 @@ test("deadline: a signal is already aborted after the deadline, and aborts at th
 
 test("deadline: cleanup is the one time after the deadline, fixed whatever is left", () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   advance(150);
   const signal = deadline.cleanup(500);
   assert.equal(signal.aborted, false);
@@ -104,7 +106,9 @@ test("deadline: cleanup is the one time after the deadline, fixed whatever is le
 test("deadline: its timer firing ends it even before its clock reaches the end, as a replaced timer may", async () => {
   let fire!: () => void;
   const { clock } = manualClock();
-  const deadline = Deadline.start(100, { ...clock, timer: (_ms, f) => ((fire = f), () => undefined) });
+  const deadline = new Lifetime({ clock: { ...clock, timer: (_ms, f) => ((fire = f), () => undefined) } }).deadline(
+    100,
+  );
   const waiting = settled(deadline.run(Infinity, () => new Promise<never>(() => undefined)));
   fire();
   assert.equal(deadline.passed, true);
@@ -114,7 +118,7 @@ test("deadline: its timer firing ends it even before its clock reaches the end, 
 
 test("deadline: a deadline that never runs out leaves each call its own cap", async () => {
   const { clock, advance } = manualClock({ now: 1_000 });
-  const deadline = Deadline.none(clock);
+  const deadline = new Lifetime({ clock }).deadline(Infinity);
   advance(1e9);
   assert.equal(deadline.limit(30), 30);
   const result = settled(deadline.run(30, () => new Promise<never>(() => undefined)));
@@ -125,7 +129,7 @@ test("deadline: a deadline that never runs out leaves each call its own cap", as
 
 test("deadline: released, its timer is let go, and a call under it still ends at the deadline", async () => {
   const { clock, advance, pending } = manualClock({ now: 1_000 });
-  const deadline = Deadline.start(100, clock);
+  const deadline = new Lifetime({ clock }).deadline(100);
   deadline.release();
   assert.equal(pending(), 0);
   const waiting = settled(deadline.run(1_000, () => new Promise<never>(() => undefined)));
@@ -137,7 +141,7 @@ test("deadline: released, its timer is let go, and a call under it still ends at
 test("deadline: a wall clock set back changes nothing, it runs on the monotonic clock", () => {
   const realNow = Date.now;
   try {
-    const deadline = Deadline.start(50);
+    const deadline = new Lifetime().deadline(50);
     Date.now = () => realNow() - 60_000;
     const before = deadline.left();
     assert.ok(before <= 50 && before > 0, `left ${before}`);

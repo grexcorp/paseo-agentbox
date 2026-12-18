@@ -1,0 +1,35 @@
+// The plugin's lifetime: its clock, every remaining time, the work that must end with it and its stop. One object, made
+// once in `createPlugin` with the clock the plugin runs on (`PluginDeps.time`, the real one unless a test hands in the
+// manual one), so every deadline, bounded wait, scheduled task and hook bound under it runs on that one clock.
+// Its parts: the stop with its two moments and the plugin's way to Paseo (`PluginStop` in `server/stop.ts`, the one
+// place every registration passes) and the remaining time of a deadline (`server/deadline.ts`).
+import { Deadline } from "./deadline";
+import { PluginStop, type Timer } from "./stop";
+import { REAL_CLOCK, type Clock } from "./time";
+import type { LogText } from "./log-text";
+
+/**
+ * The plugin's lifetime: the stop (`PluginStop`: its moments, its refusals and `host`, which gives each hook handler its
+ * share and bound) with the clock it runs on, which also times its deadlines, bounded waits and scheduled tasks.
+ */
+export class Lifetime extends PluginStop {
+  /**
+   * `options.clock` is the one clock of the plugin (the real one by default); `options.budgetTimer` times the request
+   * budget alone where a test still hands one in (the clock's timer by default); `options.log` gets the line of a hook
+   * handler still running past its bound.
+   */
+  constructor(options: { clock?: Clock; budgetTimer?: Timer; log?: (line: LogText) => void } = {}) {
+    const clock = options.clock ?? REAL_CLOCK;
+    super({ clock, timer: options.budgetTimer ?? clock.timer, log: options.log });
+  }
+
+  /** The clock everything under the lifetime runs on. */
+  get time(): Clock {
+    return this.clock;
+  }
+
+  /** A deadline `ms` from now on the lifetime's clock; `Infinity` gives one that never runs out. */
+  deadline(ms: number): Deadline {
+    return Number.isFinite(ms) ? Deadline.start(ms, this.clock) : Deadline.none(this.clock);
+  }
+}
