@@ -11,7 +11,7 @@ import type {
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
-import { Deadline, MONOTONIC, type Clock } from "./deadline";
+import { Deadline, DeadlineError, MONOTONIC, TIME_RAN_OUT, type Clock } from "./deadline";
 import { InfisicalError } from "./infisical";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
 
@@ -41,12 +41,13 @@ export class RpcError extends Error {
 }
 
 /**
- * An error as an answer to the client shows it: an `RpcError` by its text, an error from Infisical as
+ * An error as an answer to the client shows it: an `RpcError` by its text, a `DeadlineError` by its fixed text (it
+ * cannot be an `RpcError`: this module imports server/deadline.ts), an error from Infisical as
  * `infisicalFailure` gives it (the text `toError` left, without the secrets of its request), anything else by its
  * code or class name (`failure`), never its message.
  */
 export const errorText = (error: unknown): LogText =>
-  error instanceof RpcError ? error.text : infisicalFailure(error);
+  error instanceof RpcError ? error.text : error instanceof DeadlineError ? TIME_RAN_OUT : infisicalFailure(error);
 
 /** What an RPC answers when its handler throws anything but an `RpcError`; the log line says what failed. */
 export const RPC_FAILED = logLine`The plugin could not answer; see the plugin log`;

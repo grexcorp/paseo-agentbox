@@ -2,7 +2,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
@@ -10,7 +10,17 @@ import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import { logLine, outside } from "../server/log-text";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
-import { PASEO_CALLS, PluginStop, RPC_FAILED, RpcError, type PaseoCalls, type RpcHandle } from "../server/stop";
+import { DeadlineError } from "../server/deadline";
+import { LeaseEndedError, LockWaitAbortedError } from "../server/host-lock";
+import {
+  errorText,
+  PASEO_CALLS,
+  PluginStop,
+  RPC_FAILED,
+  RpcError,
+  type PaseoCalls,
+  type RpcHandle,
+} from "../server/stop";
 import {
   CLI_LIMITS,
   scheduleCreateArgv,
@@ -310,6 +320,20 @@ test("an error field of an answer takes only a LogText: a string fails the typec
   const read: string | null = proxyCaRpc.output.parse({ ...ca, error: made }).error;
   assert.equal(read, plain);
   assert.throws(() => proxyCaRpc.output.parse({ ...ca, error: 5 }));
+});
+
+test("an answer's error field shows the fixed text of the plugin's own errors: data folder, time limit, host lock", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "av-errtext-"));
+  symlinkSync(tmpdir(), join(dir, "linked"));
+  const folder = new DataFolder(dir, new PluginStop());
+  const refused = await folder.write(join(dir, "linked", "file"), "x", 0o600).then(
+    () => assert.fail("a symlinked folder is refused"),
+    (error: unknown) => error,
+  );
+  assert.equal(errorText(refused), `${join(dir, "linked")} is not a folder`);
+  assert.equal(errorText(new DeadlineError(0)), "The time limit ran out");
+  assert.equal(errorText(new LockWaitAbortedError()), "Gave up waiting for the host lock");
+  assert.equal(errorText(new LeaseEndedError()), "The start ran out of time");
 });
 
 test("P2: an RPC under way when the stop begins ends before the stop does", async () => {
