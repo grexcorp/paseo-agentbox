@@ -1,13 +1,13 @@
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { messageOf } from "../shared/one-line";
 import { withoutTrailing } from "../shared/outside-text";
-import type { ProxyCaStatus } from "../shared/rpc";
+import type { ProxyCaAnswer } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal } from "./signal";
+import { errorText, RpcError } from "./stop";
 
 /** The proxy's CA as `GET <proxy>/_agent-vault/ca` hands it out, checked and described. */
 export interface FetchedCa {
@@ -20,9 +20,10 @@ export interface FetchedCa {
 
 const MAX_BYTES = 64 * 1024;
 
-export class ProxyError extends Error {
-  constructor(message: string) {
-    super(message);
+/** What a fetch of the proxy's CA fails with: a text of fixed words and the proxy's address, shown in the app. */
+export class ProxyError extends RpcError {
+  constructor(text: LogText) {
+    super(text);
     this.name = "ProxyError";
   }
 }
@@ -46,6 +47,7 @@ export async function fetchProxyCa(
   fetchImpl: typeof fetch = fetch,
 ): Promise<FetchedCa> {
   const base = withoutTrailing(proxyUrl, "/");
+  const at = outside(base);
   let response: Response;
   try {
     response = await fetchImpl(`${base}/_agent-vault/ca`, {
@@ -54,19 +56,22 @@ export async function fetchProxyCa(
       signal,
     });
   } catch (error) {
-    if (signal?.aborted) throw new ProxyError(`The proxy at ${base} did not answer in time`);
+    if (signal?.aborted) throw new ProxyError(logLine`The proxy at ${at} did not answer in time`);
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code && TLS_CODES.has(code)) {
       throw new ProxyError(
-        `The daemon host does not trust the TLS certificate of the proxy at ${base} (${code}). ` +
-          "Give the proxy a certificate the host trusts, or start the daemon with NODE_EXTRA_CA_CERTS.",
+        logLine`The daemon host does not trust the TLS certificate of the proxy at ${at} (${outside(code)}). Give the proxy a certificate the host trusts, or start the daemon with NODE_EXTRA_CA_CERTS.`,
       );
     }
-    throw new ProxyError(`The proxy is not reachable at ${base}${code ? ` (${code})` : ""}`);
+    throw new ProxyError(
+      code
+        ? logLine`The proxy is not reachable at ${at} (${outside(code)})`
+        : logLine`The proxy is not reachable at ${at}`,
+    );
   }
   if (!response.ok) {
     throw new ProxyError(
-      `The proxy at ${base} answered HTTP ${response.status} for /_agent-vault/ca; is this the Agent Vault proxy's address?`,
+      logLine`The proxy at ${at} answered HTTP ${outside(response.status)} for /_agent-vault/ca; is this the Agent Vault proxy's address?`,
     );
   }
   const text = await readLimited(response);
@@ -77,17 +82,19 @@ export async function fetchProxyCa(
     pem = null;
   }
   if (typeof pem !== "string" || !pem.includes("BEGIN CERTIFICATE")) {
-    throw new ProxyError(`The answer of ${base}/_agent-vault/ca holds no certificate; is this the Agent Vault proxy?`);
+    throw new ProxyError(
+      logLine`The answer of ${at}/_agent-vault/ca holds no certificate; is this the Agent Vault proxy?`,
+    );
   }
   let cert: X509Certificate;
   try {
     cert = new X509Certificate(pem);
   } catch {
-    throw new ProxyError(`The certificate from ${base}/_agent-vault/ca cannot be read`);
+    throw new ProxyError(logLine`The certificate from ${at}/_agent-vault/ca cannot be read`);
   }
   if (!cert.ca) {
     throw new ProxyError(
-      `The certificate from ${base}/_agent-vault/ca is not a CA certificate; is this the Agent Vault proxy?`,
+      logLine`The certificate from ${at}/_agent-vault/ca is not a CA certificate; is this the Agent Vault proxy?`,
     );
   }
   return {
@@ -101,7 +108,7 @@ export async function fetchProxyCa(
 /** Reads the body, giving up as soon as it grows past MAX_BYTES. */
 async function readLimited(response: Response): Promise<string> {
   const length = Number(response.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new ProxyError("The proxy's CA answer is too large");
+  if (length > MAX_BYTES) throw new ProxyError(logLine`The proxy's CA answer is too large`);
   if (!response.body) return "";
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -112,7 +119,7 @@ async function readLimited(response: Response): Promise<string> {
     size += value.byteLength;
     if (size > MAX_BYTES) {
       await reader.cancel().catch(() => undefined);
-      throw new ProxyError("The proxy's CA answer is too large");
+      throw new ProxyError(logLine`The proxy's CA answer is too large`);
     }
     chunks.push(value);
   }
@@ -144,7 +151,7 @@ export class ProxyCaStore {
   readonly pemPath: string;
   private readonly statePath: string;
   private state: StoredCa | null = null;
-  private error: { proxyUrl: string; message: string } | null = null;
+  private error: { proxyUrl: string; message: LogText } | null = null;
   /** When the last fetch from a URL failed; a failed URL is retried after RETRY_MS. */
   private failedAt = new Map<string, number>();
   /** Fetches per proxy URL: one at a time for each. */
@@ -212,7 +219,7 @@ export class ProxyCaStore {
         this.fetchCa(url, timeoutSignal(10_000))
           .then((ca) => this.store(url, ca, { onlyCurrent: true }))
           .catch((error: unknown) => {
-            this.error = { proxyUrl: url, message: messageOf(error) };
+            this.error = { proxyUrl: url, message: errorText(error) };
             this.failedAt.set(url, this.now());
             throw error;
           }),
@@ -286,7 +293,7 @@ export class ProxyCaStore {
     return next;
   }
 
-  status(caFile: string, proxyUrl: string): ProxyCaStatus {
+  status(caFile: string, proxyUrl: string): ProxyCaAnswer {
     const url = normalize(proxyUrl);
     const plainHttp = url.startsWith("http://");
     if (caFile) {

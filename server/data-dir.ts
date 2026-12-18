@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { logLine, outside } from "./log-text";
+import { RpcError } from "./stop";
 
 /**
  * The plugin's own folder. Paseo has no data folder API for plugins, so this sits next to
@@ -92,10 +94,12 @@ async function ensureFolders(root: string, dir: string): Promise<void> {
 async function ensurePrivateDir(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const st = await lstat(dir);
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${dir} is not a folder`);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new RpcError(logLine`${outside(dir)} is not a folder`);
   const uid = process.getuid?.();
   if (uid !== undefined && st.uid !== uid) {
-    throw new Error(`${dir} belongs to another user (uid ${st.uid}); the daemon runs as uid ${uid}`);
+    throw new RpcError(
+      logLine`${outside(dir)} belongs to another user (uid ${outside(st.uid)}); the daemon runs as uid ${outside(uid)}`,
+    );
   }
   if ((st.mode & 0o777) !== 0o700) await chmod(dir, 0o700);
 }

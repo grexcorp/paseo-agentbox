@@ -1,12 +1,13 @@
 import { timeoutSignal } from "./signal";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
-import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
-import type { ProjectStatus } from "../shared/rpc";
+import { LOG_LINE_MAX } from "../shared/one-line";
+import type { ProjectStatus, ProjectStatusAnswer } from "../shared/rpc";
 import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
 import type { Connection, Vault } from "./connection";
 import { SerialQueue, type Lease } from "./host-lock";
+import { errorText, RpcError } from "./stop";
 import {
   CONNECTION_REPLACED,
   InfisicalError,
@@ -69,7 +70,7 @@ interface ProjectState {
    * revoke it; it waits for its turn instead.
    */
   changes: number;
-  lastError: { message: string; at: number } | null;
+  lastError: { message: LogText; at: number } | null;
   /**
    * What the last fetch found dropped and in conflict, for the panel while the catalog of the
    * connection in use is not known; only for the connection it was found with.
@@ -91,9 +92,10 @@ const MINT_TIMEOUT_MS = 15_000;
 /** 4xx answers that say a gateway or server stopped waiting, not that Infisical refused. */
 const GATEWAY_GAVE_UP = new Set([408, 499]);
 
-export class VaultUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
+/** Why a launch gets no session: a text of fixed words and values each made by a builder, shown in the app. */
+export class VaultUnavailableError extends RpcError {
+  constructor(text: LogText) {
+    super(text);
     this.name = "VaultUnavailableError";
   }
 }
@@ -170,7 +172,7 @@ export class SessionManager {
 
   private usable(): Connection & { vault: Vault } {
     const connection = this.connection();
-    if (!connection?.vault) throw new VaultUnavailableError("Agent Vault is not configured on this host");
+    if (!connection?.vault) throw new VaultUnavailableError(logLine`Agent Vault is not configured on this host`);
     return connection as Connection & { vault: Vault };
   }
 
@@ -265,15 +267,15 @@ export class SessionManager {
       const missing = session.minted.filter((name) => !session.services.includes(name));
       state.lastError = null;
       if (missing.length > 0) {
-        const message = `Infisical left services out of the session: ${missing.join(", ")}`;
+        // Every name it left out, so the list is held only by the line's own cap; the project goes first in the log
+        // line, so that cap never cuts it off.
+        const message = logLine`Infisical left services out of the session: ${outside(missing.join(", "), LOG_LINE_MAX)}`;
         state.lastError = { message, at: this.now() };
-        // Every name it left out, so the list is held only by the line's own cap; the project goes first,
-        // so that cap never cuts it off.
-        this.log(logLine`project ${outside(projectId)}: ${outside(message, LOG_LINE_MAX)}`);
+        this.log(logLine`project ${outside(projectId)}: ${message}`);
       }
       return session;
     } catch (error) {
-      state.lastError = { message: messageOf(error), at: this.now() };
+      state.lastError = { message: errorText(error), at: this.now() };
       throw error;
     }
   }
@@ -290,7 +292,7 @@ export class SessionManager {
     try {
       catalog = await source.get(CATALOG_MAX_AGE_MS);
     } catch (error) {
-      throw new VaultUnavailableError(`Cannot read the service catalog: ${messageOf(error)}`);
+      throw new VaultUnavailableError(logLine`Cannot read the service catalog: ${errorText(error)}`);
     }
     const byName = new Map(catalog.map((s) => [s.name, s]));
     const expanded = expandEntries(entries, catalog);
@@ -304,16 +306,18 @@ export class SessionManager {
       conflicts: [...conflicts.map(describeConflict), ...expanded.leftOut.map(describeLeftOut)],
     };
     if (conflicts.length > 0) {
-      throw new VaultUnavailableError(`Conflicting services: ${conflicts.map(describeConflict).join(" ")}`);
+      throw new VaultUnavailableError(
+        logLine`Conflicting services: ${outside(conflicts.map(describeConflict).join(" "), LOG_LINE_MAX)}`,
+      );
     }
     if (chosen.length > MAX_SESSION_SERVICES) {
       throw new VaultUnavailableError(
-        `The assignment reaches ${chosen.length} services; a session holds at most ${MAX_SESSION_SERVICES}`,
+        logLine`The assignment reaches ${outside(chosen.length)} services; a session holds at most ${outside(MAX_SESSION_SERVICES)}`,
       );
     }
     if (chosen.length === 0) {
       throw new VaultUnavailableError(
-        `None of the assigned services is granted any more: ${dropped.map(entryLabel).join(", ")}`,
+        logLine`None of the assigned services is granted any more: ${outside(dropped.map(entryLabel).join(", "), LOG_LINE_MAX)}`,
       );
     }
     const settings = connection.settings;
@@ -338,7 +342,7 @@ export class SessionManager {
       const status = error instanceof InfisicalError ? error.status : null;
       const refused = status !== null && status >= 400 && status < 500 && !GATEWAY_GAVE_UP.has(status);
       if (!refused) this.onUncertainCreate(connection.vault);
-      throw new VaultUnavailableError(messageOf(error));
+      throw new VaultUnavailableError(errorText(error));
     }
     const ttlMs = settings.sessionTtlHours * 3_600_000;
     const serverExpiry = created.expiresAt ? Date.parse(created.expiresAt) : NaN;
@@ -563,7 +567,7 @@ export class SessionManager {
     return { revoked: stale.length - failed, failed: failed + more };
   }
 
-  status(projectId: string, connection: Connection | null): Omit<ProjectStatus, "untrusted"> {
+  status(projectId: string, connection: Connection | null): Omit<ProjectStatusAnswer, "untrusted"> {
     const state = this.projects.get(projectId);
     const assigned = connection ? assignedServices(connection.settings, projectId) : [];
     const catalog = connection?.vault?.catalog.snapshot();
@@ -658,7 +662,7 @@ export class SessionManager {
     }
   }
 
-  recordError(projectId: string, message: string): void {
+  recordError(projectId: string, message: LogText): void {
     this.state(projectId).lastError = { message, at: this.now() };
   }
 

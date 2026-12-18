@@ -1,4 +1,5 @@
 import { keyCovered, urlHostKey } from "../shared/hosts";
+import { logLine, type LogText } from "./log-text";
 
 /**
  * Builds the variables a launch receives for one session. The output depends only on its inputs,
@@ -34,7 +35,7 @@ export function parseGitConfigCount(value: string | undefined): number | null {
 export interface BuiltEnv {
   env: Record<string, string>;
   /** Set when the Git entries had to be left out. */
-  warning: string | null;
+  warning: LogText | null;
 }
 
 /** A proxy URL with this plugin's user in it, so a session token. */
@@ -107,7 +108,7 @@ export function buildEnv(
   env.INFISICAL_AGENT_VAULT_URL = proxy;
   if (options.caFile) env.AGENT_VAULT_CA_FILE = options.caFile;
 
-  let warning: string | null = null;
+  let warning: LogText | null = null;
   // Only addresses the session can serve; the proxy would refuse the others (host_not_allowed).
   const gitUrls = options.gitUrls.filter((address) => {
     const key = urlHostKey(address);
@@ -117,7 +118,7 @@ export function buildEnv(
     const source = "GIT_CONFIG_COUNT" in incoming ? incoming.GIT_CONFIG_COUNT : daemonEnv.GIT_CONFIG_COUNT;
     const base = parseGitConfigCount(source);
     if (base === null) {
-      warning = "GIT_CONFIG_COUNT in the environment is not a number; Git addresses were left out";
+      warning = logLine`GIT_CONFIG_COUNT in the environment is not a number; Git addresses were left out`;
     } else {
       const entries: Array<[string, string]> = [];
       for (const address of gitUrls) {
