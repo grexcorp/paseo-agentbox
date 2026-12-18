@@ -53,25 +53,28 @@ export function underOnLongList<T>(
   list: (n: number) => T,
   work: (list: T) => unknown,
 ): void {
-  const over = overBudget(sizes, list, work);
+  const over = overBudget(sizes, list, work, collectGarbage);
   if (over !== null) assert.fail(`${name} on ${over.n} ${unit}: ${over.best.toFixed(0)} ms, over ${over.budget} ms`);
 }
 
 /**
  * The first size of `sizes` at which `work` on `list(n)` takes its budget or more, with its best time; null when it
  * stays under at each. Timed as `underOnLongList` says, which asserts on it; it stops at the first size over, so code
- * that is slower than quadratic fails at a small size rather than running for hours at a large one.
+ * that is slower than quadratic fails at a small size rather than running for hours at a large one. `beforeTry` runs
+ * before each try, untimed: `underOnLongList` collects the garbage there; a caller that times many small works (each
+ * regex of the code) leaves it out, as a collection per try would cost more than the works.
  */
 export function overBudget<T>(
   sizes: ReadonlyArray<[number, number]>,
   list: (n: number) => T,
   work: (list: T) => unknown,
+  beforeTry: () => void = () => {},
 ): { n: number; best: number; budget: number } | null {
   for (const [n, budget] of sizes) {
     const made = list(n);
     let best = Infinity;
     for (let i = 0; i < 3 && best >= budget; i++) {
-      collectGarbage();
+      beforeTry();
       const started = performance.now();
       work(made);
       best = Math.min(best, performance.now() - started);
