@@ -149,3 +149,36 @@ test("deadline: a wall clock set back changes nothing, it runs on the monotonic 
     Date.now = realNow;
   }
 });
+
+test("lifetime: a bounded wait on outside work ends at its deadline, rejecting or resolving as the caller says", async () => {
+  const { clock, advance } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const never = new Promise<never>(() => undefined);
+  const late = new Error("not in time");
+  const rejecting = settled(lifetime.wait(never, lifetime.deadline(100), { reject: () => late }));
+  const resolving = settled(lifetime.wait(never, lifetime.deadline(100), { resolve: "gave up" }));
+  advance(99);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(await Promise.race([rejecting, "waiting"]), "waiting", "not before its deadline");
+  advance(1);
+  assert.deepEqual(await rejecting, { error: late });
+  assert.deepEqual(await resolving, { value: "gave up" });
+});
+
+test("lifetime: a bounded wait gives the work's answer or own error in time, and once its deadline has passed ends at once", async () => {
+  const { clock, advance } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const deadline = lifetime.deadline(100);
+  assert.equal(await lifetime.wait(Promise.resolve(7), deadline, { reject: () => new Error("late") }), 7);
+  const own = new Error("own");
+  assert.deepEqual(await settled(lifetime.wait(Promise.reject(own), deadline, { resolve: 0 })), { error: own });
+  const ownLimit = new DeadlineError(5);
+  assert.deepEqual(await settled(lifetime.wait(Promise.reject(ownLimit), deadline, { resolve: 0 })), {
+    error: ownLimit,
+  });
+  advance(100);
+  // The work is outside: it may fail after the wait has ended, which goes unseen.
+  const failsLater = new Promise<never>((_, reject) => setImmediate(() => reject(new Error("after"))));
+  assert.equal(await lifetime.wait(failsLater, deadline, { resolve: "passed" }), "passed");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+});

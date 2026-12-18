@@ -3,10 +3,13 @@
 // manual one), so every deadline, bounded wait, scheduled task and hook bound under it runs on that one clock.
 // Its parts: the stop with its two moments and the plugin's way to Paseo (`PluginStop` in `server/stop.ts`, the one
 // place every registration passes) and the remaining time of a deadline (`server/deadline.ts`).
-import { Deadline } from "./deadline";
+import { Deadline, DeadlineError } from "./deadline";
 import { PluginStop, type Timer } from "./stop";
 import { REAL_CLOCK, type Clock } from "./time";
 import type { LogText } from "./log-text";
+
+/** What a bounded wait does once its deadline has passed: reject with what `reject` gives, or resolve with `resolve`. */
+export type Late<L> = { reject: () => unknown } | { resolve: L };
 
 /**
  * The plugin's lifetime: the stop (`PluginStop`: its moments, its refusals and `host`, which gives each hook handler its
@@ -31,5 +34,30 @@ export class Lifetime extends PluginStop {
   /** A deadline `ms` from now on the lifetime's clock; `Infinity` gives one that never runs out. */
   deadline(ms: number): Deadline {
     return Number.isFinite(ms) ? Deadline.start(ms, this.clock) : Deadline.none(this.clock);
+  }
+
+  /**
+   * Waits for `work`, outside work already under way, until `deadline` has passed: its answer or its own error, or
+   * once the deadline has passed (at once when it already has) what `late` says, a rejection or a value. The work is
+   * not cancelled; what it answers after that is dropped.
+   */
+  wait<T>(work: Promise<T>, deadline: Deadline, late: { reject: () => unknown }): Promise<T>;
+  wait<T, L>(work: Promise<T>, deadline: Deadline, late: { resolve: L }): Promise<T | L>;
+  wait<T, L>(work: Promise<T>, deadline: Deadline, late: Late<L>): Promise<T | L> {
+    work.catch(() => undefined);
+    // The work's own error stays its own, also a `DeadlineError` of a limit of its own.
+    let own = false;
+    return deadline
+      .run<T | L>(Infinity, () =>
+        work.catch((error: unknown) => {
+          own = true;
+          throw error;
+        }),
+      )
+      .catch((error: unknown) => {
+        if (own || !(error instanceof DeadlineError)) throw error;
+        if ("reject" in late) throw late.reject();
+        return late.resolve;
+      });
   }
 }
