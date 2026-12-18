@@ -30,7 +30,7 @@ import {
   SMALL_RADIUS,
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
-import { typeScale, type TypeScale } from "./type-scale";
+import { textOf, typeScale, type TypeScale } from "./type-scale";
 import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
 import { SoftPart } from "./soft";
 
@@ -320,7 +320,7 @@ export function RowNotice({
         <Icon name={colors.icon} size={scale.base} color={colors.text} />
       </View>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.text, fontSize: scale.smallPlus, lineHeight: scale.px(19) }}>{text}</Text>
+        <Text style={{ color: colors.text, ...textOf("smallPlus", "smallPlus", scale) }}>{text}</Text>
         {open && details !== null ? (
           <Text
             style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, fontFamily: "monospace" }}
