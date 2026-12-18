@@ -265,8 +265,9 @@ hairlines and card radii stay.
   text without a line has no line height", "L10: at every Interface size Paseo offers, a text field's height and the
   search field's grow with its text, at the scale's base size", "L10: a text field's style keeps the scale's text size
   and height and the block's border over its caller's style, also where that style sets them to undefined"
-- in `test/import-allowlist.test.ts`: "L10: a screen cannot write a text size, a line height or a field's height: each
-  form of the L10 checks' self-tests, put into a screen, is refused by the allowlist or the type checker"
+- in `test/import-allowlist.test.ts`: "L10: in a screen, the allowlist or the type checker refuses each form of the L10
+  checks' self-tests but Animated.Text and a field in a view of a fixed height; a field's size or height set to
+  undefined is let through"
 - in `test/look.test.ts`: "L10: the type size check finds a text size or line height written by hand, however it is
   written", "L10: every text size and line height in client/ comes from the type scale of Paseo's Interface size, and
   the old fixed sizes are gone", "L10: the field height check finds a text field whose height does not grow with its

@@ -1427,80 +1427,121 @@ test("L12: a screen reaches no radius and no card line: the raw radii and the li
 
 /**
  * How a screen file is refused, each source a file of its own beside the client's in one program: `allowlist` when it
- * uses what screens may not, `type` when the type checker reports an error in it, else `none`.
+ * uses what screens may not, `type` when the type checker reports an error on the form's own code (`at`, a piece of
+ * the source; without it the source's last statement, where the form reaches its sink), else `none`. An error anywhere
+ * else in the file is no refusal of the form: it is returned as `elsewhere` with its line, so the case fails.
  */
-function refusalsOf(bodies: readonly string[]): Array<"allowlist" | "type" | "none"> {
+function refusalsOf(forms: ReadonlyArray<{ body: string; at?: string }>): string[] {
   const head =
-    'import { Animated, View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\nimport { Field, Words } from "./words";\ndeclare const theme: PluginTheme;\ndeclare const odd: boolean;\n';
-  const files = bodies.map((body, i) => [join(CLIENT, `l10-screen-${i}.tsx`), head + body] as const);
+    'import { Animated, View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\nimport { Field, SearchField, Words, grow } from "./words";\ndeclare const theme: PluginTheme;\ndeclare const odd: boolean;\n';
+  const files = forms.map(({ body }, i) => [join(CLIENT, `l10-screen-${i}.tsx`), head + body] as const);
   const program = clientProgram(new Map(files));
-  return files.map(([path]) => {
+  return files.map(([path, code], i) => {
     const file = program.getSourceFile(path)!;
     if (usesOutside(program, file, "screens").length > 0) return "allowlist";
+    const at = forms[i]!.at;
+    const last = file.statements[file.statements.length - 1]!;
+    const [from, to] =
+      at === undefined
+        ? [last.getStart(), last.end]
+        : [code.indexOf(at, head.length), code.indexOf(at, head.length) + at.length];
+    assert.ok(from >= head.length, `${at ?? ""} in ${forms[i]!.body}`);
     const errors = [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)];
+    const elsewhere = errors.filter((e) => e.start === undefined || e.start < from || e.start >= to);
+    if (elsewhere.length > 0)
+      return `elsewhere: ${elsewhere
+        .map(
+          (e) =>
+            `${file.getLineAndCharacterOfPosition(e.start ?? 0).line + 1}: ${ts.flattenDiagnosticMessageText(e.messageText, " ")}`,
+        )
+        .join("; ")}`;
     return errors.length > 0 ? "type" : "none";
   });
 }
 
-test("L10: a screen cannot write a text size, a line height or a field's height: each form of the L10 checks' self-tests, put into a screen, is refused by the allowlist or the type checker", () => {
-  const cases: Array<[string, "allowlist" | "type" | "none"]> = [
-    // What a screen may write: a text and a field of the blocks, a size by its name.
+test("L10: in a screen, the allowlist or the type checker refuses each form of the L10 checks' self-tests but Animated.Text and a field in a view of a fixed height; a field's size or height set to undefined is let through", () => {
+  const words = (style: string) => `<Words theme={theme} size="small" style={${style}}>x</Words>`;
+  const field = (style: string) => `<Field theme={theme} error={false} style={${style}} />`;
+  const cases: Array<[string | { body: string; at?: string }, "allowlist" | "type" | "none"]> = [
+    // What a screen may write: a text and a field of the blocks, a size by its name; a comment or a string is no code.
     [
-      'export const a = <View><Words theme={theme} size="small" line="small" style={{ color: "red" }}>x</Words><Field theme={theme} error={false} style={{ flex: 1, width: 80 }} /></View>;',
+      {
+        body: `export const a = <View>${words('{ color: "red" }').replace('size="small"', 'size="small" line="small"')}${field("{ flex: 1, width: 80 }")}<SearchField theme={theme} width={grow(theme).px(200)} /></View>;\n// fontSize: 12\nexport const b = "fontSize: 12";`,
+      },
       "none",
     ],
-    // Text and text field of their own, and the type scale itself.
+    // Text and text field of their own, and the type scale itself, also through a removed size of visuals.tsx.
     ['import { Text } from "react-native";\nexport const a = <Text style={{ fontSize: 12 }}>x</Text>;', "allowlist"],
     [
-      'import { TextInput } from "@getpaseo/plugin/client/ui";\nexport const a = <TextInput style={{ height: 34 }} />;',
+      'import { TextInput } from "@getpaseo/plugin/client/ui";\nexport const a = <View style={{ height: 34 }}><TextInput style={{ fontSize: 12 }} /></View>;',
       "allowlist",
     ],
-    ['import { typeScale } from "./type-scale";\nexport const a = typeScale(undefined).px(12);', "allowlist"],
-    ['import { SMALL as S } from "./visuals";\nexport const a = S;', "allowlist"],
-    // A size or line in the text block's style, however written.
-    ['export const a = <Words theme={theme} size="small" style={{ fontSize: 12 }}>x</Words>;', "type"],
     [
-      'export const a = <Words theme={theme} size="small" style={{ "lineHeight": 18, ["fontSize"]: 12 }}>x</Words>;',
+      `import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nexport const a = ${words("{ fontSize: scale.small + 1, lineHeight: scale.px(19) + 1 }")};`,
+      "allowlist",
+    ],
+    [`import { SMALL as S } from "./visuals";\nexport const a = ${words("{ fontSize: S }")};`, "allowlist"],
+    // A size or line in the text block's style, however written, also through the sizes that grow (`grow`).
+    [`export const a = ${words("{ fontSize: 12 }")};`, "type"],
+    [`export const a = ${words('{ "lineHeight": 18, ["fontSize"]: 12 }')};`, "type"],
+    [
+      `const scale = grow(theme);\nexport const a = ${words("{ fontSize: scale.small + 1, lineHeight: scale.px(19) + 1 }")};`,
       "type",
     ],
-    [
-      'const s = { color: "red", fontSize: 12 };\nexport const a = <Words theme={theme} size="small" style={s}>x</Words>;',
-      "type",
-    ],
-    [
-      'export const a = <Words theme={theme} size="small" style={odd ? { color: "red" } : { fontSize: 12 }}>x</Words>;',
-      "type",
-    ],
-    [
-      'const fontSize = 13;\nexport const a = <Words theme={theme} size="small" style={{ fontSize }}>x</Words>;',
-      "type",
-    ],
-    ['export const a = <Words theme={theme} size="small" style={{ ...{ lineHeight: 18 } }}>x</Words>;', "type"],
+    [`export const a = ${words('odd ? { color: "red" } : { fontSize: 12 }')};`, "type"],
+    [`const s = { color: "red", fontSize: 12 };\nexport const a = ${words("s")};`, "type"],
+    [`const fontSize = 13;\nexport const a = ${words("{ fontSize }")};`, "type"],
+    [`const big = 28;\nexport const a = ${words("{ fontSize: big }")};`, "type"],
+    [`export const a = ${words("{ ...{ lineHeight: 18 } }")};`, "type"],
+    [`const scale = grow(theme);\nexport const a = ${words("{ fontSize: scale.px(10 + 1) }")};`, "type"],
+    [`const fake = { px: (n: number) => n };\nexport const a = ${words("{ fontSize: fake.px(12) }")};`, "type"],
+    [`declare function px(n: number): number;\nexport const a = ${words("{ fontSize: px(12) }")};`, "type"],
+    [`declare const BASE: number;\nexport const a = ${words("{ fontSize: BASE }")};`, "type"],
+    [`export const a = ${words("{ fontSize: grow(theme).px(10), lineHeight: grow(theme).px(16) }")};`, "type"],
     ["export const a = <Words theme={theme} size={12}>x</Words>;", "type"],
-    // A size as an attribute of an allowed component.
+    // A size as an attribute of an allowed component, or of a screen's own that hands it to a block.
     ['export const a = <Words theme={theme} size="small" fontSize={12}>x</Words>;', "type"],
     ["export const a = <View fontSize={12} />;", "type"],
-    // A height or a text size in the field block's style, however written.
-    ["export const a = <Field theme={theme} error={false} style={{ height: 34 }} />;", "type"],
-    ['export const a = <Field theme={theme} error={false} style={{ "minHeight": 36 }} />;', "type"],
     [
-      "function field() {\n  return { height: 36, flex: 1 };\n}\nexport const a = <Field theme={theme} error={false} style={{ ...field(), flex: 1 }} />;",
+      {
+        body: `function Label(props: { fontSize: number }) {\n  return ${words("{ fontSize: props.fontSize }")};\n}\nexport const a = <Label fontSize={12} />;`,
+        at: "style={{ fontSize: props.fontSize }}",
+      },
       "type",
     ],
+    // A height or a text size in the field block's style, however written, also through the sizes that grow.
+    [`export const a = ${field("{ height: 34 }")};`, "type"],
+    [`export const a = ${field('{ "minHeight": 36 }')};`, "type"],
+    [`export const a = ${field("{ maxHeight: 36 }")};`, "type"],
     [
-      "const H = 36;\nconst style = { height: H };\nexport const a = <Field theme={theme} error={false} style={style} />;",
+      `function style() {\n  return { height: 36, flex: 1 };\n}\nexport const a = ${field("{ ...style(), flex: 1 }")};`,
       "type",
     ],
-    ["export const a = <Field theme={theme} error={false} style={odd ? { flex: 1 } : { height: 36 + 0 }} />;", "type"],
-    ["export const a = <Field theme={theme} error={false} style={{ fontSize: 12 }} />;", "type"],
-    ["export const a = <Field theme={theme} error={false} style={{ maxHeight: 36 }} />;", "type"],
+    [`const H = 36;\nconst style = { height: H };\nexport const a = ${field("style")};`, "type"],
+    [`export const a = ${field("odd ? { height: grow(theme).px(36) } : { height: 36 + 0 }")};`, "type"],
+    [
+      `const H = 36;\nexport const a = ${field("{ height: grow(theme).px(H), minHeight: grow(theme).px(H + 2) }")};`,
+      "type",
+    ],
+    [`const fake = { px: (n: number) => n };\nexport const a = ${field("{ height: fake.px(36) }")};`, "type"],
+    [`export const a = ${field("{ fontSize: 12 }")};`, "type"],
+    // A field held by a view whose style is a function of the press state, as a Pressable's is.
+    [
+      `export const a = <View style={({ pressed }: { pressed: boolean }) => ({ height: pressed ? 34 : 35 })}>${field("{ flex: 1 }")}</View>;`,
+      "type",
+    ],
+    // Let through, but no size: the field's own text size and height stand over its caller's style (fieldStyleOf).
+    [`export const a = ${field("{ height: undefined, fontSize: undefined, maxHeight: undefined }")};`, "none"],
     // Not refused, so the L10 checks stay: an animated text of react-native's `Animated` (which screens use for
     // `Animated.View`), and a view of a fixed height that holds a field.
     ["export const a = <Animated.Text style={{ fontSize: 12 }}>x</Animated.Text>;", "none"],
-    ["export const a = <View style={{ height: 34 }}><Field theme={theme} error={false} /></View>;", "none"],
+    [
+      `export const a = <View><View style={{ height: 34 }}><Field theme={theme} error={false} /></View><View style={{ minHeight: 30 }}><SearchField theme={theme} width="100%" /></View><View style={{ maxHeight: 34 }}><Field theme={theme} error={false} /></View></View>;`,
+      "none",
+    ],
   ];
   assert.deepEqual(
-    refusalsOf(cases.map(([body]) => body)),
+    refusalsOf(cases.map(([form]) => (typeof form === "string" ? { body: form } : form))),
     cases.map(([, refused]) => refused),
   );
 });
