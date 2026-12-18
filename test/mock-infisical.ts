@@ -5,6 +5,10 @@ import type { AddressInfo } from "node:net";
 /**
  * An offline stand-in for the Infisical endpoints the plugin uses, following the shapes and
  * errors observed against Infisical Cloud (EU) for an Agent Vault project member.
+ *
+ * Each behaviour names its source: "api" stands for docs/infisical-api.md, followed by the heading of its
+ * section; "source unknown" marks what no doc holds. `npm run smoke:live` checks part of it against a real
+ * Infisical.
  */
 
 export interface MockService {
@@ -37,20 +41,26 @@ export class MockInfisical {
   accessTokens = new Set<string>();
   /** Milliseconds to wait before answering, per path prefix. */
   delays: Record<string, number> = {};
-  /** Answer every request with this status, for outage tests. */
+  /** Answer every request with this status, for outage tests. Not copied from Infisical: any outage. */
   failAll: number | null = null;
-  /** Refuse every session request (400) with this message. */
+  /** Refuse every session request (400) with this message. Source: api, "Errors when fetching a session". */
   sessionError: string | null = null;
   loginCount = 0;
   /** Login attempts, successful or not. */
   loginAttempts = 0;
-  /** Answer logins the way Infisical does after too many failures. */
+  /** Answer logins the way Infisical does after too many failures. Source: api, "Calls" (Log in). */
   lockedOut = false;
-  /** Answer logins with this status, such as 429 for a rate limit. */
+  /** Answer logins with this status, such as 429 for a rate limit. Source: api, "Errors when fetching a session". */
   loginStatus: number | null = null;
-  /** Answer logins like a gateway that repeats the request body in its error. */
+  /**
+   * Answer logins like a gateway that repeats the request body in its error. Source unknown: no gateway doing
+   * this was observed; it tests that the plugin takes secrets out of an error.
+   */
   loginEcho = false;
-  /** The CA this server hands out as an Agent Vault proxy at /_agent-vault/ca; null answers 404. */
+  /**
+   * The CA this server hands out as an Agent Vault proxy at /_agent-vault/ca; null answers 404, as Infisical
+   * itself does. Source: api, "Proxy".
+   */
   caPem: string | null = null;
   /** The mock's clock, replaceable for tests that move time forward. */
   now: () => number = Date.now;
@@ -70,7 +80,7 @@ export class MockInfisical {
     await new Promise<void>((resolve) => this.server?.close(() => resolve()));
   }
 
-  /** Simulates an expired access token. */
+  /** Simulates an expired access token (the login's `expiresIn` ran out). Source: api, "Calls" (Log in). */
   expireAccessTokens(): void {
     this.accessTokens.clear();
   }
@@ -94,16 +104,19 @@ export class MockInfisical {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(payload));
     };
+    // Source: api, "Errors when fetching a session" (the error body).
     const fail = (status: number, error: string, message: string) =>
       send(status, { reqId: "req-mock", statusCode: status, message, error });
 
     if (this.failAll) return fail(this.failAll, "Internal", "mock outage");
 
+    // Source: api, "Proxy". The fields next to `certificate`: source unknown (the plugin reads only `certificate`).
     if (req.method === "GET" && url.pathname === "/_agent-vault/ca") {
       if (!this.caPem) return fail(404, "NotFound", "Not found");
       return send(200, { certificate: this.caPem, fingerprint: "SHA256:00", name: "mock", proxyId: "p1" });
     }
 
+    // Source: api, "Calls" (Log in): the answer, `401 Invalid credentials`, the lockout's `401`.
     if (req.method === "POST" && url.pathname === "/api/v1/auth/universal-auth/login") {
       this.loginAttempts++;
       if (this.loginStatus) return fail(this.loginStatus, "RateLimitExceeded", "Rate limit exceeded");
@@ -124,12 +137,15 @@ export class MockInfisical {
       return send(200, { accessToken: token, expiresIn: 2592000, accessTokenMaxTTL: 2592000, tokenType: "Bearer" });
     }
 
+    // Source unknown: the status and message for a missing or expired access token.
     const auth = req.headers.authorization?.replace(/^Bearer /, "");
     if (!auth || !this.accessTokens.has(auth)) {
       return fail(401, "UnauthorizedError", "Token missing or expired");
     }
     const projectId = url.searchParams.get("projectId") ?? body.projectId;
 
+    // Source: api, "Access" (ProjectMembershipNotFound). Source unknown: `403` rather than the documented `400`
+    // when `projectId` is missing, and no `projectId` needed for a revoke.
     if (
       url.pathname.startsWith("/api/v1/agent-vault/") &&
       !url.pathname.includes("/revoke") &&
@@ -138,6 +154,8 @@ export class MockInfisical {
       return fail(403, "ProjectMembershipNotFound", `You are not a member of this project with ID ${projectId}.`);
     }
 
+    // Source: api, "Calls" (Catalog), and "Errors when fetching a session" (422 ValidationFailure).
+    // Source unknown: `description` and `credential`, which the plugin does not read.
     if (req.method === "GET" && url.pathname === "/api/v1/agent-vault/services") {
       const limit = Number(url.searchParams.get("limit") ?? 20);
       const offset = Number(url.searchParams.get("offset") ?? 0);
@@ -156,6 +174,8 @@ export class MockInfisical {
       return send(200, { services: all.slice(offset, offset + limit), totalCount: all.length });
     }
 
+    // Source: api, "Calls" (Session), and "Errors when fetching a session" (ServiceNotGranted,
+    // ServiceHostConflict).
     if (req.method === "POST" && url.pathname === "/api/v1/agent-vault/sessions") {
       if (this.sessionError) return fail(400, "BadRequest", this.sessionError);
       const names: string[] = body.services ?? [];
@@ -183,6 +203,7 @@ export class MockInfisical {
           }
         }
       }
+      // Source unknown: the default of 7 days without `ttl`, and no expiry for a `ttl` it cannot read.
       const ttl = String(body.ttl ?? "7d");
       const m = /^(\d+)([mhd])$/.exec(ttl);
       const ms = m ? Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"] : 0;
@@ -199,6 +220,8 @@ export class MockInfisical {
         owner: auth,
       };
       this.sessions.push(session);
+      // Source unknown: `projectId`, `label`, `metadata`, `accessBundle`, `skills` and the services' fields
+      // other than `name`, which the plugin does not read.
       return send(200, {
         session: {
           id: session.id,
@@ -222,6 +245,8 @@ export class MockInfisical {
       });
     }
 
+    // Source: api, "Calls" (Own sessions), and "Errors when fetching a session" (422 ValidationFailure).
+    // Source unknown: the answer's shape `{sessions, totalCount}` and the message texts.
     if (req.method === "GET" && url.pathname === "/api/v1/agent-vault/sessions") {
       if (url.searchParams.get("scope") === "all") {
         return fail(403, "PermissionDenied", "You are not allowed to read-any on agent-vault-sessions");
@@ -252,6 +277,7 @@ export class MockInfisical {
       });
     }
 
+    // Source: api, "Calls" (Revoke). Source unknown: the answer's shape and `404` for an unknown ID.
     const revoke = /^\/api\/v1\/agent-vault\/sessions\/([^/]+)\/revoke$/.exec(url.pathname);
     if (req.method === "POST" && revoke) {
       const session = this.sessions.find((s) => s.id === revoke[1]);
@@ -260,6 +286,7 @@ export class MockInfisical {
       return send(200, { session: { id: session.id, status: "revoked", revokedAt: session.revokedAt } });
     }
 
+    // Source unknown: the answer for a route Infisical does not have.
     return fail(404, "NotFound", `Route ${req.method}:${url.pathname} not found`);
   }
 }
