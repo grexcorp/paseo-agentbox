@@ -1493,6 +1493,7 @@ test("L10: a screen cannot write a text size, a line height or a field's height:
     ],
     ["export const a = <Field theme={theme} error={false} style={odd ? { flex: 1 } : { height: 36 + 0 }} />;", "type"],
     ["export const a = <Field theme={theme} error={false} style={{ fontSize: 12 }} />;", "type"],
+    ["export const a = <Field theme={theme} error={false} style={{ maxHeight: 36 }} />;", "type"],
     // Not refused, so the L10 checks stay: an animated text of react-native's `Animated` (which screens use for
     // `Animated.View`), and a view of a fixed height that holds a field.
     ["export const a = <Animated.Text style={{ fontSize: 12 }}>x</Animated.Text>;", "none"],

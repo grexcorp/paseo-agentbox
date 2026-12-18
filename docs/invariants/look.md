@@ -246,10 +246,10 @@ Paseo's `TextInput` to them): they draw text and text fields through the blocks 
 size and a line of the scale (`size="small" line="small"`; a row's quiet line under its title is `smallPlus`, 19 at
 scale 1; without `line` no line height, as before), `Field` and `SearchField` take their text size and height from the
 scale, and `grow` hands a screen and its layouts only the sizes that grow with text (`px` and the factor), not the text
-sizes. Their style types refuse a `fontSize`, a `lineHeight` and a field's `height` or `minHeight`, so the type checker
-refuses a size written by hand in a screen in every form; a key set to undefined, which these types let through,
-changes nothing, as the block's own keys stand over the caller's style. The two pattern checks stay: a screen can still write
-`Animated.Text` (it uses `Animated.View`) and hold a field in a view of its own height, and a block is not refused.
+sizes. Their style types refuse a `fontSize`, a `lineHeight` and a field's `height`, `minHeight` or `maxHeight`, so the
+type checker refuses a size written by hand in a screen in every form; a key set to undefined, which these types let
+through, changes nothing, as the block's own keys stand over the caller's style. The two pattern checks stay: a screen
+can still write `Animated.Text` (it uses `Animated.View`) and hold a field in a view of its own height, and a block is not refused.
 What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
 dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
 fields), the search field's width, the width from which a notice's jump wraps under its sentence, Boxes' title and a

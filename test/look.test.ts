@@ -1052,7 +1052,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
 });
 
 /**
- * Where a client file gives a text field a height that does not grow with its text: a `height` or `minHeight` of the
+ * Where a client file gives a text field a height that does not grow with its text: a `height`, `minHeight` or `maxHeight` of the
  * style of a `TextInput` or of a field block (`Field`, `SearchField`, `client/words.tsx`) or of the element that holds it, that holds a number or a name of a fixed one
  * outside the type scale's `px` (`TypeScale.px`, by the declaration it stands for). A style is followed with the type
  * checker through spreads, both sides of a choice, a style returned by a function of the press state, a const and a
@@ -1116,7 +1116,7 @@ function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
             ? p.name
             : undefined;
         if (
-          (key === "height" || key === "minHeight") &&
+          (key === "height" || key === "minHeight" || key === "maxHeight") &&
           value !== undefined &&
           fixed(value, 0) &&
           !found.includes(at(p))
@@ -1164,6 +1164,11 @@ test("L10: the field height check finds a text field whose height does not grow 
     [
       "const fake = { px: (n: number) => n };\nconst a = <TextInput style={{ height: fake.px(36) }} />;",
       ["height: fake.px(36)"],
+    ],
+    // A maximum height that does not grow clamps the field at a large Interface size.
+    [
+      'const a = <View style={{ maxHeight: 34 }}><TextInput style={{ "maxHeight": 36 }} /></View>;',
+      ['"maxHeight": 36', "maxHeight: 34"],
     ],
     // A field block held by a view of a fixed height.
     [

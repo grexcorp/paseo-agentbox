@@ -40,12 +40,13 @@ export function grow(theme: PluginTheme): Grow {
   return typeScale(theme.fontSize);
 }
 
-/** A text field's style without a size or height of its own: those grow with its text. */
-export type FieldStyle = Omit<TextStyle, "fontSize" | "lineHeight" | "height" | "minHeight"> & {
+/** A text field's style without a size, a height or a maximum height of its own: those grow with its text. */
+export type FieldStyle = Omit<TextStyle, "fontSize" | "lineHeight" | "height" | "minHeight" | "maxHeight"> & {
   fontSize?: never;
   lineHeight?: never;
   height?: never;
   minHeight?: never;
+  maxHeight?: never;
 };
 
 export interface FieldProps extends Omit<TextInputProps, "style"> {
