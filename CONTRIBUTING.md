@@ -615,8 +615,10 @@ Labels live in the texts modules or at the button.
 **How it is handled:**
 
 Errors are built in one place (`toError` in `server/infisical.ts`), which removes secrets before shortening.
+A log line describes an error through `server/log-text.ts`: `failure` gives its code or class name, never its
+message; `infisicalFailure` gives an error from Infisical as the text `toError` left of it.
 Never log request or response objects whole.
-The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts`: its
+The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new
 error with any text.
 A failure of Paseo's CLI, whose output can repeat an argument such as a prompt, is made of fixed words, codes and
@@ -640,6 +642,9 @@ A text that reaches `log` through a variable is not seen by it.
 One sink (`logSink` in `server/plugin.ts`) puts every line on one line with the one rule (`oneLine` in
 `shared/one-line.ts`) and cuts it to `LOG_LINE_MAX`, before it reaches the log.
 Each value in a log text goes through `logPart`, which keeps it on one line and short.
+`server/log-text.ts` is the one maker of `LogText`, the type of a log line's text; a value placed in a line by its
+builders (`logLine`, `outside`, `failure`, `infisicalFailure`) is a `LogText`, a string is not, so the typecheck finds a
+value without a builder once the parts and the sink take only `LogText` (invariants LG1 and LG2).
 The Switchboard part uses the same rule: its modules log only through `log` in `createSwitchboard`
 (`server/switchboard/index.ts`), which puts the whole line on one line with that `oneLine` (re-exported by
 `server/switchboard/texts.ts`; where else the part uses it: invariants LG1 to LG3) and

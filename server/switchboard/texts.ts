@@ -1,7 +1,7 @@
 // Every log line the Switchboard part writes and every error it raises is built here; the part logs
 // them through its deps' `log`. Lines carry IDs and fixed words, never answer text, message text or a
-// secret. A line that describes an error carries only `failureOf`, the error's code or class name, and
-// nothing from its message, its stack or a path: an error from Paseo, Node or the file system can repeat
+// secret. A line that describes an error carries only `failureOf` (`failure` of server/log-text.ts), the
+// error's code or class name, and nothing from its message, its stack or a path: an error from Paseo, Node or the file system can repeat
 // a request's text, a token or a path in its message. Nothing in this file reads an error's message.
 // Each stage adds its own section with the types it needs.
 
