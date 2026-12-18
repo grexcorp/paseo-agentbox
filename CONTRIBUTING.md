@@ -13,10 +13,10 @@ npm run smoke         # compiles as build:check does, then runs the server bundl
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check), as CI's check job runs them
 ```
 
-Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change and the test files the
-change touches, each once (`node --import tsx --test test/<file>.test.ts`). The full suite, the build check and the stress run are left to
-CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a new
-seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
+Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change and the test files the change
+touches, each once (`node --import tsx --test test/<file>.test.ts`). The full suite, the build check and the stress run
+are left to CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a
+new seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
 inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
 range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as
 `FC_SEED`;
