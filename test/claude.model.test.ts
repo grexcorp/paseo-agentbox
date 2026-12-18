@@ -40,7 +40,6 @@ import {
   probeUrl,
   type ClaudeAccount,
 } from "../shared/claude-settings";
-import { nodesIn, parseSource } from "./source-code";
 import { programOf } from "./client-program";
 import { ClaudeStore } from "../server/claude-store";
 import { DataFolder } from "../server/data-dir";
@@ -1153,92 +1152,6 @@ test("C12: a decision about an agent made outside decidedNow, by spreading an ol
   }
 });
 
-/**
- * What breaks the rule that the waiting record is written only by compare and set, in `accounts` (the text of
- * server/claude-accounts.ts) and `store` (server/claude-store.ts): the store keeps its waiting agents only in
- * `load` and `replaceWaiting` and has no other writer; in the accounts part only `wait`, `leave` and `endWait`
- * call `replaceWaiting`, `wait` and `leave` with the wait their decision saw (`<decision>.waiting`) as the
- * record expected, and only a message (the `agent.turn.before` hook) and an archive (`forget`) end whatever
- * wait there is (`endWait`).
- */
-function waitingWriteProblems(accounts: string, store: string): string[] {
-  const problems: string[] = [];
-  const within = (node: ts.Node, test: (n: ts.Node) => boolean) => {
-    for (let p: ts.Node | undefined = node.parent; p; p = p.parent) if (test(p)) return true;
-    return false;
-  };
-  const nameOf = (n: ts.Node) =>
-    (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name && ts.isIdentifier(n.name)
-      ? n.name.text
-      : null;
-  const inFunction = (node: ts.Node, ...names: string[]) => within(node, (p) => names.includes(nameOf(p) ?? ""));
-  const inHook = (node: ts.Node, hook: string) =>
-    within(
-      node,
-      (p) =>
-        ts.isCallExpression(p) &&
-        p.expression.getText() === "host.addHook" &&
-        p.arguments[0]?.getText() === JSON.stringify(hook),
-    );
-  const a = parseSource("claude-accounts.ts", accounts);
-  const lineIn = (source: ts.SourceFile) => (node: ts.Node) =>
-    source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-  const line = lineIn(a);
-  const nodes = nodesIn(a);
-  for (const node of nodes) {
-    if (!ts.isCallExpression(node)) continue;
-    const callee = node.expression;
-    const method = ts.isPropertyAccessExpression(callee)
-      ? callee.name.text
-      : ts.isIdentifier(callee)
-        ? callee.text
-        : "";
-    if (method === "setWaiting")
-      problems.push(`line ${line(node)}: .setWaiting( writes the waiting record without a compare`);
-    if (method === "replaceWaiting") {
-      const fn = ["wait", "leave", "endWait"].find((name) => inFunction(node, name));
-      if (!fn) problems.push(`line ${line(node)}: .replaceWaiting( outside wait, leave and endWait`);
-      if (fn === "wait" || fn === "leave") {
-        const declared = nodes.find(
-          (n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === fn,
-        );
-        const decision = declared?.parameters.find((p) => p.type?.getText() === "Decided")?.name.getText();
-        if (!decision || node.arguments[1]?.getText() !== `${decision}.waiting`) {
-          problems.push(`line ${line(node)}: ${fn} replaces a wait other than the one its decision saw`);
-        }
-      }
-    }
-    if (
-      ts.isIdentifier(callee) &&
-      callee.text === "endWait" &&
-      !inFunction(node, "forget") &&
-      !inHook(node, "agent.turn.before")
-    ) {
-      problems.push(`line ${line(node)}: endWait( outside forget and the agent.turn.before hook`);
-    }
-  }
-  const s = parseSource("claude-store.ts", store);
-  for (const node of nodesIn(s)) {
-    if (ts.isMethodDeclaration(node) && nameOf(node) === "setWaiting") problems.push("the store has a setWaiting");
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      node.left.getText() === "this.waitingAgents" &&
-      !inFunction(node, "load", "replaceWaiting")
-    ) {
-      problems.push(
-        `claude-store.ts line ${lineIn(s)(node)}: the waiting agents written outside load and replaceWaiting`,
-      );
-    }
-  }
-  return problems;
-}
-
-test("C12: the waiting record is written only by compare and set: the store's one writer replaces a wait only while it is the one expected, and the accounts part hands it the wait its decision saw", () => {
-  const read = (name: string) => readFileSync(join(import.meta.dirname, "..", "server", name), "utf8");
-  assert.deepEqual(waitingWriteProblems(read("claude-accounts.ts"), read("claude-store.ts")), []);
-});
-
 test("C12: the store replaces an agent's wait only while the record there is the one expected, and keeps what it wrote", async () => {
   const dir = mkdtempSync(join(tmpdir(), "av-claude-store-"));
   const store = new ClaudeStore(new DataFolder(dir, { land: (write) => write() }), () => undefined);
@@ -1267,67 +1180,6 @@ test("C12: the store replaces an agent's wait only while the record there is the
   const again = new ClaudeStore(new DataFolder(dir, { land: (write) => write() }), () => undefined);
   await again.load();
   assert.deepEqual(again.waiting(), { "agent-1": second }, "the file holds the last record written");
-});
-
-test("C12: the waiting record's source check finds a raw write, a write outside its functions, a compare with another record and a wait ended elsewhere", () => {
-  const accounts = `
-    function wait(decided: Decided, waiting: Waiting) { if (staleBecause(decided)) return; return store.replaceWaiting(decided.agentId, decided.waiting, waiting); }
-    function leave(decided: Decided) { return store.replaceWaiting(decided.agentId, decided.waiting, null); }
-    function endWait(agentId: string) { return store.replaceWaiting(agentId, store.waitingOf(agentId), null); }
-    function forget(agentId: string) { void endWait(agentId); }
-    async function resumeWaiting() {}
-    host.addHook("agent.turn.before", async ({ agent }) => { await endWait(agent.id); });
-  `;
-  const store = `
-    class ClaudeStore {
-      async load() { this.waitingAgents = {}; }
-      replaceWaiting(agentId: string, expected: Waiting | undefined, next: Waiting | null) { this.waitingAgents = {}; }
-    }
-  `;
-  assert.deepEqual(waitingWriteProblems(accounts, store), []);
-  const broken: Record<string, [string, string]> = {
-    "writes the waiting record without a compare": [
-      accounts.replace(
-        "async function resumeWaiting() {}",
-        "async function resumeWaiting() { await store.setWaiting('x', null); }",
-      ),
-      store,
-    ],
-    ".replaceWaiting( outside wait, leave and endWait": [
-      accounts.replace(
-        "async function resumeWaiting() {}",
-        "async function resumeWaiting() { await store.replaceWaiting('x', store.waitingOf('x'), null); }",
-      ),
-      store,
-    ],
-    "leave replaces a wait other than the one its decision saw": [
-      accounts.replace(
-        "store.replaceWaiting(decided.agentId, decided.waiting, null)",
-        "store.replaceWaiting(decided.agentId, store.waitingOf(decided.agentId), null)",
-      ),
-      store,
-    ],
-    "wait replaces a wait other than the one its decision saw": [
-      accounts.replace("decided.waiting, waiting)", "undefined, waiting)"),
-      store,
-    ],
-    "endWait( outside forget and the agent.turn.before hook": [
-      accounts.replace("async function resumeWaiting() {}", "async function resumeWaiting() { await endWait('x'); }"),
-      store,
-    ],
-    "the store has a setWaiting": [accounts, store.replace("async load()", "setWaiting() { } async load()")],
-    "the waiting agents written outside load and replaceWaiting": [
-      accounts,
-      store.replace("async load()", "clear() { this.waitingAgents = {}; } async load()"),
-    ],
-  };
-  for (const [problem, [a, s]] of Object.entries(broken)) {
-    const found = waitingWriteProblems(a, s);
-    assert.ok(
-      found.some((p) => p.includes(problem)),
-      `finds: ${problem} (${found.join("; ")})`,
-    );
-  }
 });
 
 test("C7: a waiting agent goes on only while automatic switching is on, and with the move its open would make", () => {
