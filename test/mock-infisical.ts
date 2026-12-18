@@ -27,12 +27,24 @@ export interface MockSession {
   createdAt: string;
   expiresAt: string | null;
   revokedAt: string | null;
+  /** The identity (`clientId`) that made the session, not its access token: a new login keeps its sessions. */
   owner: string;
 }
 
 export const CLIENT_ID = "11111111-2222-3333-4444-555555555555";
 export const CLIENT_SECRET = "s3cr3t-client-secret-value-for-tests-only-0123456789abcdef";
 export const PROJECT_ID = "00000000-0000-4000-8000-000000000001";
+/** Another machine identity in the same project, which tests never log in as. */
+export const FOREIGN_CLIENT_ID = "99999999-8888-7777-6666-555555555555";
+
+/** The `host:port` keys of a host pattern. Source: api, "Errors when fetching a session" (ServiceHostConflict). */
+function hostKeys(pattern: string): string[] {
+  return pattern
+    .split(",")
+    .map((h) => /^(.*?)(:\d+)?$/.exec(h.trim().toLowerCase())!)
+    .filter(([, host]) => host)
+    .map(([, host, port]) => `${host!.replace(/\.$/, "")}${port ?? ":443"}`);
+}
 
 export class MockInfisical {
   services: MockService[] = [];
@@ -83,6 +95,24 @@ export class MockInfisical {
   /** Simulates an expired access token (the login's `expiresIn` ran out). Source: api, "Calls" (Log in). */
   expireAccessTokens(): void {
     this.accessTokens.clear();
+  }
+
+  /** Puts in a session of another identity of the project, as test state: no login of the fake can make one. */
+  addForeignSession(fields: Partial<MockSession> = {}): MockSession {
+    const session: MockSession = {
+      id: randomUUID(),
+      token: "agv_" + randomBytes(32).toString("base64url"),
+      services: [],
+      label: null,
+      metadata: {},
+      createdAt: new Date(this.now()).toISOString(),
+      expiresAt: null,
+      revokedAt: null,
+      ...fields,
+      owner: FOREIGN_CLIENT_ID,
+    };
+    this.sessions.push(session);
+    return session;
   }
 
   activeSessions(): MockSession[] {
@@ -142,16 +172,17 @@ export class MockInfisical {
     if (!auth || !this.accessTokens.has(auth)) {
       return fail(401, "UnauthorizedError", "Token missing or expired");
     }
-    const projectId = url.searchParams.get("projectId") ?? body.projectId;
+    // Only one identity can log in (see the login above), so every access token is its.
+    const identity = CLIENT_ID;
+    const projectId = req.method === "GET" ? url.searchParams.get("projectId") : body.projectId;
 
-    // Source: api, "Access" (ProjectMembershipNotFound). Source unknown: `403` rather than the documented `400`
-    // when `projectId` is missing, and no `projectId` needed for a revoke.
-    if (
-      url.pathname.startsWith("/api/v1/agent-vault/") &&
-      !url.pathname.includes("/revoke") &&
-      projectId !== PROJECT_ID
-    ) {
-      return fail(403, "ProjectMembershipNotFound", `You are not a member of this project with ID ${projectId}.`);
+    // Source: api, "Access": `400` without `projectId`, `403 ProjectMembershipNotFound` for a project the identity
+    // is not a member of, and no `projectId` for a revoke. Source unknown: the `error` code and message of the 400.
+    if (url.pathname.startsWith("/api/v1/agent-vault/") && !url.pathname.endsWith("/revoke")) {
+      if (!projectId) return fail(400, "BadRequest", "projectId is required");
+      if (projectId !== PROJECT_ID) {
+        return fail(403, "ProjectMembershipNotFound", `You are not a member of this project with ID ${projectId}.`);
+      }
     }
 
     // Source: api, "Calls" (Catalog), and "Errors when fetching a session" (422 ValidationFailure).
@@ -191,14 +222,13 @@ export class MockInfisical {
       const chosen = names.map((n) => this.services.find((s) => s.name === n)!);
       for (const [i, one] of chosen.entries()) {
         for (const other of chosen.slice(i + 1)) {
-          const a = one.hostPattern.split(",").map((h) => h.trim().toLowerCase());
-          const b = other.hostPattern.split(",").map((h) => h.trim().toLowerCase());
-          const shared = a.filter((h) => b.includes(h));
+          const b = hostKeys(other.hostPattern);
+          const shared = [...new Set(hostKeys(one.hostPattern).filter((k) => b.includes(k)))];
           if (shared.length) {
             return fail(
               400,
               "ServiceHostConflict",
-              `The services '${one.name}' and '${other.name}' both cover ${shared.join(", ")}:443, so one session can't carry both. Leave one of them out.`,
+              `The services '${one.name}' and '${other.name}' both cover ${shared.join(", ")}, so one session can't carry both. Leave one of them out.`,
             );
           }
         }
@@ -207,6 +237,21 @@ export class MockInfisical {
       const ttl = String(body.ttl ?? "7d");
       const m = /^(\d+)([mhd])$/.exec(ttl);
       const ms = m ? Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"] : 0;
+      // Source: api, "Calls" (Session) for the limits, and "Errors when fetching a session" (422 ValidationFailure,
+      // `message` a list). Source unknown: the fields and texts of each issue (the plugin reads only `message`).
+      const issues: Array<{ path: string[]; message: string }> = [];
+      if (m && ms < 60_000) issues.push({ path: ["ttl"], message: "ttl must be at least 1 minute" });
+      if (typeof body.label === "string" && body.label.length > 128) {
+        issues.push({ path: ["label"], message: "label must be at most 128 characters" });
+      }
+      const pairs = Object.entries((body.metadata ?? {}) as Record<string, unknown>);
+      if (pairs.length > 20) issues.push({ path: ["metadata"], message: "metadata holds at most 20 pairs" });
+      for (const [key, value] of pairs) {
+        if (key.includes("=")) issues.push({ path: ["metadata", key], message: "metadata keys must not contain '='" });
+        if (typeof value !== "string") issues.push({ path: ["metadata", key], message: "metadata values are strings" });
+      }
+      if (issues.length)
+        return send(422, { reqId: "req-mock", statusCode: 422, message: issues, error: "ValidationFailure" });
       const now = new Date(this.now());
       const session: MockSession = {
         id: randomUUID(),
@@ -217,7 +262,7 @@ export class MockInfisical {
         createdAt: now.toISOString(),
         expiresAt: ms ? new Date(now.getTime() + ms).toISOString() : null,
         revokedAt: null,
-        owner: auth,
+        owner: identity,
       };
       this.sessions.push(session);
       // Source unknown: `projectId`, `label`, `metadata`, `accessBundle`, `skills` and the services' fields
@@ -245,8 +290,8 @@ export class MockInfisical {
       });
     }
 
-    // Source: api, "Calls" (Own sessions), and "Errors when fetching a session" (422 ValidationFailure).
-    // Source unknown: the answer's shape `{sessions, totalCount}` and the message texts.
+    // Source: api, "Calls" (Own sessions: the caller's sessions only, the answer's shape), and "Errors when fetching
+    // a session" (422 ValidationFailure). Source unknown: the message texts.
     if (req.method === "GET" && url.pathname === "/api/v1/agent-vault/sessions") {
       if (url.searchParams.get("scope") === "all") {
         return fail(403, "PermissionDenied", "You are not allowed to read-any on agent-vault-sessions");
@@ -260,8 +305,8 @@ export class MockInfisical {
       const status = url.searchParams.get("status");
       const limit = Number(url.searchParams.get("limit") ?? 20);
       const offset = Number(url.searchParams.get("offset") ?? 0);
-      const list = (status === "active" ? this.activeSessions() : this.sessions).filter((s) =>
-        filters.every(([k, v]) => s.metadata[k] === v),
+      const list = (status === "active" ? this.activeSessions() : this.sessions).filter(
+        (s) => s.owner === identity && filters.every(([k, v]) => s.metadata[k] === v),
       );
       return send(200, {
         sessions: list.slice(offset, offset + limit).map((s) => ({
@@ -277,7 +322,7 @@ export class MockInfisical {
       });
     }
 
-    // Source: api, "Calls" (Revoke). Source unknown: the answer's shape and `404` for an unknown ID.
+    // Source: api, "Calls" (Revoke, the answer's shape). Source unknown: `404` for an unknown ID.
     const revoke = /^\/api\/v1\/agent-vault\/sessions\/([^/]+)\/revoke$/.exec(url.pathname);
     if (req.method === "POST" && revoke) {
       const session = this.sessions.find((s) => s.id === revoke[1]);

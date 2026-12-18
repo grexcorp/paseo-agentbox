@@ -9,7 +9,8 @@ Infisical updates.
 - The identity must be a member of the Agent Vault project. An organization role alone gives
   `403 ProjectMembershipNotFound` on every Agent Vault call.
 - Access bundles are granted to project members only. A member sees only services in bundles granted to it.
-- Every Agent Vault call needs `projectId` (query string for GET, body for POST); without it: `400`.
+- Every Agent Vault call but the revoke needs `projectId` (query string for GET, body for POST); without it: `400`.
+  The revoke works without it (live checked 2026-12-02).
 
 ## Calls
 
@@ -18,8 +19,8 @@ Infisical updates.
 | Log in | `POST /api/v1/auth/universal-auth/login` `{clientId, clientSecret}` | `{accessToken, expiresIn, accessTokenMaxTTL, tokenType}`; wrong secret: `401 Invalid credentials`; while the lockout after failed logins lasts ([its defaults](setup.md#when-the-test-fails)), `401` with a message holding `temporarily locked` |
 | Catalog | `GET /api/v1/agent-vault/services?projectId&limit&offset` | `limit` 1 to 100 (default 20), `{services, totalCount}`; a service has `name`, `type` (`http`, `mcp`, `postgres`, `mysql`, `ssh`), `hostPattern`, `allowedMethods`, `allowedPathPrefixes`, `accessBundles[{id,name}]`; no secret values |
 | Session | `POST /api/v1/agent-vault/sessions` `{projectId, services, ttl, label, metadata}` | `{session:{id, token, expiresAt, createdAt, services[{name,…}]}}`; the token (`agv_…`) is returned only here. `ttl` like `24h`, at least 1 minute. `label` up to 128 characters. `metadata` up to 20 string pairs, keys without `=`. No proxy URL in the answer. |
-| Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
-| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | Idempotent; a member may revoke its own sessions |
+| Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `scope=mine` lists the calling identity's sessions; the answer is `{sessions, totalCount}` (live checked 2026-12-02). `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
+| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions |
 
 ## Errors when fetching a session
 
