@@ -33,7 +33,8 @@ export default defineConfig(
   },
   // The module boundary: client/ runs in the Paseo app, server/ in the Paseo daemon, shared/ in both. Each pattern
   // matches a relative path at any depth (`./`, `../`, `../../` ...) whose first folder is the other side; the core
-  // rule also checks `import type` and `export ... from`.
+  // rule also checks `import type` and `export ... from`. It does not check a dynamic `import("../server/x")` or a type
+  // `import("../server/x").X`; none is used today.
   {
     files: ["client/**", "index.client.tsx"],
     rules: {
@@ -42,7 +43,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              regex: "^(\\.\\.?/)+(server(/|$)|index\\.server(\\.ts)?$)",
+              regex: "^(\\.\\.?/)+(server(/|$)|index\\.server(\\.[cm]?[jt]sx?)?$)",
               message: "The app never loads the daemon's code: move what both need to shared/.",
             },
           ],
@@ -58,7 +59,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              regex: "^(\\.\\.?/)+(client(/|$)|index\\.client(\\.tsx)?$)",
+              regex: "^(\\.\\.?/)+(client(/|$)|index\\.client(\\.[cm]?[jt]sx?)?$)",
               message: "The daemon never loads the app's code (React Native): move what both need to shared/.",
             },
           ],
