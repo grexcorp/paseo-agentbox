@@ -8,13 +8,20 @@ npm run format:check  # checks the formatting without writing
 npm run typecheck
 npm run lint          # ESLint with its typed rules (eslint.config.mjs) over every file the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone
+npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check), as CI's check job runs them
 ```
 
-Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change and the test files the change
-touches, each once (`node --import tsx --test test/<file>.test.ts`). The full suite, the build check and the stress run
+Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and once
+`npm run test:touched -- test/<file>.test.ts ...` with the test files the change touches. It adds every tree check:
+a test file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
+import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
+them from their code, with no list to keep. It prints one line per file, pass or FAIL, then only the failing tests
+with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
+for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
+120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
 are left to CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a
 new seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
 inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
