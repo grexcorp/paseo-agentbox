@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Messages: the instructions agents get name every answer of the listener, `503` (not ready yet, try again later)
+  included, and call a `413` "too large" rather than a bad body.
 - Some parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places
   move is invariant L11. With the system's Reduce Motion on, they change at once.
 - The *Agent Vault* tab's project rows, its headline and its bundle picker look the service list up once per drawing,

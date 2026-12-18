@@ -173,14 +173,17 @@ the secret or an error's message.
 
 Each refusal's status and body come from its reason through one table, `REFUSAL_STATUS` in `server/switchboard/texts.ts`
 (`refusalFor`), with one body per status; docs/messages.md, "Status codes", is that table.
+The agents' instructions name every refusal status with words for agents from one table keyed by the status
+(`REFUSAL_FOR_AGENTS`, beside it), so a new status without words fails the type check.
 A `Response` is built only in that file (only its type leaves it, and a private field keeps an object literal, or a
 spread of a response with another status, from type-checking as one), so no call site picks a status.
 Cases it closed: the statuses written by hand in docs/messages.md, in the blocker rule of docs/review.md and in SL4 left
-out the `400` the code gives.
+out the `400` the code gives; the instructions' answers line, written by hand, left out the `503`.
 
 **Test:**
 
 - "SL8: the page's table gives every refusal its status as the code does, each status once"
 - "SL8: each status has one body, the page's, so all refusals of a status are byte-identical"
 - "SL8: a response is built only in server/switchboard/texts.ts: an object of status and body is none"
+- "SL8: the agents' instructions name 202 and every status a refusal has a body for, each once"
   (`test/sb-answers.test.ts`)

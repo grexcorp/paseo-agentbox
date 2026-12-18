@@ -416,7 +416,7 @@ export function instructionsText(
       : []),
     ...(schedules !== null ? [schedulesLine(url, schedules)] : []),
     "Send through the proxy in $AGENT_VAULT_PROXY with headers X-Switchboard-Agent: $PASEO_AGENT_ID and " +
-      "X-Switchboard-Badge: $SWITCHBOARD_BADGE. Answers: 202 accepted, 404 refused, 400 or 413 bad body, 429 too many.",
+      `X-Switchboard-Badge: $SWITCHBOARD_BADGE. Answers: 202 accepted, ${answersForAgents()}.`,
   ].join("\n");
 }
 
@@ -768,13 +768,29 @@ export const REFUSAL_STATUS: Readonly<Record<Refused, RefusalStatus>> = {
 };
 
 /** One body per status, so that all refusals of a status are byte-identical and none carries a secret or a text. */
-const REFUSAL_BODY: Readonly<Record<RefusalStatus, string>> = {
+export const REFUSAL_BODY: Readonly<Record<RefusalStatus, string>> = {
   400: '{"error":"bad request"}',
   404: '{"error":"not found"}',
   413: '{"error":"too large"}',
   429: '{"error":"too many requests"}',
   503: '{"error":"unavailable"}',
 };
+
+/** What each refusal status means for an agent, in the instructions' answers line; short, it goes to every agent. */
+const REFUSAL_FOR_AGENTS: Readonly<Record<RefusalStatus, string>> = {
+  400: "bad body",
+  404: "refused",
+  413: "too large",
+  429: "too many",
+  503: "not ready yet, try again later",
+};
+
+/** The refusal statuses with their words for agents, in ascending order (the order of integer keys). */
+function answersForAgents(): string {
+  return Object.entries(REFUSAL_FOR_AGENTS)
+    .map(([status, words]) => `${status} ${words}`)
+    .join(", ");
+}
 
 /** The answer to a request refused for `reason`, from `REFUSAL_STATUS`. */
 export function refusalFor(reason: Refused): Response {
