@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
-import { CPU_GRAIN_MS, linearOnLongList, overGrowth, threadMs, workMs } from "./linear-cost";
+import { CPU_GRAIN_MS, linearOnLongList, msPerRun, overGrowth, threadMs, workMs } from "./linear-cost";
 
 /** Holds the thread off the core for `ms`, as a busy neighbour does: the time passes, the thread does no work. */
 function offCore(ms: number): void {
@@ -64,6 +64,20 @@ test("a cost check counts the time its own work takes", () => {
   // busy reads the same CPU clock, whose reading may lag the work by its grain: a grain more makes 30 ms of work.
   const ms = workMs(() => busy(30 + CPU_GRAIN_MS));
   assert.ok(ms >= 30, `${ms} ms`);
+});
+
+test("a cost check times a short work within a quarter of its work, though its thread is mostly off the core", () => {
+  // A machine whose CPU clock moves in steps of the grain, read first just before a step, as the worst case: the
+  // thread holds its core a twentieth of the time, so the clock runs twenty times faster than the work.
+  let work = 0.999 * CPU_GRAIN_MS;
+  let off = 0;
+  const clocks = { wall: () => work + off, cpu: () => Math.floor(work / CPU_GRAIN_MS) * CPU_GRAIN_MS };
+  const perRun = 0.05;
+  const ms = msPerRun(() => {
+    work += perRun;
+    off += 19 * perRun;
+  }, clocks);
+  assert.ok(ms <= 1.25 * perRun, `${ms} ms per run against ${perRun} ms of work, grain ${CPU_GRAIN_MS} ms`);
 });
 
 test("busy works until a difference of its clock's readings reaches its milliseconds, rounding included", () => {

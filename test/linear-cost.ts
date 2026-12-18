@@ -52,26 +52,43 @@ function workOf(wallMs: number, cpuMs: number): number {
   return Math.min(wallMs, cpuMs + CPU_GRAIN_MS);
 }
 
+/** The two clocks a measurement reads: the clock (`wall`) and the thread's CPU time (`cpu`). A test passes its own. */
+export type Clocks = { wall: () => number; cpu: () => number };
+
+/** The machine's clocks: `performance.now` and `threadMs`. */
+const machineClocks: Clocks = { wall: () => performance.now(), cpu: threadMs };
+
 /**
  * The milliseconds of work `run` does (`workOf`): on the clock while the thread holds its core, else at most its CPU
  * time and the clock's grain. The clock's readings enclose the CPU clock's, so the clock never counts less than the
  * CPU time of the same stretch.
  */
-export function workMs(run: () => unknown): number {
-  const wall = performance.now();
-  const cpu = threadMs();
+export function workMs(run: () => unknown, clocks: Clocks = machineClocks): number {
+  const wall = clocks.wall();
+  const cpu = clocks.cpu();
   run();
-  const cpuMs = threadMs() - cpu;
-  return workOf(performance.now() - wall, cpuMs);
+  const cpuMs = clocks.cpu() - cpu;
+  return workOf(clocks.wall() - wall, cpuMs);
 }
 
 /**
- * The precision of a measurement: a work is repeated until the timed stretch takes at least this long, and its time
- * is the stretch's work (`workMs`) per run. A small list takes well under a millisecond, where the fixed cost of the
- * timing and the clock's steps would decide; over 2 ms they are a fraction of a percent. The same for every cost
+ * The precision of a measurement: a work is repeated until both clocks have moved at least this far in the timed
+ * stretch (`precise`), and its time is the stretch's work (`workMs`) per run. A small list takes well under a
+ * millisecond, where the fixed cost of the timing and the CPU clock's steps would decide: ten steps of its grain, so
+ * the stretch holds at least nine grains of work and its time, off by up to two grains while the thread is off its
+ * core (`workOf`), reads at most 22 % high. At least 40 ms, ten ticks at 250 Hz: on a busy machine the grain can read
+ * smaller than the tick, as a switch of threads brings the clock up to date between ticks. The same for every cost
  * test, not a budget: a work that takes longer runs once.
  */
-const PRECISION_MS = 2;
+const PRECISION_MS = Math.max(40, 10 * CPU_GRAIN_MS);
+
+/**
+ * Whether a stretch started at `wall` and `cpu` on `clocks` has reached `PRECISION_MS` on both: on the clock alone, a
+ * thread off its core most of the stretch would end it with little work done, and its CPU clock's grain would decide.
+ */
+function precise(clocks: Clocks, wall: number, cpu: number): boolean {
+  return clocks.wall() - wall >= PRECISION_MS && clocks.cpu() - cpu >= PRECISION_MS;
+}
 
 /** The context `withinDeadline` runs a work in, and the script that calls it there. */
 const watchdog = createContext({ run: (): unknown => undefined });
@@ -107,16 +124,16 @@ function deadlineOver(bound: number): number {
   return 2 * (bound + PRECISION_MS) + CPU_GRAIN_MS;
 }
 
-/** The milliseconds of work one run of `run` does, repeated until the stretch reaches `PRECISION_MS`. */
-function msPerRun(run: () => unknown): number {
+/** The milliseconds of work one run of `run` does, repeated until the stretch is `precise`. */
+export function msPerRun(run: () => unknown, clocks: Clocks = machineClocks): number {
   let runs = 0;
   const ms = workMs(() => {
-    const started = performance.now();
+    const [wall, cpu] = [clocks.wall(), clocks.cpu()];
     do {
       run();
       runs++;
-    } while (performance.now() - started < PRECISION_MS);
-  });
+    } while (!precise(clocks, wall, cpu));
+  }, clocks);
   return ms / runs;
 }
 
@@ -258,7 +275,7 @@ async function msPerRunAwaited(run: () => unknown): Promise<number> {
   do {
     await run();
     runs++;
-  } while (performance.now() - wall < PRECISION_MS);
+  } while (!precise(machineClocks, wall, cpu));
   const cpuMs = threadMs() - cpu;
   return workOf(performance.now() - wall, cpuMs) / runs;
 }
