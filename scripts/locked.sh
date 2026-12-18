@@ -13,7 +13,7 @@ lock_dir="$(dirname "$git_dir")/tmp"
 mkdir -p "$lock_dir"
 exec 9>"$lock_dir/test.lock"
 flock -n 9 || { echo "locked.sh: another session holds the lock, waiting" >&2; flock 9; }
-min_mb=3000
+min_mb=1500
 while :; do
   avail=$(node "$script_dir/free-memory.mjs") || avail=""
   [[ "$avail" =~ ^[0-9]+$ ]] || { echo "locked.sh: cannot read free memory from scripts/free-memory.mjs" >&2; exit 1; }
